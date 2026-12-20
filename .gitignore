@@ -7,6 +7,8 @@
 .Trashes
 .fseventsd
 .TemporaryItems
+Thumbs.db
+desktop.ini
 
 # Xcode
 DerivedData/
@@ -29,6 +31,8 @@ xcuserdata/
 *.ipa
 *.dSYM.zip
 *.dSYM
+*.profraw
+*.profdata
 
 # Swift Package Manager
 .build/
@@ -40,14 +44,17 @@ Packages/
 .env.*
 !.env.example
 
-# Editor swap files
+# Editor and local tool state
 *.swp
 *.swo
+.claude/settings.local.json
 
 # Agent worktrees
 /worktrees/
 
-# Impeccable local state (shared .impeccable/config.json is tracked)
+# Impeccable local and runtime state (shared .impeccable/config.json is tracked)
 .impeccable/config.local.json
 .impeccable/hook.cache.json
 .impeccable/hook.pending.json
+.impeccable/live/sessions/
+.impeccable/review/
