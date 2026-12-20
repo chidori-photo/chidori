@@ -106,7 +106,9 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         // Stored columns must already be canonical and self-consistent; never
         // silently repair malformed data read from the catalog. Schema v1 fixes
         // the root folder to id 1 with no parent.
-        guard path.displayPath == displayPath,
+        guard id > 0,
+              volumeID > 0,
+              path.displayPath == displayPath,
               path.canonicalKey == canonicalKey,
               displayName == path.lastComponent,
               (parentID == nil) == (id == 1),
@@ -129,10 +131,10 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     public func applyIndexScopePlan(_ plan: IndexScopePlan) throws {
         do {
             try dbQueue.write { db in
+                // Validate the whole plan before touching any row so malformed
+                // or stale plans leave the catalog unchanged as one transaction.
+                try plan.validateForApplication()
                 for change in plan.changes {
-                    guard change.from.canTransition(to: change.to) else {
-                        throw CatalogError.invalidIndexTransition(from: change.from, to: change.to)
-                    }
                     guard let row = try Row.fetchOne(
                         db,
                         sql: "SELECT index_state FROM folders WHERE id = ? LIMIT 1",

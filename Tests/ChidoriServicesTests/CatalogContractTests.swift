@@ -61,6 +61,7 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     }
 
     func applyIndexScopePlan(_ plan: IndexScopePlan) throws {
+        try plan.validateForApplication()
         var updated = storedFolders
         for change in plan.changes {
             guard let current = updated[change.folderID] else {
