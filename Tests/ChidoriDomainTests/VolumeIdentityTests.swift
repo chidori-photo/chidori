@@ -25,10 +25,14 @@ import Testing
 }
 
 @Test func localIdentityUsesNormalizedUUID() {
-    let identity = VolumeIdentity(localUUID: "A1B2-C3D4")
+    let upper = "A1B2C3D4-E5F6-4789-9ABC-DEF012345678"
+    let identity = VolumeIdentity(localUUID: upper)
     #expect(identity?.kind == .local)
-    #expect(identity?.canonicalKey == "a1b2-c3d4")
+    #expect(identity?.canonicalKey == upper.lowercased())
+    #expect(VolumeIdentity(localUUID: upper.lowercased()) == identity)
     #expect(VolumeIdentity(localUUID: "") == nil)
+    #expect(VolumeIdentity(localUUID: "not-a-uuid") == nil)
+    #expect(VolumeIdentity(localUUID: "A1B2-C3D4") == nil)
     #expect(VolumeIdentity(localUUID: "a/b") == nil)
     #expect(VolumeIdentity(localUUID: "a\u{0}b") == nil)
 }

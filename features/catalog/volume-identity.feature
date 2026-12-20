@@ -24,6 +24,6 @@ Feature: Volume identity
   @domain
   Scenario: Invalid volume identities are rejected
     Given a network volume with an empty server, an empty share, a separator or NUL in a component
-    Or a local volume with an empty or invalid UUID
+    Or a local volume with a malformed UUID
     When I build the identity
     Then construction fails

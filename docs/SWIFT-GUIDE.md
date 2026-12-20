@@ -194,10 +194,13 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 
 ## GRDB and SQLite
 
-`GRDBSpike` benchmarks the proposed catalog schema:
+Production catalog storage lives in `ChidoriPersistence/Persistence.swift`; `GRDBSpike` is the throwaway benchmark that measured the same query shapes.
 
-- `DatabaseQueue(path:configuration:)` opens a SQLite database and serializes access. Production uses a single writer (`CatalogWriter` actor) plus the WAL journal mode; `db.write { }` wraps a transaction, `db.read { }` runs a read.
-- `db.makeStatement(sql:)` prepares SQL once; `statement.execute(arguments:)` binds values with `?` placeholders. The argument array is variadic values, including `nil` for SQL `NULL`.
+- `CatalogDatabase` owns a GRDB `DatabaseQueue` and applies schema migrations. GRDB types stay inside `ChidoriPersistence`, never in the domain or services.
+- `DatabaseMigrator` with `registerMigration("v1_catalog_schema") { db in ... }` runs each migration once and records it in GRDB's migrations table, so reopening an existing catalog is idempotent. Future schema changes add new named migrations rather than editing v1.
+- Migrations use SQLite `STRICT` tables: an `INTEGER` column rejects text/real values instead of silently storing a mixed storage class. `CHECK`, `UNIQUE`, foreign keys and triggers enforce invariants (index-state values, one root folder, cross-volume rejection, non-negative random keys).
+- `DatabaseQueue(path:configuration:)` serializes access. Production uses a single writer (`CatalogWriter` actor) later; `db.write { }` wraps a transaction and `db.read { }` runs a read.
+- `db.makeStatement(sql:)` prepares SQL once; `statement.execute(arguments:)` binds values with `?` placeholders. The argument array is variadic, including `nil` for SQL `NULL`.
 - `Row.fetchAll` / `Int64.fetchAll` materialize query results. `EXPLAIN QUERY PLAN` rows show whether SQLite used an index (`SEARCH ... USING COVERING INDEX`) or scanned.
 - Keyset pagination (`WHERE (random_key, id) > (?, ?)`) beats a large `OFFSET` because SQLite does not have to count and discard earlier rows.
 - SQLite `INTEGER` is signed 64-bit. Random keys are masked to 63 bits so they fit both SQLite and Swift `Int64` without overflow.
@@ -220,10 +223,12 @@ process.waitUntilExit()
 - Reading a pipe before `waitUntilExit()` avoids deadlock when output fills the pipe buffer; for large output, drain stdout and stderr concurrently.
 - In production, external processes belong behind a `ChidoriImaging` port/adapter, never on the main actor, with timeout/cancellation and a fallback tile when the binary is missing.
 
-## Where to read the M0 code
+## Where to read the code
 
 | File | What it demonstrates |
 |---|---|
+| `Sources/ChidoriDomain/` | Pure value types and invariant tests (`Rating`, `Label`, `RelativePath`, `VolumeIdentity`, `RandomKey`, `IndexState`, `MediaKind`) |
+| `Sources/ChidoriPersistence/Persistence.swift` | Production GRDB `CatalogDatabase`, `DatabaseMigrator`, STRICT tables and schema constraints |
 | `spikes/m0/Package.swift` | SwiftPM manifest, executable targets, dependency pinning, Swift 6 mode |
 | `spikes/m0/Sources/M0Bench/EnvironmentInfo.swift` | Value types, computed/static properties, conditional compilation, Foundation formatting |
 | `spikes/m0/Sources/M0Bench/Bench.swift` | `rethrows`, `ContinuousClock`, `Duration` components, `Sendable` |

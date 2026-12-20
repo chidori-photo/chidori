@@ -36,6 +36,7 @@ private func insertRootFolder(
 
 private func insertMediaItem(
     _ db: Database,
+    volumeID: Int64 = 1,
     folderID: Int64 = 1,
     kind: String = "photo",
     displayName: String = "IMG_0001.JPG",
@@ -50,10 +51,12 @@ private func insertMediaItem(
                 (root_id, volume_id, folder_id, kind, display_name, display_path,
                  canonical_key, random_key, capture_date, width, height, orientation,
                  duration_ms, codec, file_size, modified_at, date_added, quick_hash)
-            VALUES (1, 1, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL,
+            VALUES (1, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL,
                     1234, 1000, 1000, ?)
             """,
-        arguments: [folderID, kind, displayName, displayPath, canonicalKey, randomKey, quickHash]
+        arguments: [
+            volumeID, folderID, kind, displayName, displayPath, canonicalKey, randomKey, quickHash
+        ]
     )
 }
 
@@ -99,6 +102,71 @@ private func insertMediaItem(
     #expect(throws: DatabaseError.self) {
         try database.write { db in
             try insertVolume(db, id: 2, key: "other.local/photos", kind: "bogus")
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try insertVolume(db, id: 2, key: "NAS.LOCAL/Photos")
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try insertVolume(db, id: 2, key: "nas.local/photos", kind: "local")
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try insertVolume(db, id: 2, key: "not-a-network-key", kind: "network")
+        }
+    }
+}
+
+@Test func rootFolderCannotBeDeleted() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+    }
+
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try db.execute(sql: "DELETE FROM folders WHERE id = 1")
+        }
+    }
+    let folderCount = try database.read { db in
+        try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM folders")
+    }
+    #expect(folderCount == 1)
+}
+
+@Test func foldersAndMediaItemsMustShareTheRootVolume() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try insertVolume(db, id: 2, key: "other.local/photos")
+    }
+
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO folders
+                        (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
+                    VALUES (2, 1, 'Other', 'Other', 'other', 'notIndexed')
+                    """
+            )
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try insertMediaItem(
+                db,
+                volumeID: 2,
+                displayName: "other.jpg",
+                displayPath: "Other/other.jpg",
+                canonicalKey: "other/other.jpg"
+            )
         }
     }
 }
@@ -223,6 +291,22 @@ private func insertMediaItem(
     #expect(throws: DatabaseError.self) {
         try database.write { db in
             try db.execute(sql: "UPDATE media_items SET duration_ms = -1 WHERE id = 2")
+        }
+    }
+
+    // STRICT tables reject wrong storage classes and out-of-range integers.
+    for literal in ["'abc'", "1.5", "9223372036854775808"] {
+        #expect(throws: DatabaseError.self) {
+            try database.write { db in
+                try db.execute(sql: "UPDATE media_items SET random_key = \(literal) WHERE id = 1")
+            }
+        }
+    }
+    for column in ["width", "height", "duration_ms", "file_size", "orientation"] {
+        #expect(throws: DatabaseError.self) {
+            try database.write { db in
+                try db.execute(sql: "UPDATE media_items SET \(column) = 'abc' WHERE id = 1")
+            }
         }
     }
 }

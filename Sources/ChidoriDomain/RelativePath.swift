@@ -25,10 +25,6 @@ public struct RelativePath: Hashable, Sendable {
     /// The normalized comparison key (NFC, folded case, single `/` separators).
     public let canonicalKey: String
 
-    /// A fixed POSIX locale makes case folding independent of the user's
-    /// system locale (for example, Turkish dotted-I casing).
-    private static let caseFoldLocale = Locale(identifier: "en_US_POSIX")
-
     /// The separator as a Unicode scalar, not a grapheme cluster.
     ///
     /// Swift `Character` groups a `/` with a following combining mark into one
@@ -87,11 +83,9 @@ public struct RelativePath: Hashable, Sendable {
         }
     }
 
-    /// NFC-normalizes and case-folds one path component, then NFC-normalizes
-    /// again so the key is stable regardless of the input's normalization.
+    /// NFC-normalizes and case-folds one path component with the shared
+    /// domain normalization rules.
     private static func canonicalComponent(_ component: String) -> String {
-        let nfc = component.precomposedStringWithCanonicalMapping
-        let folded = nfc.folding(options: [.caseInsensitive], locale: caseFoldLocale)
-        return folded.precomposedStringWithCanonicalMapping
+        CanonicalText.folded(component)
     }
 }

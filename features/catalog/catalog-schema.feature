@@ -3,11 +3,18 @@ Feature: Catalog schema
   state, media items and the indexes needed for fast random-order browsing.
 
   @persistence
-  Scenario: A catalog holds one root folder per volume
+  Scenario: A catalog holds one root folder
     Given an empty catalog
     When I add a root folder on a volume
     Then the catalog has one root folder
     And adding a second root folder is rejected
+    And deleting the root folder is refused
+
+  @persistence
+  Scenario: Folders and media items belong to the root folder's volume
+    Given a catalog whose root folder is on one volume
+    When I add a folder or media item claiming another volume
+    Then the cross-volume row is rejected
 
   @persistence
   Scenario: Folder paths are unique per volume and carry an index state
