@@ -46,3 +46,8 @@ Packages/
 
 # Agent worktrees
 /worktrees/
+
+# Impeccable local state (shared .impeccable/config.json is tracked)
+.impeccable/config.local.json
+.impeccable/hook.cache.json
+.impeccable/hook.pending.json
