@@ -67,16 +67,19 @@ private func assertIndexScopeContract(
     #expect(try state(of: live.id, in: catalog) == .indexing)
     #expect(try catalog.rootFolder()?.indexState == .indexing)
 
-    // Complete everything, then selecting an already-indexing folder is a no-op plan.
+    // Complete everything, then selecting an already-indexed folder is a rescan.
     _ = try catalog.startNextIndexJob()
     for id in [root.id, child.id, grandchild.id, sibling.id, stale.id, live.id] {
         _ = try catalog.markFolderIndexed(folderID: id)
     }
     _ = try catalog.completeActiveIndexJob()
 
-    let alreadyIndexingPlan = try choose.execute(try IndexScope.folders([live.id]))
-    #expect(alreadyIndexingPlan.coveredFolderIDs == [live.id])
-    #expect(alreadyIndexingPlan.changes.isEmpty)
+    let rescanPlan = try choose.execute(try IndexScope.folders([live.id]))
+    #expect(rescanPlan.coveredFolderIDs == [live.id])
+    #expect(rescanPlan.changes == [
+        FolderIndexChange(folderID: live.id, from: .indexed, to: .indexing),
+    ])
+    #expect(try state(of: live.id, in: catalog) == .indexing)
 }
 
 @Test func fakeCatalogSatisfiesIndexScopeContract() throws {

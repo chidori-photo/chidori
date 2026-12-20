@@ -364,6 +364,44 @@ private func insertMediaItem(
     }
 }
 
+@Test func reopeningCatalogPersistsIndexJobsAndFolderStates() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-jobs-\(UUID().uuidString).sqlite")
+    defer {
+        for suffix in ["", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: url.path + suffix)
+        }
+    }
+
+    do {
+        let catalog = try CatalogDatabase(path: url.path)
+        let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+        let root = try catalog.addRootFolder(
+            AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+        )
+        let firstPlan = try IndexScope.everything.plan(rootID: root.id, folders: try catalog.folders())
+        let firstJob = try catalog.applyIndexScopePlan(firstPlan, scope: .everything)
+        #expect(firstJob.status == .queued)
+        _ = try catalog.startNextIndexJob()
+        _ = try catalog.markFolderIndexed(folderID: root.id)
+        #expect(try catalog.completeActiveIndexJob()?.status == .completed)
+
+        let secondPlan = try IndexScope.everything.plan(rootID: root.id, folders: try catalog.folders())
+        let secondJob = try catalog.applyIndexScopePlan(secondPlan, scope: .everything)
+        #expect(secondJob.status == .queued)
+    }
+
+    let reopened = try CatalogDatabase(path: url.path)
+    let active = try #require(try reopened.activeIndexJob())
+    #expect(active.status == .queued)
+    #expect(active.scope == .everything)
+    #expect(try reopened.folders().first(where: { $0.id == active.rootID })?.indexState == .indexing)
+    let jobCount = try reopened.read { db in
+        try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM index_jobs")
+    }
+    #expect(jobCount == 2)
+}
+
 @Test func foldersReadRejectsNonPositiveStoredIDs() throws {
     let negativeFolder = try makeDatabase()
     try negativeFolder.write { db in

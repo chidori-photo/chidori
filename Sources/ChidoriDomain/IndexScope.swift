@@ -45,8 +45,13 @@ public struct IndexScope: Hashable, Sendable {
     }
 
     /// Returns the known folder IDs covered by this scope.
+    ///
+    /// The folder tree must be a valid single-root tree with every folder
+    /// reachable from `rootID`; corrupt, cyclic, duplicate or orphaned rows
+    /// throw `CatalogError.invalidStoredData` instead of looping.
     public func coveredFolderIDs(rootID: Int64, folders: [Folder]) throws -> Set<Int64> {
-        throw CatalogError.storageFailure
+        let tree = try Self.validatedTree(rootID: rootID, folders: folders)
+        return try coveredIDs(in: tree)
     }
 
     /// Resolves this scope against the catalog's known folders.
@@ -54,13 +59,39 @@ public struct IndexScope: Hashable, Sendable {
     /// Selected folders and all their known descendants are transitioned to
     /// `indexing`; unselected folders are never changed. Folders already in
     /// `indexing` stay as they are, avoiding an illegal `indexing -> indexing`
-    /// transition. The input tree is validated so corrupt or cyclic rows throw
-    /// instead of looping.
+    /// transition.
     public func plan(rootID: Int64, folders: [Folder]) throws -> IndexScopePlan {
+        let tree = try Self.validatedTree(rootID: rootID, folders: folders)
+        let covered = try coveredIDs(in: tree)
+
+        var changes: [FolderIndexChange] = []
+        for id in covered.sorted() {
+            guard let folder = tree.byID[id] else {
+                continue
+            }
+            if folder.indexState == .indexing {
+                continue
+            }
+            var updated = folder
+            try updated.transitionIndexState(to: .indexing)
+            changes.append(FolderIndexChange(folderID: id, from: folder.indexState, to: updated.indexState))
+        }
+        return IndexScopePlan(coveredFolderIDs: covered, changes: changes)
+    }
+
+    /// The validated folder tree: all folders keyed by ID, child links, and
+    /// the IDs reachable from the single root.
+    private struct FolderTree {
+        let byID: [Int64: Folder]
+        let children: [Int64: [Int64]]
+        let reachable: Set<Int64>
+    }
+
+    private static func validatedTree(rootID: Int64, folders: [Folder]) throws -> FolderTree {
         var byID: [Int64: Folder] = [:]
         byID.reserveCapacity(folders.count)
         for folder in folders {
-            guard byID[folder.id] == nil else {
+            guard folder.id > 0, byID[folder.id] == nil else {
                 throw CatalogError.invalidStoredData
             }
             byID[folder.id] = folder
@@ -72,7 +103,7 @@ public struct IndexScope: Hashable, Sendable {
         var children: [Int64: [Int64]] = [:]
         for folder in folders {
             if let parentID = folder.parentID {
-                guard parentID != folder.id, byID[parentID] != nil else {
+                guard parentID > 0, parentID != folder.id, byID[parentID] != nil else {
                     throw CatalogError.invalidStoredData
                 }
                 children[parentID, default: []].append(folder.id)
@@ -83,35 +114,23 @@ public struct IndexScope: Hashable, Sendable {
 
         // Every folder must be reachable from the single root; this rejects
         // cycles and orphaned rows before scope traversal.
-        let reachable = Self.reachableIDs(from: [rootID], children: children)
+        let reachable = reachableIDs(from: [rootID], children: children)
         guard reachable.count == byID.count else {
             throw CatalogError.invalidStoredData
         }
+        return FolderTree(byID: byID, children: children, reachable: reachable)
+    }
 
-        let covered: Set<Int64>
+    private func coveredIDs(in tree: FolderTree) throws -> Set<Int64> {
         switch selection {
         case .everything:
-            covered = reachable
+            return tree.reachable
         case .folders(let selected):
-            for id in selected where byID[id] == nil {
+            for id in selected where tree.byID[id] == nil {
                 throw CatalogError.folderNotFound(id)
             }
-            covered = Self.reachableIDs(from: Array(selected), children: children)
+            return Self.reachableIDs(from: Array(selected), children: tree.children)
         }
-
-        var changes: [FolderIndexChange] = []
-        for id in covered.sorted() {
-            guard let folder = byID[id] else {
-                continue
-            }
-            if folder.indexState == .indexing {
-                continue
-            }
-            var updated = folder
-            try updated.transitionIndexState(to: .indexing)
-            changes.append(FolderIndexChange(folderID: id, from: folder.indexState, to: updated.indexState))
-        }
-        return IndexScopePlan(coveredFolderIDs: covered, changes: changes)
     }
 
     /// Returns the IDs reachable by following child links from `starts`.

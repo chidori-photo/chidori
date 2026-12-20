@@ -11,6 +11,8 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     private var nextVolumeID: Int64 = 1
     private var storedFolders: [Int64: Folder] = [:]
     private var nextFolderID: Int64 = 2
+    private var jobs: [Int64: IndexJob] = [:]
+    private var nextJobID: Int64 = 1
 
     func rootFolder() throws -> RootFolder? {
         guard let root = storedFolders.values.first(where: { $0.parentID == nil }) else {
@@ -32,29 +34,135 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
         storedFolders.values.sorted { $0.id < $1.id }
     }
 
-    // Stub queue methods; implementation follows failing tests.
     func activeIndexJob() throws -> IndexJob? {
-        nil
+        let active = jobs.values.filter { $0.status != .completed }.sorted { $0.id < $1.id }
+        guard active.count <= 1 else {
+            throw CatalogError.invalidStoredData
+        }
+        return active.first
     }
 
     func applyIndexScopePlan(_ plan: IndexScopePlan, scope: IndexScope) throws -> IndexJob {
-        throw CatalogError.storageFailure
+        try plan.validateForApplication()
+        if !scope.isEverything {
+            for folderID in scope.selectedFolderIDs where !plan.coveredFolderIDs.contains(folderID) {
+                throw CatalogError.invalidIndexScopePlan
+            }
+        }
+        guard try activeIndexJob() == nil else {
+            throw CatalogError.indexJobAlreadyActive
+        }
+        guard let root = storedFolders.values.first(where: { $0.parentID == nil }) else {
+            throw CatalogError.rootFolderNotFound
+        }
+        if !scope.isEverything {
+            for folderID in scope.selectedFolderIDs where storedFolders[folderID] == nil {
+                throw CatalogError.folderNotFound(folderID)
+            }
+        }
+
+        var updated = storedFolders
+        for change in plan.changes {
+            guard let current = updated[change.folderID] else {
+                throw CatalogError.folderNotFound(change.folderID)
+            }
+            guard current.indexState == change.from else {
+                throw CatalogError.indexStateConflict(
+                    folderID: change.folderID,
+                    expected: change.from,
+                    actual: current.indexState
+                )
+            }
+            var folder = current
+            try folder.transitionIndexState(to: change.to)
+            updated[change.folderID] = folder
+        }
+
+        let job = IndexJob(id: nextJobID, rootID: root.id, scope: scope, status: .queued)
+        nextJobID += 1
+        storedFolders = updated
+        jobs[job.id] = job
+        return job
     }
 
     func startNextIndexJob() throws -> IndexJob? {
-        throw CatalogError.storageFailure
+        guard let job = jobs.values
+            .filter({ $0.status == .queued || $0.status == .interrupted })
+            .sorted(by: { $0.id < $1.id })
+            .first
+        else {
+            return nil
+        }
+        var updatedJob = job
+        if job.status == .interrupted {
+            let folders = storedFolders.values.sorted { $0.id < $1.id }
+            let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+            var updatedFolders = storedFolders
+            for folder in folders where covered.contains(folder.id) && folder.indexState == .stale {
+                var changed = folder
+                try changed.transitionIndexState(to: .indexing)
+                updatedFolders[folder.id] = changed
+            }
+            storedFolders = updatedFolders
+        }
+        try updatedJob.transitionStatus(to: .running)
+        jobs[job.id] = updatedJob
+        return updatedJob
     }
 
     func interruptActiveIndexJob() throws -> IndexJob? {
-        throw CatalogError.storageFailure
+        let running = jobs.values.filter { $0.status == .running }.sorted { $0.id < $1.id }
+        guard running.count <= 1 else {
+            throw CatalogError.invalidStoredData
+        }
+        guard let job = running.first else {
+            return nil
+        }
+        let folders = storedFolders.values.sorted { $0.id < $1.id }
+        let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+        var updatedFolders = storedFolders
+        for folder in folders where covered.contains(folder.id) && folder.indexState == .indexing {
+            var changed = folder
+            try changed.transitionIndexState(to: .stale)
+            updatedFolders[folder.id] = changed
+        }
+        var updatedJob = job
+        try updatedJob.transitionStatus(to: .interrupted)
+        storedFolders = updatedFolders
+        jobs[job.id] = updatedJob
+        return updatedJob
     }
 
     func completeActiveIndexJob() throws -> IndexJob? {
-        throw CatalogError.storageFailure
+        let running = jobs.values.filter { $0.status == .running }.sorted { $0.id < $1.id }
+        guard running.count <= 1 else {
+            throw CatalogError.invalidStoredData
+        }
+        guard let job = running.first else {
+            return nil
+        }
+        let folders = storedFolders.values.sorted { $0.id < $1.id }
+        let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+        var states: [Int64: IndexState] = [:]
+        for folder in folders {
+            states[folder.id] = folder.indexState
+        }
+        guard covered.allSatisfy({ states[$0] == .indexed }) else {
+            throw CatalogError.indexScopeIncomplete
+        }
+        var updatedJob = job
+        try updatedJob.transitionStatus(to: .completed)
+        jobs[job.id] = updatedJob
+        return updatedJob
     }
 
     func markFolderIndexed(folderID: Int64) throws -> Folder {
-        throw CatalogError.storageFailure
+        guard var folder = storedFolders[folderID] else {
+            throw CatalogError.folderNotFound(folderID)
+        }
+        try folder.transitionIndexState(to: .indexed)
+        storedFolders[folderID] = folder
+        return folder
     }
 
     func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder {
