@@ -11,6 +11,8 @@ public enum CatalogError: Error, Equatable, Sendable {
     case folderNotFound(Int64)
     /// An index scope selection is empty or contains invalid IDs.
     case invalidIndexScope
+    /// A caller supplied a malformed index-scope plan.
+    case invalidIndexScopePlan
     /// A folder index-state change violates the legal transition table (D19).
     case invalidIndexTransition(from: IndexState, to: IndexState)
     /// A planned folder change no longer matches the stored folder state.

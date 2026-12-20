@@ -358,6 +358,36 @@ private func insertMediaItem(
         #expect(throws: CatalogError.invalidStoredData) {
             _ = try database.rootFolder()
         }
+        #expect(throws: CatalogError.invalidStoredData) {
+            _ = try database.folders()
+        }
+    }
+}
+
+@Test func foldersReadRejectsNonPositiveStoredIDs() throws {
+    let negativeFolder = try makeDatabase()
+    try negativeFolder.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try db.execute(sql: """
+            INSERT INTO folders
+                (id, volume_id, parent_id, display_name, display_path, canonical_key, index_state)
+            VALUES (-5, 1, 1, 'Bad', 'Library/Bad', 'library/bad', 'notIndexed')
+            """)
+    }
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try negativeFolder.folders()
+    }
+
+    let negativeVolume = try makeDatabase()
+    try negativeVolume.write { db in
+        try db.execute(
+            sql: "INSERT INTO volumes (id, identity_key, kind) VALUES (-2, 'nas.local/photos', 'network')"
+        )
+        try insertRootFolder(db, volumeID: -2)
+    }
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try negativeVolume.folders()
     }
 }
 

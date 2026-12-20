@@ -137,3 +137,93 @@ private func assertIllegalPlanTransitionIsRejected(
 @Test func grdbCatalogRejectsIllegalPlanTransition() throws {
     try assertIllegalPlanTransitionIsRejected(try CatalogDatabase(path: ":memory:"))
 }
+
+private func assertPlanErrorPrecedence(
+    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
+) throws {
+    let missingIllegal = IndexScopePlan(
+        coveredFolderIDs: [999],
+        changes: [
+            FolderIndexChange(folderID: 999, from: .notIndexed, to: .indexed),
+        ]
+    )
+    #expect(throws: CatalogError.invalidIndexTransition(from: .notIndexed, to: .indexed)) {
+        try catalog.applyIndexScopePlan(missingIllegal)
+    }
+
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let root = try catalog.addRootFolder(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+    )
+    let indexed = try catalog.seedFolder(parentID: root.id, path: "Library/Indexed", indexState: .indexed)
+    let existingIllegal = IndexScopePlan(
+        coveredFolderIDs: [indexed.id],
+        changes: [
+            FolderIndexChange(folderID: indexed.id, from: .notIndexed, to: .indexed),
+        ]
+    )
+    #expect(throws: CatalogError.invalidIndexTransition(from: .notIndexed, to: .indexed)) {
+        try catalog.applyIndexScopePlan(existingIllegal)
+    }
+    #expect(try state(of: indexed.id, in: catalog) == .indexed)
+}
+
+@Test func fakeCatalogUsesTransitionErrorPrecedence() throws {
+    try assertPlanErrorPrecedence(FakeCatalog())
+}
+
+@Test func grdbCatalogUsesTransitionErrorPrecedence() throws {
+    try assertPlanErrorPrecedence(try CatalogDatabase(path: ":memory:"))
+}
+
+private func assertMalformedPlanRejected(
+    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
+) throws {
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let root = try catalog.addRootFolder(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+    )
+    let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
+
+    let duplicateChange = IndexScopePlan(
+        coveredFolderIDs: [child.id],
+        changes: [
+            FolderIndexChange(folderID: child.id, from: .notIndexed, to: .indexing),
+            FolderIndexChange(folderID: child.id, from: .notIndexed, to: .indexing),
+        ]
+    )
+    #expect(throws: CatalogError.invalidIndexScopePlan) {
+        try catalog.applyIndexScopePlan(duplicateChange)
+    }
+
+    let uncoveredChange = IndexScopePlan(
+        coveredFolderIDs: [root.id],
+        changes: [
+            FolderIndexChange(folderID: child.id, from: .notIndexed, to: .indexing),
+        ]
+    )
+    #expect(throws: CatalogError.invalidIndexScopePlan) {
+        try catalog.applyIndexScopePlan(uncoveredChange)
+    }
+
+    let nonIndexingTarget = IndexScopePlan(
+        coveredFolderIDs: [root.id],
+        changes: [
+            FolderIndexChange(folderID: root.id, from: .indexing, to: .indexed),
+        ]
+    )
+    #expect(throws: CatalogError.invalidIndexScopePlan) {
+        try catalog.applyIndexScopePlan(nonIndexingTarget)
+    }
+
+    #expect(try state(of: root.id, in: catalog) == .notIndexed)
+    #expect(try state(of: child.id, in: catalog) == .notIndexed)
+}
+
+@Test func fakeCatalogRejectsMalformedPlans() throws {
+    try assertMalformedPlanRejected(FakeCatalog())
+}
+
+@Test func grdbCatalogRejectsMalformedPlans() throws {
+    try assertMalformedPlanRejected(try CatalogDatabase(path: ":memory:"))
+}

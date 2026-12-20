@@ -138,3 +138,29 @@ private func folder(
         _ = try IndexScope.everything.plan(rootID: 1, folders: duplicateIDs)
     }
 }
+
+@Test func scopeRejectsMultipleRootsSelfParentAndNonRootRootID() throws {
+    let multipleRoots = [
+        try folder(id: 1, parentID: nil, path: "Library"),
+        try folder(id: 2, parentID: nil, path: "Other"),
+    ]
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try IndexScope.everything.plan(rootID: 1, folders: multipleRoots)
+    }
+
+    let selfParent = [
+        try folder(id: 1, parentID: nil, path: "Library"),
+        try folder(id: 2, parentID: 2, path: "Library/A"),
+    ]
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try IndexScope.everything.plan(rootID: 1, folders: selfParent)
+    }
+
+    let nonRoot = [
+        try folder(id: 1, parentID: nil, path: "Library"),
+        try folder(id: 2, parentID: 1, path: "Library/A"),
+    ]
+    #expect(throws: CatalogError.rootFolderNotFound) {
+        _ = try IndexScope.everything.plan(rootID: 2, folders: nonRoot)
+    }
+}
