@@ -58,6 +58,10 @@ let package = Package(
             name: "ChidoriFileSystemTests",
             dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriFileSystem"]
         ),
+        .testTarget(
+            name: "ChidoriImagingTests",
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriImaging"]
+        ),
     ],
     // Swift 6 strict concurrency from the start.
     swiftLanguageModes: [.v6]

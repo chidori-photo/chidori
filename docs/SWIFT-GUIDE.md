@@ -233,6 +233,10 @@ process.waitUntilExit()
 - Arguments are passed as an array (no shell), so paths with spaces or quotes are safe and no shell injection is possible.
 - Reading a pipe before `waitUntilExit()` avoids deadlock when output fills the pipe buffer; for large output, drain stdout and stderr concurrently.
 - In production, external processes belong behind a `ChidoriImaging` port/adapter, never on the main actor, with timeout/cancellation and a fallback tile when the binary is missing.
+- `ProcessRunner` tracks launch state under a lock before calling `process.terminate()`: Foundation raises an Objective-C exception if `terminate()` runs before `run()` succeeded, so cancellation before launch is observed by `run()` instead.
+- Output is drained on background queues with a fixed byte cap (extra bytes are discarded while still draining) so untrusted container tags cannot grow memory without bound.
+- On timeout the runner sends SIGTERM, then SIGKILL if the child has not exited; `Task` cancellation calls `terminate()` through `withTaskCancellationHandler`.
+- ImageIO metadata uses `CGImageSourceCopyPropertiesAtIndex` with `kCGImageSourceShouldCache: false`; only pixel dimensions, orientation and EXIF `DateTimeOriginal` are read. EXIF dates are parsed strictly as UTC because EXIF has no timezone.
 
 ## Where to read the code
 
