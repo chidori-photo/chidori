@@ -34,11 +34,13 @@ public struct SystemCatalogClock: CatalogClock {
 
 /// Typed failures from running a catalog index job.
 public enum IndexingError: Error, Equatable, Sendable {
-    /// The root volume is not mounted, so no folder state was changed.
+    /// The root volume is not mounted before the job starts, so no folder
+    /// state was changed.
     case volumeUnavailable
     /// Listing a folder failed; the job was interrupted for resumption.
     case fileSystemFailure(folderID: Int64, error: FileSystemError)
-    /// The volume disconnected while listing a folder; the job was interrupted.
+    /// The volume disconnected while listing a folder; the job was
+    /// interrupted so indexed items are never treated as missing.
     case volumeDisconnected(folderID: Int64)
     /// A photo/video decoder needed by the job is unavailable.
     case imageDecoderUnavailable

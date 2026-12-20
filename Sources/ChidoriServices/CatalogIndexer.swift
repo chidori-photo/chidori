@@ -161,6 +161,9 @@ public actor CatalogIndexer {
         do {
             return try fileSystem.listDirectory(atPath: path)
         } catch let error as FileSystemError {
+            if error == .unavailable {
+                throw IndexingError.volumeDisconnected(folderID: folderID)
+            }
             throw IndexingError.fileSystemFailure(folderID: folderID, error: error)
         }
     }

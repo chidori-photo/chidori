@@ -1,7 +1,5 @@
 import ChidoriDomain
 
-// Stub entry points for volume status; implementation follows failing tests.
-
 /// Whether the catalog's root volume currently has a resolved mount path.
 public enum VolumeAvailability: Equatable, Sendable {
     case available
@@ -31,7 +29,29 @@ public struct GetVolumeStatus: Sendable {
         self.mountResolver = mountResolver
     }
 
+    /// Returns the root volume's normalized identity and current availability.
+    /// - Throws: `CatalogError.rootFolderNotFound` without a root,
+    ///   `CatalogError.invalidStoredData` when the root's volume row is missing,
+    ///   or a storage error from the adapter.
     public func execute() throws -> VolumeStatus {
-        throw CatalogError.storageFailure
+        guard let root = try store.rootFolder() else {
+            throw CatalogError.rootFolderNotFound
+        }
+        guard let volume = try store.volume(id: root.volumeID) else {
+            throw CatalogError.invalidStoredData
+        }
+        guard let mountPath = mountResolver.mountPath(for: volume),
+              !mountPath.isEmpty else {
+            return VolumeStatus(
+                volumeID: volume.id,
+                identity: volume.identity,
+                availability: .unavailable
+            )
+        }
+        return VolumeStatus(
+            volumeID: volume.id,
+            identity: volume.identity,
+            availability: .available
+        )
     }
 }

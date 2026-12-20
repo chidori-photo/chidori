@@ -39,7 +39,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media handling recorded in decision 0001; video extraction benchmarked; volume-ID stability verified; full-library indexing time projected; SMB clutter, Unicode and case behavior recorded; architecture, build and test commands, and decision log current.
 
 ### M1: Catalog and indexer (3–5 weeks)
-**Status:** In progress — production SwiftPM package scaffolded; domain foundations, v1 catalog schema, Add root folder, explicit index-scope setup, persisted resumable index jobs (schema v2), folder/media catalog writes, media model, read-only filesystem adapter with volume mount resolution, still/video technical metadata readers, the resumable `CatalogIndexer` actor and grouped index-coverage query in place.
+**Status:** In progress — production SwiftPM package scaffolded; domain foundations, v1 catalog schema, Add root folder, explicit index-scope setup, persisted resumable index jobs (schema v2), folder/media catalog writes, media model, read-only filesystem adapter with volume mount resolution, still/video technical metadata readers, the resumable `CatalogIndexer` actor, grouped index-coverage query, mounted-volume status and disconnect-safe interruption in place.
 
 - SwiftPM module layout: `ChidoriDomain`, `ChidoriServices`, `ChidoriPersistence`, `ChidoriFileSystem`, `ChidoriImaging`, app target.
 - Schema and migrations: volumes, folders (with index state), media items (photo, video, unsupported), 63-bit non-negative random keys; display paths plus NFC/case-fold comparison keys; one root folder per catalog.
