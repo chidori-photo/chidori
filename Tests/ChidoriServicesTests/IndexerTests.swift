@@ -16,6 +16,45 @@ private struct TestMountResolver: VolumeMountResolver {
     }
 }
 
+private final class SwitchableMountResolver: VolumeMountResolver, @unchecked Sendable {
+    private let lock = NSLock()
+    private var currentPath: String?
+
+    init(path: String?) {
+        currentPath = path
+    }
+
+    func setPath(_ path: String?) {
+        lock.lock()
+        currentPath = path
+        lock.unlock()
+    }
+
+    func mountPath(for volume: Volume) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return currentPath
+    }
+}
+
+private final class DisconnectingDecoder: ImageDecoder, @unchecked Sendable {
+    private let resolver: SwitchableMountResolver
+
+    init(resolver: SwitchableMountResolver) {
+        self.resolver = resolver
+    }
+
+    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+        resolver.setPath(nil)
+        throw ImageDecodingError.unreadable
+    }
+
+    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+        resolver.setPath(nil)
+        throw ImageDecodingError.unreadable
+    }
+}
+
 private struct FixedClock: CatalogClock {
     let value: Int64
 
@@ -29,6 +68,13 @@ private final class TestFileSystem: FileSystem, @unchecked Sendable {
     private var entries: [String: [FileEntry]] = [:]
     private var failures: [String: FileSystemError] = [:]
     private var listed: [String] = []
+    private var beforeFailure: (@Sendable (String) -> Void)?
+
+    func setBeforeFailure(_ action: (@Sendable (String) -> Void)?) {
+        lock.lock()
+        beforeFailure = action
+        lock.unlock()
+    }
 
     func set(_ path: String, _ entries: [FileEntry]) {
         lock.lock()
@@ -53,8 +99,10 @@ private final class TestFileSystem: FileSystem, @unchecked Sendable {
         listed.append(path)
         let failure = failures[path]
         let result = entries[path] ?? []
+        let hook = failure == nil ? nil : beforeFailure
         lock.unlock()
         if let failure {
+            hook?(path)
             throw failure
         }
         return result.sorted { $0.name < $1.name }
@@ -417,18 +465,19 @@ private func makeIndexer(
     catalog: TestCatalog,
     fileSystem: TestFileSystem,
     decoder: any ImageDecoder,
-    mountResolver: TestMountResolver? = nil,
+    mountResolver: (any VolumeMountResolver)? = nil,
     mountPath: String? = nil,
     batchSize: Int = 200
 ) -> CatalogIndexer {
-    CatalogIndexer(
+    let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? TestMountResolver(
+        paths: [catalog.identity.canonicalKey: mountPath ?? testMountPath]
+    )
+    return CatalogIndexer(
         store: catalog.database,
         writer: catalog.writer,
         fileSystem: fileSystem,
         decoder: decoder,
-        mountResolver: mountResolver ?? TestMountResolver(
-            paths: [catalog.identity.canonicalKey: mountPath ?? testMountPath]
-        ),
+        mountResolver: resolvedMountResolver,
         clock: FixedClock(value: 5_000),
         randomSeed: 7,
         batchSize: batchSize
@@ -749,6 +798,210 @@ private func directory(_ name: String) -> FileEntry {
     #expect(report.indexedMediaCount == 1)
     #expect(try catalog.database.activeIndexJob() == nil)
     #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).first?.kind == .video)
+}
+
+@Test func disconnectMidJobInterruptsWithoutLosingIndexedItemsAndResumes() async throws {
+    let catalog = try makeCatalog()
+    let fileSystem = TestFileSystem()
+    let decoder = TestDecoder()
+    fileSystem.set(
+        absolute("Library"),
+        [directory("A"), file("already.jpg", size: 100, modified: 1_000)]
+    )
+    fileSystem.set(
+        absolute("Library/A"),
+        [file("later.jpg", size: 200, modified: 2_000)]
+    )
+    fileSystem.fail(absolute("Library/A"), .unavailable)
+    let job = try queueEverything(catalog)
+    let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: decoder)
+
+    do {
+        _ = try await indexer.runNextJob()
+        Issue.record("expected volumeDisconnected")
+    } catch let error as IndexingError {
+        let folders = try catalog.database.folders()
+        let child = try #require(folders.first(where: { $0.displayName == "A" }))
+        #expect(error == .volumeDisconnected(folderID: child.id))
+    }
+
+    let active = try #require(try catalog.database.activeIndexJob())
+    #expect(active.id == job.id)
+    #expect(active.status == .interrupted)
+    let foldersAfterDisconnect = try catalog.database.folders()
+    #expect(foldersAfterDisconnect.first(where: { $0.id == catalog.root.id })?.indexState == .indexed)
+    let childAfterDisconnect = try #require(
+        foldersAfterDisconnect.first(where: { $0.displayName == "A" })
+    )
+    #expect(childAfterDisconnect.indexState == .stale)
+    let rootItems = try catalog.database.mediaItems(inFolder: catalog.root.id)
+    #expect(rootItems.count == 1)
+    let original = rootItems[0]
+    #expect(original.path.lastComponent == "already.jpg")
+    #expect(try catalog.database.mediaItems(inFolder: childAfterDisconnect.id).isEmpty)
+
+    // Reconnect and resume: already indexed items keep their identity.
+    fileSystem.clearFailure(absolute("Library/A"))
+    let report = try #require(try await indexer.runNextJob())
+    #expect(report.jobID == job.id)
+    #expect(report.processedFolderCount == 1)
+    #expect(report.indexedMediaCount == 1)
+    let rootAfterResume = try catalog.database.mediaItems(inFolder: catalog.root.id)
+    #expect(rootAfterResume.count == 1)
+    #expect(rootAfterResume[0].id == original.id)
+    #expect(rootAfterResume[0].randomKey == original.randomKey)
+    #expect(rootAfterResume[0].dateAdded == original.dateAdded)
+    #expect(try catalog.database.mediaItems(inFolder: childAfterDisconnect.id).count == 1)
+    #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })
+    #expect(try catalog.database.activeIndexJob() == nil)
+    #expect(try jobStatus(catalog.database, id: job.id) == "completed")
+    #expect(fileSystem.listedPaths.filter { $0 == absolute("Library") }.count == 1)
+    #expect(fileSystem.listedPaths.filter { $0 == absolute("Library/A") }.count == 2)
+}
+
+@Test func listingNotFoundWhileStillMountedRemainsFileSystemFailure() async throws {
+    let catalog = try makeCatalog()
+    let fileSystem = TestFileSystem()
+    let decoder = TestDecoder()
+    fileSystem.set(absolute("Library"), [directory("A"), file("kept.jpg")])
+    fileSystem.set(absolute("Library/A"), [file("a.jpg")])
+    fileSystem.fail(absolute("Library/A"), .notFound)
+    let job = try queueEverything(catalog)
+    let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: decoder)
+
+    do {
+        _ = try await indexer.runNextJob()
+        Issue.record("expected fileSystemFailure")
+    } catch let error as IndexingError {
+        let child = try #require(
+            try catalog.database.folders().first(where: { $0.displayName == "A" })
+        )
+        #expect(error == .fileSystemFailure(folderID: child.id, error: .notFound))
+    }
+    let active = try #require(try catalog.database.activeIndexJob())
+    #expect(active.id == job.id)
+    #expect(active.status == .interrupted)
+    let foldersAfter = try catalog.database.folders()
+    #expect(foldersAfter.first(where: { $0.id == catalog.root.id })?.indexState == .indexed)
+    #expect(foldersAfter.first(where: { $0.displayName == "A" })?.indexState == .stale)
+    #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).count == 1)
+
+    fileSystem.clearFailure(absolute("Library/A"))
+    let report = try #require(try await indexer.runNextJob())
+    #expect(report.processedFolderCount == 1)
+    #expect(report.indexedMediaCount == 1)
+    #expect(try catalog.database.activeIndexJob() == nil)
+}
+
+@Test func listingNotFoundAfterUnmountMapsToVolumeDisconnected() async throws {
+    let catalog = try makeCatalog()
+    let fileSystem = TestFileSystem()
+    let decoder = TestDecoder()
+    let resolver = SwitchableMountResolver(path: testMountPath)
+    fileSystem.set(absolute("Library"), [directory("A"), file("kept.jpg")])
+    fileSystem.set(absolute("Library/A"), [file("a.jpg")])
+    fileSystem.fail(absolute("Library/A"), .notFound)
+    fileSystem.setBeforeFailure { path in
+        if path.hasSuffix("/A") {
+            resolver.setPath(nil)
+        }
+    }
+    let job = try queueEverything(catalog)
+    let indexer = makeIndexer(
+        catalog: catalog,
+        fileSystem: fileSystem,
+        decoder: decoder,
+        mountResolver: resolver
+    )
+    do {
+        _ = try await indexer.runNextJob()
+        Issue.record("expected volumeDisconnected")
+    } catch let error as IndexingError {
+        let child = try #require(
+            try catalog.database.folders().first(where: { $0.displayName == "A" })
+        )
+        #expect(error == .volumeDisconnected(folderID: child.id))
+    }
+    let active = try #require(try catalog.database.activeIndexJob())
+    #expect(active.id == job.id)
+    #expect(active.status == .interrupted)
+    #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).count == 1)
+}
+
+@Test func disconnectDuringDecodeStopsUnsupportedFallbackAndInterrupts() async throws {
+    let catalog = try makeCatalog()
+    let fileSystem = TestFileSystem()
+    let resolver = SwitchableMountResolver(path: testMountPath)
+    fileSystem.set(absolute("Library"), [file("photo.jpg")])
+    let job = try queueEverything(catalog)
+    let indexer = makeIndexer(
+        catalog: catalog,
+        fileSystem: fileSystem,
+        decoder: DisconnectingDecoder(resolver: resolver),
+        mountResolver: resolver
+    )
+    await #expect(throws: IndexingError.volumeDisconnected(folderID: catalog.root.id)) {
+        _ = try await indexer.runNextJob()
+    }
+    let active = try #require(try catalog.database.activeIndexJob())
+    #expect(active.id == job.id)
+    #expect(active.status == .interrupted)
+    let rootAfter = try #require(try catalog.database.folders().first(where: { $0.id == catalog.root.id }))
+    #expect(rootAfter.indexState == .stale)
+    // The disconnected photo must not be persisted as a false unsupported item.
+    #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).isEmpty)
+
+    resolver.setPath(testMountPath)
+    let resumed = makeIndexer(
+        catalog: catalog,
+        fileSystem: fileSystem,
+        decoder: TestDecoder(),
+        mountResolver: resolver
+    )
+    let report = try #require(try await resumed.runNextJob())
+    #expect(report.jobID == job.id)
+    #expect(report.processedFolderCount == 1)
+    #expect(report.indexedMediaCount == 1)
+    let items = try catalog.database.mediaItems(inFolder: catalog.root.id)
+    #expect(items.count == 1)
+    #expect(items.first?.kind == .photo)
+    #expect(try catalog.database.activeIndexJob() == nil)
+}
+
+@Test func missingVolumeRecoversOrphanedRunningJob() async throws {
+    let catalog = try makeCatalog()
+    let fileSystem = TestFileSystem()
+    fileSystem.set(absolute("Library"), [file("a.jpg")])
+    let job = try queueEverything(catalog)
+    _ = try catalog.database.startNextIndexJob()
+    let orphan = try #require(try catalog.database.activeIndexJob())
+    #expect(orphan.status == .running)
+
+    let indexer = makeIndexer(
+        catalog: catalog,
+        fileSystem: fileSystem,
+        decoder: TestDecoder(),
+        mountResolver: TestMountResolver(paths: [:])
+    )
+    await #expect(throws: IndexingError.volumeUnavailable) {
+        _ = try await indexer.runNextJob()
+    }
+    let active = try #require(try catalog.database.activeIndexJob())
+    #expect(active.id == job.id)
+    #expect(active.status == .interrupted)
+    #expect(try catalog.database.folders().first?.indexState == .stale)
+    #expect(fileSystem.listedPaths.isEmpty)
+
+    let resumed = makeIndexer(
+        catalog: catalog,
+        fileSystem: fileSystem,
+        decoder: TestDecoder()
+    )
+    let report = try #require(try await resumed.runNextJob())
+    #expect(report.jobID == job.id)
+    #expect(report.processedFolderCount == 1)
+    #expect(try catalog.database.activeIndexJob() == nil)
+    #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })
 }
 
 @Test func runNextJobReturnsNilWithoutQueuedWork() async throws {

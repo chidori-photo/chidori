@@ -191,10 +191,11 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 |---|---|
 | Root folder | The single folder on the NAS added in place with "Add root folder" for an MVP catalog. No Import dialog and no copy or move of files. After adding it, the user chooses an index scope to start with. |
 | Index scope | The part of the root folder queued for indexing: either the whole root ("Index everything") or selected folders and their descendants. Only selected scope is indexed; unselected folders remain Not indexed and can be queued later. |
-| Index state | A folder's coverage state: `notIndexed`, `indexing`, `indexed` or `stale`. Distinct from a volume's online/offline state. |
+| Index state | A folder's coverage state: `notIndexed`, `indexing`, `indexed` or `stale`. Distinct from a volume's availability. |
 | Index job | A persisted, resumable record of an explicit index scope (`everything` or selected folders). Its status is `queued`, `running`, `interrupted` or `completed`; at most one job is active at a time and completed jobs stay as history. |
 | Partial coverage | The honest catalog state before the whole root is indexed: counts, search, filters and smart collections cover indexed folders only and must indicate that the rest is not indexed. |
-| Volume | A mounted storage location tracked by a stable ID; its online/offline state is observed by `VolumeMonitor`. |
+| Volume | A storage location tracked by a stable ID; `GetVolumeStatus` reports whether its mount path currently resolves (`available`/`unavailable`). Mount path is session data; a future `VolumeMonitor` adds mount notifications. |
+| Volume availability | Whether the catalog's root volume currently resolves to an absolute, usable mount path: `available` or `unavailable`. Distinct from folder index state and from a missing media file. |
 | Folder | A directory in the root-folder tree; subfolders can appear as tiles before media items in the grid. Unindexed folders are shown as Not indexed, not as empty folders. |
 | Catalog | The local SQLite database on the Mac's SSD; the source of truth for everything the user adds. Never stored on the NAS. |
 | Media item | One indexed regular non-junk file: a photo, video or unsupported file. |

@@ -50,11 +50,13 @@ public actor CatalogIndexer {
 
     /// Starts and completes the next queued or interrupted job, if any.
     ///
-    /// Returns nil when there is no queued or interrupted job. Before changing
-    /// folder state, the root volume's mount path is resolved; an unmounted
-    /// volume throws `IndexingError.volumeUnavailable` and leaves the job as
-    /// queued or interrupted. Errors and cancellation during processing
-    /// interrupt the job before being rethrown.
+    /// Returns nil when there is no queued or interrupted job. A job found
+    /// already `running` is treated as an orphan and interrupted first, making
+    /// its in-progress folders stale. Before starting the job, the root
+    /// volume's absolute mount path is resolved; an unmounted volume throws
+    /// `IndexingError.volumeUnavailable` and leaves a queued or interrupted
+    /// job unchanged (an orphan stays interrupted and resumable). Errors and
+    /// cancellation during processing interrupt the job before being rethrown.
     public func runNextJob() async throws -> IndexingReport? {
         try Task.checkCancellation()
         guard let active = try store.activeIndexJob() else {
@@ -82,7 +84,7 @@ public actor CatalogIndexer {
         guard let volume = try store.volume(id: root.volumeID) else {
             throw CatalogError.invalidStoredData
         }
-        guard let mountPath = mountResolver.mountPath(for: volume), !mountPath.isEmpty else {
+        guard let mountPath = VolumeMountPath.resolve(volume, using: mountResolver) else {
             throw IndexingError.volumeUnavailable
         }
         guard let job = try writer.startNextIndexJob() else {
@@ -114,13 +116,15 @@ public actor CatalogIndexer {
                 nextFolderIndex += 1
                 let listed = try listEntries(
                     at: Self.absolutePath(mountPath: mountPath, relative: folder.path),
-                    folderID: folder.id
+                    folderID: folder.id,
+                    volume: volume,
+                    mountPath: mountPath
                 )
                 let contents = try await indexFolderContents(
                     folder: folder,
                     entries: listed,
                     mountPath: mountPath,
-                    volumeID: root.volumeID
+                    volume: volume
                 )
                 _ = try writer.markFolderIndexed(folderID: folder.id)
                 processedFolders += 1
@@ -147,6 +151,7 @@ public actor CatalogIndexer {
             // running and need recovery.
             do {
                 guard let interrupted = try writer.interruptActiveIndexJob(),
+                      interrupted.id == job.id,
                       interrupted.status == .interrupted else {
                     throw IndexingError.interruptionFailed
                 }
@@ -157,10 +162,21 @@ public actor CatalogIndexer {
         }
     }
 
-    private func listEntries(at path: String, folderID: Int64) throws -> [FileEntry] {
+    /// Lists a folder, distinguishing a genuine filesystem error from a volume
+    /// that unmounted or remounted while the job was running.
+    private func listEntries(
+        at path: String,
+        folderID: Int64,
+        volume: Volume,
+        mountPath: String
+    ) throws -> [FileEntry] {
         do {
             return try fileSystem.listDirectory(atPath: path)
         } catch let error as FileSystemError {
+            let stillMounted = VolumeMountPath.resolve(volume, using: mountResolver) == mountPath
+            if error == .unavailable || !stillMounted {
+                throw IndexingError.volumeDisconnected(folderID: folderID)
+            }
             throw IndexingError.fileSystemFailure(folderID: folderID, error: error)
         }
     }
@@ -169,7 +185,7 @@ public actor CatalogIndexer {
         folder: Folder,
         entries: [FileEntry],
         mountPath: String,
-        volumeID: Int64
+        volume: Volume
     ) async throws -> FolderIndexResult {
         // Sort by entry name so folder discovery and media batches are
         // deterministic even if a filesystem adapter returns unsorted results.
@@ -187,7 +203,7 @@ public actor CatalogIndexer {
             // Newly discovered descendants are immediately part of this job's
             // scope and must start as indexing so completion can succeed.
             let child = try writer.upsertFolder(
-                volumeID: volumeID,
+                volumeID: volume.id,
                 parentID: folder.id,
                 path: childPath,
                 indexState: .indexing
@@ -209,10 +225,13 @@ public actor CatalogIndexer {
             let absolutePath = Self.absolutePath(mountPath: mountPath, relative: relativePath)
             let resolved = try await resolveMedia(
                 entryName: entry.name,
-                absolutePath: absolutePath
+                absolutePath: absolutePath,
+                folderID: folder.id,
+                volume: volume,
+                mountPath: mountPath
             )
             let draft = try MediaItemDraft(
-                volumeID: volumeID,
+                volumeID: volume.id,
                 folderID: folder.id,
                 kind: resolved.kind,
                 path: relativePath,
@@ -238,7 +257,10 @@ public actor CatalogIndexer {
 
     private func resolveMedia(
         entryName: String,
-        absolutePath: String
+        absolutePath: String,
+        folderID: Int64,
+        volume: Volume,
+        mountPath: String
     ) async throws -> (kind: MediaKind, metadata: TechnicalMetadata) {
         switch EntryClassifier.mediaKind(forFileName: entryName) {
         case .photo:
@@ -250,6 +272,7 @@ public actor CatalogIndexer {
             } catch is CancellationError {
                 throw CancellationError()
             } catch is ImageDecodingError {
+                try ensureStillMounted(volume: volume, mountPath: mountPath, folderID: folderID)
                 // Undecodable or timed-out photos remain visible as unsupported
                 // items instead of disappearing from the catalog.
                 return (.unsupported, .unsupported)
@@ -263,10 +286,25 @@ public actor CatalogIndexer {
             } catch is CancellationError {
                 throw CancellationError()
             } catch is ImageDecodingError {
+                try ensureStillMounted(volume: volume, mountPath: mountPath, folderID: folderID)
                 return (.unsupported, .unsupported)
             }
         case .unsupported:
             return (.unsupported, .unsupported)
+        }
+    }
+
+    /// A decode failure is only treated as an unsupported-file fallback when
+    /// the volume is still mounted at the same path; otherwise it may be a
+    /// disconnect and must interrupt the job instead of persisting a false
+    /// unsupported item.
+    private func ensureStillMounted(
+        volume: Volume,
+        mountPath: String,
+        folderID: Int64
+    ) throws {
+        guard VolumeMountPath.resolve(volume, using: mountResolver) == mountPath else {
+            throw IndexingError.volumeDisconnected(folderID: folderID)
         }
     }
 
