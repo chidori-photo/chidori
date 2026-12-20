@@ -1,0 +1,263 @@
+import ChidoriDomain
+
+/// Runs queued or interrupted catalog index jobs against the mounted volume.
+///
+/// The actor owns the only indexing loop, so folder listings, decoder calls and
+/// catalog writes are serialized. Each folder is processed parent-first: its
+/// direct child folders are registered as `indexing`, its regular media files
+/// are decoded and upserted in bounded batches, and then the folder is marked
+/// `indexed`. On cancellation or failure the running job is interrupted so
+/// in-progress folders become `stale` and a later call resumes unfinished
+/// folders without re-walking already indexed ones.
+public actor CatalogIndexer {
+    private let store: any CatalogStore
+    private let writer: any CatalogWriter
+    private let fileSystem: any FileSystem
+    private let decoder: any ImageDecoder
+    private let mountResolver: any VolumeMountResolver
+    private let clock: any CatalogClock
+    private let batchSize: Int
+    private var randomGenerator: SplitMix64
+
+    /// Creates an indexer with injected I/O, clock and deterministic random seed.
+    ///
+    /// `randomSeed` seeds SplitMix64 for new item random keys; existing items
+    /// keep their persisted keys on upsert. `batchSize` is clamped to at least 1.
+    public init(
+        store: any CatalogStore,
+        writer: any CatalogWriter,
+        fileSystem: any FileSystem,
+        decoder: any ImageDecoder,
+        mountResolver: any VolumeMountResolver,
+        clock: any CatalogClock,
+        randomSeed: UInt64,
+        batchSize: Int = 200
+    ) {
+        self.store = store
+        self.writer = writer
+        self.fileSystem = fileSystem
+        self.decoder = decoder
+        self.mountResolver = mountResolver
+        self.clock = clock
+        self.batchSize = max(1, batchSize)
+        self.randomGenerator = SplitMix64(seed: randomSeed)
+    }
+
+    /// Starts and completes the next queued or interrupted job, if any.
+    ///
+    /// Returns nil when there is no queued or interrupted job. Before changing
+    /// folder state, the root volume's mount path is resolved; an unmounted
+    /// volume throws `IndexingError.volumeUnavailable` and leaves the job as
+    /// queued or interrupted. Errors and cancellation during processing
+    /// interrupt the job before being rethrown.
+    public func runNextJob() async throws -> IndexingReport? {
+        try Task.checkCancellation()
+        guard let active = try store.activeIndexJob(),
+              active.status == .queued || active.status == .interrupted else {
+            return nil
+        }
+        guard let root = try store.rootFolder() else {
+            throw CatalogError.rootFolderNotFound
+        }
+        guard root.id == active.rootID else {
+            throw CatalogError.invalidStoredData
+        }
+        guard let volume = try store.volume(id: root.volumeID) else {
+            throw CatalogError.invalidStoredData
+        }
+        guard let mountPath = mountResolver.mountPath(for: volume), !mountPath.isEmpty else {
+            throw IndexingError.volumeUnavailable
+        }
+        guard let job = try writer.startNextIndexJob() else {
+            return nil
+        }
+
+        var processedFolders = 0
+        var mediaCount = 0
+        do {
+            while true {
+                try Task.checkCancellation()
+                let folders = try store.folders()
+                let covered = try job.scope.coveredFolderIDs(
+                    rootID: job.rootID,
+                    folders: folders
+                )
+                guard let folder = folders
+                    .filter({ covered.contains($0.id) && $0.indexState == .indexing })
+                    .min(by: { $0.id < $1.id }) else {
+                    break
+                }
+                let listed = try listEntries(
+                    at: Self.absolutePath(mountPath: mountPath, relative: folder.path),
+                    folderID: folder.id
+                )
+                let folderMediaCount = try await indexFolderContents(
+                    folder: folder,
+                    entries: listed,
+                    mountPath: mountPath,
+                    volumeID: root.volumeID
+                )
+                _ = try writer.markFolderIndexed(folderID: folder.id)
+                processedFolders += 1
+                mediaCount += folderMediaCount
+            }
+            try Task.checkCancellation()
+            guard let completed = try writer.completeActiveIndexJob() else {
+                throw CatalogError.storageFailure
+            }
+            return IndexingReport(
+                jobID: completed.id,
+                processedFolderCount: processedFolders,
+                indexedMediaCount: mediaCount
+            )
+        } catch {
+            // Persist partial progress as interrupted/stale so the next call
+            // can resume without re-walking completed folders.
+            _ = try? writer.interruptActiveIndexJob()
+            throw error
+        }
+    }
+
+    private func listEntries(at path: String, folderID: Int64) throws -> [FileEntry] {
+        do {
+            return try fileSystem.listDirectory(atPath: path)
+        } catch let error as FileSystemError {
+            throw IndexingError.fileSystemFailure(folderID: folderID, error: error)
+        }
+    }
+
+    private func indexFolderContents(
+        folder: Folder,
+        entries: [FileEntry],
+        mountPath: String,
+        volumeID: Int64
+    ) async throws -> Int {
+        // Sort by entry name so folder discovery and media batches are
+        // deterministic even if a filesystem adapter returns unsorted results.
+        let sortedEntries = entries.sorted { $0.name < $1.name }
+
+        for entry in sortedEntries {
+            try Task.checkCancellation()
+            guard entry.kind == .directory, !EntryClassifier.isJunk(name: entry.name) else {
+                continue
+            }
+            guard let childPath = Self.childPath(of: folder.path, component: entry.name) else {
+                continue
+            }
+            // Newly discovered descendants are immediately part of this job's
+            // scope and must start as indexing so completion can succeed.
+            _ = try writer.upsertFolder(
+                volumeID: volumeID,
+                parentID: folder.id,
+                path: childPath,
+                indexState: .indexing
+            )
+        }
+
+        var drafts: [MediaItemDraft] = []
+        drafts.reserveCapacity(min(batchSize, 1024))
+        var mediaCount = 0
+        for entry in sortedEntries {
+            try Task.checkCancellation()
+            guard entry.kind == .regularFile, !EntryClassifier.isJunk(name: entry.name) else {
+                continue
+            }
+            guard let relativePath = Self.childPath(of: folder.path, component: entry.name) else {
+                continue
+            }
+            let absolutePath = Self.absolutePath(mountPath: mountPath, relative: relativePath)
+            let resolved = try await resolveMedia(
+                entryName: entry.name,
+                absolutePath: absolutePath
+            )
+            let draft = try MediaItemDraft(
+                volumeID: volumeID,
+                folderID: folder.id,
+                kind: resolved.kind,
+                path: relativePath,
+                randomKey: randomGenerator.nextRandomKey(),
+                metadata: resolved.metadata,
+                fileSize: max(0, entry.fileSize ?? 0),
+                modifiedAt: entry.modifiedAt ?? 0,
+                dateAdded: clock.nowMilliseconds()
+            )
+            drafts.append(draft)
+            if drafts.count >= batchSize {
+                try writer.upsertMediaItems(drafts)
+                mediaCount += drafts.count
+                drafts.removeAll(keepingCapacity: true)
+            }
+        }
+        if !drafts.isEmpty {
+            try writer.upsertMediaItems(drafts)
+            mediaCount += drafts.count
+        }
+        return mediaCount
+    }
+
+    private func resolveMedia(
+        entryName: String,
+        absolutePath: String
+    ) async throws -> (kind: MediaKind, metadata: TechnicalMetadata) {
+        switch EntryClassifier.mediaKind(forFileName: entryName) {
+        case .photo:
+            do {
+                let metadata = try await decoder.photoMetadata(atPath: absolutePath)
+                return (.photo, .photo(metadata))
+            } catch ImageDecodingError.toolUnavailable {
+                throw IndexingError.imageDecoderUnavailable
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch is ImageDecodingError {
+                // Undecodable or timed-out photos remain visible as unsupported
+                // items instead of disappearing from the catalog.
+                return (.unsupported, .unsupported)
+            }
+        case .video:
+            do {
+                let metadata = try await decoder.videoMetadata(atPath: absolutePath)
+                return (.video, .video(metadata))
+            } catch ImageDecodingError.toolUnavailable {
+                throw IndexingError.imageDecoderUnavailable
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch is ImageDecodingError {
+                return (.unsupported, .unsupported)
+            }
+        case .unsupported:
+            return (.unsupported, .unsupported)
+        }
+    }
+
+    /// Joins the volume mount path with a root-relative display path.
+    private static func absolutePath(mountPath: String, relative: RelativePath) -> String {
+        let scalars = Array(mountPath.unicodeScalars)
+        var count = scalars.count
+        while count > 1 && scalars[count - 1] == "/" {
+            count -= 1
+        }
+        var base = ""
+        for scalar in scalars[..<count] {
+            base.unicodeScalars.append(scalar)
+        }
+        if base == "/" {
+            return "/" + relative.displayPath
+        }
+        return base + "/" + relative.displayPath
+    }
+
+    /// Builds a direct child path from a filesystem entry name.
+    ///
+    /// Entry names come from the NAS and are untrusted: names containing `/`,
+    /// empty names, and `.`/`..` are rejected as malformed rather than treated
+    /// as multi-component paths.
+    private static func childPath(of parent: RelativePath, component: String) -> RelativePath? {
+        guard !component.isEmpty,
+              component != ".",
+              component != "..",
+              !component.unicodeScalars.contains("/") else {
+            return nil
+        }
+        return try? RelativePath(parent.displayPath + "/" + component)
+    }
+}

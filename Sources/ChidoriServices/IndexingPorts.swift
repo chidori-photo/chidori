@@ -54,39 +54,3 @@ public struct IndexingReport: Equatable, Sendable {
         self.indexedMediaCount = indexedMediaCount
     }
 }
-
-// Stub entry point for CatalogIndexer; implementation follows failing tests.
-public actor CatalogIndexer {
-    private let store: any CatalogStore
-    private let writer: any CatalogWriter
-    private let fileSystem: any FileSystem
-    private let decoder: any ImageDecoder
-    private let mountResolver: any VolumeMountResolver
-    private let clock: any CatalogClock
-    private let randomSeed: UInt64
-    private let batchSize: Int
-
-    public init(
-        store: any CatalogStore,
-        writer: any CatalogWriter,
-        fileSystem: any FileSystem,
-        decoder: any ImageDecoder,
-        mountResolver: any VolumeMountResolver,
-        clock: any CatalogClock,
-        randomSeed: UInt64,
-        batchSize: Int = 200
-    ) {
-        self.store = store
-        self.writer = writer
-        self.fileSystem = fileSystem
-        self.decoder = decoder
-        self.mountResolver = mountResolver
-        self.clock = clock
-        self.randomSeed = randomSeed
-        self.batchSize = batchSize
-    }
-
-    public func runNextJob() async throws -> IndexingReport? {
-        nil
-    }
-}
