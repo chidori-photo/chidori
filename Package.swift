@@ -1,0 +1,35 @@
+// swift-tools-version: 6.0
+// Production package manifest for chidori. The M0 measurement package lives
+// separately in spikes/m0 and is never imported by these modules.
+import PackageDescription
+
+let package = Package(
+    name: "Chidori",
+    platforms: [.macOS(.v14)],
+    products: [
+        // Libraries for the hexagonal modules; the executable is the app target.
+        .library(name: "ChidoriDomain", targets: ["ChidoriDomain"]),
+        .library(name: "ChidoriServices", targets: ["ChidoriServices"]),
+        .library(name: "ChidoriPersistence", targets: ["ChidoriPersistence"]),
+        .library(name: "ChidoriFileSystem", targets: ["ChidoriFileSystem"]),
+        .library(name: "ChidoriImaging", targets: ["ChidoriImaging"]),
+        .executable(name: "Chidori", targets: ["ChidoriApp"]),
+    ],
+    targets: [
+        // Pure rules and value types: no I/O, SQL, async, clock or randomness.
+        .target(name: "ChidoriDomain"),
+        // Use cases, actors and the port protocols they call.
+        .target(name: "ChidoriServices", dependencies: ["ChidoriDomain"]),
+        // Adapters depend on the core ports and domain types, never on each other.
+        .target(name: "ChidoriPersistence", dependencies: ["ChidoriDomain", "ChidoriServices"]),
+        .target(name: "ChidoriFileSystem", dependencies: ["ChidoriDomain", "ChidoriServices"]),
+        .target(name: "ChidoriImaging", dependencies: ["ChidoriDomain", "ChidoriServices"]),
+        // App target: AppKit/SwiftUI views, composition root and lifecycle (UI lands later).
+        .executableTarget(
+            name: "ChidoriApp",
+            dependencies: ["ChidoriDomain", "ChidoriServices"]
+        ),
+    ],
+    // Swift 6 strict concurrency from the start.
+    swiftLanguageModes: [.v6]
+)

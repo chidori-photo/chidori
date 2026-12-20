@@ -27,6 +27,8 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 **Goal:** use chidori every day to browse and label the real library.
 
 ### M0: Spike the hard parts (2–4 weeks)
+**Status:** Complete — benchmark results are in [docs/benchmarks/m0.md](benchmarks/m0.md); decisions 0001–0015 are settled.
+
 - Swift fundamentals and a small AppKit tutorial.
 - `NSCollectionView` with a custom uniform-grid layout scrolling 3.5M fake items.
 - Use [decision 0001](decisions/0001-media-handling.md) for media types before designing the GRDB schema.
@@ -37,6 +39,8 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media handling recorded in decision 0001; video extraction benchmarked; volume-ID stability verified; full-library indexing time projected; SMB clutter, Unicode and case behavior recorded; architecture, build and test commands, and decision log current.
 
 ### M1: Catalog and indexer (3–5 weeks)
+**Status:** In progress — production SwiftPM package scaffolded; domain foundations first.
+
 - SwiftPM module layout: `ChidoriDomain`, `ChidoriServices`, `ChidoriPersistence`, `ChidoriFileSystem`, `ChidoriImaging`, app target.
 - Schema and migrations: volumes, folders (with index state), media items (photo, video, unsupported), 63-bit positive random keys; display paths plus NFC/case-fold comparison keys; one root folder per catalog.
 - "Add root folder" sets the catalog's single root; lightweight index-scope setup lets the user choose "Index everything" or selected folders/subtrees to index first, with unselected folders shown as Not indexed and indexable later ([decision 0015](decisions/0015-index-scope.md)); resumable indexing with batched inserts; secondary indexes built after the first bulk load.
@@ -158,11 +162,8 @@ Each decision is recorded in `docs/decisions/` by its deadline.
 
 **Before M1:** none. Volume identity ([decision 0013](decisions/0013-volume-identity-on-smb.md)) and backup schedule/retention ([decision 0014](decisions/0014-backup-schedule-and-retention.md)) are settled.
 
-## First two weeks
-1. Install Xcode; work through Swift fundamentals and a small AppKit tutorial.
-2. Build the `NSCollectionView` spike with 3.5M fake IDs and colored placeholder cells.
-3. Use the spike commands in `AGENTS.md` for the measurement workspace and record results in `docs/benchmarks/m0.md`; review `docs/ARCHITECTURE.md` and decision 0001 for the spikes.
-4. Add GRDB; create the first tables using the media decision; fill them with 3.5M synthetic rows; time the key queries.
-5. Benchmark ImageIO thumbnails on 200 real NAS files in the formats from decision 0001.
-6. Time a directory walk of one large NAS folder tree; record counts, metadata latency and the projected 3.5M-file time; check volume-ID stability across unmount/remount and record Unicode, case and OS/NAS clutter on the share.
-7. Write the decision log in `docs/decisions/` and settle the remaining decisions needed before M1.
+## First two weeks (M1 start)
+1. Production SwiftPM package with the `Chidori*` modules and app target; record exact build, test and lint commands in `AGENTS.md`.
+2. Write BDD scenarios in `features/` and test-first `ChidoriDomain` foundations: canonical paths, ratings and labels, random keys and folder index state.
+3. Add the first GRDB schema and migrations (volumes, folders with index state, media items, random keys), then the resumable indexer with explicit index scope and progress/coverage.
+4. Build "Add root folder" and index-scope onboarding; prove partial results are browsable, interruption-safe and honest about coverage.

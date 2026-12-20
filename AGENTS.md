@@ -4,7 +4,7 @@ Guidance for coding agents working on chidori, a macOS app for browsing, labelin
 
 ## Status
 
-chidori is pre-M0: the repository holds the product brief, roadmap and this guidance, with no code or build tooling yet. [docs/ROADMAP.md](docs/ROADMAP.md) holds milestones M0–M5, exit criteria, schedule risks and the decision log; [PRODUCT.md](PRODUCT.md) holds what chidori is and isn't. Work follows the roadmap in order unless the maintainer redirects it. New ideas go to "Later" in the roadmap unless they replace something.
+chidori is at the start of M1: the M0 spikes are complete, decisions 0001–0015 are settled, and the production SwiftPM package is scaffolded with the pure `ChidoriDomain` foundations landing first. [docs/ROADMAP.md](docs/ROADMAP.md) holds milestones M0–M5, exit criteria, schedule risks and the decision log; [PRODUCT.md](PRODUCT.md) holds what chidori is and isn't. Work follows the roadmap in order unless the maintainer redirects it. New ideas go to "Later" in the roadmap unless they replace something.
 
 ## Read first
 
@@ -19,10 +19,12 @@ Each fact lives in one file. Link to it rather than copying it. `DESIGN.md` (lay
 
 ## Commands
 
-The production SwiftPM package lands in M1. The M0 measurement workspace is separate throwaway code in `spikes/m0` and must never be imported by production modules.
+The production SwiftPM package lives at the repository root. The M0 measurement workspace is separate throwaway code in `spikes/m0` and must never be imported by production modules.
 
 | Command | Does |
 |---|---|
+| `swift build` | Build the production package (debug) |
+| `swift run Chidori` | Run the app target placeholder (UI lands in M2/M3) |
 | `swift build --package-path spikes/m0` | Build the M0 measurement workspace (debug) |
 | `swift test --package-path spikes/m0` | Run the M0 workspace tests (Swift Testing) |
 | `swift run --package-path spikes/m0 M0Spikes` | Run the workspace toolchain probe |
