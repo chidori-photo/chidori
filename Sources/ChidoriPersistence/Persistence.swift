@@ -596,7 +596,7 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
 
     /// Schema migrations in order. GRDB records each migration identifier in
     /// its own table, so only new migrations run on an existing catalog.
-    private static var migrator: DatabaseMigrator {
+    static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("v1_catalog_schema") { db in
             // All tables are STRICT: SQLite rejects a TEXT or REAL value in an

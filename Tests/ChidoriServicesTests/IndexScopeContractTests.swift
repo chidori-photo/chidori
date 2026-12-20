@@ -117,6 +117,7 @@ private func assertPlanConflictRollsBack(
     }
     #expect(try state(of: first.id, in: catalog) == .notIndexed)
     #expect(try state(of: second.id, in: catalog) == .indexed)
+    #expect(try catalog.activeIndexJob() == nil)
 }
 
 @Test func fakeCatalogPlanConflictRollsBack() throws {

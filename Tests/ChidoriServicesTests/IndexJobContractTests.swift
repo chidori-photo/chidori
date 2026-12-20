@@ -169,16 +169,69 @@ private func assertScopeMustBeCoveredByPlan(
 ) throws {
     let root = try addRoot(to: catalog)
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
-    let plan = IndexScopePlan(
+    let sibling = try catalog.seedFolder(parentID: root.id, path: "Library/B", indexState: .notIndexed)
+    let grandchild = try catalog.seedFolder(
+        parentID: child.id,
+        path: "Library/A/G",
+        indexState: .notIndexed
+    )
+
+    // Selected folder is not in the plan.
+    let rootOnlyPlan = IndexScopePlan(
         coveredFolderIDs: [root.id],
         changes: [FolderIndexChange(folderID: root.id, from: .notIndexed, to: .indexing)]
     )
-
     #expect(throws: CatalogError.invalidIndexScopePlan) {
-        _ = try catalog.applyIndexScopePlan(plan, scope: try IndexScope.folders([child.id]))
+        _ = try catalog.applyIndexScopePlan(rootOnlyPlan, scope: try IndexScope.folders([child.id]))
     }
+
+    // Plan covers an unselected sibling: must not silently index it.
+    let extraSiblingPlan = IndexScopePlan(
+        coveredFolderIDs: [child.id, sibling.id],
+        changes: [
+            FolderIndexChange(folderID: child.id, from: .notIndexed, to: .indexing),
+            FolderIndexChange(folderID: sibling.id, from: .notIndexed, to: .indexing),
+        ]
+    )
+    #expect(throws: CatalogError.invalidIndexScopePlan) {
+        _ = try catalog.applyIndexScopePlan(extraSiblingPlan, scope: try IndexScope.folders([child.id]))
+    }
+
+    // Plan omits a known descendant that the scope covers.
+    let missingDescendantPlan = IndexScopePlan(
+        coveredFolderIDs: [child.id],
+        changes: [FolderIndexChange(folderID: child.id, from: .notIndexed, to: .indexing)]
+    )
+    #expect(throws: CatalogError.invalidIndexScopePlan) {
+        _ = try catalog.applyIndexScopePlan(missingDescendantPlan, scope: try IndexScope.folders([child.id]))
+    }
+
+    // Exact coverage but one covered folder has no planned change.
+    let missingChangePlan = IndexScopePlan(
+        coveredFolderIDs: [root.id, child.id, sibling.id, grandchild.id],
+        changes: [
+            FolderIndexChange(folderID: root.id, from: .notIndexed, to: .indexing),
+            FolderIndexChange(folderID: child.id, from: .notIndexed, to: .indexing),
+            FolderIndexChange(folderID: sibling.id, from: .notIndexed, to: .indexing),
+        ]
+    )
+    #expect(throws: CatalogError.invalidIndexScopePlan) {
+        _ = try catalog.applyIndexScopePlan(missingChangePlan, scope: .everything)
+    }
+
+    // Everything scope with a partial plan.
+    let partialEverythingPlan = IndexScopePlan(
+        coveredFolderIDs: [root.id],
+        changes: [FolderIndexChange(folderID: root.id, from: .notIndexed, to: .indexing)]
+    )
+    #expect(throws: CatalogError.invalidIndexScopePlan) {
+        _ = try catalog.applyIndexScopePlan(partialEverythingPlan, scope: .everything)
+    }
+
     #expect(try catalog.activeIndexJob() == nil)
-    #expect(try folderState(root.id, in: catalog) == .notIndexed)
+    for folderID in [root.id, child.id, sibling.id, grandchild.id] {
+        #expect(try folderState(folderID, in: catalog) == .notIndexed)
+    }
 }
 
 @Test func fakeCatalogRejectsScopeOutsidePlan() throws {
@@ -187,4 +240,50 @@ private func assertScopeMustBeCoveredByPlan(
 
 @Test func grdbCatalogRejectsScopeOutsidePlan() throws {
     try assertScopeMustBeCoveredByPlan(try CatalogDatabase(path: ":memory:"))
+}
+
+private func assertResumeIndexesNewDescendants(
+    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
+) throws {
+    let root = try addRoot(to: catalog)
+    let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
+
+    let choose = ChooseIndexScope(store: catalog, writer: catalog)
+    _ = try choose.execute(try IndexScope.folders([child.id]))
+    _ = try catalog.startNextIndexJob()
+    _ = try catalog.interruptActiveIndexJob()
+
+    // A descendant discovered while the job was interrupted is covered by the
+    // selected subtree; resuming must bring it into indexing.
+    let discovered = try catalog.seedFolder(parentID: child.id, path: "Library/A/New", indexState: .notIndexed)
+    _ = try catalog.startNextIndexJob()
+    #expect(try folderState(discovered.id, in: catalog) == .indexing)
+
+    _ = try catalog.markFolderIndexed(folderID: child.id)
+    _ = try catalog.markFolderIndexed(folderID: discovered.id)
+    #expect(try catalog.completeActiveIndexJob()?.status == .completed)
+
+    // A descendant discovered while a queued job waits for its turn is covered too.
+    _ = try choose.execute(.everything)
+    let queuedDiscovery = try catalog.seedFolder(
+        parentID: root.id,
+        path: "Library/A/Queued",
+        indexState: .notIndexed
+    )
+    _ = try catalog.startNextIndexJob()
+    #expect(try folderState(queuedDiscovery.id, in: catalog) == .indexing)
+
+    let allFolders = try catalog.folders()
+    for folder in allFolders where folder.indexState == .indexing {
+        _ = try catalog.markFolderIndexed(folderID: folder.id)
+    }
+    #expect(try catalog.completeActiveIndexJob()?.status == .completed)
+}
+
+@Test func fakeCatalogResumeIndexesNewDescendants() throws {
+    try assertResumeIndexesNewDescendants(FakeCatalog())
+}
+
+@Test func grdbCatalogResumeIndexesNewDescendants() throws {
+    try assertResumeIndexesNewDescendants(try CatalogDatabase(path: ":memory:"))
 }
