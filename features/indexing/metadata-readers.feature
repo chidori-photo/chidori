@@ -21,12 +21,23 @@ Feature: Technical metadata readers
     Given ffprobe JSON with width, height, codec, duration and creation time
     When I parse the metadata
     Then I get dimensions, codec, duration in milliseconds and capture date
-    And malformed or invalid metadata fails with a typed error
+    And malformed JSON fails with an unreadable error
+    And wrong field types, booleans, overflowing dimensions, negative durations, invalid codecs, and impossible, whitespace-padded or missing-timezone creation dates fail with an invalid metadata error
 
   @imaging
-  Scenario: Missing probe tools and slow probes fail without blocking
+  Scenario: Missing probe tools, nonzero exits and slow probes fail without blocking
     Given a configured ffprobe path that does not exist
     When I read video metadata
     Then the read fails as tool unavailable
+    Given a probe process that exits nonzero
+    When I read video metadata
+    Then the read fails as unreadable
     When a child process exceeds the timeout
     Then it is terminated and reported as timed out
+    And a child that ignores normal termination is force-killed
+
+  @imaging
+  Scenario: Process cancellation and unbounded output are safe
+    When a probe task is cancelled before or during launch
+    Then it reports cancellation without crashing the process
+    And output beyond the bounded cap fails with a typed error instead of growing without limit
