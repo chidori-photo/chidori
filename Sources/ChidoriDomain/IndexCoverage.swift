@@ -1,6 +1,10 @@
-// Stub entry point for IndexCoverage; implementation follows failing tests.
-
-/// Snapshot of catalog indexing coverage across all folders.
+/// Snapshot of catalog indexing coverage across all folders (domain invariant D19).
+///
+/// Counts come from persisted folder index states plus the catalog's active
+/// index job, if any. Coverage is partial while any folder is not indexed, and
+/// complete only when every folder is indexed and no queued, running or
+/// interrupted job remains. Invalid counts or a job belonging to another root
+/// cannot be represented.
 public struct IndexCoverage: Equatable, Sendable {
     public let rootID: Int64
     public let indexedFolderCount: Int
@@ -17,6 +21,16 @@ public struct IndexCoverage: Equatable, Sendable {
         notIndexedFolderCount: Int,
         activeJob: IndexJob?
     ) throws {
+        guard rootID > 0,
+              indexedFolderCount >= 0,
+              indexingFolderCount >= 0,
+              staleFolderCount >= 0,
+              notIndexedFolderCount >= 0 else {
+            throw CatalogError.invalidIndexCoverage
+        }
+        if let activeJob, activeJob.rootID != rootID {
+            throw CatalogError.invalidIndexCoverage
+        }
         self.rootID = rootID
         self.indexedFolderCount = indexedFolderCount
         self.indexingFolderCount = indexingFolderCount
@@ -25,23 +39,32 @@ public struct IndexCoverage: Equatable, Sendable {
         self.activeJob = activeJob
     }
 
+    /// Total known folders across all index states.
     public var totalFolderCount: Int {
-        0
+        indexedFolderCount
+            + indexingFolderCount
+            + staleFolderCount
+            + notIndexedFolderCount
     }
 
+    /// Folders that are queued/in progress, stale or not indexed.
     public var remainingFolderCount: Int {
-        0
+        totalFolderCount - indexedFolderCount
     }
 
+    /// True while any known folder is not fully indexed.
     public var isPartial: Bool {
-        false
+        remainingFolderCount > 0
     }
 
+    /// True only when the catalog has folders, all are indexed and no active
+    /// job (queued, running or interrupted) remains.
     public var isComplete: Bool {
-        false
+        activeJob == nil && totalFolderCount > 0 && remainingFolderCount == 0
     }
 
+    /// True when a queued, running or interrupted index job is present.
     public var hasActiveJob: Bool {
-        false
+        activeJob != nil
     }
 }

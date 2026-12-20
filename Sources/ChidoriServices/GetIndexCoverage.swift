@@ -1,8 +1,11 @@
 import ChidoriDomain
 
-// Stub entry point for GetIndexCoverage; implementation follows failing tests.
-
-/// Use case: report catalog indexing coverage and the active job.
+/// Use case: report catalog indexing coverage and the active index job.
+///
+/// The query requires an existing root folder. Folder state counts come from
+/// the store's grouped count query rather than loading every folder row, and
+/// the active job (queued, running or interrupted) is included so callers can
+/// show partial coverage honestly.
 public struct GetIndexCoverage: Sendable {
     private let store: any CatalogStore
 
@@ -10,7 +13,26 @@ public struct GetIndexCoverage: Sendable {
         self.store = store
     }
 
+    /// Returns the current coverage snapshot.
+    /// - Throws: `CatalogError.rootFolderNotFound` when no root exists,
+    ///   `CatalogError.invalidStoredData` when the active job belongs to
+    ///   another root, or a storage error from the adapter.
     public func execute() throws -> IndexCoverage {
-        throw CatalogError.storageFailure
+        guard let root = try store.rootFolder() else {
+            throw CatalogError.rootFolderNotFound
+        }
+        let counts = try store.folderIndexStateCounts()
+        let activeJob = try store.activeIndexJob()
+        if let activeJob, activeJob.rootID != root.id {
+            throw CatalogError.invalidStoredData
+        }
+        return try IndexCoverage(
+            rootID: root.id,
+            indexedFolderCount: counts[.indexed] ?? 0,
+            indexingFolderCount: counts[.indexing] ?? 0,
+            staleFolderCount: counts[.stale] ?? 0,
+            notIndexedFolderCount: counts[.notIndexed] ?? 0,
+            activeJob: activeJob
+        )
     }
 }
