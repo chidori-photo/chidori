@@ -155,7 +155,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 Each decision is recorded in `docs/decisions/` by its deadline.
 
 **Before M1**
-- Volume ID strategy on SMB, verified in M0.
+- Volume ID strategy on SMB: remount test done; `f_fsid` and `volumeIdentifier` change on every mount, so server + share is the proposed key in [decision 0013](decisions/0013-volume-identity-on-smb.md) pending confirmation.
 - Backup schedule and retention (destination is the NAS and thumbnails are excluded; decisions 0005 and 0010).
 
 ## First two weeks

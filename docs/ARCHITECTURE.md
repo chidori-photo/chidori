@@ -221,4 +221,4 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 
 Tracked in [docs/ROADMAP.md](ROADMAP.md) under Decisions → Open:
 
-- **Volume ID strategy on SMB:** verified in M0.
+- **Volume ID strategy on SMB:** remount test done; server + share proposed in [decision 0013](decisions/0013-volume-identity-on-smb.md), pending confirmation.
