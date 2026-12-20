@@ -115,8 +115,9 @@ Ports are protocols in `ChidoriServices`; the whiteboard draws them as a separat
 ## Data and media rules
 
 - Catalog lives on the Mac's local SSD, never on the NAS. Thumbnails and caches are local; the NAS holds originals.
-- Paths are stored normalized to NFC; extension matching is case-insensitive; case-only and Unicode collisions are handled explicitly.
+- Paths keep original display spelling plus an NFC + case-fold comparison key unique per volume; extension matching is case-insensitive; case-only and Unicode collisions are explicit conflicts (decision [0007](decisions/0007-path-and-keyword-normalization.md)).
 - Each indexed regular non-junk file is a media item with a kind: photo, video or unsupported. OS/NAS junk (`.DS_Store`, `._*`, `@eaDir`, `#recycle`, `Thumbs.db`, `lost+found`) is never indexed. Symlinks and other non-regular entries are skipped. See [decision 0001](decisions/0001-media-handling.md).
+- Thumbnails live in a disposable sharded file cache with a separate cache index database, JPEG at 512 px longest side, and immutable versioned keys (decisions [0010](decisions/0010-thumbnail-storage.md)–[0012](decisions/0012-thumbnail-cache-invalidation.md)).
 - Photo files are never modified; no XMP sidecars, Finder tags or extended attributes are written. Only technical metadata may be read (photo EXIF: capture date, dimensions, orientation; video container: duration, dimensions, codec, capture date).
 - File moves and renames exist only in v0.3 and only through plan, journal, execute, commit. Moves and renames stay on the same volume; undo is planning the inverse.
 
@@ -128,7 +129,7 @@ The bounded contexts and aggregates that own the domain invariants. Components f
 |---|---|---|
 | Volumes and roots | `Volume`, `RootFolder` | M1 |
 | Folder tree | `Folder`, `RelativePath` | M1 |
-| Library | `MediaItem`, `MediaKind`, `TechnicalMetadata`, `ThumbnailKey` | M1/M2 |
+| Library | `MediaItem`, `MediaKind`, `TechnicalMetadata`, `ContentFingerprint`, `ThumbnailKey` | M1/M2 |
 | Labeling | `Label`, `Rating`, `Keyword`, `KeywordTree`, item/folder annotation links | M3/M4 |
 | Browsing order | `RandomKey` | M1/M3 |
 | File operations | `OperationPlan`, `PlannedMove`, `JournalEntry`, journal state machine | v0.3 |
@@ -146,19 +147,21 @@ Each invariant names its owner and how it is proven. When a value domain is stil
 | D1 | Every folder and media item belongs to exactly one root folder and one volume. | `RootFolder` / `Volume` | Root and volume IDs are required on every row; the domain rejects unowned items; persistence constraints plus tests. |
 | D2 | A catalog has exactly one root folder; adding a second root folder is rejected. | `RootFolder` | Single-root constraint plus factory test (decision [0003](decisions/0003-single-root-folder.md)). |
 | D3 | The folder hierarchy is acyclic; every non-root folder has exactly one parent; a move or rename cannot target the folder itself or a descendant. | `Folder` tree / move planner | Tree value type and planner guards; property tests (v0.3). |
-| D4 | Paths are stored in NFC and are unique within a volume under the chosen case policy; case-only and Unicode collisions are handled explicitly. | `RelativePath` / `MediaItem` path | Path value object normalization; uniqueness constraint plus collision tests. |
+| D4 | Display paths keep their original spelling; the canonical comparison key is NFC plus locale-independent case folding, and `(volume_id, canonical_key)` is unique. Case-only and Unicode collisions are explicit conflicts, never silently merged. | `RelativePath` / `MediaItem` path | Path value object and canonical-key tests (NFD/NFC, CJK, emoji, case-only); decision [0007](decisions/0007-path-and-keyword-normalization.md). |
 | D5 | Each indexed regular non-junk file is one media item with a stable ID, exactly one current folder and a kind of photo, video or unsupported; symlinks and other non-regular entries are never media items. | `MediaItem` | `Indexer` parses entries into `MediaItem`; `MediaKind` enum; adapter filters junk and non-regular entries. |
 | D6 | A media item stores only technical metadata (photo: capture date, dimensions, orientation; video: duration, dimensions, codec, capture date); no user metadata is imported. | `MediaItem` / `TechnicalMetadata` | Whitelisted metadata type in `ChidoriDomain`; parser tests; supports S2. |
 | D7 | A media item's kind, current path and technical metadata change only through indexing/rescan or a journaled file operation. | `MediaItem` | `CatalogWriter` commands are the only mutation path; no direct mutation from views. |
 | D8 | A folder or media item has at most one color label, from the default named set of five — red, yellow, green, blue, purple. Folders and media items share the same set. | Item/folder annotations | Optional `Label` enum over the five named colors; decision [0004](decisions/0004-labels-ratings-keywords.md). |
 | D9 | A rating is an integer from 0 to 5 stars, where 0 means unrated; values outside 0...5 cannot be constructed. | Item annotations | `Rating` value type guards construction; decision [0004](decisions/0004-labels-ratings-keywords.md). |
-| D10 | The keyword hierarchy is a forest: no cycles, no keyword can be moved under itself or a descendant. Duplicate sibling names are allowed; keywords are identified by ID, never by name alone. | `KeywordTree` | Tree/closure-table operations with cycle checks; ID-keyed operations; decision [0004](decisions/0004-labels-ratings-keywords.md). |
+| D10 | The keyword hierarchy is a forest: no cycles, no keyword can be moved under itself or a descendant. Duplicate sibling names are allowed; keywords are identified by ID, never by name alone. Lookup and autocomplete compare NFC plus case-fold names. | `KeywordTree` | Tree/closure-table operations with cycle checks; ID-keyed operations; decisions [0004](decisions/0004-labels-ratings-keywords.md) and [0007](decisions/0007-path-and-keyword-normalization.md). |
 | D11 | Item–keyword and folder–keyword links are unique; deleting a keyword removes its links and merging rewires them to the target without duplicates in one transaction. | `KeywordTree` / catalog | `CatalogWriter` transaction; invariant tests. |
-| D12 | Every media item has a current 64-bit SplitMix64 random key; random order is stable until reshuffle and ties break deterministically; reshuffle replaces keys atomically for its scope. | `RandomKey` | `RandomKey` value type and stable-sort tests; reshuffle scope and tie-break rule are an open decision before M1. |
+| D12 | Every media item has one current 63-bit positive SplitMix64 random key. Random order is `ORDER BY random_key, id`; keys persist across restarts; reshuffle regenerates keys for the current result set only, atomically in one transaction. | `RandomKey` | `RandomKey` value type and stable-sort tests; decision [0008](decisions/0008-random-order.md). |
 | D13 | Every move or rename is described by one operation plan on one volume and preflights collisions; undo is planning the inverse. | Move/rename planner | Pure planner and property tests; the filesystem adapter rejects cross-volume operations. |
 | D14 | No disk move or rename executes without a journal entry, and journal entries only follow legal state transitions; crash recovery leaves catalog and disk in a consistent, explained state. | Journal state machine / `FileOperations` | State machine plus crash-injection property tests on the fake filesystem (v0.3). |
 | D15 | A smart collection holds a valid rule tree over defined criteria; membership is computed, never edited directly; SQL compilation is deterministic. | Smart-collection rule tree / persistence | Rule validator and golden-file SQL tests (v0.2). |
 | D16 | An edit belongs to one media item, is non-destructive, increments its edit version on every change or reset, and reset yields the identity edit; originals never change. | `Edit` / `EditVersion` | Edit value type and version handling; before/after tests (v0.4). |
+| D17 | Duplicates are distinct media items; a content fingerprint is nullable and non-unique. Rename/move auto-matching happens only for an unambiguous one-to-one fingerprint match; otherwise duplicate-content items stay missing and new paths become new items. | `ContentFingerprint` / indexer matcher | Pure matcher tests with duplicate fixtures; decision [0009](decisions/0009-quick-content-hash.md). |
+| D18 | A thumbnail cache entry is immutable and keyed by spec version, format, max pixel size, quality, volume ID, normalized path, file size, mtime and edit version. A miss or corrupt file is regenerated, never served; the cache is disposable and never in the catalog or its backups. | `ThumbnailKey` / `Thumbnails` | Cache-key tests, atomic-write and corruption-recovery tests; decisions [0010](decisions/0010-thumbnail-storage.md)–[0012](decisions/0012-thumbnail-cache-invalidation.md). |
 
 ## System invariants
 
@@ -196,15 +199,15 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Date added | When the catalog first indexed an item. |
 | Label | One of the five named color labels (red, yellow, green, blue, purple), shared by folders and media items; each is always shown with its name and never by color alone. |
 | Rating | The user's rating: an integer from 0 to 5 stars, where 0 means unrated. |
-| Keyword | A nested user term stored in a closure table, identified by ID; duplicate sibling names are allowed, with cycle checks on moves and merges. |
+| Keyword | A nested user term stored in a closure table, identified by ID; duplicate sibling names are allowed, lookup/autocomplete use NFC + case-fold names, and cycle checks guard moves and merges. |
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree, validated in the domain and compiled to SQL in persistence. |
 | Edit | (v0.4) Non-destructive crop, rotate, flip or Quick Develop–style adjustment stored in the catalog; originals never change. |
-| Random key | A deterministic 64-bit key (SplitMix64) stored per item for stable random order; reshuffle generates a new set. |
-| Thumbnail | An on-demand preview cached on local disk within the user-set size cap. Cache keys include file identity and edit version. |
+| Random key | A deterministic 63-bit positive SplitMix64 key stored per item for stable random order (`ORDER BY random_key, id`); reshuffle regenerates the current result set. |
+| Thumbnail | An on-demand JPEG preview (512 px longest side) cached as a sharded local file within the user-set size cap, keyed by an immutable versioned cache key. Disposable; never in the catalog or backups. |
 | Indexer | The service that discovers folders and media items in place, builds and resumes the catalog index, and handles rescans and rename/move detection. |
 | Rescan | Re-checking a folder on open or a scheduled full rescan to pick up external changes. |
-| Quick content hash | A cheap content fingerprint (size and modification-time pre-check plus sampled hash) used to detect renames and moves on rescan. |
+| Quick content hash | File size plus SHA-256 over up to three 64 KiB samples (head, middle, tail; whole file if smaller), computed lazily and used only for unambiguous rename/move matching. Duplicates are distinct media items, never merged. |
 | ID snapshot | The immutable list of item IDs a grid or filmstrip renders from, so views handle 3.5M items without holding model objects. |
 | Operation plan | (v0.3) The pure description of moves and renames to perform, before anything touches disk. |
 | Journal | (v0.3) The durable record of an operation plan that allows crash recovery and undo. Undo is planning the inverse. |
@@ -218,6 +221,4 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 
 Tracked in [docs/ROADMAP.md](ROADMAP.md) under Decisions → Open:
 
-- **Path and keyword case/normalization, random-key scope/tie-break, and duplicate-content hashing:** decided before M1.
 - **Volume ID strategy on SMB:** verified in M0.
-- **Thumbnail storage, format and cache-key invalidation:** decided before M2.

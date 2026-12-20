@@ -14,4 +14,5 @@ The NAS is already the user's off-Mac storage and is already covered by rustic. 
 ## Still open
 
 - Backup schedule and retention policy.
-- Whether thumbnails are included in backups (they are rebuildable cache).
+
+Thumbnails are excluded from backups: they live in a disposable local cache (decision [0010](0010-thumbnail-storage.md)).

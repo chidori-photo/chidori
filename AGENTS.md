@@ -30,10 +30,10 @@ The active developer directory is `/Applications/Xcode-27.3.0.app/Contents/Devel
 
 ## Invariants
 
-The canonical lists live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): **system invariants S1–S8** and **domain invariants D1–D16**. Product anti-references and design principles live in [PRODUCT.md](PRODUCT.md). None are negotiable. A change that weakens one doesn't merge, and a change that touches one adds or updates the test that proves it.
+The canonical lists live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): **system invariants S1–S8** and **domain invariants D1–D18**. Product anti-references and design principles live in [PRODUCT.md](PRODUCT.md). None are negotiable. A change that weakens one doesn't merge, and a change that touches one adds or updates the test that proves it.
 
 - **System invariants S1–S8:** originals read-only; technical metadata only; journaled disk changes; local single-writer catalog as source of truth; no NAS I/O on the main thread; network and backup boundaries; no rendered output files; fixed scope.
-- **Domain invariants D1–D16:** root/folder/media identity and normalized paths; closed label and rating value domains; acyclic keyword tree with unique links; stable random keys; pure move/rename plan and legal journal transitions; deterministic smart-collection rules; non-destructive edits.
+- **Domain invariants D1–D18:** single root folder, root/folder/media identity and normalized path keys; closed label and rating value domains; ID-keyed keyword tree with unique links; stable persisted random keys; pure move/rename plan and legal journal transitions; deterministic smart-collection rules; non-destructive edits; duplicate-content matching and immutable thumbnail cache keys.
 - **Product constraints:** anti-references, Design Principles, Accessibility and Boundaries in [PRODUCT.md](PRODUCT.md).
 
 When an open value domain is settled (see [docs/ROADMAP.md](docs/ROADMAP.md), Decisions → Open), update the matching invariant in `docs/ARCHITECTURE.md` in the same change.
