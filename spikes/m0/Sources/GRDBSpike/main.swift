@@ -1,3 +1,15 @@
+// GRDB catalog spike.
+//
+// This executable builds a synthetic 3.5M-row catalog in a temporary SQLite
+// database, measures bulk insert and index creation, then times the queries a
+// 3.5M-item grid needs. It touches no NAS files and stores no real paths.
+//
+// Swift notes for readers new to the language:
+// - `try` marks calls that can throw; `@main` runs `main()` below.
+// - `dbQueue.write { db in ... }` runs the closure in one SQLite transaction
+//   and commits when the closure returns normally.
+// - `[DatabaseValueConvertible?]`-style argument arrays bind `?` placeholders;
+//   `nil` becomes SQL NULL.
 import Foundation
 import GRDB
 import M0Bench
@@ -8,6 +20,9 @@ private let largeFolderRows = 50_000
 private let folderCount: Int64 = 50_000
 private let pageSize = 5_000
 
+/// SplitMix64: a small deterministic pseudo-random generator used for random
+/// sort keys. `inout` passes the state by reference so each call advances it;
+/// `&*` and `&+` are wrapping arithmetic (overflow wraps instead of trapping).
 private func splitMix64(_ state: inout UInt64) -> UInt64 {
     state &+= 0x9E37_79B9_7F4A_7C15
     var z = state
@@ -17,7 +32,8 @@ private func splitMix64(_ state: inout UInt64) -> UInt64 {
 }
 
 private func randomKey(_ state: inout UInt64) -> Int64 {
-    // Keep keys positive and inside SQLite/Int64 range.
+    // Keep keys positive and inside SQLite/Int64 range. SQLite INTEGER is a
+    // signed 64-bit integer, so a full UInt64 would not always fit.
     Int64(splitMix64(&state) & 0x7FFF_FFFF_FFFF_FFFF)
 }
 
@@ -30,6 +46,9 @@ private func printResult(_ timing: TimingResult, extra: String = "") {
     print("\(timing.label): \(ms(timing.nanoseconds))\(suffix)")
 }
 
+/// Executable entry point. `main() throws` lets errors propagate to the runtime,
+/// which prints the error and exits non-zero. `CommandLine.arguments` is like
+/// Python's `sys.argv` (element 0 is the executable path).
 @main
 struct GRDBSpike {
     static func main() throws {
@@ -54,6 +73,8 @@ struct GRDBSpike {
             try? FileManager.default.removeItem(atPath: dbPath + suffix)
         }
 
+        // `Configuration` carries SQLite pragmas and callbacks. `prepareDatabase`
+        // runs on every new connection; the closure is a trailing closure.
         var config = Configuration()
         config.prepareDatabase { db in
             try db.execute(sql: "PRAGMA synchronous = NORMAL")
@@ -115,6 +136,10 @@ struct GRDBSpike {
         }
         printResult(totalFolderTime.timing, extra: "(\(totalFolderTime.value) folders)")
 
+        // Bulk load in separate transactions of 100,000 rows. Each `db.write`
+        // is atomic, so a crash never leaves a half-written batch. A prepared
+        // statement (`makeStatement`) is reused for every row in the batch;
+        // the SQL is parsed once instead of once per row.
         let insertStart = ContinuousClock.now
         let batchSize = 100_000
         var inserted = 0
@@ -181,7 +206,10 @@ struct GRDBSpike {
         let dbSize = (try? FileManager.default.attributesOfItem(atPath: dbPath)[.size] as? NSNumber)?.int64Value ?? 0
         print("database size after indexes: \(String(format: "%.1f MB", Double(dbSize) / 1_000_000))")
 
-        // Query plans
+        // `EXPLAIN QUERY PLAN` returns SQLite's chosen strategy for a query.
+        // A covering index means SQLite answers from the index alone without
+        // reading the full table row. `StatementArguments` is a variadic-ish
+        // collection; the default `[]` makes `arguments` optional.
         func explain(_ label: String, _ sql: String, arguments: StatementArguments = []) throws {
             let rows = try dbQueue.read { db in
                 try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql, arguments: arguments)
@@ -198,7 +226,9 @@ struct GRDBSpike {
         try explain("folder random page", folderRandomSQL, arguments: [largeFolderID, pageSize])
         try explain("folder capture page", folderCaptureSQL, arguments: [largeFolderID, pageSize])
 
-        // Timed queries (each repeated a few times; report the median of the first 3 runs).
+        // Timed queries. Each query runs three times; the median reduces noise
+        // from OS scheduling. `dbQueue.read { ... }` opens a read transaction.
+        // `@discardableResult` lets callers ignore the returned row count.
         @discardableResult
         func timedRows(_ label: String, _ sql: String, arguments: StatementArguments = []) throws -> Int {
             var timings: [TimingResult] = []
@@ -225,7 +255,9 @@ struct GRDBSpike {
         try timedRows("typical folder full snapshot", "SELECT id FROM media_items WHERE folder_id = ? ORDER BY filename_key, id", arguments: [Int64(12345)])
         try timedRows("big folder full snapshot (50k ids)", "SELECT id FROM media_items WHERE folder_id = ? ORDER BY random_key, id", arguments: [largeFolderID])
 
-        // Jump-to-position: deep OFFSET vs keyset cursor.
+        // Jump-to-position: a deep OFFSET makes SQLite walk and discard every
+        // earlier index entry. A keyset cursor remembers the last (random_key, id)
+        // and resumes directly after it via the row-value comparison below.
         let offsetSQL = "SELECT id FROM media_items ORDER BY random_key, id LIMIT ? OFFSET ?"
         let deepOffset = 1_750_000
         try timedRows("deep OFFSET page (offset 1.75M, LIMIT 5000)", offsetSQL, arguments: [pageSize, deepOffset])
