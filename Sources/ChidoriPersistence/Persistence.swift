@@ -93,9 +93,11 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                 )
                 var counts: [IndexState: Int] = [:]
                 for row in rows {
-                    let rawState: String = row["index_state"]
-                    let count: Int = row["folder_count"]
-                    guard let state = IndexState(rawValue: rawState),
+                    let stateValue: DatabaseValue = row["index_state"]
+                    let countValue: DatabaseValue = row["folder_count"]
+                    guard let rawState = String.fromDatabaseValue(stateValue),
+                          let state = IndexState(rawValue: rawState),
+                          let count = Int.fromDatabaseValue(countValue),
                           count >= 0,
                           counts[state] == nil else {
                         throw CatalogError.invalidStoredData

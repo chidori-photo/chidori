@@ -729,6 +729,20 @@ private func insertIndexJob(
     #expect(try database.mediaItems(inFolder: folder.id).first?.contentFingerprint == nil)
 }
 
+@Test func folderIndexStateCountsRejectsUnknownStoredState() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
+        try db.execute(sql: "UPDATE folders SET index_state = 'bogus' WHERE id = 1")
+        try db.execute(sql: "PRAGMA ignore_check_constraints = OFF")
+    }
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.folderIndexStateCounts()
+    }
+}
+
 @Test func idLookupsRejectCorruptStoredRows() throws {
     let database = try makeDatabase()
     try database.write { db in

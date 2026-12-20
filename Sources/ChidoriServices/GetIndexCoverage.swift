@@ -13,7 +13,7 @@ public struct GetIndexCoverage: Sendable {
         self.store = store
     }
 
-    /// Returns the current coverage snapshot.
+    /// Returns the current coverage summary.
     /// - Throws: `CatalogError.rootFolderNotFound` when no root exists,
     ///   `CatalogError.invalidStoredData` when the active job belongs to
     ///   another root, or a storage error from the adapter.

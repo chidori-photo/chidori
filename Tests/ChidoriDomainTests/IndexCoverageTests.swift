@@ -78,4 +78,24 @@ import Testing
             activeJob: IndexJob(id: 1, rootID: 2, scope: .everything, status: .queued)
         )
     }
+    #expect(throws: CatalogError.invalidIndexCoverage) {
+        _ = try IndexCoverage(
+            rootID: 1,
+            indexedFolderCount: Int.max,
+            indexingFolderCount: 1,
+            staleFolderCount: 0,
+            notIndexedFolderCount: 0,
+            activeJob: nil
+        )
+    }
+    #expect(throws: CatalogError.invalidIndexCoverage) {
+        _ = try IndexCoverage(
+            rootID: 1,
+            indexedFolderCount: 0,
+            indexingFolderCount: 0,
+            staleFolderCount: Int.max,
+            notIndexedFolderCount: 1,
+            activeJob: nil
+        )
+    }
 }

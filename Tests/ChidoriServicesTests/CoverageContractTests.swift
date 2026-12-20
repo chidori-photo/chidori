@@ -92,6 +92,93 @@ private func assertCoverageContract(
     #expect(!queued.isComplete)
     #expect(queued.hasActiveJob)
     #expect(queued.activeJob == job)
+
+    // Completing the job after every covered folder is indexed clears the
+    // active job and makes coverage complete.
+    let running = try #require(try catalog.startNextIndexJob())
+    #expect(running.status == .running)
+    let allFolders = try catalog.folders()
+    for folder in allFolders {
+        _ = try catalog.markFolderIndexed(folderID: folder.id)
+    }
+    let completed = try #require(try catalog.completeActiveIndexJob())
+    #expect(completed.status == .completed)
+    #expect(try catalog.folderIndexStateCounts() == [.indexed: 5])
+    let completeCoverage = try GetIndexCoverage(store: catalog).execute()
+    #expect(completeCoverage.activeJob == nil)
+    #expect(completeCoverage.indexedFolderCount == 5)
+    #expect(completeCoverage.remainingFolderCount == 0)
+    #expect(!completeCoverage.isPartial)
+    #expect(completeCoverage.isComplete)
+    #expect(!completeCoverage.hasActiveJob)
+
+    // An interrupted requeue exposes the active job as interrupted and its
+    // in-progress folders as stale.
+    let requeueScope = IndexScope.everything
+    let requeuePlan = try requeueScope.plan(
+        rootID: root.id,
+        folders: try catalog.folders()
+    )
+    _ = try catalog.applyIndexScopePlan(requeuePlan, scope: requeueScope)
+    _ = try catalog.startNextIndexJob()
+    let interrupted = try #require(try catalog.interruptActiveIndexJob())
+    #expect(interrupted.status == .interrupted)
+    let interruptedCoverage = try GetIndexCoverage(store: catalog).execute()
+    #expect(interruptedCoverage.activeJob == interrupted)
+    #expect(interruptedCoverage.staleFolderCount == 5)
+    #expect(interruptedCoverage.indexingFolderCount == 0)
+    #expect(interruptedCoverage.remainingFolderCount == 5)
+    #expect(interruptedCoverage.isPartial)
+    #expect(!interruptedCoverage.isComplete)
+    #expect(interruptedCoverage.hasActiveJob)
+}
+
+private struct MismatchedJobStore: CatalogStore {
+    let rootID: Int64
+
+    func rootFolder() throws -> RootFolder? {
+        RootFolder(
+            id: rootID,
+            volumeID: 1,
+            path: try RelativePath("Library"),
+            indexState: .notIndexed
+        )
+    }
+
+    func volume(matching identity: VolumeIdentity) throws -> Volume? {
+        nil
+    }
+
+    func volume(id: Int64) throws -> Volume? {
+        nil
+    }
+
+    func folder(id: Int64) throws -> Folder? {
+        nil
+    }
+
+    func folders() throws -> [Folder] {
+        []
+    }
+
+    func folderIndexStateCounts() throws -> [IndexState: Int] {
+        [.indexed: 1]
+    }
+
+    func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
+        []
+    }
+
+    func activeIndexJob() throws -> IndexJob? {
+        IndexJob(id: 1, rootID: rootID + 1, scope: .everything, status: .queued)
+    }
+}
+
+@Test func coverageMapsMismatchedActiveJobRootToInvalidStoredData() {
+    let store = MismatchedJobStore(rootID: 1)
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try GetIndexCoverage(store: store).execute()
+    }
 }
 
 @Test func fakeCatalogSatisfiesCoverageContract() throws {
