@@ -1,0 +1,165 @@
+# chidori roadmap
+
+How chidori gets from an empty repository to a full MVP: releases, milestones, exit criteria, risks and the decisions behind them. See [PRODUCT.md](../PRODUCT.md) for what chidori is and isn't.
+
+## Assumptions
+- **Effort:** about 8–10 hours a week, one developer.
+- **Learning curve included:** the estimates allow for learning Swift and AppKit along the way.
+- **Calendar dates are illustrative.** They assume a start on **4 January 2027** (a placeholder, not yet confirmed) and no long breaks. Re-anchor them to your real start date.
+- **Each release includes its own testing and bug fixing.** A final buffer covers cross-release hardening.
+- **Ranges are honest, not padded.** Hobby projects usually land in the upper half; plan against the upper end of each range and treat the lower end as best case.
+
+## Summary
+
+| Release | Theme | Duration | Cumulative weeks | Illustrative finish |
+|---|---|---|---|---|
+| **MVP** | Browse and label | 18–28 wks | 18–28 | May–Jul 2027 |
+| **v0.2** | Find and organize | 8–12 wks | 26–40 | Jul–Oct 2027 |
+| **v0.3** | File operations | 6–9 wks | 32–49 | Aug–Dec 2027 |
+| **v0.4** | Edit | 6–11 wks | 38–60 | Sep 2027–Feb 2028 |
+| Buffer | Final hardening | 2–4 wks | **40–64** | **Oct 2027–Mar 2028** |
+
+**Why this order:** browsing and labeling is chidori's core purpose and contains the biggest technical risks (grid at 3.5M items, NAS indexing, thumbnails). File operations come after the catalog has proven itself on real data, because they are the only feature that changes the disk. Editing is the most self-contained part, so it comes last. If you need file operations sooner (for example, if NAS folders need cleaning up), swap v0.2 and v0.3.
+
+---
+
+## MVP: Browse and label (18–28 weeks)
+**Goal:** use chidori every day to browse and label the real library.
+
+### M0: Spike the hard parts (2–4 weeks)
+- Swift fundamentals and a small AppKit tutorial.
+- `NSCollectionView` with a custom uniform-grid layout scrolling 3.5M fake items.
+- GRDB with a first schema, filled with 3.5M synthetic rows; time `ORDER BY random_key` and a folder query.
+- Benchmark ImageIO thumbnails on ~200 real NAS files (ms per file, bytes read per file), using the formats settled by the media-handling decision.
+- Time a directory walk of one large NAS folder tree.
+- Write `AGENTS.md`, export the architecture whiteboard into `docs/ARCHITECTURE.md`, and record benchmarks and decisions in `docs/decisions/`.
+- **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media-handling decision settled; architecture, conventions and decision log written.
+
+### M1: Catalog and indexer (3–5 weeks)
+- SwiftPM module layout: `DAMDomain`, `DAMServices`, `DAMPersistence`, `DAMFileSystem`, `DAMImaging`, app target (confirm boundaries and naming before starting).
+- Schema and migrations: volumes, folders, photos, random keys. Normalize paths to NFC and define case/collision uniqueness from the start.
+- "Add root folder"; resumable indexing with batched inserts; secondary indexes built after the first bulk load.
+- Volume IDs (verify stability on SMB); NAS disconnect detection that never blocks the main thread.
+- Rescan on folder open plus scheduled rescan; quick content hash for rename and move detection (size and modification-time pre-check, sampled hash, duplicate-content collision handling; folder-open rescan defers hashing so opening a folder never blocks).
+- Progress panel for indexing; partial results stay browsable while indexing continues.
+- **Exit:** a full index of the real library completes, survives being interrupted, and picks up external changes; partial results can be browsed while indexing; disconnecting and reconnecting the NAS is detected without hanging or a false "missing" state.
+
+### M2: Thumbnails, grid and filmstrip (4–6 weeks)
+- `ThumbnailService` actor: on-demand generation, visible cells first, prefetch band, cancellation, shared in-flight jobs.
+- Disk cache with a user-set size cap, LRU eviction between high and low thresholds, batched access-time updates; cache keys include file identity and invalidate on rescan.
+- In-memory `NSCache` of decoded images.
+- Grid and filmstrip backed by ID snapshots; thumbnail size slider.
+- **Exit:** a first visit to a large folder fills the screen within 2 seconds; the cache stays under its cap under sustained scrolling, with prefetch and cancellation behaving correctly.
+
+### M3: Folders and browsing (3–4 weeks)
+- Folder tree (`NSOutlineView`); grid showing subfolders before photos, with a toggle.
+- Sort by capture date, filename and date added; stable random order with reshuffle.
+- Folder and photo color labels.
+- Quick Look, Reveal in Finder, remember last folder, selection and scroll position.
+- **Exit:** every folder on the NAS can be browsed and color-labeled; Quick Look and Reveal in Finder work; last folder, selection and scroll position survive quitting and relaunching.
+
+### M4: Keywords, ratings and shortcuts (3–4 weeks)
+- Nested keywords with a closure table; keyword panel; autocomplete.
+- Ratings.
+- Keyboard shortcuts and batch labeling of the whole selection.
+- **Exit:** labeling a selection takes one keystroke or one typed keyword.
+
+### M5: MVP hardening (2–3 weeks)
+- Scheduled, versioned catalog backups to a user-set destination off the Mac (for example the NAS or an external drive), with retention and a tested restore; missed backups run when the destination is reachable again.
+- Performance regression tests against the synthetic 3.5M catalog.
+- Lightroom-style layout polish; accessibility pass (VoiceOver labels, keyboard focus, labels not shown by color alone).
+- **Exit:** two weeks of daily use without data loss or a hang. The soak is calendar time and runs alongside the other M5 work; bugs it uncovers are fixed within M5 or, if large, move into the final buffer.
+
+---
+
+## v0.2: Find and organize (8–12 weeks)
+**Goal:** find and group what you've labeled.
+- Collections and smart collections (rule tree compiled to SQL, golden-file tested).
+- Filter bar (label, rating, keyword, text), reusing the smart-collection compiler.
+- Text search with FTS5.
+- Keyword management: rename, move, merge, delete.
+- Photo counts in the folder tree and keyword list (cached, updated incrementally).
+- Plain export of catalog data as JSON or CSV.
+- **Exit:** any photo can be found within 2 seconds on the 3.5M synthetic catalog by label, keyword, rating or text.
+
+## v0.3: File operations (6–9 weeks)
+**Goal:** reorganize the NAS from inside chidori, safely.
+- Catalog check that compares the database to the disk (built first; used to test everything below).
+- Pure move/rename planner; journaled executor (plan, journal, execute, commit).
+- Move folders and photos; rename files and folders.
+- Undo through the journal; same-volume only; collisions, case-only renames, Unicode normalization.
+- Crash recovery on launch.
+- Missing-file handling: list, relink, remove from catalog.
+- Stateful property tests with crash injection on a fake filesystem; integration tests on a real SMB share.
+- **Exit:** thousands of random moves, renames and undos, with injected crashes, always leave the catalog matching the disk.
+
+## v0.4: Edit (6–11 weeks)
+**Goal:** light, non-destructive editing.
+- Crop as a mode in Loupe view; rotate and flip.
+- Quick Develop–style adjustments with Core Image: sliders for one photo, relative nudges for several.
+- Copy/paste and reset of edits; before/after toggle.
+- Thumbnails rendered with edits; cache keys include the edit version.
+- **Exit:** edits look identical in the grid, filmstrip and Loupe view, and no photo file has changed.
+
+## Final hardening buffer (2–4 weeks)
+- Cross-release bug fixes and performance passes.
+- Mutation testing on the query compiler and the move journal.
+- Review PRODUCT.md and this roadmap against what was built.
+
+## Later (not scheduled)
+- Exact and near-duplicate detection.
+- Pin thumbnails for collections or folders.
+- Keep random-order browsing from pushing other thumbnails out of the cache.
+
+---
+
+## Biggest schedule risks
+
+| Risk | Effect | Mitigation |
+|---|---|---|
+| Grid performance or AppKit learning curve | MVP slips by weeks | M0 spike tests it first, with fake data |
+| NAS throughput for thumbnails and indexing | Slow first visits; long first index | Benchmark in M0; embedded previews; resumable jobs |
+| SMB quirks (stalls, no change events, Unicode, case) | Hangs, false "missing" files | No NAS I/O on the main thread; rescans; NFC normalization; SMB test suite |
+| Swift 6 strict concurrency errors | Lost evenings | Actors from the start; keep the domain pure |
+| Scope creep | Never reaching v0.4 | New ideas go to "Later" unless they replace something |
+| Long breaks | Lost context | Short release notes and the decision log after each milestone |
+
+## Decisions
+
+### Made
+- Swift, with AppKit for the grid, filmstrip and trees and SwiftUI for panels.
+- SQLite through GRDB; catalog on the Mac's local SSD, never on the NAS.
+- Hexagonal architecture with a pure core; one SwiftPM module per layer.
+- Unsandboxed app; no security-scoped bookmarks.
+- Photo files are never modified; no XMP; no user metadata imported from files (technical EXIF only: capture date, dimensions, orientation).
+- On-demand thumbnails with a user-set cache cap.
+- Moves and renames limited to the same volume.
+- No offline browsing.
+
+### Open
+Each decision is recorded in `docs/decisions/` by its deadline.
+
+**Before M0**
+- Media handling: how to treat RAW+JPEG pairs, videos, Live Photos and HEIC. Explicitly decide whether videos and Live Photos are in MVP scope or shown as unsupported files. Affects the M0 thumbnail benchmark and M1 schema.
+- Export the architecture whiteboard into `docs/ARCHITECTURE.md`.
+
+**Before M1**
+- SwiftPM module boundaries and naming: confirm the `DAM*` prefixes for an app named chidori, and what "one module per layer" means for the five listed modules.
+- Unicode and case handling for paths (NFC normalization, case-only collisions) so schema uniqueness is right from the first migration.
+- Volume ID strategy on SMB, verified in M0.
+- Backup destination, schedule, retention and whether thumbnails are included.
+- Quick content hash strategy (pre-check fields, hash size, duplicate-content handling).
+
+**Before M2**
+- Thumbnail storage: SQLite blobs or sharded files.
+- Thumbnail format: JPEG or HEIC.
+- Thumbnail cache key and invalidation rules (file identity, rescan and external-change behavior).
+
+## First two weeks
+1. Install Xcode; work through Swift fundamentals and a small AppKit tutorial.
+2. Build the `NSCollectionView` spike with 3.5M fake IDs and colored placeholder cells.
+3. Add GRDB; create the first tables; fill them with 3.5M synthetic rows; time the key queries.
+4. Settle media handling from the open decisions; export the architecture whiteboard to `docs/ARCHITECTURE.md` and write `AGENTS.md`.
+5. Benchmark ImageIO thumbnails on 200 real NAS files in your actual RAW formats.
+6. Time a directory walk of one large NAS folder tree.
+7. Write the decision log in `docs/decisions/` and settle the remaining decisions needed before M1.

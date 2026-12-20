@@ -1,0 +1,140 @@
+---
+$type: Product
+$context: https://schema.org
+aiproductmd: 1
+register: product
+---
+# chidori
+A macOS app for browsing, labeling and organizing a very large photo library in place on a NAS, with light, non-destructive editing.
+
+## Register
+product
+
+## Users
+- **Primary user:** one person, the developer, managing a personal library of about 3.5 million photos stored on a NAS.
+- Comfortable with Lightroom Classic's Library module and expects similar layout and keyboard habits.
+- Uses one Mac, connected to the NAS over the local network. Works with the NAS online; offline browsing is not a goal.
+- Spends most sessions labeling: keywording, color labels, ratings, and sorting photos into collections and folders.
+
+## Problem
+- Large libraries outgrow general-purpose photo apps: they copy files into their own storage, slow down at millions of items, or write into the originals.
+- Lightroom Classic's catalog works, but it imports and manages files its own way, includes far more editing than needed, and has no stable random browsing order.
+- Organizing folders on the NAS by hand (in Finder) loses the connection between files and their labels.
+
+## Product Purpose
+Make it fast and safe to browse, label and organize millions of photos where they already live.
+
+**Success means:**
+- Scrolling and jumping anywhere in a 3.5M-photo grid stays smooth.
+- Labeling a selection takes one keystroke or one short typed keyword.
+- Every move or rename in the app matches the disk exactly, survives a crash, and can be undone.
+- Photo files are never modified.
+- The app is used daily for labeling within about 4–6½ months of starting development (MVP release).
+
+## Brand Personality
+Quiet, fast and trustworthy. A tool that stays out of the way of the photos.
+
+### Tone
+- Plain, short labels and messages. Say what happened and what to do next.
+- Never alarming without reason; always specific when something is wrong ("NAS offline: moves and edits are paused").
+- No marketing language, no onboarding fluff.
+
+## Anti-references
+- MUST NOT modify the contents of any photo file.
+- MUST NOT write XMP sidecars, Finder tags or extended attributes.
+- MUST NOT import ratings, keywords or other user metadata from files. Only technical EXIF (capture date, dimensions, orientation) may be read; all other embedded metadata, including keywords, ratings, labels, descriptions and GPS, is ignored.
+- MUST NOT copy or move files on import.
+- MUST NOT move or rename anything on disk without a journal entry that allows recovery and undo.
+- MUST NOT freeze the interface when the NAS is slow or unreachable.
+- MUST NOT store the live catalog on the NAS.
+- MUST NOT resemble Lightroom's Develop module: no advanced editing, no separate editing workspace.
+- MUST NOT require an account, a cloud service or a network connection beyond the NAS.
+
+## Design Principles
+1. **The catalog is the source of truth for everything the user adds.** Labels, keywords, ratings, collections and edits live only in the database.
+2. **Originals are read-only.** File operations change where files live and what they're called, never what's in them.
+3. **Speed at scale first.** Every view is designed for 3.5M items: ID snapshots, recycled cells, indexed queries.
+4. **Keyboard first.** Every labeling action has a shortcut and applies to the whole selection.
+5. **Familiar layout, deliberate deviations.** Follow Lightroom Classic's Library layout; explain every place the app departs from it.
+6. **Safe disk changes.** Plan, journal, execute, commit. Undo is planning the inverse.
+7. **Do less, on demand.** Thumbnails and work on the NAS happen when needed, within a size cap the user sets.
+
+## Accessibility & Inclusion
+- Color labels are never shown by color alone: each also has a name (and a distinct shape or position where space allows).
+- Every grid cell, panel control and toolbar button has a VoiceOver label.
+- Every action is reachable from the keyboard, with visible focus.
+- Respects macOS Reduce Motion, Increase Contrast and text size settings where AppKit and SwiftUI allow.
+- Light and dark appearance both meet WCAG AA contrast for text and controls.
+
+## Offer
+A free, personal, non-commercial project. Not sold or distributed.
+
+```json product.md#pricing
+{ "model": "free", "price": 0 }
+```
+
+## Features
+Grouped by release. Everything not in the MVP builds on it.
+
+### MVP: Browse and label
+- In-place indexing of root folders on the NAS ("Add root folder", no Import dialog); no metadata imported from files
+- Resumable initial indexing with partial results and a progress panel
+- Rescan a folder when opened, plus a scheduled full rescan; rename and move detection with a quick content hash
+- Volumes tracked by ID; NAS disconnects detected and shown without hanging
+- On-demand thumbnails with a user-set cache size cap (e.g. 2 GB), visible cells first, prefetching, and cancellation
+- Grid showing photos and subfolders (toggle), thumbnail size slider, filmstrip
+- Sort by capture date, filename, date added, and stable random order with reshuffle
+- Quick Look, Reveal in Finder, remember last folder, selection and scroll position
+- Nested keywords with autocomplete; folder and photo color labels; ratings
+- Keyboard shortcuts and batch labeling
+- Scheduled, versioned catalog backups stored off the Mac
+- Lightroom Classic–style Library layout in a single workspace
+
+### v0.2: Find and organize
+- Collections and smart collections
+- Filter bar (label, rating, keyword, text)
+- Text search over filenames, folder paths and keywords
+- Keyword management: rename, move, merge, delete
+- Photo counts in the folder tree and keyword list
+- Plain export of catalog data (JSON or CSV)
+
+### v0.3: File operations
+- Move folders and photos, with the matching move on disk
+- Rename files and folders, with the matching rename on disk
+- Undo through an operation journal; same-volume only; collision, case-only and Unicode handling
+- Crash recovery for interrupted moves and renames
+- Missing-file handling: list, relink, remove from catalog
+- Catalog check that compares the database to the disk
+
+### v0.4: Edit
+- Non-destructive crop, rotate and flip (crop as a mode in Loupe view)
+- Quick Develop–style adjustments: sliders for one photo, relative nudges for several
+- Copy/paste and reset of edits; before/after toggle
+- Thumbnails rendered with edits
+
+### Later
+- Exact and near-duplicate detection
+- Pin thumbnails for collections or folders
+- Keep random-order browsing from pushing other thumbnails out of the cache
+
+## Deviations from Lightroom Classic
+- One Library workspace instead of separate modules; crop is a mode in Loupe view.
+- The grid shows subfolders as tiles before photos, like Finder.
+- Quick Develop has sliders when one photo is selected.
+- "Add root folder" replaces the Import dialog.
+- Stable random order is a built-in sort option.
+- No XMP read or write.
+
+## Boundaries
+- Not an editor: no masking, healing, presets, profiles, curves or local adjustments.
+- Not an exporter: no rendered output files. (Exporting catalog data as JSON or CSV in v0.2 is allowed.)
+- Not a backup tool for photos, and not a sync or sharing service.
+- Not cross-platform: macOS only.
+- Not multi-user: one user, one Mac, one catalog.
+- No camera tethering and no camera-model-specific support.
+- No offline browsing when the NAS is unreachable.
+
+## Stack
+- Architecture: hexagonal (ports and adapters) with a pure Swift core; export the [chidori architecture whiteboard](https://claude.ai/artifact/A8GJyKZPL9F9bNoQF2JVkF) into `docs/ARCHITECTURE.md` during M0
+- AGENTS.md: build and test conventions (to be written in M0)
+- DESIGN.md: layout, colors and type (to be written before M3 layout work)
