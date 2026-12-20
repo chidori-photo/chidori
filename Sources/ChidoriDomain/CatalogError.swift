@@ -33,4 +33,6 @@ public enum CatalogError: Error, Equatable, Sendable {
     case invalidMediaItem
     /// A content fingerprint has an invalid size or hash encoding.
     case invalidContentFingerprint
+    /// A folder row or lookup has an invalid parent, volume or path shape.
+    case invalidFolder
 }

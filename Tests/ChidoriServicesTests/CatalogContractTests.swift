@@ -30,8 +30,33 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
         volumes[identity]
     }
 
+    func volume(id: Int64) throws -> Volume? {
+        nil
+    }
+
+    func folder(id: Int64) throws -> Folder? {
+        nil
+    }
+
     func folders() throws -> [Folder] {
         storedFolders.values.sorted { $0.id < $1.id }
+    }
+
+    func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
+        []
+    }
+
+    func upsertFolder(
+        volumeID: Int64,
+        parentID: Int64?,
+        path: RelativePath,
+        indexState: IndexState
+    ) throws -> Folder {
+        throw CatalogError.storageFailure
+    }
+
+    func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
+        throw CatalogError.storageFailure
     }
 
     func activeIndexJob() throws -> IndexJob? {

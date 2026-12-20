@@ -465,6 +465,32 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         }
     }
 
+    // Stub catalog write/read methods; implementation follows failing tests.
+    public func volume(id: Int64) throws -> Volume? {
+        nil
+    }
+
+    public func folder(id: Int64) throws -> Folder? {
+        nil
+    }
+
+    public func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
+        []
+    }
+
+    public func upsertFolder(
+        volumeID: Int64,
+        parentID: Int64?,
+        path: RelativePath,
+        indexState: IndexState
+    ) throws -> Folder {
+        throw CatalogError.storageFailure
+    }
+
+    public func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
+        throw CatalogError.storageFailure
+    }
+
     /// Finds a volume by its normalized identity, matching across case and
     /// Unicode spelling variants because both sides are canonical keys.
     public func volume(matching identity: VolumeIdentity) throws -> Volume? {
