@@ -705,7 +705,7 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                     while offset < sortedKeys.count {
                         let chunk = Array(sortedKeys[offset..<min(offset + 400, sortedKeys.count)])
                         let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
-                        var arguments: [any DatabaseValueConvertible?] = [volumeID]
+                        var arguments: [(any DatabaseValueConvertible)?] = [volumeID]
                         arguments.append(contentsOf: chunk)
                         let rows = try Row.fetchAll(
                             db,
