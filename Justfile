@@ -35,6 +35,10 @@ lint-workflows:
 red-first base="origin/main":
     @bash scripts/red-first.sh {{quote(base)}}
 
+# Classify a commit range as docs-only (true) or code (false).
+changed-paths base="origin/main" head="HEAD":
+    @bash scripts/changed-paths.sh {{quote(base)}} {{quote(head)}}
+
 # Run the placeholder app target (UI lands in M2/M3).
 run:
     swift run Chidori
