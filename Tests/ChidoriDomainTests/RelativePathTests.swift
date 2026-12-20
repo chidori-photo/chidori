@@ -55,6 +55,18 @@ private func pathError(_ raw: String) -> PathError? {
     #expect(path.canonicalKey == "a\\b")
 }
 
+@Test func lastComponentPreservesDisplaySpelling() throws {
+    let path = try RelativePath("Photos/2024/Trip.JPG")
+    #expect(path.lastComponent == "Trip.JPG")
+    let single = try RelativePath("Library")
+    #expect(single.lastComponent == "Library")
+}
+
+@Test func lastComponentHandlesSlashFollowedByCombiningMark() throws {
+    let path = try RelativePath("Photos/\u{0301}album")
+    #expect(path.lastComponent == "\u{0301}album")
+}
+
 @Test func slashFollowedByACombiningMarkIsStillASeparator() throws {
     #expect(pathError("/\u{0301}etc/passwd") == .absolute)
     let path = try RelativePath("a//\u{0301}/b")

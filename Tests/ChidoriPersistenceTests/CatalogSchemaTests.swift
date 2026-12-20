@@ -1,6 +1,8 @@
 import Foundation
 import GRDB
 import Testing
+import ChidoriDomain
+import ChidoriServices
 @testable import ChidoriPersistence
 
 private func makeDatabase() throws -> CatalogDatabase {
@@ -333,6 +335,107 @@ private func insertMediaItem(
     }
     #expect(firstID == 1)
     #expect(secondID > firstID)
+}
+
+@Test func rootFolderRejectsNonCanonicalStoredPathsAndNames() throws {
+    for (displayName, displayPath) in [
+        ("Library", "Library/"),
+        ("Library", "Library//"),
+        ("Wrong", "Library"),
+    ] {
+        let database = try makeDatabase()
+        try database.write { db in
+            try insertVolume(db)
+            try db.execute(
+                sql: """
+                    INSERT INTO folders
+                        (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
+                    VALUES (1, NULL, ?, ?, 'library', 'notIndexed')
+                    """,
+                arguments: [displayName, displayPath]
+            )
+        }
+        #expect(throws: CatalogError.invalidStoredData) {
+            _ = try database.rootFolder()
+        }
+    }
+}
+
+@Test func volumeLookupRejectsNonCanonicalStoredIdentity() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try db.execute(
+            sql: "INSERT INTO volumes (id, identity_key, kind) VALUES (1, 'NAS.LOCAL/Photos', 'network')"
+        )
+    }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.volume(matching: identity)
+    }
+}
+
+@Test func addRootFolderRollsBackVolumeWhenRootInsertFails() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try db.execute(
+            sql: """
+                CREATE TRIGGER fail_root_insert
+                BEFORE INSERT ON folders
+                BEGIN
+                    SELECT RAISE(ABORT, 'forced failure');
+                END
+                """
+        )
+    }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let command = AddRootFolderCommand(
+        volumeIdentity: identity,
+        rootPath: try RelativePath("Library")
+    )
+
+    #expect(throws: CatalogError.storageFailure) {
+        _ = try database.addRootFolder(command)
+    }
+    let volumeCount = try database.read { db in
+        try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM volumes")
+    }
+    #expect(volumeCount == 0)
+    #expect(try database.rootFolder() == nil)
+}
+
+@Test func addRootFolderReusesExistingNormalizedVolume() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try db.execute(
+            sql: "INSERT INTO volumes (id, identity_key, kind) VALUES (7, 'nas.local/photos', 'network')"
+        )
+    }
+    let identity = try #require(VolumeIdentity(networkServer: "NAS.LOCAL", share: "Photos"))
+    let root = try database.addRootFolder(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+    )
+    #expect(root.volumeID == 7)
+    let volumeCount = try database.read { db in
+        try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM volumes")
+    }
+    #expect(volumeCount == 1)
+    #expect(try database.volume(matching: identity)?.id == 7)
+}
+
+@Test func addRootFolderHandlesCombiningMarkInShareAndRootName() throws {
+    let database = try makeDatabase()
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "\u{0301}share"))
+    let rootPath = try RelativePath("Photos/\u{0301}album")
+    let root = try database.addRootFolder(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: rootPath)
+    )
+    #expect(root.displayName == "\u{0301}album")
+    #expect(try database.rootFolder() == root)
+    #expect(try database.volume(matching: identity)?.identity == identity)
+    let storedName = try database.read { db in
+        try String.fetchOne(db, sql: "SELECT display_name FROM folders WHERE id = 1")
+    }
+    #expect(storedName == "\u{0301}album")
 }
 
 @Test func queryPlansUseCatalogIndexes() throws {

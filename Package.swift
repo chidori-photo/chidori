@@ -49,6 +49,7 @@ let package = Package(
             name: "ChidoriPersistenceTests",
             dependencies: [
                 "ChidoriDomain",
+                "ChidoriServices",
                 "ChidoriPersistence",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ]

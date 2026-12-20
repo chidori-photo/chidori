@@ -1,7 +1,11 @@
-// Stub entry point for the AddRootFolder use case; implementation follows tests.
-
 import ChidoriDomain
 
+/// Use case: add the catalog's single root folder on a volume.
+///
+/// The domain check gives a clear typed error before any write; the
+/// `CatalogWriter` adapter re-checks atomically inside its transaction so a
+/// race cannot create a second root. The newly added root is `notIndexed`
+/// until an explicit index scope queues it (decision 0015).
 public struct AddRootFolder: Sendable {
     private let store: any CatalogStore
     private let writer: any CatalogWriter
@@ -11,8 +15,13 @@ public struct AddRootFolder: Sendable {
         self.writer = writer
     }
 
-    /// Fails until the use case is implemented.
+    /// Adds the root folder described by `command`.
+    /// - Throws: `CatalogError.rootFolderAlreadyExists` when the catalog already
+    ///   has a root folder; storage details stay behind typed `CatalogError`.
     public func execute(_ command: AddRootFolderCommand) throws -> RootFolder {
-        throw CatalogError.storageFailure
+        if try store.rootFolder() != nil {
+            throw CatalogError.rootFolderAlreadyExists
+        }
+        return try writer.addRootFolder(command)
     }
 }

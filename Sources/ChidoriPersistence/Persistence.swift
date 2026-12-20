@@ -36,17 +36,184 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         try dbQueue.read(body)
     }
 
-    // Stub port conformances; implementation follows failing tests.
+    /// Reads the catalog's single root folder, if one has been added.
     public func rootFolder() throws -> RootFolder? {
-        nil
+        do {
+            return try dbQueue.read { db in
+                let row = try Row.fetchOne(
+                    db,
+                    sql: """
+                        SELECT id, volume_id, display_name, display_path, canonical_key, index_state
+                        FROM folders WHERE parent_id IS NULL LIMIT 1
+                        """
+                )
+                guard let row else {
+                    return nil
+                }
+                let id: Int64 = row["id"]
+                let volumeID: Int64 = row["volume_id"]
+                let displayName: String = row["display_name"]
+                let displayPath: String = row["display_path"]
+                let canonicalKey: String = row["canonical_key"]
+                let stateRaw: String = row["index_state"]
+
+                let path: RelativePath
+                do {
+                    path = try RelativePath(displayPath)
+                } catch {
+                    throw CatalogError.invalidStoredData
+                }
+                // Stored columns must already be canonical and self-consistent;
+                // never silently repair malformed data read from the catalog.
+                guard path.displayPath == displayPath,
+                      path.canonicalKey == canonicalKey,
+                      displayName == path.lastComponent,
+                      let indexState = IndexState(rawValue: stateRaw) else {
+                    throw CatalogError.invalidStoredData
+                }
+                return RootFolder(id: id, volumeID: volumeID, path: path, indexState: indexState)
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
     }
 
+    /// Finds a volume by its normalized identity, matching across case and
+    /// Unicode spelling variants because both sides are canonical keys.
     public func volume(matching identity: VolumeIdentity) throws -> Volume? {
-        nil
+        do {
+            return try dbQueue.read { db in
+                let row = try Row.fetchOne(
+                    db,
+                    sql: "SELECT id, identity_key, kind FROM volumes WHERE identity_key = ? LIMIT 1",
+                    arguments: [identity.canonicalKey]
+                )
+                guard let row else {
+                    return nil
+                }
+                let id: Int64 = row["id"]
+                let key: String = row["identity_key"]
+                let kindRaw: String = row["kind"]
+                let storedIdentity = try Self.decodeIdentity(kindRaw: kindRaw, key: key)
+                return Volume(id: id, identity: storedIdentity)
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
     }
 
+    /// Adds the single root folder atomically: reuses a matching volume or
+    /// creates it, then inserts the root folder in `notIndexed` state.
     public func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder {
-        throw CatalogError.storageFailure
+        do {
+            return try dbQueue.write { db in
+                let existingRootID = try Int64.fetchOne(
+                    db,
+                    sql: "SELECT id FROM folders WHERE parent_id IS NULL LIMIT 1"
+                )
+                if existingRootID != nil {
+                    throw CatalogError.rootFolderAlreadyExists
+                }
+
+                let volumeID: Int64
+                if let existingVolumeID = try Int64.fetchOne(
+                    db,
+                    sql: "SELECT id FROM volumes WHERE identity_key = ? LIMIT 1",
+                    arguments: [command.volumeIdentity.canonicalKey]
+                ) {
+                    volumeID = existingVolumeID
+                } else {
+                    try db.execute(
+                        sql: "INSERT INTO volumes (identity_key, kind) VALUES (?, ?)",
+                        arguments: [
+                            command.volumeIdentity.canonicalKey,
+                            command.volumeIdentity.kind.rawValue,
+                        ]
+                    )
+                    volumeID = db.lastInsertedRowID
+                }
+
+                try db.execute(
+                    sql: """
+                        INSERT INTO folders
+                            (root_id, volume_id, parent_id, display_name, display_path,
+                             canonical_key, index_state)
+                        VALUES (1, ?, NULL, ?, ?, ?, ?)
+                        """,
+                    arguments: [
+                        volumeID,
+                        command.rootPath.lastComponent,
+                        command.rootPath.displayPath,
+                        command.rootPath.canonicalKey,
+                        IndexState.notIndexed.rawValue,
+                    ]
+                )
+                let rootID = db.lastInsertedRowID
+                return RootFolder(
+                    id: rootID,
+                    volumeID: volumeID,
+                    path: command.rootPath,
+                    indexState: .notIndexed
+                )
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    private static func decodeIdentity(kindRaw: String, key: String) throws -> VolumeIdentity {
+        guard let kind = VolumeIdentity.Kind(rawValue: kindRaw) else {
+            throw CatalogError.invalidStoredData
+        }
+        let identity: VolumeIdentity
+        switch kind {
+        case .network:
+            guard let parts = splitNetworkKey(key),
+                  let decoded = VolumeIdentity(networkServer: parts.server, share: parts.share) else {
+                throw CatalogError.invalidStoredData
+            }
+            identity = decoded
+        case .local:
+            guard let decoded = VolumeIdentity(localUUID: key) else {
+                throw CatalogError.invalidStoredData
+            }
+            identity = decoded
+        }
+        // Stored keys must already be in canonical form (decision 0007/0013).
+        guard identity.canonicalKey == key else {
+            throw CatalogError.invalidStoredData
+        }
+        return identity
+    }
+
+    /// Splits `server/share` on the `/` scalar without grapheme clustering.
+    private static func splitNetworkKey(_ key: String) -> (server: String, share: String)? {
+        let slash: Unicode.Scalar = "/"
+        var server = ""
+        var share = ""
+        var seenSlash = false
+        for scalar in key.unicodeScalars {
+            if scalar == slash {
+                if seenSlash {
+                    return nil
+                }
+                seenSlash = true
+            } else if seenSlash {
+                share.unicodeScalars.append(scalar)
+            } else {
+                server.unicodeScalars.append(scalar)
+            }
+        }
+        guard seenSlash, !server.isEmpty, !share.isEmpty else {
+            return nil
+        }
+        return (server, share)
     }
 
     /// Schema migrations in order. GRDB records each migration identifier in

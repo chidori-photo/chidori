@@ -1,5 +1,8 @@
-// Stub entry point for the RootFolder aggregate; implementation follows tests.
-
+/// The catalog's single root folder (decision 0003 / domain invariant D2).
+///
+/// The path is relative to the volume and keeps its display spelling and
+/// canonical comparison key through `RelativePath`. The root starts in the
+/// `notIndexed` state; index scope decides when it is walked (decision 0015).
 public struct RootFolder: Hashable, Sendable {
     public let id: Int64
     public let volumeID: Int64
@@ -13,8 +16,8 @@ public struct RootFolder: Hashable, Sendable {
         self.indexState = indexState
     }
 
-    /// Stub: returns the whole path until implementation lands.
+    /// The folder name shown in the UI: the last component of the root path.
     public var displayName: String {
-        path.displayPath
+        path.lastComponent
     }
 }

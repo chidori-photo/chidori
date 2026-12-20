@@ -19,7 +19,25 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     }
 
     func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder {
-        throw CatalogError.storageFailure
+        if root != nil {
+            throw CatalogError.rootFolderAlreadyExists
+        }
+        let volume: Volume
+        if let existing = volumes[command.volumeIdentity] {
+            volume = existing
+        } else {
+            volume = Volume(id: nextVolumeID, identity: command.volumeIdentity)
+            volumes[command.volumeIdentity] = volume
+            nextVolumeID += 1
+        }
+        let newRoot = RootFolder(
+            id: 1,
+            volumeID: volume.id,
+            path: command.rootPath,
+            indexState: .notIndexed
+        )
+        root = newRoot
+        return newRoot
     }
 }
 
@@ -53,10 +71,29 @@ private func assertCatalogContract(_ catalog: any CatalogStore & CatalogWriter) 
     let variant = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     #expect(try catalog.volume(matching: variant) == volume)
 
+    let otherIdentity = try #require(VolumeIdentity(networkServer: "other.local", share: "Other"))
     #expect(throws: CatalogError.rootFolderAlreadyExists) {
-        _ = try catalog.addRootFolder(try makeCommand(server: "other.local", share: "Other", path: "Other"))
+        _ = try catalog.addRootFolder(
+            AddRootFolderCommand(
+                volumeIdentity: otherIdentity,
+                rootPath: try RelativePath("Other")
+            )
+        )
     }
+    #expect(try catalog.volume(matching: otherIdentity) == nil)
     #expect(try catalog.rootFolder() == root)
+}
+
+private func assertLocalVolumeContract(_ catalog: any CatalogStore & CatalogWriter) throws {
+    let uuid = "A1B2C3D4-E5F6-4789-9ABC-DEF012345678"
+    let identity = try #require(VolumeIdentity(localUUID: uuid))
+    let root = try catalog.addRootFolder(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Shared"))
+    )
+    let volume = try #require(try catalog.volume(matching: identity))
+    #expect(volume.id == root.volumeID)
+    #expect(volume.identity.kind == .local)
+    #expect(volume.identity.canonicalKey == uuid.lowercased())
 }
 
 @Test func fakeCatalogSatisfiesContract() throws {
@@ -65,4 +102,12 @@ private func assertCatalogContract(_ catalog: any CatalogStore & CatalogWriter) 
 
 @Test func grdbCatalogSatisfiesContract() throws {
     try assertCatalogContract(try CatalogDatabase(path: ":memory:"))
+}
+
+@Test func fakeCatalogLocalVolumeSatisfiesContract() throws {
+    try assertLocalVolumeContract(FakeCatalog())
+}
+
+@Test func grdbCatalogLocalVolumeSatisfiesContract() throws {
+    try assertLocalVolumeContract(try CatalogDatabase(path: ":memory:"))
 }

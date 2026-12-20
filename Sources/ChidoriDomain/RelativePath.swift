@@ -25,6 +25,11 @@ public struct RelativePath: Hashable, Sendable {
     /// The normalized comparison key (NFC, folded case, single `/` separators).
     public let canonicalKey: String
 
+    /// The final path component, preserving its display spelling.
+    public var lastComponent: String {
+        Self.scalarComponents(displayPath).last ?? displayPath
+    }
+
     /// The separator as a Unicode scalar, not a grapheme cluster.
     ///
     /// Swift `Character` groups a `/` with a following combining mark into one
@@ -48,15 +53,28 @@ public struct RelativePath: Hashable, Sendable {
             throw PathError.containsNUL
         }
 
-        // Split on the `/` scalar itself. Building each component from scalars
-        // preserves every code point (including NFD sequences), while repeated
-        // and trailing separators produce no empty component.
+        let components = Self.scalarComponents(raw)
+        guard !components.isEmpty else {
+            throw PathError.empty
+        }
+        for component in components {
+            try Self.validateComponent(component)
+        }
+
+        displayPath = components.joined(separator: "/")
+        canonicalKey = components.map(Self.canonicalComponent).joined(separator: "/")
+    }
+
+    /// Splits on the `/` scalar itself. Building each component from scalars
+    /// preserves every code point (including NFD sequences), while repeated
+    /// and trailing separators produce no empty component. Using `Character`
+    /// splitting here would miss a slash followed by a combining mark.
+    private static func scalarComponents(_ raw: String) -> [String] {
         var components: [String] = []
         var current = ""
         for scalar in raw.unicodeScalars {
             if scalar == Self.slash {
                 if !current.isEmpty {
-                    try Self.validateComponent(current)
                     components.append(current)
                     current = ""
                 }
@@ -65,15 +83,9 @@ public struct RelativePath: Hashable, Sendable {
             }
         }
         if !current.isEmpty {
-            try Self.validateComponent(current)
             components.append(current)
         }
-        guard !components.isEmpty else {
-            throw PathError.empty
-        }
-
-        displayPath = components.joined(separator: "/")
-        canonicalKey = components.map(Self.canonicalComponent).joined(separator: "/")
+        return components
     }
 
     /// Rejects the special relative-path components `.` and `..`.
