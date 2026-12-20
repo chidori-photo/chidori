@@ -1,4 +1,5 @@
 import CoreGraphics
+import Darwin
 import Foundation
 import ImageIO
 import Testing
@@ -196,6 +197,36 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
     }
 }
 
+@Test func ffprobeRejectsWrongTypesBooleansOverflowAndInvalidDates() async {
+    let badPayloads = [
+        #"{"streams":"oops","format":1}"#,
+        #"{"streams":[1],"format":{}}"#,
+        #"{"streams":[{"width":true,"height":10,"codec_name":"h264"}],"format":{}}"#,
+        #"{"streams":[{"width":10,"height":10,"codec_name":"h264","duration":true}],"format":{}}"#,
+        #"{"streams":[{"width":10,"height":10,"codec_name":7}],"format":{}}"#,
+        #"{"streams":[{"width":9223372036854775808,"height":10,"codec_name":"h264"}],"format":{}}"#,
+        #"{"streams":[{"width":10,"height":10,"codec_name":"h264"}],"format":{"duration":false}}"#,
+        #"{"streams":[{"width":10,"height":10,"codec_name":"h264"}],"format":{"tags":"oops"}}"#,
+        #"{"streams":[{"width":10,"height":10,"codec_name":"h264"}],"format":{"tags":{"creation_time":7}}}"#,
+        #"{"streams":[{"width":10,"height":10,"codec_name":"h264"}],"format":{"tags":{"creation_time":"2024-02-30T07:08:09Z"}}}"#,
+        #"{"streams":[{"width":10,"height":10,"codec_name":"h264"}],"format":{"tags":{"creation_time":"  2024-05-06T07:08:09Z"}}}"#,
+        #"{"streams":[{"width":10,"height":10,"codec_name":"h264"}],"format":{"tags":{"creation_time":"2024-05-06T07:08:09"}}}"#,
+    ]
+
+    for payload in badPayloads {
+        await expectDecodingError(.invalidMetadata) {
+            try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(payload.utf8))
+        }
+    }
+}
+
+@Test func ffprobeNonzeroExitMapsToUnreadable() async {
+    let decoder = ChidoriImageDecoder(videoExecutablePath: "/bin/sh", videoTimeoutSeconds: 2)
+    await expectDecodingError(.unreadable) {
+        try await decoder.videoMetadata(atPath: "/tmp/not-needed.mkv")
+    }
+}
+
 @Test func missingFFprobeReportsToolUnavailable() async {
     let decoder = ChidoriImageDecoder(videoExecutablePath: "/nonexistent/ffprobe", videoTimeoutSeconds: 1)
     await expectDecodingError(.toolUnavailable) {
@@ -228,6 +259,83 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
         Issue.record("expected launch failure")
     } catch let error as ProcessRunnerError {
         #expect(error == .launchFailed)
+    } catch {
+        Issue.record("unexpected error \(error)")
+    }
+}
+
+private func expectProcessCancelled<T: Sendable>(_ task: Task<T, Error>) async {
+    do {
+        _ = try await task.value
+        Issue.record("expected cancellation")
+    } catch is CancellationError {
+    } catch let error as ProcessRunnerError {
+        #expect(error == .cancelled)
+    } catch {
+        Issue.record("unexpected error \(error)")
+    }
+}
+
+@Test func processRunnerCancellationNeverCrashes() async {
+    let immediate = Task {
+        try await ProcessRunner.run(
+            executablePath: "/bin/sleep",
+            arguments: ["5"],
+            timeoutSeconds: 1
+        )
+    }
+    immediate.cancel()
+    await expectProcessCancelled(immediate)
+
+    let running = Task {
+        try await ProcessRunner.run(
+            executablePath: "/bin/sleep",
+            arguments: ["5"],
+            timeoutSeconds: 5
+        )
+    }
+    try? await Task.sleep(nanoseconds: 50_000_000)
+    running.cancel()
+    await expectProcessCancelled(running)
+}
+
+@Test func processRunnerTimeoutKillsChildThatIgnoresTerminate() async throws {
+    let pidURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-pid-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: pidURL) }
+    let command = "echo $$ > '\(pidURL.path)'; trap '' TERM; exec sleep 30"
+
+    do {
+        _ = try await ProcessRunner.run(
+            executablePath: "/bin/sh",
+            arguments: ["-c", command],
+            timeoutSeconds: 0.2
+        )
+        Issue.record("expected timeout")
+    } catch let error as ProcessRunnerError {
+        #expect(error == .timedOut)
+    } catch {
+        Issue.record("unexpected error \(error)")
+    }
+
+    let pidText = try String(contentsOf: pidURL, encoding: .utf8)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    let pid = try #require(Int32(pidText))
+    #expect(pid > 0)
+    try? await Task.sleep(nanoseconds: 100_000_000)
+    #expect(Darwin.kill(pid, 0) == -1 && errno == ESRCH)
+}
+
+@Test func processRunnerRejectsUnboundedOutput() async {
+    do {
+        _ = try await ProcessRunner.run(
+            executablePath: "/bin/sh",
+            arguments: ["-c", "head -c 2000000 /dev/zero"],
+            timeoutSeconds: 5
+        )
+        Issue.record("expected outputTooLarge")
+    } catch let error as ProcessRunnerError {
+        #expect(error == .outputTooLarge)
     } catch {
         Issue.record("unexpected error \(error)")
     }

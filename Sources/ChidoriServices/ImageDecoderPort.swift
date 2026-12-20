@@ -6,7 +6,6 @@ public enum ImageDecodingError: Error, Equatable, Sendable {
     case invalidMetadata
     case toolUnavailable
     case timedOut
-    case failed(Int32)
 }
 
 /// Port for technical metadata reading (and, from M2, thumbnails).

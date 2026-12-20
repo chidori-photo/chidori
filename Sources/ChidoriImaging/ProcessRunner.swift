@@ -1,9 +1,11 @@
+import Darwin
 import Foundation
 
 enum ProcessRunnerError: Error, Equatable, Sendable {
     case launchFailed
     case timedOut
     case cancelled
+    case outputTooLarge
 }
 
 struct ProcessOutput: Equatable, Sendable {
@@ -12,9 +14,11 @@ struct ProcessOutput: Equatable, Sendable {
     let stderr: Data
 }
 
-/// Runs a child process without a shell, drains stdout/stderr concurrently,
-/// enforces a wall-clock timeout and terminates the process on task cancellation.
+/// Runs a child process without a shell, drains bounded stdout/stderr
+/// concurrently, enforces a wall-clock timeout and terminates on cancellation.
 enum ProcessRunner {
+    static let maxOutputBytes = 1_048_576
+
     static func run(
         executablePath: String,
         arguments: [String],
@@ -39,12 +43,19 @@ enum ProcessRunner {
 /// Reference box for `Process` and pipe handles so queue/cancellation closures
 /// can capture them safely under Swift 6 strict concurrency.
 private final class ProcessJob: @unchecked Sendable {
+    private enum LaunchState {
+        case idle
+        case launching
+        case launched
+        case terminated
+    }
+
     private let process = Process()
     private let outPipe = Pipe()
     private let errPipe = Pipe()
     private let lock = NSLock()
+    private var state: LaunchState = .idle
     private var cancelled = false
-    private var terminated = false
 
     init(executablePath: String, arguments: [String]) {
         process.executableURL = URL(fileURLWithPath: executablePath)
@@ -53,11 +64,16 @@ private final class ProcessJob: @unchecked Sendable {
         process.standardError = errPipe
     }
 
+    /// Marks cancellation and terminates only if `process.run()` already
+    /// succeeded; Foundation traps if `terminate()` is called before launch.
     func cancel() {
         lock.lock()
         cancelled = true
-        let shouldTerminate = !terminated
-        terminated = true
+        var shouldTerminate = false
+        if state == .launched {
+            state = .terminated
+            shouldTerminate = true
+        }
         lock.unlock()
         if shouldTerminate {
             process.terminate()
@@ -66,11 +82,20 @@ private final class ProcessJob: @unchecked Sendable {
 
     private func terminateForTimeout() {
         lock.lock()
-        let shouldTerminate = !terminated
-        terminated = true
+        var shouldTerminate = false
+        if state == .launched {
+            state = .terminated
+            shouldTerminate = true
+        }
         lock.unlock()
         if shouldTerminate {
             process.terminate()
+        }
+    }
+
+    private func forceKill() {
+        if process.isRunning {
+            _ = Darwin.kill(process.processIdentifier, SIGKILL)
         }
     }
 
@@ -81,32 +106,53 @@ private final class ProcessJob: @unchecked Sendable {
     }
 
     func run(timeoutSeconds: Double) -> Result<ProcessOutput, ProcessRunnerError> {
-        if isCancelled {
-            return .failure(.cancelled)
-        }
-
         let done = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in done.signal() }
+
+        lock.lock()
+        if cancelled {
+            state = .terminated
+            lock.unlock()
+            return .failure(.cancelled)
+        }
+        state = .launching
+        lock.unlock()
+
         do {
             try process.run()
         } catch {
-            return .failure(isCancelled ? .cancelled : .launchFailed)
+            lock.lock()
+            let wasCancelled = cancelled
+            state = .terminated
+            lock.unlock()
+            return .failure(wasCancelled ? .cancelled : .launchFailed)
         }
-        if isCancelled {
-            cancel()
+
+        lock.lock()
+        let cancelledAtLaunch = cancelled
+        if cancelledAtLaunch && state == .launching {
+            state = .terminated
+        } else if !cancelledAtLaunch {
+            state = .launched
+        }
+        lock.unlock()
+        if cancelledAtLaunch {
+            process.terminate()
         }
 
         let outBox = DataBox()
         let errBox = DataBox()
+        let outHandle = outPipe.fileHandleForReading
+        let errHandle = errPipe.fileHandleForReading
         let readers = DispatchGroup()
         readers.enter()
         DispatchQueue.global(qos: .utility).async {
-            outBox.set(Self.readAll(from: self.outPipe.fileHandleForReading))
+            outBox.fill(result: Self.readBounded(from: outHandle))
             readers.leave()
         }
         readers.enter()
         DispatchQueue.global(qos: .utility).async {
-            errBox.set(Self.readAll(from: self.errPipe.fileHandleForReading))
+            errBox.fill(result: Self.readBounded(from: errHandle))
             readers.leave()
         }
 
@@ -116,51 +162,74 @@ private final class ProcessJob: @unchecked Sendable {
         )
         if waitResult == .timedOut {
             terminateForTimeout()
-            _ = done.wait(timeout: .now() + .milliseconds(500))
+            if done.wait(timeout: .now() + .milliseconds(200)) == .timedOut {
+                forceKill()
+                _ = done.wait(timeout: .now() + .milliseconds(500))
+            }
             _ = readers.wait(timeout: .now() + .milliseconds(500))
             return .failure(isCancelled ? .cancelled : .timedOut)
         }
         if isCancelled {
-            _ = done.wait(timeout: .now() + .milliseconds(500))
             _ = readers.wait(timeout: .now() + .milliseconds(500))
             return .failure(.cancelled)
         }
         _ = readers.wait(timeout: .now() + .milliseconds(500))
+        if outBox.truncated || errBox.truncated {
+            return .failure(.outputTooLarge)
+        }
         return .success(
             ProcessOutput(
                 exitCode: process.terminationStatus,
-                stdout: outBox.value(),
-                stderr: errBox.value()
+                stdout: outBox.value,
+                stderr: errBox.value
             )
         )
     }
 
-    private static func readAll(from handle: FileHandle) -> Data {
+    /// Drains a pipe to EOF, retaining at most `ProcessRunner.maxOutputBytes`.
+    /// Reading continues after the cap so the child never blocks on a full pipe.
+    private static func readBounded(from handle: FileHandle) -> (data: Data, truncated: Bool) {
         var data = Data()
+        var truncated = false
+        let limit = ProcessRunner.maxOutputBytes
         while true {
             let chunk = (try? handle.read(upToCount: 4096)) ?? Data()
             if chunk.isEmpty {
                 break
             }
-            data.append(chunk)
+            let remaining = limit - data.count
+            if remaining > 0 {
+                data.append(chunk.prefix(remaining))
+            }
+            if chunk.count > remaining {
+                truncated = true
+            }
         }
-        return data
+        return (data, truncated)
     }
 }
 
 private final class DataBox: @unchecked Sendable {
     private let lock = NSLock()
-    private var data = Data()
+    private var storedData = Data()
+    private var storedTruncated = false
 
-    func set(_ value: Data) {
+    func fill(result: (data: Data, truncated: Bool)) {
         lock.lock()
-        data = value
+        storedData = result.data
+        storedTruncated = result.truncated
         lock.unlock()
     }
 
-    func value() -> Data {
+    var value: Data {
         lock.lock()
         defer { lock.unlock() }
-        return data
+        return storedData
+    }
+
+    var truncated: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedTruncated
     }
 }
