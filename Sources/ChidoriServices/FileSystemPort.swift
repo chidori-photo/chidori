@@ -1,0 +1,46 @@
+/// Classification of one filesystem entry, independent of platform APIs.
+public enum FileEntryKind: String, Hashable, Sendable {
+    case directory
+    case regularFile
+    case symlink
+    case other
+}
+
+/// One immediate child returned by a directory listing.
+///
+/// `modifiedAt` is milliseconds since the Unix epoch and `fileSize` is bytes;
+/// both are present for regular files when the platform reports them.
+public struct FileEntry: Hashable, Sendable {
+    public let name: String
+    public let kind: FileEntryKind
+    public let fileSize: Int64?
+    public let modifiedAt: Int64?
+
+    public init(
+        name: String,
+        kind: FileEntryKind,
+        fileSize: Int64? = nil,
+        modifiedAt: Int64? = nil
+    ) {
+        self.name = name
+        self.kind = kind
+        self.fileSize = fileSize
+        self.modifiedAt = modifiedAt
+    }
+}
+
+/// Typed filesystem failures returned by `FileSystem` adapters.
+public enum FileSystemError: Error, Equatable, Sendable {
+    case notFound
+    case notDirectory
+    case permissionDenied
+    case unavailable
+    case ioFailure(Int32)
+}
+
+/// Read-only filesystem port for indexing. Adapters expose no path that
+/// modifies an original (system invariant S1).
+public protocol FileSystem: Sendable {
+    /// Returns immediate children of the directory at absolute `path`, sorted by name.
+    func listDirectory(atPath path: String) throws -> [FileEntry]
+}

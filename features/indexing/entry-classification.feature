@@ -1,0 +1,32 @@
+Feature: Entry classification and directory listing
+  Indexing only considers regular non-junk files. Filename classification is
+  case-insensitive, and junk or symlinks never become catalog items.
+
+  @domain
+  Scenario: Supported photo and video extensions match case-insensitively
+    Given filenames with lower, upper and mixed case photo and video extensions
+    When I classify each filename
+    Then photo formats are classified as photo
+    And video formats are classified as video
+
+  @domain
+  Scenario: Unsupported regular files remain visible
+    Given filenames for RAW, TIFF, text and unknown extensions
+    When I classify each filename
+    Then each is classified as unsupported
+
+  @domain
+  Scenario: OS and NAS junk names are never indexed
+    Given names such as ".DS_Store", "._photo.jpg", "@eaDir", "#recycle", "Thumbs.db" and "lost+found"
+    When I check whether each is junk
+    Then each is recognized as junk
+    And ordinary photo names and folders are not junk
+
+  @filesystem
+  Scenario: Directory listing reports entry kinds without following symlinks
+    Given a directory with a subdirectory, a regular file and a symlink
+    When I list the directory
+    Then the subdirectory is reported as a directory
+    And the regular file reports its size and modification time
+    And the symlink is reported as a symlink
+    And listing a missing path or a regular file as a directory returns typed errors

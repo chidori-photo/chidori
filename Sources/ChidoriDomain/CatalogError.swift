@@ -27,4 +27,10 @@ public enum CatalogError: Error, Equatable, Sendable {
     case storageFailure
     /// A stored row violates the domain's canonical encoding or value rules.
     case invalidStoredData
+    /// Technical metadata has an out-of-range dimension, duration or codec.
+    case invalidTechnicalMetadata
+    /// A media item has invalid identity, size, kind or metadata pairing.
+    case invalidMediaItem
+    /// A content fingerprint has an invalid size or hash encoding.
+    case invalidContentFingerprint
 }

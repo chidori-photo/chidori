@@ -54,6 +54,10 @@ let package = Package(
                 .product(name: "GRDB", package: "GRDB.swift"),
             ]
         ),
+        .testTarget(
+            name: "ChidoriFileSystemTests",
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriFileSystem"]
+        ),
     ],
     // Swift 6 strict concurrency from the start.
     swiftLanguageModes: [.v6]

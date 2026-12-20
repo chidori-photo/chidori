@@ -192,6 +192,17 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 - `kCGImageSourceCreateThumbnailFromImageIfAbsent` lets ImageIO use an embedded preview instead of decoding the full image, which matters for RAW/HEIC/JPEG.
 - All ImageIO work is blocking C-level work; in production it must run off the main actor inside `ChidoriImaging`.
 
+## FileManager and filesystem listings
+
+`ChidoriFileSystem/LocalFileSystem.swift` is the read-only M1 filesystem adapter behind the `FileSystem` port:
+
+- `FileManager.default.contentsOfDirectory(atPath:)` lists one directory's immediate child names; it does not recurse or sort, so the adapter sorts entries by name.
+- `FileManager.default.attributesOfItem(atPath:)` returns a dictionary keyed by `FileAttributeKey`. `.type` is a `FileAttributeType` such as `.typeDirectory`, `.typeRegular` or `.typeSymbolicLink`, so symlinks are reported without being followed as directories.
+- The adapter inspects the target path with `attributesOfItem` rather than `fileExists`, because `fileExists` follows symlinks and reports permission errors as a missing path. A symlink path requested as a directory is rejected, and permission failures map to `.permissionDenied`.
+- `.modificationDate` is a Foundation `Date`; the adapter converts it to epoch milliseconds (`Int64((date.timeIntervalSince1970 * 1000).rounded())`) so stored values are exact integers.
+- Foundation throws `NSError` values in `NSCocoaErrorDomain` or `NSPOSIXErrorDomain`; the adapter unwraps `NSUnderlyingErrorKey` when Cocoa wraps a POSIX failure and maps codes (`ENOENT`, `EACCES`, `ENOTDIR`, `EIO`, `ESTALE`, no-such-file/no-permission) to the typed `FileSystemError` cases instead of leaking Cocoa errors into services.
+- These calls block on I/O. They are synchronous port methods intended to run inside a service actor off the main actor, never on the UI thread (system invariant S5).
+
 ## GRDB and SQLite
 
 Production catalog storage lives in `ChidoriPersistence/Persistence.swift`; `GRDBSpike` is the throwaway benchmark that measured the same query shapes.
