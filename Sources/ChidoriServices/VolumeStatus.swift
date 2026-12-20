@@ -1,9 +1,27 @@
 import ChidoriDomain
 
-/// Whether the catalog's root volume currently has a resolved mount path.
+/// Whether the catalog's root volume currently resolves to an absolute mount path.
 public enum VolumeAvailability: Equatable, Sendable {
     case available
     case unavailable
+}
+
+/// Shared validation for a mount path returned by a `VolumeMountResolver`.
+///
+/// A usable mount path must be absolute; empty, whitespace-only and relative
+/// strings are treated as unmounted so status and indexing agree on what
+/// "available" means.
+enum VolumeMountPath {
+    static func resolve(
+        _ volume: Volume,
+        using resolver: any VolumeMountResolver
+    ) -> String? {
+        guard let raw = resolver.mountPath(for: volume),
+              raw.unicodeScalars.first == Unicode.Scalar("/") else {
+            return nil
+        }
+        return raw
+    }
 }
 
 /// Status of the catalog's root volume as reported by the mount resolver.
@@ -19,7 +37,8 @@ public struct VolumeStatus: Equatable, Sendable {
     }
 }
 
-/// Use case: report whether the catalog's root volume is currently mounted.
+/// Use case: report whether the catalog's root volume currently resolves to
+/// an absolute mount path.
 public struct GetVolumeStatus: Sendable {
     private let store: any CatalogStore
     private let mountResolver: any VolumeMountResolver
@@ -40,18 +59,14 @@ public struct GetVolumeStatus: Sendable {
         guard let volume = try store.volume(id: root.volumeID) else {
             throw CatalogError.invalidStoredData
         }
-        guard let mountPath = mountResolver.mountPath(for: volume),
-              !mountPath.isEmpty else {
-            return VolumeStatus(
-                volumeID: volume.id,
-                identity: volume.identity,
-                availability: .unavailable
-            )
-        }
+        let availability: VolumeAvailability = VolumeMountPath.resolve(
+            volume,
+            using: mountResolver
+        ) == nil ? .unavailable : .available
         return VolumeStatus(
             volumeID: volume.id,
             identity: volume.identity,
-            availability: .available
+            availability: availability
         )
     }
 }

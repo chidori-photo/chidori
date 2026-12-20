@@ -1,55 +1,68 @@
+import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private struct StubMountResolver: VolumeMountResolver {
-    let path: String?
+private final class RecordingMountResolver: VolumeMountResolver, @unchecked Sendable {
+    private let lock = NSLock()
+    private let path: String?
+    private var requestedVolumeIDs: [Int64] = []
+
+    init(path: String?) {
+        self.path = path
+    }
 
     func mountPath(for volume: Volume) -> String? {
-        path
+        lock.lock()
+        requestedVolumeIDs.append(volume.id)
+        lock.unlock()
+        return path
+    }
+
+    var requestedIDs: [Int64] {
+        lock.lock()
+        defer { lock.unlock() }
+        return requestedVolumeIDs
     }
 }
 
 private func addRoot(
     to database: CatalogDatabase
 ) throws -> (RootFolder, VolumeIdentity) {
-    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let input = try #require(VolumeIdentity(networkServer: "NAS.LOCAL", share: "Photos"))
     let root = try database.addRootFolder(
         AddRootFolderCommand(
-            volumeIdentity: identity,
+            volumeIdentity: input,
             rootPath: try RelativePath("Library")
         )
     )
-    return (root, identity)
+    return (root, input)
 }
 
 @Test func volumeStatusReportsAvailableWhenMountPathResolves() throws {
     let database = try CatalogDatabase(path: ":memory:")
     let (root, identity) = try addRoot(to: database)
-    let status = try GetVolumeStatus(
-        store: database,
-        mountResolver: StubMountResolver(path: "/Volumes/Share")
-    ).execute()
+    let resolver = RecordingMountResolver(path: "/Volumes/Share")
+    let status = try GetVolumeStatus(store: database, mountResolver: resolver).execute()
     #expect(status.volumeID == root.volumeID)
     #expect(status.identity == identity)
+    #expect(status.identity.canonicalKey == "nas.local/photos")
     #expect(status.availability == .available)
+    #expect(resolver.requestedIDs == [root.volumeID])
 }
 
-@Test func volumeStatusReportsUnavailableForMissingOrEmptyMountPath() throws {
+@Test func volumeStatusReportsUnavailableForUnusableMountPaths() throws {
     let database = try CatalogDatabase(path: ":memory:")
-    _ = try addRoot(to: database)
-    let missing = try GetVolumeStatus(
-        store: database,
-        mountResolver: StubMountResolver(path: nil)
-    ).execute()
-    #expect(missing.availability == .unavailable)
-
-    let empty = try GetVolumeStatus(
-        store: database,
-        mountResolver: StubMountResolver(path: "")
-    ).execute()
-    #expect(empty.availability == .unavailable)
+    let (root, identity) = try addRoot(to: database)
+    for path in [nil, "", "   ", "Volumes/Share"] as [String?] {
+        let resolver = RecordingMountResolver(path: path)
+        let status = try GetVolumeStatus(store: database, mountResolver: resolver).execute()
+        #expect(status.volumeID == root.volumeID)
+        #expect(status.identity == identity)
+        #expect(status.availability == .unavailable)
+        #expect(resolver.requestedIDs == [root.volumeID])
+    }
 }
 
 @Test func volumeStatusRequiresRootFolder() throws {
@@ -57,15 +70,18 @@ private func addRoot(
     #expect(throws: CatalogError.rootFolderNotFound) {
         _ = try GetVolumeStatus(
             store: database,
-            mountResolver: StubMountResolver(path: "/Volumes/Share")
+            mountResolver: RecordingMountResolver(path: "/Volumes/Share")
         ).execute()
     }
 }
 
-private struct MissingVolumeStore: CatalogStore {
+private final class MissingVolumeStore: CatalogStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var requestedVolumeIDs: [Int64] = []
+
     func rootFolder() throws -> RootFolder? {
         RootFolder(
-            id: 1,
+            id: 7,
             volumeID: 99,
             path: try RelativePath("Library"),
             indexState: .notIndexed
@@ -77,7 +93,10 @@ private struct MissingVolumeStore: CatalogStore {
     }
 
     func volume(id: Int64) throws -> Volume? {
-        nil
+        lock.lock()
+        requestedVolumeIDs.append(id)
+        lock.unlock()
+        return nil
     }
 
     func folder(id: Int64) throws -> Folder? {
@@ -99,13 +118,21 @@ private struct MissingVolumeStore: CatalogStore {
     func activeIndexJob() throws -> IndexJob? {
         nil
     }
+
+    var requestedIDs: [Int64] {
+        lock.lock()
+        defer { lock.unlock() }
+        return requestedVolumeIDs
+    }
 }
 
 @Test func volumeStatusMapsMissingStoredVolumeToInvalidStoredData() {
+    let store = MissingVolumeStore()
     #expect(throws: CatalogError.invalidStoredData) {
         _ = try GetVolumeStatus(
-            store: MissingVolumeStore(),
-            mountResolver: StubMountResolver(path: "/Volumes/Share")
+            store: store,
+            mountResolver: RecordingMountResolver(path: "/Volumes/Share")
         ).execute()
     }
+    #expect(store.requestedIDs == [99])
 }
