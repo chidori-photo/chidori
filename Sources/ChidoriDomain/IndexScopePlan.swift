@@ -45,4 +45,39 @@ public struct IndexScopePlan: Hashable, Sendable {
             }
         }
     }
+
+    /// Validates this plan against the explicit `scope` and current folder tree.
+    ///
+    /// Coverage is recomputed inside the caller's write transaction so a plan
+    /// cannot silently include unselected folders, omit covered descendants,
+    /// or wedge a job by skipping a covered folder that still needs to start
+    /// indexing. A covered folder whose stored state no longer matches the
+    /// planned `from` reports `CatalogError.indexStateConflict`.
+    public func validate(for scope: IndexScope, rootID: Int64, folders: [Folder]) throws {
+        try validateForApplication()
+        let expectedCovered = try scope.coveredFolderIDs(rootID: rootID, folders: folders)
+        guard coveredFolderIDs == expectedCovered else {
+            throw CatalogError.invalidIndexScopePlan
+        }
+        var changesByFolderID: [Int64: FolderIndexChange] = [:]
+        changesByFolderID.reserveCapacity(changes.count)
+        for change in changes {
+            changesByFolderID[change.folderID] = change
+        }
+        for folder in folders where expectedCovered.contains(folder.id) {
+            if let change = changesByFolderID[folder.id] {
+                guard change.from == folder.indexState else {
+                    throw CatalogError.indexStateConflict(
+                        folderID: folder.id,
+                        expected: change.from,
+                        actual: folder.indexState
+                    )
+                }
+            } else {
+                guard folder.indexState == .indexing else {
+                    throw CatalogError.invalidIndexScopePlan
+                }
+            }
+        }
+    }
 }

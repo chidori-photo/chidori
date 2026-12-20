@@ -25,7 +25,7 @@ public struct ChooseIndexScope: Sendable {
         }
         let folders = try store.folders()
         let plan = try scope.plan(rootID: root.id, folders: folders)
-        try writer.applyIndexScopePlan(plan)
+        _ = try writer.applyIndexScopePlan(plan, scope: scope)
         return plan
     }
 }

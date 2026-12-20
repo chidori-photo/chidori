@@ -11,6 +11,8 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     private var nextVolumeID: Int64 = 1
     private var storedFolders: [Int64: Folder] = [:]
     private var nextFolderID: Int64 = 2
+    private var jobs: [Int64: IndexJob] = [:]
+    private var nextJobID: Int64 = 1
 
     func rootFolder() throws -> RootFolder? {
         guard let root = storedFolders.values.first(where: { $0.parentID == nil }) else {
@@ -30,6 +32,129 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
 
     func folders() throws -> [Folder] {
         storedFolders.values.sorted { $0.id < $1.id }
+    }
+
+    func activeIndexJob() throws -> IndexJob? {
+        let active = jobs.values.filter { $0.status != .completed }.sorted { $0.id < $1.id }
+        guard active.count <= 1 else {
+            throw CatalogError.invalidStoredData
+        }
+        return active.first
+    }
+
+    func applyIndexScopePlan(_ plan: IndexScopePlan, scope: IndexScope) throws -> IndexJob {
+        try plan.validateForApplication()
+        guard try activeIndexJob() == nil else {
+            throw CatalogError.indexJobAlreadyActive
+        }
+        guard let root = storedFolders.values.first(where: { $0.parentID == nil }) else {
+            throw CatalogError.rootFolderNotFound
+        }
+        let folders = storedFolders.values.sorted { $0.id < $1.id }
+        try plan.validate(for: scope, rootID: root.id, folders: folders)
+
+        var updated = storedFolders
+        for change in plan.changes {
+            guard let current = updated[change.folderID] else {
+                throw CatalogError.folderNotFound(change.folderID)
+            }
+            guard current.indexState == change.from else {
+                throw CatalogError.indexStateConflict(
+                    folderID: change.folderID,
+                    expected: change.from,
+                    actual: current.indexState
+                )
+            }
+            var folder = current
+            try folder.transitionIndexState(to: change.to)
+            updated[change.folderID] = folder
+        }
+
+        let job = IndexJob(id: nextJobID, rootID: root.id, scope: scope, status: .queued)
+        nextJobID += 1
+        storedFolders = updated
+        jobs[job.id] = job
+        return job
+    }
+
+    func startNextIndexJob() throws -> IndexJob? {
+        guard let job = jobs.values
+            .filter({ $0.status == .queued || $0.status == .interrupted })
+            .sorted(by: { $0.id < $1.id })
+            .first
+        else {
+            return nil
+        }
+        var updatedJob = job
+        let folders = storedFolders.values.sorted { $0.id < $1.id }
+        let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+        var updatedFolders = storedFolders
+        for folder in folders
+        where covered.contains(folder.id)
+            && (folder.indexState == .stale || folder.indexState == .notIndexed) {
+            var changed = folder
+            try changed.transitionIndexState(to: .indexing)
+            updatedFolders[folder.id] = changed
+        }
+        try updatedJob.transitionStatus(to: .running)
+        storedFolders = updatedFolders
+        jobs[job.id] = updatedJob
+        return updatedJob
+    }
+
+    func interruptActiveIndexJob() throws -> IndexJob? {
+        let running = jobs.values.filter { $0.status == .running }.sorted { $0.id < $1.id }
+        guard running.count <= 1 else {
+            throw CatalogError.invalidStoredData
+        }
+        guard let job = running.first else {
+            return nil
+        }
+        let folders = storedFolders.values.sorted { $0.id < $1.id }
+        let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+        var updatedFolders = storedFolders
+        for folder in folders where covered.contains(folder.id) && folder.indexState == .indexing {
+            var changed = folder
+            try changed.transitionIndexState(to: .stale)
+            updatedFolders[folder.id] = changed
+        }
+        var updatedJob = job
+        try updatedJob.transitionStatus(to: .interrupted)
+        storedFolders = updatedFolders
+        jobs[job.id] = updatedJob
+        return updatedJob
+    }
+
+    func completeActiveIndexJob() throws -> IndexJob? {
+        let running = jobs.values.filter { $0.status == .running }.sorted { $0.id < $1.id }
+        guard running.count <= 1 else {
+            throw CatalogError.invalidStoredData
+        }
+        guard let job = running.first else {
+            return nil
+        }
+        let folders = storedFolders.values.sorted { $0.id < $1.id }
+        let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+        var states: [Int64: IndexState] = [:]
+        for folder in folders {
+            states[folder.id] = folder.indexState
+        }
+        guard covered.allSatisfy({ states[$0] == .indexed }) else {
+            throw CatalogError.indexScopeIncomplete
+        }
+        var updatedJob = job
+        try updatedJob.transitionStatus(to: .completed)
+        jobs[job.id] = updatedJob
+        return updatedJob
+    }
+
+    func markFolderIndexed(folderID: Int64) throws -> Folder {
+        guard var folder = storedFolders[folderID] else {
+            throw CatalogError.folderNotFound(folderID)
+        }
+        try folder.transitionIndexState(to: .indexed)
+        storedFolders[folderID] = folder
+        return folder
     }
 
     func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder {
@@ -60,26 +185,6 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
         )
     }
 
-    func applyIndexScopePlan(_ plan: IndexScopePlan) throws {
-        try plan.validateForApplication()
-        var updated = storedFolders
-        for change in plan.changes {
-            guard let current = updated[change.folderID] else {
-                throw CatalogError.folderNotFound(change.folderID)
-            }
-            guard current.indexState == change.from else {
-                throw CatalogError.indexStateConflict(
-                    folderID: change.folderID,
-                    expected: change.from,
-                    actual: current.indexState
-                )
-            }
-            var folder = current
-            try folder.transitionIndexState(to: change.to)
-            updated[change.folderID] = folder
-        }
-        storedFolders = updated
-    }
 }
 
 /// Test-only helper for adding folders directly to either catalog adapter.

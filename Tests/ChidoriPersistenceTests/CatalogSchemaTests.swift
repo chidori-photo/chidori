@@ -364,6 +364,244 @@ private func insertMediaItem(
     }
 }
 
+private func insertIndexJob(
+    _ db: Database,
+    rootID: Int64 = 1,
+    scopeKind: String = "everything",
+    status: String = "queued"
+) throws -> Int64 {
+    try db.execute(
+        sql: "INSERT INTO index_jobs (root_id, scope_kind, status) VALUES (?, ?, ?)",
+        arguments: [rootID, scopeKind, status]
+    )
+    return db.lastInsertedRowID
+}
+
+@Test func indexJobsSchemaEnforcesConstraintsAndSingleActiveJob() throws {
+    let database = try makeDatabase()
+    let firstID = try database.write { db -> Int64 in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        return try insertIndexJob(db)
+    }
+
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            _ = try insertIndexJob(db, status: "running")
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            _ = try insertIndexJob(db, status: "interrupted")
+        }
+    }
+    let secondJobID = try database.write { db -> Int64 in
+        _ = try insertIndexJob(db, status: "completed")
+        let second = try insertIndexJob(db, status: "completed")
+        try db.execute(
+            sql: "UPDATE index_jobs SET status = 'completed' WHERE id = ?",
+            arguments: [firstID]
+        )
+        return second
+    }
+
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            _ = try insertIndexJob(db, scopeKind: "bogus")
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            _ = try insertIndexJob(db, status: "bogus")
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            _ = try insertIndexJob(db, rootID: 422)
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try db.execute(
+                sql: "INSERT INTO index_jobs (root_id, scope_kind, status) VALUES (1, 'everything', 7)"
+            )
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try db.execute(
+                sql: "INSERT INTO index_job_folders (job_id, folder_id) VALUES (?, 999999)",
+                arguments: [secondJobID]
+            )
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try db.execute(
+                sql: "INSERT INTO index_job_folders (job_id, folder_id) VALUES (999999, 1)"
+            )
+        }
+    }
+}
+
+@Test func migratingVersionOneCatalogAddsIndexJobsWithoutLosingData() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-upgrade-\(UUID().uuidString).sqlite")
+    defer {
+        for suffix in ["", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: url.path + suffix)
+        }
+    }
+
+    do {
+        var configuration = Configuration()
+        configuration.foreignKeysEnabled = true
+        let queue = try DatabaseQueue(path: url.path, configuration: configuration)
+        try CatalogDatabase.migrator.migrate(queue, upTo: "v1_catalog_schema")
+        try queue.write { db in
+            try insertVolume(db)
+            try insertRootFolder(db)
+            try insertMediaItem(db)
+        }
+        try queue.close()
+    }
+
+    let catalog = try CatalogDatabase(path: url.path)
+    #expect(try catalog.folders().count == 1)
+    #expect(try catalog.rootFolder()?.indexState == .notIndexed)
+    let folders = try catalog.folders()
+    let plan = try IndexScope.everything.plan(rootID: 1, folders: folders)
+    let job = try catalog.applyIndexScopePlan(plan, scope: .everything)
+    #expect(job.status == .queued)
+    let mediaCount = try catalog.read { db in
+        try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM media_items")
+    }
+    #expect(mediaCount == 1)
+}
+
+@Test func reopeningCatalogPreservesFolderScopeAndInterruptedState() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-folder-job-\(UUID().uuidString).sqlite")
+    defer {
+        for suffix in ["", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: url.path + suffix)
+        }
+    }
+
+    var childID: Int64 = 0
+    do {
+        let catalog = try CatalogDatabase(path: url.path)
+        let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+        let root = try catalog.addRootFolder(
+            AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+        )
+        childID = try catalog.write { db in
+            let path = try RelativePath("Library/2024")
+            try db.execute(
+                sql: """
+                    INSERT INTO folders
+                        (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
+                    VALUES (1, 1, ?, ?, ?, 'notIndexed')
+                    """,
+                arguments: [path.lastComponent, path.displayPath, path.canonicalKey]
+            )
+            return db.lastInsertedRowID
+        }
+        let scope = try IndexScope.folders([childID])
+        let plan = try scope.plan(rootID: root.id, folders: try catalog.folders())
+        _ = try catalog.applyIndexScopePlan(plan, scope: scope)
+        _ = try catalog.startNextIndexJob()
+        _ = try catalog.interruptActiveIndexJob()
+    }
+
+    let reopened = try CatalogDatabase(path: url.path)
+    let active = try #require(try reopened.activeIndexJob())
+    #expect(active.status == .interrupted)
+    #expect(active.scope == (try IndexScope.folders([childID])))
+    #expect(try reopened.folders().first(where: { $0.id == childID })?.indexState == .stale)
+
+    let resumed = try #require(try reopened.startNextIndexJob())
+    #expect(resumed.status == .running)
+    #expect(try reopened.folders().first(where: { $0.id == childID })?.indexState == .indexing)
+    _ = try reopened.markFolderIndexed(folderID: childID)
+    #expect(try reopened.completeActiveIndexJob()?.status == .completed)
+}
+
+@Test func storedJobWithMissingFolderReferenceIsInvalidStoredData() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-corrupt-job-\(UUID().uuidString).sqlite")
+    defer {
+        for suffix in ["", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: url.path + suffix)
+        }
+    }
+
+    do {
+        let catalog = try CatalogDatabase(path: url.path)
+        let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+        _ = try catalog.addRootFolder(
+            AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+        )
+    }
+
+    do {
+        var configuration = Configuration()
+        configuration.foreignKeysEnabled = false
+        let queue = try DatabaseQueue(path: url.path, configuration: configuration)
+        try queue.write { db in
+            let jobID = try insertIndexJob(db, scopeKind: "folders", status: "queued")
+            try db.execute(
+                sql: "INSERT INTO index_job_folders (job_id, folder_id) VALUES (?, 999999)",
+                arguments: [jobID]
+            )
+        }
+        try queue.close()
+    }
+
+    let reopened = try CatalogDatabase(path: url.path)
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try reopened.activeIndexJob()
+    }
+}
+
+@Test func reopeningCatalogPersistsIndexJobsAndFolderStates() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-jobs-\(UUID().uuidString).sqlite")
+    defer {
+        for suffix in ["", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: url.path + suffix)
+        }
+    }
+
+    do {
+        let catalog = try CatalogDatabase(path: url.path)
+        let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+        let root = try catalog.addRootFolder(
+            AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+        )
+        let firstPlan = try IndexScope.everything.plan(rootID: root.id, folders: try catalog.folders())
+        let firstJob = try catalog.applyIndexScopePlan(firstPlan, scope: .everything)
+        #expect(firstJob.status == .queued)
+        _ = try catalog.startNextIndexJob()
+        _ = try catalog.markFolderIndexed(folderID: root.id)
+        #expect(try catalog.completeActiveIndexJob()?.status == .completed)
+
+        let secondPlan = try IndexScope.everything.plan(rootID: root.id, folders: try catalog.folders())
+        let secondJob = try catalog.applyIndexScopePlan(secondPlan, scope: .everything)
+        #expect(secondJob.status == .queued)
+    }
+
+    let reopened = try CatalogDatabase(path: url.path)
+    let active = try #require(try reopened.activeIndexJob())
+    #expect(active.status == .queued)
+    #expect(active.scope == .everything)
+    #expect(try reopened.folders().first(where: { $0.id == active.rootID })?.indexState == .indexing)
+    let jobCount = try reopened.read { db in
+        try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM index_jobs")
+    }
+    #expect(jobCount == 2)
+}
+
 @Test func foldersReadRejectsNonPositiveStoredIDs() throws {
     let negativeFolder = try makeDatabase()
     try negativeFolder.write { db in

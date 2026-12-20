@@ -70,21 +70,34 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     public func folders() throws -> [Folder] {
         do {
             return try dbQueue.read { db in
-                let rows = try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT id, volume_id, parent_id, display_name, display_path,
-                               canonical_key, index_state
-                        FROM folders ORDER BY id
-                        """
-                )
-                return try rows.map { try Self.decodeFolder($0) }
+                try Self.fetchFolders(db)
             }
         } catch let error as CatalogError {
             throw error
         } catch {
             throw CatalogError.storageFailure
         }
+    }
+
+    /// Reads all folder rows inside an existing transaction.
+    private static func fetchFolders(_ db: Database) throws -> [Folder] {
+        let rows = try Row.fetchAll(
+            db,
+            sql: """
+                SELECT id, volume_id, parent_id, display_name, display_path,
+                       canonical_key, index_state
+                FROM folders ORDER BY id
+                """
+        )
+        return try rows.map { try decodeFolder($0) }
+    }
+
+    /// Persists a folder's already-validated index state inside a transaction.
+    private static func saveFolderIndexState(_ db: Database, _ folder: Folder) throws {
+        try db.execute(
+            sql: "UPDATE folders SET index_state = ? WHERE id = ?",
+            arguments: [folder.indexState.rawValue, folder.id]
+        )
     }
 
     /// Validates and decodes one stored folder row.
@@ -125,15 +138,137 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         )
     }
 
-    /// Applies a domain-planned set of folder index-state changes in one
-    /// transaction. Every change is checked against the folder's current
-    /// stored state so a stale plan cannot silently overwrite newer state.
-    public func applyIndexScopePlan(_ plan: IndexScopePlan) throws {
+    /// Returns the single active (queued, running or interrupted) index job.
+    public func activeIndexJob() throws -> IndexJob? {
         do {
-            try dbQueue.write { db in
-                // Validate the whole plan before touching any row so malformed
-                // or stale plans leave the catalog unchanged as one transaction.
+            return try dbQueue.read { db in
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT id, root_id, scope_kind, status
+                        FROM index_jobs
+                        WHERE status IN ('queued', 'running', 'interrupted')
+                        ORDER BY id
+                        """
+                )
+                guard rows.count <= 1 else {
+                    throw CatalogError.invalidStoredData
+                }
+                guard let row = rows.first else {
+                    return nil
+                }
+                return try Self.decodeIndexJob(db, row: row)
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Decodes one `index_jobs` row and reconstructs its explicit scope.
+    private static func decodeIndexJob(_ db: Database, row: Row) throws -> IndexJob {
+        let id: Int64 = row["id"]
+        let rootID: Int64 = row["root_id"]
+        let scopeKind: String = row["scope_kind"]
+        let statusRaw: String = row["status"]
+        guard id > 0, rootID > 0, let status = IndexJobStatus(rawValue: statusRaw) else {
+            throw CatalogError.invalidStoredData
+        }
+        let scope: IndexScope
+        switch scopeKind {
+        case "everything":
+            let count = try Int.fetchOne(
+                db,
+                sql: "SELECT COUNT(*) FROM index_job_folders WHERE job_id = ?",
+                arguments: [id]
+            ) ?? 0
+            guard count == 0 else {
+                throw CatalogError.invalidStoredData
+            }
+            scope = .everything
+        case "folders":
+            let folderIDs = try Int64.fetchAll(
+                db,
+                sql: """
+                    SELECT folder_id FROM index_job_folders
+                    WHERE job_id = ? ORDER BY folder_id
+                    """,
+                arguments: [id]
+            )
+            do {
+                scope = try IndexScope.folders(folderIDs)
+            } catch {
+                throw CatalogError.invalidStoredData
+            }
+        default:
+            throw CatalogError.invalidStoredData
+        }
+        // Stored job folder references must resolve within the validated root
+        // tree; corruption is reported as invalid stored data, not caller input.
+        let folders = try Self.fetchFolders(db)
+        do {
+            _ = try scope.coveredFolderIDs(rootID: rootID, folders: folders)
+        } catch {
+            throw CatalogError.invalidStoredData
+        }
+        return IndexJob(id: id, rootID: rootID, scope: scope, status: status)
+    }
+
+    /// Applies a domain-planned scope and queues its job in one transaction.
+    public func applyIndexScopePlan(_ plan: IndexScopePlan, scope: IndexScope) throws -> IndexJob {
+        do {
+            return try dbQueue.write { db in
                 try plan.validateForApplication()
+
+                let activeRows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT id, root_id, scope_kind, status
+                        FROM index_jobs
+                        WHERE status IN ('queued', 'running', 'interrupted')
+                        LIMIT 2
+                        """
+                )
+                guard activeRows.isEmpty else {
+                    throw CatalogError.indexJobAlreadyActive
+                }
+                guard let rootID = try Int64.fetchOne(
+                    db,
+                    sql: "SELECT id FROM folders WHERE parent_id IS NULL LIMIT 1"
+                ) else {
+                    throw CatalogError.rootFolderNotFound
+                }
+                // Recompute scope coverage from the transaction's folder tree
+                // and reject any plan that does not match it exactly.
+                let folders = try Self.fetchFolders(db)
+                try plan.validate(for: scope, rootID: rootID, folders: folders)
+
+                try db.execute(
+                    sql: "INSERT INTO index_jobs (root_id, scope_kind, status) VALUES (?, ?, ?)",
+                    arguments: [
+                        rootID,
+                        scope.isEverything ? "everything" : "folders",
+                        IndexJobStatus.queued.rawValue,
+                    ]
+                )
+                let jobID = db.lastInsertedRowID
+                if !scope.isEverything {
+                    for folderID in scope.selectedFolderIDs.sorted() {
+                        guard try Bool.fetchOne(
+                            db,
+                            sql: "SELECT EXISTS(SELECT 1 FROM folders WHERE id = ?)",
+                            arguments: [folderID]
+                        ) ?? false else {
+                            throw CatalogError.folderNotFound(folderID)
+                        }
+                        try db.execute(
+                            sql: "INSERT INTO index_job_folders (job_id, folder_id) VALUES (?, ?)",
+                            arguments: [jobID, folderID]
+                        )
+                    }
+                }
+
                 for change in plan.changes {
                     guard let row = try Row.fetchOne(
                         db,
@@ -158,6 +293,170 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                         arguments: [change.to.rawValue, change.folderID]
                     )
                 }
+
+                return IndexJob(
+                    id: jobID,
+                    rootID: rootID,
+                    scope: scope,
+                    status: .queued
+                )
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Starts the earliest queued or interrupted job. Resuming an interrupted
+    /// job moves stale folders in its scope back to `indexing`; already
+    /// completed (`indexed`) folders stay untouched.
+    public func startNextIndexJob() throws -> IndexJob? {
+        do {
+            return try dbQueue.write { db in
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT id, root_id, scope_kind, status
+                        FROM index_jobs
+                        WHERE status IN ('queued', 'interrupted')
+                        ORDER BY id
+                        LIMIT 1
+                        """
+                )
+                guard let row = rows.first else {
+                    return nil
+                }
+                var job = try Self.decodeIndexJob(db, row: row)
+                let folders = try Self.fetchFolders(db)
+                let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+                for folder in folders
+                where covered.contains(folder.id)
+                    && (folder.indexState == .stale || folder.indexState == .notIndexed) {
+                    var updated = folder
+                    try updated.transitionIndexState(to: .indexing)
+                    try Self.saveFolderIndexState(db, updated)
+                }
+                try job.transitionStatus(to: .running)
+                try db.execute(
+                    sql: "UPDATE index_jobs SET status = ? WHERE id = ?",
+                    arguments: [job.status.rawValue, job.id]
+                )
+                return job
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Interrupts the running job and marks in-progress folders in its scope
+    /// stale, keeping already-indexed folders covered.
+    public func interruptActiveIndexJob() throws -> IndexJob? {
+        do {
+            return try dbQueue.write { db in
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT id, root_id, scope_kind, status
+                        FROM index_jobs
+                        WHERE status = 'running'
+                        ORDER BY id
+                        LIMIT 2
+                        """
+                )
+                guard rows.count <= 1 else {
+                    throw CatalogError.invalidStoredData
+                }
+                guard let row = rows.first else {
+                    return nil
+                }
+                var job = try Self.decodeIndexJob(db, row: row)
+                let folders = try Self.fetchFolders(db)
+                let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+                for folder in folders where covered.contains(folder.id) && folder.indexState == .indexing {
+                    var updated = folder
+                    try updated.transitionIndexState(to: .stale)
+                    try Self.saveFolderIndexState(db, updated)
+                }
+                try job.transitionStatus(to: .interrupted)
+                try db.execute(
+                    sql: "UPDATE index_jobs SET status = ? WHERE id = ?",
+                    arguments: [job.status.rawValue, job.id]
+                )
+                return job
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Completes the running job once every folder in its scope is indexed.
+    public func completeActiveIndexJob() throws -> IndexJob? {
+        do {
+            return try dbQueue.write { db in
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT id, root_id, scope_kind, status
+                        FROM index_jobs
+                        WHERE status = 'running'
+                        ORDER BY id
+                        LIMIT 2
+                        """
+                )
+                guard rows.count <= 1 else {
+                    throw CatalogError.invalidStoredData
+                }
+                guard let row = rows.first else {
+                    return nil
+                }
+                var job = try Self.decodeIndexJob(db, row: row)
+                let folders = try Self.fetchFolders(db)
+                let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+                var states: [Int64: IndexState] = [:]
+                for folder in folders {
+                    states[folder.id] = folder.indexState
+                }
+                guard covered.allSatisfy({ states[$0] == .indexed }) else {
+                    throw CatalogError.indexScopeIncomplete
+                }
+                try job.transitionStatus(to: .completed)
+                try db.execute(
+                    sql: "UPDATE index_jobs SET status = ? WHERE id = ?",
+                    arguments: [job.status.rawValue, job.id]
+                )
+                return job
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Marks a folder fully indexed through the legal `indexing -> indexed` move.
+    public func markFolderIndexed(folderID: Int64) throws -> Folder {
+        do {
+            return try dbQueue.write { db in
+                guard let row = try Row.fetchOne(
+                    db,
+                    sql: """
+                        SELECT id, volume_id, parent_id, display_name, display_path,
+                               canonical_key, index_state
+                        FROM folders WHERE id = ? LIMIT 1
+                        """,
+                    arguments: [folderID]
+                ) else {
+                    throw CatalogError.folderNotFound(folderID)
+                }
+                var folder = try Self.decodeFolder(row)
+                try folder.transitionIndexState(to: .indexed)
+                try Self.saveFolderIndexState(db, folder)
+                return folder
             }
         } catch let error as CatalogError {
             throw error
@@ -304,7 +603,7 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
 
     /// Schema migrations in order. GRDB records each migration identifier in
     /// its own table, so only new migrations run on an existing catalog.
-    private static var migrator: DatabaseMigrator {
+    static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("v1_catalog_schema") { db in
             // All tables are STRICT: SQLite rejects a TEXT or REAL value in an
@@ -417,6 +716,31 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
             try db.execute(sql: """
                 CREATE INDEX idx_media_items_folder_random_key_id
                 ON media_items (folder_id, random_key, id)
+                """)
+        }
+        migrator.registerMigration("v2_index_jobs") { db in
+            // Persisted resumable indexing jobs (D19 / decision 0015). At most
+            // one job may be active at a time; completed jobs stay as history.
+            try db.execute(sql: """
+                CREATE TABLE index_jobs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    root_id INTEGER NOT NULL CHECK (root_id = 1)
+                        REFERENCES folders(id) ON DELETE RESTRICT,
+                    scope_kind TEXT NOT NULL CHECK (scope_kind IN ('everything', 'folders')),
+                    status TEXT NOT NULL
+                        CHECK (status IN ('queued', 'running', 'interrupted', 'completed'))
+                ) STRICT
+                """)
+            try db.execute(sql: """
+                CREATE TABLE index_job_folders (
+                    job_id INTEGER NOT NULL REFERENCES index_jobs(id) ON DELETE CASCADE,
+                    folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE RESTRICT,
+                    PRIMARY KEY (job_id, folder_id)
+                ) STRICT
+                """)
+            try db.execute(sql: """
+                CREATE UNIQUE INDEX idx_index_jobs_single_active
+                ON index_jobs((1)) WHERE status IN ('queued', 'running', 'interrupted')
                 """)
         }
         return migrator
