@@ -1,0 +1,36 @@
+# CI and pull requests
+
+GitHub (`chidori-photo/chidori`) is primary. Every change lands through a pull request into `main`; Tangled is a read-only mirror updated by `.github/workflows/mirror.yml`.
+
+## Required checks on `main`
+
+The `Protect main` ruleset requires:
+
+- **`Check`** — `.github/workflows/ci.yml`. On code changes, runs `just check` on macOS. On docs-only pull requests, `scripts/changed-paths.sh` lets the job report from Ubuntu with the macOS steps skipped so the required check still completes quickly. Pushes to `main`, manual runs, failed classification and any non-docs path run the full macOS check.
+- **`Pull request title`** — `.github/workflows/pr-title.yml`. The title must be a Conventional Commit; run `just check-pr-title "<title>"` locally.
+
+Pull requests are squash-merged with linear history; force pushes and branch deletion on `main` are blocked.
+
+## Additional checks
+
+- **`Red-first check`** — `.github/workflows/red-first.yml`. Runs on pull requests carrying the `behavior` label. The first commit after the merge base must be a `test:` commit whose tests compile and fail at runtime. Run `just red-first` locally.
+- **`Workflow lint`** — `.github/workflows/workflow-lint.yml`. Runs when workflows, scripts or the `Justfile` change. Runs `just lint-workflows` (actionlint + zizmor).
+- **`Cache cleanup`** — `.github/workflows/cache-cleanup.yml`. Deletes pull-request-scoped Actions caches when a pull request closes.
+
+## Docs-only paths
+
+`docs/**`, any `*.md`, `features/**`, `.github/**`, `.impeccable/**` and `.opencode/**` count as docs-only when *every* changed path matches. Everything else — including `scripts/**`, `Justfile`, Swift sources and tests — runs the macOS check.
+
+## Mirror
+
+`mirror.yml` pushes `main` and `v*` tags to Tangled. It needs the repository secret `TANGLED_MIRROR_KEY` (SSH key for the Tangled account); until it is set, the workflow warns and skips the push.
+
+## Local commands
+
+| Command | Does |
+|---|---|
+| `just check` | Build and test the production package |
+| `just check-pr-title "<title>"` | Validate a Conventional Commit PR title |
+| `just lint-workflows` | Lint GitHub Actions workflows with actionlint and zizmor |
+| `just red-first [base]` | Verify the branch's first commit is a runtime-failing `test:` commit |
+| `just changed-paths [base] [head]` | Print `true` for a docs-only commit range, else `false` |
