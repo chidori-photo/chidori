@@ -100,12 +100,15 @@ String interpolation is `\(value)` inside a string literal. `String(format: "%.2
 ## Swift concurrency in one page
 
 - **Main actor:** UI work and AppKit callbacks run on the main thread. Mark UI coordinating code `@MainActor`. Never do NAS or slow file I/O on the main actor (system invariant S5).
-- **Actors:** an `actor` protects mutable state. Calls from outside are asynchronous and serialized by Swift (the future `CatalogWriter` and `ThumbnailService` are actors).
+- **Actors:** an `actor` protects mutable state. Calls from outside are asynchronous and serialized by Swift. The production `CatalogIndexer` is an actor because it owns the indexing loop and a mutable `SplitMix64` random-key generator; `CatalogWriter` and the future `ThumbnailService` are also actors.
 - **async/await:** `async` functions suspend; callers `await` them. `Task { ... }` starts asynchronous work.
 - **Sendable:** a type that can safely cross isolation boundaries. Pure value types with Sendable properties conform automatically.
 - **Strict checking:** the M0 workspace uses Swift 6 language mode (`swiftLanguageModes: [.v6]`), so concurrency violations are compile errors.
+- **Unicode strings:** Swift `String ==` compares Unicode canonically, so NFC `Café` and NFD `Cafe\u{0301}` are equal. When display spelling must be exact (for example, detecting a path collision or matching a parent path spelling), compare `unicodeScalars` with `elementsEqual`.
 
 The spikes are mostly synchronous command-line benchmarks. `GridSpike` is the exception: AppKit requires a main-thread run loop, so its coordinator is `@MainActor` and its display callback is `@objc`.
+
+`CatalogIndexer.runNextJob()` shows the production pattern: it loads and validates the covered folder tree once, processes a worklist parent-first and appends newly discovered children, checks `Task.checkCancellation()` between folders, files and batches, awaits the `ImageDecoder` port, and on any thrown error or cancellation calls the writer's interrupt operation before rethrowing so the persisted job stays resumable. If the interrupt itself cannot be persisted, it throws `IndexingError.interruptionFailed` instead of hiding that the job may still be running. A job found in `running` when no run is active is treated as an orphan from a killed process: the indexer interrupts it and resumes its scope. Its `FileSystem` calls are synchronous port methods running inside a non-main actor; the system mount resolver only reads `FileManager.default.mountedVolumeURLs` at job start, accepts `smb` remount URLs, strips IPv6 brackets and interface zone suffixes, and compares normalized network identities or local volume UUIDs.
 
 ## Swift Package Manager
 
