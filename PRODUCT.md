@@ -77,7 +77,7 @@ A free, personal, non-commercial project. Not sold or distributed.
 Grouped by release. Everything not in the MVP builds on it.
 
 ### MVP: Browse and label
-- In-place indexing of root folders on the NAS ("Add root folder", no Import dialog); no metadata imported from files
+- In-place indexing of one root folder on the NAS ("Add root folder", no Import dialog); no metadata imported from files
 - Resumable initial indexing with partial results and a progress panel
 - Rescan a folder when opened, plus a scheduled full rescan; rename and move detection with a quick content hash
 - Volumes tracked by ID; NAS disconnects detected and shown without hanging

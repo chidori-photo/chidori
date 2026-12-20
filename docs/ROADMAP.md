@@ -31,7 +31,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - `NSCollectionView` with a custom uniform-grid layout scrolling 3.5M fake items.
 - Use [decision 0001](decisions/0001-media-handling.md) for media types before designing the GRDB schema.
 - GRDB with a first schema, filled with 3.5M synthetic rows; time `ORDER BY random_key` and a folder query.
-- Benchmark still thumbnails (ImageIO) on ~200 real NAS files and video metadata/poster extraction on ~20 sampled MKV files (ms per file, bytes read per file), recording the chosen video backend.
+- Benchmark still thumbnails (ImageIO) on ~200 real NAS files and video metadata/poster extraction with ffprobe/ffmpeg on ~20 sampled MKV files (ms per file, bytes read per file).
 - Time a directory walk of one large NAS folder tree; record file counts, metadata latency and a projected time for 3.5M files. Check volume-ID stability across unmount/remount, and record Unicode normalization, case-only collisions and OS/NAS clutter (`.DS_Store`, `._*`, `@eaDir`, `#recycle` or whatever the real share has).
 - Keep build and test commands in `AGENTS.md` and `docs/ARCHITECTURE.md` current; record benchmark results in `docs/benchmarks/m0.md` and decisions in `docs/decisions/`.
 - **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media handling recorded in decision 0001; video extraction benchmarked; volume-ID stability verified; full-library indexing time projected; SMB clutter, Unicode and case behavior recorded; architecture, build and test commands, and decision log current.
@@ -39,7 +39,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 ### M1: Catalog and indexer (3–5 weeks)
 - SwiftPM module layout: `ChidoriDomain`, `ChidoriServices`, `ChidoriPersistence`, `ChidoriFileSystem`, `ChidoriImaging`, app target.
 - Schema and migrations: volumes, folders, media items (photo, video, unsupported), random keys. Normalize paths to NFC and define case/collision uniqueness from the start.
-- "Add root folder"; resumable indexing with batched inserts; secondary indexes built after the first bulk load.
+- "Add root folder" sets the catalog's single root; resumable indexing with batched inserts; secondary indexes built after the first bulk load.
 - Volume IDs (verify stability on SMB); NAS disconnect detection that never blocks the main thread.
 - Rescan on folder open plus scheduled rescan; quick content hash for rename and move detection (size and modification-time pre-check, sampled hash, duplicate-content collision handling; folder-open rescan defers hashing so opening a folder never blocks).
 - Progress panel for indexing; partial results stay browsable while indexing continues.
@@ -141,22 +141,20 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - Moves and renames limited to the same volume.
 - No offline browsing.
 - Media handling ([decision 0001](decisions/0001-media-handling.md)): MVP supports JPEG, PNG, GIF, WebP, PSD and HEIC/HEIF stills; videos (MKV observed) are first-class with thumbnails and open in an external player such as IINA; unsupported non-junk files show a generic tile; OS/NAS junk is ignored; no RAW+JPEG or Live Photo pairing.
+- Video metadata and poster frames use ffprobe/ffmpeg ([decision 0002](decisions/0002-video-metadata-backend.md)).
+- An MVP catalog has exactly one root folder ([decision 0003](decisions/0003-single-root-folder.md)).
+- Labels and ratings ([decision 0004](decisions/0004-labels-ratings-keywords.md)): ratings are 0–5 stars with 0 meaning unrated; five named color labels (red, yellow, green, blue, purple) are shared by folders and media items; duplicate keyword sibling names are allowed and keywords are identified by ID.
+- Catalog backups go to the NAS, which is backed up with rustic ([decision 0005](decisions/0005-backup-destination.md)).
+- SwiftPM modules use the `Chidori*` prefix ([decision 0006](decisions/0006-swiftpm-module-names.md)).
 
 ### Open
 Each decision is recorded in `docs/decisions/` by its deadline.
 
-**Before M0**
-- Video metadata and poster-frame backend for MKV: confirm using ffmpeg/ffprobe (installed on the development Mac) or another decoder, including bundling and licensing; AVFoundation covers only MP4/M4V/MOV natively.
-
 **Before M1**
 - Unicode and case handling for paths and keywords (NFC normalization, case-only collisions) so schema uniqueness is right from the first migration.
-- Rating scale and unrated value (domain invariant D9).
-- Named color-label set and how folder versus media labels behave (domain invariant D8).
-- Root-folder overlap and nesting rules, including duplicate-root behavior (domain invariant D2).
-- Keyword sibling uniqueness and normalization/case rules (domain invariant D10).
 - Random-key reshuffle scope (whole catalog or current view) and deterministic tie-break rule (domain invariant D12).
 - Volume ID strategy on SMB, verified in M0.
-- Backup destination, schedule, retention and whether thumbnails are included.
+- Backup schedule, retention and whether thumbnails are included (destination is the NAS; decision 0005).
 - Quick content hash strategy (pre-check fields, hash size, duplicate-content handling).
 
 **Before M2**

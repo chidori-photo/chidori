@@ -61,7 +61,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 |---|---|---|
 | `FileSystem` | Directory walking, stat, hashing, rename/move; fakeable for crash tests | `FileManager` and `rename()` |
 | `CatalogStore` | Named catalog reads and writes; no SQL leaks to the core | GRDB + SQLite (WAL) |
-| `ImageDecoder` | Still thumbnails and technical image metadata; video poster frames and metadata once the backend is chosen | ImageIO; video backend TBD |
+| `ImageDecoder` | Still thumbnails and technical image metadata; video poster frames and metadata via ffprobe/ffmpeg | ImageIO; ffprobe/ffmpeg |
 | `Renderer` | Rendered previews with edits applied | Core Image |
 | `VolumeMonitor` | Mount, unmount and disconnect events for NAS volumes | `NSWorkspace` mount notifications |
 | `Clock` | Current time for date-added, cache access times and tests | System clock; fake clock in tests |
@@ -73,6 +73,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | GRDB + SQLite (WAL) | `CatalogStore` / the persistence side of `CatalogWriter` |
 | `FileManager` and `rename()` | `FileSystem` |
 | ImageIO | `ImageDecoder` for stills |
+| ffprobe/ffmpeg | Video metadata and poster frames in `ChidoriImaging` (decision [0002](decisions/0002-video-metadata-backend.md)) |
 | Core Image | `Renderer` |
 | `NSWorkspace` mount events | `VolumeMonitor` |
 | In-memory fakes for tests | Every port, including a fake filesystem with crash injection and a fake clock |
@@ -143,15 +144,15 @@ Each invariant names its owner and how it is proven. When a value domain is stil
 | ID | Invariant | Owner | Enforced / proven by |
 |---|---|---|---|
 | D1 | Every folder and media item belongs to exactly one root folder and one volume. | `RootFolder` / `Volume` | Root and volume IDs are required on every row; the domain rejects unowned items; persistence constraints plus tests. |
-| D2 | A normalized root path is registered once; nested or overlapping roots follow the root-overlap decision. | `RootFolder` | Factory rejects duplicate normalized roots; overlap rule is an open decision before M1. |
+| D2 | A catalog has exactly one root folder; adding a second root folder is rejected. | `RootFolder` | Single-root constraint plus factory test (decision [0003](decisions/0003-single-root-folder.md)). |
 | D3 | The folder hierarchy is acyclic; every non-root folder has exactly one parent; a move or rename cannot target the folder itself or a descendant. | `Folder` tree / move planner | Tree value type and planner guards; property tests (v0.3). |
 | D4 | Paths are stored in NFC and are unique within a volume under the chosen case policy; case-only and Unicode collisions are handled explicitly. | `RelativePath` / `MediaItem` path | Path value object normalization; uniqueness constraint plus collision tests. |
 | D5 | Each indexed regular non-junk file is one media item with a stable ID, exactly one current folder and a kind of photo, video or unsupported; symlinks and other non-regular entries are never media items. | `MediaItem` | `Indexer` parses entries into `MediaItem`; `MediaKind` enum; adapter filters junk and non-regular entries. |
 | D6 | A media item stores only technical metadata (photo: capture date, dimensions, orientation; video: duration, dimensions, codec, capture date); no user metadata is imported. | `MediaItem` / `TechnicalMetadata` | Whitelisted metadata type in `ChidoriDomain`; parser tests; supports S2. |
 | D7 | A media item's kind, current path and technical metadata change only through indexing/rescan or a journaled file operation. | `MediaItem` | `CatalogWriter` commands are the only mutation path; no direct mutation from views. |
-| D8 | A folder or media item has at most one color label, and when set it belongs to the single named label set. | Item/folder annotations | Optional `Label` value from a closed named set; exact label set is an open decision before M1. |
-| D9 | A rating is either unrated or an integer on the single rating scale; out-of-range values cannot be constructed. | Item annotations | `Rating` value type guards construction; exact scale and unrated value are an open decision before M1. |
-| D10 | The keyword hierarchy is a forest: no cycles, no keyword can be moved under itself or a descendant, and sibling names are unique under the chosen normalization and case rule. | `KeywordTree` | Tree/closure-table operations with cycle checks; property tests; uniqueness decision before M1. |
+| D8 | A folder or media item has at most one color label, from the default named set of five — red, yellow, green, blue, purple. Folders and media items share the same set. | Item/folder annotations | Optional `Label` enum over the five named colors; decision [0004](decisions/0004-labels-ratings-keywords.md). |
+| D9 | A rating is an integer from 0 to 5 stars, where 0 means unrated; values outside 0...5 cannot be constructed. | Item annotations | `Rating` value type guards construction; decision [0004](decisions/0004-labels-ratings-keywords.md). |
+| D10 | The keyword hierarchy is a forest: no cycles, no keyword can be moved under itself or a descendant. Duplicate sibling names are allowed; keywords are identified by ID, never by name alone. | `KeywordTree` | Tree/closure-table operations with cycle checks; ID-keyed operations; decision [0004](decisions/0004-labels-ratings-keywords.md). |
 | D11 | Item–keyword and folder–keyword links are unique; deleting a keyword removes its links and merging rewires them to the target without duplicates in one transaction. | `KeywordTree` / catalog | `CatalogWriter` transaction; invariant tests. |
 | D12 | Every media item has a current 64-bit SplitMix64 random key; random order is stable until reshuffle and ties break deterministically; reshuffle replaces keys atomically for its scope. | `RandomKey` | `RandomKey` value type and stable-sort tests; reshuffle scope and tie-break rule are an open decision before M1. |
 | D13 | Every move or rename is described by one operation plan on one volume and preflights collisions; undo is planning the inverse. | Move/rename planner | Pure planner and property tests; the filesystem adapter rejects cross-volume operations. |
@@ -170,7 +171,7 @@ System invariants span layers and are enforced by services, adapters and tests t
 | S3 | Disk changes are journaled: plan, journal, execute, commit; moves and renames stay on one volume; undo is planning the inverse (see D13–D14). | Planner/state-machine tests and fake-filesystem crash injection. |
 | S4 | The catalog is the source of truth for everything the user adds; the live catalog lives on the Mac's local SSD, never on the NAS; `CatalogWriter` is the single SQL writer. | Single write path, local-only storage rule and architecture tests. |
 | S5 | The UI never freezes on the NAS: no NAS or slow file I/O on the main thread; stalls and disconnects are detected and shown. | Main-actor/thread tests and fake slow/stalled filesystem tests. |
-| S6 | No cloud, account or network beyond the NAS; no offline browsing; backups go to a user-set destination off the Mac and a missed backup runs when the destination is reachable again. | No cloud clients; network/storage boundary tests; backup/restore tests. |
+| S6 | No cloud, account or network beyond the NAS; no offline browsing; catalog backups go to the NAS (which is itself backed up with rustic, decision [0005](decisions/0005-backup-destination.md)), and a missed backup runs when the NAS is reachable again. | No cloud clients; network/storage boundary tests; backup/restore tests. |
 | S7 | No rendered output files; plain catalog export as JSON or CSV (v0.2) is allowed. | No image-rendering export path; export tests. |
 | S8 | Scope is fixed: macOS only, one user and one Mac, no camera tethering, no Lightroom Develop-style workspace or separate editing module. | Architecture/scope review; no feature outside the roadmap. |
 
@@ -182,7 +183,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 
 | Term | Meaning |
 |---|---|
-| Root folder | A folder on the NAS added in place with "Add root folder". No Import dialog and no copy or move of files. |
+| Root folder | The single folder on the NAS added in place with "Add root folder" for an MVP catalog. No Import dialog and no copy or move of files. |
 | Volume | A mounted storage location tracked by a stable ID; its online/offline state is observed by `VolumeMonitor`. |
 | Folder | A directory in the root-folder tree; subfolders can appear as tiles before media items in the grid. |
 | Catalog | The local SQLite database on the Mac's SSD; the source of truth for everything the user adds. Never stored on the NAS. |
@@ -193,9 +194,9 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | OS/NAS junk | Metadata files and directories that are never indexed, such as `.DS_Store`, `._*`, `@eaDir`, `#recycle`, `Thumbs.db` and `lost+found`. |
 | Capture date | Technical creation time read from a photo's EXIF or a video's container metadata. |
 | Date added | When the catalog first indexed an item. |
-| Label | One of the color labels, each always shown with a name and never by color alone. |
-| Rating | The user's star rating stored in the catalog. |
-| Keyword | A nested user term stored in a closure table, with cycle checks on moves and merges. |
+| Label | One of the five named color labels (red, yellow, green, blue, purple), shared by folders and media items; each is always shown with its name and never by color alone. |
+| Rating | The user's rating: an integer from 0 to 5 stars, where 0 means unrated. |
+| Keyword | A nested user term stored in a closure table, identified by ID; duplicate sibling names are allowed, with cycle checks on moves and merges. |
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree, validated in the domain and compiled to SQL in persistence. |
 | Edit | (v0.4) Non-destructive crop, rotate, flip or Quick Develop–style adjustment stored in the catalog; originals never change. |
@@ -217,6 +218,6 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 
 Tracked in [docs/ROADMAP.md](ROADMAP.md) under Decisions → Open:
 
-- **Video metadata and poster-frame backend:** how MKV and other non-AVFoundation containers are decoded (for example ffmpeg/ffprobe), decided before M0/M2.
+- **Path and keyword case/normalization, random-key scope/tie-break, and duplicate-content hashing:** decided before M1.
 - **Volume ID strategy on SMB:** verified in M0.
 - **Thumbnail storage, format and cache-key invalidation:** decided before M2.
