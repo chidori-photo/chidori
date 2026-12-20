@@ -1,0 +1,49 @@
+# Lint GitHub Actions workflows and actions with actionlint and zizmor.
+# Runs when workflow files or their tooling change; not a required check yet.
+name: Workflow lint
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/**"
+      - "scripts/**"
+      - "Justfile"
+  push:
+    branches: [main]
+    paths:
+      - ".github/**"
+      - "scripts/**"
+      - "Justfile"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-lint-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        with:
+          tool: just,zizmor
+
+      - name: Install actionlint
+        run: |
+          scripts/install-actionlint.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Lint workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: just lint-workflows

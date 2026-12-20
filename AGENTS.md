@@ -29,6 +29,7 @@ Common recipes live in the root `Justfile`; run `just --list` to see them. Use t
 | `just test` | Run production tests with Swift Testing |
 | `just check` | Build and test the production package |
 | `just check-pr-title "<title>"` | Validate a pull request title as a Conventional Commit |
+| `just lint-workflows` | Lint GitHub Actions workflows with actionlint and zizmor |
 | `just run` | Run the app target placeholder (UI lands in M2/M3) |
 | `just spikes-build` | Build the M0 measurement workspace (debug) |
 | `just spikes-test` | Run the M0 workspace tests (Swift Testing) |

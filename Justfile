@@ -26,6 +26,11 @@ check: build test
 check-pr-title title:
     @bash scripts/check-pr-title.sh {{quote(title)}}
 
+# Lint GitHub Actions workflows with actionlint and zizmor.
+lint-workflows:
+    actionlint
+    zizmor --no-progress .github/workflows
+
 # Run the placeholder app target (UI lands in M2/M3).
 run:
     swift run Chidori
