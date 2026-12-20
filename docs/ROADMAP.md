@@ -29,16 +29,16 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 ### M0: Spike the hard parts (2–4 weeks)
 - Swift fundamentals and a small AppKit tutorial.
 - `NSCollectionView` with a custom uniform-grid layout scrolling 3.5M fake items.
-- Settle media handling (RAW+JPEG pairs, videos, Live Photos and HEIC) before designing the GRDB schema; record it in `docs/decisions/`.
+- Use [decision 0001](decisions/0001-media-handling.md) for media types before designing the GRDB schema.
 - GRDB with a first schema, filled with 3.5M synthetic rows; time `ORDER BY random_key` and a folder query.
-- Benchmark ImageIO thumbnails on ~200 real NAS files (ms per file, bytes read per file), using the chosen media formats.
+- Benchmark still thumbnails (ImageIO) on ~200 real NAS files and video metadata/poster extraction on ~20 sampled MKV files (ms per file, bytes read per file), recording the chosen video backend.
 - Time a directory walk of one large NAS folder tree; record file counts, metadata latency and a projected time for 3.5M files. Check volume-ID stability across unmount/remount, and record Unicode normalization, case-only collisions and OS/NAS clutter (`.DS_Store`, `._*`, `@eaDir`, `#recycle` or whatever the real share has).
 - Fill in build and test commands in `AGENTS.md`, export the architecture whiteboard into `docs/ARCHITECTURE.md`, and record benchmarks and decisions in `docs/decisions/`.
-- **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media-handling decision settled; volume-ID stability verified; full-library indexing time projected; SMB clutter, Unicode and case behavior recorded; architecture, build and test commands, and decision log written.
+- **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media handling recorded in decision 0001; video extraction benchmarked; volume-ID stability verified; full-library indexing time projected; SMB clutter, Unicode and case behavior recorded; architecture, build and test commands, and decision log written.
 
 ### M1: Catalog and indexer (3–5 weeks)
 - SwiftPM module layout: `DAMDomain`, `DAMServices`, `DAMPersistence`, `DAMFileSystem`, `DAMImaging`, app target (confirm boundaries and naming before starting).
-- Schema and migrations: volumes, folders, photos, random keys. Normalize paths to NFC and define case/collision uniqueness from the start.
+- Schema and migrations: volumes, folders, media items (photo, video, unsupported), random keys. Normalize paths to NFC and define case/collision uniqueness from the start.
 - "Add root folder"; resumable indexing with batched inserts; secondary indexes built after the first bulk load.
 - Volume IDs (verify stability on SMB); NAS disconnect detection that never blocks the main thread.
 - Rescan on folder open plus scheduled rescan; quick content hash for rename and move detection (size and modification-time pre-check, sampled hash, duplicate-content collision handling; folder-open rescan defers hashing so opening a folder never blocks).
@@ -48,16 +48,17 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 ### M2: Thumbnails, grid and filmstrip (4–6 weeks)
 - `ThumbnailService` actor: on-demand generation, visible cells first, prefetch band, cancellation, shared in-flight jobs.
 - Disk cache with a user-set size cap, LRU eviction between high and low thresholds, batched access-time updates; cache keys include file identity and invalidate on rescan.
+- Video metadata/poster frames through the chosen backend; unsupported files get a generic tile with no thumbnail.
 - In-memory `NSCache` of decoded images.
 - Grid and filmstrip backed by ID snapshots; thumbnail size slider.
 - **Exit:** a first visit to a large folder fills the screen within 2 seconds; the cache stays under its cap under sustained scrolling, with prefetch and cancellation behaving correctly.
 
 ### M3: Folders and browsing (3–4 weeks)
-- Folder tree (`NSOutlineView`); grid showing subfolders before photos, with a toggle.
+- Folder tree (`NSOutlineView`); grid showing subfolders before media items, with a toggle.
 - Sort by capture date, filename and date added; stable random order with reshuffle.
-- Folder and photo color labels.
-- Quick Look, Reveal in Finder, remember last folder, selection and scroll position.
-- **Exit:** every folder on the NAS can be browsed and color-labeled; Quick Look and Reveal in Finder work; last folder, selection and scroll position survive quitting and relaunching.
+- Folder, photo and video color labels.
+- Quick Look, Reveal in Finder, open videos in an external player (e.g. IINA), remember last folder, selection and scroll position.
+- **Exit:** every folder on the NAS can be browsed and color-labeled; Quick Look, Reveal in Finder and external video opening work; last folder, selection and scroll position survive quitting and relaunching.
 
 ### M4: Keywords, ratings and shortcuts (3–4 weeks)
 - Nested keywords with a closure table; keyword panel; autocomplete.
@@ -139,13 +140,14 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - On-demand thumbnails with a user-set cache cap.
 - Moves and renames limited to the same volume.
 - No offline browsing.
+- Media handling ([decision 0001](decisions/0001-media-handling.md)): MVP supports JPEG, PNG, GIF, WebP, PSD and HEIC/HEIF stills; videos (MKV observed) are first-class with thumbnails and open in an external player such as IINA; unsupported non-junk files show a generic tile; OS/NAS junk is ignored; no RAW+JPEG or Live Photo pairing.
 
 ### Open
 Each decision is recorded in `docs/decisions/` by its deadline.
 
 **Before M0**
-- Media handling: how to treat RAW+JPEG pairs, videos, Live Photos and HEIC. Explicitly decide whether videos and Live Photos are in MVP scope or shown as unsupported files. Affects the M0 thumbnail benchmark and M1 schema.
 - Export the architecture whiteboard into `docs/ARCHITECTURE.md`.
+- Video metadata and poster-frame backend for MKV: confirm using ffmpeg/ffprobe (installed on the development Mac) or another decoder, including bundling and licensing; AVFoundation covers only MP4/M4V/MOV natively.
 
 **Before M1**
 - SwiftPM module boundaries and naming: confirm the `DAM*` prefixes for an app named chidori, and what "one module per layer" means for the five listed modules.

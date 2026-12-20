@@ -40,9 +40,9 @@ Quiet, fast and trustworthy. A tool that stays out of the way of the photos.
 - No marketing language, no onboarding fluff.
 
 ## Anti-references
-- MUST NOT modify the contents of any photo file.
+- MUST NOT modify the contents of any photo or video file.
 - MUST NOT write XMP sidecars, Finder tags or extended attributes.
-- MUST NOT import ratings, keywords or other user metadata from files. Only technical EXIF (capture date, dimensions, orientation) may be read; all other embedded metadata, including keywords, ratings, labels, descriptions and GPS, is ignored.
+- MUST NOT import ratings, keywords or other user metadata from files. Only technical metadata may be read — EXIF for photos (capture date, dimensions, orientation) and container metadata for videos (duration, dimensions, codec, capture date). All other embedded metadata, including keywords, ratings, labels, descriptions and GPS, is ignored.
 - MUST NOT copy or move files on import.
 - MUST NOT move or rename anything on disk without a journal entry that allows recovery and undo.
 - MUST NOT freeze the interface when the NAS is slow or unreachable.
@@ -82,10 +82,11 @@ Grouped by release. Everything not in the MVP builds on it.
 - Rescan a folder when opened, plus a scheduled full rescan; rename and move detection with a quick content hash
 - Volumes tracked by ID; NAS disconnects detected and shown without hanging
 - On-demand thumbnails with a user-set cache size cap (e.g. 2 GB), visible cells first, prefetching, and cancellation
-- Grid showing photos and subfolders (toggle), thumbnail size slider, filmstrip
+- Videos with grid thumbnails that open in an external player (e.g. IINA); unsupported non-junk files shown as generic tiles
+- Grid showing photos, videos and subfolders (toggle), thumbnail size slider, filmstrip
 - Sort by capture date, filename, date added, and stable random order with reshuffle
 - Quick Look, Reveal in Finder, remember last folder, selection and scroll position
-- Nested keywords with autocomplete; folder and photo color labels; ratings
+- Nested keywords with autocomplete; folder, photo and video color labels; ratings
 - Keyboard shortcuts and batch labeling
 - Scheduled, versioned catalog backups stored off the Mac
 - Lightroom Classic–style Library layout in a single workspace

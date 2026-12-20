@@ -23,8 +23,8 @@ No build or test tooling exists yet. When the SwiftPM package lands (M1), record
 
 The anti-references and design principles in [PRODUCT.md](PRODUCT.md) are not negotiable. A change that weakens one doesn't merge, and a change that touches one adds or updates the test that proves it. Above all:
 
-- **Originals are read-only.** Never modify the contents of a photo file. Never write XMP sidecars, Finder tags or extended attributes. Never copy or move files on import.
-- **No user metadata is imported from files.** Only technical EXIF — capture date, dimensions, orientation — may be read. Ignore embedded keywords, ratings, labels, descriptions and GPS.
+- **Originals are read-only.** Never modify the contents of any photo or video file. Never write XMP sidecars, Finder tags or extended attributes. Never copy or move files on import.
+- **No user metadata is imported from files.** Only technical metadata may be read — EXIF for photos (capture date, dimensions, orientation) and container metadata for videos (duration, dimensions, codec, capture date). Ignore embedded keywords, ratings, labels, descriptions, GPS and other user tags.
 - **Disk changes are journaled.** Never move or rename anything on disk without a plan, journal entry, execution and commit that allow crash recovery and undo. Undo is planning the inverse. Moves and renames stay on the same volume.
 - **The catalog is the source of truth** for everything the user adds: labels, keywords, ratings, collections and edits live only in the database, on the Mac's local SSD, never on the NAS.
 - **The UI never freezes on the NAS.** No NAS or slow file I/O on the main thread. NAS stalls and disconnects are detected and shown, not waited on.
@@ -51,7 +51,7 @@ The architecture is hexagonal (ports and adapters) with a pure Swift core. The p
 | Use cases and the ports they call | `DAMServices` |
 | SQL, SQLite, GRDB, migrations | `DAMPersistence` |
 | The filesystem, NAS access, volume IDs, file walking and hashing | `DAMFileSystem` |
-| ImageIO, thumbnails, Core Image adjustments | `DAMImaging` |
+| ImageIO, thumbnails, video poster frames, Core Image adjustments | `DAMImaging` |
 | AppKit and SwiftUI views, app lifecycle, composition root | App target |
 
 Adapters never depend on each other; the core depends on ports, not adapters. Foreign models (GRDB, ImageIO, Core Image, AppKit and SwiftUI types) stay behind the adapter that owns them. Parse outside input (NAS paths, filenames, EXIF, file sizes) into domain types once where it enters. Time and randomness reach the core through injected ports or parameters. Use actors from the start for shared mutable work (first: `ThumbnailService`); Swift 6 strict concurrency is on from the start.
