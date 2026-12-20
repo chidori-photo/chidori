@@ -38,7 +38,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 |---|---|---|
 | `CatalogWriter` | The single SQL writer; serializes catalog mutations | M1 |
 | `FileOperations` | Plan, journal, execute, commit moves and renames; undo is planning the inverse | v0.3 |
-| `Indexer` | Add root folder, initial and resumable indexing, rescan, quick content hash | M1 |
+| `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
 | `Editing` | Crop, rotate, flip and Quick Develop–style adjustments stored non-destructively | v0.4 |
 
@@ -108,7 +108,7 @@ Ports are protocols in `ChidoriServices`; the whiteboard draws them as a separat
 - Swift 6 strict concurrency from the start; actors for shared mutable services (`CatalogWriter`, `Indexer`, `Thumbnails`, `FileOperations`, `Editing`). The domain stays pure and synchronous.
 - The main actor is reserved for UI. No NAS or slow file I/O runs on the main thread; NAS stalls and disconnects are detected and shown without hanging the interface.
 - `Thumbnails` prioritizes visible cells, prefetches a band ahead, cancels work for cells that scroll away, and shares in-flight jobs for the same item and edit version.
-- `Indexer` inserts in batches, keeps partial results browsable while indexing continues, and supports cancellation and resume.
+- `Indexer` works only within an explicit index scope (the whole root or selected folders), inserts in batches, keeps partial results browsable while indexing continues, and supports cancellation and resume. Unselected folders are not walked or indexed; uncovered counts and results are marked as partial (decision [0015](decisions/0015-index-scope.md)).
 - NAS concurrency is a measured choice, not an assumption: the initial inventory measured ~305 files/s for cold serial directory listing and ~59 files/s with 16 parallel readers on the SMB share. Tune concurrency and batching in M0 against the real NAS.
 - The thumbnail cache stays under the user-set size cap with LRU eviction between high and low thresholds and batched access-time updates.
 
@@ -118,6 +118,7 @@ Ports are protocols in `ChidoriServices`; the whiteboard draws them as a separat
 - SMB volumes are identified by a normalized SMB server + share key, independent of username and mount path; mount path, `f_fsid` and `volumeIdentifier` are session data only, and a server/share rename requires manual relinking (decision [0013](decisions/0013-volume-identity-on-smb.md)).
 - Paths keep original display spelling plus an NFC + case-fold comparison key unique per volume; extension matching is case-insensitive; case-only and Unicode collisions are explicit conflicts (decision [0007](decisions/0007-path-and-keyword-normalization.md)).
 - Each indexed regular non-junk file is a media item with a kind: photo, video or unsupported. OS/NAS junk (`.DS_Store`, `._*`, `@eaDir`, `#recycle`, `Thumbs.db`, `lost+found`) is never indexed. Symlinks and other non-regular entries are skipped. See [decision 0001](decisions/0001-media-handling.md).
+- Indexing is scoped: a folder is `notIndexed`, `indexing`, `indexed` or `stale`; only indexed scope is walked or added to the catalog, unindexed folders remain visible as Not indexed, and counts/search treat incomplete coverage as partial (decision [0015](decisions/0015-index-scope.md)).
 - Thumbnails live in a disposable sharded file cache with a separate cache index database, JPEG at 512 px longest side, and immutable versioned keys (decisions [0010](decisions/0010-thumbnail-storage.md)–[0012](decisions/0012-thumbnail-cache-invalidation.md)).
 - Photo files are never modified; no XMP sidecars, Finder tags or extended attributes are written. Only technical metadata may be read (photo EXIF: capture date, dimensions, orientation; video container: duration, dimensions, codec, capture date).
 - File moves and renames exist only in v0.3 and only through plan, journal, execute, commit. Moves and renames stay on the same volume; undo is planning the inverse.
@@ -129,7 +130,7 @@ The bounded contexts and aggregates that own the domain invariants. Components f
 | Bounded context | Aggregates / value objects | Milestone |
 |---|---|---|
 | Volumes and roots | `Volume`, `RootFolder` | M1 |
-| Folder tree | `Folder`, `RelativePath` | M1 |
+| Folder tree | `Folder`, `RelativePath`, `IndexState` | M1 |
 | Library | `MediaItem`, `MediaKind`, `TechnicalMetadata`, `ContentFingerprint`, `ThumbnailKey` | M1/M2 |
 | Labeling | `Label`, `Rating`, `Keyword`, `KeywordTree`, item/folder annotation links | M3/M4 |
 | Browsing order | `RandomKey` | M1/M3 |
@@ -163,6 +164,7 @@ Each invariant names its owner and how it is proven. When a value domain is stil
 | D16 | An edit belongs to one media item, is non-destructive, increments its edit version on every change or reset, and reset yields the identity edit; originals never change. | `Edit` / `EditVersion` | Edit value type and version handling; before/after tests (v0.4). |
 | D17 | Duplicates are distinct media items; a content fingerprint is nullable and non-unique. Rename/move auto-matching happens only for an unambiguous one-to-one fingerprint match; otherwise duplicate-content items stay missing and new paths become new items. | `ContentFingerprint` / indexer matcher | Pure matcher tests with duplicate fixtures; decision [0009](decisions/0009-quick-content-hash.md). |
 | D18 | A thumbnail cache entry is immutable and keyed by spec version, format, max pixel size, quality, volume ID, normalized path, file size, mtime and edit version. A miss or corrupt file is regenerated, never served; the cache is disposable and never in the catalog or its backups. | `ThumbnailKey` / `Thumbnails` | Cache-key tests, atomic-write and corruption-recovery tests; decisions [0010](decisions/0010-thumbnail-storage.md)–[0012](decisions/0012-thumbnail-cache-invalidation.md). |
+| D19 | Every folder has an index state of `notIndexed`, `indexing`, `indexed` or `stale`; media items are created only by indexing an indexed folder, and an unindexed folder is never presented as an empty indexed folder. Unselected folders are not silently indexed. | `Folder` / `Indexer` | Index-state transition tests; scope enforcement in `Indexer`; coverage-label tests for counts/search; decision [0015](decisions/0015-index-scope.md). |
 
 ## System invariants
 
@@ -187,9 +189,12 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 
 | Term | Meaning |
 |---|---|
-| Root folder | The single folder on the NAS added in place with "Add root folder" for an MVP catalog. No Import dialog and no copy or move of files. |
+| Root folder | The single folder on the NAS added in place with "Add root folder" for an MVP catalog. No Import dialog and no copy or move of files. After adding it, the user chooses an index scope to start with. |
+| Index scope | The part of the root folder queued for indexing: either the whole root ("Index everything") or selected folders and their descendants. Only selected scope is indexed; unselected folders remain Not indexed and can be queued later. |
+| Index state | A folder's coverage state: `notIndexed`, `indexing`, `indexed` or `stale`. Distinct from a volume's online/offline state. |
+| Partial coverage | The honest catalog state before the whole root is indexed: counts, search, filters and smart collections cover indexed folders only and must indicate that the rest is not indexed. |
 | Volume | A mounted storage location tracked by a stable ID; its online/offline state is observed by `VolumeMonitor`. |
-| Folder | A directory in the root-folder tree; subfolders can appear as tiles before media items in the grid. |
+| Folder | A directory in the root-folder tree; subfolders can appear as tiles before media items in the grid. Unindexed folders are shown as Not indexed, not as empty folders. |
 | Catalog | The local SQLite database on the Mac's SSD; the source of truth for everything the user adds. Never stored on the NAS. |
 | Media item | One indexed regular non-junk file: a photo, video or unsupported file. |
 | Photo / still | A supported still image (JPEG, PNG, GIF, WebP, PSD, HEIC/HEIF) that can produce a thumbnail. |

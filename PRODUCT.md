@@ -77,8 +77,9 @@ A free, personal, non-commercial project. Not sold or distributed.
 Grouped by release. Everything not in the MVP builds on it.
 
 ### MVP: Browse and label
-- In-place indexing of one root folder on the NAS ("Add root folder", no Import dialog); no metadata imported from files
-- Resumable initial indexing with partial results and a progress panel
+- In-place indexing of one root folder on the NAS ("Add root folder", no Import dialog); no copying or moving files and no metadata imported from files
+- Lightweight index-scope setup: after adding the root folder, choose "Index everything" or select folders/subtrees to index first; unselected folders stay visible as Not indexed and can be indexed later
+- Resumable selected-scope indexing with partial results, a progress/coverage panel, and an honest partial-coverage indicator until the whole root is indexed
 - Rescan a folder when opened, plus a scheduled full rescan; rename and move detection with a quick content hash
 - Volumes tracked by ID; NAS disconnects detected and shown without hanging
 - On-demand thumbnails with a user-set cache size cap (e.g. 2 GB), visible cells first, prefetching, and cancellation
@@ -122,7 +123,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - One Library workspace instead of separate modules; crop is a mode in Loupe view.
 - The grid shows subfolders as tiles before photos, like Finder.
 - Quick Develop has sliders when one photo is selected.
-- "Add root folder" replaces the Import dialog.
+- "Add root folder" plus an explicit index scope replaces the Import dialog. No files are copied, moved, renamed or converted.
 - Stable random order is a built-in sort option.
 - No XMP read or write.
 
