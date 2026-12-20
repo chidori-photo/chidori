@@ -80,6 +80,15 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         }
     }
 
+    // Stub port methods; implementation follows failing tests.
+    public func folders() throws -> [Folder] {
+        []
+    }
+
+    public func applyIndexScopePlan(_ plan: IndexScopePlan) throws {
+        throw CatalogError.storageFailure
+    }
+
     /// Finds a volume by its normalized identity, matching across case and
     /// Unicode spelling variants because both sides are canonical keys.
     public func volume(matching identity: VolumeIdentity) throws -> Volume? {

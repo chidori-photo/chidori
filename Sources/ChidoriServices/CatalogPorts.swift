@@ -7,6 +7,8 @@ public protocol CatalogStore: Sendable {
     func rootFolder() throws -> RootFolder?
     /// Returns the volume matching a normalized identity, if tracked.
     func volume(matching identity: VolumeIdentity) throws -> Volume?
+    /// Returns every known folder, including the root, ordered by ID.
+    func folders() throws -> [Folder]
 }
 
 /// Write port for the catalog. The eventual `CatalogWriter` actor is the one
@@ -14,6 +16,8 @@ public protocol CatalogStore: Sendable {
 public protocol CatalogWriter: Sendable {
     /// Adds the single root folder atomically and returns it in `notIndexed` state.
     func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder
+    /// Applies a domain-planned index-scope transition atomically.
+    func applyIndexScopePlan(_ plan: IndexScopePlan) throws
 }
 
 /// Input for adding the catalog's single root folder in place.

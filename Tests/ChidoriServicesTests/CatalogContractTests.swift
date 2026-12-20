@@ -1,3 +1,4 @@
+import GRDB
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -6,20 +7,33 @@ import ChidoriServices
 // Test-only fake: single-threaded use in tests; the real adapter uses GRDB's
 // serialized DatabaseQueue and the future CatalogWriter actor.
 final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
-    private var root: RootFolder?
     private var volumes: [VolumeIdentity: Volume] = [:]
     private var nextVolumeID: Int64 = 1
+    private var storedFolders: [Int64: Folder] = [:]
+    private var nextFolderID: Int64 = 2
 
     func rootFolder() throws -> RootFolder? {
-        root
+        guard let root = storedFolders.values.first(where: { $0.parentID == nil }) else {
+            return nil
+        }
+        return RootFolder(
+            id: root.id,
+            volumeID: root.volumeID,
+            path: root.path,
+            indexState: root.indexState
+        )
     }
 
     func volume(matching identity: VolumeIdentity) throws -> Volume? {
         volumes[identity]
     }
 
+    func folders() throws -> [Folder] {
+        storedFolders.values.sorted { $0.id < $1.id }
+    }
+
     func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder {
-        if root != nil {
+        if storedFolders.values.contains(where: { $0.parentID == nil }) {
             throw CatalogError.rootFolderAlreadyExists
         }
         let volume: Volume
@@ -30,14 +44,122 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
             volumes[command.volumeIdentity] = volume
             nextVolumeID += 1
         }
-        let newRoot = RootFolder(
+        let root = Folder(
             id: 1,
             volumeID: volume.id,
+            parentID: nil,
             path: command.rootPath,
             indexState: .notIndexed
         )
-        root = newRoot
-        return newRoot
+        storedFolders[root.id] = root
+        return RootFolder(
+            id: root.id,
+            volumeID: root.volumeID,
+            path: root.path,
+            indexState: root.indexState
+        )
+    }
+
+    func applyIndexScopePlan(_ plan: IndexScopePlan) throws {
+        var updated = storedFolders
+        for change in plan.changes {
+            guard let current = updated[change.folderID] else {
+                throw CatalogError.folderNotFound(change.folderID)
+            }
+            guard current.indexState == change.from else {
+                throw CatalogError.indexStateConflict(
+                    folderID: change.folderID,
+                    expected: change.from,
+                    actual: current.indexState
+                )
+            }
+            var folder = current
+            try folder.transitionIndexState(to: change.to)
+            updated[change.folderID] = folder
+        }
+        storedFolders = updated
+    }
+}
+
+/// Test-only helper for adding folders directly to either catalog adapter.
+protocol FolderTestSeeding {
+    func seedFolder(parentID: Int64?, path: String, indexState: IndexState) throws -> Folder
+}
+
+extension FakeCatalog: FolderTestSeeding {
+    func seedFolder(parentID: Int64?, path: String, indexState: IndexState) throws -> Folder {
+        let relative = try RelativePath(path)
+        let volumeID: Int64
+        if let parentID {
+            guard let parent = storedFolders[parentID] else {
+                throw CatalogError.folderNotFound(parentID)
+            }
+            volumeID = parent.volumeID
+        } else {
+            guard let root = storedFolders.values.first(where: { $0.parentID == nil }) else {
+                throw CatalogError.rootFolderNotFound
+            }
+            volumeID = root.volumeID
+        }
+        let folder = Folder(
+            id: nextFolderID,
+            volumeID: volumeID,
+            parentID: parentID,
+            path: relative,
+            indexState: indexState
+        )
+        nextFolderID += 1
+        storedFolders[folder.id] = folder
+        return folder
+    }
+}
+
+extension CatalogDatabase: FolderTestSeeding {
+    func seedFolder(parentID: Int64?, path: String, indexState: IndexState) throws -> Folder {
+        let relative = try RelativePath(path)
+        return try write { db in
+            let volumeID: Int64
+            if let parentID {
+                guard let row = try Row.fetchOne(
+                    db,
+                    sql: "SELECT volume_id FROM folders WHERE id = ? LIMIT 1",
+                    arguments: [parentID]
+                ) else {
+                    throw CatalogError.folderNotFound(parentID)
+                }
+                volumeID = row["volume_id"]
+            } else {
+                guard let id = try Int64.fetchOne(
+                    db,
+                    sql: "SELECT volume_id FROM folders WHERE parent_id IS NULL LIMIT 1"
+                ) else {
+                    throw CatalogError.rootFolderNotFound
+                }
+                volumeID = id
+            }
+            try db.execute(
+                sql: """
+                    INSERT INTO folders
+                        (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                arguments: [
+                    volumeID,
+                    parentID,
+                    relative.lastComponent,
+                    relative.displayPath,
+                    relative.canonicalKey,
+                    indexState.rawValue,
+                ]
+            )
+            return Folder(
+                id: db.lastInsertedRowID,
+                volumeID: volumeID,
+                parentID: parentID,
+                path: relative,
+                indexState: indexState
+            )
+        }
     }
 }
 
