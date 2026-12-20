@@ -12,8 +12,9 @@ chidori is pre-M0: the repository holds the product brief, roadmap and this guid
 |---|---|
 | [PRODUCT.md](PRODUCT.md) | Users, purpose, brand voice, anti-references, design principles, accessibility floor, features by release, boundaries, stack |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Assumptions, milestones, exit criteria, schedule risks, made and open decisions, first two weeks |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Hexagonal architecture, module map, dependency rules, concurrency, media/storage rules and the ubiquitous-language glossary |
 
-Each fact lives in one file. Link to it rather than copying it. `docs/ARCHITECTURE.md` (architecture, module map and ubiquitous-language glossary, exported from the architecture whiteboard) and `DESIGN.md` (layout, colors and type) are planned for M0 and before M3 respectively; add them to this table when they land. Keep PRODUCT.md and the roadmap current with what is built. Record each settled open decision in `docs/decisions/NN-<slug>.md` by the deadline the roadmap gives, with the reasoning, not just the choice.
+Each fact lives in one file. Link to it rather than copying it. `DESIGN.md` (layout, colors and type) is planned before M3; add it to this table when it lands. Keep PRODUCT.md and the roadmap current with what is built. Record each settled open decision in `docs/decisions/NN-<slug>.md` by the deadline the roadmap gives, with the reasoning, not just the choice.
 
 ## Commands
 

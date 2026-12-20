@@ -33,8 +33,8 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - GRDB with a first schema, filled with 3.5M synthetic rows; time `ORDER BY random_key` and a folder query.
 - Benchmark still thumbnails (ImageIO) on ~200 real NAS files and video metadata/poster extraction on ~20 sampled MKV files (ms per file, bytes read per file), recording the chosen video backend.
 - Time a directory walk of one large NAS folder tree; record file counts, metadata latency and a projected time for 3.5M files. Check volume-ID stability across unmount/remount, and record Unicode normalization, case-only collisions and OS/NAS clutter (`.DS_Store`, `._*`, `@eaDir`, `#recycle` or whatever the real share has).
-- Fill in build and test commands in `AGENTS.md`, export the architecture whiteboard into `docs/ARCHITECTURE.md`, and record benchmarks and decisions in `docs/decisions/`.
-- **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media handling recorded in decision 0001; video extraction benchmarked; volume-ID stability verified; full-library indexing time projected; SMB clutter, Unicode and case behavior recorded; architecture, build and test commands, and decision log written.
+- Fill in build and test commands in `AGENTS.md`, keep `docs/ARCHITECTURE.md` current, and record benchmarks and decisions in `docs/decisions/`.
+- **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media handling recorded in decision 0001; video extraction benchmarked; volume-ID stability verified; full-library indexing time projected; SMB clutter, Unicode and case behavior recorded; architecture, build and test commands, and decision log current.
 
 ### M1: Catalog and indexer (3–5 weeks)
 - SwiftPM module layout: `DAMDomain`, `DAMServices`, `DAMPersistence`, `DAMFileSystem`, `DAMImaging`, app target (confirm boundaries and naming before starting).
@@ -134,7 +134,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 ### Made
 - Swift, with AppKit for the grid, filmstrip and trees and SwiftUI for panels.
 - SQLite through GRDB; catalog on the Mac's local SSD, never on the NAS.
-- Hexagonal architecture with a pure core; one SwiftPM module per layer.
+- Hexagonal architecture with a pure core; one SwiftPM module per layer. Details in [docs/ARCHITECTURE.md](ARCHITECTURE.md).
 - Unsandboxed app; no security-scoped bookmarks.
 - Photo files are never modified; no XMP; no user metadata imported from files (technical EXIF only: capture date, dimensions, orientation).
 - On-demand thumbnails with a user-set cache cap.
@@ -146,7 +146,6 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 Each decision is recorded in `docs/decisions/` by its deadline.
 
 **Before M0**
-- Export the architecture whiteboard into `docs/ARCHITECTURE.md`.
 - Video metadata and poster-frame backend for MKV: confirm using ffmpeg/ffprobe (installed on the development Mac) or another decoder, including bundling and licensing; AVFoundation covers only MP4/M4V/MOV natively.
 
 **Before M1**
@@ -164,7 +163,7 @@ Each decision is recorded in `docs/decisions/` by its deadline.
 ## First two weeks
 1. Install Xcode; work through Swift fundamentals and a small AppKit tutorial.
 2. Build the `NSCollectionView` spike with 3.5M fake IDs and colored placeholder cells.
-3. Inventory the real library and settle media handling from the open decisions; export the architecture whiteboard to `docs/ARCHITECTURE.md`; fill in build and test commands in `AGENTS.md` as the spike package takes shape.
+3. Review `docs/ARCHITECTURE.md` and decision 0001 for the spike package; fill in build and test commands in `AGENTS.md` as it takes shape.
 4. Add GRDB; create the first tables using the media decision; fill them with 3.5M synthetic rows; time the key queries.
 5. Benchmark ImageIO thumbnails on 200 real NAS files in your actual RAW formats.
 6. Time a directory walk of one large NAS folder tree; record counts, metadata latency and the projected 3.5M-file time; check volume-ID stability across unmount/remount and record Unicode, case and OS/NAS clutter on the share.

@@ -136,6 +136,6 @@ Grouped by release. Everything not in the MVP builds on it.
 - No offline browsing when the NAS is unreachable.
 
 ## Stack
-- Architecture: hexagonal (ports and adapters) with a pure Swift core; export the [chidori architecture whiteboard](https://claude.ai/artifact/A8GJyKZPL9F9bNoQF2JVkF) into `docs/ARCHITECTURE.md` during M0
+- Architecture: hexagonal (ports and adapters) with a pure Swift core; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the [chidori architecture whiteboard](https://claude.ai/artifact/A8GJyKZPL9F9bNoQF2JVkF)
 - AGENTS.md: agent guidance and conventions (initial file exists; build and test commands added when the SwiftPM package lands)
 - DESIGN.md: layout, colors and type (to be written before M3 layout work)
