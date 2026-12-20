@@ -37,4 +37,6 @@ public enum CatalogError: Error, Equatable, Sendable {
     case invalidFolder
     /// Two paths in one volume share a canonical key but differ in display spelling.
     case pathCollision(volumeID: Int64, canonicalKey: String)
+    /// Index coverage counts or the active job are inconsistent with the root.
+    case invalidIndexCoverage
 }

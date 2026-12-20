@@ -13,6 +13,8 @@ public protocol CatalogStore: Sendable {
     func folder(id: Int64) throws -> Folder?
     /// Returns every known folder, including the root, ordered by ID.
     func folders() throws -> [Folder]
+    /// Returns counts of known folders grouped by their persisted index state.
+    func folderIndexStateCounts() throws -> [IndexState: Int]
     /// Returns media items in a folder ordered by stable catalog ID.
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem]
     /// Returns the catalog's single active (queued, running or interrupted) job.

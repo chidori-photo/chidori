@@ -79,6 +79,40 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         }
     }
 
+    /// Groups persisted folder index states into counts without loading rows.
+    public func folderIndexStateCounts() throws -> [IndexState: Int] {
+        do {
+            return try dbQueue.read { db in
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT index_state, COUNT(*) AS folder_count
+                        FROM folders
+                        GROUP BY index_state
+                        """
+                )
+                var counts: [IndexState: Int] = [:]
+                for row in rows {
+                    let stateValue: DatabaseValue = row["index_state"]
+                    let countValue: DatabaseValue = row["folder_count"]
+                    guard let rawState = String.fromDatabaseValue(stateValue),
+                          let state = IndexState(rawValue: rawState),
+                          let count = Int.fromDatabaseValue(countValue),
+                          count >= 0,
+                          counts[state] == nil else {
+                        throw CatalogError.invalidStoredData
+                    }
+                    counts[state] = count
+                }
+                return counts
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
     /// Reads all folder rows inside an existing transaction.
     private static func fetchFolders(_ db: Database) throws -> [Folder] {
         let rows = try Row.fetchAll(

@@ -1,0 +1,81 @@
+/// Progress summary of catalog indexing coverage across all folders (D19).
+///
+/// Counts come from persisted folder index states plus the catalog's active
+/// index job, if any. Coverage is partial while any folder is not indexed, and
+/// complete only when every folder is indexed and no queued, running or
+/// interrupted job remains. Invalid counts, an overflowing total, or a job
+/// belonging to another root cannot be represented.
+public struct IndexCoverage: Equatable, Sendable {
+    public let rootID: Int64
+    public let indexedFolderCount: Int
+    public let indexingFolderCount: Int
+    public let staleFolderCount: Int
+    public let notIndexedFolderCount: Int
+    public let activeJob: IndexJob?
+
+    public init(
+        rootID: Int64,
+        indexedFolderCount: Int,
+        indexingFolderCount: Int,
+        staleFolderCount: Int,
+        notIndexedFolderCount: Int,
+        activeJob: IndexJob?
+    ) throws {
+        guard rootID > 0,
+              indexedFolderCount >= 0,
+              indexingFolderCount >= 0,
+              staleFolderCount >= 0,
+              notIndexedFolderCount >= 0 else {
+            throw CatalogError.invalidIndexCoverage
+        }
+        // Validate the sum up front so computed totals/remaining counts can
+        // never trap on overflow from a bad adapter or caller.
+        let (indexedAndIndexing, overflow1) = indexedFolderCount
+            .addingReportingOverflow(indexingFolderCount)
+        let (withStale, overflow2) = indexedAndIndexing
+            .addingReportingOverflow(staleFolderCount)
+        let (_, overflow3) = withStale
+            .addingReportingOverflow(notIndexedFolderCount)
+        guard !overflow1, !overflow2, !overflow3 else {
+            throw CatalogError.invalidIndexCoverage
+        }
+        if let activeJob, activeJob.rootID != rootID {
+            throw CatalogError.invalidIndexCoverage
+        }
+        self.rootID = rootID
+        self.indexedFolderCount = indexedFolderCount
+        self.indexingFolderCount = indexingFolderCount
+        self.staleFolderCount = staleFolderCount
+        self.notIndexedFolderCount = notIndexedFolderCount
+        self.activeJob = activeJob
+    }
+
+    /// Total known folders across all index states.
+    public var totalFolderCount: Int {
+        indexedFolderCount
+            + indexingFolderCount
+            + staleFolderCount
+            + notIndexedFolderCount
+    }
+
+    /// Folders that are queued/in progress, stale or not indexed.
+    public var remainingFolderCount: Int {
+        totalFolderCount - indexedFolderCount
+    }
+
+    /// True while any known folder is not fully indexed.
+    public var isPartial: Bool {
+        remainingFolderCount > 0
+    }
+
+    /// True only when the catalog has folders, all are indexed and no active
+    /// job (queued, running or interrupted) remains.
+    public var isComplete: Bool {
+        activeJob == nil && totalFolderCount > 0 && remainingFolderCount == 0
+    }
+
+    /// True when a queued, running or interrupted index job is present.
+    public var hasActiveJob: Bool {
+        activeJob != nil
+    }
+}
