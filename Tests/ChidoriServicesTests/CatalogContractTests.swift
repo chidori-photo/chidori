@@ -32,6 +32,31 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
         storedFolders.values.sorted { $0.id < $1.id }
     }
 
+    // Stub queue methods; implementation follows failing tests.
+    func activeIndexJob() throws -> IndexJob? {
+        nil
+    }
+
+    func applyIndexScopePlan(_ plan: IndexScopePlan, scope: IndexScope) throws -> IndexJob {
+        throw CatalogError.storageFailure
+    }
+
+    func startNextIndexJob() throws -> IndexJob? {
+        throw CatalogError.storageFailure
+    }
+
+    func interruptActiveIndexJob() throws -> IndexJob? {
+        throw CatalogError.storageFailure
+    }
+
+    func completeActiveIndexJob() throws -> IndexJob? {
+        throw CatalogError.storageFailure
+    }
+
+    func markFolderIndexed(folderID: Int64) throws -> Folder {
+        throw CatalogError.storageFailure
+    }
+
     func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder {
         if storedFolders.values.contains(where: { $0.parentID == nil }) {
             throw CatalogError.rootFolderAlreadyExists
@@ -60,26 +85,6 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
         )
     }
 
-    func applyIndexScopePlan(_ plan: IndexScopePlan) throws {
-        try plan.validateForApplication()
-        var updated = storedFolders
-        for change in plan.changes {
-            guard let current = updated[change.folderID] else {
-                throw CatalogError.folderNotFound(change.folderID)
-            }
-            guard current.indexState == change.from else {
-                throw CatalogError.indexStateConflict(
-                    folderID: change.folderID,
-                    expected: change.from,
-                    actual: current.indexState
-                )
-            }
-            var folder = current
-            try folder.transitionIndexState(to: change.to)
-            updated[change.folderID] = folder
-        }
-        storedFolders = updated
-    }
 }
 
 /// Test-only helper for adding folders directly to either catalog adapter.

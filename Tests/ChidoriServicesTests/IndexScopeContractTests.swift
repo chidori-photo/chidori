@@ -50,8 +50,15 @@ private func assertIndexScopeContract(
     }
     #expect(try state(of: sibling.id, in: catalog) == .notIndexed)
 
+    // Finish the first job before starting another explicit scope.
+    _ = try catalog.startNextIndexJob()
+    _ = try catalog.markFolderIndexed(folderID: child.id)
+    _ = try catalog.markFolderIndexed(folderID: grandchild.id)
+    _ = try catalog.completeActiveIndexJob()
+
     let everythingPlan = try choose.execute(.everything)
     #expect(everythingPlan.coveredFolderIDs == [root.id, child.id, grandchild.id, sibling.id, stale.id, live.id])
+    #expect(try catalog.activeIndexJob()?.scope == .everything)
     #expect(try state(of: root.id, in: catalog) == .indexing)
     #expect(try state(of: child.id, in: catalog) == .indexing)
     #expect(try state(of: grandchild.id, in: catalog) == .indexing)
@@ -59,6 +66,13 @@ private func assertIndexScopeContract(
     #expect(try state(of: stale.id, in: catalog) == .indexing)
     #expect(try state(of: live.id, in: catalog) == .indexing)
     #expect(try catalog.rootFolder()?.indexState == .indexing)
+
+    // Complete everything, then selecting an already-indexing folder is a no-op plan.
+    _ = try catalog.startNextIndexJob()
+    for id in [root.id, child.id, grandchild.id, sibling.id, stale.id, live.id] {
+        _ = try catalog.markFolderIndexed(folderID: id)
+    }
+    _ = try catalog.completeActiveIndexJob()
 
     let alreadyIndexingPlan = try choose.execute(try IndexScope.folders([live.id]))
     #expect(alreadyIndexingPlan.coveredFolderIDs == [live.id])
@@ -96,7 +110,7 @@ private func assertPlanConflictRollsBack(
         expected: .notIndexed,
         actual: .indexed
     )) {
-        try catalog.applyIndexScopePlan(plan)
+        _ = try catalog.applyIndexScopePlan(plan, scope: .everything)
     }
     #expect(try state(of: first.id, in: catalog) == .notIndexed)
     #expect(try state(of: second.id, in: catalog) == .indexed)
@@ -125,7 +139,7 @@ private func assertIllegalPlanTransitionIsRejected(
     )
 
     #expect(throws: CatalogError.invalidIndexTransition(from: .notIndexed, to: .indexed)) {
-        try catalog.applyIndexScopePlan(plan)
+        _ = try catalog.applyIndexScopePlan(plan, scope: .everything)
     }
     #expect(try state(of: root.id, in: catalog) == .notIndexed)
 }
@@ -148,7 +162,7 @@ private func assertPlanErrorPrecedence(
         ]
     )
     #expect(throws: CatalogError.invalidIndexTransition(from: .notIndexed, to: .indexed)) {
-        try catalog.applyIndexScopePlan(missingIllegal)
+        _ = try catalog.applyIndexScopePlan(missingIllegal, scope: .everything)
     }
 
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
@@ -163,7 +177,7 @@ private func assertPlanErrorPrecedence(
         ]
     )
     #expect(throws: CatalogError.invalidIndexTransition(from: .notIndexed, to: .indexed)) {
-        try catalog.applyIndexScopePlan(existingIllegal)
+        _ = try catalog.applyIndexScopePlan(existingIllegal, scope: .everything)
     }
     #expect(try state(of: indexed.id, in: catalog) == .indexed)
 }
@@ -193,7 +207,7 @@ private func assertMalformedPlanRejected(
         ]
     )
     #expect(throws: CatalogError.invalidIndexScopePlan) {
-        try catalog.applyIndexScopePlan(duplicateChange)
+        _ = try catalog.applyIndexScopePlan(duplicateChange, scope: .everything)
     }
 
     let uncoveredChange = IndexScopePlan(
@@ -203,7 +217,7 @@ private func assertMalformedPlanRejected(
         ]
     )
     #expect(throws: CatalogError.invalidIndexScopePlan) {
-        try catalog.applyIndexScopePlan(uncoveredChange)
+        _ = try catalog.applyIndexScopePlan(uncoveredChange, scope: .everything)
     }
 
     let nonIndexingTarget = IndexScopePlan(
@@ -213,7 +227,7 @@ private func assertMalformedPlanRejected(
         ]
     )
     #expect(throws: CatalogError.invalidIndexScopePlan) {
-        try catalog.applyIndexScopePlan(nonIndexingTarget)
+        _ = try catalog.applyIndexScopePlan(nonIndexingTarget, scope: .everything)
     }
 
     #expect(try state(of: root.id, in: catalog) == .notIndexed)

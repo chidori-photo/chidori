@@ -44,6 +44,11 @@ public struct IndexScope: Hashable, Sendable {
         }
     }
 
+    /// Returns the known folder IDs covered by this scope.
+    public func coveredFolderIDs(rootID: Int64, folders: [Folder]) throws -> Set<Int64> {
+        throw CatalogError.storageFailure
+    }
+
     /// Resolves this scope against the catalog's known folders.
     ///
     /// Selected folders and all their known descendants are transitioned to

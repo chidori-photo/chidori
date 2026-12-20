@@ -17,6 +17,12 @@ public enum CatalogError: Error, Equatable, Sendable {
     case invalidIndexTransition(from: IndexState, to: IndexState)
     /// A planned folder change no longer matches the stored folder state.
     case indexStateConflict(folderID: Int64, expected: IndexState, actual: IndexState)
+    /// The catalog already has a queued, running or interrupted indexing job.
+    case indexJobAlreadyActive
+    /// A job status change violates the legal job transition table.
+    case invalidIndexJobTransition(from: IndexJobStatus, to: IndexJobStatus)
+    /// A job cannot complete while folders in its scope are not yet indexed.
+    case indexScopeIncomplete
     /// The persistence adapter failed to read or write the catalog.
     case storageFailure
     /// A stored row violates the domain's canonical encoding or value rules.

@@ -139,6 +139,21 @@ private func folder(
     }
 }
 
+@Test func scopeCoveredFolderIDsMatchesPlanCoverage() throws {
+    let folders = [
+        try folder(id: 1, parentID: nil, path: "Library"),
+        try folder(id: 2, parentID: 1, path: "Library/2024"),
+        try folder(id: 3, parentID: 2, path: "Library/2024/Trip", state: .indexed),
+        try folder(id: 4, parentID: 1, path: "Library/Other", state: .stale),
+        try folder(id: 5, parentID: 1, path: "Library/Live", state: .indexing),
+    ]
+    #expect(try IndexScope.everything.coveredFolderIDs(rootID: 1, folders: folders) == [1, 2, 3, 4, 5])
+    #expect(try IndexScope.folders([2]).coveredFolderIDs(rootID: 1, folders: folders) == [2, 3])
+    #expect(throws: CatalogError.folderNotFound(99)) {
+        _ = try IndexScope.folders([99]).coveredFolderIDs(rootID: 1, folders: folders)
+    }
+}
+
 @Test func scopeRejectsMultipleRootsSelfParentAndNonRootRootID() throws {
     let multipleRoots = [
         try folder(id: 1, parentID: nil, path: "Library"),

@@ -1,0 +1,190 @@
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriPersistence
+
+private func folderState(_ id: Int64, in catalog: any CatalogStore) throws -> IndexState? {
+    try catalog.folders().first(where: { $0.id == id })?.indexState
+}
+
+private func addRoot(to catalog: any CatalogWriter, path: String = "Library") throws -> RootFolder {
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    return try catalog.addRootFolder(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath(path))
+    )
+}
+
+private func assertQueueLifecycle(
+    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
+) throws {
+    #expect(try catalog.activeIndexJob() == nil)
+    #expect(try catalog.startNextIndexJob() == nil)
+    #expect(try catalog.interruptActiveIndexJob() == nil)
+    #expect(try catalog.completeActiveIndexJob() == nil)
+
+    let root = try addRoot(to: catalog)
+    let child = try catalog.seedFolder(parentID: root.id, path: "Library/2024", indexState: .notIndexed)
+    let grandchild = try catalog.seedFolder(
+        parentID: child.id,
+        path: "Library/2024/Trip",
+        indexState: .notIndexed
+    )
+    let sibling = try catalog.seedFolder(parentID: root.id, path: "Library/Videos", indexState: .notIndexed)
+
+    let choose = ChooseIndexScope(store: catalog, writer: catalog)
+    let childScope = try IndexScope.folders([child.id])
+    let plan = try choose.execute(childScope)
+    #expect(plan.coveredFolderIDs == [child.id, grandchild.id])
+
+    let queued = try #require(try catalog.activeIndexJob())
+    #expect(queued.id > 0)
+    #expect(queued.rootID == root.id)
+    #expect(queued.scope == childScope)
+    #expect(queued.status == .queued)
+
+    #expect(try folderState(child.id, in: catalog) == .indexing)
+    #expect(try folderState(grandchild.id, in: catalog) == .indexing)
+    #expect(try folderState(root.id, in: catalog) == .notIndexed)
+    #expect(try folderState(sibling.id, in: catalog) == .notIndexed)
+
+    #expect(throws: CatalogError.indexJobAlreadyActive) {
+        _ = try choose.execute(.everything)
+    }
+    #expect(try catalog.activeIndexJob() == queued)
+    #expect(try folderState(root.id, in: catalog) == .notIndexed)
+
+    let running = try #require(try catalog.startNextIndexJob())
+    #expect(running.id == queued.id)
+    #expect(running.status == .running)
+    #expect(try catalog.startNextIndexJob() == nil)
+
+    let indexedChild = try catalog.markFolderIndexed(folderID: child.id)
+    #expect(indexedChild.indexState == .indexed)
+    #expect(try catalog.activeIndexJob()?.status == .running)
+
+    #expect(throws: CatalogError.indexScopeIncomplete) {
+        _ = try catalog.completeActiveIndexJob()
+    }
+    #expect(try catalog.activeIndexJob()?.status == .running)
+
+    let indexedGrandchild = try catalog.markFolderIndexed(folderID: grandchild.id)
+    #expect(indexedGrandchild.indexState == .indexed)
+    let completed = try #require(try catalog.completeActiveIndexJob())
+    #expect(completed.status == .completed)
+    #expect(try catalog.activeIndexJob() == nil)
+    #expect(try catalog.completeActiveIndexJob() == nil)
+    #expect(try folderState(sibling.id, in: catalog) == .notIndexed)
+
+    let nextPlan = try choose.execute(try IndexScope.folders([sibling.id]))
+    #expect(nextPlan.coveredFolderIDs == [sibling.id])
+    let nextJob = try #require(try catalog.activeIndexJob())
+    #expect(nextJob.id > queued.id)
+    #expect(nextJob.status == .queued)
+}
+
+@Test func fakeCatalogSatisfiesQueueLifecycle() throws {
+    try assertQueueLifecycle(FakeCatalog())
+}
+
+@Test func grdbCatalogSatisfiesQueueLifecycle() throws {
+    try assertQueueLifecycle(try CatalogDatabase(path: ":memory:"))
+}
+
+private func assertInterruptAndResume(
+    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
+) throws {
+    let root = try addRoot(to: catalog)
+    let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
+    let grandchild = try catalog.seedFolder(parentID: child.id, path: "Library/A/B", indexState: .notIndexed)
+    let sibling = try catalog.seedFolder(parentID: root.id, path: "Library/C", indexState: .notIndexed)
+
+    let choose = ChooseIndexScope(store: catalog, writer: catalog)
+    _ = try choose.execute(.everything)
+    let queued = try #require(try catalog.activeIndexJob())
+    #expect(queued.scope == .everything)
+
+    _ = try catalog.startNextIndexJob()
+    _ = try catalog.markFolderIndexed(folderID: child.id)
+
+    let interrupted = try #require(try catalog.interruptActiveIndexJob())
+    #expect(interrupted.id == queued.id)
+    #expect(interrupted.status == .interrupted)
+    #expect(try catalog.activeIndexJob()?.status == .interrupted)
+    #expect(try catalog.interruptActiveIndexJob() == nil)
+
+    #expect(try folderState(root.id, in: catalog) == .stale)
+    #expect(try folderState(child.id, in: catalog) == .indexed)
+    #expect(try folderState(grandchild.id, in: catalog) == .stale)
+    #expect(try folderState(sibling.id, in: catalog) == .stale)
+
+    let resumed = try #require(try catalog.startNextIndexJob())
+    #expect(resumed.id == queued.id)
+    #expect(resumed.status == .running)
+    #expect(try folderState(root.id, in: catalog) == .indexing)
+    #expect(try folderState(child.id, in: catalog) == .indexed)
+    #expect(try folderState(grandchild.id, in: catalog) == .indexing)
+    #expect(try folderState(sibling.id, in: catalog) == .indexing)
+
+    for id in [root.id, grandchild.id, sibling.id] {
+        _ = try catalog.markFolderIndexed(folderID: id)
+    }
+    let completed = try #require(try catalog.completeActiveIndexJob())
+    #expect(completed.status == .completed)
+    #expect(try catalog.activeIndexJob() == nil)
+}
+
+@Test func fakeCatalogInterruptsAndResumesJob() throws {
+    try assertInterruptAndResume(FakeCatalog())
+}
+
+@Test func grdbCatalogInterruptsAndResumesJob() throws {
+    try assertInterruptAndResume(try CatalogDatabase(path: ":memory:"))
+}
+
+private func assertFolderMarkErrors(
+    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
+) throws {
+    let root = try addRoot(to: catalog)
+    let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
+
+    #expect(throws: CatalogError.invalidIndexTransition(from: .notIndexed, to: .indexed)) {
+        _ = try catalog.markFolderIndexed(folderID: child.id)
+    }
+    #expect(throws: CatalogError.folderNotFound(999_999)) {
+        _ = try catalog.markFolderIndexed(folderID: 999_999)
+    }
+    #expect(try folderState(child.id, in: catalog) == .notIndexed)
+}
+
+@Test func fakeCatalogRejectsInvalidFolderIndexMark() throws {
+    try assertFolderMarkErrors(FakeCatalog())
+}
+
+@Test func grdbCatalogRejectsInvalidFolderIndexMark() throws {
+    try assertFolderMarkErrors(try CatalogDatabase(path: ":memory:"))
+}
+
+private func assertScopeMustBeCoveredByPlan(
+    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
+) throws {
+    let root = try addRoot(to: catalog)
+    let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
+    let plan = IndexScopePlan(
+        coveredFolderIDs: [root.id],
+        changes: [FolderIndexChange(folderID: root.id, from: .notIndexed, to: .indexing)]
+    )
+
+    #expect(throws: CatalogError.invalidIndexScopePlan) {
+        _ = try catalog.applyIndexScopePlan(plan, scope: try IndexScope.folders([child.id]))
+    }
+    #expect(try catalog.activeIndexJob() == nil)
+    #expect(try folderState(root.id, in: catalog) == .notIndexed)
+}
+
+@Test func fakeCatalogRejectsScopeOutsidePlan() throws {
+    try assertScopeMustBeCoveredByPlan(FakeCatalog())
+}
+
+@Test func grdbCatalogRejectsScopeOutsidePlan() throws {
+    try assertScopeMustBeCoveredByPlan(try CatalogDatabase(path: ":memory:"))
+}

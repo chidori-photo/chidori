@@ -125,45 +125,29 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         )
     }
 
-    /// Applies a domain-planned set of folder index-state changes in one
-    /// transaction. Every change is checked against the folder's current
-    /// stored state so a stale plan cannot silently overwrite newer state.
-    public func applyIndexScopePlan(_ plan: IndexScopePlan) throws {
-        do {
-            try dbQueue.write { db in
-                // Validate the whole plan before touching any row so malformed
-                // or stale plans leave the catalog unchanged as one transaction.
-                try plan.validateForApplication()
-                for change in plan.changes {
-                    guard let row = try Row.fetchOne(
-                        db,
-                        sql: "SELECT index_state FROM folders WHERE id = ? LIMIT 1",
-                        arguments: [change.folderID]
-                    ) else {
-                        throw CatalogError.folderNotFound(change.folderID)
-                    }
-                    let currentRaw: String = row["index_state"]
-                    guard let current = IndexState(rawValue: currentRaw) else {
-                        throw CatalogError.invalidStoredData
-                    }
-                    guard current == change.from else {
-                        throw CatalogError.indexStateConflict(
-                            folderID: change.folderID,
-                            expected: change.from,
-                            actual: current
-                        )
-                    }
-                    try db.execute(
-                        sql: "UPDATE folders SET index_state = ? WHERE id = ?",
-                        arguments: [change.to.rawValue, change.folderID]
-                    )
-                }
-            }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
-        }
+    // Stub queue methods; implementation follows failing tests.
+    public func activeIndexJob() throws -> IndexJob? {
+        nil
+    }
+
+    public func applyIndexScopePlan(_ plan: IndexScopePlan, scope: IndexScope) throws -> IndexJob {
+        throw CatalogError.storageFailure
+    }
+
+    public func startNextIndexJob() throws -> IndexJob? {
+        throw CatalogError.storageFailure
+    }
+
+    public func interruptActiveIndexJob() throws -> IndexJob? {
+        throw CatalogError.storageFailure
+    }
+
+    public func completeActiveIndexJob() throws -> IndexJob? {
+        throw CatalogError.storageFailure
+    }
+
+    public func markFolderIndexed(folderID: Int64) throws -> Folder {
+        throw CatalogError.storageFailure
     }
 
     /// Finds a volume by its normalized identity, matching across case and
