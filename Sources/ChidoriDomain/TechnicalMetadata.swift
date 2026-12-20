@@ -72,8 +72,13 @@ public struct VideoMetadata: Hashable, Sendable {
         if let durationMilliseconds, durationMilliseconds < 0 {
             throw CatalogError.invalidTechnicalMetadata
         }
-        if let codec, codec.isEmpty {
-            throw CatalogError.invalidTechnicalMetadata
+        if let codec {
+            let scalars = Array(codec.unicodeScalars)
+            guard !scalars.isEmpty,
+                  scalars.count <= 64,
+                  scalars.allSatisfy({ $0.value >= 33 && $0.value <= 126 }) else {
+                throw CatalogError.invalidTechnicalMetadata
+            }
         }
         self.captureDate = captureDate
         self.width = width
