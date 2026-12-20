@@ -1,8 +1,27 @@
+// NSCollectionView grid spike.
+//
+// Opens a real AppKit window and displays 3.5M fake items in a uniform grid.
+// Scrolling is driven by CADisplayLink while timings are printed to stdout.
+//
+// Swift/AppKit notes for readers new to the language:
+// - `NSCollectionView` reuses a small pool of item views. The data source
+//   reports 3.5M items, but AppKit only asks for views in the visible rect.
+// - A custom `NSCollectionViewLayout` computes frames for the visible rect
+//   only; `collectionViewContentSize` is computed arithmetically.
+// - AppKit UI code is main-actor isolated in Swift 6 (`@MainActor`), and
+//   selectors invoked by AppKit/CoreAnimation need `@objc`.
+// - `override` marks methods replacing a superclass implementation;
+//   `required init?(coder:)` is mandated by `NSCoding` conformance.
 import AppKit
 import Foundation
 import M0Bench
 import QuartzCore
 
+/// Uniform grid layout for `NSCollectionView`.
+///
+/// All items have the same size and spacing, so a row/column index can be
+/// converted to a frame with simple arithmetic: no per-item frame objects are
+/// stored for the 3.5M items.
 private final class UniformGridLayout: NSCollectionViewLayout {
     let itemSize: CGSize
     let spacing: CGFloat
@@ -16,20 +35,30 @@ private final class UniformGridLayout: NSCollectionViewLayout {
     }
 
     required init?(coder: NSCoder) {
+        // AppKit never archives this programmatic layout; this initializer is
+        // required by the NSCoding protocol inherited through NSObject.
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// Number of items in the single section. `collectionView` is an optional
+    /// inherited property (weak reference); `guard let` unwraps it.
     private var itemCount: Int {
         guard let collectionView else { return 0 }
         return collectionView.numberOfItems(inSection: 0)
     }
 
+    /// Computes how many columns fit in `width`. `Int(floor(...))` truncates
+    /// toward negative infinity; `max(1, ...)` guarantees at least one column.
     private func columns(for width: CGFloat) -> Int {
         let available = width - insets.left - insets.right
         let stride = itemSize.width + spacing
         return max(1, Int(floor((available + spacing) / max(stride, 1))))
     }
 
+    /// Row-major frame for an item index. `CGFloat` is the floating-point
+    /// coordinate type AppKit uses (a 64-bit Double on Apple silicon); the
+    /// explicit `CGFloat(column)` conversion is required because Swift does
+    /// not implicitly convert Int to floating point.
     private func frame(for index: Int, width: CGFloat, columnCount: Int) -> CGRect {
         let row = index / columnCount
         let column = index % columnCount
@@ -51,6 +80,11 @@ private final class UniformGridLayout: NSCollectionViewLayout {
         return NSSize(width: width, height: height)
     }
 
+    /// AppKit calls this with the visible rectangle (in points, in content
+    /// coordinates). We convert the rectangle to the row/column range that
+    /// intersects it and build attributes only for those items — O(visible),
+    /// not O(3.5M). `IndexPath(item:section:)` is Foundation's value type for
+    /// locating an item in a collection view.
     override func layoutAttributesForElements(in rect: NSRect) -> [NSCollectionViewLayoutAttributes] {
         guard let collectionView else { return [] }
         let count = itemCount
@@ -83,6 +117,8 @@ private final class UniformGridLayout: NSCollectionViewLayout {
         return attributes
     }
 
+    /// Required by `NSCollectionViewLayout`; used by AppKit for individual
+    /// item lookups (for example hit-testing or selection).
     override func layoutAttributesForItem(at indexPath: IndexPath) -> NSCollectionViewLayoutAttributes? {
         guard let collectionView, indexPath.item < itemCount else { return nil }
         let width = collectionView.bounds.width
@@ -92,11 +128,17 @@ private final class UniformGridLayout: NSCollectionViewLayout {
         return attr
     }
 
+    /// Scrolling changes the clip view's bounds origin but not the layout
+    /// geometry, so there is no need to recompute the layout on scroll.
     override func shouldInvalidateLayout(forBoundsChange newBounds: NSRect) -> Bool {
         false
     }
 }
 
+/// Reusable placeholder cell. `loadView()` builds the view once per cell;
+/// AppKit recycles item objects instead of creating one per media item.
+/// `view.layer` is optional because a plain `NSView` has no layer until
+/// `wantsLayer = true` asks AppKit to back it with a `CALayer`.
 private final class ColorItem: NSCollectionViewItem {
     static let identifier = NSUserInterfaceItemIdentifier("ColorItem")
     override func loadView() {
@@ -107,6 +149,12 @@ private final class ColorItem: NSCollectionViewItem {
     }
 }
 
+/// Owns the test window and acts as the collection view's data source.
+///
+/// `@MainActor` tells Swift 6 that every method here runs on the main thread;
+/// AppKit UI must only be touched there. `NSObject` is the Objective-C base
+/// class AppKit expects, and conforming to `NSCollectionViewDataSource`
+/// supplies the item count and cells.
 @MainActor
 private final class GridBenchmark: NSObject, NSCollectionViewDataSource {
     private let itemCount: Int
@@ -168,7 +216,10 @@ private final class GridBenchmark: NSObject, NSCollectionViewDataSource {
         print(String(format: "content size: %.0f x %.0f", layout.collectionViewContentSize.width, layout.collectionViewContentSize.height))
         print(String(format: "initial visible item count: %d", collectionView.visibleItems().count))
 
-        // Measure a set of jump-to-position targets synchronously.
+        // Measure jump-to-position synchronously. `ContinuousClock` gives a
+        // monotonic interval; `scrollToItems` asks AppKit to move the viewport,
+        // and `layoutSubtreeIfNeeded`/`displayIfNeeded` force layout and drawing
+        // before stopping the clock (this measures CPU work, not vsync).
         let targets = [0, 100_000, 1_750_000, 3_499_999]
         for target in targets {
             let indexPath = IndexPath(item: target, section: 0)
@@ -186,6 +237,10 @@ private final class GridBenchmark: NSObject, NSCollectionViewDataSource {
         scrollView.reflectScrolledClipView(scrollView.contentView)
         collectionView.layoutSubtreeIfNeeded()
 
+        // `window.displayLink(target:selector:)` returns a CADisplayLink tied
+        // to this window's display. `#selector(displayTick(_:))` requires the
+        // method to be exposed with `@objc` below. Adding it to the main
+        // run loop in `.common` mode keeps it firing during scrolling.
         let timerTarget = self
         let link = window.displayLink(target: timerTarget, selector: #selector(displayTick(_:)))
         displayLink = link
@@ -209,6 +264,10 @@ private final class GridBenchmark: NSObject, NSCollectionViewDataSource {
         return item
     }
 
+    /// Called once per display refresh while scrolling. We move the clip
+    /// view's bounds origin (the scroll position), let AppKit lay out the
+    /// newly visible cells, and record how long the main thread spent on
+    /// this tick. `NSClipView.scroll(to:)` takes the top-left point.
     @objc private func displayTick(_ link: CADisplayLink) {
         if phase == 0 {
             phase = 1
@@ -265,6 +324,10 @@ private final class GridBenchmark: NSObject, NSCollectionViewDataSource {
     }
 }
 
+/// Entry point. `NSApplication.shared` creates the process-wide app object;
+/// `.regular` gives it a Dock icon and normal window activation. `app.run()`
+/// blocks on the main run loop until the benchmark calls `NSApp.terminate`.
+/// The local `benchmark` binding keeps the coordinator alive for that duration.
 @main
 struct GridSpike {
     @MainActor

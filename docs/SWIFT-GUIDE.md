@@ -1,0 +1,256 @@
+# Swift and AppKit guide for chidori
+
+This guide explains the Swift, AppKit, SwiftUI and framework idioms used in this repository for a maintainer who knows other languages well but is new to Swift and Apple's UI frameworks. It is paired with comments in the code, starting with `spikes/m0`. When new frameworks or patterns enter the codebase, add a short section here and comments at the first use.
+
+## How a Swift file reads
+
+A Swift file is compiled as one module. Imports come first (`import Foundation`, `import AppKit`). There is no header file and no `package` or `namespace` keyword: a folder of files in one SwiftPM target shares a namespace.
+
+```swift
+import Foundation
+
+struct Counter {          // value type: copied when assigned or passed
+    var value: Int = 0    // `var` is mutable; `let` is a constant
+    mutating func bump() { value += 1 }
+}
+
+let counter = Counter()
+var mutableCounter = counter
+mutableCounter.bump()     // `counter.value` is still 0 (value semantics)
+```
+
+- `let` declares a binding that cannot be reassigned; `var` declares one that can. Prefer `let`.
+- `struct` and `enum` are value types (copy on assignment, like Python tuples/records or Rust `Copy` values). `class` is a reference type (shared identity, like Python objects). `actor` is a reference type that serializes access to its mutable state.
+- Types are `UpperCamelCase`; methods, properties and variables are `lowerCamelCase`.
+- Access control: `private` (file/type scope), `internal` (default, whole module), `public` (outside the module). `private(set)` means "readable anywhere, settable only here."
+- Type inference is strong: `let count = 0` is an `Int`; write annotations when the compiler needs help, especially for empty collections or numeric conversions.
+
+### Optionals
+
+Swift has no silent `nil`/`None` propagation. An optional is `T?`:
+
+```swift
+var name: String? = nil           // either a String or nil
+let length = name?.count ?? 0     // optional chaining + nil-coalescing
+
+if let name {                     // unwraps if non-nil
+    print(name)
+}
+guard let name else { return }    // early exit if nil; `name` is non-optional afterwards
+```
+
+- Never force-unwrap (`name!`) unless the value is provably present. In production code, use `guard let`, `if let`, or throw an error.
+- `try` marks a call that can throw; `try?` turns a thrown error into `nil`; `try!` crashes on error and is not allowed in production code. `throws` marks a function that may throw; `rethrows` means it only throws if its closure argument throws.
+
+### Closures
+
+Functions are values. A closure is `{ ... }`; when it is the last argument it can be written after the call as a **trailing closure**:
+
+```swift
+let (value, timing) = Bench.measure("addition") {
+    2 + 2
+}
+```
+
+- `$0` is shorthand for the first closure argument; `[weak self]` or `[unowned self]` breaks reference cycles when a closure is stored by an object it references.
+- `@escaping` means a closure is stored or called after the function returns.
+- `@Sendable` means a closure can safely cross concurrency boundaries.
+
+### Enums and pattern matching
+
+```swift
+enum MediaKind: String, Sendable {
+    case photo, video, unsupported
+}
+
+switch kind {
+case .photo: print("photo")
+case .video: print("video")
+case .unsupported: print("unsupported")
+}
+```
+
+Enums can have associated values (like Rust enums); `switch` must be exhaustive.
+
+### Protocols, extensions and generics
+
+A `protocol` is an interface (like a Python `Protocol`/ABC or Rust trait). `extension` adds methods to an existing type, even one from a framework. Generic functions use angle brackets:
+
+```swift
+protocol Clock { var now: Date { get } }
+extension Date { var isToday: Bool { Calendar.current.isDateInToday(self) } }
+func measure<T>(_ body: () throws -> T) rethrows -> T { try body() }
+```
+
+The architecture's *ports* (`FileSystem`, `CatalogStore`, `ImageDecoder`, ...) are protocols; adapters are types that conform to them.
+
+### Attributes and macros
+
+- `@main` marks the program entry point; `static func main()` runs it.
+- `@MainActor` marks code that must run on the main thread (UI work). The compiler enforces this under Swift 6 concurrency checking.
+- `@objc` exposes a method to Objective-C, which AppKit selectors (like `CADisplayLink` callbacks) need.
+- `@testable import` exposes internal symbols to a test target.
+- Swift Testing uses macros (`@Test`, `#expect`) that look like syntax but expand to test code.
+- `#if arch(arm64)` is compile-time conditional compilation, like `cfg` in Rust.
+
+### Strings
+
+String interpolation is `\(value)` inside a string literal. `String(format: "%.2f", value)` uses C `printf` formatting via Foundation when fixed decimal places are wanted for benchmark output.
+
+## Swift concurrency in one page
+
+- **Main actor:** UI work and AppKit callbacks run on the main thread. Mark UI coordinating code `@MainActor`. Never do NAS or slow file I/O on the main actor (system invariant S5).
+- **Actors:** an `actor` protects mutable state. Calls from outside are asynchronous and serialized by Swift (the future `CatalogWriter` and `ThumbnailService` are actors).
+- **async/await:** `async` functions suspend; callers `await` them. `Task { ... }` starts asynchronous work.
+- **Sendable:** a type that can safely cross isolation boundaries. Pure value types with Sendable properties conform automatically.
+- **Strict checking:** the M0 workspace uses Swift 6 language mode (`swiftLanguageModes: [.v6]`), so concurrency violations are compile errors.
+
+The spikes are mostly synchronous command-line benchmarks. `GridSpike` is the exception: AppKit requires a main-thread run loop, so its coordinator is `@MainActor` and its display callback is `@objc`.
+
+## Swift Package Manager
+
+`Package.swift` is the manifest. Each `spikes/m0` concepts:
+
+| Manifest term | Meaning |
+|---|---|
+| `swift-tools-version` | Minimum SwiftPM manifest version |
+| `Package(...)` | Package definition |
+| `platforms` | Minimum Apple platform versions |
+| `products` | Executables/libraries other packages can consume |
+| `dependencies` | External packages (GRDB in the M0 spike) |
+| `targets` | Build units: `.target`, `.executableTarget`, `.testTarget` |
+| `swiftLanguageModes` | Swift language version per target (`.v6` here) |
+| `Package.resolved` | Pinned dependency versions; commit it |
+
+Commands: `swift build --package-path spikes/m0`, `swift test --package-path spikes/m0`, `swift run --package-path spikes/m0 <executable>`. Add `-c release` for benchmarks; `-c debug` (the default) adds runtime checks and is much slower.
+
+## Testing with Swift Testing
+
+```swift
+import Testing
+@testable import M0Bench
+
+@Test func environmentReportsValues() {
+    let environment = EnvironmentInfo.current
+    #expect(environment.processorCount > 0)
+}
+```
+
+`@Test` marks a test function; `#expect(...)` records a failure without stopping the test. `throws` on a test allows `try`. Production tests will also use BDD scenarios, contract suites for ports and property tests as described in `AGENTS.md` and `docs/ROADMAP.md`.
+
+## AppKit and SwiftUI: who does what in chidori
+
+The project splits UI deliberately:
+
+- **AppKit** handles views that must scale to 3.5M items: `NSCollectionView` for the grid/filmstrip, `NSOutlineView` for folder and keyword trees. AppKit is mature, cell-reusing and fast for this scale.
+- **SwiftUI** handles inspector panels and lightweight controls, using `@Observable` view models (`Observation` framework). A SwiftUI view is a value-typed description of UI; its `body` recomputes when observed state changes.
+- Future panels embed SwiftUI inside AppKit through `NSHostingView`; the MVVM/observable model stays in the app target.
+
+### AppKit vocabulary used by `GridSpike`
+
+| Type | Role |
+|---|---|
+| `NSApplication` | The process-wide app object and event loop; `app.run()` does not return until quit |
+| `NSWindow` | A top-level window; `makeKeyAndOrderFront` shows it and starts drawing |
+| `NSScrollView` | The scroll container; owns a clip view and a document view |
+| `NSClipView` | The viewport; `bounds.origin` is the current scroll offset |
+| `NSCollectionView` | Reusable-item grid/list view, the AppKit counterpart of `UICollectionView` |
+| `NSCollectionViewDataSource` | Your data: section/item counts and the cell for an index path |
+| `NSCollectionViewLayout` | Computes content size and item frames; AppKit asks only for visible rectangles |
+| `NSCollectionViewItem` | The reusable cell object; `loadView()` builds its view once and cells are recycled |
+| `CADisplayLink` | A callback synced to display refresh; here `window.displayLink(target:selector:)` drives scrolling |
+| `NSColor` / `CALayer` | Colors and layer-backed drawing; `view.wantsLayer = true` opts into layer backing |
+
+Key ideas in `GridSpike`:
+
+1. **Don't create 3.5M views.** The data source reports 3.5M items; AppKit asks for cells only for the visible rectangle and recycles them as they scroll off.
+2. **The custom layout is O(visible), not O(items).** `layoutAttributesForElements(in:)` converts the visible rectangle to row/column ranges and returns only those attributes. `contentSize` is computed from `ceil(itemCount / columns)` without building frames for every item.
+3. **Coordinates.** `NSCollectionView` uses points; content height (about 84 million points for 3.5M items at seven columns) fits easily in `CGFloat` (a 64-bit `Double` on Apple silicon).
+4. **Display link measurement.** The link fires at the display's refresh rate (120 Hz on ProMotion); each tick moves the clip view by 30 px, lays out visible cells and records main-thread work. Frame interval and dropped frames are measured from the link timestamps.
+
+### SwiftUI later
+
+SwiftUI views for inspector panels will use `@State` (view-owned state), `@Observable` model classes (shared observable state), and `@Bindable` for two-way bindings. They will follow the same accessibility rules as AppKit: labels on every control, keyboard reach, contrast and Reduce Motion. Production UI is not built yet; this section will grow when M2/M3 UI lands.
+
+## ImageIO, CoreGraphics and UniformTypeIdentifiers
+
+`ThumbnailSpike` uses Apple's image pipeline directly:
+
+```swift
+let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
+let options: [CFString: Any] = [
+    kCGImageSourceCreateThumbnailFromImageIfAbsent: true, // reuse embedded thumbnail if present
+    kCGImageSourceCreateThumbnailWithTransform: true,      // honor EXIF orientation
+    kCGImageSourceThumbnailMaxPixelSize: 512,              // bounding box
+    kCGImageSourceShouldCacheImmediately: true,
+]
+let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+```
+
+- `CGImageSource` reads the container lazily; `CGImage` is the decoded bitmap; `CGImageDestination` writes one (here JPEG via `UTType.jpeg`) into `NSMutableData`.
+- Those `CFString`/`CFDictionary` types are toll-free bridged to Foundation `String`/`NSDictionary`; `as CFDictionary` is a bridge cast, not a runtime conversion loop.
+- `kCGImageSourceCreateThumbnailFromImageIfAbsent` lets ImageIO use an embedded preview instead of decoding the full image, which matters for RAW/HEIC/JPEG.
+- All ImageIO work is blocking C-level work; in production it must run off the main actor inside `ChidoriImaging`.
+
+## GRDB and SQLite
+
+`GRDBSpike` benchmarks the proposed catalog schema:
+
+- `DatabaseQueue(path:configuration:)` opens a SQLite database and serializes access. Production uses a single writer (`CatalogWriter` actor) plus the WAL journal mode; `db.write { }` wraps a transaction, `db.read { }` runs a read.
+- `db.makeStatement(sql:)` prepares SQL once; `statement.execute(arguments:)` binds values with `?` placeholders. The argument array is variadic values, including `nil` for SQL `NULL`.
+- `Row.fetchAll` / `Int64.fetchAll` materialize query results. `EXPLAIN QUERY PLAN` rows show whether SQLite used an index (`SEARCH ... USING COVERING INDEX`) or scanned.
+- Keyset pagination (`WHERE (random_key, id) > (?, ?)`) beats a large `OFFSET` because SQLite does not have to count and discard earlier rows.
+- SQLite `INTEGER` is signed 64-bit. Random keys are masked to 63 bits so they fit both SQLite and Swift `Int64` without overflow.
+
+## Running external tools with `Process`
+
+`ThumbnailSpike` runs `ffprobe` and `ffmpeg` through Foundation's `Process`:
+
+```swift
+let process = Process()
+process.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/ffprobe")
+process.arguments = ["-v", "error", "-show_entries", "...", path]
+process.standardOutput = Pipe()
+try process.run()
+let data = pipe.fileHandleForReading.readDataToEndOfFile()
+process.waitUntilExit()
+```
+
+- Arguments are passed as an array (no shell), so paths with spaces or quotes are safe and no shell injection is possible.
+- Reading a pipe before `waitUntilExit()` avoids deadlock when output fills the pipe buffer; for large output, drain stdout and stderr concurrently.
+- In production, external processes belong behind a `ChidoriImaging` port/adapter, never on the main actor, with timeout/cancellation and a fallback tile when the binary is missing.
+
+## Where to read the M0 code
+
+| File | What it demonstrates |
+|---|---|
+| `spikes/m0/Package.swift` | SwiftPM manifest, executable targets, dependency pinning, Swift 6 mode |
+| `spikes/m0/Sources/M0Bench/EnvironmentInfo.swift` | Value types, computed/static properties, conditional compilation, Foundation formatting |
+| `spikes/m0/Sources/M0Bench/Bench.swift` | `rethrows`, `ContinuousClock`, `Duration` components, `Sendable` |
+| `spikes/m0/Sources/M0Spikes/main.swift` | `@main`, `static func main`, trailing closures |
+| `spikes/m0/Tests/M0BenchTests/BenchTests.swift` | Swift Testing `@Test` and `#expect` |
+| `spikes/m0/Sources/GRDBSpike/main.swift` | GRDB/SQLite transactions, prepared statements, query plans, keyset pagination |
+| `spikes/m0/Sources/ThumbnailSpike/main.swift` | ImageIO/CoreGraphics, `Process`/`Pipe`, `getrusage`, dictionary grouping |
+| `spikes/m0/Sources/GridSpike/main.swift` | AppKit window/run loop, collection view data source and custom layout, `CADisplayLink` |
+
+## Swift glossary
+
+| Term | Meaning |
+|---|---|
+| `let` / `var` | Immutable / mutable binding |
+| `T?` | Optional value (value or `nil`) |
+| `guard let` | Early-exit unwrap of an optional |
+| `struct` / `class` / `actor` | Value type / reference type / actor-isolated reference type |
+| `protocol` | Interface; conforming types implement its requirements |
+| `extension` | Add behavior to an existing type |
+| `throws` / `rethrows` | Function can throw an error / only if a closure argument throws |
+| `try` / `try?` | Call a throwing function / turn a throw into `nil` |
+| `@main` | Program entry point |
+| `@MainActor` | Isolated to the main thread |
+| `@objc` | Exposed to Objective-C selectors |
+| `@Sendable` | Safe to pass across concurrency domains |
+| `static` | Type-level property or method |
+| `init` | Initializer (constructor) |
+| `deinit` | Destructor for a class |
+| `defer` | Run a block when the current scope exits |
+| `private` / `internal` / `public` | Access levels within file/type, module, and outside the module |

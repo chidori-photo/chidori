@@ -1,3 +1,15 @@
+// Thumbnail and video extraction spike.
+//
+// Reads a manifest of real NAS files and measures the two generation paths
+// proposed in decision 0011: ImageIO for stills and ffprobe/ffmpeg for videos.
+// It only reads the source files and writes temporary poster JPEGs to the
+// local temp directory; no NAS path is stored in the repository.
+//
+// Swift notes for readers new to the language:
+// - `[CFString: Any]` dictionaries are bridged to CoreFoundation's
+//   `CFDictionary` with `as CFDictionary` when calling ImageIO (C APIs).
+// - `guard let` exits the current scope early unless an optional has a value.
+// - `import Darwin` brings in POSIX C APIs such as `getrusage`.
 import Darwin
 import Foundation
 import ImageIO
@@ -43,6 +55,9 @@ private func ms(_ nanoseconds: UInt64) -> Double {
     Double(nanoseconds) / 1_000_000
 }
 
+/// `getrusage` reports accounting from the kernel. `ru_inblock` counts 512-byte
+/// block input operations; on SMB this returned 0 in the spike, so the value
+/// is recorded only as a best-effort diagnostic, not as bytes actually read.
 private func blockBytes(_ usage: rusage) -> Int64 {
     Int64(usage.ru_inblock) * 512
 }
@@ -70,6 +85,14 @@ private func mean(_ values: [Double]) -> Double {
     return values.reduce(0, +) / Double(values.count)
 }
 
+/// Generates one JPEG thumbnail in memory and returns its timings and size.
+/// The return type is an optional tuple: `nil` means ImageIO could not decode
+/// or encode this file. `guard let` unwraps each C API result or returns nil.
+///
+/// `CGImageSource` is ImageIO's lazy reader; `CGImage` is a decoded bitmap;
+/// `CGImageDestination` writes an encoded image into `NSMutableData`. The
+/// CFDictionary option keys are documented constants; `kCGImageSourceCreateThumbnailFromImageIfAbsent`
+/// lets ImageIO use an embedded preview instead of decoding the full image.
 private func makeStillThumbnail(path: String) -> (thumbMs: Double, encodeMs: Double, bytes: Int, blockRead: Int64, width: Int, height: Int)? {
     let url = URL(fileURLWithPath: path)
     let beforeBlocks = selfBlockBytes()
@@ -109,6 +132,11 @@ private func makeStillThumbnail(path: String) -> (thumbMs: Double, encodeMs: Dou
     )
 }
 
+/// Runs a child process without a shell (arguments are an array, so spaces and
+/// special characters in paths are not interpreted). Both pipes are drained
+/// before `waitUntilExit()` to avoid deadlock when a pipe buffer fills.
+/// `do/catch` handles the throwing `process.run()` call; errors are returned
+/// as exit code -1 instead of crashing the benchmark.
 private func runProcess(_ executable: String, _ arguments: [String]) -> (exitCode: Int32, stdout: Data, stderr: Data) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: executable)
@@ -128,6 +156,10 @@ private func runProcess(_ executable: String, _ arguments: [String]) -> (exitCod
     return (process.terminationStatus, outData, errData)
 }
 
+/// Measures ffprobe metadata lookup and ffmpeg poster extraction for one video.
+/// JSON output is parsed with `JSONSerialization` (Foundation's untyped JSON
+/// API); `try?` converts a parsing throw into `nil`, and `if let ... as?`
+/// casts the untyped dictionaries/strings to expected types safely.
 private func runVideo(path: String, posterURL: URL) -> VideoRun {
     let clock = ContinuousClock()
     let metaStart = clock.now
@@ -174,6 +206,9 @@ private func runVideo(path: String, posterURL: URL) -> VideoRun {
     )
 }
 
+/// Aggregates one pass of still-thumbnail runs. `Dictionary(grouping:by:)`
+/// partitions an array into `[Key: [Element]]`; `map(\.thumbMs)` is shorthand
+/// for `map { $0.thumbMs }` using a key path. `median` and `mean` are helpers above.
 private func summarizeStill(_ label: String, _ runs: [StillRun]) {
     let good = runs.filter { !$0.failed }
     let byExt = Dictionary(grouping: good, by: { $0.ext })
@@ -194,6 +229,12 @@ private func summarizeStill(_ label: String, _ runs: [StillRun]) {
     }
 }
 
+/// Entry point. Args: `--manifest <path>` points at a tab-separated file of
+/// `still<TAB>path` or `video<TAB>path` lines. `split(whereSeparator: \.isNewline)`
+/// splits lines without allocating an extra array of all lines at once;
+/// `maxSplits: 1` keeps any tabs inside the path. `guard ... else { continue }`
+/// skips malformed lines. `try String(contentsOfFile:encoding:)` reads the
+/// manifest and throws if it is missing.
 @main
 struct ThumbnailSpike {
     static func main() throws {
