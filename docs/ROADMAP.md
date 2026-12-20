@@ -29,11 +29,12 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 ### M0: Spike the hard parts (2–4 weeks)
 - Swift fundamentals and a small AppKit tutorial.
 - `NSCollectionView` with a custom uniform-grid layout scrolling 3.5M fake items.
+- Settle media handling (RAW+JPEG pairs, videos, Live Photos and HEIC) before designing the GRDB schema; record it in `docs/decisions/`.
 - GRDB with a first schema, filled with 3.5M synthetic rows; time `ORDER BY random_key` and a folder query.
-- Benchmark ImageIO thumbnails on ~200 real NAS files (ms per file, bytes read per file), using the formats settled by the media-handling decision.
-- Time a directory walk of one large NAS folder tree.
+- Benchmark ImageIO thumbnails on ~200 real NAS files (ms per file, bytes read per file), using the chosen media formats.
+- Time a directory walk of one large NAS folder tree; record file counts, metadata latency and a projected time for 3.5M files. Check volume-ID stability across unmount/remount, and record Unicode normalization, case-only collisions and OS/NAS clutter (`.DS_Store`, `._*`, `@eaDir`, `#recycle` or whatever the real share has).
 - Fill in build and test commands in `AGENTS.md`, export the architecture whiteboard into `docs/ARCHITECTURE.md`, and record benchmarks and decisions in `docs/decisions/`.
-- **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media-handling decision settled; architecture, build and test commands, and decision log written.
+- **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media-handling decision settled; volume-ID stability verified; full-library indexing time projected; SMB clutter, Unicode and case behavior recorded; architecture, build and test commands, and decision log written.
 
 ### M1: Catalog and indexer (3–5 weeks)
 - SwiftPM module layout: `DAMDomain`, `DAMServices`, `DAMPersistence`, `DAMFileSystem`, `DAMImaging`, app target (confirm boundaries and naming before starting).
@@ -69,6 +70,9 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - Performance regression tests against the synthetic 3.5M catalog.
 - Lightroom-style layout polish; accessibility pass (VoiceOver labels, keyboard focus, labels not shown by color alone).
 - **Exit:** two weeks of daily use without data loss or a hang. The soak is calendar time and runs alongside the other M5 work; bugs it uncovers are fixed within M5 or, if large, move into the final buffer.
+
+### MVP integration allowance (1–2 weeks)
+- Cross-milestone integration, bug fixing and spillover from M5's daily-use soak before calling the MVP done. With it, M0–M5 plus the allowance total 18–28 weeks.
 
 ---
 
@@ -158,8 +162,8 @@ Each decision is recorded in `docs/decisions/` by its deadline.
 ## First two weeks
 1. Install Xcode; work through Swift fundamentals and a small AppKit tutorial.
 2. Build the `NSCollectionView` spike with 3.5M fake IDs and colored placeholder cells.
-3. Add GRDB; create the first tables; fill them with 3.5M synthetic rows; time the key queries.
-4. Settle media handling from the open decisions; export the architecture whiteboard to `docs/ARCHITECTURE.md` and write `AGENTS.md`.
+3. Inventory the real library and settle media handling from the open decisions; export the architecture whiteboard to `docs/ARCHITECTURE.md`; fill in build and test commands in `AGENTS.md` as the spike package takes shape.
+4. Add GRDB; create the first tables using the media decision; fill them with 3.5M synthetic rows; time the key queries.
 5. Benchmark ImageIO thumbnails on 200 real NAS files in your actual RAW formats.
-6. Time a directory walk of one large NAS folder tree.
+6. Time a directory walk of one large NAS folder tree; record counts, metadata latency and the projected 3.5M-file time; check volume-ID stability across unmount/remount and record Unicode, case and OS/NAS clutter on the share.
 7. Write the decision log in `docs/decisions/` and settle the remaining decisions needed before M1.
