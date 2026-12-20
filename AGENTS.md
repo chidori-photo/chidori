@@ -28,6 +28,7 @@ Common recipes live in the root `Justfile`; run `just --list` to see them. Use t
 | `just build` | Build the production package (debug) |
 | `just test` | Run production tests with Swift Testing |
 | `just check` | Build and test the production package |
+| `just check-pr-title "<title>"` | Validate a pull request title as a Conventional Commit |
 | `just run` | Run the app target placeholder (UI lands in M2/M3) |
 | `just spikes-build` | Build the M0 measurement workspace (debug) |
 | `just spikes-test` | Run the M0 workspace tests (Swift Testing) |
@@ -127,7 +128,7 @@ If a worktree directory is ever created with another name and shows up as untrac
 ## Conventions
 
 - **Commits:** commit your work as you go in atomic commits, grouped logically — each commit is one coherent change for one reason, builds, passes its tests and can be reverted alone. Split unrelated changes, formatting, refactors and dependency updates into their own commits instead of one large commit, and don't leave finished work uncommitted. Follow Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `refactor:`, `chore:`), with an imperative subject and a body saying why. Never stage secrets, local config, catalog data or generated artifacts.
-- **Main and pull requests:** nobody pushes to `main`. Don't push, open, edit, close or merge a pull request, or rewrite history, without the maintainer's approval. A pull request title says one behavior in one sentence; one that needs "and" is two pull requests.
+- **Main and pull requests:** GitHub `chidori-photo/chidori` is primary (`origin`); Tangled is a read-only mirror (`tangled`), updated only by `.github/workflows/mirror.yml` for `main` and `v*` tags. Nobody pushes to `main`; all changes land through a pull request from a feature branch/worktree, squash-merged after `Check` and `Pull request title` pass. A pull request title is a Conventional Commit saying one behavior in one sentence; one that needs "and" is two pull requests. Don't push, open, edit, close or merge a pull request, or rewrite history, without the maintainer's approval.
 - **Spelling:** American English in docs, identifiers and UI copy (`color`, `normalize`, `organize`).
 - **Keep NAS details out of the repo:** never commit real NAS server/share names, mount paths, file paths, file names, thumbnails, manifests or library content statistics. Use placeholders such as `<NAS root>` / `server/share` and synthetic data in docs, tests and commits; benchmark docs record only the aggregate timings and counts needed for decisions.
 - **Explain Swift to a newcomer:** the maintainer is new to Swift and AppKit/SwiftUI. Write doc comments on types and non-obvious methods, and inline comments wherever a Swift, AppKit, SwiftUI, CoreGraphics, GRDB or concurrency idiom would surprise a reader coming from another language. Explain why and the framework contract, not obvious syntax; update `docs/SWIFT-GUIDE.md` when adding a new framework or pattern.
