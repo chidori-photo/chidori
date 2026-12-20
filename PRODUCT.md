@@ -136,5 +136,5 @@ Grouped by release. Everything not in the MVP builds on it.
 
 ## Stack
 - Architecture: hexagonal (ports and adapters) with a pure Swift core; export the [chidori architecture whiteboard](https://claude.ai/artifact/A8GJyKZPL9F9bNoQF2JVkF) into `docs/ARCHITECTURE.md` during M0
-- AGENTS.md: build and test conventions (to be written in M0)
+- AGENTS.md: agent guidance and conventions (initial file exists; build and test commands added when the SwiftPM package lands)
 - DESIGN.md: layout, colors and type (to be written before M3 layout work)

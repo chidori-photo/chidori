@@ -43,3 +43,6 @@ Packages/
 # Editor swap files
 *.swp
 *.swo
+
+# Agent worktrees
+/worktrees/

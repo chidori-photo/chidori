@@ -32,8 +32,8 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - GRDB with a first schema, filled with 3.5M synthetic rows; time `ORDER BY random_key` and a folder query.
 - Benchmark ImageIO thumbnails on ~200 real NAS files (ms per file, bytes read per file), using the formats settled by the media-handling decision.
 - Time a directory walk of one large NAS folder tree.
-- Write `AGENTS.md`, export the architecture whiteboard into `docs/ARCHITECTURE.md`, and record benchmarks and decisions in `docs/decisions/`.
-- **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media-handling decision settled; architecture, conventions and decision log written.
+- Fill in build and test commands in `AGENTS.md`, export the architecture whiteboard into `docs/ARCHITECTURE.md`, and record benchmarks and decisions in `docs/decisions/`.
+- **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media-handling decision settled; architecture, build and test commands, and decision log written.
 
 ### M1: Catalog and indexer (3–5 weeks)
 - SwiftPM module layout: `DAMDomain`, `DAMServices`, `DAMPersistence`, `DAMFileSystem`, `DAMImaging`, app target (confirm boundaries and naming before starting).
