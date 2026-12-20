@@ -15,13 +15,24 @@ let package = Package(
         .library(name: "ChidoriImaging", targets: ["ChidoriImaging"]),
         .executable(name: "Chidori", targets: ["ChidoriApp"]),
     ],
+    dependencies: [
+        // SQLite catalog wrapper; approved for the M1 schema and catalog store.
+        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.1"),
+    ],
     targets: [
         // Pure rules and value types: no I/O, SQL, async, clock or randomness.
         .target(name: "ChidoriDomain"),
         // Use cases, actors and the port protocols they call.
         .target(name: "ChidoriServices", dependencies: ["ChidoriDomain"]),
         // Adapters depend on the core ports and domain types, never on each other.
-        .target(name: "ChidoriPersistence", dependencies: ["ChidoriDomain", "ChidoriServices"]),
+        .target(
+            name: "ChidoriPersistence",
+            dependencies: [
+                "ChidoriDomain",
+                "ChidoriServices",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ]
+        ),
         .target(name: "ChidoriFileSystem", dependencies: ["ChidoriDomain", "ChidoriServices"]),
         .target(name: "ChidoriImaging", dependencies: ["ChidoriDomain", "ChidoriServices"]),
         // App target: AppKit/SwiftUI views, composition root and lifecycle (UI lands later).
