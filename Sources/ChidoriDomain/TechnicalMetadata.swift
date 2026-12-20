@@ -1,5 +1,8 @@
-// Stub entry points for technical metadata; implementation follows tests.
-
+/// EXIF orientation values 1 through 8.
+///
+/// Raw values match the catalog's `orientation` column and the EXIF
+/// specification. Only this orientation and the other whitelisted technical
+/// fields may be read from files (decision 0001 / domain invariant D6).
 public enum PhotoOrientation: Int, CaseIterable, Hashable, Sendable {
     case up = 1
     case upMirrored = 2
@@ -11,6 +14,11 @@ public enum PhotoOrientation: Int, CaseIterable, Hashable, Sendable {
     case left = 8
 }
 
+/// Whitelisted technical metadata for a still image.
+///
+/// `captureDate` is milliseconds since the Unix epoch (from EXIF capture date),
+/// or nil when the file has no usable technical date. Width and height are
+/// pixels; negative values cannot be constructed.
 public struct PhotoMetadata: Hashable, Sendable {
     public let captureDate: Int64?
     public let width: Int?
@@ -23,6 +31,12 @@ public struct PhotoMetadata: Hashable, Sendable {
         height: Int? = nil,
         orientation: PhotoOrientation? = nil
     ) throws {
+        if let width, width < 0 {
+            throw CatalogError.invalidTechnicalMetadata
+        }
+        if let height, height < 0 {
+            throw CatalogError.invalidTechnicalMetadata
+        }
         self.captureDate = captureDate
         self.width = width
         self.height = height
@@ -30,6 +44,11 @@ public struct PhotoMetadata: Hashable, Sendable {
     }
 }
 
+/// Whitelisted technical metadata for a video container.
+///
+/// `captureDate` is milliseconds since the Unix epoch when the container
+/// reports one. Duration is milliseconds; codec is a short technical codec
+/// identifier such as `h264`, never user metadata.
 public struct VideoMetadata: Hashable, Sendable {
     public let captureDate: Int64?
     public let width: Int?
@@ -44,6 +63,18 @@ public struct VideoMetadata: Hashable, Sendable {
         durationMilliseconds: Int64? = nil,
         codec: String? = nil
     ) throws {
+        if let width, width < 0 {
+            throw CatalogError.invalidTechnicalMetadata
+        }
+        if let height, height < 0 {
+            throw CatalogError.invalidTechnicalMetadata
+        }
+        if let durationMilliseconds, durationMilliseconds < 0 {
+            throw CatalogError.invalidTechnicalMetadata
+        }
+        if let codec, codec.isEmpty {
+            throw CatalogError.invalidTechnicalMetadata
+        }
         self.captureDate = captureDate
         self.width = width
         self.height = height
@@ -52,6 +83,11 @@ public struct VideoMetadata: Hashable, Sendable {
     }
 }
 
+/// The only technical metadata a media item may store, paired with its kind.
+///
+/// Photo files carry `photo` metadata, videos carry `video` metadata, and
+/// unsupported files carry none. Embedded keywords, ratings, labels,
+/// descriptions and GPS are never represented and cannot be imported (S2).
 public enum TechnicalMetadata: Hashable, Sendable {
     case photo(PhotoMetadata)
     case video(VideoMetadata)

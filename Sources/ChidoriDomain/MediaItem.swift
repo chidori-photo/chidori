@@ -1,5 +1,13 @@
-// Stub entry point for the MediaItem aggregate; implementation follows tests.
-
+/// One indexed regular non-junk file in the catalog (domain invariants D5, D7, D12, D17).
+///
+/// `id` is the stable catalog identifier; `path` is relative to the owning
+/// volume and carries display spelling plus a canonical key. `modifiedAt` and
+/// `dateAdded` are milliseconds since the Unix epoch. `contentFingerprint` is
+/// nullable and computed lazily, never during the initial index.
+///
+/// The throwing initializer keeps invalid combinations unrepresentable:
+/// positive IDs, non-negative size, metadata matching `kind`, and a fingerprint
+/// whose size matches the item's size.
 public struct MediaItem: Hashable, Sendable {
     public let id: Int64
     public let volumeID: Int64
@@ -26,6 +34,19 @@ public struct MediaItem: Hashable, Sendable {
         dateAdded: Int64,
         contentFingerprint: ContentFingerprint?
     ) throws {
+        guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0 else {
+            throw CatalogError.invalidMediaItem
+        }
+        switch (kind, metadata) {
+        case (.photo, .photo), (.video, .video), (.unsupported, .unsupported):
+            break
+        default:
+            throw CatalogError.invalidMediaItem
+        }
+        if let contentFingerprint, contentFingerprint.fileSize != fileSize {
+            throw CatalogError.invalidMediaItem
+        }
+
         self.id = id
         self.volumeID = volumeID
         self.folderID = folderID
@@ -39,6 +60,7 @@ public struct MediaItem: Hashable, Sendable {
         self.contentFingerprint = contentFingerprint
     }
 
+    /// The file name shown in the UI: the last component of the display path.
     public var displayName: String {
         path.lastComponent
     }
