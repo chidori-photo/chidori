@@ -22,11 +22,11 @@ The production SwiftPM package lands in M1. The M0 measurement workspace is sepa
 
 | Command | Does |
 |---|---|
-| `DEVELOPER_DIR=/Applications/Xcode-27.3.0.app/Contents/Developer swift build --package-path spikes/m0` | Build the M0 measurement workspace with the Xcode 27.3 toolchain |
-| `DEVELOPER_DIR=/Applications/Xcode-27.3.0.app/Contents/Developer swift test --package-path spikes/m0` | Run the M0 workspace tests (Swift Testing) |
-| `DEVELOPER_DIR=/Applications/Xcode-27.3.0.app/Contents/Developer swift run --package-path spikes/m0 M0Spikes` | Run the workspace toolchain probe |
+| `swift build --package-path spikes/m0` | Build the M0 measurement workspace |
+| `swift test --package-path spikes/m0` | Run the M0 workspace tests (Swift Testing) |
+| `swift run --package-path spikes/m0 M0Spikes` | Run the workspace toolchain probe |
 
-The active developer directory is `/Library/Developer/CommandLineTools`; the plain CLT `swift` builds the workspace with linker search-path warnings, and `xcodebuild` fails without the override. Use the `DEVELOPER_DIR` prefix above, or switch the default once with `sudo xcode-select -s /Applications/Xcode-27.3.0.app/Contents/Developer`. Record benchmark results in `docs/benchmarks/m0.md`. When the production package lands in M1, record its exact build, test and lint commands here and use them rather than raw `swift` or `xcodebuild` invocations. Never say a check passed unless you ran it and can quote its result; a summary or a subagent's report is a claim, not evidence.
+The active developer directory is `/Applications/Xcode-27.3.0.app/Contents/Developer` (Xcode 27.3, Swift 6.4.4), switched on 2026-12-20; plain `swift` and `xcodebuild` work. If the default is ever switched back to `/Library/Developer/CommandLineTools`, prefix commands with `DEVELOPER_DIR=/Applications/Xcode-27.3.0.app/Contents/Developer`. Record benchmark results in `docs/benchmarks/m0.md`. When the production package lands in M1, record its exact build, test and lint commands here and use them rather than raw `swift` or `xcodebuild` invocations. Never say a check passed unless you ran it and can quote its result; a summary or a subagent's report is a claim, not evidence.
 
 ## Invariants
 
@@ -49,15 +49,15 @@ Every UI change meets the accessibility floor in [PRODUCT.md](PRODUCT.md):
 
 ## Where code goes
 
-The architecture is hexagonal (ports and adapters) with a pure Swift core. The planned SwiftPM modules (M1) are `DAMDomain`, `DAMServices`, `DAMPersistence`, `DAMFileSystem`, `DAMImaging` and the app target; confirm module boundaries and the `DAM*` naming before M1 (an open decision in the roadmap).
+The architecture is hexagonal (ports and adapters) with a pure Swift core. The SwiftPM modules (M1) are `ChidoriDomain`, `ChidoriServices`, `ChidoriPersistence`, `ChidoriFileSystem`, `ChidoriImaging` and the app target (decision [0006](docs/decisions/0006-swiftpm-module-names.md)).
 
 | The code knows about… | It goes in |
 |---|---|
-| Rules only: no I/O, no clock, no randomness | `DAMDomain` |
-| Use cases and the ports they call | `DAMServices` |
-| SQL, SQLite, GRDB, migrations | `DAMPersistence` |
-| The filesystem, NAS access, volume IDs, file walking and hashing | `DAMFileSystem` |
-| ImageIO, thumbnails, video poster frames, Core Image adjustments | `DAMImaging` |
+| Rules only: no I/O, no clock, no randomness | `ChidoriDomain` |
+| Use cases and the ports they call | `ChidoriServices` |
+| SQL, SQLite, GRDB, migrations | `ChidoriPersistence` |
+| The filesystem, NAS access, volume IDs, file walking and hashing | `ChidoriFileSystem` |
+| ImageIO, thumbnails, video poster frames, Core Image adjustments | `ChidoriImaging` |
 | AppKit and SwiftUI views, app lifecycle, composition root | App target |
 
 Adapters never depend on each other; the core depends on ports, not adapters. Foreign models (GRDB, ImageIO, Core Image, AppKit and SwiftUI types) stay behind the adapter that owns them. Parse outside input (NAS paths, filenames, EXIF, file sizes) into domain types once where it enters. Time and randomness reach the core through injected ports or parameters. Use actors from the start for shared mutable work (first: `ThumbnailService`); Swift 6 strict concurrency is on from the start.

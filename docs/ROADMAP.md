@@ -37,7 +37,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media handling recorded in decision 0001; video extraction benchmarked; volume-ID stability verified; full-library indexing time projected; SMB clutter, Unicode and case behavior recorded; architecture, build and test commands, and decision log current.
 
 ### M1: Catalog and indexer (3–5 weeks)
-- SwiftPM module layout: `DAMDomain`, `DAMServices`, `DAMPersistence`, `DAMFileSystem`, `DAMImaging`, app target (confirm boundaries and naming before starting).
+- SwiftPM module layout: `ChidoriDomain`, `ChidoriServices`, `ChidoriPersistence`, `ChidoriFileSystem`, `ChidoriImaging`, app target.
 - Schema and migrations: volumes, folders, media items (photo, video, unsupported), random keys. Normalize paths to NFC and define case/collision uniqueness from the start.
 - "Add root folder"; resumable indexing with batched inserts; secondary indexes built after the first bulk load.
 - Volume IDs (verify stability on SMB); NAS disconnect detection that never blocks the main thread.
@@ -149,7 +149,6 @@ Each decision is recorded in `docs/decisions/` by its deadline.
 - Video metadata and poster-frame backend for MKV: confirm using ffmpeg/ffprobe (installed on the development Mac) or another decoder, including bundling and licensing; AVFoundation covers only MP4/M4V/MOV natively.
 
 **Before M1**
-- SwiftPM module boundaries and naming: confirm the mapping in [docs/ARCHITECTURE.md](ARCHITECTURE.md) and whether to keep the `DAM*` prefixes or rename them to `Chidori*`.
 - Unicode and case handling for paths and keywords (NFC normalization, case-only collisions) so schema uniqueness is right from the first migration.
 - Rating scale and unrated value (domain invariant D9).
 - Named color-label set and how folder versus media labels behave (domain invariant D8).

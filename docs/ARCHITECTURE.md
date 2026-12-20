@@ -83,20 +83,20 @@ The roadmap's five modules plus the app target map to the whiteboard layers as f
 
 | Layer in whiteboard | SwiftPM module | Contains |
 |---|---|---|
-| Domain | `DAMDomain` | Pure rules and value types; no I/O, no async, no clock or randomness |
-| Services + Ports | `DAMServices` | Use cases, actor services and the port protocols they call |
-| Adapters: persistence | `DAMPersistence` | GRDB schema, migrations, `CatalogStore` implementation, named queries |
-| Adapters: filesystem | `DAMFileSystem` | `FileManager`, hashing, volume monitor, `rename()` |
-| Adapters: imaging | `DAMImaging` | ImageIO, video metadata/poster backend, Core Image |
+| Domain | `ChidoriDomain` | Pure rules and value types; no I/O, no async, no clock or randomness |
+| Services + Ports | `ChidoriServices` | Use cases, actor services and the port protocols they call |
+| Adapters: persistence | `ChidoriPersistence` | GRDB schema, migrations, `CatalogStore` implementation, named queries |
+| Adapters: filesystem | `ChidoriFileSystem` | `FileManager`, hashing, volume monitor, `rename()` |
+| Adapters: imaging | `ChidoriImaging` | ImageIO, video metadata/poster backend, Core Image |
 | App | App target | AppKit/SwiftUI views, composition root, app lifecycle |
 
-Ports are protocols in `DAMServices`; the whiteboard draws them as a separate conceptual box, not a separate SwiftPM module. The `DAM*` prefix is a roadmap placeholder for an app named chidori; whether to keep it or rename to `Chidori*` is an open decision before M1 (see [docs/ROADMAP.md](ROADMAP.md)).
+Ports are protocols in `ChidoriServices`; the whiteboard draws them as a separate conceptual box, not a separate SwiftPM module. The `Chidori*` prefix matches the app name (decision [0006](decisions/0006-swiftpm-module-names.md)).
 
 ## Dependency rules
 
 - The app depends on services and domain value types. Only the composition root imports concrete adapters.
-- Services depend on `DAMDomain` and port protocols. They never import GRDB, ImageIO, Core Image, AppKit or SwiftUI.
-- `DAMDomain` imports nothing but the Swift standard library (and Foundation only where it is pure value logic). No I/O, no SQL, no async, no ambient clock or randomness.
+- Services depend on `ChidoriDomain` and port protocols. They never import GRDB, ImageIO, Core Image, AppKit or SwiftUI.
+- `ChidoriDomain` imports nothing but the Swift standard library (and Foundation only where it is pure value logic). No I/O, no SQL, no async, no ambient clock or randomness.
 - Adapters depend on port protocols and domain value types. Adapters never depend on each other.
 - Foreign models (GRDB rows, `CGImage`, `NSImage`, Core Image types, AppKit/SwiftUI views) stay behind the adapter that owns them. Parse NAS paths, filenames, EXIF, video metadata and file sizes into domain types once, where they enter.
 - The core returns typed errors and codes, never user-facing sentences. Copy is produced at the presentation layer.
@@ -134,7 +134,7 @@ The bounded contexts and aggregates that own the domain invariants. Components f
 | Collections | `Collection`, `SmartCollection`, `RuleTree` | v0.2 |
 | Editing | `Edit`, `EditVersion` | v0.4 |
 
-Invariants live on the aggregate or domain service that owns them, are enforced in `DAMDomain`, and are never left to views, persistence or filesystem adapters. Adapters enforce storage and transport constraints; the pure core rejects states that break a domain invariant. Persistence adds constraints that match the domain rules but never owns a rule the domain does not state.
+Invariants live on the aggregate or domain service that owns them, are enforced in `ChidoriDomain`, and are never left to views, persistence or filesystem adapters. Adapters enforce storage and transport constraints; the pure core rejects states that break a domain invariant. Persistence adds constraints that match the domain rules but never owns a rule the domain does not state.
 
 ## Domain invariants
 
@@ -147,7 +147,7 @@ Each invariant names its owner and how it is proven. When a value domain is stil
 | D3 | The folder hierarchy is acyclic; every non-root folder has exactly one parent; a move or rename cannot target the folder itself or a descendant. | `Folder` tree / move planner | Tree value type and planner guards; property tests (v0.3). |
 | D4 | Paths are stored in NFC and are unique within a volume under the chosen case policy; case-only and Unicode collisions are handled explicitly. | `RelativePath` / `MediaItem` path | Path value object normalization; uniqueness constraint plus collision tests. |
 | D5 | Each indexed regular non-junk file is one media item with a stable ID, exactly one current folder and a kind of photo, video or unsupported; symlinks and other non-regular entries are never media items. | `MediaItem` | `Indexer` parses entries into `MediaItem`; `MediaKind` enum; adapter filters junk and non-regular entries. |
-| D6 | A media item stores only technical metadata (photo: capture date, dimensions, orientation; video: duration, dimensions, codec, capture date); no user metadata is imported. | `MediaItem` / `TechnicalMetadata` | Whitelisted metadata type in `DAMDomain`; parser tests; supports S2. |
+| D6 | A media item stores only technical metadata (photo: capture date, dimensions, orientation; video: duration, dimensions, codec, capture date); no user metadata is imported. | `MediaItem` / `TechnicalMetadata` | Whitelisted metadata type in `ChidoriDomain`; parser tests; supports S2. |
 | D7 | A media item's kind, current path and technical metadata change only through indexing/rescan or a journaled file operation. | `MediaItem` | `CatalogWriter` commands are the only mutation path; no direct mutation from views. |
 | D8 | A folder or media item has at most one color label, and when set it belongs to the single named label set. | Item/folder annotations | Optional `Label` value from a closed named set; exact label set is an open decision before M1. |
 | D9 | A rating is either unrated or an integer on the single rating scale; out-of-range values cannot be constructed. | Item annotations | `Rating` value type guards construction; exact scale and unrated value are an open decision before M1. |
@@ -217,7 +217,6 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 
 Tracked in [docs/ROADMAP.md](ROADMAP.md) under Decisions → Open:
 
-- **Module naming and boundaries:** keep the `DAM*` prefixes or rename to `Chidori*`; confirm the mapping above before M1.
 - **Video metadata and poster-frame backend:** how MKV and other non-AVFoundation containers are decoded (for example ffmpeg/ffprobe), decided before M0/M2.
 - **Volume ID strategy on SMB:** verified in M0.
 - **Thumbnail storage, format and cache-key invalidation:** decided before M2.
