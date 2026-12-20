@@ -60,8 +60,25 @@ private func validPhotoItem(
     #expect(throws: CatalogError.invalidMediaItem) {
         _ = try validPhotoItem(kind: .unsupported, metadata: photo)
     }
+    #expect(throws: CatalogError.invalidMediaItem) {
+        _ = try validPhotoItem(kind: .photo, metadata: .unsupported)
+    }
     let mismatched = try? ContentFingerprint(fileSize: 9999, sha256: hash64)
     #expect(throws: CatalogError.invalidMediaItem) {
         _ = try validPhotoItem(fingerprint: mismatched)
     }
+}
+
+@Test func mediaItemAcceptsValidVideoAndUnsupportedKinds() throws {
+    let videoMetadata = try VideoMetadata(
+        width: 1920,
+        height: 1080,
+        durationMilliseconds: 1000,
+        codec: "h264"
+    )
+    let video = try validPhotoItem(kind: .video, metadata: .video(videoMetadata))
+    #expect(video.kind == .video)
+
+    let unsupported = try validPhotoItem(kind: .unsupported, metadata: .unsupported)
+    #expect(unsupported.kind == .unsupported)
 }

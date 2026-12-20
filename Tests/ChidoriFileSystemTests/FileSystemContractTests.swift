@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 import ChidoriDomain
@@ -10,6 +11,9 @@ private protocol FileSystemContractFixture {
     func tearDown() throws
 }
 
+private let photoModifiedAt: Int64 = 1_700_000_000_000
+private let nestedModifiedAt: Int64 = 1_700_000_001_000
+
 private struct LocalFixture: FileSystemContractFixture {
     let fileSystem: any FileSystem = LocalFileSystem()
     let rootURL: URL
@@ -21,12 +25,34 @@ private struct LocalFixture: FileSystemContractFixture {
             at: rootURL.appendingPathComponent("Album", isDirectory: true),
             withIntermediateDirectories: true
         )
-        try Data("hello".utf8).write(to: rootURL.appendingPathComponent("photo.JPG"))
-        try Data().write(to: rootURL.appendingPathComponent("Album/nested.txt"))
+        try FileManager.default.createDirectory(
+            at: rootURL.appendingPathComponent("Empty", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        let photoURL = rootURL.appendingPathComponent("photo.JPG")
+        let nestedURL = rootURL.appendingPathComponent("Album/nested.txt")
+        try Data("hello".utf8).write(to: photoURL)
+        try Data().write(to: nestedURL)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: Double(photoModifiedAt) / 1000)],
+            ofItemAtPath: photoURL.path
+        )
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: Double(nestedModifiedAt) / 1000)],
+            ofItemAtPath: nestedURL.path
+        )
         try FileManager.default.createSymbolicLink(
             at: rootURL.appendingPathComponent("link.jpg"),
-            withDestinationURL: rootURL.appendingPathComponent("photo.JPG")
+            withDestinationURL: photoURL
         )
+        try FileManager.default.createSymbolicLink(
+            at: rootURL.appendingPathComponent("linkdir"),
+            withDestinationURL: rootURL.appendingPathComponent("Album", isDirectory: true)
+        )
+        let fifoResult = rootURL.appendingPathComponent("pipe").path.withCString { mkfifo($0, 0o600) }
+        if fifoResult != 0 {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
     }
 
     var rootPath: String { rootURL.path }
@@ -38,18 +64,18 @@ private struct LocalFixture: FileSystemContractFixture {
 
 private final class InMemoryFileSystem: FileSystem, @unchecked Sendable {
     private let entries: [String: [FileEntry]]
-    private let filePaths: Set<String>
+    private let nonDirectoryPaths: Set<String>
 
-    init(entries: [String: [FileEntry]], filePaths: Set<String>) {
+    init(entries: [String: [FileEntry]], nonDirectoryPaths: Set<String>) {
         self.entries = entries
-        self.filePaths = filePaths
+        self.nonDirectoryPaths = nonDirectoryPaths
     }
 
     func listDirectory(atPath path: String) throws -> [FileEntry] {
         if let list = entries[path] {
             return list.sorted { $0.name < $1.name }
         }
-        if filePaths.contains(path) {
+        if nonDirectoryPaths.contains(path) {
             throw FileSystemError.notDirectory
         }
         throw FileSystemError.notFound
@@ -61,19 +87,29 @@ private struct FakeFixture: FileSystemContractFixture {
     let rootPath = "/fake-root"
 
     init() {
+        // Deliberately unsorted; the contract verifies adapters sort by name.
         let entries: [String: [FileEntry]] = [
             "/fake-root": [
+                FileEntry(name: "photo.JPG", kind: .regularFile, fileSize: 5, modifiedAt: photoModifiedAt),
+                FileEntry(name: "linkdir", kind: .symlink),
                 FileEntry(name: "Album", kind: .directory),
+                FileEntry(name: "pipe", kind: .other),
                 FileEntry(name: "link.jpg", kind: .symlink),
-                FileEntry(name: "photo.JPG", kind: .regularFile, fileSize: 5, modifiedAt: 1000),
+                FileEntry(name: "Empty", kind: .directory),
             ],
             "/fake-root/Album": [
-                FileEntry(name: "nested.txt", kind: .regularFile, fileSize: 0, modifiedAt: 2000),
+                FileEntry(name: "nested.txt", kind: .regularFile, fileSize: 0, modifiedAt: nestedModifiedAt),
             ],
+            "/fake-root/Empty": [],
         ]
         fileSystem = InMemoryFileSystem(
             entries: entries,
-            filePaths: ["/fake-root/photo.JPG", "/fake-root/Album/nested.txt"]
+            nonDirectoryPaths: [
+                "/fake-root/photo.JPG",
+                "/fake-root/Album/nested.txt",
+                "/fake-root/link.jpg",
+                "/fake-root/linkdir",
+            ]
         )
     }
 
@@ -82,30 +118,46 @@ private struct FakeFixture: FileSystemContractFixture {
 
 private func assertFileSystemContract(_ fixture: any FileSystemContractFixture) throws {
     let entries = try fixture.fileSystem.listDirectory(atPath: fixture.rootPath)
-    #expect(entries.map(\.name) == ["Album", "link.jpg", "photo.JPG"])
-    #expect(entries.map(\.kind) == [.directory, .symlink, .regularFile])
+    #expect(entries.map(\.name) == ["Album", "Empty", "link.jpg", "linkdir", "photo.JPG", "pipe"])
+    #expect(entries.map(\.kind) == [.directory, .directory, .symlink, .symlink, .regularFile, .other])
 
     let photo = try #require(entries.first(where: { $0.name == "photo.JPG" }))
     #expect(photo.fileSize == 5)
-    #expect(photo.modifiedAt != nil)
+    #expect(photo.modifiedAt == photoModifiedAt)
 
     let link = try #require(entries.first(where: { $0.name == "link.jpg" }))
     #expect(link.kind == .symlink)
+    #expect(link.fileSize == nil)
+
+    let linkDir = try #require(entries.first(where: { $0.name == "linkdir" }))
+    #expect(linkDir.kind == .symlink)
+    #expect(linkDir.fileSize == nil)
 
     let album = try #require(entries.first(where: { $0.name == "Album" }))
     #expect(album.kind == .directory)
+    #expect(album.fileSize == nil)
+
+    let pipe = try #require(entries.first(where: { $0.name == "pipe" }))
+    #expect(pipe.kind == .other)
+    #expect(pipe.fileSize == nil)
+
+    let empty = try fixture.fileSystem.listDirectory(atPath: fixture.rootPath + "/Empty")
+    #expect(empty.isEmpty)
 
     let nested = try fixture.fileSystem.listDirectory(atPath: fixture.rootPath + "/Album")
     #expect(nested.map(\.name) == ["nested.txt"])
     #expect(nested.first?.kind == .regularFile)
     #expect(nested.first?.fileSize == 0)
-    #expect(nested.first?.modifiedAt != nil)
+    #expect(nested.first?.modifiedAt == nestedModifiedAt)
 
     #expect(throws: FileSystemError.notFound) {
         _ = try fixture.fileSystem.listDirectory(atPath: fixture.rootPath + "/missing")
     }
     #expect(throws: FileSystemError.notDirectory) {
         _ = try fixture.fileSystem.listDirectory(atPath: fixture.rootPath + "/photo.JPG")
+    }
+    #expect(throws: FileSystemError.notDirectory) {
+        _ = try fixture.fileSystem.listDirectory(atPath: fixture.rootPath + "/linkdir")
     }
 }
 

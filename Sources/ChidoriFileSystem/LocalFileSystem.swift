@@ -84,8 +84,10 @@ public struct LocalFileSystem: FileSystem, Sendable {
         return entries
     }
 
+    static func epochMilliseconds(from date: Date) -> Int64? { nil }
+
     /// Maps Foundation errors to typed `FileSystemError` cases.
-    private static func mapError(_ error: Error) -> FileSystemError {
+    static func mapError(_ error: Error) -> FileSystemError {
         let nsError = error as NSError
         if nsError.domain == NSCocoaErrorDomain {
             switch nsError.code {

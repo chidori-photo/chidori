@@ -57,4 +57,18 @@ import Testing
     #expect(throws: CatalogError.invalidTechnicalMetadata) {
         _ = try VideoMetadata(codec: "")
     }
+    #expect(throws: CatalogError.invalidTechnicalMetadata) {
+        _ = try VideoMetadata(codec: " ")
+    }
+    #expect(throws: CatalogError.invalidTechnicalMetadata) {
+        _ = try VideoMetadata(codec: "h264\n")
+    }
+    #expect(throws: CatalogError.invalidTechnicalMetadata) {
+        _ = try VideoMetadata(codec: "h264\u{0007}")
+    }
+    #expect(throws: CatalogError.invalidTechnicalMetadata) {
+        _ = try VideoMetadata(codec: String(repeating: "a", count: 65))
+    }
+    let vp9 = try VideoMetadata(codec: "vp9")
+    #expect(vp9.codec == "vp9")
 }
