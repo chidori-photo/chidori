@@ -42,7 +42,7 @@ private func pathError(_ raw: String) -> PathError? {
 
 @Test func invalidPathsAreRejected() {
     #expect(pathError("") == .empty)
-    #expect(pathError("///") == .empty)
+    #expect(pathError("///") == .absolute)
     #expect(pathError("/absolute/path") == .absolute)
     #expect(pathError("a/./b") == .currentOrParentComponent("."))
     #expect(pathError("a/../b") == .currentOrParentComponent(".."))
@@ -53,4 +53,18 @@ private func pathError(_ raw: String) -> PathError? {
     let path = try RelativePath("a\\b")
     #expect(path.displayPath == "a\\b")
     #expect(path.canonicalKey == "a\\b")
+}
+
+@Test func slashFollowedByACombiningMarkIsStillASeparator() throws {
+    #expect(pathError("/\u{0301}etc/passwd") == .absolute)
+    let path = try RelativePath("a//\u{0301}/b")
+    #expect(path.displayPath == "a/\u{0301}/b")
+    #expect(path.canonicalKey == "a/\u{0301}/b")
+}
+
+@Test func caseFoldingIsLocaleIndependent() throws {
+    let dotted = try RelativePath("İstanbul/I")
+    let expected = try RelativePath("i\u{0307}stanbul/i")
+    #expect(dotted.canonicalKey == expected.canonicalKey)
+    #expect(dotted.canonicalKey == "i\u{0307}stanbul/i")
 }

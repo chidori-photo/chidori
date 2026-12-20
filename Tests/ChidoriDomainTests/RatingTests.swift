@@ -16,7 +16,10 @@ import Testing
 @Test func zeroMeansUnrated() {
     #expect(Rating.unrated.stars == 0)
     #expect(Rating.unrated == Rating(0))
-    #expect(Rating(1)?.stars == 1)
+    #expect(Rating(0)?.isUnrated == true)
+    for stars in 1...5 {
+        #expect(Rating(stars)?.isUnrated == false)
+    }
 }
 
 @Test func ratingsOrderByStars() {

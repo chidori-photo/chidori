@@ -19,13 +19,13 @@ Add a lightweight **index-scope** step to "Add root folder". It is not an import
 3. **Unindexed folders stay visible.** The folder tree shows discovered folders outside the scope with an explicit **Not indexed** state. Opening one shows that state and an **Index folder** action; it does not silently start a long indexing job.
 4. **Partial results are browsable and resumable.** Indexed folders and media items are usable while the selected scope is still running. Progress and coverage show what is indexed, what is queued or not indexed, and an estimate of remaining work.
 5. **Coverage is honest.** Until the whole root is indexed, counts, search, filters and smart collections cover only indexed folders and must say so (for example, a partial-coverage indicator). An unindexed folder is never presented as an empty indexed folder.
-6. **Folder-level state.** Each folder records an index state: `notIndexed`, `indexing`, `indexed` or `stale`. Volume online/offline is a separate volume state.
+6. **Folder-level state.** Each folder records an index state: `notIndexed`, `indexing`, `indexed` or `stale`. Legal transitions are `notIndexed → indexing`; `indexing → indexed` (completed) or `stale` (interrupted with partial results); `indexed → indexing` (rescan) or `stale` (external changes); and `stale → indexing` (resume or reindex). Volume online/offline is a separate volume state.
 
 This is a smaller product surface than a Lightroom import workflow: no source cards, no destination organization, no preview-before-import grid, no copy/convert step. It only chooses and tracks indexing scope.
 
 ## Invariant
 
-D19 in [docs/ARCHITECTURE.md](../ARCHITECTURE.md) makes coverage explicit: every folder has an index state, media items are created only by indexing an indexed folder, and unindexed folders are never shown as indexed empty folders.
+D19 in [docs/ARCHITECTURE.md](../ARCHITECTURE.md) makes coverage explicit: every folder has an index state, media items are created only by the Indexer while a folder is in scope, and unindexed folders are never shown as indexed empty folders.
 
 ## Consequences
 
