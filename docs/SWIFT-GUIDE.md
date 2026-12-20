@@ -216,6 +216,7 @@ Production catalog storage lives in `ChidoriPersistence/Persistence.swift`; `GRD
 - `DatabaseQueue(path:configuration:)` serializes access. Production uses a single writer (`CatalogWriter` actor) later; `db.write { }` wraps a transaction and `db.read { }` runs a read.
 - `db.makeStatement(sql:)` prepares SQL once; `statement.execute(arguments:)` binds values with `?` placeholders. The argument array is variadic, including `nil` for SQL `NULL`.
 - `Row.fetchAll` / `Int64.fetchAll` materialize query results. `EXPLAIN QUERY PLAN` rows show whether SQLite used an index (`SEARCH ... USING COVERING INDEX`) or scanned.
+- Coverage counts use `SELECT index_state, COUNT(*) ... GROUP BY index_state` so progress queries summarize tens of thousands of folders without decoding every folder row.
 - Keyset pagination (`WHERE (random_key, id) > (?, ?)`) beats a large `OFFSET` because SQLite does not have to count and discard earlier rows.
 - SQLite `INTEGER` is signed 64-bit. Random keys are masked to 63 bits so they fit both SQLite and Swift `Int64` without overflow.
 
