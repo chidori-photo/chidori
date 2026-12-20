@@ -10,6 +10,11 @@ import ChidoriDomain
 /// in-progress folders become `stale` and a later call resumes unfinished
 /// folders without re-walking already indexed ones.
 public actor CatalogIndexer {
+    private struct FolderIndexResult {
+        let mediaCount: Int
+        let discoveredFolders: [Folder]
+    }
+
     private let store: any CatalogStore
     private let writer: any CatalogWriter
     private let fileSystem: any FileSystem
@@ -52,8 +57,20 @@ public actor CatalogIndexer {
     /// interrupt the job before being rethrown.
     public func runNextJob() async throws -> IndexingReport? {
         try Task.checkCancellation()
-        guard let active = try store.activeIndexJob(),
-              active.status == .queued || active.status == .interrupted else {
+        guard let active = try store.activeIndexJob() else {
+            return nil
+        }
+        if active.status == .running {
+            // This actor serializes runs, so a running job found before start
+            // is an orphan left by a killed/crashed process. Interrupt it so
+            // its in-progress folders become stale and startNextIndexJob can
+            // resume the scope instead of leaving the catalog wedged.
+            guard let recovered = try writer.interruptActiveIndexJob(),
+                  recovered.id == active.id,
+                  recovered.status == .interrupted else {
+                throw IndexingError.interruptionFailed
+            }
+        } else if active.status != .queued && active.status != .interrupted {
             return nil
         }
         guard let root = try store.rootFolder() else {
@@ -72,26 +89,34 @@ public actor CatalogIndexer {
             return nil
         }
 
+        var worklist: [Folder] = []
+        var seenFolderIDs: Set<Int64> = []
         var processedFolders = 0
         var mediaCount = 0
         do {
-            while true {
+            // Load and validate the folder tree once, not once per folder:
+            // newly discovered children get increasing IDs and are appended
+            // to the worklist as their parent is processed.
+            let folders = try store.folders()
+            let covered = try job.scope.coveredFolderIDs(
+                rootID: job.rootID,
+                folders: folders
+            )
+            worklist = folders
+                .filter { covered.contains($0.id) && $0.indexState == .indexing }
+                .sorted { $0.id < $1.id }
+            seenFolderIDs = Set(worklist.map(\.id))
+
+            var nextFolderIndex = 0
+            while nextFolderIndex < worklist.count {
                 try Task.checkCancellation()
-                let folders = try store.folders()
-                let covered = try job.scope.coveredFolderIDs(
-                    rootID: job.rootID,
-                    folders: folders
-                )
-                guard let folder = folders
-                    .filter({ covered.contains($0.id) && $0.indexState == .indexing })
-                    .min(by: { $0.id < $1.id }) else {
-                    break
-                }
+                let folder = worklist[nextFolderIndex]
+                nextFolderIndex += 1
                 let listed = try listEntries(
                     at: Self.absolutePath(mountPath: mountPath, relative: folder.path),
                     folderID: folder.id
                 )
-                let folderMediaCount = try await indexFolderContents(
+                let contents = try await indexFolderContents(
                     folder: folder,
                     entries: listed,
                     mountPath: mountPath,
@@ -99,7 +124,12 @@ public actor CatalogIndexer {
                 )
                 _ = try writer.markFolderIndexed(folderID: folder.id)
                 processedFolders += 1
-                mediaCount += folderMediaCount
+                mediaCount += contents.mediaCount
+                for discovered in contents.discoveredFolders where discovered.indexState == .indexing {
+                    if seenFolderIDs.insert(discovered.id).inserted {
+                        worklist.append(discovered)
+                    }
+                }
             }
             try Task.checkCancellation()
             guard let completed = try writer.completeActiveIndexJob() else {
@@ -112,8 +142,17 @@ public actor CatalogIndexer {
             )
         } catch {
             // Persist partial progress as interrupted/stale so the next call
-            // can resume without re-walking completed folders.
-            _ = try? writer.interruptActiveIndexJob()
+            // can resume without re-walking completed folders. Never hide a
+            // failed interruption: the caller must know the job may still be
+            // running and need recovery.
+            do {
+                guard let interrupted = try writer.interruptActiveIndexJob(),
+                      interrupted.status == .interrupted else {
+                    throw IndexingError.interruptionFailed
+                }
+            } catch {
+                throw IndexingError.interruptionFailed
+            }
             throw error
         }
     }
@@ -131,11 +170,12 @@ public actor CatalogIndexer {
         entries: [FileEntry],
         mountPath: String,
         volumeID: Int64
-    ) async throws -> Int {
+    ) async throws -> FolderIndexResult {
         // Sort by entry name so folder discovery and media batches are
         // deterministic even if a filesystem adapter returns unsorted results.
         let sortedEntries = entries.sorted { $0.name < $1.name }
 
+        var discoveredFolders: [Folder] = []
         for entry in sortedEntries {
             try Task.checkCancellation()
             guard entry.kind == .directory, !EntryClassifier.isJunk(name: entry.name) else {
@@ -146,12 +186,13 @@ public actor CatalogIndexer {
             }
             // Newly discovered descendants are immediately part of this job's
             // scope and must start as indexing so completion can succeed.
-            _ = try writer.upsertFolder(
+            let child = try writer.upsertFolder(
                 volumeID: volumeID,
                 parentID: folder.id,
                 path: childPath,
                 indexState: .indexing
             )
+            discoveredFolders.append(child)
         }
 
         var drafts: [MediaItemDraft] = []
@@ -192,7 +233,7 @@ public actor CatalogIndexer {
             try writer.upsertMediaItems(drafts)
             mediaCount += drafts.count
         }
-        return mediaCount
+        return FolderIndexResult(mediaCount: mediaCount, discoveredFolders: discoveredFolders)
     }
 
     private func resolveMedia(

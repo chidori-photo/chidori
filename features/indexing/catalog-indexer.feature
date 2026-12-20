@@ -41,3 +41,10 @@ Feature: Resumable catalog indexing
     Given a running job whose video decoder reports the probe tool unavailable
     When the indexer runs the next job
     Then it fails as decoder unavailable and leaves the job safely interrupted
+
+  @services
+  Scenario: A job left running by a killed process is recovered
+    Given a catalog whose job is still running with folders left indexing
+    When the indexer runs the next job
+    Then the orphaned job is interrupted and resumed from unfinished folders
+    And if persisting the interruption fails the indexer reports interruption failed instead of hiding it

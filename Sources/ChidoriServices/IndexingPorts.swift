@@ -40,6 +40,8 @@ public enum IndexingError: Error, Equatable, Sendable {
     case fileSystemFailure(folderID: Int64, error: FileSystemError)
     /// A photo/video decoder needed by the job is unavailable.
     case imageDecoderUnavailable
+    /// The job's interruption could not be persisted; it may still be running.
+    case interruptionFailed
 }
 
 /// Summary of one completed index job run.
