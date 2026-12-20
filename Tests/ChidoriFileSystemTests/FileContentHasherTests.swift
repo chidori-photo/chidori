@@ -89,7 +89,10 @@ private func makeTempDirectory() throws -> URL {
     }
 
     let task = Task {
-        try await hasher.quickFingerprint(atPath: file.path)
+        while !Task.isCancelled {
+            await Task.yield()
+        }
+        return try await hasher.quickFingerprint(atPath: file.path)
     }
     task.cancel()
     await #expect(throws: CancellationError.self) {
