@@ -1,5 +1,7 @@
 import Foundation
 import GRDB
+import ChidoriDomain
+import ChidoriServices
 
 /// The local SQLite catalog on the Mac's SSD.
 ///
@@ -7,7 +9,7 @@ import GRDB
 /// and never leak into the pure domain or services. `CatalogDatabase` opens a
 /// `DatabaseQueue` (one serialized connection) and applies pending schema
 /// migrations. The single-writer `CatalogWriter` actor will build on it in M1.
-public final class CatalogDatabase {
+public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     private let dbQueue: DatabaseQueue
 
     /// Opens the catalog at `path` and applies pending migrations.
@@ -32,6 +34,19 @@ public final class CatalogDatabase {
 
     internal func read<T>(_ body: (Database) throws -> T) throws -> T {
         try dbQueue.read(body)
+    }
+
+    // Stub port conformances; implementation follows failing tests.
+    public func rootFolder() throws -> RootFolder? {
+        nil
+    }
+
+    public func volume(matching identity: VolumeIdentity) throws -> Volume? {
+        nil
+    }
+
+    public func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder {
+        throw CatalogError.storageFailure
     }
 
     /// Schema migrations in order. GRDB records each migration identifier in
