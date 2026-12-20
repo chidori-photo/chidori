@@ -1,6 +1,6 @@
 # chidori architecture
 
-Target architecture for chidori, exported from the [Photo DAM architecture whiteboard](Photo%20DAM%20architecture.png) on 2026-12-20. It is the source for module boundaries, dependency rules and the ubiquitous-language glossary. Product truth lives in [PRODUCT.md](../PRODUCT.md); schedule and open decisions live in [docs/ROADMAP.md](ROADMAP.md).
+Target architecture for chidori, exported from the Photo DAM architecture whiteboard on 2026-12-20. It is the source for module boundaries, dependency rules and the ubiquitous-language glossary. Product truth lives in [PRODUCT.md](../PRODUCT.md); schedule and open decisions live in [docs/ROADMAP.md](ROADMAP.md).
 
 ## Shape
 
