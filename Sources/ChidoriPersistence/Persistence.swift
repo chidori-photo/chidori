@@ -204,6 +204,14 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         default:
             throw CatalogError.invalidStoredData
         }
+        // Stored job folder references must resolve within the validated root
+        // tree; corruption is reported as invalid stored data, not caller input.
+        let folders = try Self.fetchFolders(db)
+        do {
+            _ = try scope.coveredFolderIDs(rootID: rootID, folders: folders)
+        } catch {
+            throw CatalogError.invalidStoredData
+        }
         return IndexJob(id: id, rootID: rootID, scope: scope, status: status)
     }
 
@@ -212,11 +220,6 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         do {
             return try dbQueue.write { db in
                 try plan.validateForApplication()
-                if !scope.isEverything {
-                    for folderID in scope.selectedFolderIDs where !plan.coveredFolderIDs.contains(folderID) {
-                        throw CatalogError.invalidIndexScopePlan
-                    }
-                }
 
                 let activeRows = try Row.fetchAll(
                     db,
@@ -236,6 +239,10 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                 ) else {
                     throw CatalogError.rootFolderNotFound
                 }
+                // Recompute scope coverage from the transaction's folder tree
+                // and reject any plan that does not match it exactly.
+                let folders = try Self.fetchFolders(db)
+                try plan.validate(for: scope, rootID: rootID, folders: folders)
 
                 try db.execute(
                     sql: "INSERT INTO index_jobs (root_id, scope_kind, status) VALUES (?, ?, ?)",
@@ -321,14 +328,14 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                     return nil
                 }
                 var job = try Self.decodeIndexJob(db, row: row)
-                if job.status == .interrupted {
-                    let folders = try Self.fetchFolders(db)
-                    let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
-                    for folder in folders where covered.contains(folder.id) && folder.indexState == .stale {
-                        var updated = folder
-                        try updated.transitionIndexState(to: .indexing)
-                        try Self.saveFolderIndexState(db, updated)
-                    }
+                let folders = try Self.fetchFolders(db)
+                let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+                for folder in folders
+                where covered.contains(folder.id)
+                    && (folder.indexState == .stale || folder.indexState == .notIndexed) {
+                    var updated = folder
+                    try updated.transitionIndexState(to: .indexing)
+                    try Self.saveFolderIndexState(db, updated)
                 }
                 try job.transitionStatus(to: .running)
                 try db.execute(

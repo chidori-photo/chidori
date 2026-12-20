@@ -100,6 +100,7 @@ private func assertPlanConflictRollsBack(
     let first = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
     let second = try catalog.seedFolder(parentID: root.id, path: "Library/B", indexState: .indexed)
 
+    let scope = try IndexScope.folders([first.id, second.id])
     let plan = IndexScopePlan(
         coveredFolderIDs: [first.id, second.id],
         changes: [
@@ -113,7 +114,7 @@ private func assertPlanConflictRollsBack(
         expected: .notIndexed,
         actual: .indexed
     )) {
-        _ = try catalog.applyIndexScopePlan(plan, scope: .everything)
+        _ = try catalog.applyIndexScopePlan(plan, scope: scope)
     }
     #expect(try state(of: first.id, in: catalog) == .notIndexed)
     #expect(try state(of: second.id, in: catalog) == .indexed)

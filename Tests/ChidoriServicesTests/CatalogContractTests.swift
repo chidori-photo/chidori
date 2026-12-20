@@ -44,22 +44,14 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
 
     func applyIndexScopePlan(_ plan: IndexScopePlan, scope: IndexScope) throws -> IndexJob {
         try plan.validateForApplication()
-        if !scope.isEverything {
-            for folderID in scope.selectedFolderIDs where !plan.coveredFolderIDs.contains(folderID) {
-                throw CatalogError.invalidIndexScopePlan
-            }
-        }
         guard try activeIndexJob() == nil else {
             throw CatalogError.indexJobAlreadyActive
         }
         guard let root = storedFolders.values.first(where: { $0.parentID == nil }) else {
             throw CatalogError.rootFolderNotFound
         }
-        if !scope.isEverything {
-            for folderID in scope.selectedFolderIDs where storedFolders[folderID] == nil {
-                throw CatalogError.folderNotFound(folderID)
-            }
-        }
+        let folders = storedFolders.values.sorted { $0.id < $1.id }
+        try plan.validate(for: scope, rootID: root.id, folders: folders)
 
         var updated = storedFolders
         for change in plan.changes {
@@ -94,18 +86,18 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
             return nil
         }
         var updatedJob = job
-        if job.status == .interrupted {
-            let folders = storedFolders.values.sorted { $0.id < $1.id }
-            let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
-            var updatedFolders = storedFolders
-            for folder in folders where covered.contains(folder.id) && folder.indexState == .stale {
-                var changed = folder
-                try changed.transitionIndexState(to: .indexing)
-                updatedFolders[folder.id] = changed
-            }
-            storedFolders = updatedFolders
+        let folders = storedFolders.values.sorted { $0.id < $1.id }
+        let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+        var updatedFolders = storedFolders
+        for folder in folders
+        where covered.contains(folder.id)
+            && (folder.indexState == .stale || folder.indexState == .notIndexed) {
+            var changed = folder
+            try changed.transitionIndexState(to: .indexing)
+            updatedFolders[folder.id] = changed
         }
         try updatedJob.transitionStatus(to: .running)
+        storedFolders = updatedFolders
         jobs[job.id] = updatedJob
         return updatedJob
     }
