@@ -25,6 +25,7 @@ The production SwiftPM package lives at the repository root. The M0 measurement 
 |---|---|
 | `swift build` | Build the production package (debug) |
 | `swift run Chidori` | Run the app target placeholder (UI lands in M2/M3) |
+| `swift test` | Run production tests with Swift Testing |
 | `swift build --package-path spikes/m0` | Build the M0 measurement workspace (debug) |
 | `swift test --package-path spikes/m0` | Run the M0 workspace tests (Swift Testing) |
 | `swift run --package-path spikes/m0 M0Spikes` | Run the workspace toolchain probe |
@@ -33,7 +34,9 @@ The production SwiftPM package lives at the repository root. The M0 measurement 
 | `swift run -c release --package-path spikes/m0 ThumbnailSpike --manifest <manifest.tsv>` | Run the ImageIO still / ffprobe+ffmpeg video thumbnail benchmark |
 | `swift run -c release --package-path spikes/m0 GridSpike` | Run the 3.5M-item `NSCollectionView` grid benchmark (opens a window) |
 
-The active developer directory is `/Applications/Xcode-27.3.0.app/Contents/Developer` (Xcode 27.3, Swift 6.4.4), switched on 2026-12-20; plain `swift` and `xcodebuild` work. If the default is ever switched back to `/Library/Developer/CommandLineTools`, prefix commands with `DEVELOPER_DIR=/Applications/Xcode-27.3.0.app/Contents/Developer`. Record benchmark results in `docs/benchmarks/m0.md`. When the production package lands in M1, record its exact build, test and lint commands here and use them rather than raw `swift` or `xcodebuild` invocations. Never say a check passed unless you ran it and can quote its result; a summary or a subagent's report is a claim, not evidence.
+Scenario runner: `features/**/*.feature` files are the behavior spec in ubiquitous language; while no Gherkin runner dependency is adopted, Swift Testing step suites in `Tests/` mirror them and carry the scenario tag. `@domain` scenarios are covered by pure domain tests now; `@ui` and real-app/integration tags are added when those runners land.
+
+The active developer directory is `/Applications/Xcode-27.3.0.app/Contents/Developer` (Xcode 27.3, Swift 6.4.4), switched on 2026-12-20; plain `swift` and `xcodebuild` work. If the default is ever switched back to `/Library/Developer/CommandLineTools`, prefix commands with `DEVELOPER_DIR=/Applications/Xcode-27.3.0.app/Contents/Developer`. Record benchmark results in `docs/benchmarks/m0.md`. Keep the production package's exact build, test and lint commands current here, and use them rather than raw `swift` or `xcodebuild` invocations. Never say a check passed unless you ran it and can quote its result; a summary or a subagent's report is a claim, not evidence.
 
 ## Invariants
 
