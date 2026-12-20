@@ -108,7 +108,7 @@ If a worktree directory is ever created with another name and shows up as untrac
 
 ## Conventions
 
-- **Commits:** atomic — one coherent change for one reason, building and passing its tests, revertable alone. Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `refactor:`, `chore:`), imperative subject, body saying why. Never stage secrets, local config, catalog data or generated artifacts.
+- **Commits:** commit your work as you go in atomic commits, grouped logically — each commit is one coherent change for one reason, builds, passes its tests and can be reverted alone. Split unrelated changes, formatting, refactors and dependency updates into their own commits instead of one large commit, and don't leave finished work uncommitted. Follow Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `refactor:`, `chore:`), with an imperative subject and a body saying why. Never stage secrets, local config, catalog data or generated artifacts.
 - **Main and pull requests:** nobody pushes to `main`. Don't push, open, edit, close or merge a pull request, or rewrite history, without the maintainer's approval. A pull request title says one behavior in one sentence; one that needs "and" is two pull requests.
 - **Spelling:** American English in docs, identifiers and UI copy (`color`, `normalize`, `organize`).
 - **Dependencies:** ask the maintainer before adding an external Swift package or tool, and record why in the commit or decision log.
