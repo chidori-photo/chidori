@@ -465,30 +465,412 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         }
     }
 
-    // Stub catalog write/read methods; implementation follows failing tests.
+    /// Reads the volume with this catalog ID, validating its stored identity.
     public func volume(id: Int64) throws -> Volume? {
-        nil
+        do {
+            return try dbQueue.read { db in
+                guard let row = try Row.fetchOne(
+                    db,
+                    sql: "SELECT id, identity_key, kind FROM volumes WHERE id = ? LIMIT 1",
+                    arguments: [id]
+                ) else {
+                    return nil
+                }
+                let storedID: Int64 = row["id"]
+                let key: String = row["identity_key"]
+                let kindRaw: String = row["kind"]
+                guard storedID > 0 else {
+                    throw CatalogError.invalidStoredData
+                }
+                let identity = try Self.decodeIdentity(kindRaw: kindRaw, key: key)
+                return Volume(id: storedID, identity: identity)
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
     }
 
+    /// Reads one folder by ID, validating canonical path columns on read-back.
     public func folder(id: Int64) throws -> Folder? {
-        nil
+        do {
+            return try dbQueue.read { db in
+                guard let row = try Row.fetchOne(
+                    db,
+                    sql: """
+                        SELECT id, volume_id, parent_id, display_name, display_path,
+                               canonical_key, index_state
+                        FROM folders WHERE id = ? LIMIT 1
+                        """,
+                    arguments: [id]
+                ) else {
+                    return nil
+                }
+                return try Self.decodeFolder(row)
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
     }
 
+    /// Reads every media item in a folder ordered by stable ID, validating
+    /// stored metadata/path consistency instead of repairing corrupt rows.
     public func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
-        []
+        do {
+            return try dbQueue.read { db in
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT id, volume_id, folder_id, kind, display_name, display_path,
+                               canonical_key, random_key, capture_date, width, height,
+                               orientation, duration_ms, codec, file_size, modified_at,
+                               date_added, quick_hash
+                        FROM media_items WHERE folder_id = ? ORDER BY id
+                        """,
+                    arguments: [folderID]
+                )
+                return try rows.map { try Self.decodeMediaItem($0) }
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
     }
 
+    /// Registers a discovered child folder idempotently.
+    ///
+    /// If `(volume, canonical path)` already exists, returns it unchanged so
+    /// indexing never resets a folder's state; otherwise inserts a new child
+    /// with `indexState`. Parent existence, same-volume membership and direct
+    /// child path shape are validated before inserting.
     public func upsertFolder(
         volumeID: Int64,
         parentID: Int64?,
         path: RelativePath,
         indexState: IndexState
     ) throws -> Folder {
-        throw CatalogError.storageFailure
+        do {
+            return try dbQueue.write { db in
+                if let row = try Row.fetchOne(
+                    db,
+                    sql: """
+                        SELECT id, volume_id, parent_id, display_name, display_path,
+                               canonical_key, index_state
+                        FROM folders WHERE volume_id = ? AND canonical_key = ? LIMIT 1
+                        """,
+                    arguments: [volumeID, path.canonicalKey]
+                ) {
+                    let existing = try Self.decodeFolder(row)
+                    guard existing.parentID == parentID, existing.path == path else {
+                        throw CatalogError.invalidFolder
+                    }
+                    return existing
+                }
+
+                guard let parentID else {
+                    throw CatalogError.invalidFolder
+                }
+                guard let parentRow = try Row.fetchOne(
+                    db,
+                    sql: """
+                        SELECT id, volume_id, parent_id, display_name, display_path,
+                               canonical_key, index_state
+                        FROM folders WHERE id = ? LIMIT 1
+                        """,
+                    arguments: [parentID]
+                ) else {
+                    throw CatalogError.folderNotFound(parentID)
+                }
+                let parent = try Self.decodeFolder(parentRow)
+                guard parent.volumeID == volumeID,
+                      Self.isDirectChild(path, of: parent.path) else {
+                    throw CatalogError.invalidFolder
+                }
+
+                try db.execute(
+                    sql: """
+                        INSERT INTO folders
+                            (root_id, volume_id, parent_id, display_name, display_path,
+                             canonical_key, index_state)
+                        VALUES (1, ?, ?, ?, ?, ?, ?)
+                        """,
+                    arguments: [
+                        volumeID,
+                        parentID,
+                        path.lastComponent,
+                        path.displayPath,
+                        path.canonicalKey,
+                        indexState.rawValue,
+                    ]
+                )
+                return Folder(
+                    id: db.lastInsertedRowID,
+                    volumeID: volumeID,
+                    parentID: parentID,
+                    path: path,
+                    indexState: indexState
+                )
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
     }
 
+    private static func isDirectChild(_ path: RelativePath, of parent: RelativePath) -> Bool {
+        let prefix = parent.canonicalKey + "/"
+        guard path.canonicalKey.hasPrefix(prefix) else {
+            return false
+        }
+        let suffix = path.canonicalKey.dropFirst(prefix.count)
+        return !suffix.isEmpty && !suffix.contains("/")
+    }
+
+    /// Upserts a batch of media item drafts in one transaction.
+    ///
+    /// New canonical paths get fresh IDs. Existing paths update technical
+    /// fields and preserve ID, random key, date added and (while size and
+    /// modification time are unchanged) the cached quick fingerprint.
     public func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
-        throw CatalogError.storageFailure
+        guard !drafts.isEmpty else {
+            return
+        }
+        do {
+            try dbQueue.write { db in
+                var checkedFolders: [Int64: Int64] = [:]
+                for draft in drafts {
+                    let folderVolumeID: Int64
+                    if let cached = checkedFolders[draft.folderID] {
+                        folderVolumeID = cached
+                    } else {
+                        guard let row = try Row.fetchOne(
+                            db,
+                            sql: "SELECT volume_id FROM folders WHERE id = ? LIMIT 1",
+                            arguments: [draft.folderID]
+                        ) else {
+                            throw CatalogError.folderNotFound(draft.folderID)
+                        }
+                        let value: Int64 = row["volume_id"]
+                        checkedFolders[draft.folderID] = value
+                        folderVolumeID = value
+                    }
+                    guard folderVolumeID == draft.volumeID else {
+                        throw CatalogError.invalidFolder
+                    }
+                }
+
+                for draft in drafts {
+                    let captureDate: Int64?
+                    let width: Int?
+                    let height: Int?
+                    let orientation: Int?
+                    let durationMilliseconds: Int64?
+                    let codec: String?
+                    switch draft.metadata {
+                    case .photo(let photo):
+                        captureDate = photo.captureDate
+                        width = photo.width
+                        height = photo.height
+                        orientation = photo.orientation?.rawValue
+                        durationMilliseconds = nil
+                        codec = nil
+                    case .video(let video):
+                        captureDate = video.captureDate
+                        width = video.width
+                        height = video.height
+                        orientation = nil
+                        durationMilliseconds = video.durationMilliseconds
+                        codec = video.codec
+                    case .unsupported:
+                        captureDate = nil
+                        width = nil
+                        height = nil
+                        orientation = nil
+                        durationMilliseconds = nil
+                        codec = nil
+                    }
+
+                    try db.execute(
+                        sql: """
+                            INSERT INTO media_items (
+                                root_id, volume_id, folder_id, kind, display_name,
+                                display_path, canonical_key, random_key, capture_date,
+                                width, height, orientation, duration_ms, codec,
+                                file_size, modified_at, date_added
+                            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT (volume_id, canonical_key) DO UPDATE SET
+                                quick_hash = CASE
+                                    WHEN media_items.file_size <> excluded.file_size
+                                        OR media_items.modified_at <> excluded.modified_at
+                                    THEN NULL
+                                    ELSE media_items.quick_hash
+                                END,
+                                folder_id = excluded.folder_id,
+                                kind = excluded.kind,
+                                display_name = excluded.display_name,
+                                display_path = excluded.display_path,
+                                canonical_key = excluded.canonical_key,
+                                capture_date = excluded.capture_date,
+                                width = excluded.width,
+                                height = excluded.height,
+                                orientation = excluded.orientation,
+                                duration_ms = excluded.duration_ms,
+                                codec = excluded.codec,
+                                file_size = excluded.file_size,
+                                modified_at = excluded.modified_at
+                            """,
+                        arguments: [
+                            draft.volumeID,
+                            draft.folderID,
+                            draft.kind.rawValue,
+                            draft.displayName,
+                            draft.path.displayPath,
+                            draft.path.canonicalKey,
+                            draft.randomKey.rawValue,
+                            captureDate,
+                            width,
+                            height,
+                            orientation,
+                            durationMilliseconds,
+                            codec,
+                            draft.fileSize,
+                            draft.modifiedAt,
+                            draft.dateAdded,
+                        ]
+                    )
+                }
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Validates and decodes one stored media item row.
+    private static func decodeMediaItem(_ row: Row) throws -> MediaItem {
+        let id: Int64 = row["id"]
+        let volumeID: Int64 = row["volume_id"]
+        let folderID: Int64 = row["folder_id"]
+        let kindRaw: String = row["kind"]
+        let displayName: String = row["display_name"]
+        let displayPath: String = row["display_path"]
+        let canonicalKey: String = row["canonical_key"]
+        let randomRaw: Int64 = row["random_key"]
+        let captureDate: Int64? = row["capture_date"]
+        let width: Int? = row["width"]
+        let height: Int? = row["height"]
+        let orientationRaw: Int? = row["orientation"]
+        let durationMilliseconds: Int64? = row["duration_ms"]
+        let codec: String? = row["codec"]
+        let fileSize: Int64 = row["file_size"]
+        let modifiedAt: Int64 = row["modified_at"]
+        let dateAdded: Int64 = row["date_added"]
+        let quickHash: String? = row["quick_hash"]
+
+        let path: RelativePath
+        do {
+            path = try RelativePath(displayPath)
+        } catch {
+            throw CatalogError.invalidStoredData
+        }
+        guard id > 0,
+              volumeID > 0,
+              folderID > 0,
+              fileSize >= 0,
+              path.displayPath == displayPath,
+              path.canonicalKey == canonicalKey,
+              displayName == path.lastComponent,
+              let kind = MediaKind(rawValue: kindRaw),
+              let randomKey = RandomKey(randomRaw) else {
+            throw CatalogError.invalidStoredData
+        }
+
+        let metadata: TechnicalMetadata
+        switch kind {
+        case .photo:
+            guard durationMilliseconds == nil, codec == nil else {
+                throw CatalogError.invalidStoredData
+            }
+            let orientation: PhotoOrientation?
+            if let orientationRaw {
+                guard let decoded = PhotoOrientation(rawValue: orientationRaw) else {
+                    throw CatalogError.invalidStoredData
+                }
+                orientation = decoded
+            } else {
+                orientation = nil
+            }
+            do {
+                metadata = .photo(try PhotoMetadata(
+                    captureDate: captureDate,
+                    width: width,
+                    height: height,
+                    orientation: orientation
+                ))
+            } catch {
+                throw CatalogError.invalidStoredData
+            }
+        case .video:
+            guard orientationRaw == nil else {
+                throw CatalogError.invalidStoredData
+            }
+            do {
+                metadata = .video(try VideoMetadata(
+                    captureDate: captureDate,
+                    width: width,
+                    height: height,
+                    durationMilliseconds: durationMilliseconds,
+                    codec: codec
+                ))
+            } catch {
+                throw CatalogError.invalidStoredData
+            }
+        case .unsupported:
+            guard captureDate == nil,
+                  width == nil,
+                  height == nil,
+                  orientationRaw == nil,
+                  durationMilliseconds == nil,
+                  codec == nil else {
+                throw CatalogError.invalidStoredData
+            }
+            metadata = .unsupported
+        }
+
+        let fingerprint: ContentFingerprint?
+        if let quickHash {
+            do {
+                fingerprint = try ContentFingerprint(fileSize: fileSize, sha256: quickHash)
+            } catch {
+                throw CatalogError.invalidStoredData
+            }
+        } else {
+            fingerprint = nil
+        }
+
+        do {
+            return try MediaItem(
+                id: id,
+                volumeID: volumeID,
+                folderID: folderID,
+                kind: kind,
+                path: path,
+                randomKey: randomKey,
+                metadata: metadata,
+                fileSize: fileSize,
+                modifiedAt: modifiedAt,
+                dateAdded: dateAdded,
+                contentFingerprint: fingerprint
+            )
+        } catch {
+            throw CatalogError.invalidStoredData
+        }
     }
 
     /// Finds a volume by its normalized identity, matching across case and

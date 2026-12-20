@@ -13,6 +13,8 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     private var nextFolderID: Int64 = 2
     private var jobs: [Int64: IndexJob] = [:]
     private var nextJobID: Int64 = 1
+    private var storedMediaItems: [Int64: MediaItem] = [:]
+    private var nextMediaItemID: Int64 = 1
 
     func rootFolder() throws -> RootFolder? {
         guard let root = storedFolders.values.first(where: { $0.parentID == nil }) else {
@@ -31,11 +33,11 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     }
 
     func volume(id: Int64) throws -> Volume? {
-        nil
+        volumes.values.first { $0.id == id }
     }
 
     func folder(id: Int64) throws -> Folder? {
-        nil
+        storedFolders[id]
     }
 
     func folders() throws -> [Folder] {
@@ -43,7 +45,9 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     }
 
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
-        []
+        storedMediaItems.values
+            .filter { $0.folderID == folderID }
+            .sorted { $0.id < $1.id }
     }
 
     func upsertFolder(
@@ -52,11 +56,98 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
         path: RelativePath,
         indexState: IndexState
     ) throws -> Folder {
-        throw CatalogError.storageFailure
+        if let existing = storedFolders.values.first(where: {
+            $0.volumeID == volumeID && $0.path.canonicalKey == path.canonicalKey
+        }) {
+            guard existing.parentID == parentID, existing.path == path else {
+                throw CatalogError.invalidFolder
+            }
+            // Existing discovery is idempotent and never resets index state.
+            return existing
+        }
+        guard let parentID else {
+            throw CatalogError.invalidFolder
+        }
+        guard let parent = storedFolders[parentID] else {
+            throw CatalogError.folderNotFound(parentID)
+        }
+        guard parent.volumeID == volumeID,
+              Self.path(path, isDirectChildOf: parent.path) else {
+            throw CatalogError.invalidFolder
+        }
+        let folder = Folder(
+            id: nextFolderID,
+            volumeID: volumeID,
+            parentID: parentID,
+            path: path,
+            indexState: indexState
+        )
+        nextFolderID += 1
+        storedFolders[folder.id] = folder
+        return folder
     }
 
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
-        throw CatalogError.storageFailure
+        var updatedItems = storedMediaItems
+        var nextID = nextMediaItemID
+        for draft in drafts {
+            guard let folder = storedFolders[draft.folderID] else {
+                throw CatalogError.folderNotFound(draft.folderID)
+            }
+            guard folder.volumeID == draft.volumeID else {
+                throw CatalogError.invalidFolder
+            }
+            if let existing = updatedItems.values.first(where: {
+                $0.volumeID == draft.volumeID && $0.path.canonicalKey == draft.path.canonicalKey
+            }) {
+                let fingerprint: ContentFingerprint?
+                if existing.fileSize == draft.fileSize && existing.modifiedAt == draft.modifiedAt {
+                    fingerprint = existing.contentFingerprint
+                } else {
+                    fingerprint = nil
+                }
+                updatedItems[existing.id] = try MediaItem(
+                    id: existing.id,
+                    volumeID: draft.volumeID,
+                    folderID: draft.folderID,
+                    kind: draft.kind,
+                    path: draft.path,
+                    randomKey: existing.randomKey,
+                    metadata: draft.metadata,
+                    fileSize: draft.fileSize,
+                    modifiedAt: draft.modifiedAt,
+                    dateAdded: existing.dateAdded,
+                    contentFingerprint: fingerprint
+                )
+            } else {
+                let item = try MediaItem(
+                    id: nextID,
+                    volumeID: draft.volumeID,
+                    folderID: draft.folderID,
+                    kind: draft.kind,
+                    path: draft.path,
+                    randomKey: draft.randomKey,
+                    metadata: draft.metadata,
+                    fileSize: draft.fileSize,
+                    modifiedAt: draft.modifiedAt,
+                    dateAdded: draft.dateAdded,
+                    contentFingerprint: nil
+                )
+                updatedItems[nextID] = item
+                nextID += 1
+            }
+        }
+        storedMediaItems = updatedItems
+        nextMediaItemID = nextID
+    }
+
+    static func path(_ path: RelativePath, isDirectChildOf parent: RelativePath) -> Bool {
+        let prefix = parent.canonicalKey + "/"
+        guard path.canonicalKey.hasPrefix(prefix) else {
+            return false
+        }
+        let suffix = path.canonicalKey.dropFirst(prefix.count)
+        return !suffix.isEmpty && !suffix.contains("/")
     }
 
     func activeIndexJob() throws -> IndexJob? {
