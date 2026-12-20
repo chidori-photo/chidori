@@ -1,0 +1,34 @@
+Feature: Catalog schema
+  The local catalog persists volumes, one root folder, folders with index
+  state, media items and the indexes needed for fast random-order browsing.
+
+  @persistence
+  Scenario: A catalog holds one root folder per volume
+    Given an empty catalog
+    When I add a root folder on a volume
+    Then the catalog has one root folder
+    And adding a second root folder is rejected
+
+  @persistence
+  Scenario: Folder paths are unique per volume and carry an index state
+    Given a catalog with a root folder and its folders
+    When I add a folder with a canonical path already present on the volume
+    Then the duplicate is rejected
+    When I give a folder an index state outside notIndexed, indexing, indexed or stale
+    Then the invalid state is rejected
+
+  @persistence
+  Scenario: Media items record their kind and technical metadata
+    Given a catalog with a volume and folder
+    When I add photo, video and unsupported media items
+    Then all are accepted
+    And an unknown kind, a negative random key or invalid technical metadata is rejected
+    And duplicate content fingerprints are allowed while duplicate canonical paths are rejected
+
+  @persistence
+  Scenario: Random-order queries use the catalog indexes
+    Given a catalog with media items
+    When I ask SQLite for the plan of a catalog-wide random page
+    Then the plan uses the covering random-key index
+    When I ask for the plan of a folder random page
+    Then the plan uses the covering folder-random-key index

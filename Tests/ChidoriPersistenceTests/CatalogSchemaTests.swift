@@ -1,0 +1,291 @@
+import Foundation
+import GRDB
+import Testing
+@testable import ChidoriPersistence
+
+private func makeDatabase() throws -> CatalogDatabase {
+    try CatalogDatabase(path: ":memory:")
+}
+
+private func insertVolume(
+    _ db: Database,
+    id: Int64 = 1,
+    key: String = "nas.local/photos",
+    kind: String = "network"
+) throws {
+    try db.execute(
+        sql: "INSERT INTO volumes (id, identity_key, kind) VALUES (?, ?, ?)",
+        arguments: [id, key, kind]
+    )
+}
+
+private func insertRootFolder(
+    _ db: Database,
+    volumeID: Int64 = 1,
+    indexState: String = "notIndexed"
+) throws {
+    try db.execute(
+        sql: """
+            INSERT INTO folders
+                (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
+            VALUES (?, NULL, 'Library', 'Library', 'library', ?)
+            """,
+        arguments: [volumeID, indexState]
+    )
+}
+
+private func insertMediaItem(
+    _ db: Database,
+    folderID: Int64 = 1,
+    kind: String = "photo",
+    displayName: String = "IMG_0001.JPG",
+    displayPath: String = "Library/IMG_0001.JPG",
+    canonicalKey: String = "library/img_0001.jpg",
+    randomKey: Int64 = 42,
+    quickHash: String? = nil
+) throws {
+    try db.execute(
+        sql: """
+            INSERT INTO media_items
+                (root_id, volume_id, folder_id, kind, display_name, display_path,
+                 canonical_key, random_key, capture_date, width, height, orientation,
+                 duration_ms, codec, file_size, modified_at, date_added, quick_hash)
+            VALUES (1, 1, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL,
+                    1234, 1000, 1000, ?)
+            """,
+        arguments: [folderID, kind, displayName, displayPath, canonicalKey, randomKey, quickHash]
+    )
+}
+
+@Test func reopeningCatalogKeepsSchemaAndData() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-schema-\(UUID().uuidString).sqlite")
+    defer {
+        for suffix in ["", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: url.path + suffix)
+        }
+    }
+
+    do {
+        let first = try CatalogDatabase(path: url.path)
+        try first.write { db in
+            try insertVolume(db)
+            try insertRootFolder(db)
+        }
+    }
+
+    let reopened = try CatalogDatabase(path: url.path)
+    let volumeCount = try reopened.read { db in
+        try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM volumes")
+    }
+    let folderCount = try reopened.read { db in
+        try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM folders")
+    }
+    #expect(volumeCount == 1)
+    #expect(folderCount == 1)
+}
+
+@Test func volumesEnforceUniqueIdentityAndKind() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+    }
+
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try insertVolume(db, id: 2)
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try insertVolume(db, id: 2, key: "other.local/photos", kind: "bogus")
+        }
+    }
+}
+
+@Test func catalogAllowsOneRootFolderAndTracksIndexStateAndCanonicalPaths() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+    }
+
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try insertRootFolder(db)
+        }
+    }
+
+    try database.write { db in
+        try db.execute(
+            sql: """
+                INSERT INTO folders
+                    (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
+                VALUES (1, 1, '2024', 'Library/2024', 'library/2024', 'indexed')
+                """
+        )
+    }
+
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO folders
+                        (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
+                    VALUES (1, 1, '2024-copy', 'Library/2024-copy', 'library/2024', 'notIndexed')
+                    """
+            )
+        }
+    }
+
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO folders
+                        (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
+                    VALUES (1, 1, '2025', 'Library/2025', 'library/2025', 'bogus')
+                    """
+            )
+        }
+    }
+
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO folders
+                        (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
+                    VALUES (999, 1, '2025', 'Library/2025', 'library/2025', 'notIndexed')
+                    """
+            )
+        }
+    }
+}
+
+@Test func mediaItemsEnforceKindRandomKeyMetadataAndNullability() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try insertMediaItem(db, kind: "photo", randomKey: 42, quickHash: nil)
+        try insertMediaItem(
+            db,
+            kind: "video",
+            displayName: "clip.mkv",
+            displayPath: "Library/clip.mkv",
+            canonicalKey: "library/clip.mkv",
+            randomKey: 0,
+            quickHash: "duplicate-hash"
+        )
+        try insertMediaItem(
+            db,
+            kind: "unsupported",
+            displayName: "notes.txt",
+            displayPath: "Library/notes.txt",
+            canonicalKey: "library/notes.txt",
+            randomKey: Int64.max,
+            quickHash: "duplicate-hash"
+        )
+    }
+
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try insertMediaItem(db, kind: "audio", canonicalKey: "library/audio.wav")
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try insertMediaItem(
+                db,
+                displayName: "negative.jpg",
+                displayPath: "Library/negative.jpg",
+                canonicalKey: "library/negative.jpg",
+                randomKey: -1
+            )
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try insertMediaItem(db)
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try db.execute(sql: "UPDATE media_items SET orientation = 9 WHERE id = 1")
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try db.execute(sql: "UPDATE media_items SET width = -1 WHERE id = 1")
+        }
+    }
+    #expect(throws: DatabaseError.self) {
+        try database.write { db in
+            try db.execute(sql: "UPDATE media_items SET duration_ms = -1 WHERE id = 2")
+        }
+    }
+}
+
+@Test func mediaItemIDsAreNotReusedAfterDeletion() throws {
+    let database = try makeDatabase()
+    let firstID = try database.write { db -> Int64 in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try insertMediaItem(db)
+        return try Int64.fetchOne(db, sql: "SELECT id FROM media_items") ?? -1
+    }
+    try database.write { db in
+        try db.execute(sql: "DELETE FROM media_items")
+    }
+    let secondID = try database.write { db -> Int64 in
+        try insertMediaItem(
+            db,
+            displayName: "IMG_0002.JPG",
+            displayPath: "Library/IMG_0002.JPG",
+            canonicalKey: "library/img_0002.jpg"
+        )
+        return try Int64.fetchOne(db, sql: "SELECT id FROM media_items") ?? -1
+    }
+    #expect(firstID == 1)
+    #expect(secondID > firstID)
+}
+
+@Test func queryPlansUseCatalogIndexes() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try insertMediaItem(db, randomKey: 10)
+        try insertMediaItem(
+            db,
+            displayName: "IMG_0002.JPG",
+            displayPath: "Library/IMG_0002.JPG",
+            canonicalKey: "library/img_0002.jpg",
+            randomKey: 20
+        )
+    }
+
+    let randomPlan = try database.read { db -> String in
+        let rows = try Row.fetchAll(
+            db,
+            sql: "EXPLAIN QUERY PLAN SELECT id FROM media_items ORDER BY random_key, id LIMIT 5000"
+        )
+        return rows.map { "\($0["detail"] ?? "")" }.joined(separator: " | ").lowercased()
+    }
+    #expect(randomPlan.contains("using covering index"))
+    #expect(randomPlan.contains("idx_media_items_random_key_id"))
+
+    let folderPlan = try database.read { db -> String in
+        let rows = try Row.fetchAll(
+            db,
+            sql: """
+                EXPLAIN QUERY PLAN
+                SELECT id FROM media_items WHERE folder_id = 1 ORDER BY random_key, id LIMIT 5000
+                """
+        )
+        return rows.map { "\($0["detail"] ?? "")" }.joined(separator: " | ").lowercased()
+    }
+    #expect(folderPlan.contains("using covering index"))
+    #expect(folderPlan.contains("idx_media_items_folder_random_key_id"))
+}
