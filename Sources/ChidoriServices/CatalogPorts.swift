@@ -7,8 +7,14 @@ public protocol CatalogStore: Sendable {
     func rootFolder() throws -> RootFolder?
     /// Returns the volume matching a normalized identity, if tracked.
     func volume(matching identity: VolumeIdentity) throws -> Volume?
+    /// Returns the volume with this catalog ID, if present.
+    func volume(id: Int64) throws -> Volume?
+    /// Returns the folder with this catalog ID, if present.
+    func folder(id: Int64) throws -> Folder?
     /// Returns every known folder, including the root, ordered by ID.
     func folders() throws -> [Folder]
+    /// Returns media items in a folder ordered by stable catalog ID.
+    func mediaItems(inFolder folderID: Int64) throws -> [MediaItem]
     /// Returns the catalog's single active (queued, running or interrupted) job.
     func activeIndexJob() throws -> IndexJob?
 }
@@ -28,6 +34,15 @@ public protocol CatalogWriter: Sendable {
     func completeActiveIndexJob() throws -> IndexJob?
     /// Marks a folder fully indexed through the legal `indexing -> indexed` transition.
     func markFolderIndexed(folderID: Int64) throws -> Folder
+    /// Registers a discovered child folder idempotently, preserving existing state.
+    func upsertFolder(
+        volumeID: Int64,
+        parentID: Int64?,
+        path: RelativePath,
+        indexState: IndexState
+    ) throws -> Folder
+    /// Upserts a batch of indexed media item drafts, preserving identity on known paths.
+    func upsertMediaItems(_ drafts: [MediaItemDraft]) throws
 }
 
 /// Input for adding the catalog's single root folder in place.

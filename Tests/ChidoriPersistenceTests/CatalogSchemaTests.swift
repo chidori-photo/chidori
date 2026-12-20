@@ -629,6 +629,126 @@ private func insertIndexJob(
     }
 }
 
+@Test func mediaItemsReadRejectsCorruptStoredRows() throws {
+    let badHash = String(repeating: "A", count: 64)
+    let corruptions = [
+        "UPDATE media_items SET display_name = 'Wrong'",
+        "UPDATE media_items SET canonical_key = 'Library/IMG_0001.JPG'",
+        "UPDATE media_items SET display_path = '/Library/IMG_0001.JPG'",
+        "UPDATE media_items SET display_path = 'Elsewhere/IMG_0001.JPG', canonical_key = 'elsewhere/img_0001.jpg'",
+        "UPDATE media_items SET duration_ms = 5",
+        "UPDATE media_items SET kind = 'video', orientation = 6",
+        "UPDATE media_items SET kind = 'video', codec = 'bad codec'",
+        "UPDATE media_items SET kind = 'unsupported', width = 10",
+        "UPDATE media_items SET kind = 'unsupported', capture_date = 5",
+        "UPDATE media_items SET quick_hash = '\(badHash)'",
+        "UPDATE media_items SET quick_hash = 'abc'",
+    ]
+
+    for sql in corruptions {
+        let database = try makeDatabase()
+        try database.write { db in
+            try insertVolume(db)
+            try insertRootFolder(db)
+            try insertMediaItem(db)
+            try db.execute(sql: sql)
+        }
+        #expect(throws: CatalogError.invalidStoredData) {
+            _ = try database.mediaItems(inFolder: 1)
+        }
+    }
+}
+
+@Test func upsertMediaItemsPreservesQuickHashOnlyWhenIdentityStays() throws {
+    let database = try makeDatabase()
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let root = try database.addRootFolder(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+    )
+    let folder = try database.upsertFolder(
+        volumeID: root.volumeID,
+        parentID: root.id,
+        path: try RelativePath("Library/2024"),
+        indexState: .notIndexed
+    )
+    let path = try RelativePath("Library/2024/photo.jpg")
+    let hash = String(repeating: "a", count: 64)
+
+    func draft(
+        width: Int,
+        fileSize: Int64,
+        modifiedAt: Int64,
+        dateAdded: Int64 = 2_000,
+        randomKey: Int64 = 10
+    ) throws -> MediaItemDraft {
+        try MediaItemDraft(
+            volumeID: root.volumeID,
+            folderID: folder.id,
+            kind: .photo,
+            path: path,
+            randomKey: try #require(RandomKey(randomKey)),
+            metadata: .photo(try PhotoMetadata(width: width, height: 10)),
+            fileSize: fileSize,
+            modifiedAt: modifiedAt,
+            dateAdded: dateAdded
+        )
+    }
+
+    try database.upsertMediaItems([try draft(width: 10, fileSize: 100, modifiedAt: 1_000)])
+    try database.write { db in
+        try db.execute(
+            sql: "UPDATE media_items SET quick_hash = ? WHERE canonical_key = ?",
+            arguments: [hash, path.canonicalKey]
+        )
+    }
+    let fingerprint = try ContentFingerprint(fileSize: 100, sha256: hash)
+    #expect(try database.mediaItems(inFolder: folder.id).first?.contentFingerprint == fingerprint)
+
+    // Same size and modification time keeps the cached fingerprint.
+    try database.upsertMediaItems([
+        try draft(width: 20, fileSize: 100, modifiedAt: 1_000, dateAdded: 9_999, randomKey: 99),
+    ])
+    let preserved = try #require(try database.mediaItems(inFolder: folder.id).first)
+    #expect(preserved.contentFingerprint == fingerprint)
+    #expect(preserved.metadata == .photo(try PhotoMetadata(width: 20, height: 10)))
+    #expect(preserved.dateAdded == 2_000)
+    #expect(preserved.randomKey.rawValue == 10)
+
+    // A changed modification time alone clears the stale fingerprint.
+    try database.upsertMediaItems([try draft(width: 20, fileSize: 100, modifiedAt: 1_001)])
+    #expect(try database.mediaItems(inFolder: folder.id).first?.contentFingerprint == nil)
+
+    // A changed size alone also clears the fingerprint.
+    try database.write { db in
+        try db.execute(
+            sql: "UPDATE media_items SET quick_hash = ? WHERE canonical_key = ?",
+            arguments: [hash, path.canonicalKey]
+        )
+    }
+    try database.upsertMediaItems([try draft(width: 20, fileSize: 101, modifiedAt: 1_001)])
+    #expect(try database.mediaItems(inFolder: folder.id).first?.contentFingerprint == nil)
+}
+
+@Test func idLookupsRejectCorruptStoredRows() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try db.execute(sql: "UPDATE volumes SET identity_key = 'NAS.LOCAL/photos' WHERE id = 1")
+        try db.execute(
+            sql: "UPDATE folders SET display_path = 'Library/', canonical_key = 'library/' WHERE id = 1"
+        )
+    }
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.volume(id: 1)
+    }
+    #expect(try database.volume(id: 999_999) == nil)
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.folder(id: 1)
+    }
+    #expect(try database.folder(id: 999_999) == nil)
+}
+
 @Test func volumeLookupRejectsNonCanonicalStoredIdentity() throws {
     let database = try makeDatabase()
     try database.write { db in

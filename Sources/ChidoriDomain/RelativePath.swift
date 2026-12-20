@@ -65,6 +65,41 @@ public struct RelativePath: Hashable, Sendable {
         canonicalKey = components.map(Self.canonicalComponent).joined(separator: "/")
     }
 
+    /// Returns true when `self` is an immediate child of `parent`.
+    ///
+    /// Both the display spelling and canonical key are compared component by
+    /// component using Unicode scalars, so a combining mark after `/` cannot
+    /// hide a separator and a case-only or normalization-only parent spelling
+    /// mismatch is rejected rather than silently accepted.
+    public func isDirectChild(of parent: RelativePath) -> Bool {
+        let childDisplay = Self.scalarComponents(displayPath)
+        let parentDisplay = Self.scalarComponents(parent.displayPath)
+        guard childDisplay.count == parentDisplay.count + 1,
+              zip(childDisplay.dropLast(), parentDisplay)
+                  .allSatisfy({ Self.scalarEqual($0, $1) }),
+              let childName = childDisplay.last else {
+            return false
+        }
+        let childCanonical = Self.scalarComponents(canonicalKey)
+        let parentCanonical = Self.scalarComponents(parent.canonicalKey)
+        return childCanonical.count == parentCanonical.count + 1
+            && Array(childCanonical.dropLast()) == parentCanonical
+            && childCanonical.last == Self.canonicalComponent(childName)
+    }
+
+    /// Returns true when both paths have code-point-identical display spelling.
+    ///
+    /// Swift's `String ==` uses Unicode canonical equivalence, so NFC and NFD
+    /// spellings compare equal even though they are distinct file names on a
+    /// case-sensitive volume. Identity collision checks need exact scalars.
+    public func hasSameDisplaySpelling(as other: RelativePath) -> Bool {
+        Self.scalarEqual(displayPath, other.displayPath)
+    }
+
+    private static func scalarEqual(_ lhs: String, _ rhs: String) -> Bool {
+        lhs.unicodeScalars.elementsEqual(rhs.unicodeScalars)
+    }
+
     /// Splits on the `/` scalar itself. Building each component from scalars
     /// preserves every code point (including NFD sequences), while repeated
     /// and trailing separators produce no empty component. Using `Character`

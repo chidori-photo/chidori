@@ -1,0 +1,55 @@
+/// A validated media item about to be inserted or updated in the catalog.
+///
+/// Drafts carry the indexer's already-generated random key and `dateAdded`
+/// timestamp; persistence preserves the stored ID, random key and date added
+/// when an item with the same canonical path already exists, updating only the
+/// technical file state. Like `MediaItem`, invalid ID, size or kind/metadata
+/// combinations cannot be represented.
+public struct MediaItemDraft: Hashable, Sendable {
+    public let volumeID: Int64
+    public let folderID: Int64
+    public let kind: MediaKind
+    public let path: RelativePath
+    public let randomKey: RandomKey
+    public let metadata: TechnicalMetadata
+    public let fileSize: Int64
+    public let modifiedAt: Int64
+    public let dateAdded: Int64
+
+    public init(
+        volumeID: Int64,
+        folderID: Int64,
+        kind: MediaKind,
+        path: RelativePath,
+        randomKey: RandomKey,
+        metadata: TechnicalMetadata,
+        fileSize: Int64,
+        modifiedAt: Int64,
+        dateAdded: Int64
+    ) throws {
+        guard volumeID > 0, folderID > 0, fileSize >= 0 else {
+            throw CatalogError.invalidMediaItem
+        }
+        switch (kind, metadata) {
+        case (.photo, .photo), (.video, .video), (.unsupported, .unsupported):
+            break
+        default:
+            throw CatalogError.invalidMediaItem
+        }
+
+        self.volumeID = volumeID
+        self.folderID = folderID
+        self.kind = kind
+        self.path = path
+        self.randomKey = randomKey
+        self.metadata = metadata
+        self.fileSize = fileSize
+        self.modifiedAt = modifiedAt
+        self.dateAdded = dateAdded
+    }
+
+    /// The file name shown in the UI: the last component of the display path.
+    public var displayName: String {
+        path.lastComponent
+    }
+}
