@@ -1,0 +1,51 @@
+# Common chidori recipes for humans and coding agents.
+# Run `just --list` (or just `just`) to see everything.
+# Production recipes wrap the root SwiftPM package; `spikes-*` recipes wrap
+# the throwaway M0 measurement workspace in spikes/m0.
+
+# List available recipes.
+default:
+    @just --list
+
+# Build the production package (debug).
+build:
+    swift build
+
+# Build the production package (release).
+build-release:
+    swift build -c release
+
+# Run the production Swift Testing suite.
+test:
+    swift test
+
+# Build and test the production package; preferred check before committing.
+check: build test
+
+# Run the placeholder app target (UI lands in M2/M3).
+run:
+    swift run Chidori
+
+# Build the M0 measurement workspace (debug).
+spikes-build:
+    swift build --package-path spikes/m0
+
+# Run the M0 measurement workspace tests.
+spikes-test:
+    swift test --package-path spikes/m0
+
+# Run the M0 workspace toolchain probe.
+spikes-probe:
+    swift run --package-path spikes/m0 M0Spikes
+
+# Run the 3.5M-row GRDB insert/index/query benchmark (release).
+spikes-grdb:
+    swift run -c release --package-path spikes/m0 GRDBSpike
+
+# Run the 3.5M-item NSCollectionView grid benchmark (release; opens a window).
+spikes-grid:
+    swift run -c release --package-path spikes/m0 GridSpike
+
+# Run the thumbnail benchmark against a local manifest TSV.
+spikes-thumbnail manifest:
+    swift run -c release --package-path spikes/m0 ThumbnailSpike --manifest {{quote(manifest)}}

@@ -21,18 +21,20 @@ Each fact lives in one file. Link to it rather than copying it. `DESIGN.md` (lay
 
 The production SwiftPM package lives at the repository root. The M0 measurement workspace is separate throwaway code in `spikes/m0` and must never be imported by production modules.
 
+Common recipes live in the root `Justfile`; run `just --list` to see them. Use the recipes rather than raw `swift` or `xcodebuild` invocations.
+
 | Command | Does |
 |---|---|
-| `swift build` | Build the production package (debug) |
-| `swift run Chidori` | Run the app target placeholder (UI lands in M2/M3) |
-| `swift test` | Run production tests with Swift Testing |
-| `swift build --package-path spikes/m0` | Build the M0 measurement workspace (debug) |
-| `swift test --package-path spikes/m0` | Run the M0 workspace tests (Swift Testing) |
-| `swift run --package-path spikes/m0 M0Spikes` | Run the workspace toolchain probe |
-| `swift build -c release --package-path spikes/m0` | Build all M0 spike executables in release mode for measurements |
-| `swift run -c release --package-path spikes/m0 GRDBSpike` | Run the 3.5M-row GRDB insert/index/query benchmark |
-| `swift run -c release --package-path spikes/m0 ThumbnailSpike --manifest <manifest.tsv>` | Run the ImageIO still / ffprobe+ffmpeg video thumbnail benchmark |
-| `swift run -c release --package-path spikes/m0 GridSpike` | Run the 3.5M-item `NSCollectionView` grid benchmark (opens a window) |
+| `just build` | Build the production package (debug) |
+| `just test` | Run production tests with Swift Testing |
+| `just check` | Build and test the production package |
+| `just run` | Run the app target placeholder (UI lands in M2/M3) |
+| `just spikes-build` | Build the M0 measurement workspace (debug) |
+| `just spikes-test` | Run the M0 workspace tests (Swift Testing) |
+| `just spikes-probe` | Run the workspace toolchain probe |
+| `just spikes-grdb` | Run the 3.5M-row GRDB insert/index/query benchmark (release) |
+| `just spikes-thumbnail <manifest.tsv>` | Run the ImageIO still / ffprobe+ffmpeg video thumbnail benchmark (release) |
+| `just spikes-grid` | Run the 3.5M-item `NSCollectionView` grid benchmark (release; opens a window) |
 
 Scenario runner: `features/**/*.feature` files are the behavior spec in ubiquitous language; while no Gherkin runner dependency is adopted, Swift Testing step suites in `Tests/` mirror them and carry the scenario tag. `@domain` scenarios are covered by pure domain tests now; `@ui` and real-app/integration tags are added when those runners land.
 
