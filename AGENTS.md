@@ -18,7 +18,15 @@ Each fact lives in one file. Link to it rather than copying it. `DESIGN.md` (lay
 
 ## Commands
 
-No build or test tooling exists yet. When the SwiftPM package lands (M1), record the exact build, test and lint commands here before relying on them, and use those commands rather than raw `swift` or `xcodebuild` invocations. Until then, `git` is the only project tool. Never say a check passed unless you ran it and can quote its result; a summary or a subagent's report is a claim, not evidence.
+The production SwiftPM package lands in M1. The M0 measurement workspace is separate throwaway code in `spikes/m0` and must never be imported by production modules.
+
+| Command | Does |
+|---|---|
+| `DEVELOPER_DIR=/Applications/Xcode-27.3.0.app/Contents/Developer swift build --package-path spikes/m0` | Build the M0 measurement workspace with the Xcode 27.3 toolchain |
+| `DEVELOPER_DIR=/Applications/Xcode-27.3.0.app/Contents/Developer swift test --package-path spikes/m0` | Run the M0 workspace tests (Swift Testing) |
+| `DEVELOPER_DIR=/Applications/Xcode-27.3.0.app/Contents/Developer swift run --package-path spikes/m0 M0Spikes` | Run the workspace toolchain probe |
+
+The active developer directory is `/Library/Developer/CommandLineTools`; the plain CLT `swift` builds the workspace with linker search-path warnings, and `xcodebuild` fails without the override. Use the `DEVELOPER_DIR` prefix above, or switch the default once with `sudo xcode-select -s /Applications/Xcode-27.3.0.app/Contents/Developer`. Record benchmark results in `docs/benchmarks/m0.md`. When the production package lands in M1, record its exact build, test and lint commands here and use them rather than raw `swift` or `xcodebuild` invocations. Never say a check passed unless you ran it and can quote its result; a summary or a subagent's report is a claim, not evidence.
 
 ## Invariants
 

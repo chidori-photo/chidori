@@ -33,7 +33,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - GRDB with a first schema, filled with 3.5M synthetic rows; time `ORDER BY random_key` and a folder query.
 - Benchmark still thumbnails (ImageIO) on ~200 real NAS files and video metadata/poster extraction on ~20 sampled MKV files (ms per file, bytes read per file), recording the chosen video backend.
 - Time a directory walk of one large NAS folder tree; record file counts, metadata latency and a projected time for 3.5M files. Check volume-ID stability across unmount/remount, and record Unicode normalization, case-only collisions and OS/NAS clutter (`.DS_Store`, `._*`, `@eaDir`, `#recycle` or whatever the real share has).
-- Fill in build and test commands in `AGENTS.md`, keep `docs/ARCHITECTURE.md` current, and record benchmarks and decisions in `docs/decisions/`.
+- Keep build and test commands in `AGENTS.md` and `docs/ARCHITECTURE.md` current; record benchmark results in `docs/benchmarks/m0.md` and decisions in `docs/decisions/`.
 - **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media handling recorded in decision 0001; video extraction benchmarked; volume-ID stability verified; full-library indexing time projected; SMB clutter, Unicode and case behavior recorded; architecture, build and test commands, and decision log current.
 
 ### M1: Catalog and indexer (3–5 weeks)
@@ -168,8 +168,8 @@ Each decision is recorded in `docs/decisions/` by its deadline.
 ## First two weeks
 1. Install Xcode; work through Swift fundamentals and a small AppKit tutorial.
 2. Build the `NSCollectionView` spike with 3.5M fake IDs and colored placeholder cells.
-3. Review `docs/ARCHITECTURE.md` and decision 0001 for the spike package; fill in build and test commands in `AGENTS.md` as it takes shape.
+3. Use the spike commands in `AGENTS.md` for the measurement workspace and record results in `docs/benchmarks/m0.md`; review `docs/ARCHITECTURE.md` and decision 0001 for the spikes.
 4. Add GRDB; create the first tables using the media decision; fill them with 3.5M synthetic rows; time the key queries.
-5. Benchmark ImageIO thumbnails on 200 real NAS files in your actual RAW formats.
+5. Benchmark ImageIO thumbnails on 200 real NAS files in the formats from decision 0001.
 6. Time a directory walk of one large NAS folder tree; record counts, metadata latency and the projected 3.5M-file time; check volume-ID stability across unmount/remount and record Unicode, case and OS/NAS clutter on the share.
 7. Write the decision log in `docs/decisions/` and settle the remaining decisions needed before M1.
