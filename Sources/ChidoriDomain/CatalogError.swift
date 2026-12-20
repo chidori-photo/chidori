@@ -39,4 +39,6 @@ public enum CatalogError: Error, Equatable, Sendable {
     case pathCollision(volumeID: Int64, canonicalKey: String)
     /// Index coverage counts or the active job are inconsistent with the root.
     case invalidIndexCoverage
+    /// Rename/move matching received duplicate item IDs or new paths.
+    case invalidFingerprintMatch
 }
