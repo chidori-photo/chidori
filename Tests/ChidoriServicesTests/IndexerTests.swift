@@ -336,7 +336,7 @@ private func directory(_ name: String) -> FileEntry {
     let grandchild = try #require(folders.first(where: { $0.path.displayPath == "Library/2024/Trip" }))
     #expect(child.parentID == catalog.root.id)
     #expect(grandchild.parentID == child.id)
-    #expect(try !folders.contains(where: { $0.displayName == "@eaDir" }))
+    #expect(!folders.contains(where: { $0.displayName == "@eaDir" }))
 
     let rootItems = try catalog.database.mediaItems(inFolder: catalog.root.id)
     #expect(rootItems.count == 5)
