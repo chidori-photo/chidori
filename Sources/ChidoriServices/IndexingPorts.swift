@@ -38,6 +38,8 @@ public enum IndexingError: Error, Equatable, Sendable {
     case volumeUnavailable
     /// Listing a folder failed; the job was interrupted for resumption.
     case fileSystemFailure(folderID: Int64, error: FileSystemError)
+    /// The volume disconnected while listing a folder; the job was interrupted.
+    case volumeDisconnected(folderID: Int64)
     /// A photo/video decoder needed by the job is unavailable.
     case imageDecoderUnavailable
     /// The job's interruption could not be persisted; it may still be running.
