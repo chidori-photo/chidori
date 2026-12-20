@@ -22,6 +22,10 @@ test:
 # Build and test the production package; preferred check before committing.
 check: build test
 
+# Check a pull request title is a Conventional Commit (matches CI).
+check-pr-title title:
+    @bash scripts/check-pr-title.sh {{quote(title)}}
+
 # Run the placeholder app target (UI lands in M2/M3).
 run:
     swift run Chidori
