@@ -22,7 +22,7 @@ Feature: Entry classification and directory listing
     Then each is recognized as junk
     And ordinary photo names and folders are not junk
 
-  @persistence
+  @filesystem
   Scenario: Directory listing reports entry kinds without following symlinks
     Given a directory with a subdirectory, a regular file and a symlink
     When I list the directory
