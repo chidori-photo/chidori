@@ -115,6 +115,7 @@ Ports are protocols in `ChidoriServices`; the whiteboard draws them as a separat
 ## Data and media rules
 
 - Catalog lives on the Mac's local SSD, never on the NAS. Thumbnails and caches are local; the NAS holds originals.
+- SMB volumes are identified by a normalized SMB server + share key, independent of username and mount path; mount path, `f_fsid` and `volumeIdentifier` are session data only, and a server/share rename requires manual relinking (decision [0013](decisions/0013-volume-identity-on-smb.md)).
 - Paths keep original display spelling plus an NFC + case-fold comparison key unique per volume; extension matching is case-insensitive; case-only and Unicode collisions are explicit conflicts (decision [0007](decisions/0007-path-and-keyword-normalization.md)).
 - Each indexed regular non-junk file is a media item with a kind: photo, video or unsupported. OS/NAS junk (`.DS_Store`, `._*`, `@eaDir`, `#recycle`, `Thumbs.db`, `lost+found`) is never indexed. Symlinks and other non-regular entries are skipped. See [decision 0001](decisions/0001-media-handling.md).
 - Thumbnails live in a disposable sharded file cache with a separate cache index database, JPEG at 512 px longest side, and immutable versioned keys (decisions [0010](decisions/0010-thumbnail-storage.md)–[0012](decisions/0012-thumbnail-cache-invalidation.md)).
@@ -174,7 +175,7 @@ System invariants span layers and are enforced by services, adapters and tests t
 | S3 | Disk changes are journaled: plan, journal, execute, commit; moves and renames stay on one volume; undo is planning the inverse (see D13–D14). | Planner/state-machine tests and fake-filesystem crash injection. |
 | S4 | The catalog is the source of truth for everything the user adds; the live catalog lives on the Mac's local SSD, never on the NAS; `CatalogWriter` is the single SQL writer. | Single write path, local-only storage rule and architecture tests. |
 | S5 | The UI never freezes on the NAS: no NAS or slow file I/O on the main thread; stalls and disconnects are detected and shown. | Main-actor/thread tests and fake slow/stalled filesystem tests. |
-| S6 | No cloud, account or network beyond the NAS; no offline browsing; catalog backups go to the NAS (which is itself backed up with rustic, decision [0005](decisions/0005-backup-destination.md)), and a missed backup runs when the NAS is reachable again. | No cloud clients; network/storage boundary tests; backup/restore tests. |
+| S6 | No cloud, account or network beyond the NAS; no offline browsing; catalog backups go to the NAS (which is itself backed up with rustic, decision [0005](decisions/0005-backup-destination.md)), run once a day, keep the five most recent versions (decision [0014](decisions/0014-backup-schedule-and-retention.md)), and a missed backup runs when the NAS is reachable again. | No cloud clients; network/storage boundary tests; backup/restore and retention tests. |
 | S7 | No rendered output files; plain catalog export as JSON or CSV (v0.2) is allowed. | No image-rendering export path; export tests. |
 | S8 | Scope is fixed: macOS only, one user and one Mac, no camera tethering, no Lightroom Develop-style workspace or separate editing module. | Architecture/scope review; no feature outside the roadmap. |
 
@@ -219,6 +220,4 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 
 ## Open architecture decisions
 
-Tracked in [docs/ROADMAP.md](ROADMAP.md) under Decisions → Open:
-
-- **Volume ID strategy on SMB:** remount test done; server + share proposed in [decision 0013](decisions/0013-volume-identity-on-smb.md), pending confirmation.
+Tracked in [docs/ROADMAP.md](ROADMAP.md) under Decisions → Open. The volume ID strategy on SMB is settled in [decision 0013](decisions/0013-volume-identity-on-smb.md); no architecture decisions are currently open.

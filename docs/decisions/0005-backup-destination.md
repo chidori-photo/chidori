@@ -1,6 +1,6 @@
 # 0005: Backup destination is the NAS
 
-- **Status:** Accepted for destination — 2026-12-20; schedule, retention and thumbnail inclusion remain open.
+- **Status:** Accepted — 2026-12-20. Schedule and retention are in [decision 0014](0014-backup-schedule-and-retention.md); thumbnail exclusion is in [decision 0010](0010-thumbnail-storage.md).
 - **Decides:** the destination half of the backup open decision in [docs/ROADMAP.md](../ROADMAP.md).
 
 ## Decision
@@ -10,9 +10,5 @@ Versioned catalog backups go to the NAS. The NAS itself is backed up by rustic, 
 ## Why
 
 The NAS is already the user's off-Mac storage and is already covered by rustic. This fits the no-cloud boundary and avoids a second backup service.
-
-## Still open
-
-- Backup schedule and retention policy.
 
 Thumbnails are excluded from backups: they live in a disposable local cache (decision [0010](0010-thumbnail-storage.md)).

@@ -144,7 +144,8 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - Video metadata and poster frames use ffprobe/ffmpeg ([decision 0002](decisions/0002-video-metadata-backend.md)).
 - An MVP catalog has exactly one root folder ([decision 0003](decisions/0003-single-root-folder.md)).
 - Labels and ratings ([decision 0004](decisions/0004-labels-ratings-keywords.md)): ratings are 0–5 stars with 0 meaning unrated; five named color labels (red, yellow, green, blue, purple) are shared by folders and media items; duplicate keyword sibling names are allowed and keywords are identified by ID.
-- Catalog backups go to the NAS, which is backed up with rustic ([decision 0005](decisions/0005-backup-destination.md)).
+- Catalog backups go to the NAS, which is backed up with rustic ([decision 0005](decisions/0005-backup-destination.md)); one automatic backup runs per day, keeping the five most recent versions, with thumbnails and caches excluded ([decision 0014](decisions/0014-backup-schedule-and-retention.md)).
+- SMB volumes are identified by a normalized server + share key, never by mount path, `f_fsid`, `volumeIdentifier` or username; a server/share rename requires manual relinking ([decision 0013](decisions/0013-volume-identity-on-smb.md)).
 - SwiftPM modules use the `Chidori*` prefix ([decision 0006](decisions/0006-swiftpm-module-names.md)).
 - Paths keep original display spelling plus an NFC + case-fold comparison key unique per volume; keyword lookup uses the same normalization while keywords stay ID-identified ([decision 0007](decisions/0007-path-and-keyword-normalization.md)).
 - Random order uses one stored 63-bit positive SplitMix64 key per item with `ORDER BY random_key, id`; reshuffle regenerates only the current result set ([decision 0008](decisions/0008-random-order.md)).
@@ -154,9 +155,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 ### Open
 Each decision is recorded in `docs/decisions/` by its deadline.
 
-**Before M1**
-- Volume ID strategy on SMB: remount test done; `f_fsid` and `volumeIdentifier` change on every mount, so server + share is the proposed key in [decision 0013](decisions/0013-volume-identity-on-smb.md) pending confirmation.
-- Backup schedule and retention (destination is the NAS and thumbnails are excluded; decisions 0005 and 0010).
+**Before M1:** none. Volume identity ([decision 0013](decisions/0013-volume-identity-on-smb.md)) and backup schedule/retention ([decision 0014](decisions/0014-backup-schedule-and-retention.md)) are settled.
 
 ## First two weeks
 1. Install Xcode; work through Swift fundamentals and a small AppKit tutorial.
