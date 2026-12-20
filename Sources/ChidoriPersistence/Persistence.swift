@@ -43,35 +43,21 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                 let row = try Row.fetchOne(
                     db,
                     sql: """
-                        SELECT id, volume_id, display_name, display_path, canonical_key, index_state
+                        SELECT id, volume_id, parent_id, display_name, display_path,
+                               canonical_key, index_state
                         FROM folders WHERE parent_id IS NULL LIMIT 1
                         """
                 )
                 guard let row else {
                     return nil
                 }
-                let id: Int64 = row["id"]
-                let volumeID: Int64 = row["volume_id"]
-                let displayName: String = row["display_name"]
-                let displayPath: String = row["display_path"]
-                let canonicalKey: String = row["canonical_key"]
-                let stateRaw: String = row["index_state"]
-
-                let path: RelativePath
-                do {
-                    path = try RelativePath(displayPath)
-                } catch {
-                    throw CatalogError.invalidStoredData
-                }
-                // Stored columns must already be canonical and self-consistent;
-                // never silently repair malformed data read from the catalog.
-                guard path.displayPath == displayPath,
-                      path.canonicalKey == canonicalKey,
-                      displayName == path.lastComponent,
-                      let indexState = IndexState(rawValue: stateRaw) else {
-                    throw CatalogError.invalidStoredData
-                }
-                return RootFolder(id: id, volumeID: volumeID, path: path, indexState: indexState)
+                let folder = try Self.decodeFolder(row)
+                return RootFolder(
+                    id: folder.id,
+                    volumeID: folder.volumeID,
+                    path: folder.path,
+                    indexState: folder.indexState
+                )
             }
         } catch let error as CatalogError {
             throw error
@@ -80,13 +66,102 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         }
     }
 
-    // Stub port methods; implementation follows failing tests.
+    /// Reads every known folder, including the root, ordered by catalog ID.
     public func folders() throws -> [Folder] {
-        []
+        do {
+            return try dbQueue.read { db in
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT id, volume_id, parent_id, display_name, display_path,
+                               canonical_key, index_state
+                        FROM folders ORDER BY id
+                        """
+                )
+                return try rows.map { try Self.decodeFolder($0) }
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
     }
 
+    /// Validates and decodes one stored folder row.
+    private static func decodeFolder(_ row: Row) throws -> Folder {
+        let id: Int64 = row["id"]
+        let volumeID: Int64 = row["volume_id"]
+        let parentID: Int64? = row["parent_id"]
+        let displayName: String = row["display_name"]
+        let displayPath: String = row["display_path"]
+        let canonicalKey: String = row["canonical_key"]
+        let stateRaw: String = row["index_state"]
+
+        let path: RelativePath
+        do {
+            path = try RelativePath(displayPath)
+        } catch {
+            throw CatalogError.invalidStoredData
+        }
+        // Stored columns must already be canonical and self-consistent; never
+        // silently repair malformed data read from the catalog. Schema v1 fixes
+        // the root folder to id 1 with no parent.
+        guard path.displayPath == displayPath,
+              path.canonicalKey == canonicalKey,
+              displayName == path.lastComponent,
+              (parentID == nil) == (id == 1),
+              parentID.map({ $0 > 0 && $0 != id }) ?? true,
+              let indexState = IndexState(rawValue: stateRaw) else {
+            throw CatalogError.invalidStoredData
+        }
+        return Folder(
+            id: id,
+            volumeID: volumeID,
+            parentID: parentID,
+            path: path,
+            indexState: indexState
+        )
+    }
+
+    /// Applies a domain-planned set of folder index-state changes in one
+    /// transaction. Every change is checked against the folder's current
+    /// stored state so a stale plan cannot silently overwrite newer state.
     public func applyIndexScopePlan(_ plan: IndexScopePlan) throws {
-        throw CatalogError.storageFailure
+        do {
+            try dbQueue.write { db in
+                for change in plan.changes {
+                    guard change.from.canTransition(to: change.to) else {
+                        throw CatalogError.invalidIndexTransition(from: change.from, to: change.to)
+                    }
+                    guard let row = try Row.fetchOne(
+                        db,
+                        sql: "SELECT index_state FROM folders WHERE id = ? LIMIT 1",
+                        arguments: [change.folderID]
+                    ) else {
+                        throw CatalogError.folderNotFound(change.folderID)
+                    }
+                    let currentRaw: String = row["index_state"]
+                    guard let current = IndexState(rawValue: currentRaw) else {
+                        throw CatalogError.invalidStoredData
+                    }
+                    guard current == change.from else {
+                        throw CatalogError.indexStateConflict(
+                            folderID: change.folderID,
+                            expected: change.from,
+                            actual: current
+                        )
+                    }
+                    try db.execute(
+                        sql: "UPDATE folders SET index_state = ? WHERE id = ?",
+                        arguments: [change.to.rawValue, change.folderID]
+                    )
+                }
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
     }
 
     /// Finds a volume by its normalized identity, matching across case and

@@ -1,6 +1,8 @@
-// Stub entry point for the Folder aggregate; implementation follows tests.
-
-/// A directory in the root-folder tree with its coverage state.
+/// A directory in the root-folder tree with its coverage state (decision 0015).
+///
+/// Index state changes go through `transitionIndexState(to:)`, which enforces
+/// the legal transition table in `IndexState` (domain invariant D19). Volume
+/// online/offline state is a separate concern.
 public struct Folder: Hashable, Sendable {
     public let id: Int64
     public let volumeID: Int64
@@ -22,7 +24,7 @@ public struct Folder: Hashable, Sendable {
         self.indexState = indexState
     }
 
-    /// The folder name shown in the UI.
+    /// The folder name shown in the UI: the last component of its path.
     public var displayName: String {
         path.lastComponent
     }
@@ -33,7 +35,12 @@ public struct Folder: Hashable, Sendable {
     }
 
     /// Applies a legal index-state transition.
+    /// - Throws: `CatalogError.invalidIndexTransition` when the transition is
+    ///   not allowed, leaving `indexState` unchanged.
     public mutating func transitionIndexState(to next: IndexState) throws {
-        throw CatalogError.storageFailure
+        guard indexState.canTransition(to: next) else {
+            throw CatalogError.invalidIndexTransition(from: indexState, to: next)
+        }
+        indexState = next
     }
 }

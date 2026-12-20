@@ -1,8 +1,11 @@
-// Stub entry point for the ChooseIndexScope use case; implementation follows tests.
-
 import ChidoriDomain
 
-/// Use case: choose the explicit index scope to start indexing.
+/// Use case: choose the explicit index scope to start indexing (decision 0015).
+///
+/// Loads the catalog's single root and known folders, lets the pure domain
+/// resolve the selected scope into legal `indexing` transitions, then applies
+/// the plan atomically through `CatalogWriter`. Unselected folders are never
+/// part of the plan and keep their state.
 public struct ChooseIndexScope: Sendable {
     private let store: any CatalogStore
     private let writer: any CatalogWriter
@@ -13,7 +16,16 @@ public struct ChooseIndexScope: Sendable {
     }
 
     /// Resolves and applies `scope`, returning the resulting plan.
+    /// - Throws: `CatalogError.rootFolderNotFound` when no root exists,
+    ///   `CatalogError.folderNotFound` for an unknown selected folder, or
+    ///   storage errors from the adapter.
     public func execute(_ scope: IndexScope) throws -> IndexScopePlan {
-        throw CatalogError.storageFailure
+        guard let root = try store.rootFolder() else {
+            throw CatalogError.rootFolderNotFound
+        }
+        let folders = try store.folders()
+        let plan = try scope.plan(rootID: root.id, folders: folders)
+        try writer.applyIndexScopePlan(plan)
+        return plan
     }
 }
