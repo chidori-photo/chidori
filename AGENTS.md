@@ -12,7 +12,7 @@ chidori is pre-M0: the repository holds the product brief, roadmap and this guid
 |---|---|
 | [PRODUCT.md](PRODUCT.md) | Users, purpose, brand voice, anti-references, design principles, accessibility floor, features by release, boundaries, stack |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Assumptions, milestones, exit criteria, schedule risks, made and open decisions, first two weeks |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Hexagonal architecture, module map, dependency rules, concurrency, media/storage rules and the ubiquitous-language glossary |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Hexagonal architecture, module map, dependency rules, concurrency, media/storage rules, domain model, system/domain invariants and the ubiquitous-language glossary |
 
 Each fact lives in one file. Link to it rather than copying it. `DESIGN.md` (layout, colors and type) is planned before M3; add it to this table when it lands. Keep PRODUCT.md and the roadmap current with what is built. Record each settled open decision in `docs/decisions/NN-<slug>.md` by the deadline the roadmap gives, with the reasoning, not just the choice.
 
@@ -22,16 +22,13 @@ No build or test tooling exists yet. When the SwiftPM package lands (M1), record
 
 ## Invariants
 
-The anti-references and design principles in [PRODUCT.md](PRODUCT.md) are not negotiable. A change that weakens one doesn't merge, and a change that touches one adds or updates the test that proves it. Above all:
+The canonical lists live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): **system invariants S1–S8** and **domain invariants D1–D16**. Product anti-references and design principles live in [PRODUCT.md](PRODUCT.md). None are negotiable. A change that weakens one doesn't merge, and a change that touches one adds or updates the test that proves it.
 
-- **Originals are read-only.** Never modify the contents of any photo or video file. Never write XMP sidecars, Finder tags or extended attributes. Never copy or move files on import.
-- **No user metadata is imported from files.** Only technical metadata may be read — EXIF for photos (capture date, dimensions, orientation) and container metadata for videos (duration, dimensions, codec, capture date). Ignore embedded keywords, ratings, labels, descriptions, GPS and other user tags.
-- **Disk changes are journaled.** Never move or rename anything on disk without a plan, journal entry, execution and commit that allow crash recovery and undo. Undo is planning the inverse. Moves and renames stay on the same volume.
-- **The catalog is the source of truth** for everything the user adds: labels, keywords, ratings, collections and edits live only in the database, on the Mac's local SSD, never on the NAS.
-- **The UI never freezes on the NAS.** No NAS or slow file I/O on the main thread. NAS stalls and disconnects are detected and shown, not waited on.
-- **No cloud, account or network beyond the NAS.** No offline browsing. Backups go to a user-set destination off the Mac; a missed backup runs when the destination is reachable again.
-- **No rendered output files.** Exporting catalog data as JSON or CSV (v0.2) is allowed; rendering photos is not.
-- **Scope is fixed.** macOS only, one user and one Mac, no camera tethering, no Lightroom Develop-style workspace or separate editing module.
+- **System invariants S1–S8:** originals read-only; technical metadata only; journaled disk changes; local single-writer catalog as source of truth; no NAS I/O on the main thread; network and backup boundaries; no rendered output files; fixed scope.
+- **Domain invariants D1–D16:** root/folder/media identity and normalized paths; closed label and rating value domains; acyclic keyword tree with unique links; stable random keys; pure move/rename plan and legal journal transitions; deterministic smart-collection rules; non-destructive edits.
+- **Product constraints:** anti-references, Design Principles, Accessibility and Boundaries in [PRODUCT.md](PRODUCT.md).
+
+When an open value domain is settled (see [docs/ROADMAP.md](docs/ROADMAP.md), Decisions → Open), update the matching invariant in `docs/ARCHITECTURE.md` in the same change.
 
 ## Accessibility
 

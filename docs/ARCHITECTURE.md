@@ -119,6 +119,63 @@ Ports are protocols in `DAMServices`; the whiteboard draws them as a separate co
 - Photo files are never modified; no XMP sidecars, Finder tags or extended attributes are written. Only technical metadata may be read (photo EXIF: capture date, dimensions, orientation; video container: duration, dimensions, codec, capture date).
 - File moves and renames exist only in v0.3 and only through plan, journal, execute, commit. Moves and renames stay on the same volume; undo is planning the inverse.
 
+## Domain model
+
+The bounded contexts and aggregates that own the domain invariants. Components for later releases are included so the model is right from the start.
+
+| Bounded context | Aggregates / value objects | Milestone |
+|---|---|---|
+| Volumes and roots | `Volume`, `RootFolder` | M1 |
+| Folder tree | `Folder`, `RelativePath` | M1 |
+| Library | `MediaItem`, `MediaKind`, `TechnicalMetadata`, `ThumbnailKey` | M1/M2 |
+| Labeling | `Label`, `Rating`, `Keyword`, `KeywordTree`, item/folder annotation links | M3/M4 |
+| Browsing order | `RandomKey` | M1/M3 |
+| File operations | `OperationPlan`, `PlannedMove`, `JournalEntry`, journal state machine | v0.3 |
+| Collections | `Collection`, `SmartCollection`, `RuleTree` | v0.2 |
+| Editing | `Edit`, `EditVersion` | v0.4 |
+
+Invariants live on the aggregate or domain service that owns them, are enforced in `DAMDomain`, and are never left to views, persistence or filesystem adapters. Adapters enforce storage and transport constraints; the pure core rejects states that break a domain invariant. Persistence adds constraints that match the domain rules but never owns a rule the domain does not state.
+
+## Domain invariants
+
+Each invariant names its owner and how it is proven. When a value domain is still open (see [docs/ROADMAP.md](ROADMAP.md), Decisions → Open), the invariant states the structure and the decision supplies the exact values.
+
+| ID | Invariant | Owner | Enforced / proven by |
+|---|---|---|---|
+| D1 | Every folder and media item belongs to exactly one root folder and one volume. | `RootFolder` / `Volume` | Root and volume IDs are required on every row; the domain rejects unowned items; persistence constraints plus tests. |
+| D2 | A normalized root path is registered once; nested or overlapping roots follow the root-overlap decision. | `RootFolder` | Factory rejects duplicate normalized roots; overlap rule is an open decision before M1. |
+| D3 | The folder hierarchy is acyclic; every non-root folder has exactly one parent; a move or rename cannot target the folder itself or a descendant. | `Folder` tree / move planner | Tree value type and planner guards; property tests (v0.3). |
+| D4 | Paths are stored in NFC and are unique within a volume under the chosen case policy; case-only and Unicode collisions are handled explicitly. | `RelativePath` / `MediaItem` path | Path value object normalization; uniqueness constraint plus collision tests. |
+| D5 | Each indexed regular non-junk file is one media item with a stable ID, exactly one current folder and a kind of photo, video or unsupported; symlinks and other non-regular entries are never media items. | `MediaItem` | `Indexer` parses entries into `MediaItem`; `MediaKind` enum; adapter filters junk and non-regular entries. |
+| D6 | A media item stores only technical metadata (photo: capture date, dimensions, orientation; video: duration, dimensions, codec, capture date); no user metadata is imported. | `MediaItem` / `TechnicalMetadata` | Whitelisted metadata type in `DAMDomain`; parser tests; supports S2. |
+| D7 | A media item's kind, current path and technical metadata change only through indexing/rescan or a journaled file operation. | `MediaItem` | `CatalogWriter` commands are the only mutation path; no direct mutation from views. |
+| D8 | A folder or media item has at most one color label, and when set it belongs to the single named label set. | Item/folder annotations | Optional `Label` value from a closed named set; exact label set is an open decision before M1. |
+| D9 | A rating is either unrated or an integer on the single rating scale; out-of-range values cannot be constructed. | Item annotations | `Rating` value type guards construction; exact scale and unrated value are an open decision before M1. |
+| D10 | The keyword hierarchy is a forest: no cycles, no keyword can be moved under itself or a descendant, and sibling names are unique under the chosen normalization and case rule. | `KeywordTree` | Tree/closure-table operations with cycle checks; property tests; uniqueness decision before M1. |
+| D11 | Item–keyword and folder–keyword links are unique; deleting a keyword removes its links and merging rewires them to the target without duplicates in one transaction. | `KeywordTree` / catalog | `CatalogWriter` transaction; invariant tests. |
+| D12 | Every media item has a current 64-bit SplitMix64 random key; random order is stable until reshuffle and ties break deterministically; reshuffle replaces keys atomically for its scope. | `RandomKey` | `RandomKey` value type and stable-sort tests; reshuffle scope and tie-break rule are an open decision before M1. |
+| D13 | Every move or rename is described by one operation plan on one volume and preflights collisions; undo is planning the inverse. | Move/rename planner | Pure planner and property tests; the filesystem adapter rejects cross-volume operations. |
+| D14 | No disk move or rename executes without a journal entry, and journal entries only follow legal state transitions; crash recovery leaves catalog and disk in a consistent, explained state. | Journal state machine / `FileOperations` | State machine plus crash-injection property tests on the fake filesystem (v0.3). |
+| D15 | A smart collection holds a valid rule tree over defined criteria; membership is computed, never edited directly; SQL compilation is deterministic. | Smart-collection rule tree / persistence | Rule validator and golden-file SQL tests (v0.2). |
+| D16 | An edit belongs to one media item, is non-destructive, increments its edit version on every change or reset, and reset yields the identity edit; originals never change. | `Edit` / `EditVersion` | Edit value type and version handling; before/after tests (v0.4). |
+
+## System invariants
+
+System invariants span layers and are enforced by services, adapters and tests together. They come from the product's [anti-references and design principles](../PRODUCT.md) and remain non-negotiable.
+
+| ID | Invariant | Enforced / proven by |
+|---|---|---|
+| S1 | Originals are read-only: never modify the contents of any photo or video file; never write XMP sidecars, Finder tags or extended attributes; never copy or move files on import. | Filesystem adapter exposes no write-to-original path; tests assert bytes and metadata unchanged. |
+| S2 | No user metadata is imported from files; only technical metadata (see D6) may be read. | Metadata whitelist and parser tests. |
+| S3 | Disk changes are journaled: plan, journal, execute, commit; moves and renames stay on one volume; undo is planning the inverse (see D13–D14). | Planner/state-machine tests and fake-filesystem crash injection. |
+| S4 | The catalog is the source of truth for everything the user adds; the live catalog lives on the Mac's local SSD, never on the NAS; `CatalogWriter` is the single SQL writer. | Single write path, local-only storage rule and architecture tests. |
+| S5 | The UI never freezes on the NAS: no NAS or slow file I/O on the main thread; stalls and disconnects are detected and shown. | Main-actor/thread tests and fake slow/stalled filesystem tests. |
+| S6 | No cloud, account or network beyond the NAS; no offline browsing; backups go to a user-set destination off the Mac and a missed backup runs when the destination is reachable again. | No cloud clients; network/storage boundary tests; backup/restore tests. |
+| S7 | No rendered output files; plain catalog export as JSON or CSV (v0.2) is allowed. | No image-rendering export path; export tests. |
+| S8 | Scope is fixed: macOS only, one user and one Mac, no camera tethering, no Lightroom Develop-style workspace or separate editing module. | Architecture/scope review; no feature outside the roadmap. |
+
+Accessibility rules (VoiceOver labels, keyboard reach, contrast, Reduce Motion and color labels never shown by color alone) live in [PRODUCT.md](../PRODUCT.md) and `AGENTS.md` and are enforced by UI review and accessibility tests, not by the domain model.
+
 ## Glossary
 
 The ubiquitous language for code, tests, UI copy and docs. A new domain term goes here first.

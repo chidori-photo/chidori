@@ -149,8 +149,13 @@ Each decision is recorded in `docs/decisions/` by its deadline.
 - Video metadata and poster-frame backend for MKV: confirm using ffmpeg/ffprobe (installed on the development Mac) or another decoder, including bundling and licensing; AVFoundation covers only MP4/M4V/MOV natively.
 
 **Before M1**
-- SwiftPM module boundaries and naming: confirm the `DAM*` prefixes for an app named chidori, and what "one module per layer" means for the five listed modules.
-- Unicode and case handling for paths (NFC normalization, case-only collisions) so schema uniqueness is right from the first migration.
+- SwiftPM module boundaries and naming: confirm the mapping in [docs/ARCHITECTURE.md](ARCHITECTURE.md) and whether to keep the `DAM*` prefixes or rename them to `Chidori*`.
+- Unicode and case handling for paths and keywords (NFC normalization, case-only collisions) so schema uniqueness is right from the first migration.
+- Rating scale and unrated value (domain invariant D9).
+- Named color-label set and how folder versus media labels behave (domain invariant D8).
+- Root-folder overlap and nesting rules, including duplicate-root behavior (domain invariant D2).
+- Keyword sibling uniqueness and normalization/case rules (domain invariant D10).
+- Random-key reshuffle scope (whole catalog or current view) and deterministic tie-break rule (domain invariant D12).
 - Volume ID strategy on SMB, verified in M0.
 - Backup destination, schedule, retention and whether thumbnails are included.
 - Quick content hash strategy (pre-check fields, hash size, duplicate-content handling).
