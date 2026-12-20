@@ -79,6 +79,11 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         }
     }
 
+    // Stub coverage count; implementation follows failing tests.
+    public func folderIndexStateCounts() throws -> [IndexState: Int] {
+        [:]
+    }
+
     /// Reads all folder rows inside an existing transaction.
     private static func fetchFolders(_ db: Database) throws -> [Folder] {
         let rows = try Row.fetchAll(
