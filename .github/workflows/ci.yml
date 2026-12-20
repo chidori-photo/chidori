@@ -1,5 +1,6 @@
 # Build and test the production Swift package on every pull request and push to main.
-# The job name "Check" is the required status check for main.
+# The job name "Check" is the required status check for main. A docs-only pull
+# request reports Check from Ubuntu in seconds and skips the macOS build/tests.
 name: CI
 
 on:
@@ -17,18 +18,58 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
-    name: Check
-    runs-on: macos-latest
-    timeout-minutes: 20
+  changes:
+    name: Changed paths
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs-only: ${{ steps.diff.outputs.docs-only }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git fetch origin "$BASE_SHA"
+          fi
+          if ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
+            git fetch origin "$HEAD_SHA"
+          fi
+          docs_only=$(scripts/changed-paths.sh "$BASE_SHA" "$HEAD_SHA")
+          echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"
+          echo "docs-only=$docs_only"
+
+  check:
+    name: Check
+    needs: changes
+    # Always create the required Check job, including when changes was skipped
+    # (push/manual) or failed. A docs-only pull request moves the job to Ubuntu
+    # with every macOS step skipped, so the required check still reports success.
+    if: ${{ !cancelled() }}
+    runs-on: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.docs-only == 'true' && 'ubuntu-latest' || 'macos-latest' }}
+    timeout-minutes: 20
+    steps:
+      - name: Docs-only change
+        if: ${{ needs.changes.outputs.docs-only == 'true' }}
+        run: |
+          echo "Docs-only pull request: skipping macOS build and tests."
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        if: ${{ needs.changes.outputs.docs-only != 'true' }}
         with:
           persist-credentials: false
 
       # Reuse SwiftPM build artifacts between runs with the same resolved
       # dependencies. A miss simply rebuilds from scratch.
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        if: ${{ needs.changes.outputs.docs-only != 'true' }}
         with:
           path: |
             .build
@@ -38,10 +79,12 @@ jobs:
             ${{ runner.os }}-swiftpm-
 
       - name: Install just
+        if: ${{ needs.changes.outputs.docs-only != 'true' }}
         run: |
           if ! command -v just >/dev/null 2>&1; then
             HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install just
           fi
 
       - name: Build and test
+        if: ${{ needs.changes.outputs.docs-only != 'true' }}
         run: just check

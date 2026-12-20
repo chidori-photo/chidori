@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Print "true" when every file changed between BASE and HEAD is docs-only,
+# otherwise "false". Usage: scripts/changed-paths.sh BASE HEAD
+#
+# The pull request's changed paths are computed with plain git (`BASE...HEAD`).
+# Anything not clearly docs counts as code. An empty diff or a git failure is
+# treated as code so the full macOS check runs.
+set -euo pipefail
+
+if (($# != 2)); then
+  echo "usage: $0 BASE HEAD" >&2
+  exit 2
+fi
+
+base=$1
+head=$2
+changed=$(mktemp)
+trap 'rm -f "$changed"' EXIT
+
+git diff -z --name-only --no-renames "$base...$head" > "$changed"
+
+docs_only=true
+any=false
+while IFS= read -r -d '' file; do
+  any=true
+  case "$file" in
+    docs/* | *.md | features/* | .github/* | .impeccable/* | .opencode/*) ;;
+    *) docs_only=false ;;
+  esac
+done < "$changed"
+
+if [[ "$docs_only" == true && "$any" == true ]]; then
+  echo true
+else
+  echo false
+fi

@@ -31,6 +31,7 @@ Common recipes live in the root `Justfile`; run `just --list` to see them. Use t
 | `just check-pr-title "<title>"` | Validate a pull request title as a Conventional Commit |
 | `just lint-workflows` | Lint GitHub Actions workflows with actionlint and zizmor |
 | `just red-first [base]` | Verify the branch's first commit is a `test:` commit that fails at runtime |
+| `just changed-paths [base] [head]` | Classify a commit range as docs-only (`true`) or code (`false`) for CI lanes |
 | `just run` | Run the app target placeholder (UI lands in M2/M3) |
 | `just spikes-build` | Build the M0 measurement workspace (debug) |
 | `just spikes-test` | Run the M0 workspace tests (Swift Testing) |
