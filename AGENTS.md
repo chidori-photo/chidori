@@ -30,6 +30,7 @@ Common recipes live in the root `Justfile`; run `just --list` to see them. Use t
 | `just check` | Build and test the production package |
 | `just check-pr-title "<title>"` | Validate a pull request title as a Conventional Commit |
 | `just lint-workflows` | Lint GitHub Actions workflows with actionlint and zizmor |
+| `just red-first [base]` | Verify the branch's first commit is a `test:` commit that fails at runtime |
 | `just run` | Run the app target placeholder (UI lands in M2/M3) |
 | `just spikes-build` | Build the M0 measurement workspace (debug) |
 | `just spikes-test` | Run the M0 workspace tests (Swift Testing) |
@@ -96,7 +97,7 @@ Follow all three whenever possible. Deviating needs a stated reason in the pull 
 **Test first (TDD).**
 
 - No production behavior without a failing test that requires it: red, green, refactor. A bug fix starts with a test that reproduces the bug.
-- A pull request that changes behavior starts with a `test:` commit whose tests fail at run time, not just at compile time (stub the production entry points so the test compiles and fails), followed by implementation commits. Exempt changes (renames, formatting, wording, dependency bumps) are named in the pull request.
+- A pull request that changes behavior carries the `behavior` label and starts with a `test:` commit whose tests fail at run time, not just at compile time (stub the production entry points so the test compiles and fails), followed by implementation commits. Exempt changes (renames, formatting, wording, dependency bumps, CI tooling) are named in the pull request. Run `just red-first` locally to verify the first commit; CI runs the same check when the `behavior` label is present.
 - Test behavior, boundaries, invariants and errors, not wiring, mock echoes or incidental defaults. There is no coverage gate.
 - Fakes replace ports only. Domain behavior is never mocked. A new port gets a contract suite that runs against both its fake and its real adapter.
 - Prove the hard parts with the roadmap's tools: stateful property tests with crash injection on a fake filesystem for the move journal (v0.3), golden-file tests for the smart-collection query compiler (v0.2), and performance regression tests against the synthetic 3.5M-photo catalog (M5, using M0 benchmarks as targets).

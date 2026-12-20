@@ -31,6 +31,10 @@ lint-workflows:
     actionlint
     zizmor --no-progress .github/workflows
 
+# Verify the branch's first commit is a test: commit failing at runtime.
+red-first base="origin/main":
+    @bash scripts/red-first.sh {{quote(base)}}
+
 # Run the placeholder app target (UI lands in M2/M3).
 run:
     swift run Chidori
