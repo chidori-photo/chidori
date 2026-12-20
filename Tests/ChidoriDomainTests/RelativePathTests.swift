@@ -74,6 +74,21 @@ private func pathError(_ raw: String) -> PathError? {
     #expect(path.canonicalKey == "a/\u{0301}/b")
 }
 
+@Test func directChildRequiresExactParentSpellingAndSingleComponent() throws {
+    let parent = try RelativePath("Library")
+    #expect(try RelativePath("Library/2024").isDirectChild(of: parent))
+    #expect(try !RelativePath("library/2024").isDirectChild(of: parent))
+    #expect(try !RelativePath("Library/2024/deep").isDirectChild(of: parent))
+    #expect(try !RelativePath("Elsewhere/2024").isDirectChild(of: parent))
+    #expect(try !parent.isDirectChild(of: parent))
+
+    let combiningChild = try RelativePath("Library/\u{0301}album")
+    #expect(combiningChild.isDirectChild(of: parent))
+    let nestedParent = try RelativePath("Library/Caf\u{00E9}")
+    #expect(try RelativePath("Library/Caf\u{00E9}/Photo.JPG").isDirectChild(of: nestedParent))
+    #expect(try !RelativePath("Library/Cafe\u{0301}/Photo.JPG").isDirectChild(of: nestedParent))
+}
+
 @Test func caseFoldingIsLocaleIndependent() throws {
     let dotted = try RelativePath("İstanbul/I")
     let expected = try RelativePath("i\u{0307}stanbul/i")

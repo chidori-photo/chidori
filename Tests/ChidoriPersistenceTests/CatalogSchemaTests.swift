@@ -634,10 +634,15 @@ private func insertIndexJob(
     let corruptions = [
         "UPDATE media_items SET display_name = 'Wrong'",
         "UPDATE media_items SET canonical_key = 'Library/IMG_0001.JPG'",
+        "UPDATE media_items SET display_path = '/Library/IMG_0001.JPG'",
+        "UPDATE media_items SET display_path = 'Elsewhere/IMG_0001.JPG', canonical_key = 'elsewhere/img_0001.jpg'",
         "UPDATE media_items SET duration_ms = 5",
         "UPDATE media_items SET kind = 'video', orientation = 6",
+        "UPDATE media_items SET kind = 'video', codec = 'bad codec'",
         "UPDATE media_items SET kind = 'unsupported', width = 10",
+        "UPDATE media_items SET kind = 'unsupported', capture_date = 5",
         "UPDATE media_items SET quick_hash = '\(badHash)'",
+        "UPDATE media_items SET quick_hash = 'abc'",
     ]
 
     for sql in corruptions {
@@ -709,9 +714,39 @@ private func insertIndexJob(
     #expect(preserved.dateAdded == 2_000)
     #expect(preserved.randomKey.rawValue == 10)
 
-    // A changed identity clears the stale fingerprint.
-    try database.upsertMediaItems([try draft(width: 20, fileSize: 101, modifiedAt: 1_000)])
+    // A changed modification time alone clears the stale fingerprint.
+    try database.upsertMediaItems([try draft(width: 20, fileSize: 100, modifiedAt: 1_001)])
     #expect(try database.mediaItems(inFolder: folder.id).first?.contentFingerprint == nil)
+
+    // A changed size alone also clears the fingerprint.
+    try database.write { db in
+        try db.execute(
+            sql: "UPDATE media_items SET quick_hash = ? WHERE canonical_key = ?",
+            arguments: [hash, path.canonicalKey]
+        )
+    }
+    try database.upsertMediaItems([try draft(width: 20, fileSize: 101, modifiedAt: 1_001)])
+    #expect(try database.mediaItems(inFolder: folder.id).first?.contentFingerprint == nil)
+}
+
+@Test func idLookupsRejectCorruptStoredRows() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try db.execute(sql: "UPDATE volumes SET identity_key = 'NAS.LOCAL/photos' WHERE id = 1")
+        try db.execute(
+            sql: "UPDATE folders SET display_path = 'Library/', canonical_key = 'library/' WHERE id = 1"
+        )
+    }
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.volume(id: 1)
+    }
+    #expect(try database.volume(id: 999_999) == nil)
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.folder(id: 1)
+    }
+    #expect(try database.folder(id: 999_999) == nil)
 }
 
 @Test func volumeLookupRejectsNonCanonicalStoredIdentity() throws {

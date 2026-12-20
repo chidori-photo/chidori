@@ -23,9 +23,20 @@ Feature: Catalog folder and media item writes for indexing
     When I upsert the same canonical path with updated metadata
     Then the item keeps its ID, random key and date added
     And its metadata, size and modification time are updated
+    And a cached quick fingerprint is kept only while size and modification time are unchanged
+
+  @persistence
+  Scenario: Canonical path collisions and misplaced media are rejected
+    Given a stored photo at Library/2024/photo.jpg
+    When I upsert a draft whose canonical key matches but display spelling differs
+    Then the write fails as a path collision without rewriting the stored row
+    And case or normalization variants inside one batch collide instead of merging
+    And a draft path that is not a direct child of its folder or a folder whose parent spelling differs is rejected
+    And a failing draft rolls back earlier drafts in the same batch
 
   @persistence
   Scenario: Stored media items are validated when read
-    Given a stored row with a non-canonical path, mismatched kind and metadata or an invalid quick hash
+    Given a stored row with a non-canonical path, mismatched kind and metadata, invalid codec or an invalid quick hash
     When I read media items for its folder
     Then the read fails as invalid stored data
+    And corrupt volume or folder rows fail ID lookups as invalid stored data

@@ -521,6 +521,18 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     public func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
         do {
             return try dbQueue.read { db in
+                guard let folderRow = try Row.fetchOne(
+                    db,
+                    sql: """
+                        SELECT id, volume_id, parent_id, display_name, display_path,
+                               canonical_key, index_state
+                        FROM folders WHERE id = ? LIMIT 1
+                        """,
+                    arguments: [folderID]
+                ) else {
+                    return []
+                }
+                let folder = try Self.decodeFolder(folderRow)
                 let rows = try Row.fetchAll(
                     db,
                     sql: """
@@ -532,7 +544,16 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                         """,
                     arguments: [folderID]
                 )
-                return try rows.map { try Self.decodeMediaItem($0) }
+                return try rows.map { row in
+                    let item = try Self.decodeMediaItem(row)
+                    // Stored items must still belong to this exact folder path;
+                    // a mismatched parent folder is corrupt stored data.
+                    guard item.folderID == folderID,
+                          item.path.isDirectChild(of: folder.path) else {
+                        throw CatalogError.invalidStoredData
+                    }
+                    return item
+                }
             }
         } catch let error as CatalogError {
             throw error
@@ -565,7 +586,13 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                     arguments: [volumeID, path.canonicalKey]
                 ) {
                     let existing = try Self.decodeFolder(row)
-                    guard existing.parentID == parentID, existing.path == path else {
+                    guard existing.path.hasSameDisplaySpelling(as: path) else {
+                        throw CatalogError.pathCollision(
+                            volumeID: volumeID,
+                            canonicalKey: path.canonicalKey
+                        )
+                    }
+                    guard existing.parentID == parentID else {
                         throw CatalogError.invalidFolder
                     }
                     return existing
@@ -587,7 +614,7 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                 }
                 let parent = try Self.decodeFolder(parentRow)
                 guard parent.volumeID == volumeID,
-                      Self.isDirectChild(path, of: parent.path) else {
+                      path.isDirectChild(of: parent.path) else {
                     throw CatalogError.invalidFolder
                 }
 
@@ -622,49 +649,99 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         }
     }
 
-    private static func isDirectChild(_ path: RelativePath, of parent: RelativePath) -> Bool {
-        let prefix = parent.canonicalKey + "/"
-        guard path.canonicalKey.hasPrefix(prefix) else {
-            return false
-        }
-        let suffix = path.canonicalKey.dropFirst(prefix.count)
-        return !suffix.isEmpty && !suffix.contains("/")
-    }
-
     /// Upserts a batch of media item drafts in one transaction.
     ///
     /// New canonical paths get fresh IDs. Existing paths update technical
     /// fields and preserve ID, random key, date added and (while size and
-    /// modification time are unchanged) the cached quick fingerprint.
+    /// modification time are unchanged) the cached quick fingerprint. A
+    /// canonical path collision with a different display spelling is rejected
+    /// instead of silently merging two files.
     public func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
         guard !drafts.isEmpty else {
             return
         }
         do {
             try dbQueue.write { db in
-                var checkedFolders: [Int64: Int64] = [:]
+                var checkedFolders: [Int64: Folder] = [:]
                 for draft in drafts {
-                    let folderVolumeID: Int64
+                    let folder: Folder
                     if let cached = checkedFolders[draft.folderID] {
-                        folderVolumeID = cached
+                        folder = cached
                     } else {
                         guard let row = try Row.fetchOne(
                             db,
-                            sql: "SELECT volume_id FROM folders WHERE id = ? LIMIT 1",
+                            sql: """
+                                SELECT id, volume_id, parent_id, display_name, display_path,
+                                       canonical_key, index_state
+                                FROM folders WHERE id = ? LIMIT 1
+                                """,
                             arguments: [draft.folderID]
                         ) else {
                             throw CatalogError.folderNotFound(draft.folderID)
                         }
-                        let value: Int64 = row["volume_id"]
-                        checkedFolders[draft.folderID] = value
-                        folderVolumeID = value
+                        let decoded = try Self.decodeFolder(row)
+                        checkedFolders[draft.folderID] = decoded
+                        folder = decoded
                     }
-                    guard folderVolumeID == draft.volumeID else {
+                    guard folder.volumeID == draft.volumeID else {
                         throw CatalogError.invalidFolder
+                    }
+                    guard draft.path.isDirectChild(of: folder.path) else {
+                        throw CatalogError.invalidMediaItem
+                    }
+                }
+
+                // Preload existing display spellings for canonical keys in this
+                // batch so a case/Unicode collision is rejected with a typed
+                // pathCollision error instead of rewriting an existing row.
+                var knownDisplayPaths: [CanonicalPathKey: [Unicode.Scalar]] = [:]
+                var keysByVolume: [Int64: Set<String>] = [:]
+                for draft in drafts {
+                    keysByVolume[draft.volumeID, default: []].insert(draft.path.canonicalKey)
+                }
+                for (volumeID, keys) in keysByVolume {
+                    let sortedKeys = keys.sorted()
+                    var offset = 0
+                    while offset < sortedKeys.count {
+                        let chunk = Array(sortedKeys[offset..<min(offset + 400, sortedKeys.count)])
+                        let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                        var arguments: [any DatabaseValueConvertible?] = [volumeID]
+                        arguments.append(contentsOf: chunk)
+                        let rows = try Row.fetchAll(
+                            db,
+                            sql: """
+                                SELECT canonical_key, display_path FROM media_items
+                                WHERE volume_id = ? AND canonical_key IN (\(placeholders))
+                                """,
+                            arguments: StatementArguments(arguments)
+                        )
+                        for row in rows {
+                            let canonicalKey: String = row["canonical_key"]
+                            let displayPath: String = row["display_path"]
+                            knownDisplayPaths[
+                                CanonicalPathKey(volumeID: volumeID, canonicalKey: canonicalKey)
+                            ] = Array(displayPath.unicodeScalars)
+                        }
+                        offset += chunk.count
                     }
                 }
 
                 for draft in drafts {
+                    let key = CanonicalPathKey(
+                        volumeID: draft.volumeID,
+                        canonicalKey: draft.path.canonicalKey
+                    )
+                    let draftScalars = Array(draft.path.displayPath.unicodeScalars)
+                    if let existingDisplayScalars = knownDisplayPaths[key] {
+                        guard existingDisplayScalars == draftScalars else {
+                            throw CatalogError.pathCollision(
+                                volumeID: draft.volumeID,
+                                canonicalKey: draft.path.canonicalKey
+                            )
+                        }
+                    } else {
+                        knownDisplayPaths[key] = draftScalars
+                    }
                     let captureDate: Int64?
                     let width: Int?
                     let height: Int?
@@ -712,9 +789,6 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                                 END,
                                 folder_id = excluded.folder_id,
                                 kind = excluded.kind,
-                                display_name = excluded.display_name,
-                                display_path = excluded.display_path,
-                                canonical_key = excluded.canonical_key,
                                 capture_date = excluded.capture_date,
                                 width = excluded.width,
                                 height = excluded.height,
@@ -750,6 +824,11 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         } catch {
             throw CatalogError.storageFailure
         }
+    }
+
+    private struct CanonicalPathKey: Hashable {
+        let volumeID: Int64
+        let canonicalKey: String
     }
 
     /// Validates and decodes one stored media item row.

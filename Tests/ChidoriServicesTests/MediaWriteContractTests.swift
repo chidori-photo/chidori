@@ -31,24 +31,34 @@ private func assertFolderUpsertContract(
         volumeID: root.volumeID,
         parentID: root.id,
         path: childPath,
-        indexState: .notIndexed
+        indexState: .indexing
     )
     #expect(child.id > root.id)
     #expect(child.volumeID == root.volumeID)
     #expect(child.parentID == root.id)
     #expect(child.path == childPath)
     #expect(child.displayName == "2024")
-    #expect(child.indexState == .notIndexed)
+    #expect(child.indexState == .indexing)
     #expect(try catalog.folder(id: child.id) == child)
 
+    let indexed = try catalog.markFolderIndexed(folderID: child.id)
+    #expect(indexed.indexState == .indexed)
     let again = try catalog.upsertFolder(
         volumeID: root.volumeID,
         parentID: root.id,
         path: childPath,
-        indexState: .indexed
+        indexState: .notIndexed
     )
-    #expect(again == child)
-    #expect(again.indexState == .notIndexed)
+    #expect(again == indexed)
+    #expect(again.indexState == .indexed)
+
+    let fresh = try catalog.upsertFolder(
+        volumeID: root.volumeID,
+        parentID: root.id,
+        path: try RelativePath("Library/Fresh"),
+        indexState: .notIndexed
+    )
+    #expect(fresh.indexState == .notIndexed)
 
     #expect(throws: CatalogError.folderNotFound(999_999)) {
         _ = try catalog.upsertFolder(
@@ -71,6 +81,57 @@ private func assertFolderUpsertContract(
             volumeID: root.volumeID,
             parentID: root.id,
             path: try RelativePath("Elsewhere/Child"),
+            indexState: .notIndexed
+        )
+    }
+    #expect(throws: CatalogError.invalidFolder) {
+        _ = try catalog.upsertFolder(
+            volumeID: root.volumeID,
+            parentID: root.id,
+            path: try RelativePath("Library/2024/deep"),
+            indexState: .notIndexed
+        )
+    }
+    #expect(throws: CatalogError.invalidFolder) {
+        _ = try catalog.upsertFolder(
+            volumeID: root.volumeID,
+            parentID: nil,
+            path: try RelativePath("Library/AnotherRoot"),
+            indexState: .notIndexed
+        )
+    }
+    #expect(throws: CatalogError.invalidFolder) {
+        _ = try catalog.upsertFolder(
+            volumeID: root.volumeID,
+            parentID: root.id,
+            path: try RelativePath("library/2025"),
+            indexState: .notIndexed
+        )
+    }
+    #expect(throws: CatalogError.invalidFolder) {
+        _ = try catalog.upsertFolder(
+            volumeID: root.volumeID,
+            parentID: child.id,
+            path: childPath,
+            indexState: .notIndexed
+        )
+    }
+
+    let nfcPath = try RelativePath("Library/Caf\u{00E9}")
+    _ = try catalog.upsertFolder(
+        volumeID: root.volumeID,
+        parentID: root.id,
+        path: nfcPath,
+        indexState: .notIndexed
+    )
+    #expect(throws: CatalogError.pathCollision(
+        volumeID: root.volumeID,
+        canonicalKey: nfcPath.canonicalKey
+    )) {
+        _ = try catalog.upsertFolder(
+            volumeID: root.volumeID,
+            parentID: root.id,
+            path: try RelativePath("Library/Cafe\u{0301}"),
             indexState: .notIndexed
         )
     }
@@ -113,7 +174,7 @@ private func makePhotoDraft(
 }
 
 private func assertMediaUpsertContract(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
+    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding & MediaTestSeeding
 ) throws {
     let root = try addRoot(to: catalog)
     let child = try catalog.upsertFolder(
@@ -211,6 +272,77 @@ private func assertMediaUpsertContract(
         orientation: .right
     )))
 
+    // Cached quick fingerprints survive unchanged file identity and clear on
+    // either size or modification-time changes (fake and GRDB alike).
+    let hash = String(repeating: "a", count: 64)
+    let fingerprint = try ContentFingerprint(fileSize: updated.fileSize, sha256: hash)
+    try catalog.setContentFingerprint(
+        folderID: child.id,
+        canonicalKey: updated.path.canonicalKey,
+        fingerprint: fingerprint
+    )
+    #expect(try catalog.mediaItems(inFolder: child.id)
+        .first(where: { $0.id == updated.id })?.contentFingerprint == fingerprint)
+
+    let sameIdentity = try makePhotoDraft(
+        volumeID: root.volumeID,
+        folderID: child.id,
+        width: 250,
+        fileSize: 150,
+        modifiedAt: 1_500,
+        dateAdded: 7_777,
+        randomKey: 98
+    )
+    try catalog.upsertMediaItems([sameIdentity])
+    let preserved = try #require(
+        try catalog.mediaItems(inFolder: child.id).first(where: { $0.id == updated.id })
+    )
+    #expect(preserved.contentFingerprint == fingerprint)
+    #expect(preserved.metadata == .photo(try PhotoMetadata(
+        captureDate: 1234,
+        width: 250,
+        height: 50,
+        orientation: .right
+    )))
+    #expect(preserved.randomKey.rawValue == 10)
+    #expect(preserved.dateAdded == 5_000)
+
+    let changedModified = try makePhotoDraft(
+        volumeID: root.volumeID,
+        folderID: child.id,
+        width: 250,
+        fileSize: 150,
+        modifiedAt: 1_600,
+        dateAdded: 7_778,
+        randomKey: 97
+    )
+    try catalog.upsertMediaItems([changedModified])
+    let clearedByModified = try #require(
+        try catalog.mediaItems(inFolder: child.id).first(where: { $0.id == updated.id })
+    )
+    #expect(clearedByModified.contentFingerprint == nil)
+
+    let refreshedFingerprint = try ContentFingerprint(fileSize: 150, sha256: hash)
+    try catalog.setContentFingerprint(
+        folderID: child.id,
+        canonicalKey: updated.path.canonicalKey,
+        fingerprint: refreshedFingerprint
+    )
+    let changedSize = try makePhotoDraft(
+        volumeID: root.volumeID,
+        folderID: child.id,
+        width: 250,
+        fileSize: 160,
+        modifiedAt: 1_600,
+        dateAdded: 7_779,
+        randomKey: 96
+    )
+    try catalog.upsertMediaItems([changedSize])
+    let clearedBySize = try #require(
+        try catalog.mediaItems(inFolder: child.id).first(where: { $0.id == updated.id })
+    )
+    #expect(clearedBySize.contentFingerprint == nil)
+
     #expect(throws: CatalogError.folderNotFound(999_999)) {
         try catalog.upsertMediaItems([
             try makePhotoDraft(volumeID: root.volumeID, folderID: 999_999, path: "Library/missing.jpg"),
@@ -225,6 +357,87 @@ private func assertMediaUpsertContract(
             ),
         ])
     }
+    #expect(throws: CatalogError.invalidMediaItem) {
+        try catalog.upsertMediaItems([
+            try makePhotoDraft(
+                volumeID: root.volumeID,
+                folderID: root.id,
+                path: "Library/2024/misplaced.jpg"
+            ),
+        ])
+    }
+    #expect(throws: CatalogError.invalidMediaItem) {
+        try catalog.upsertMediaItems([
+            try makePhotoDraft(
+                volumeID: root.volumeID,
+                folderID: child.id,
+                path: "Elsewhere/photo.jpg"
+            ),
+        ])
+    }
+    #expect(throws: CatalogError.pathCollision(
+        volumeID: root.volumeID,
+        canonicalKey: "library/2024/photo.jpg"
+    )) {
+        try catalog.upsertMediaItems([
+            try makePhotoDraft(
+                volumeID: root.volumeID,
+                folderID: child.id,
+                path: "Library/2024/Photo.JPG",
+                randomKey: 95
+            ),
+        ])
+    }
+    #expect(try catalog.mediaItems(inFolder: child.id)
+        .first(where: { $0.id == updated.id })?.path.displayPath == "Library/2024/photo.jpg")
+
+    // A file that fails after a valid draft in the same batch rolls back the
+    // whole batch, leaves existing rows untouched and consumes no ID.
+    let countBeforeFailure = try catalog.mediaItems(inFolder: child.id).count
+    let validNew = try makePhotoDraft(
+        volumeID: root.volumeID,
+        folderID: child.id,
+        path: "Library/2024/new.jpg",
+        randomKey: 500
+    )
+    let failing = try makePhotoDraft(
+        volumeID: root.volumeID,
+        folderID: 999_999,
+        path: "Library/2024/failing.jpg",
+        randomKey: 501
+    )
+    #expect(throws: CatalogError.folderNotFound(999_999)) {
+        try catalog.upsertMediaItems([validNew, failing])
+    }
+    let afterFailedBatch = try catalog.mediaItems(inFolder: child.id)
+    #expect(afterFailedBatch.count == countBeforeFailure)
+    #expect(!afterFailedBatch.contains(where: { $0.path.lastComponent == "new.jpg" }))
+    #expect(afterFailedBatch.first(where: { $0.id == updated.id })?.fileSize == 160)
+
+    // Case variants inside one new batch are a collision, not a silent merge.
+    let firstCase = try makePhotoDraft(
+        volumeID: root.volumeID,
+        folderID: child.id,
+        path: "Library/2024/same.jpg",
+        randomKey: 600
+    )
+    let secondCase = try makePhotoDraft(
+        volumeID: root.volumeID,
+        folderID: child.id,
+        path: "Library/2024/SAME.JPG",
+        randomKey: 601
+    )
+    #expect(throws: CatalogError.pathCollision(
+        volumeID: root.volumeID,
+        canonicalKey: "library/2024/same.jpg"
+    )) {
+        try catalog.upsertMediaItems([firstCase, secondCase])
+    }
+    #expect(try catalog.mediaItems(inFolder: child.id).count == countBeforeFailure)
+
+    // Empty batches are no-ops.
+    try catalog.upsertMediaItems([])
+    #expect(try catalog.mediaItems(inFolder: child.id).count == countBeforeFailure)
 }
 
 @Test func fakeCatalogSatisfiesMediaUpsertContract() throws {

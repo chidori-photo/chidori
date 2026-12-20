@@ -59,7 +59,13 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
         if let existing = storedFolders.values.first(where: {
             $0.volumeID == volumeID && $0.path.canonicalKey == path.canonicalKey
         }) {
-            guard existing.parentID == parentID, existing.path == path else {
+            guard existing.path.hasSameDisplaySpelling(as: path) else {
+                throw CatalogError.pathCollision(
+                    volumeID: volumeID,
+                    canonicalKey: path.canonicalKey
+                )
+            }
+            guard existing.parentID == parentID else {
                 throw CatalogError.invalidFolder
             }
             // Existing discovery is idempotent and never resets index state.
@@ -72,7 +78,7 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
             throw CatalogError.folderNotFound(parentID)
         }
         guard parent.volumeID == volumeID,
-              Self.path(path, isDirectChildOf: parent.path) else {
+              path.isDirectChild(of: parent.path) else {
             throw CatalogError.invalidFolder
         }
         let folder = Folder(
@@ -97,9 +103,18 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
             guard folder.volumeID == draft.volumeID else {
                 throw CatalogError.invalidFolder
             }
+            guard draft.path.isDirectChild(of: folder.path) else {
+                throw CatalogError.invalidMediaItem
+            }
             if let existing = updatedItems.values.first(where: {
                 $0.volumeID == draft.volumeID && $0.path.canonicalKey == draft.path.canonicalKey
             }) {
+                guard existing.path.hasSameDisplaySpelling(as: draft.path) else {
+                    throw CatalogError.pathCollision(
+                        volumeID: draft.volumeID,
+                        canonicalKey: draft.path.canonicalKey
+                    )
+                }
                 let fingerprint: ContentFingerprint?
                 if existing.fileSize == draft.fileSize && existing.modifiedAt == draft.modifiedAt {
                     fingerprint = existing.contentFingerprint
@@ -111,7 +126,7 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
                     volumeID: draft.volumeID,
                     folderID: draft.folderID,
                     kind: draft.kind,
-                    path: draft.path,
+                    path: existing.path,
                     randomKey: existing.randomKey,
                     metadata: draft.metadata,
                     fileSize: draft.fileSize,
@@ -139,15 +154,6 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
         }
         storedMediaItems = updatedItems
         nextMediaItemID = nextID
-    }
-
-    static func path(_ path: RelativePath, isDirectChildOf parent: RelativePath) -> Bool {
-        let prefix = parent.canonicalKey + "/"
-        guard path.canonicalKey.hasPrefix(prefix) else {
-            return false
-        }
-        let suffix = path.canonicalKey.dropFirst(prefix.count)
-        return !suffix.isEmpty && !suffix.contains("/")
     }
 
     func activeIndexJob() throws -> IndexJob? {
@@ -333,6 +339,59 @@ extension FakeCatalog: FolderTestSeeding {
         nextFolderID += 1
         storedFolders[folder.id] = folder
         return folder
+    }
+}
+
+protocol MediaTestSeeding {
+    func setContentFingerprint(
+        folderID: Int64,
+        canonicalKey: String,
+        fingerprint: ContentFingerprint
+    ) throws
+}
+
+extension FakeCatalog: MediaTestSeeding {
+    func setContentFingerprint(
+        folderID: Int64,
+        canonicalKey: String,
+        fingerprint: ContentFingerprint
+    ) throws {
+        guard let existing = storedMediaItems.values.first(where: {
+            $0.folderID == folderID && $0.path.canonicalKey == canonicalKey
+        }) else {
+            throw CatalogError.storageFailure
+        }
+        storedMediaItems[existing.id] = try MediaItem(
+            id: existing.id,
+            volumeID: existing.volumeID,
+            folderID: existing.folderID,
+            kind: existing.kind,
+            path: existing.path,
+            randomKey: existing.randomKey,
+            metadata: existing.metadata,
+            fileSize: existing.fileSize,
+            modifiedAt: existing.modifiedAt,
+            dateAdded: existing.dateAdded,
+            contentFingerprint: fingerprint
+        )
+    }
+}
+
+extension CatalogDatabase: MediaTestSeeding {
+    func setContentFingerprint(
+        folderID: Int64,
+        canonicalKey: String,
+        fingerprint: ContentFingerprint
+    ) throws {
+        try write { db in
+            try db.execute(
+                sql: """
+                    UPDATE media_items SET quick_hash = ?
+                    WHERE folder_id = ? AND canonical_key = ?
+                    """,
+                arguments: [fingerprint.sha256, folderID, canonicalKey]
+            )
+        }
     }
 }
 
