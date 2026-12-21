@@ -292,6 +292,77 @@ extension ThumbnailGridView {
             }
         }
 
+        /// Builds the item context menu for the row or cell under the pointer.
+        /// Right-clicking selects the item so the menu and action bar agree.
+        func makeContextMenu(for indexPath: IndexPath?) -> NSMenu? {
+            guard let indexPath, indexPath.item < itemIDs.count else {
+                return nil
+            }
+            let itemID = itemIDs[indexPath.item]
+            let item = itemsByID[itemID]
+            model.selectItem(itemID)
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            let quickLook = NSMenuItem(
+                title: "Quick Look",
+                action: #selector(quickLookFromMenu(_:)),
+                keyEquivalent: ""
+            )
+            quickLook.target = self
+            quickLook.representedObject = NSNumber(value: itemID)
+            quickLook.isEnabled = !model.isPerformingMediaItemAction
+                && item.map { !$0.isMissing && ($0.kind == .photo || $0.kind == .video) } == true
+            menu.addItem(quickLook)
+
+            let reveal = NSMenuItem(
+                title: "Reveal in Finder",
+                action: #selector(revealFromMenu(_:)),
+                keyEquivalent: ""
+            )
+            reveal.target = self
+            reveal.representedObject = NSNumber(value: itemID)
+            reveal.isEnabled = !model.isPerformingMediaItemAction
+                && item.map { !$0.isMissing } == true
+            menu.addItem(reveal)
+
+            let openVideo = NSMenuItem(
+                title: "Open in External Player",
+                action: #selector(openVideoFromMenu(_:)),
+                keyEquivalent: ""
+            )
+            openVideo.target = self
+            openVideo.representedObject = NSNumber(value: itemID)
+            openVideo.isEnabled = !model.isPerformingMediaItemAction
+                && item.map { !$0.isMissing && $0.kind == .video } == true
+            menu.addItem(openVideo)
+            return menu
+        }
+
+        @objc private func quickLookFromMenu(_ sender: NSMenuItem) {
+            performMenuAction(.quickLook, sender: sender)
+        }
+
+        @objc private func revealFromMenu(_ sender: NSMenuItem) {
+            performMenuAction(.revealInFinder, sender: sender)
+        }
+
+        @objc private func openVideoFromMenu(_ sender: NSMenuItem) {
+            performMenuAction(.openVideoExternally, sender: sender)
+        }
+
+        private func performMenuAction(
+            _ action: MediaItemBrowserAction,
+            sender: NSMenuItem
+        ) {
+            guard let itemID = (sender.representedObject as? NSNumber)?.int64Value else {
+                return
+            }
+            let model = self.model
+            Task { @MainActor in
+                await model.performMediaItemAction(action, forItemID: itemID)
+            }
+        }
+
         /// The collection view may call these from inside a SwiftUI update or
         /// layout pass; hop to the next main-actor turn before mutating
         /// observable model state to avoid modifying state during view update.

@@ -22,6 +22,24 @@ enum VolumeMountPath {
         }
         return raw
     }
+
+    /// Joins a validated absolute mount path and a cataloged relative path
+    /// without URL normalization, so NFC/NFD spelling survives.
+    static func absolutePath(mountPath: String, relative: RelativePath) -> String {
+        let scalars = Array(mountPath.unicodeScalars)
+        var count = scalars.count
+        while count > 1 && scalars[count - 1] == "/" {
+            count -= 1
+        }
+        var base = ""
+        for scalar in scalars[..<count] {
+            base.unicodeScalars.append(scalar)
+        }
+        if base == "/" {
+            return "/" + relative.displayPath
+        }
+        return base + "/" + relative.displayPath
+    }
 }
 
 /// Status of the catalog's root volume as reported by the mount resolver.

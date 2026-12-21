@@ -1,0 +1,39 @@
+Feature: Media item browser actions
+  Photos and videos can be opened in system views without modifying originals:
+  Quick Look previews stills and videos, Reveal in Finder shows the cataloged file,
+  and videos can open in an external player such as IINA.
+
+  @services
+  Scenario: Resolve a cataloged item to its mounted path
+    Given a cataloged present photo, video and unsupported file
+    And the catalog volume is mounted
+    When an item action is resolved
+    Then the result carries the item, action and absolute path
+
+  @services
+  Scenario: Unsupported actions and unavailable files are rejected with typed errors
+    Given a missing item, an unsupported file, a missing file and an unmounted volume
+    When an incompatible or unavailable action is resolved
+    Then a typed media item action error is returned
+    And the action performer is never invoked
+
+  @filesystem
+  Scenario: The local file probe distinguishes present media from missing paths
+    Given a temporary regular file, directory, symlink and absent path
+    When the probe checks each path
+    Then only the regular file is reported present
+
+  @ui
+  Scenario: The app performs item actions using the system performer
+    Given an open folder with a selected photo and a selected video
+    When the user invokes Quick Look, Reveal in Finder or Open in External Player
+    Then the resolved target is handed to the system performer
+    And incompatible or failed actions show plain recovery copy
+    And path resolution runs off the main actor
+
+  @ui
+  Scenario: The external video performer prefers an installed player and falls back
+    Given a preferred video player application is available
+    When a video opens externally
+    Then the preferred player is used
+    And when it is unavailable or fails the system default handler is used

@@ -315,6 +315,15 @@ process.waitUntilExit()
 - On timeout the runner sends SIGTERM, then SIGKILL if the child has not exited; `Task` cancellation calls `terminate()` through `withTaskCancellationHandler`.
 - ImageIO metadata uses `CGImageSourceCopyPropertiesAtIndex` with `kCGImageSourceShouldCache: false`; only pixel dimensions, orientation and EXIF `DateTimeOriginal` are read. EXIF dates are parsed strictly as UTC because EXIF has no timezone.
 
+## System UI actions: Quick Look, Reveal in Finder and external players
+
+Media item actions are split between off-main resolution and main-actor AppKit calls:
+
+- `ResolveMediaItemAction` (in `ChidoriServices`) reads the catalog item, checks missing/unsupported states, resolves the mounted volume path and probes the file (`LocalMediaItemFileProbe`); `AppModel` runs that work in `Task.detached`.
+- `SystemMediaItemActionPerformer` (in `ChidoriApp`) receives the resolved absolute path and runs AppKit work on the main actor: `QLPreviewPanel`, `NSWorkspace.activateFileViewerSelecting` for Reveal in Finder, and `NSWorkspace` async `open` with IINA preferred when installed.
+- `QLPreviewPanelDataSource` is an Objective-C protocol that predates Swift concurrency. The presenter is main-actor isolated and uses `@preconcurrency` on that conformance, and the shared presenter keeps the current preview URL alive while the panel is visible.
+- Injected opener closures keep adapter tests free of real windows and installed apps.
+
 ## Where to read the code
 
 | File | What it demonstrates |

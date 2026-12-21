@@ -78,7 +78,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             flowLayout.sectionInset = NSEdgeInsets(top: 4, left: 16, bottom: 4, right: 16)
         }
 
-        let collectionView = NSCollectionView()
+        let collectionView = ThumbnailCollectionView()
         collectionView.collectionViewLayout = flowLayout
         collectionView.isSelectable = true
         collectionView.allowsMultipleSelection = false
@@ -99,6 +99,9 @@ struct ThumbnailGridView: NSViewRepresentable {
         scrollView.drawsBackground = false
         scrollView.documentView = collectionView
         context.coordinator.collectionView = collectionView
+        collectionView.menuProvider = { [weak coordinator = context.coordinator] indexPath in
+            coordinator?.makeContextMenu(for: indexPath)
+        }
         context.coordinator.update(
             folderID: folderID,
             snapshot: snapshot,

@@ -38,6 +38,11 @@ struct AppShellView: View {
         .onChange(of: model.labelErrorSequence) { _, _ in
             announce(model.labelError?.userMessage)
         }
+        .onChange(of: model.mediaActionErrorSequence) { _, _ in
+            if let error = model.mediaActionError {
+                announce(AppModel.mediaActionMessage(for: error))
+            }
+        }
     }
 
     private func announce(_ message: String?) {
