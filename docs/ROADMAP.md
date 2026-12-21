@@ -39,7 +39,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media handling recorded in decision 0001; video extraction benchmarked; volume-ID stability verified; full-library indexing time projected; SMB clutter, Unicode and case behavior recorded; architecture, build and test commands, and decision log current.
 
 ### M1: Catalog and indexer (3–5 weeks)
-**Status:** In progress — production SwiftPM package scaffolded; domain foundations, catalog schema (v4 with missing and provisional media state), Add root folder, explicit index-scope setup including selected subtrees and Index Remaining, persisted resumable index jobs, folder/media catalog writes including adoption of missing items and stale-folder marking, media model, read-only filesystem adapter with volume mount resolution, still/video technical metadata readers, the resumable `CatalogIndexer` actor with folder-open and scheduled rescans, grouped index-coverage query, mounted-volume status and disconnect-safe interruption, lazy quick content fingerprinting, the pure rename/move matcher, bounded concurrent metadata decoding, and the SwiftUI app shell with its local-catalog composition root, native folder pickers, root-folder onboarding, background indexing/progress coverage panel, and a browsable folder list with explicit Not indexed/stale states and partial results in place. Real-library subtree validation covered interrupt/resume, simulated disconnect/reconnect, real external changes and scheduled rescans; a full multi-hour library index remains to be run end-to-end.
+**Status:** In progress — `CatalogIndexer`, catalog schema and writes, folder rescans, the SwiftUI app shell, root-folder onboarding, index-scope setup and the browsable folder list are implemented. Live slice tracking is in [issue #16](https://github.com/chidori-photo/chidori/issues/16). Real-library subtree validation passed; a full multi-hour real-library index and the exit criteria below remain open.
 
 - SwiftPM module layout: `ChidoriDomain`, `ChidoriServices`, `ChidoriPersistence`, `ChidoriFileSystem`, `ChidoriImaging`, app target.
 - Schema and migrations: volumes, folders (with index state), media items (photo, video, unsupported), 63-bit non-negative random keys; display paths plus NFC/case-fold comparison keys; one root folder per catalog.
@@ -144,26 +144,20 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - On-demand thumbnails with a user-set cache cap.
 - Moves and renames limited to the same volume.
 - No offline browsing.
-- Media handling ([decision 0001](decisions/0001-media-handling.md)): MVP supports JPEG, PNG, GIF, WebP, PSD and HEIC/HEIF stills; videos (MKV observed) are first-class with thumbnails and open in an external player such as IINA; unsupported non-junk files show a generic tile; OS/NAS junk is ignored; no RAW+JPEG or Live Photo pairing.
-- Video metadata and poster frames use ffprobe/ffmpeg ([decision 0002](decisions/0002-video-metadata-backend.md)).
-- An MVP catalog has exactly one root folder ([decision 0003](decisions/0003-single-root-folder.md)).
-- Labels and ratings ([decision 0004](decisions/0004-labels-ratings-keywords.md)): ratings are 0–5 stars with 0 meaning unrated; five named color labels (red, yellow, green, blue, purple) are shared by folders and media items; duplicate keyword sibling names are allowed and keywords are identified by ID.
-- Catalog backups go to the NAS, which is backed up with rustic ([decision 0005](decisions/0005-backup-destination.md)); one automatic backup runs per day, keeping the five most recent versions, with thumbnails and caches excluded ([decision 0014](decisions/0014-backup-schedule-and-retention.md)).
-- SMB volumes are identified by a normalized server + share key, never by mount path, `f_fsid`, `volumeIdentifier` or username; a server/share rename requires manual relinking ([decision 0013](decisions/0013-volume-identity-on-smb.md)).
-- SwiftPM modules use the `Chidori*` prefix ([decision 0006](decisions/0006-swiftpm-module-names.md)).
-- Paths keep original display spelling plus an NFC + case-fold comparison key unique per volume; keyword lookup uses the same normalization while keywords stay ID-identified ([decision 0007](decisions/0007-path-and-keyword-normalization.md)).
-- Random order uses one stored 63-bit non-negative SplitMix64 key per item with `ORDER BY random_key, id`; reshuffle regenerates only the current result set ([decision 0008](decisions/0008-random-order.md)).
-- Duplicate content stays as distinct items; the quick fingerprint (size + SHA-256 of up to three 64 KiB samples) is computed lazily and only auto-matches unambiguous one-to-one rename/move candidates ([decision 0009](decisions/0009-quick-content-hash.md)).
-- Thumbnails are disposable sharded JPEG files (512 px) with a separate cache index database, generated by ImageIO or ffmpeg, and immutable versioned cache keys ([decisions 0010–0012](decisions/0010-thumbnail-storage.md)).
-- Indexing scope is explicit rather than a Lightroom-style import: choose "Index everything" or selected folders first, keep unselected folders visible as Not indexed, index only selected scope, and show partial coverage honestly ([decision 0015](decisions/0015-index-scope.md)).
+- Media types, supported formats and unsupported-file behavior: [decision 0001](decisions/0001-media-handling.md).
+- Video metadata and poster frames: ffprobe/ffmpeg ([decision 0002](decisions/0002-video-metadata-backend.md)).
+- Single root folder: [decision 0003](decisions/0003-single-root-folder.md).
+- Ratings, color labels and keyword identity: [decision 0004](decisions/0004-labels-ratings-keywords.md).
+- Catalog backups: destination [decision 0005](decisions/0005-backup-destination.md), schedule and retention [decision 0014](decisions/0014-backup-schedule-and-retention.md).
+- SMB volume identity: [decision 0013](decisions/0013-volume-identity-on-smb.md).
+- SwiftPM `Chidori*` module names: [decision 0006](decisions/0006-swiftpm-module-names.md).
+- Path display spelling, canonical keys and keyword normalization: [decision 0007](decisions/0007-path-and-keyword-normalization.md).
+- Random order and reshuffle: [decision 0008](decisions/0008-random-order.md).
+- Duplicate content and quick fingerprint matching: [decision 0009](decisions/0009-quick-content-hash.md).
+- Thumbnail files, cache index and cache keys: [decisions 0010–0012](decisions/0010-thumbnail-storage.md).
+- Explicit indexing scope and partial-coverage semantics: [decision 0015](decisions/0015-index-scope.md).
 
 ### Open
 Each decision is recorded in `docs/decisions/` by its deadline.
 
-**Before M1:** none. Volume identity ([decision 0013](decisions/0013-volume-identity-on-smb.md)) and backup schedule/retention ([decision 0014](decisions/0014-backup-schedule-and-retention.md)) are settled.
-
-## First two weeks (M1 start)
-1. Production SwiftPM package with the `Chidori*` modules and app target; record exact build, test and lint commands in `AGENTS.md`.
-2. Write BDD scenarios in `features/` and test-first `ChidoriDomain` foundations: canonical paths, ratings and labels, random keys and folder index state.
-3. Add the first GRDB schema and migrations (volumes, folders with index state, media items, random keys), then the resumable indexer with explicit index scope and progress/coverage.
-4. Build "Add root folder" and index-scope onboarding; prove partial results are browsable, interruption-safe and honest about coverage.
+**Before M1:** none. Settled decisions are recorded above and detailed in `docs/decisions/`.
