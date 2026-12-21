@@ -171,6 +171,14 @@ extension CatalogDatabase {
                 ON folders(parent_id, id)
                 """)
         }
+        migrator.registerMigration("v5_media_item_folder_canonical_index") { db in
+            // Folder ID snapshots read only ids in canonical path order; the
+            // covering index avoids table rows and a temporary sort.
+            try db.execute(sql: """
+                CREATE INDEX idx_media_items_folder_canonical_key_id
+                ON media_items (folder_id, canonical_key, id)
+                """)
+        }
         return migrator
     }
 }
