@@ -45,6 +45,9 @@ final class AppModel {
     var labelError: LabelActionError?
     var labelErrorSequence = 0
     var isUpdatingLabel = false
+    var folderSortOrder: FolderSortOrder = .filename
+    var sortError: SortActionError?
+    var isUpdatingSort = false
     var mediaActionError: MediaItemActionError?
     var mediaActionErrorSequence = 0
     var isPerformingMediaItemAction = false
@@ -59,6 +62,8 @@ final class AppModel {
     let scheduledRescanRetryInterval: Duration
     let scheduledRescansEnabled: Bool
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
+    @ObservationIgnored let sortPreferenceStore: FolderSortPreferenceStore
+    @ObservationIgnored let reshuffleSeedProvider: @Sendable () -> UInt64
     @ObservationIgnored var environment: AppEnvironment?
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
@@ -82,6 +87,8 @@ final class AppModel {
     @ObservationIgnored var itemLoadGeneration = 0
     @ObservationIgnored var isDrainingThumbnailCacheCapUpdates = false
     @ObservationIgnored var pendingThumbnailCacheCapBytes: Int64?
+    @ObservationIgnored var sortRevision = 0
+    @ObservationIgnored var itemPositionCache: (snapshot: MediaIDSnapshot, positions: [Int64: Int])?
     @ObservationIgnored var mediaActionRevision = 0
     var hasStarted = false
     let thumbnailMemoryByteLimit: Int64
@@ -96,7 +103,11 @@ final class AppModel {
         scheduledRescansEnabled: Bool = true,
         thumbnailMemoryByteLimit: Int64 = 64 * 1024 * 1024,
         thumbnailMemoryCountLimit: Int = 4096,
-        thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = ThumbnailCacheSettingsStore()
+        thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = ThumbnailCacheSettingsStore(),
+        sortPreferenceStore: FolderSortPreferenceStore = FolderSortPreferenceStore(),
+        reshuffleSeedProvider: @escaping @Sendable () -> UInt64 = {
+            UInt64.random(in: UInt64.min...UInt64.max)
+        }
     ) {
         self.openEnvironment = openEnvironment
         self.folderPicker = folderPicker
@@ -105,7 +116,10 @@ final class AppModel {
         self.scheduledRescanRetryInterval = scheduledRescanRetryInterval
         self.scheduledRescansEnabled = scheduledRescansEnabled
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
+        self.sortPreferenceStore = sortPreferenceStore
+        self.reshuffleSeedProvider = reshuffleSeedProvider
         self.thumbnailCacheSettings = thumbnailCacheSettingsStore.load()
+        self.folderSortOrder = sortPreferenceStore.load()
         self.thumbnailMemoryByteLimit = thumbnailMemoryByteLimit
         self.thumbnailMemoryCountLimit = thumbnailMemoryCountLimit
     }

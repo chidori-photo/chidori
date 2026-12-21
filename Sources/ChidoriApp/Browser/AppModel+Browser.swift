@@ -13,6 +13,7 @@ extension AppModel {
         }
         unavailableItemIDs.removeAll()
         labelError = nil
+        sortError = nil
         mediaActionRevision += 1
         mediaActionError = nil
         await loadLibrary(
@@ -34,18 +35,25 @@ extension AppModel {
         selectionGeneration += 1
         let generation = selectionGeneration
         labelError = nil
+        sortError = nil
         mediaActionRevision += 1
         mediaActionError = nil
         // Restore the folder and contents that are actually displayed, not an
         // earlier optimistic highlight whose load may still be in flight.
         let previousSelection = folderContents?.folder.id ?? selectedFolderID
         let previousContents = folderContents
+        let sortOrder = folderSortOrder
+        let sortRevisionAtStart = sortRevision
         selectedFolderID = folderID
         do {
             let contents = try await Task.detached(priority: .userInitiated) {
-                try environment.getFolderContentsPage.execute(folderID: folderID)
+                try environment.getFolderContentsPage.execute(
+                    folderID: folderID,
+                    sortOrder: sortOrder
+                )
             }.value
-            guard generation == selectionGeneration else {
+            guard generation == selectionGeneration,
+                  sortRevision == sortRevisionAtStart else {
                 return
             }
             let nextContents = preservingLoadedPages(in: contents)
@@ -83,6 +91,8 @@ extension AppModel {
         let selectionGenerationAtStart = selectionGeneration
         let previousSnapshot = currentSnapshot
         let previousContents = folderContents
+        let sortOrder = folderSortOrder
+        let sortRevisionAtStart = sortRevision
         do {
             let workspace = try await Task.detached(priority: .userInitiated) {
                 try LibraryWorkspaceLoader.load(
@@ -90,10 +100,12 @@ extension AppModel {
                     preferredSelection: preferredSelection,
                     previousSnapshot: previousSnapshot,
                     previousContents: previousContents,
+                    sortOrder: sortOrder,
                     forceBrowserRefresh: forceBrowserRefresh
                 )
             }.value
-            guard generation == loadGeneration else {
+            guard generation == loadGeneration,
+                  sortRevision == sortRevisionAtStart else {
                 return
             }
             if workspace.snapshot.volumeStatus?.availability == .available {

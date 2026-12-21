@@ -139,6 +139,7 @@ private func copyEnvironment(
         getMediaItems: environment.getMediaItems,
         setFolderColorLabel: environment.setFolderColorLabel,
         setMediaItemColorLabels: environment.setMediaItemColorLabels,
+        reshuffleFolderOrder: environment.reshuffleFolderOrder,
         resolveMediaItemAction: resolveMediaItemAction ?? environment.resolveMediaItemAction,
         mediaItemActionPerformer: performer ?? environment.mediaItemActionPerformer,
         indexer: environment.indexer,

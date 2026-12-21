@@ -105,8 +105,9 @@ public struct FolderContents: Equatable, Sendable {
 
 /// Use case: read a folder and its currently cataloged items.
 ///
-/// Items are ordered by canonical path so partial results stay stable while
-/// indexing continues. A missing folder throws `CatalogError.folderNotFound`.
+/// Items are ordered by `sortOrder` (filename by default) so partial results
+/// stay stable while indexing continues. A missing folder throws
+/// `CatalogError.folderNotFound`.
 public struct GetFolderContents: Sendable {
     private let store: any CatalogStore
 
@@ -114,17 +115,15 @@ public struct GetFolderContents: Sendable {
         self.store = store
     }
 
-    public func execute(folderID: Int64) throws -> FolderContents {
+    public func execute(
+        folderID: Int64,
+        sortOrder: FolderSortOrder = .filename
+    ) throws -> FolderContents {
         guard let folder = try store.folder(id: folderID) else {
             throw CatalogError.folderNotFound(folderID)
         }
         let items = try store.mediaItems(inFolder: folderID)
-        let sorted = items.sorted {
-            if $0.path.canonicalKey != $1.path.canonicalKey {
-                return $0.path.canonicalKey < $1.path.canonicalKey
-            }
-            return $0.id < $1.id
-        }
+        let sorted = FolderSort.sorted(items, by: sortOrder)
         let snapshot = try MediaIDSnapshot(
             folderID: folder.id,
             itemIDs: sorted.map(\.id)
@@ -149,8 +148,9 @@ public struct FolderIDSnapshot: Equatable, Sendable {
 
 /// Use case: read a folder and the ordered immutable item ID snapshot.
 ///
-/// IDs come from the catalog store already ordered by canonical path then item
-/// ID. Corrupt stored IDs map to `CatalogError.invalidStoredData`.
+/// IDs come from the catalog store already ordered by `sortOrder` (canonical
+/// filename then item ID by default). Corrupt stored IDs map to
+/// `CatalogError.invalidStoredData`.
 public struct GetFolderIDSnapshot: Sendable {
     private let store: any CatalogStore
 
@@ -158,11 +158,14 @@ public struct GetFolderIDSnapshot: Sendable {
         self.store = store
     }
 
-    public func execute(folderID: Int64) throws -> FolderIDSnapshot {
+    public func execute(
+        folderID: Int64,
+        sortOrder: FolderSortOrder = .filename
+    ) throws -> FolderIDSnapshot {
         guard let folder = try store.folder(id: folderID) else {
             throw CatalogError.folderNotFound(folderID)
         }
-        let ids = try store.mediaItemIDs(inFolder: folderID)
+        let ids = try store.mediaItemIDs(inFolder: folderID, sortedBy: sortOrder)
         do {
             let snapshot = try MediaIDSnapshot(folderID: folderID, itemIDs: ids)
             return try FolderIDSnapshot(folder: folder, snapshot: snapshot)
@@ -172,8 +175,8 @@ public struct GetFolderIDSnapshot: Sendable {
     }
 }
 
-/// Use case: load a folder's full ID snapshot and one canonical-order page
-/// of media item models for the grid/filmstrip.
+/// Use case: load a folder's full ID snapshot and one sorted page of media
+/// item models for the grid/filmstrip.
 public struct GetFolderContentsPage: Sendable {
     private let store: any CatalogStore
     private let pageSize: Int
@@ -183,8 +186,14 @@ public struct GetFolderContentsPage: Sendable {
         self.pageSize = max(1, pageSize)
     }
 
-    public func execute(folderID: Int64) throws -> FolderContents {
-        let result = try GetFolderIDSnapshot(store: store).execute(folderID: folderID)
+    public func execute(
+        folderID: Int64,
+        sortOrder: FolderSortOrder = .filename
+    ) throws -> FolderContents {
+        let result = try GetFolderIDSnapshot(store: store).execute(
+            folderID: folderID,
+            sortOrder: sortOrder
+        )
         let pageIDs = Array(result.snapshot.itemIDs.prefix(pageSize))
         let items = try GetMediaItems(store: store).execute(ids: pageIDs).filter {
             $0.folderID == result.folder.id

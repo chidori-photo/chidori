@@ -18,9 +18,11 @@ extension AppModel {
         folderContents = contents
         folderSnapshotRevision += 1
         guard let contents else {
+            itemPositionCache = nil
             unavailableItemIDs.removeAll()
             return
         }
+        updateItemPositionCache(for: contents.snapshot)
         if previousFolderID != contents.folder.id {
             unavailableItemIDs.removeAll()
         } else {
@@ -42,10 +44,11 @@ extension AppModel {
         for item in previous.items where byID[item.id] == nil {
             byID[item.id] = item
         }
+        let positions = itemPositions(for: loaded.snapshot)
         return FolderContents(
             folder: loaded.folder,
             snapshot: loaded.snapshot,
-            items: Self.sortedMediaItems(Array(byID.values))
+            items: Self.sortedMediaItems(Array(byID.values), positions: positions)
         )
     }
 
@@ -137,20 +140,53 @@ extension AppModel {
                 changed = true
             }
             guard changed else { return }
+            let positions = self.itemPositionCache?.positions
+                ?? Self.makePositionMap(current.snapshot)
             self.folderContents = FolderContents(
                 folder: current.folder,
                 snapshot: current.snapshot,
-                items: Self.sortedMediaItems(Array(byID.values))
+                items: Self.sortedMediaItems(Array(byID.values), positions: positions)
             )
         }
     }
 
-    private static func sortedMediaItems(_ items: [MediaItem]) -> [MediaItem] {
-        items.sorted {
-            if $0.path.canonicalKey != $1.path.canonicalKey {
-                return $0.path.canonicalKey < $1.path.canonicalKey
+    /// Caches the ID-to-position map for one immutable snapshot so lazy page
+    /// loads never rebuild it over the whole folder.
+    private func updateItemPositionCache(for snapshot: MediaIDSnapshot) {
+        if let cache = itemPositionCache, cache.snapshot == snapshot {
+            return
+        }
+        itemPositionCache = (snapshot, Self.makePositionMap(snapshot))
+    }
+
+    private func itemPositions(for snapshot: MediaIDSnapshot) -> [Int64: Int] {
+        if let cache = itemPositionCache, cache.snapshot == snapshot {
+            return cache.positions
+        }
+        updateItemPositionCache(for: snapshot)
+        return itemPositionCache?.positions ?? [:]
+    }
+
+    private static func makePositionMap(_ snapshot: MediaIDSnapshot) -> [Int64: Int] {
+        Dictionary(
+            uniqueKeysWithValues: snapshot.itemIDs.enumerated().map { ($1, $0) }
+        )
+    }
+
+    /// Orders loaded item models by their position in the immutable snapshot,
+    /// so the current sort order holds even while pages load or indexing
+    /// refreshes the snapshot.
+    private static func sortedMediaItems(
+        _ items: [MediaItem],
+        positions: [Int64: Int]
+    ) -> [MediaItem] {
+        items.sorted { lhs, rhs in
+            let left = positions[lhs.id] ?? Int.max
+            let right = positions[rhs.id] ?? Int.max
+            if left != right {
+                return left < right
             }
-            return $0.id < $1.id
+            return lhs.id < rhs.id
         }
     }
 }

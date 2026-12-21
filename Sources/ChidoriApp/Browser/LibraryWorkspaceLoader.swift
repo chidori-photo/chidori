@@ -34,6 +34,7 @@ enum LibraryWorkspaceLoader {
         preferredSelection: Int64?,
         previousSnapshot: LibrarySnapshot?,
         previousContents: FolderContents?,
+        sortOrder: FolderSortOrder,
         forceBrowserRefresh: Bool
     ) throws -> LoadedWorkspace {
         let snapshot = try environment.getLibrarySnapshot.execute()
@@ -61,7 +62,8 @@ enum LibraryWorkspaceLoader {
             }
             do {
                 let contents = try environment.getFolderContentsPage.execute(
-                    folderID: preferredSelection
+                    folderID: preferredSelection,
+                    sortOrder: sortOrder
                 )
                 if let previousContents,
                    previousContents.folder.id == contents.folder.id,
@@ -129,7 +131,10 @@ enum LibraryWorkspaceLoader {
         do {
             let contents: FolderContents?
             if let selection {
-                contents = try environment.getFolderContentsPage.execute(folderID: selection)
+                contents = try environment.getFolderContentsPage.execute(
+                    folderID: selection,
+                    sortOrder: sortOrder
+                )
             } else {
                 contents = nil
             }

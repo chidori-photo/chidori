@@ -92,6 +92,9 @@ struct FolderContentsView: View {
                     if let error = model.labelError {
                         labelErrorBanner(error)
                     }
+                    if let error = model.sortError {
+                        sortErrorBanner(error)
+                    }
                     if let error = model.mediaActionError {
                         mediaActionErrorBanner(error)
                     }
@@ -135,6 +138,16 @@ struct FolderContentsView: View {
     }
 
     private func labelErrorBanner(_ error: AppModel.LabelActionError) -> some View {
+        Text(error.userMessage)
+            .font(.callout)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.25), in: Rectangle())
+            .accessibilityLabel(error.userMessage)
+    }
+
+    private func sortErrorBanner(_ error: AppModel.SortActionError) -> some View {
         Text(error.userMessage)
             .font(.callout)
             .padding(.horizontal, 16)
@@ -198,6 +211,7 @@ struct FolderContentsView: View {
                     Task { await model.setFolderLabel(label, for: contents.folder.id) }
                 }
             )
+            FolderSortMenu(model: model)
             if contents.folder.indexState != .indexing {
                 let actionTitle = contents.folder.indexState == .notIndexed
                     ? "Index Folder"

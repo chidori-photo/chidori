@@ -8,6 +8,26 @@ extension CatalogDatabase {
     /// Returns IDs for one folder in canonical-path then item-ID order using
     /// the covering folder/canonical index, without decoding model objects.
     public func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64] {
+        try mediaItemIDs(inFolder: folderID, sortedBy: .filename)
+    }
+
+    /// Returns IDs for one folder in the requested order using a covering
+    /// folder index and no temporary sort.
+    public func mediaItemIDs(
+        inFolder folderID: Int64,
+        sortedBy order: FolderSortOrder
+    ) throws -> [Int64] {
+        let ordering: String
+        switch order {
+        case .filename:
+            ordering = "ORDER BY canonical_key, id"
+        case .captureDate:
+            ordering = "ORDER BY capture_date DESC, canonical_key, id"
+        case .dateAdded:
+            ordering = "ORDER BY date_added DESC, canonical_key, id"
+        case .random:
+            ordering = "ORDER BY random_key, id"
+        }
         do {
             return try dbQueue.read { db in
                 guard let folderRow = try Row.fetchOne(
@@ -27,7 +47,7 @@ extension CatalogDatabase {
                     sql: """
                         SELECT id FROM media_items
                         WHERE folder_id = ?
-                        ORDER BY canonical_key, id
+                        \(ordering)
                         """,
                     arguments: [folderID]
                 )

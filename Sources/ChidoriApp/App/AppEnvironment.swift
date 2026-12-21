@@ -112,6 +112,7 @@ struct AppEnvironment: Sendable {
     let getMediaItems: GetMediaItems
     let setFolderColorLabel: SetFolderColorLabel
     let setMediaItemColorLabels: SetMediaItemColorLabels
+    let reshuffleFolderOrder: ReshuffleFolderOrder
     let resolveMediaItemAction: ResolveMediaItemAction
     let mediaItemActionPerformer: any MediaItemActionPerforming
     let indexer: CatalogIndexer
@@ -221,6 +222,7 @@ struct AppEnvironment: Sendable {
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
             setMediaItemColorLabels: SetMediaItemColorLabels(writer: database),
+            reshuffleFolderOrder: ReshuffleFolderOrder(store: database, writer: database),
             resolveMediaItemAction: ResolveMediaItemAction(
                 store: database,
                 mountResolver: mountResolver,

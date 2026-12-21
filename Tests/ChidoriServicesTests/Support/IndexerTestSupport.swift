@@ -321,6 +321,10 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     func setMediaItemColorLabels(ids: [Int64], label: Label?) throws -> [MediaItem] {
         try base.setMediaItemColorLabels(ids: ids, label: label)
     }
+
+    func applyRandomKeys(folderID: Int64, assignments: [RandomKeyAssignment]) throws {
+        try base.applyRandomKeys(folderID: folderID, assignments: assignments)
+    }
 }
 
 final class CountingStore: CatalogStore, @unchecked Sendable {
