@@ -171,9 +171,26 @@ Key ideas in `GridSpike`:
 3. **Coordinates.** `NSCollectionView` uses points; content height (about 84 million points for 3.5M items at seven columns) fits easily in `CGFloat` (a 64-bit `Double` on Apple silicon).
 4. **Display link measurement.** The link fires at the display's refresh rate (120 Hz on ProMotion); each tick moves the clip view by 30 px, lays out visible cells and records main-thread work. Frame interval and dropped frames are measured from the link timestamps.
 
-### SwiftUI later
+### SwiftUI app shell
 
-SwiftUI views for inspector panels will use `@State` (view-owned state), `@Observable` model classes (shared observable state), and `@Bindable` for two-way bindings. They will follow the same accessibility rules as AppKit: labels on every control, keyboard reach, contrast and Reduce Motion. Production UI is not built yet; this section will grow when M2/M3 UI lands.
+The app target now uses SwiftUI's `App` lifecycle:
+
+```swift
+@main
+struct ChidoriApp: App {
+    @State private var model = AppModel()
+    var body: some Scene {
+        WindowGroup("chidori") { AppShellView(model: model) }
+            .defaultSize(width: 1_440, height: 900)
+    }
+}
+```
+
+- `@main` on an `App` type marks the GUI entry point; `WindowGroup` creates the main window and `@State` keeps the model alive for the app's lifetime.
+- `AppModel` is a `@MainActor @Observable` class. SwiftUI re-renders `AppShellView` when `model.phase` changes because the view reads that observed property. `@Bindable` is for two-way editing bindings when inspector controls arrive.
+- `AppModel.start()` runs once. It opens the local catalog on a detached task (`Task.detached`) so disk and migration work do not block the main actor, then publishes `.ready(AppEnvironment)` or `.failed(AppStartupError)`.
+- `AppEnvironment` is the composition root and the only app file that imports the adapters. It creates `~/Library/Application Support/Chidori/catalog.sqlite` through `FileManager`, opens `CatalogDatabase`, and wires `LocalFileSystem`, `ChidoriImageDecoder`, `SystemVolumeMountResolver`, `FileContentHasher`, `SystemCatalogClock` and `CatalogIndexer` to the services used by the UI. Tests inject fake adapters to verify the wiring without touching real volumes.
+- The startup shell sets explicit `.accessibilityLabel` values on its progress indicator and combined text groups, uses plain recovery copy instead of raw errors, and keeps every view readable in light and dark appearance. Full Library workspace views will follow the same accessibility rules: labels on every control, keyboard reach, contrast and Reduce Motion.
 
 ## ImageIO, CoreGraphics and UniformTypeIdentifiers
 
@@ -252,6 +269,7 @@ process.waitUntilExit()
 |---|---|
 | `Sources/ChidoriDomain/` | Pure value types and invariant tests (`Rating`, `Label`, `RelativePath`, `VolumeIdentity`, `RandomKey`, `IndexState`, `MediaKind`) |
 | `Sources/ChidoriPersistence/Persistence.swift` | Production GRDB `CatalogDatabase`, `DatabaseMigrator`, STRICT tables and schema constraints |
+| `Sources/ChidoriApp/` | SwiftUI `App` lifecycle, `@Observable` startup model, composition root and accessible startup shell |
 | `spikes/m0/Package.swift` | SwiftPM manifest, executable targets, dependency pinning, Swift 6 mode |
 | `spikes/m0/Sources/M0Bench/EnvironmentInfo.swift` | Value types, computed/static properties, conditional compilation, Foundation formatting |
 | `spikes/m0/Sources/M0Bench/Bench.swift` | `rethrows`, `ContinuousClock`, `Duration` components, `Sendable` |
