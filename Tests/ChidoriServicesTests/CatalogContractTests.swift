@@ -273,10 +273,15 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
                 throw CatalogError.mediaItemNotFound(removingProvisionalID)
             }
             guard provisional.isProvisional,
-                  !provisional.isMissing,
                   provisional.volumeID == item.volumeID,
                   provisional.path.canonicalKey == item.path.canonicalKey else {
                 throw CatalogError.invalidMediaItem
+            }
+            guard provisional.path.hasSameDisplaySpelling(as: item.path) else {
+                throw CatalogError.pathCollision(
+                    volumeID: item.volumeID,
+                    canonicalKey: item.path.canonicalKey
+                )
             }
         }
         let excludedProvisionalID = removingProvisionalID ?? -1

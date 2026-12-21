@@ -593,6 +593,17 @@ public actor CatalogIndexer {
         // deterministic even if a filesystem adapter returns unsorted results.
         let sortedEntries = entries.sorted { $0.name < $1.name }
 
+        // Preserve provisional provenance across reindex jobs: an item created
+        // by a folder-open rescans without a fingerprint must still be eligible
+        // for scheduled rename/move reconciliation after its folder is reindexed.
+        var existingItemsByKey: [String: MediaItem] = [:]
+        for item in try store.mediaItems(inFolder: folder.id) {
+            guard existingItemsByKey[item.path.canonicalKey] == nil else {
+                throw CatalogError.invalidStoredData
+            }
+            existingItemsByKey[item.path.canonicalKey] = item
+        }
+
         var discoveredFolders: [Folder] = []
         for entry in sortedEntries {
             try Task.checkCancellation()
@@ -641,7 +652,8 @@ public actor CatalogIndexer {
                 metadata: resolved.metadata,
                 fileSize: max(0, entry.fileSize ?? 0),
                 modifiedAt: entry.modifiedAt ?? 0,
-                dateAdded: clock.nowMilliseconds()
+                dateAdded: clock.nowMilliseconds(),
+                isProvisional: existingItemsByKey[relativePath.canonicalKey]?.isProvisional ?? false
             )
             drafts.append(draft)
             if drafts.count >= batchSize {

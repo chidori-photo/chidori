@@ -873,11 +873,20 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                 throw CatalogError.mediaItemNotFound(removingProvisionalID)
             }
             let provisional = try Self.decodeMediaItem(row)
+            // A provisional row may itself have been marked missing when a
+            // later folder-open rescan found the path absent; reappearance and
+            // scheduled adoption may still remove it. Only the display
+            // spelling must agree, matching D4 canonical collision rules.
             guard provisional.isProvisional,
-                  !provisional.isMissing,
                   provisional.volumeID == item.volumeID,
                   provisional.path.canonicalKey == item.path.canonicalKey else {
                 throw CatalogError.invalidMediaItem
+            }
+            guard provisional.path.hasSameDisplaySpelling(as: item.path) else {
+                throw CatalogError.pathCollision(
+                    volumeID: item.volumeID,
+                    canonicalKey: item.path.canonicalKey
+                )
             }
         }
         let excludedProvisionalID = removingProvisionalID ?? -1

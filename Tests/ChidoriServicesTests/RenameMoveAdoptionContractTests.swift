@@ -141,3 +141,74 @@ private func assertRenameMoveAdoptionContract(_ catalog: any CatalogStore & Cata
 @Test func grdbCatalogSatisfiesRenameMoveAdoptionContract() throws {
     try assertRenameMoveAdoptionContract(try CatalogDatabase(path: ":memory:"))
 }
+
+private func assertProvisionalSpellingContract(_ catalog: any CatalogStore & CatalogWriter) throws {
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let root = try catalog.addRootFolder(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+    )
+    try catalog.upsertMediaItems([
+        try makeAdoptionDraft(
+            volumeID: root.volumeID,
+            folderID: root.id,
+            path: "Library/old.jpg",
+            randomKey: 11,
+            dateAdded: 5_000,
+            fingerprint: nil,
+            isProvisional: false
+        ),
+        try makeAdoptionDraft(
+            volumeID: root.volumeID,
+            folderID: root.id,
+            path: "Library/Case.jpg",
+            randomKey: 22,
+            dateAdded: 6_000,
+            fingerprint: nil,
+            isProvisional: true
+        ),
+    ])
+    let seeded = try catalog.mediaItems(inFolder: root.id)
+    let missing = try #require(seeded.first(where: { $0.path.displayPath == "Library/old.jpg" }))
+    let provisional = try #require(seeded.first(where: { $0.path.displayPath == "Library/Case.jpg" }))
+    try catalog.markMediaItemsMissing(ids: [missing.id])
+
+    let differentSpelling = try MediaItem(
+        id: missing.id,
+        volumeID: missing.volumeID,
+        folderID: missing.folderID,
+        kind: .photo,
+        path: try RelativePath("Library/case.jpg"),
+        randomKey: missing.randomKey,
+        metadata: missing.metadata,
+        fileSize: missing.fileSize,
+        modifiedAt: missing.modifiedAt,
+        dateAdded: missing.dateAdded,
+        contentFingerprint: nil
+    )
+    #expect(throws: CatalogError.pathCollision(
+        volumeID: root.volumeID,
+        canonicalKey: "library/case.jpg"
+    )) {
+        _ = try catalog.applyRenameMoveAdoptions(
+            markingMissingIDs: [],
+            adoptions: [
+                RenameMoveAdoption(
+                    item: differentSpelling,
+                    removeProvisionalID: provisional.id
+                ),
+            ]
+        )
+    }
+    let unchanged = try catalog.mediaItems(inFolder: root.id)
+    #expect(unchanged.count == 2)
+    #expect(unchanged.first(where: { $0.id == provisional.id })?.isProvisional == true)
+    #expect(unchanged.first(where: { $0.id == missing.id })?.isMissing == true)
+}
+
+@Test func fakeCatalogRejectsProvisionalSpellingCollision() throws {
+    try assertProvisionalSpellingContract(FakeCatalog())
+}
+
+@Test func grdbCatalogRejectsProvisionalSpellingCollision() throws {
+    try assertProvisionalSpellingContract(try CatalogDatabase(path: ":memory:"))
+}
