@@ -1,0 +1,233 @@
+import Foundation
+import GRDB
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriPersistence
+
+private func cacheKey(_ name: String) throws -> ThumbnailKey {
+    try ThumbnailKey.make(
+        spec: .current,
+        volumeID: 1,
+        path: try RelativePath("Library/Photos/\(name).jpg"),
+        fileSize: 100,
+        modifiedAt: 1_000,
+        editVersion: 0
+    )
+}
+
+private func cacheEntry(
+    key: ThumbnailKey,
+    itemID: Int64,
+    spec: ThumbnailSpec = .current,
+    editVersion: Int64 = 0,
+    fileSize: Int64 = 123,
+    lastAccess: Int64 = 10
+) throws -> ThumbnailCacheEntry {
+    try ThumbnailCacheEntry(
+        key: key,
+        itemID: itemID,
+        spec: spec,
+        editVersion: editVersion,
+        fileSize: fileSize,
+        lastAccess: lastAccess
+    )
+}
+
+private final class FakeThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
+    private let lock = NSLock()
+    private var rows: [ThumbnailKey: ThumbnailCacheEntry] = [:]
+
+    func entry(for key: ThumbnailKey) throws -> ThumbnailCacheEntry? {
+        lock.lock()
+        defer { lock.unlock() }
+        return rows[key]
+    }
+
+    func upsert(_ entry: ThumbnailCacheEntry) throws {
+        lock.lock()
+        rows[entry.key] = entry
+        lock.unlock()
+    }
+
+    func touch(keys: [ThumbnailKey], at timestamp: Int64) throws {
+        guard timestamp >= 0 else {
+            throw ThumbnailCacheError.invalidEntry
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        for key in keys {
+            guard let old = rows[key] else { continue }
+            rows[key] = try ThumbnailCacheEntry(
+                key: old.key,
+                itemID: old.itemID,
+                spec: old.spec,
+                editVersion: old.editVersion,
+                fileSize: old.fileSize,
+                lastAccess: timestamp
+            )
+        }
+    }
+
+    func entries() throws -> [ThumbnailCacheEntry] {
+        lock.lock()
+        defer { lock.unlock() }
+        return rows.values.sorted {
+            ($0.lastAccess, $0.key.hex) < ($1.lastAccess, $1.key.hex)
+        }
+    }
+
+    func totalBytes() throws -> Int64 {
+        try entries().reduce(0) { $0 + $1.fileSize }
+    }
+
+    func remove(keys: [ThumbnailKey]) throws {
+        lock.lock()
+        for key in keys {
+            rows.removeValue(forKey: key)
+        }
+        lock.unlock()
+    }
+}
+
+private protocol ThumbnailCacheIndexFixture {
+    var index: any ThumbnailCacheIndex { get }
+    func tearDown()
+}
+
+private struct FakeIndexFixture: ThumbnailCacheIndexFixture {
+    let index: any ThumbnailCacheIndex = FakeThumbnailCacheIndex()
+    func tearDown() {}
+}
+
+private struct DatabaseIndexFixture: ThumbnailCacheIndexFixture {
+    let index: any ThumbnailCacheIndex
+    let url: URL
+
+    init() throws {
+        url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chidori-thumb-index-\(UUID().uuidString).sqlite")
+        index = try ThumbnailCacheDatabase(path: url.path)
+    }
+
+    func tearDown() {
+        try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.removeItem(atPath: url.path + "-wal")
+        try? FileManager.default.removeItem(atPath: url.path + "-shm")
+    }
+}
+
+private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheIndexFixture) throws {
+    let index = fixture.index
+    let keyA = try cacheKey("a")
+    let keyB = try cacheKey("b")
+    let keyMissing = try cacheKey("missing")
+    let spec = try ThumbnailSpec(
+        version: 2,
+        format: .jpegBaseline,
+        maxPixelSize: 1024,
+        jpegQuality: 0.85,
+        rendererVersion: 3
+    )
+    let entryA = try cacheEntry(
+        key: keyA,
+        itemID: 11,
+        spec: spec,
+        editVersion: 4,
+        fileSize: 200,
+        lastAccess: 100
+    )
+    let entryB = try cacheEntry(key: keyB, itemID: 22, fileSize: 300, lastAccess: 50)
+
+    #expect(try index.entry(for: keyA) == nil)
+    #expect(try index.entries().isEmpty)
+    #expect(try index.totalBytes() == 0)
+
+    try index.upsert(entryA)
+    try index.upsert(entryB)
+    #expect(try index.entry(for: keyA) == entryA)
+    #expect(try index.entry(for: keyB) == entryB)
+    #expect(try index.entry(for: keyMissing) == nil)
+    #expect(try index.entries() == [entryB, entryA])
+    #expect(try index.totalBytes() == 500)
+
+    // Upserting the same key updates the row rather than duplicating it.
+    let entryA2 = try cacheEntry(
+        key: keyA,
+        itemID: 11,
+        spec: spec,
+        editVersion: 4,
+        fileSize: 200,
+        lastAccess: 150
+    )
+    try index.upsert(entryA2)
+    #expect(try index.entry(for: keyA) == entryA2)
+    #expect(try index.entries().count == 2)
+
+    try index.touch(keys: [keyA, keyB, keyMissing], at: 250)
+    let touchedA = try #require(try index.entry(for: keyA))
+    let touchedB = try #require(try index.entry(for: keyB))
+    #expect(touchedA.lastAccess == 250)
+    #expect(touchedB.lastAccess == 250)
+    #expect(touchedA.itemID == 11)
+    #expect(touchedA.spec == spec)
+    #expect(touchedA.editVersion == 4)
+    #expect(touchedB.fileSize == 300)
+    #expect(throws: ThumbnailCacheError.invalidEntry) {
+        try index.touch(keys: [keyA], at: -1)
+    }
+
+    try index.remove(keys: [keyA, keyMissing])
+    #expect(try index.entry(for: keyA) == nil)
+    #expect(try index.entries() == [touchedB])
+    #expect(try index.totalBytes() == 300)
+}
+
+@Test func fakeThumbnailCacheIndexSatisfiesContract() throws {
+    try assertThumbnailCacheIndexContract(FakeIndexFixture())
+}
+
+@Test func thumbnailCacheDatabaseSatisfiesContract() throws {
+    let fixture = try DatabaseIndexFixture()
+    defer { fixture.tearDown() }
+    try assertThumbnailCacheIndexContract(fixture)
+}
+
+@Test func thumbnailCacheDatabaseRejectsCorruptStoredRows() throws {
+    let fixture = try DatabaseIndexFixture()
+    defer { fixture.tearDown() }
+    let url = fixture.url
+    #expect(throws: ThumbnailCacheError.invalidStoredData) {
+        let database = try ThumbnailCacheDatabase(path: url.path)
+        // Insert rows directly through a separate GRDB queue to exercise
+        // validation of untrusted stored data without exposing test hooks.
+        let queue = try DatabaseQueue(path: url.path)
+        let key = try cacheKey("corrupt")
+        try queue.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO thumbnail_cache (
+                        key, item_id, spec_version, spec_format,
+                        spec_max_pixel_size, spec_jpeg_quality_bits,
+                        renderer_version, edit_version, file_size, last_access
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                arguments: [
+                    key.hex, 1, 1, "jpeg-baseline", 512,
+                    Int64(bitPattern: Double(0.8).bitPattern), 1, 0, 100, 10,
+                ]
+            )
+        }
+        _ = try database.entry(for: key)
+        // Disable CHECK enforcement on this test connection so the row can
+        // be corrupted in place and the adapter's read validation exercised.
+        try queue.write { db in
+            try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
+            try db.execute(
+                sql: "UPDATE thumbnail_cache SET spec_max_pixel_size = 0 WHERE key = ?",
+                arguments: [key.hex]
+            )
+        }
+        _ = try database.entry(for: key)
+    }
+}
