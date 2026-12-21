@@ -17,6 +17,13 @@ extension AppModel {
                 try opener()
             }.value
             self.environment = environment
+            do {
+                try await environment.thumbnailService.updateBudget(
+                    try thumbnailCacheSettings.makeBudget()
+                )
+            } catch {
+                thumbnailCacheSettingsError = .updateFailed
+            }
             phase = .ready(environment)
             await loadLibrary(
                 using: environment,

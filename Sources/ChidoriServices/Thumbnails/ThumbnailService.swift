@@ -55,8 +55,11 @@ public actor ThumbnailService {
         budget
     }
 
-    /// Stub: replaces the cache budget and evicts if needed.
+    /// Replaces the cache budget and immediately evicts least-recently-used
+    /// entries when the existing cache exceeds the new high-water mark.
     public func updateBudget(_ newBudget: ThumbnailCacheBudget) throws {
+        budget = newBudget
+        try evictIfNeeded()
     }
 
     /// Returns cached thumbnail bytes or generates the missing thumbnail.

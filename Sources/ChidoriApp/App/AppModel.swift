@@ -40,7 +40,7 @@ final class AppModel {
     var thumbnailSize: Double = ThumbnailGridMetrics.defaultSide
     var unavailableItemIDs: Set<Int64> = []
     var folderSnapshotRevision: Int = 0
-    var thumbnailCacheSettings: ThumbnailCacheSettings = .default
+    var thumbnailCacheSettings: ThumbnailCacheSettings
     var thumbnailCacheSettingsError: ThumbnailCacheSettingsError?
 
     // Observable state and dependencies are internal so the focused AppModel
@@ -93,6 +93,7 @@ final class AppModel {
         self.scheduledRescanInterval = scheduledRescanInterval
         self.scheduledRescanRetryInterval = scheduledRescanRetryInterval
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
+        self.thumbnailCacheSettings = thumbnailCacheSettingsStore.load()
         self.thumbnailMemoryByteLimit = thumbnailMemoryByteLimit
         self.thumbnailMemoryCountLimit = thumbnailMemoryCountLimit
     }
