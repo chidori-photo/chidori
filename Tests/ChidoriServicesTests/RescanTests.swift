@@ -590,6 +590,118 @@ private func fingerprint(_ hexChar: Character, size: Int64 = 100) throws -> Cont
     #expect(added.allSatisfy { $0.contentFingerprint == sharedFP })
 }
 
+@Test func scheduledRescanAdoptsDeferredRenameAfterFolderOpenCreatedNewItem() async throws {
+    let catalog = try makeRescanCatalog()
+    let cachedFP = try fingerprint("7", size: 100)
+    try catalog.database.upsertMediaItems([
+        try makeRescanDraft(
+            catalog: catalog,
+            path: "Library/2024/old.jpg",
+            randomKey: 1,
+            contentFingerprint: cachedFP
+        ),
+    ])
+    let original = try #require(
+        try catalog.database.mediaItems(inFolder: catalog.folder.id).first
+    )
+    let fileSystem = RescanFileSystem()
+    fileSystem.set(rescanAbsolute("Library/2024"), [
+        regularEntry("renamed.jpg", size: 100, modified: 1_000),
+    ])
+    let hasher = RescanHasher(outcomes: [
+        rescanAbsolute("Library/2024/renamed.jpg"): .success(cachedFP),
+    ])
+    let indexer = makeRescanIndexer(
+        catalog: catalog,
+        fileSystem: fileSystem,
+        decoder: RescanDecoder(),
+        hasher: hasher
+    )
+
+    let openReport = try await indexer.rescanFolder(catalog.folder.id, policy: .folderOpen)
+    #expect(openReport.adoptedRenameMoveCount == 0)
+    #expect(openReport.addedItemCount == 1)
+    #expect(openReport.newlyMissingItemCount == 1)
+    #expect(hasher.calledPaths.isEmpty)
+    let afterOpen = try catalog.database.mediaItems(inFolder: catalog.folder.id)
+    #expect(afterOpen.count == 2)
+
+    let scheduledReport = try await indexer.rescanFolder(catalog.folder.id, policy: .scheduled)
+    #expect(scheduledReport.adoptedRenameMoveCount == 1)
+    #expect(scheduledReport.addedItemCount == 0)
+    #expect(scheduledReport.updatedItemCount == 0)
+    #expect(scheduledReport.newlyMissingItemCount == 0)
+    #expect(hasher.calledPaths == [rescanAbsolute("Library/2024/renamed.jpg")])
+    let items = try catalog.database.mediaItems(inFolder: catalog.folder.id)
+    #expect(items.count == 1)
+    let adopted = try #require(items.first)
+    #expect(adopted.id == original.id)
+    #expect(adopted.randomKey == original.randomKey)
+    #expect(adopted.dateAdded == original.dateAdded)
+    #expect(adopted.path.displayPath == "Library/2024/renamed.jpg")
+    #expect(!adopted.isMissing)
+    #expect(adopted.contentFingerprint == cachedFP)
+}
+
+@Test func scheduledRescanRecoversWhenFirstHashFailsAndLaterAdoptsRename() async throws {
+    let catalog = try makeRescanCatalog()
+    let cachedFP = try fingerprint("8", size: 100)
+    try catalog.database.upsertMediaItems([
+        try makeRescanDraft(
+            catalog: catalog,
+            path: "Library/2024/old.jpg",
+            randomKey: 1,
+            contentFingerprint: cachedFP
+        ),
+    ])
+    let original = try #require(
+        try catalog.database.mediaItems(inFolder: catalog.folder.id).first
+    )
+    let fileSystem = RescanFileSystem()
+    fileSystem.set(rescanAbsolute("Library/2024"), [
+        regularEntry("renamed.jpg", size: 100, modified: 1_000),
+    ])
+    let failingIndexer = makeRescanIndexer(
+        catalog: catalog,
+        fileSystem: fileSystem,
+        decoder: RescanDecoder(),
+        hasher: RescanHasher(outcomes: [
+            rescanAbsolute("Library/2024/renamed.jpg"): .failure(.ioFailure(5)),
+        ])
+    )
+    let firstReport = try await failingIndexer.rescanFolder(catalog.folder.id, policy: .scheduled)
+    #expect(firstReport.adoptedRenameMoveCount == 0)
+    #expect(firstReport.addedItemCount == 1)
+    #expect(firstReport.newlyMissingItemCount == 1)
+    let afterFirst = try catalog.database.mediaItems(inFolder: catalog.folder.id)
+    #expect(afterFirst.count == 2)
+
+    let succeedingHasher = RescanHasher(outcomes: [
+        rescanAbsolute("Library/2024/renamed.jpg"): .success(cachedFP),
+    ])
+    let succeedingIndexer = makeRescanIndexer(
+        catalog: catalog,
+        fileSystem: fileSystem,
+        decoder: RescanDecoder(),
+        hasher: succeedingHasher
+    )
+    let secondReport = try await succeedingIndexer.rescanFolder(catalog.folder.id, policy: .scheduled)
+    #expect(secondReport.adoptedRenameMoveCount == 1)
+    #expect(secondReport.addedItemCount == 0)
+    #expect(secondReport.updatedItemCount == 0)
+    #expect(secondReport.newlyMissingItemCount == 0)
+    #expect(succeedingHasher.calledPaths == [rescanAbsolute("Library/2024/renamed.jpg")])
+    let items = try catalog.database.mediaItems(inFolder: catalog.folder.id)
+    #expect(items.count == 1)
+    let adopted = try #require(items.first)
+    #expect(adopted.id == original.id)
+    #expect(adopted.randomKey == original.randomKey)
+    #expect(adopted.dateAdded == original.dateAdded)
+    #expect(adopted.path.displayPath == "Library/2024/renamed.jpg")
+    #expect(!adopted.isMissing)
+    #expect(adopted.contentFingerprint == cachedFP)
+}
+
 @Test func rescanRequiresIndexedFolderAndMarksStaleOnFailures() async throws {
     let catalog = try makeRescanCatalog()
     let notIndexed = try catalog.database.upsertFolder(
