@@ -161,22 +161,18 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
     }
 
     public func totalBytes() throws -> Int64 {
-        do {
-            let total = try dbQueue.read { db in
-                try Int64.fetchOne(
-                    db,
-                    sql: "SELECT COALESCE(SUM(file_size), 0) FROM thumbnail_cache"
-                ) ?? 0
-            }
-            guard total >= 0 else {
+        // Validate rows through the same decoder used by entry/entries so a
+        // malformed row cannot contribute bogus bytes to eviction accounting.
+        let allEntries = try entries()
+        var total: Int64 = 0
+        for entry in allEntries {
+            let (sum, overflow) = total.addingReportingOverflow(entry.fileSize)
+            guard !overflow else {
                 throw ThumbnailCacheError.invalidStoredData
             }
-            return total
-        } catch let error as ThumbnailCacheError {
-            throw error
-        } catch {
-            throw ThumbnailCacheError.storageFailure
+            total = sum
         }
+        return total
     }
 
     public func remove(keys: [ThumbnailKey]) throws {

@@ -197,37 +197,156 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
     let fixture = try DatabaseIndexFixture()
     defer { fixture.tearDown() }
     let url = fixture.url
+    let database = try ThumbnailCacheDatabase(path: url.path)
+    let queue = try DatabaseQueue(path: url.path)
+    let key = try cacheKey("corrupt")
+    try database.upsert(try cacheEntry(key: key, itemID: 1, fileSize: 100))
+
+    // Disable CHECK enforcement on this test connection so the row can be
+    // corrupted in place and the adapter's read validation exercised.
+    try queue.write { db in
+        try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
+        try db.execute(
+            sql: "UPDATE thumbnail_cache SET spec_max_pixel_size = 0 WHERE key = ?",
+            arguments: [key.hex]
+        )
+    }
     #expect(throws: ThumbnailCacheError.invalidStoredData) {
-        let database = try ThumbnailCacheDatabase(path: url.path)
-        // Insert rows directly through a separate GRDB queue to exercise
-        // validation of untrusted stored data without exposing test hooks.
-        let queue = try DatabaseQueue(path: url.path)
-        let key = try cacheKey("corrupt")
-        try queue.write { db in
-            try db.execute(
-                sql: """
-                    INSERT INTO thumbnail_cache (
-                        key, item_id, spec_version, spec_format,
-                        spec_max_pixel_size, spec_jpeg_quality_bits,
-                        renderer_version, edit_version, file_size, last_access
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                arguments: [
-                    key.hex, 1, 1, "jpeg-baseline", 512,
-                    Int64(bitPattern: Double(0.8).bitPattern), 1, 0, 100, 10,
-                ]
-            )
-        }
-        _ = try database.entry(for: key)
-        // Disable CHECK enforcement on this test connection so the row can
-        // be corrupted in place and the adapter's read validation exercised.
-        try queue.write { db in
-            try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
-            try db.execute(
-                sql: "UPDATE thumbnail_cache SET spec_max_pixel_size = 0 WHERE key = ?",
-                arguments: [key.hex]
-            )
-        }
         _ = try database.entry(for: key)
     }
+    #expect(throws: ThumbnailCacheError.invalidStoredData) {
+        _ = try database.entries()
+    }
+    #expect(throws: ThumbnailCacheError.invalidStoredData) {
+        _ = try database.totalBytes()
+    }
+}
+
+@Test func thumbnailCacheDatabaseRejectsEachMalformedFieldVariant() throws {
+    enum Mutation {
+        case key(String)
+        case column(String, any DatabaseValueConvertible)
+    }
+    let variants: [(String, Mutation)] = [
+        ("nonHexKey", .key(String(repeating: "z", count: 64))),
+        ("shortKey", .key("abcd")),
+        ("badFormat", .column("spec_format", "png")),
+        ("zeroSpecVersion", .column("spec_version", 0)),
+        ("zeroMaxPixel", .column("spec_max_pixel_size", 0)),
+        ("tooLargeMaxPixel", .column("spec_max_pixel_size", 16_385)),
+        ("nanQuality", .column("spec_jpeg_quality_bits", Int64(bitPattern: Double.nan.bitPattern))),
+        ("qualityTooLarge", .column("spec_jpeg_quality_bits", Int64(bitPattern: Double(1.5).bitPattern))),
+        ("zeroRendererVersion", .column("renderer_version", 0)),
+        ("negativeEditVersion", .column("edit_version", -1)),
+        ("zeroItemID", .column("item_id", 0)),
+        ("negativeFileSize", .column("file_size", -5)),
+        ("negativeLastAccess", .column("last_access", -1)),
+    ]
+
+    for (label, mutation) in variants {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chidori-thumb-corrupt-\(UUID().uuidString).sqlite")
+        defer {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(atPath: url.path + "-wal")
+            try? FileManager.default.removeItem(atPath: url.path + "-shm")
+        }
+        let database = try ThumbnailCacheDatabase(path: url.path)
+        let queue = try DatabaseQueue(path: url.path)
+        let key = try cacheKey(label)
+        try database.upsert(try cacheEntry(key: key, itemID: 1))
+
+        switch mutation {
+        case .key(let badKey):
+            try queue.write { db in
+                try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
+                try db.execute(
+                    sql: "UPDATE thumbnail_cache SET key = ? WHERE key = ?",
+                    arguments: [badKey, key.hex]
+                )
+            }
+        case .column(let column, let value):
+            try queue.write { db in
+                try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
+                try db.execute(
+                    sql: "UPDATE thumbnail_cache SET \(column) = ? WHERE key = ?",
+                    arguments: [value, key.hex]
+                )
+            }
+        }
+        #expect(throws: ThumbnailCacheError.invalidStoredData, "entries \(label)") {
+            _ = try database.entries()
+        }
+        #expect(throws: ThumbnailCacheError.invalidStoredData, "totalBytes \(label)") {
+            _ = try database.totalBytes()
+        }
+        if case .column = mutation {
+            #expect(throws: ThumbnailCacheError.invalidStoredData, "entry \(label)") {
+                _ = try database.entry(for: key)
+            }
+        }
+    }
+}
+
+@Test func thumbnailCacheDatabaseSchemaEnforcesStrictChecks() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-thumb-schema-\(UUID().uuidString).sqlite")
+    defer {
+        try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.removeItem(atPath: url.path + "-wal")
+        try? FileManager.default.removeItem(atPath: url.path + "-shm")
+    }
+    _ = try ThumbnailCacheDatabase(path: url.path)
+    let queue = try DatabaseQueue(path: url.path)
+    let insertSQL = """
+        INSERT INTO thumbnail_cache (
+            key, item_id, spec_version, spec_format,
+            spec_max_pixel_size, spec_jpeg_quality_bits,
+            renderer_version, edit_version, file_size, last_access
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """
+    let validKey = try cacheKey("schema").hex
+    let validQuality = Int64(bitPattern: Double(0.8).bitPattern)
+    let invalidRows: [(String, [any DatabaseValueConvertible])] = [
+        ("short key", ["abcd", 1, 1, "jpeg-baseline", 512, validQuality, 1, 0, 10, 1]),
+        ("bad format", [validKey, 1, 1, "png", 512, validQuality, 1, 0, 10, 1]),
+        ("zero item", [validKey, 0, 1, "jpeg-baseline", 512, validQuality, 1, 0, 10, 1]),
+        ("zero max pixel", [validKey, 1, 1, "jpeg-baseline", 0, validQuality, 1, 0, 10, 1]),
+        ("large max pixel", [validKey, 1, 1, "jpeg-baseline", 16_385, validQuality, 1, 0, 10, 1]),
+        ("zero renderer", [validKey, 1, 1, "jpeg-baseline", 512, validQuality, 0, 0, 10, 1]),
+        ("negative edit", [validKey, 1, 1, "jpeg-baseline", 512, validQuality, 1, -1, 10, 1]),
+        ("zero size", [validKey, 1, 1, "jpeg-baseline", 512, validQuality, 1, 0, 0, 1]),
+        ("negative access", [validKey, 1, 1, "jpeg-baseline", 512, validQuality, 1, 0, 10, -1]),
+        ("text in integer", [validKey, "abc", 1, "jpeg-baseline", 512, validQuality, 1, 0, 10, 1]),
+    ]
+    for (label, values) in invalidRows {
+        #expect(throws: DatabaseError.self, "constraint \(label)") {
+            try queue.write { db in
+                try db.execute(
+                    sql: insertSQL,
+                    arguments: StatementArguments(values)
+                )
+            }
+        }
+    }
+}
+
+@Test func thumbnailCacheDatabasePersistsAcrossReopen() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-thumb-reopen-\(UUID().uuidString).sqlite")
+    defer {
+        try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.removeItem(atPath: url.path + "-wal")
+        try? FileManager.default.removeItem(atPath: url.path + "-shm")
+    }
+    let key = try cacheKey("reopen")
+    let entry = try cacheEntry(key: key, itemID: 77, editVersion: 2, fileSize: 999, lastAccess: 55)
+    do {
+        let database = try ThumbnailCacheDatabase(path: url.path)
+        try database.upsert(entry)
+    }
+    let reopened = try ThumbnailCacheDatabase(path: url.path)
+    #expect(try reopened.entry(for: key) == entry)
+    #expect(try reopened.entries() == [entry])
+    #expect(try reopened.totalBytes() == 999)
 }

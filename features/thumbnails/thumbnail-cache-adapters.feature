@@ -8,7 +8,7 @@ Feature: Thumbnail cache storage adapters
     Given a thumbnail file store and a cache key
     When I write valid JPEG thumbnail bytes
     Then reading the key returns the same bytes at its sharded path
-    When the stored file is corrupt, empty or oversized
+    When the stored file is structurally corrupt, empty or oversized
     Then reading treats it as a cache miss and removes the corrupt file
     And removing a missing key is a no-op
 
