@@ -2,12 +2,50 @@
 # Verify a branch's first commit is a test: commit whose tests fail at runtime.
 #
 # Usage: scripts/red-first.sh [BASE_REF]
+#        scripts/red-first.sh --verdict STATUS LOG
+#
+# --verdict only judges a saved `swift test` log and its exit status; the script
+# tests use it. CI runs this file on its own, from the base branch, so it must
+# not depend on other scripts.
 #
 # The first commit after the merge base must be a Conventional Commit with a
 # `test:` subject. Its tree is checked out in a temporary worktree; its tests
 # must compile and then fail at runtime. A compile error, a passing test run,
-# or a failure with no failing test does not count as red.
+# a crash, or a failure with no failing test does not count as red.
 set -euo pipefail
+
+# Decide whether a `swift test` run is red: exit status $1, log file $2.
+#
+# XCTest prints "Executed 0 tests, with 0 failures" for every test target, even
+# in a crashed run, so only a nonzero failure count is evidence. A crash ends
+# the target's test process, so tests after it never ran: it is rejected even
+# when another test failed first.
+red_verdict() {
+  local status=$1 log=$2
+  if [[ $status -eq 0 ]]; then
+    echo "First commit's tests passed; a test: commit must fail at runtime before implementation." >&2
+    return 1
+  fi
+  if grep -Eq 'exited with unexpected signal code' "$log"; then
+    echo "The tests crashed; a crash does not count as red. Make the stub return a wrong value or throw." >&2
+    tail -n 80 "$log" >&2
+    return 1
+  fi
+  if ! grep -Eq 'Test run with [0-9]+ tests? .*failed after|Executed [0-9]+ tests?, with ([0-9]+ tests? skipped and )?[1-9][0-9]* failures?' "$log"; then
+    echo "Tests failed without a failing test reported; this does not count as red." >&2
+    tail -n 80 "$log" >&2
+    return 1
+  fi
+}
+
+if [[ "${1:-}" == --verdict ]]; then
+  if (($# != 3)); then
+    echo "usage: $0 --verdict STATUS LOG" >&2
+    exit 2
+  fi
+  red_verdict "$2" "$3"
+  exit
+fi
 
 if (($# > 1)); then
   echo "usage: $0 [BASE_REF]" >&2
@@ -56,15 +94,6 @@ set +e
 status=$?
 set -e
 
-if [[ $status -eq 0 ]]; then
-  echo "First commit's tests passed; a test: commit must fail at runtime before implementation." >&2
-  exit 1
-fi
-
-if ! grep -Eq 'Test run with .* failed|✘ Test|Executed .* failures' "$tmp/test.log"; then
-  echo "Tests failed without a failing test reported; a compile error or crash does not count as red." >&2
-  tail -n 80 "$tmp/test.log" >&2
-  exit 1
-fi
+red_verdict "$status" "$tmp/test.log"
 
 echo "Red confirmed: first commit $first is a test: commit whose tests fail at runtime."
