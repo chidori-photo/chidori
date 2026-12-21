@@ -43,6 +43,7 @@ final class AppModel {
     let folderPicker: any FolderPicker
     let pollInterval: Duration
     let scheduledRescanInterval: Duration
+    let scheduledRescanRetryInterval: Duration
     @ObservationIgnored var environment: AppEnvironment?
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
@@ -56,11 +57,13 @@ final class AppModel {
         openEnvironment: @escaping Opener = { try AppEnvironment.openDefault() },
         folderPicker: any FolderPicker = OpenPanelFolderPicker(),
         pollInterval: Duration = .milliseconds(400),
-        scheduledRescanInterval: Duration = .seconds(24 * 60 * 60)
+        scheduledRescanInterval: Duration = .seconds(24 * 60 * 60),
+        scheduledRescanRetryInterval: Duration = .seconds(60)
     ) {
         self.openEnvironment = openEnvironment
         self.folderPicker = folderPicker
         self.pollInterval = pollInterval
         self.scheduledRescanInterval = scheduledRescanInterval
+        self.scheduledRescanRetryInterval = scheduledRescanRetryInterval
     }
 }

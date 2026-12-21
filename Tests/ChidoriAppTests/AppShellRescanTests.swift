@@ -204,9 +204,54 @@ private func makeIndexedFolderEnvironment(
     await model.selectFolder(photos.id)
 
     #expect(model.rescanError == .volumeUnavailable)
+    let message = try #require(model.rescanError?.userMessage)
+    #expect(message.contains("volume"))
+    #expect(!message.contains("Indexing"))
     #expect(model.indexingError == nil)
     #expect(model.folderContents?.folder.indexState == .stale)
     #expect(model.folderContents?.items.map(\.displayName) == ["a.jpg"])
+
+    mountResolver.setPath("/Volumes/Test")
+    await model.refreshLibrary()
+    #expect(model.rescanError == nil)
+    #expect(model.folderContents?.folder.indexState == .stale)
+}
+
+@MainActor
+@Test func appModelSkipsScheduledRescanWhenVolumeUnavailable() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let hasher = CountingHasher(fingerprint: try rescanFingerprint())
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library/Photos": [rescanEntry("a.jpg")],
+    ])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        mountResolver: mountResolver,
+        hasher: hasher
+    )
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexSubtrees.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
+    ])
+    _ = try await environment.indexer.runNextJob()
+    let photos = try #require(
+        try environment.catalogStore.folders().first { $0.path.displayPath == "Library/Photos" }
+    )
+    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    await model.start()
+    mountResolver.setPath(nil)
+    await model.refreshLibrary()
+    fileSystem.resetCalls()
+
+    let ran = await model.rescanIndexedFolders(policy: .scheduled)
+    #expect(!ran)
+    #expect(fileSystem.listedPaths.isEmpty)
+    #expect(hasher.calls == 0)
+    #expect(try environment.catalogStore.folder(id: photos.id)?.indexState == .indexed)
 }
 
 @MainActor
@@ -234,16 +279,18 @@ private func makeIndexedFolderEnvironment(
     let model = AppModel(
         openEnvironment: { environment },
         pollInterval: .milliseconds(5),
-        scheduledRescanInterval: .milliseconds(20)
+        scheduledRescanInterval: .seconds(1),
+        scheduledRescanRetryInterval: .milliseconds(20)
     )
     await model.start()
     let scheduler = Task { await model.runScheduledRescans() }
     defer { scheduler.cancel() }
 
-    try await Task.sleep(for: .milliseconds(60))
+    // Let the first scheduled tick fire while the volume is unavailable.
+    try await Task.sleep(for: .milliseconds(1_100))
     #expect(hasher.calls == 0)
     mountResolver.setPath("/Volumes/Test")
-    await waitUntil { hasher.calls > 0 }
+    await waitUntil(timeout: .milliseconds(400)) { hasher.calls > 0 }
     #expect(hasher.calls > 0)
     #expect(model.rescanError == nil)
     scheduler.cancel()
@@ -289,6 +336,8 @@ private func makeIndexedFolderEnvironment(
     await model.start()
     let selectingA = Task { await model.selectFolder(folderA.id) }
     await waitUntil { model.isRescanning }
+    await model.indexFolder(folderB.id)
+    #expect(try environment.catalogStore.activeIndexJob() == nil)
     await model.selectFolder(folderB.id)
     #expect(model.selectedFolderID == folderB.id)
     await selectingA.value
