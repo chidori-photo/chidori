@@ -251,13 +251,18 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
 
     private func fitColumnWidth() {
         let viewport = outlineScrollView.contentSize.width
-        let width = max(viewport, requiredColumnWidth)
-        if abs(outlineColumn.width - width) > 0.5 {
-            outlineColumn.width = width
+        // NSOutlineView extends its cell views 16 pt past the column width;
+        // reserve that overhang in the document so right-aligned state text is
+        // never clipped at the pane edge.
+        let overhang: CGFloat = 16
+        let documentWidth = max(viewport, requiredColumnWidth + overhang)
+        let columnWidth = max(0, documentWidth - overhang)
+        if abs(outlineColumn.width - columnWidth) > 0.5 {
+            outlineColumn.width = columnWidth
         }
-        if abs(outlineView.frame.width - width) > 0.5 {
+        if abs(outlineView.frame.width - documentWidth) > 0.5 {
             outlineView.setFrameSize(
-                NSSize(width: width, height: outlineView.frame.height)
+                NSSize(width: documentWidth, height: outlineView.frame.height)
             )
         }
     }
@@ -324,8 +329,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         rootBoxes = roots
         boxesByID = newByID
         preorderIDs = newPreorder
-        requiredColumnWidth = 220
-            + CGFloat(Self.maxDepth(of: nodes)) * OutlinePresentationMetrics.indentationPerLevel
+        requiredColumnWidth = max(
+            260,
+            220 + CGFloat(Self.maxDepth(of: nodes)) * OutlinePresentationMetrics.indentationPerLevel
+        )
 
         let targetExpanded: Set<ID>
         if !hasAppliedInitialNodes && initiallyExpandsRoot {
@@ -351,8 +358,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             expandAncestors(of: box)
             let row = outlineView.row(forItem: box)
             if row >= 0 {
+                // Reloads preserve the highlight without forcing a scroll:
+                // a user who scrolled the tree away stays where they were.
                 outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-                outlineView.scrollRowToVisible(row)
             } else {
                 outlineView.deselectAll(nil)
             }
@@ -364,15 +372,23 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         if !nodes.isEmpty {
             hasAppliedInitialNodes = true
         }
+        restoreBindingSelectionIfNeeded()
     }
 
     /// Applies the SwiftUI selection binding only when its value changed.
     ///
     /// This lets a user collapse the branch containing the selected folder
     /// (AppKit deselects the hidden row) without the next layout pass reopening
-    /// the branch or scrolling back to the selection.
+    /// the branch or scrolling back to the selection. An ID that is not in the
+    /// current snapshot is not cached, so it can apply when the node appears.
     func syncSelectionFromBinding(_ id: ID?) {
         if hasSyncedBindingSelection && lastSyncedBindingSelection == id {
+            return
+        }
+        if let id, boxesByID[id] == nil {
+            hasSyncedBindingSelection = false
+            lastSyncedBindingSelection = nil
+            setSelection(nil)
             return
         }
         hasSyncedBindingSelection = true
@@ -417,6 +433,30 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             expandedIDs.remove(id)
         }
         isApplyingState = previousState
+        if expanded {
+            // Re-expanding a branch that contains the bound selection restores
+            // its highlight without reopening anything via a layout pass.
+            restoreBindingSelectionIfNeeded()
+        }
+    }
+
+    /// If the cached binding selection is present and visible but AppKit has
+    /// no selected row (for example after an ancestor was collapsed), select
+    /// it again without emitting a user callback or scrolling.
+    private func restoreBindingSelectionIfNeeded() {
+        guard hasSyncedBindingSelection,
+              let id = lastSyncedBindingSelection,
+              outlineView.selectedRow < 0,
+              let box = boxesByID[id] else {
+            return
+        }
+        let row = outlineView.row(forItem: box)
+        guard row >= 0 else {
+            return
+        }
+        isApplyingState = true
+        outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        isApplyingState = false
     }
 
     func isExpanded(_ id: ID) -> Bool {
