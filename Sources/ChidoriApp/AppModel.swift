@@ -37,6 +37,7 @@ final class AppModel {
     var browserError: BrowserError?
     var thumbnailStates: [Int64: ThumbnailState] = [:]
     var selectedItemID: Int64?
+    var thumbnailSize: Double = ThumbnailGridMetrics.defaultSide
 
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,

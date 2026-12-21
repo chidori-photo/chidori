@@ -23,6 +23,7 @@ struct ThumbnailGridView: NSViewRepresentable {
     let states: [Int64: ThumbnailState]
     let selectedItemID: Int64?
     let layout: ThumbnailGridViewLayout
+    let thumbnailSize: Double
     let accessibilityLabel: String
 
     init(
@@ -32,7 +33,8 @@ struct ThumbnailGridView: NSViewRepresentable {
         states: [Int64: ThumbnailState],
         accessibilityLabel: String,
         selectedItemID: Int64? = nil,
-        layout: ThumbnailGridViewLayout = .grid
+        layout: ThumbnailGridViewLayout = .grid,
+        thumbnailSize: Double = ThumbnailGridMetrics.defaultSide
     ) {
         self.model = model
         self.folderID = folderID
@@ -40,6 +42,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         self.states = states
         self.selectedItemID = selectedItemID
         self.layout = layout
+        self.thumbnailSize = thumbnailSize
         self.accessibilityLabel = accessibilityLabel
     }
 
@@ -49,7 +52,14 @@ struct ThumbnailGridView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let flowLayout = NSCollectionViewFlowLayout()
-        flowLayout.itemSize = NSSize(width: 160, height: 190)
+        let initialCellSize = ThumbnailGridMetrics.cellSize(
+            layout: layout,
+            requested: thumbnailSize
+        )
+        flowLayout.itemSize = NSSize(
+            width: initialCellSize.width,
+            height: initialCellSize.height
+        )
         flowLayout.minimumInteritemSpacing = 12
         flowLayout.minimumLineSpacing = 12
         flowLayout.sectionInset = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
@@ -85,6 +95,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             items: items,
             states: states,
             selectedItemID: selectedItemID,
+            thumbnailSize: thumbnailSize,
             accessibilityLabel: accessibilityLabel
         )
         return scrollView
@@ -96,6 +107,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             items: items,
             states: states,
             selectedItemID: selectedItemID,
+            thumbnailSize: thumbnailSize,
             accessibilityLabel: accessibilityLabel
         )
     }
@@ -119,6 +131,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         private var isApplyingSelection = false
         private var requestedItemIDs: Set<Int64> = []
         private var prefetchedItemIDs: [Int: Int64] = [:]
+        private var thumbnailSide: Double = ThumbnailGridMetrics.filmstripSide
         private var accessibilityLabel = ""
 
         init(model: AppModel, isHorizontal: Bool = false) {
@@ -132,11 +145,19 @@ struct ThumbnailGridView: NSViewRepresentable {
             items: [MediaItem],
             states: [Int64: ThumbnailState],
             selectedItemID: Int64?,
+            thumbnailSize: Double = ThumbnailGridMetrics.defaultSide,
             accessibilityLabel: String
         ) {
             let folderChanged = self.folderID != folderID
             let countChanged = self.items.count != items.count
             let selectionChanged = self.selectedItemID != selectedItemID
+            let layout = isHorizontal ? ThumbnailGridViewLayout.filmstrip : .grid
+            let newSide = ThumbnailGridMetrics.thumbnailSide(
+                layout: layout,
+                requested: thumbnailSize
+            )
+            let sideChanged = thumbnailSide != newSide
+            thumbnailSide = newSide
             self.folderID = folderID
             self.items = items
             self.states = states
@@ -144,6 +165,15 @@ struct ThumbnailGridView: NSViewRepresentable {
             self.accessibilityLabel = accessibilityLabel
             guard let collectionView else {
                 return
+            }
+            if sideChanged,
+               let flowLayout = collectionView.collectionViewLayout as? NSCollectionViewFlowLayout {
+                let cellSize = ThumbnailGridMetrics.cellSize(
+                    layout: layout,
+                    requested: thumbnailSize
+                )
+                flowLayout.itemSize = NSSize(width: cellSize.width, height: cellSize.height)
+                flowLayout.invalidateLayout()
             }
             collectionView.setAccessibilityLabel(accessibilityLabel)
             if folderChanged || countChanged {
@@ -167,7 +197,12 @@ struct ThumbnailGridView: NSViewRepresentable {
                 }
                 let item = items[indexPath.item]
                 let state = states[item.id]
-                cell.configure(item: item, state: state, imageCache: imageCache)
+                cell.configure(
+                    item: item,
+                    state: state,
+                    imageCache: imageCache,
+                    thumbnailSide: thumbnailSide
+                )
                 if state == nil {
                     requestThumbnail(item, priority: .visible)
                 } else if state == .unavailable {
@@ -281,7 +316,12 @@ struct ThumbnailGridView: NSViewRepresentable {
                 return NSCollectionViewItem()
             }
             let item = items[indexPath.item]
-            cell.configure(item: item, state: states[item.id], imageCache: imageCache)
+            cell.configure(
+                item: item,
+                state: states[item.id],
+                imageCache: imageCache,
+                thumbnailSide: thumbnailSide
+            )
             if states[item.id] == nil {
                 requestThumbnail(item, priority: .visible)
             }
@@ -361,6 +401,9 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private let stateLabel = NSTextField(labelWithString: "")
     private var configuredItem: MediaItem?
     private var configuredState: ThumbnailState?
+    private var configuredSide: Double?
+    private var thumbnailWidthConstraint: NSLayoutConstraint?
+    private var thumbnailHeightConstraint: NSLayoutConstraint?
     private(set) var representedItemID: Int64?
 
     override var isSelected: Bool {
@@ -399,11 +442,19 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         root.addSubview(thumbnailView)
         root.addSubview(nameLabel)
         root.addSubview(stateLabel)
+        let widthConstraint = thumbnailView.widthAnchor.constraint(
+            equalToConstant: ThumbnailGridMetrics.filmstripSide
+        )
+        let heightConstraint = thumbnailView.heightAnchor.constraint(
+            equalToConstant: ThumbnailGridMetrics.filmstripSide
+        )
+        thumbnailWidthConstraint = widthConstraint
+        thumbnailHeightConstraint = heightConstraint
         NSLayoutConstraint.activate([
             thumbnailView.topAnchor.constraint(equalTo: root.topAnchor, constant: 4),
             thumbnailView.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            thumbnailView.widthAnchor.constraint(equalToConstant: 152),
-            thumbnailView.heightAnchor.constraint(equalToConstant: 152),
+            widthConstraint,
+            heightConstraint,
             nameLabel.topAnchor.constraint(equalTo: thumbnailView.bottomAnchor, constant: 6),
             nameLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 4),
             nameLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -4),
@@ -423,13 +474,19 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     func configure(
         item: MediaItem,
         state: ThumbnailState?,
-        imageCache: NSCache<NSString, NSImage>? = nil
+        imageCache: NSCache<NSString, NSImage>? = nil,
+        thumbnailSide: Double = ThumbnailGridMetrics.filmstripSide
     ) {
-        if configuredItem == item, configuredState == state {
+        if configuredItem == item,
+           configuredState == state,
+           configuredSide == thumbnailSide {
             return
         }
         configuredItem = item
         configuredState = state
+        configuredSide = thumbnailSide
+        thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
+        thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)
         representedItemID = item.id
         nameLabel.stringValue = item.displayName
         let kindText: String

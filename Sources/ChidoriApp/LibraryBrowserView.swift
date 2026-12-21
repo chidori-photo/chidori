@@ -233,6 +233,8 @@ struct FolderContentsView: View {
                     : "No items indexed yet.")
         } else {
             VStack(spacing: 0) {
+                thumbnailSizeControl
+                Divider()
                 ThumbnailGridView(
                     model: model,
                     folderID: contents.folder.id,
@@ -240,7 +242,8 @@ struct FolderContentsView: View {
                     states: model.thumbnailStates,
                     accessibilityLabel: "Items in \(contents.folder.displayName)",
                     selectedItemID: model.selectedItemID,
-                    layout: .grid
+                    layout: .grid,
+                    thumbnailSize: model.thumbnailSize
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
@@ -256,5 +259,27 @@ struct FolderContentsView: View {
                 .frame(maxWidth: .infinity, minHeight: 198, maxHeight: 198)
             }
         }
+    }
+
+    private var thumbnailSizeControl: some View {
+        HStack(spacing: 8) {
+            Text("Thumbnail size")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Slider(
+                value: Binding(
+                    get: { model.thumbnailSize },
+                    set: { model.setThumbnailSize($0) }
+                ),
+                in: ThumbnailGridMetrics.minimumSide...ThumbnailGridMetrics.maximumSide,
+                step: 16
+            )
+            .frame(maxWidth: 220)
+            .accessibilityLabel("Thumbnail size")
+            .accessibilityValue("\(Int(model.thumbnailSize)) points")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 }
