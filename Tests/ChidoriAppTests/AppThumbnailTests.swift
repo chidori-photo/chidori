@@ -544,11 +544,24 @@ private final class GatedThumbnailGenerator: ThumbnailGenerator, @unchecked Send
     let gate = AppTestGate()
     private let lock = NSLock()
     private var recordedPaths: [String] = []
+    private var cancelledInvocations = 0
 
     private func record(_ path: String) {
         lock.lock()
         recordedPaths.append(path)
         lock.unlock()
+    }
+
+    private func recordCancellation() {
+        lock.lock()
+        cancelledInvocations += 1
+        lock.unlock()
+    }
+
+    var cancelledCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelledInvocations
     }
 
     private func hasStarted(_ path: String) -> Bool {
@@ -579,8 +592,58 @@ private final class GatedThumbnailGenerator: ThumbnailGenerator, @unchecked Send
     ) async throws -> Data {
         record(path)
         await gate.wait()
-        return Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9])
+        do {
+            try Task.checkCancellation()
+            return Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9])
+        } catch {
+            recordCancellation()
+            throw error
+        }
     }
+}
+
+@MainActor
+@Test func cancellingAfterVisibleUpgradeCancelsActiveAndRetiredWaiters() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library/Photos": [
+            FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+    ])
+    let generator = GatedThumbnailGenerator()
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        thumbnailGenerator: generator
+    )
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexSubtrees.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
+    ])
+    _ = try await environment.indexer.runNextJob()
+    let folder = try #require(
+        try environment.catalogStore.folders().first { $0.path.displayPath == "Library/Photos" }
+    )
+    let model = AppModel(openEnvironment: { environment })
+    await model.start()
+    await model.selectFolder(folder.id)
+    let item = try #require(model.folderContents?.items.first)
+
+    model.requestThumbnail(for: item, priority: .prefetch)
+    await generator.waitUntilStarted("/Volumes/Test/Library/Photos/a.jpg")
+    model.requestThumbnail(for: item, priority: .visible)
+    try await Task.sleep(for: .milliseconds(100))
+    model.cancelThumbnailRequest(for: item.id, priority: .visible)
+    #expect(model.thumbnailStates[item.id] == nil)
+    // Service cancellation handlers hop back onto the actor; let them settle
+    // before releasing the gated generator.
+    try await Task.sleep(for: .milliseconds(100))
+    generator.gate.open()
+    await waitUntil { generator.cancelledCount >= 1 }
+    #expect(generator.cancelledCount >= 1)
+    #expect(generator.callCount == 1)
 }
 
 @MainActor
