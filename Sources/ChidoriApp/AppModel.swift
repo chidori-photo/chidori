@@ -38,7 +38,7 @@ final class AppModel {
             case .failed:
                 return "Couldn't add that folder. Check that the folder is still available, disk space, and permissions, then try again."
             case .rootAlreadyExists:
-                return "A root folder is already added. The existing folder was kept."
+                return "A root folder is already added. The existing folder was kept and is shown below."
             }
         }
     }

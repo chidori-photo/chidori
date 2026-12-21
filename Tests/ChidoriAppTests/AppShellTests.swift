@@ -431,6 +431,33 @@ private struct UnexpectedFailure: Error {}
     )
     #expect(LibrarySummaryText.coverageText(partialNotIndexed).contains("Partial coverage"))
 
+    let staleOnly = try IndexCoverage(
+        rootID: 1,
+        indexedFolderCount: 0,
+        indexingFolderCount: 0,
+        staleFolderCount: 1,
+        notIndexedFolderCount: 0,
+        activeJob: nil
+    )
+    #expect(LibrarySummaryText.coverageText(staleOnly) == "Partial coverage: 0 of 1 folders indexed")
+
+    for (status, expectedSuffix) in [
+        (IndexJobStatus.queued, "indexing queued"),
+        (.running, "indexing in progress"),
+        (.interrupted, "indexing interrupted"),
+    ] {
+        let job = IndexJob(id: 1, rootID: 1, scope: .everything, status: status)
+        let coverageWithJob = try IndexCoverage(
+            rootID: 1,
+            indexedFolderCount: 0,
+            indexingFolderCount: 0,
+            staleFolderCount: 0,
+            notIndexedFolderCount: 1,
+            activeJob: job
+        )
+        #expect(LibrarySummaryText.coverageText(coverageWithJob).hasSuffix(expectedSuffix))
+    }
+
     let complete = try IndexCoverage(
         rootID: 1,
         indexedFolderCount: 2,
@@ -448,4 +475,5 @@ private struct UnexpectedFailure: Error {}
     #expect(LibrarySummaryText.volumeText(unavailable).contains("Mount it in Finder"))
     #expect(AppModel.RootFolderActionError.folderLocation(.unsupportedVolume).userMessage.contains("SMB"))
     #expect(AppModel.RootFolderActionError.failed.userMessage.contains("permissions"))
+    #expect(AppModel.RootFolderActionError.rootAlreadyExists.userMessage.contains("shown below"))
 }

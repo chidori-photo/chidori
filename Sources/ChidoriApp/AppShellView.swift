@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import ChidoriDomain
 import ChidoriServices
@@ -16,11 +17,24 @@ struct AppShellView: View {
             case .ready:
                 workspace
             case .failed(let error):
-                StartupErrorView(error: error)
+                StartupErrorView(title: "Can't open chidori", error: error)
             }
         }
         .frame(minWidth: 720, minHeight: 480)
         .task { await model.start() }
+        .onChange(of: model.rootFolderError) { _, error in
+            guard let message = error?.userMessage else {
+                return
+            }
+            NSAccessibility.post(
+                element: NSApp as Any,
+                notification: .announcementRequested,
+                userInfo: [
+                    .announcement: message,
+                    .priority: NSAccessibilityPriorityLevel.high.rawValue,
+                ]
+            )
+        }
     }
 
     @ViewBuilder
@@ -35,7 +49,7 @@ struct AppShellView: View {
         case .ready(let snapshot):
             LibraryRootSummaryView(snapshot: snapshot, error: model.rootFolderError)
         case .failed(let error):
-            StartupErrorView(error: error)
+            StartupErrorView(title: "Can't load the library", error: error)
         }
     }
 }
@@ -44,19 +58,33 @@ struct AppShellView: View {
 enum LibrarySummaryText {
     static func coverageText(_ coverage: IndexCoverage) -> String {
         let total = coverage.totalFolderCount
-        let partial = coverage.isPartial
-        if !partial {
+        if !coverage.isPartial {
             return "\(coverage.indexedFolderCount) of \(total) folders indexed"
         }
         if coverage.indexedFolderCount == 0
             && coverage.indexingFolderCount == 0
+            && coverage.staleFolderCount == 0
+            && coverage.notIndexedFolderCount > 0
             && coverage.activeJob == nil {
             return "Not indexed yet"
         }
-        if coverage.indexingFolderCount > 0 || coverage.activeJob != nil {
-            return "Partial coverage: \(coverage.indexedFolderCount) of \(total) folders indexed, indexing in progress"
+        let summary = "Partial coverage: \(coverage.indexedFolderCount) of \(total) folders indexed"
+        if let job = coverage.activeJob {
+            switch job.status {
+            case .running:
+                return "\(summary), indexing in progress"
+            case .queued:
+                return "\(summary), indexing queued"
+            case .interrupted:
+                return "\(summary), indexing interrupted"
+            case .completed:
+                break
+            }
         }
-        return "Partial coverage: \(coverage.indexedFolderCount) of \(total) folders indexed"
+        if coverage.indexingFolderCount > 0 {
+            return "\(summary), indexing in progress"
+        }
+        return summary
     }
 
     static func volumeText(_ status: VolumeStatus) -> String {
@@ -70,11 +98,12 @@ enum LibrarySummaryText {
 }
 
 private struct StartupErrorView: View {
+    let title: String
     let error: AppStartupError
 
     var body: some View {
         VStack(spacing: 8) {
-            Text("Can't open chidori")
+            Text(title)
                 .font(.title2.weight(.semibold))
             Text(error.userMessage)
                 .multilineTextAlignment(.center)
@@ -83,7 +112,7 @@ private struct StartupErrorView: View {
         .frame(maxWidth: 420)
         .padding(32)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Can't open chidori. \(error.userMessage)")
+        .accessibilityLabel("\(title). \(error.userMessage)")
     }
 }
 
