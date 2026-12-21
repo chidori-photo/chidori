@@ -311,6 +311,18 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var configuredState: ThumbnailState?
     private(set) var representedItemID: Int64?
 
+    override var isSelected: Bool {
+        didSet {
+            updateSelectionAppearance()
+        }
+    }
+
+    private func updateSelectionAppearance() {
+        thumbnailView.layer?.borderWidth = isSelected ? 2 : 0
+        thumbnailView.layer?.borderColor = isSelected ? NSColor.controlAccentColor.cgColor : nil
+        view.setAccessibilitySelected(isSelected)
+    }
+
     override func loadView() {
         let root = NSView()
         thumbnailView.imageScaling = .scaleProportionallyUpOrDown
@@ -373,6 +385,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         }
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.group)
+        updateSelectionAppearance()
 
         if item.isMissing {
             thumbnailView.image = placeholderImage(symbol: "exclamationmark.triangle")
