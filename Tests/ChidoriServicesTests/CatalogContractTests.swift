@@ -449,7 +449,8 @@ extension FakeCatalog: MediaTestSeeding {
             fileSize: existing.fileSize,
             modifiedAt: existing.modifiedAt,
             dateAdded: existing.dateAdded,
-            contentFingerprint: fingerprint
+            contentFingerprint: fingerprint,
+            isMissing: existing.isMissing
         )
     }
 }

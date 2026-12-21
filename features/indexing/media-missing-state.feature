@@ -25,11 +25,11 @@ Feature: Missing media items and external change state
 
   @persistence
   Scenario: Adopting a missing item at a new path validates identity and collisions
-    Given a missing item and a new path under its folder
+    Given a missing item and a new path directly under a target folder
     When I adopt the item with new metadata and a quick fingerprint
-    Then the item is present at the new path with the same ID, random key and date added
+    Then the item is present in that target folder at the new path with the same ID, random key and date added
     And adopting an unknown or non-missing item is rejected
-    And a canonical path collision, a misplaced path or an invalid identity field is rejected without mutation
+    And a canonical path collision, a misplaced or wrong-parent-spelling path or an invalid identity field is rejected without mutation
 
   @persistence
   Scenario: Marking a folder stale follows legal index state transitions

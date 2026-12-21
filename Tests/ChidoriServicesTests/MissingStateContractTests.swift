@@ -37,13 +37,19 @@ private func makeMissingDraft(
 }
 
 private func assertMissingStateContract(
-    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding
+    _ catalog: any CatalogStore & CatalogWriter & FolderTestSeeding & MediaTestSeeding
 ) throws {
     let root = try addMissingRoot(to: catalog)
     let child = try catalog.upsertFolder(
         volumeID: root.volumeID,
         parentID: root.id,
         path: try RelativePath("Library/2024"),
+        indexState: .notIndexed
+    )
+    let otherFolder = try catalog.upsertFolder(
+        volumeID: root.volumeID,
+        parentID: root.id,
+        path: try RelativePath("Library/Other"),
         indexState: .notIndexed
     )
     try catalog.upsertMediaItems([
@@ -74,10 +80,41 @@ private func assertMissingStateContract(
     #expect(markedA.isMissing)
     #expect(afterMark.first(where: { $0.id == itemB.id })?.isMissing == false)
 
+    // A fingerprint seeded while missing keeps the missing state.
+    let missingHash = String(repeating: "d", count: 64)
+    let missingFingerprint = try ContentFingerprint(fileSize: markedA.fileSize, sha256: missingHash)
+    try catalog.setContentFingerprint(
+        folderID: child.id,
+        canonicalKey: markedA.path.canonicalKey,
+        fingerprint: missingFingerprint
+    )
+    let seededMissing = try #require(
+        try catalog.mediaItems(inFolder: child.id).first(where: { $0.id == itemA.id })
+    )
+    #expect(seededMissing.isMissing)
+    #expect(seededMissing.contentFingerprint == missingFingerprint)
+
     // Adopting a non-missing item or an unknown item is rejected.
-    let beforeAdopt = markedA
+    let beforeAdopt = seededMissing
     #expect(throws: CatalogError.mediaItemNotMissing(itemB.id)) {
         _ = try catalog.adoptMissingMediaItem(itemB)
+    }
+    let presentFlag = try MediaItem(
+        id: beforeAdopt.id,
+        volumeID: beforeAdopt.volumeID,
+        folderID: beforeAdopt.folderID,
+        kind: beforeAdopt.kind,
+        path: try RelativePath("Library/2024/still-missing.jpg"),
+        randomKey: beforeAdopt.randomKey,
+        metadata: beforeAdopt.metadata,
+        fileSize: beforeAdopt.fileSize,
+        modifiedAt: beforeAdopt.modifiedAt,
+        dateAdded: beforeAdopt.dateAdded,
+        contentFingerprint: nil,
+        isMissing: true
+    )
+    #expect(throws: CatalogError.invalidMediaItem) {
+        _ = try catalog.adoptMissingMediaItem(presentFlag)
     }
     let unknownItem = try MediaItem(
         id: 999_999,
@@ -113,7 +150,7 @@ private func assertMissingStateContract(
     #expect(throws: CatalogError.invalidMediaItem) {
         _ = try catalog.adoptMissingMediaItem(misplaced)
     }
-    let changedIdentity = try MediaItem(
+    let changedRandomKey = try MediaItem(
         id: beforeAdopt.id,
         volumeID: beforeAdopt.volumeID,
         folderID: beforeAdopt.folderID,
@@ -127,20 +164,84 @@ private func assertMissingStateContract(
         contentFingerprint: nil
     )
     #expect(throws: CatalogError.invalidMediaItem) {
-        _ = try catalog.adoptMissingMediaItem(changedIdentity)
+        _ = try catalog.adoptMissingMediaItem(changedRandomKey)
+    }
+    let changedVolume = try MediaItem(
+        id: beforeAdopt.id,
+        volumeID: beforeAdopt.volumeID + 100,
+        folderID: beforeAdopt.folderID,
+        kind: .photo,
+        path: try RelativePath("Library/2024/moved.jpg"),
+        randomKey: beforeAdopt.randomKey,
+        metadata: beforeAdopt.metadata,
+        fileSize: beforeAdopt.fileSize,
+        modifiedAt: beforeAdopt.modifiedAt,
+        dateAdded: beforeAdopt.dateAdded,
+        contentFingerprint: nil
+    )
+    #expect(throws: CatalogError.invalidMediaItem) {
+        _ = try catalog.adoptMissingMediaItem(changedVolume)
+    }
+    let changedDateAdded = try MediaItem(
+        id: beforeAdopt.id,
+        volumeID: beforeAdopt.volumeID,
+        folderID: beforeAdopt.folderID,
+        kind: .photo,
+        path: try RelativePath("Library/2024/moved.jpg"),
+        randomKey: beforeAdopt.randomKey,
+        metadata: beforeAdopt.metadata,
+        fileSize: beforeAdopt.fileSize,
+        modifiedAt: beforeAdopt.modifiedAt,
+        dateAdded: beforeAdopt.dateAdded + 1,
+        contentFingerprint: nil
+    )
+    #expect(throws: CatalogError.invalidMediaItem) {
+        _ = try catalog.adoptMissingMediaItem(changedDateAdded)
+    }
+    let missingFolderCandidate = try MediaItem(
+        id: beforeAdopt.id,
+        volumeID: beforeAdopt.volumeID,
+        folderID: 999_999,
+        kind: .photo,
+        path: try RelativePath("Library/2024/moved.jpg"),
+        randomKey: beforeAdopt.randomKey,
+        metadata: beforeAdopt.metadata,
+        fileSize: beforeAdopt.fileSize,
+        modifiedAt: beforeAdopt.modifiedAt,
+        dateAdded: beforeAdopt.dateAdded,
+        contentFingerprint: nil
+    )
+    #expect(throws: CatalogError.folderNotFound(999_999)) {
+        _ = try catalog.adoptMissingMediaItem(missingFolderCandidate)
+    }
+    let wrongParentSpelling = try MediaItem(
+        id: beforeAdopt.id,
+        volumeID: beforeAdopt.volumeID,
+        folderID: beforeAdopt.folderID,
+        kind: .photo,
+        path: try RelativePath("library/2024/moved.jpg"),
+        randomKey: beforeAdopt.randomKey,
+        metadata: beforeAdopt.metadata,
+        fileSize: beforeAdopt.fileSize,
+        modifiedAt: beforeAdopt.modifiedAt,
+        dateAdded: beforeAdopt.dateAdded,
+        contentFingerprint: nil
+    )
+    #expect(throws: CatalogError.invalidMediaItem) {
+        _ = try catalog.adoptMissingMediaItem(wrongParentSpelling)
     }
     let stillMissing = try #require(
         try catalog.mediaItems(inFolder: child.id).first(where: { $0.id == itemA.id })
     )
     #expect(stillMissing == beforeAdopt)
 
-    // A new path already occupied by another item is a collision.
+    // A canonical collision with a different display spelling is rejected.
     let collisionItem = try MediaItem(
         id: beforeAdopt.id,
         volumeID: beforeAdopt.volumeID,
         folderID: beforeAdopt.folderID,
         kind: .photo,
-        path: itemB.path,
+        path: try RelativePath("Library/2024/B.JPG"),
         randomKey: beforeAdopt.randomKey,
         metadata: beforeAdopt.metadata,
         fileSize: beforeAdopt.fileSize,
@@ -155,15 +256,15 @@ private func assertMissingStateContract(
         _ = try catalog.adoptMissingMediaItem(collisionItem)
     }
 
-    // Adopting at a fresh path updates metadata/fingerprint and keeps identity.
+    // Adopting into a different folder updates the folder and keeps identity.
     let hash = String(repeating: "b", count: 64)
     let fingerprint = try ContentFingerprint(fileSize: 250, sha256: hash)
     let adoptedCandidate = try MediaItem(
         id: beforeAdopt.id,
         volumeID: beforeAdopt.volumeID,
-        folderID: beforeAdopt.folderID,
+        folderID: otherFolder.id,
         kind: .video,
-        path: try RelativePath("Library/2024/moved.mkv"),
+        path: try RelativePath("Library/Other/moved.mkv"),
         randomKey: beforeAdopt.randomKey,
         metadata: .video(try VideoMetadata(
             captureDate: 1_500,
@@ -179,16 +280,53 @@ private func assertMissingStateContract(
     )
     let adopted = try catalog.adoptMissingMediaItem(adoptedCandidate)
     #expect(adopted == adoptedCandidate)
-    let afterAdopt = try catalog.mediaItems(inFolder: child.id)
-    #expect(afterAdopt.count == 2)
-    let storedAdopted = try #require(afterAdopt.first(where: { $0.id == itemA.id }))
+    let childAfterAdopt = try catalog.mediaItems(inFolder: child.id)
+    #expect(childAfterAdopt.count == 1)
+    #expect(childAfterAdopt.first?.id == itemB.id)
+    let otherAfterAdopt = try catalog.mediaItems(inFolder: otherFolder.id)
+    #expect(otherAfterAdopt.count == 1)
+    let storedAdopted = try #require(otherAfterAdopt.first)
     #expect(storedAdopted == adoptedCandidate)
+    #expect(storedAdopted.folderID == otherFolder.id)
     #expect(storedAdopted.randomKey == itemA.randomKey)
     #expect(storedAdopted.dateAdded == itemA.dateAdded)
     #expect(!storedAdopted.isMissing)
     #expect(storedAdopted.contentFingerprint == fingerprint)
 
-    // A missing item restored at the same canonical path keeps identity.
+    // A missing item restored at the same canonical path keeps identity and
+    // its fingerprint only while file identity is unchanged.
+    try catalog.markMediaItemsMissing(ids: [itemB.id])
+    let itemBFingerprint = try ContentFingerprint(
+        fileSize: itemB.fileSize,
+        sha256: String(repeating: "e", count: 64)
+    )
+    try catalog.setContentFingerprint(
+        folderID: child.id,
+        canonicalKey: itemB.path.canonicalKey,
+        fingerprint: itemBFingerprint
+    )
+    let missingB = try #require(
+        try catalog.mediaItems(inFolder: child.id).first(where: { $0.id == itemB.id })
+    )
+    #expect(missingB.isMissing)
+    #expect(missingB.contentFingerprint == itemBFingerprint)
+    try catalog.upsertMediaItems([
+        try makeMissingDraft(
+            volumeID: root.volumeID,
+            folderID: child.id,
+            path: "Library/2024/b.jpg",
+            width: 222,
+            fileSize: itemB.fileSize,
+            modifiedAt: itemB.modifiedAt,
+            dateAdded: 9_999,
+            randomKey: 88
+        ),
+    ])
+    let restoredUnchangedIdentity = try #require(
+        try catalog.mediaItems(inFolder: child.id).first(where: { $0.id == itemB.id })
+    )
+    #expect(!restoredUnchangedIdentity.isMissing)
+    #expect(restoredUnchangedIdentity.contentFingerprint == itemBFingerprint)
     try catalog.markMediaItemsMissing(ids: [itemB.id])
     try catalog.upsertMediaItems([
         try makeMissingDraft(
@@ -210,6 +348,7 @@ private func assertMissingStateContract(
     #expect(restored.dateAdded == itemB.dateAdded)
     #expect(restored.fileSize == 150)
     #expect(restored.metadata == .photo(try PhotoMetadata(width: 222, height: 50)))
+    #expect(restored.contentFingerprint == nil)
 
     // Folder stale transition is legal from indexed and rejected from not-indexed.
     let staleTarget = try catalog.upsertFolder(

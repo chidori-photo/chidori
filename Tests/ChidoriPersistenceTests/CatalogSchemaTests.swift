@@ -570,6 +570,9 @@ private func insertIndexJob(
         try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM media_items")
     }
     #expect(mediaCount == 1)
+    let migratedItems = try catalog.mediaItems(inFolder: 1)
+    #expect(migratedItems.count == 1)
+    #expect(migratedItems.first?.isMissing == false)
 }
 
 @Test func reopeningCatalogPreservesFolderScopeAndInterruptedState() throws {
