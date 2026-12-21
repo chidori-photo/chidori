@@ -431,3 +431,25 @@ private struct LibrarySummaryPane: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("Library workspace") {
+    AppShellView(model: PreviewFixtures.makeModel())
+}
+
+#Preview("Add root folder") {
+    AppShellView(model: PreviewFixtures.makeNoRootModel())
+}
+
+#Preview("Startup failure") {
+    AppShellView(model: PreviewFixtures.makeStartupFailureModel())
+}
+
+#Preview("Library read failure") {
+    AppShellView(model: PreviewFixtures.makeLibraryFailureModel())
+}
+
+#Preview("Indexing in progress") {
+    AppShellView(model: PreviewFixtures.makeIndexingModel())
+}
+#endif

@@ -121,3 +121,31 @@ struct ColorLabelMenu: View {
         .accessibilityValue(ColorLabelText.labelText(for: label))
     }
 }
+
+#if DEBUG
+#Preview("Color label menu") {
+    VStack(alignment: .leading, spacing: 12) {
+        ForEach(ChidoriDomain.Label.allCases, id: \.self) { label in
+            ColorLabelMenu(
+                label: label,
+                isDisabled: false,
+                accessibilityName: "Folder color label",
+                onSelect: { _ in }
+            )
+        }
+        ColorLabelMenu(
+            label: nil,
+            isDisabled: false,
+            accessibilityName: "Folder color label",
+            onSelect: { _ in }
+        )
+        ColorLabelMenu(
+            label: .green,
+            isDisabled: true,
+            accessibilityName: "Folder color label",
+            onSelect: { _ in }
+        )
+    }
+    .padding(24)
+}
+#endif

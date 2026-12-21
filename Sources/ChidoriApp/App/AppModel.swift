@@ -57,6 +57,7 @@ final class AppModel {
     let pollInterval: Duration
     let scheduledRescanInterval: Duration
     let scheduledRescanRetryInterval: Duration
+    let scheduledRescansEnabled: Bool
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
     @ObservationIgnored let sortPreferenceStore: FolderSortPreferenceStore
     @ObservationIgnored let reshuffleSeedProvider: @Sendable () -> UInt64
@@ -95,6 +96,7 @@ final class AppModel {
         pollInterval: Duration = .milliseconds(400),
         scheduledRescanInterval: Duration = .seconds(24 * 60 * 60),
         scheduledRescanRetryInterval: Duration = .seconds(60),
+        scheduledRescansEnabled: Bool = true,
         thumbnailMemoryByteLimit: Int64 = 64 * 1024 * 1024,
         thumbnailMemoryCountLimit: Int = 4096,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = ThumbnailCacheSettingsStore(),
@@ -108,6 +110,7 @@ final class AppModel {
         self.pollInterval = pollInterval
         self.scheduledRescanInterval = scheduledRescanInterval
         self.scheduledRescanRetryInterval = scheduledRescanRetryInterval
+        self.scheduledRescansEnabled = scheduledRescansEnabled
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
         self.sortPreferenceStore = sortPreferenceStore
         self.reshuffleSeedProvider = reshuffleSeedProvider

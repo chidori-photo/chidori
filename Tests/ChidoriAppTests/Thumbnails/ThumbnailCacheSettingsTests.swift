@@ -35,6 +35,20 @@ private func makeSettingsDefaults() throws -> (UserDefaults, String) {
     #expect(ThumbnailCacheSettings.clamped(512 * 1_048_576).capBytes == 512 * 1_048_576)
 }
 
+@Test func ephemeralCacheSettingsStoreNeverTouchesUserDefaults() throws {
+    let custom = try ThumbnailCacheSettings(capBytes: 512 * 1_048_576)
+    let store = ThumbnailCacheSettingsStore.ephemeral()
+    #expect(store.load() == .default)
+    store.save(custom)
+    #expect(store.load() == custom)
+
+    let independent = ThumbnailCacheSettingsStore.ephemeral(initial: custom)
+    #expect(independent.load() == custom)
+    independent.save(.default)
+    #expect(independent.load() == .default)
+    #expect(store.load() == custom)
+}
+
 @Test func cacheSettingsStoreRoundTripsAndFallsBackForInvalidStoredValues() throws {
     let (defaults, suite) = try makeSettingsDefaults()
     defer { defaults.removePersistentDomain(forName: suite) }

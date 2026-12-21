@@ -50,3 +50,9 @@ struct ThumbnailCacheSettingsView: View {
         return "\(bytes) bytes"
     }
 }
+
+#if DEBUG
+#Preview("Thumbnail cache settings") {
+    ThumbnailCacheSettingsView(model: PreviewFixtures.makeModel())
+}
+#endif
