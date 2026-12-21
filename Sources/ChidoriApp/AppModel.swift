@@ -92,6 +92,20 @@ final class AppModel {
         }
     }
 
+    enum BrowserError: Error, Equatable, Sendable {
+        case folderNotFound
+        case loadFailed
+
+        var userMessage: String {
+            switch self {
+            case .folderNotFound:
+                return "That folder is no longer in the catalog. Choose another folder."
+            case .loadFailed:
+                return "Couldn't load this folder. Try again or reopen chidori."
+            }
+        }
+    }
+
     typealias Opener = @Sendable () throws -> AppEnvironment
 
     private(set) var phase: Phase = .opening
@@ -101,6 +115,10 @@ final class AppModel {
     private(set) var isIndexing = false
     private(set) var isChoosingIndexFolders = false
     private(set) var indexingError: IndexingActionError?
+    private(set) var folderRows: [LibraryFolderRow] = []
+    private(set) var selectedFolderID: Int64?
+    private(set) var folderContents: FolderContents?
+    private(set) var browserError: BrowserError?
 
     private let openEnvironment: Opener
     private let folderPicker: any FolderPicker
@@ -250,6 +268,10 @@ final class AppModel {
             return
         }
         await loadLibrary(using: environment)
+    }
+
+    /// Selects one known folder and loads its current cataloged items.
+    func selectFolder(_ folderID: Int64) async {
     }
 
     private func runIndexing(

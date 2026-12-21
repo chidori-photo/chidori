@@ -1,0 +1,40 @@
+Feature: Browse partial indexed results
+  Indexed results stay browsable while indexing continues. Unindexed and stale
+  folders are visibly labeled and never masquerade as empty folders.
+
+  @ui
+  Scenario: Displays the whole root folder and an unindexed folder state
+    Given a catalog with a root folder that is not indexed yet
+    When the library workspace opens
+    Then the root folder is selected
+    And it is shown as Not indexed with an action to index it
+    And its contents are not shown as an empty indexed folder
+
+  @ui
+  Scenario: Shows discovered folders and indexes one of them later
+    Given a root folder with a discovered Not indexed folder "Photos"
+    When the user opens "Photos" and chooses Index Folder
+    Then "Photos" is queued and indexed without indexing the rest of the root
+    And its indexed items are shown when indexing finishes
+
+  @ui
+  Scenario: Partial results are shown while indexing continues
+    Given a folder is indexing and already has indexed items
+    When the user views that folder
+    Then it is labeled as indexing
+    And the already indexed items remain visible
+    And coverage stays marked as partial until the job finishes
+
+  @ui
+  Scenario: A stale folder keeps its items but explains they may be out of date
+    Given an indexed folder became stale when indexing was paused
+    When the user views that folder
+    Then it is labeled Stale
+    And its cataloged items remain visible
+    And an action offers to index the folder again
+
+  @ui
+  Scenario: Folder list is ordered parent first
+    Given folders "Photos", "Photos/2024" and "Zebras" under the root
+    When the folder list is built
+    Then the list is root first, then children alphabetically, with nested folders indented under their parent

@@ -921,3 +921,186 @@ private final class MutableMountResolver: VolumeMountResolver, @unchecked Sendab
     #expect(snapshot.coverage?.notIndexedFolderCount == 1)
     #expect(snapshot.coverage?.activeJob == nil)
 }
+
+private final class SlowPathDecoder: ImageDecoder, @unchecked Sendable {
+    private let marker: String
+    private let delay: Duration
+
+    init(marker: String, delay: Duration = .seconds(10)) {
+        self.marker = marker
+        self.delay = delay
+    }
+
+    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+        if path.contains(marker) {
+            try await Task.sleep(for: delay)
+        }
+        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
+    }
+
+    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+        throw ImageDecodingError.unreadable
+    }
+}
+
+@MainActor
+@Test func appModelLoadsRootFolderAndDefaultsBrowserSelection() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite")
+    )
+    try addLibraryRoot(to: environment)
+    let root = try #require(try environment.catalogStore.rootFolder())
+    let model = AppModel(openEnvironment: { environment })
+    await model.start()
+
+    #expect(model.folderRows.count == 1)
+    #expect(model.folderRows.first?.folder.id == root.id)
+    #expect(model.folderRows.first?.depth == 0)
+    #expect(model.selectedFolderID == root.id)
+    #expect(model.folderContents?.folder.id == root.id)
+    #expect(model.folderContents?.folder.indexState == .notIndexed)
+    #expect(model.folderContents?.items.isEmpty == true)
+    #expect(model.browserError == nil)
+}
+
+@MainActor
+@Test func appModelShowsDiscoveredFoldersAndLoadsSelectedFolderItems() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library/Photos": [
+            FileEntry(name: "b.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+            FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+    ])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem
+    )
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexSubtrees.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
+    ])
+    _ = try await environment.indexer.runNextJob()
+    let photos = try #require(
+        try environment.catalogStore.folders().first { $0.path.displayPath == "Library/Photos" }
+    )
+    let root = try #require(try environment.catalogStore.rootFolder())
+
+    let model = AppModel(openEnvironment: { environment })
+    await model.start()
+    #expect(model.folderRows.map(\.folder.path.displayPath) == ["Library", "Library/Photos"])
+    #expect(model.folderRows.map(\.depth) == [0, 1])
+    #expect(model.selectedFolderID == root.id)
+    #expect(model.folderContents?.folder.indexState == .notIndexed)
+
+    await model.selectFolder(photos.id)
+    #expect(model.selectedFolderID == photos.id)
+    #expect(model.folderContents?.folder.id == photos.id)
+    #expect(model.folderContents?.folder.indexState == .indexed)
+    #expect(model.folderContents?.items.map(\.displayName) == ["a.jpg", "b.jpg"])
+    #expect(model.browserError == nil)
+
+    await model.selectFolder(999)
+    #expect(model.browserError == .folderNotFound)
+}
+
+@MainActor
+@Test func appModelShowsPartialResultsWhileIndexingAndStaleItemsAfterPause() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library": [
+            FileEntry(name: "root.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+            FileEntry(name: "Photos", kind: .directory, fileSize: nil, modifiedAt: 1_000),
+        ],
+        "/Volumes/Test/Library/Photos": [
+            FileEntry(name: "slow.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+    ])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        decoder: SlowPathDecoder(marker: "Library/Photos")
+    )
+    try addLibraryRoot(to: environment)
+    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    await model.start()
+
+    let task = Task { await model.indexEverything() }
+    await waitUntil {
+        model.folderContents?.items.map(\.displayName) == ["root.jpg"]
+            && model.folderRows.contains { $0.folder.path.displayPath == "Library/Photos" }
+    }
+    #expect(model.isIndexing)
+    #expect(model.folderContents?.folder.indexState == .indexing)
+    #expect(model.folderContents?.items.map(\.displayName) == ["root.jpg"])
+    let partial = try #require(try environment.getIndexCoverage.execute())
+    #expect(partial.isPartial)
+    #expect(partial.indexedFolderCount == 1)
+    #expect(partial.indexingFolderCount == 1)
+    #expect(model.folderRows.first { $0.folder.path.displayPath == "Library/Photos" }?.folder.indexState == .indexing)
+
+    model.cancelIndexing()
+    await task.value
+    #expect(!model.isIndexing)
+    #expect(model.indexingError == nil)
+    let childID = try #require(
+        model.folderRows.first { $0.folder.path.displayPath == "Library/Photos" }?.folder.id
+    )
+    await model.selectFolder(childID)
+    guard case .ready(let paused) = model.libraryState else {
+        Issue.record("expected paused snapshot")
+        return
+    }
+    #expect(paused.coverage?.activeJob?.status == .interrupted)
+    #expect(model.folderContents?.folder.indexState == .stale)
+    #expect(model.folderContents?.items.isEmpty == true)
+    #expect(model.browserError == nil)
+}
+
+@MainActor
+@Test func appModelShowsNotIndexedFolderAndIndexesItOnDemand() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library/Photos/2024": [
+            FileEntry(name: "old.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+        "/Volumes/Test/Library/Photos": [
+            FileEntry(name: "parent.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+            FileEntry(name: "2024", kind: .directory, fileSize: nil, modifiedAt: 1_000),
+        ],
+    ])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem
+    )
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexSubtrees.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos/2024")),
+    ])
+    _ = try await environment.indexer.runNextJob()
+    let folders = try environment.catalogStore.folders()
+    let photos = try #require(folders.first { $0.path.displayPath == "Library/Photos" })
+    #expect(photos.indexState == .notIndexed)
+
+    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    await model.start()
+    await model.selectFolder(photos.id)
+    #expect(model.folderContents?.folder.indexState == .notIndexed)
+    #expect(model.folderContents?.items.isEmpty == true)
+
+    await model.indexFolder(photos.id)
+    #expect(model.indexingError == nil)
+    #expect(model.selectedFolderID == photos.id)
+    #expect(model.folderContents?.folder.indexState == .indexed)
+    #expect(model.folderContents?.items.map(\.displayName) == ["parent.jpg"])
+    let root = try #require(try environment.catalogStore.rootFolder())
+    #expect(root.indexState == .notIndexed)
+    #expect(try environment.getIndexCoverage.execute().isPartial)
+}
