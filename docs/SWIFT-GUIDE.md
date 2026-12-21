@@ -219,6 +219,7 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 - Those `CFString`/`CFDictionary` types are toll-free bridged to Foundation `String`/`NSDictionary`; `as CFDictionary` is a bridge cast, not a runtime conversion loop.
 - `kCGImageSourceCreateThumbnailFromImageIfAbsent` lets ImageIO use an embedded preview instead of decoding the full image, which matters for RAW/HEIC/JPEG.
 - All ImageIO work is blocking C-level work; in production it must run off the main actor inside `ChidoriImaging`.
+- The `ThumbnailGenerator` port produces thumbnail JPEG bytes for photos and videos. `ChidoriImageDecoder` implements it: `ImageIOThumbnailGenerator` uses `kCGImageSourceCreateThumbnailFromImageIfAbsent`, `kCGImageSourceCreateThumbnailWithTransform` and `kCGImageSourceThumbnailMaxPixelSize` so embedded previews are reused, EXIF orientation is applied, small images are never upscaled, and output is encoded as baseline JPEG at the spec quality. `FFmpegVideoPosterGenerator` extracts one frame with `-frames:v 1`, bounds each scale axis with `min(max,iw)`/`min(max,ih)` so videos are not upscaled, writes JPEG to stdout (`image2pipe`), and maps process launch failure, timeout, cancellation and bounded-output overflow to typed errors. Unsupported media kinds fail with `ImageDecodingError.unsupported` without touching the file.
 
 ## Thumbnail cache keys and eviction
 

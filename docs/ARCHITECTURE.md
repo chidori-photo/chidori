@@ -62,7 +62,8 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `FileSystem` | Directory walking, stat, hashing, rename/move; fakeable for crash tests | `FileManager` and `rename()` |
 | `FolderLocationResolver` | Maps a selected folder path to a volume identity and volume-relative path | `SystemFolderLocationResolver` |
 | `CatalogStore` | Named catalog reads and writes; no SQL leaks to the core | GRDB + SQLite (WAL) |
-| `ImageDecoder` | Still thumbnails and technical image metadata; video poster frames and metadata via ffprobe/ffmpeg | ImageIO; ffprobe/ffmpeg |
+| `ImageDecoder` | Technical image metadata and video metadata via ImageIO/ffprobe | ImageIO; ffprobe |
+| `ThumbnailGenerator` | Thumbnail JPEG bytes for stills and videos at the versioned spec | `ChidoriImageDecoder` with ImageIO stills and ffmpeg video poster frames |
 | `Renderer` | Rendered previews with edits applied | Core Image |
 | `VolumeMonitor` | Mount, unmount and disconnect events for NAS volumes | `NSWorkspace` mount notifications |
 | `Clock` | Current time for date-added, cache access times and tests | System clock; fake clock in tests |
@@ -74,7 +75,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | GRDB + SQLite (WAL) | `CatalogStore` / the persistence side of `CatalogWriter` |
 | `FileManager` and `rename()` | `FileSystem` |
 | `SystemFolderLocationResolver` | `FolderLocationResolver` using mounted-volume identities |
-| ImageIO | `ImageDecoder` for stills |
+| ImageIO | `ImageDecoder` and `ThumbnailGenerator` for stills |
 | ffprobe/ffmpeg | Video metadata and poster frames in `ChidoriImaging` (decision [0002](decisions/0002-video-metadata-backend.md)) |
 | Core Image | `Renderer` |
 | `NSWorkspace` mount events | `VolumeMonitor` |
