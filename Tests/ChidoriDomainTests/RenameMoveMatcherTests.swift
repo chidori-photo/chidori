@@ -98,7 +98,7 @@ private func fingerprint(_ char: Character, size: Int64 = 100) throws -> Content
     #expect(throws: CatalogError.invalidContentFingerprint) {
         _ = try MissingMediaCandidate(itemID: 1, fileSize: 99, fingerprint: fp)
     }
-    #expect(throws: CatalogError.invalidContentFingerprint) {
+    #expect(throws: CatalogError.invalidMediaItem) {
         _ = try NewPathCandidate(path: try RelativePath("Library/a.jpg"), fileSize: -1, fingerprint: nil)
     }
     #expect(throws: CatalogError.invalidContentFingerprint) {

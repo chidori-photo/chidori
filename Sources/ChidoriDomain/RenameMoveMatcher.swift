@@ -25,7 +25,7 @@ public struct NewPathCandidate: Hashable, Sendable {
 
     public init(path: RelativePath, fileSize: Int64, fingerprint: ContentFingerprint?) throws {
         guard fileSize >= 0 else {
-            throw CatalogError.invalidContentFingerprint
+            throw CatalogError.invalidMediaItem
         }
         if let fingerprint, fingerprint.fileSize != fileSize {
             throw CatalogError.invalidContentFingerprint

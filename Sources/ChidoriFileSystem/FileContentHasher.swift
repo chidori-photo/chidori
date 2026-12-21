@@ -7,38 +7,54 @@ import ChidoriServices
 /// Quick content fingerprint adapter using POSIX reads and CryptoKit SHA-256.
 ///
 /// Reads at most three 64 KiB samples (head, middle and tail) for files larger
-/// than 192 KiB, or the whole file when it is no larger than that. Symlinks are
-/// rejected with `O_NOFOLLOW` and only regular files are accepted. Blocking I/O
+/// than 192 KiB, or the whole file when it is no larger than that. Symlinks
+/// are rejected with `O_NOFOLLOW`; `O_NONBLOCK` prevents opening a FIFO from
+/// hanging, and only regular files are accepted after `fstat`. Blocking I/O
 /// runs on a utility queue, never the main actor.
 public struct FileContentHasher: ContentHasher, Sendable {
     static let sampleSize = 65_536
+    private let operation: @Sendable (String) throws -> ContentFingerprint
 
-    public init() {}
+    public init() {
+        self.operation = { try Self.compute(atPath: $0) }
+    }
+
+    /// Internal test hook so tests can suspend or fail inside the blocking
+    /// read and verify cancellation behavior of the async wrapper.
+    init(operation: @escaping @Sendable (String) throws -> ContentFingerprint) {
+        self.operation = operation
+    }
 
     public func quickFingerprint(atPath path: String) async throws -> ContentFingerprint {
         try Task.checkCancellation()
-        let fingerprint = try await withCheckedThrowingContinuation {
-            (continuation: CheckedContinuation<ContentFingerprint, Error>) in
-            DispatchQueue.global(qos: .utility).async {
-                continuation.resume(with: Result { try Self.compute(atPath: path) })
+        do {
+            let fingerprint = try await withCheckedThrowingContinuation {
+                (continuation: CheckedContinuation<ContentFingerprint, Error>) in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(with: Result { try self.operation(path) })
+                }
             }
+            try Task.checkCancellation()
+            return fingerprint
+        } catch {
+            // Cancellation masks an I/O failure that occurred while the task
+            // was cancelled, and also covers synchronous failures after a
+            // post-await cancellation check.
+            try Task.checkCancellation()
+            throw error
         }
-        try Task.checkCancellation()
-        return fingerprint
     }
 
     static func compute(atPath path: String) throws -> ContentFingerprint {
-        let flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW
-        let descriptor = path.withCString { open($0, flags) }
-        guard descriptor >= 0 else {
-            throw mapErrno(errno)
-        }
+        let flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK
+        let descriptor = try openDescriptor(path: path, flags: flags)
+        // A read-only descriptor has no buffered writes to flush; all sampled
+        // bytes were read through pread before this point, so a deferred close
+        // error cannot change the fingerprint.
         defer { _ = close(descriptor) }
 
         var info = stat()
-        guard fstat(descriptor, &info) == 0 else {
-            throw mapErrno(errno)
-        }
+        try loadStat(descriptor, into: &info)
         guard (info.st_mode & S_IFMT) == S_IFREG else {
             throw ContentHashingError.notRegularFile
         }
@@ -72,12 +88,43 @@ public struct FileContentHasher: ContentHasher, Sendable {
             }
         }
 
+        // A file that changed size while sampled would yield a torn hash;
+        // reject it instead of storing a fingerprint for a different file.
+        var after = stat()
+        try loadStat(descriptor, into: &after)
+        guard (after.st_mode & S_IFMT) == S_IFREG,
+              Int64(after.st_size) == fileSize else {
+            throw ContentHashingError.ioFailure(EIO)
+        }
+
         let digest = hasher.finalize()
         let hex = digest.map { String(format: "%02x", $0) }.joined()
         do {
             return try ContentFingerprint(fileSize: fileSize, sha256: hex)
         } catch {
             throw ContentHashingError.ioFailure(EIO)
+        }
+    }
+
+    private static func openDescriptor(path: String, flags: Int32) throws -> Int32 {
+        while true {
+            let descriptor = path.withCString { open($0, flags) }
+            if descriptor >= 0 {
+                return descriptor
+            }
+            if errno == EINTR {
+                continue
+            }
+            throw mapErrno(errno)
+        }
+    }
+
+    private static func loadStat(_ descriptor: Int32, into info: inout stat) throws {
+        while fstat(descriptor, &info) != 0 {
+            if errno == EINTR {
+                continue
+            }
+            throw mapErrno(errno)
         }
     }
 
@@ -120,7 +167,7 @@ public struct FileContentHasher: ContentHasher, Sendable {
             return .notFound
         case EACCES, EPERM:
             return .permissionDenied
-        case ELOOP, EFTYPE:
+        case ELOOP, EFTYPE, EOPNOTSUPP:
             return .notRegularFile
         case ENODEV, ENXIO, ENOTCONN, ESTALE, EIO, ETIMEDOUT,
              EHOSTUNREACH, ENETUNREACH, EHOSTDOWN:
