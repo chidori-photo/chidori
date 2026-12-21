@@ -285,6 +285,16 @@ private final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.adoptMissingMediaItem(item)
     }
 
+    func applyRenameMoveAdoptions(
+        markingMissingIDs: [Int64],
+        adoptions: [RenameMoveAdoption]
+    ) throws -> [MediaItem] {
+        try base.applyRenameMoveAdoptions(
+            markingMissingIDs: markingMissingIDs,
+            adoptions: adoptions
+        )
+    }
+
     func markFolderStale(folderID: Int64) throws -> Folder {
         try base.markFolderStale(folderID: folderID)
     }
@@ -490,10 +500,17 @@ private func makeIndexer(
         fileSystem: fileSystem,
         decoder: decoder,
         mountResolver: resolvedMountResolver,
+        contentHasher: NoopContentHasher(),
         clock: FixedClock(value: 5_000),
         randomSeed: 7,
         batchSize: batchSize
     )
+}
+
+private struct NoopContentHasher: ContentHasher {
+    func quickFingerprint(atPath path: String) async throws -> ContentFingerprint {
+        throw ContentHashingError.notFound
+    }
 }
 
 private func jobStatus(_ database: CatalogDatabase, id: Int64) throws -> String? {
@@ -1207,6 +1224,7 @@ private func directory(_ name: String) -> FileEntry {
             mountResolver: TestMountResolver(
                 paths: [catalog.identity.canonicalKey: testCase.mount]
             ),
+            contentHasher: NoopContentHasher(),
             clock: FixedClock(value: 5_000),
             randomSeed: 7,
             // Non-positive batch sizes are clamped to 1.

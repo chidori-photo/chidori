@@ -125,9 +125,9 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
                 }
                 let fingerprint: ContentFingerprint?
                 if existing.fileSize == draft.fileSize && existing.modifiedAt == draft.modifiedAt {
-                    fingerprint = existing.contentFingerprint
+                    fingerprint = draft.contentFingerprint ?? existing.contentFingerprint
                 } else {
-                    fingerprint = nil
+                    fingerprint = draft.contentFingerprint
                 }
                 updatedItems[existing.id] = try MediaItem(
                     id: existing.id,
@@ -140,7 +140,8 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
                     fileSize: draft.fileSize,
                     modifiedAt: draft.modifiedAt,
                     dateAdded: existing.dateAdded,
-                    contentFingerprint: fingerprint
+                    contentFingerprint: fingerprint,
+                    isProvisional: draft.isProvisional
                 )
             } else {
                 let item = try MediaItem(
@@ -154,7 +155,8 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
                     fileSize: draft.fileSize,
                     modifiedAt: draft.modifiedAt,
                     dateAdded: draft.dateAdded,
-                    contentFingerprint: nil
+                    contentFingerprint: draft.contentFingerprint,
+                    isProvisional: draft.isProvisional
                 )
                 updatedItems[nextID] = item
                 nextID += 1
@@ -182,17 +184,70 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
                 modifiedAt: existing.modifiedAt,
                 dateAdded: existing.dateAdded,
                 contentFingerprint: existing.contentFingerprint,
-                isMissing: true
+                isMissing: true,
+                isProvisional: existing.isProvisional
             )
         }
         storedMediaItems = updatedItems
     }
 
     func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
-        guard !item.isMissing else {
+        var updatedItems = storedMediaItems
+        let adopted = try applyAdoption(
+            item,
+            removingProvisionalID: nil,
+            items: &updatedItems
+        )
+        storedMediaItems = updatedItems
+        return adopted
+    }
+
+    func applyRenameMoveAdoptions(
+        markingMissingIDs: [Int64],
+        adoptions: [RenameMoveAdoption]
+    ) throws -> [MediaItem] {
+        var updatedItems = storedMediaItems
+        for id in markingMissingIDs {
+            guard let existing = updatedItems[id] else {
+                throw CatalogError.mediaItemNotFound(id)
+            }
+            updatedItems[id] = try MediaItem(
+                id: existing.id,
+                volumeID: existing.volumeID,
+                folderID: existing.folderID,
+                kind: existing.kind,
+                path: existing.path,
+                randomKey: existing.randomKey,
+                metadata: existing.metadata,
+                fileSize: existing.fileSize,
+                modifiedAt: existing.modifiedAt,
+                dateAdded: existing.dateAdded,
+                contentFingerprint: existing.contentFingerprint,
+                isMissing: true,
+                isProvisional: existing.isProvisional
+            )
+        }
+        var results: [MediaItem] = []
+        for adoption in adoptions {
+            results.append(try applyAdoption(
+                adoption.item,
+                removingProvisionalID: adoption.removeProvisionalID,
+                items: &updatedItems
+            ))
+        }
+        storedMediaItems = updatedItems
+        return results
+    }
+
+    private func applyAdoption(
+        _ item: MediaItem,
+        removingProvisionalID: Int64?,
+        items: inout [Int64: MediaItem]
+    ) throws -> MediaItem {
+        guard !item.isMissing, !item.isProvisional else {
             throw CatalogError.invalidMediaItem
         }
-        guard let existing = storedMediaItems[item.id] else {
+        guard let existing = items[item.id] else {
             throw CatalogError.mediaItemNotFound(item.id)
         }
         guard existing.isMissing else {
@@ -210,8 +265,29 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
               item.path.isDirectChild(of: folder.path) else {
             throw CatalogError.invalidMediaItem
         }
-        if storedMediaItems.values.contains(where: {
+        if let removingProvisionalID {
+            guard removingProvisionalID != item.id else {
+                throw CatalogError.invalidMediaItem
+            }
+            guard let provisional = items[removingProvisionalID] else {
+                throw CatalogError.mediaItemNotFound(removingProvisionalID)
+            }
+            guard provisional.isProvisional,
+                  provisional.volumeID == item.volumeID,
+                  provisional.path.canonicalKey == item.path.canonicalKey else {
+                throw CatalogError.invalidMediaItem
+            }
+            guard provisional.path.hasSameDisplaySpelling(as: item.path) else {
+                throw CatalogError.pathCollision(
+                    volumeID: item.volumeID,
+                    canonicalKey: item.path.canonicalKey
+                )
+            }
+        }
+        let excludedProvisionalID = removingProvisionalID ?? -1
+        if items.values.contains(where: {
             $0.id != item.id
+                && $0.id != excludedProvisionalID
                 && $0.volumeID == item.volumeID
                 && $0.path.canonicalKey == item.path.canonicalKey
         }) {
@@ -220,7 +296,10 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
                 canonicalKey: item.path.canonicalKey
             )
         }
-        storedMediaItems[item.id] = item
+        if let removingProvisionalID {
+            items.removeValue(forKey: removingProvisionalID)
+        }
+        items[item.id] = item
         return item
     }
 
@@ -450,7 +529,8 @@ extension FakeCatalog: MediaTestSeeding {
             modifiedAt: existing.modifiedAt,
             dateAdded: existing.dateAdded,
             contentFingerprint: fingerprint,
-            isMissing: existing.isMissing
+            isMissing: existing.isMissing,
+            isProvisional: existing.isProvisional
         )
     }
 }

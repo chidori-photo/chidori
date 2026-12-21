@@ -47,6 +47,8 @@ public enum IndexingError: Error, Equatable, Sendable {
     case imageDecoderUnavailable
     /// The job's interruption could not be persisted; it may still be running.
     case interruptionFailed
+    /// A failed rescan could not mark its folder stale; it may still look indexed.
+    case staleUpdateFailed
 }
 
 /// Summary of one completed index job run.
