@@ -333,7 +333,7 @@ private func budget(high: Int64, low: Int64) throws -> ThumbnailCacheBudget {
     let generator = TestGenerator()
     let store = TestFileStore()
     let index = TestCacheIndex()
-    let service = try ThumbnailService(
+    let service = ThumbnailService(
         generator: generator,
         fileStore: store,
         cacheIndex: index,
@@ -380,7 +380,7 @@ private func budget(high: Int64, low: Int64) throws -> ThumbnailCacheBudget {
     let generator = TestGenerator()
     let store = TestFileStore()
     let index = TestCacheIndex()
-    let service = try ThumbnailService(
+    let service = ThumbnailService(
         generator: generator,
         fileStore: store,
         cacheIndex: index,
@@ -419,7 +419,7 @@ private func budget(high: Int64, low: Int64) throws -> ThumbnailCacheBudget {
     }
     let store = TestFileStore()
     let index = TestCacheIndex()
-    let service = try ThumbnailService(
+    let service = ThumbnailService(
         generator: generator,
         fileStore: store,
         cacheIndex: index,
@@ -457,7 +457,7 @@ private func budget(high: Int64, low: Int64) throws -> ThumbnailCacheBudget {
     }
     let store = TestFileStore()
     let index = TestCacheIndex()
-    let service = try ThumbnailService(
+    let service = ThumbnailService(
         generator: generator,
         fileStore: store,
         cacheIndex: index,
@@ -503,7 +503,7 @@ private func budget(high: Int64, low: Int64) throws -> ThumbnailCacheBudget {
     }
     let store = TestFileStore()
     let index = TestCacheIndex()
-    let service = try ThumbnailService(
+    let service = ThumbnailService(
         generator: generator,
         fileStore: store,
         cacheIndex: index,
@@ -540,7 +540,7 @@ private func budget(high: Int64, low: Int64) throws -> ThumbnailCacheBudget {
     }
     let store = TestFileStore()
     let index = TestCacheIndex()
-    let service = try ThumbnailService(
+    let service = ThumbnailService(
         generator: generator,
         fileStore: store,
         cacheIndex: index,
@@ -578,7 +578,7 @@ private func budget(high: Int64, low: Int64) throws -> ThumbnailCacheBudget {
     }
     let store = TestFileStore()
     let index = TestCacheIndex()
-    let service = try ThumbnailService(
+    let service = ThumbnailService(
         generator: generator,
         fileStore: store,
         cacheIndex: index,
@@ -610,7 +610,7 @@ private func budget(high: Int64, low: Int64) throws -> ThumbnailCacheBudget {
     }
     let store = TestFileStore()
     let index = TestCacheIndex()
-    let service = try ThumbnailService(
+    let service = ThumbnailService(
         generator: generator,
         fileStore: store,
         cacheIndex: index,
@@ -633,13 +633,15 @@ private func budget(high: Int64, low: Int64) throws -> ThumbnailCacheBudget {
 @Test func bundleEvictsLeastRecentlyUsedEntriesDownToLowWater() async throws {
     let clock = TestClock(1_000)
     let generator = TestGenerator { path, _, _ in
-        jpeg(tag: UInt8(path.count % 250))
+        let name = path.split(separator: "/").last.map(String.init) ?? path
+        let tag = UInt8((name.unicodeScalars.first?.value ?? 0) % 250)
+        return jpeg(tag: tag)
     }
     let store = TestFileStore()
     let index = TestCacheIndex()
     // Each generated JPEG is 9 bytes; high 22, low 18 evicts one entry
     // (the least recently accessed) when a third entry pushes the total to 27.
-    let service = try ThumbnailService(
+    let service = ThumbnailService(
         generator: generator,
         fileStore: store,
         cacheIndex: index,
@@ -678,7 +680,7 @@ private func budget(high: Int64, low: Int64) throws -> ThumbnailCacheBudget {
     }
     let store = TestFileStore()
     let index = TestCacheIndex()
-    let service = try ThumbnailService(
+    let service = ThumbnailService(
         generator: generator,
         fileStore: store,
         cacheIndex: index,
@@ -712,7 +714,7 @@ private func budget(high: Int64, low: Int64) throws -> ThumbnailCacheBudget {
     let generator = TestGenerator { _, _, _ in jpeg(tag: 5) }
     let store = TestFileStore()
     let index = TestCacheIndex()
-    let service = try ThumbnailService(
+    let service = ThumbnailService(
         generator: generator,
         fileStore: store,
         cacheIndex: index,
