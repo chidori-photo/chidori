@@ -7,17 +7,18 @@
 default:
     @just --list
 
-# Build the production package (debug).
+# Build the production package (debug). Fails if Package.resolved is out of
+# date; run `swift package resolve` after changing dependencies.
 build:
-    swift build
+    swift build --force-resolved-versions
 
 # Build the production package (release).
 build-release:
-    swift build -c release
+    swift build -c release --force-resolved-versions
 
 # Run the production Swift Testing suite.
 test:
-    swift test
+    swift test --force-resolved-versions
 
 # Build and test the production package; preferred check before committing.
 check: build test
@@ -30,6 +31,11 @@ check-pr-title title:
 lint-workflows:
     actionlint
     zizmor --no-progress .github/workflows
+
+# Test the CI helper scripts.
+test-scripts:
+    @bash scripts/tests/red-first.test.sh
+    @bash scripts/tests/changed-paths.test.sh
 
 # Verify the branch's first commit is a test: commit failing at runtime.
 red-first base="origin/main":

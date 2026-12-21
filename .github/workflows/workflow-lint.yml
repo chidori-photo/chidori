@@ -1,4 +1,5 @@
-# Lint GitHub Actions workflows and actions with actionlint and zizmor.
+# Lint GitHub Actions workflows and actions with actionlint and zizmor, and
+# test the CI helper scripts.
 # Runs when workflow files or their tooling change; not a required check yet.
 name: Workflow lint
 
@@ -47,3 +48,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: just lint-workflows
+
+      - name: Test CI scripts
+        run: just test-scripts
