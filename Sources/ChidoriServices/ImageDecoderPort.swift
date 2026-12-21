@@ -6,6 +6,8 @@ public enum ImageDecodingError: Error, Equatable, Sendable {
     case invalidMetadata
     case toolUnavailable
     case timedOut
+    /// Unsupported media kinds have no thumbnail and render a generic tile.
+    case unsupported
 }
 
 /// Port for technical metadata reading (and, from M2, thumbnails).
