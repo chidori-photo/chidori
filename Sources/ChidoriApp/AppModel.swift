@@ -3,7 +3,7 @@ import Observation
 import ChidoriDomain
 import ChidoriServices
 
-/// Main-actor startup and workspace state for the app shell.
+/// Main-actor startup, onboarding and indexing state for the app shell.
 @MainActor
 @Observable
 final class AppModel {
@@ -43,25 +43,82 @@ final class AppModel {
         }
     }
 
+    enum IndexingActionError: Error, Equatable, Sendable {
+        case folderLocation(FolderLocationError)
+        case invalidSelection
+        case notUnderRoot
+        case volumeMismatch
+        case volumeUnavailable
+        case volumeDisconnected
+        case decoderUnavailable
+        case interruptionFailed
+        case jobAlreadyActive
+        case failed
+
+        var userMessage: String {
+            switch self {
+            case .volumeUnavailable:
+                return "The volume isn't mounted. Mount it in Finder, then try again."
+            case .volumeDisconnected:
+                return "The volume disconnected while indexing. Reconnect it in Finder, then resume indexing."
+            case .folderLocation(.volumeNotMounted):
+                return "That volume isn't mounted. Mount it in Finder, then choose the folders again."
+            case .folderLocation(.volumeRootSelected), .folderLocation(.invalidFolderPath), .invalidSelection:
+                return "Choose folders inside the root folder, not the root folder or volume itself."
+            case .notUnderRoot:
+                return "That folder isn't inside the root folder. Choose folders inside it."
+            case .volumeMismatch:
+                return "That folder is on a different volume. Choose folders on the same volume as the root folder."
+            case .folderLocation(.unsupportedVolume):
+                return "This volume can't be used. Choose folders on the root folder's SMB share or local Mac volume."
+            case .decoderUnavailable:
+                return "Photo metadata tools aren't available. Check the chidori install, then resume indexing."
+            case .interruptionFailed:
+                return "chidori couldn't pause indexing safely. Reopen the app and check coverage before continuing."
+            case .jobAlreadyActive:
+                return "Indexing is already queued or running."
+            case .failed:
+                return "Indexing stopped unexpectedly. Check that the folder is still available, disk space, and permissions, then resume or try again."
+            }
+        }
+
+        var isVolumeAvailabilityError: Bool {
+            switch self {
+            case .volumeUnavailable, .volumeDisconnected:
+                return true
+            default:
+                return false
+            }
+        }
+    }
+
     typealias Opener = @Sendable () throws -> AppEnvironment
 
     private(set) var phase: Phase = .opening
     private(set) var libraryState: LibraryState = .loading
     private(set) var isAddingRootFolder = false
     private(set) var rootFolderError: RootFolderActionError?
+    private(set) var isIndexing = false
+    private(set) var isChoosingIndexFolders = false
+    private(set) var indexingError: IndexingActionError?
 
     private let openEnvironment: Opener
     private let folderPicker: any FolderPicker
+    private let pollInterval: Duration
     @ObservationIgnored private var environment: AppEnvironment?
+    @ObservationIgnored private var activeIndexTask: Task<IndexingReport?, Error>?
+    @ObservationIgnored private var cancelRequested = false
     @ObservationIgnored private var loadGeneration = 0
     private var hasStarted = false
 
     init(
         openEnvironment: @escaping Opener = { try AppEnvironment.openDefault() },
-        folderPicker: any FolderPicker = OpenPanelFolderPicker()
+        folderPicker: any FolderPicker = OpenPanelFolderPicker(),
+        pollInterval: Duration = .milliseconds(400)
     ) {
         self.openEnvironment = openEnvironment
         self.folderPicker = folderPicker
+        self.pollInterval = pollInterval
     }
 
     /// Starts the one-time catalog open; later calls are no-ops.
@@ -92,7 +149,7 @@ final class AppModel {
     /// cannot open a second panel or start a parallel add. Cancelling leaves
     /// any prior error untouched.
     func addRootFolder() async {
-        guard !isAddingRootFolder, let environment else {
+        guard !isAddingRootFolder, !isIndexing, !isChoosingIndexFolders, let environment else {
             return
         }
         isAddingRootFolder = true
@@ -126,6 +183,187 @@ final class AppModel {
         }
     }
 
+    /// Queues a whole-root job and runs it in the background.
+    func indexEverything() async {
+        await runIndexing { environment in
+            _ = try environment.chooseIndexScope.execute(.everything)
+        }
+    }
+
+    /// Resumes the active queued or interrupted job without changing its scope.
+    func resumeIndexing() async {
+        await runIndexing(choose: nil)
+    }
+
+    /// Queues and runs only folders that are not indexed yet or are stale.
+    func indexRemaining() async {
+        await runIndexing { environment in
+            _ = try environment.chooseIndexScope.executeRemaining()
+        }
+    }
+
+    /// Queues and runs one known folder subtree.
+    func indexFolder(_ folderID: Int64) async {
+        await runIndexing { environment in
+            let scope = try IndexScope.folders([folderID])
+            _ = try environment.chooseIndexScope.execute(scope)
+        }
+    }
+
+    /// Opens the native multi-folder picker, resolves chosen subfolders under
+    /// the root, and queues them as the explicit scope before indexing.
+    func chooseFoldersToIndex() async {
+        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, environment != nil else {
+            return
+        }
+        isChoosingIndexFolders = true
+        let urls = folderPicker.chooseFolders()
+        isChoosingIndexFolders = false
+        guard !urls.isEmpty else {
+            return
+        }
+        let paths = urls.map(\.path)
+        await runIndexing { environment in
+            let resolver = environment.folderLocationResolver
+            var locations: [FolderLocation] = []
+            locations.reserveCapacity(paths.count)
+            for path in paths {
+                locations.append(try resolver.location(forFolderAtPath: path))
+            }
+            _ = try environment.chooseIndexSubtrees.execute(locations)
+        }
+    }
+
+    /// Asks the running index job to pause; the catalog interrupts it and marks
+    /// in-progress folders stale so it can resume later.
+    ///
+    /// If the scope write is still in flight, the queued job is kept and shown
+    /// as queued/resumable instead of being started.
+    func cancelIndexing() {
+        cancelRequested = true
+        activeIndexTask?.cancel()
+    }
+
+    /// Reloads the snapshot, for example after the user remounts a volume.
+    func refreshLibrary() async {
+        guard let environment else {
+            return
+        }
+        await loadLibrary(using: environment)
+    }
+
+    private func runIndexing(
+        choose: (@Sendable (AppEnvironment) throws -> Void)?
+    ) async {
+        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, let environment else {
+            return
+        }
+        isIndexing = true
+        cancelRequested = false
+        indexingError = nil
+        defer {
+            activeIndexTask = nil
+            cancelRequested = false
+            isIndexing = false
+        }
+
+        do {
+            if let choose {
+                try await Task.detached(priority: .userInitiated) {
+                    try choose(environment)
+                }.value
+                // Publish the queued scope before starting so the panel can
+                // already show queued coverage and job status.
+                await loadLibrary(using: environment)
+            }
+            // A pause requested while the picker or scope write was in flight
+            // must not start the job afterwards.
+            if cancelRequested {
+                throw CancellationError()
+            }
+            try Task.checkCancellation()
+            let task = Task.detached(priority: .userInitiated) {
+                try await environment.indexer.runNextJob()
+            }
+            activeIndexTask = task
+            let poller = startProgressPolling(using: environment)
+            defer { poller.cancel() }
+            do {
+                _ = try await task.value
+            } catch {
+                poller.cancel()
+                await poller.value
+                throw error
+            }
+            poller.cancel()
+            await poller.value
+            await loadLibrary(using: environment)
+        } catch is CancellationError {
+            await loadLibrary(using: environment)
+        } catch {
+            indexingError = mapIndexingError(error)
+            await loadLibrary(using: environment)
+        }
+    }
+
+    /// Polls the catalog off the main actor while a job runs so coverage and
+    /// folder counts update live without rewalking or blocking the window.
+    private func startProgressPolling(using environment: AppEnvironment) -> Task<Void, Never> {
+        let interval = pollInterval
+        return Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: interval)
+                } catch {
+                    break
+                }
+                guard !Task.isCancelled else {
+                    break
+                }
+                await self?.loadLibrary(using: environment)
+            }
+        }
+    }
+
+    private func mapIndexingError(_ error: Error) -> IndexingActionError {
+        if let locationError = error as? FolderLocationError {
+            return .folderLocation(locationError)
+        }
+        if let subtreeError = error as? IndexSubtreeError {
+            switch subtreeError {
+            case .volumeMismatch:
+                return .volumeMismatch
+            case .notUnderRoot:
+                return .notUnderRoot
+            case .noFoldersSelected, .rootFolderSelected:
+                return .invalidSelection
+            }
+        }
+        if let indexing = error as? IndexingError {
+            switch indexing {
+            case .volumeUnavailable:
+                return .volumeUnavailable
+            case .volumeDisconnected:
+                return .volumeDisconnected
+            case .imageDecoderUnavailable:
+                return .decoderUnavailable
+            case .interruptionFailed, .staleUpdateFailed:
+                return .interruptionFailed
+            case .fileSystemFailure:
+                return .failed
+            }
+        }
+        if let catalogError = error as? CatalogError {
+            switch catalogError {
+            case .indexJobAlreadyActive:
+                return .jobAlreadyActive
+            default:
+                return .failed
+            }
+        }
+        return .failed
+    }
+
     private func loadLibrary(using environment: AppEnvironment) async {
         loadGeneration += 1
         let generation = loadGeneration
@@ -135,6 +373,11 @@ final class AppModel {
             }.value
             guard generation == loadGeneration else {
                 return
+            }
+            if snapshot.volumeStatus?.availability == .available,
+               let error = indexingError,
+               error.isVolumeAvailabilityError {
+                indexingError = nil
             }
             libraryState = snapshot.rootFolder == nil ? .noRootFolder : .ready(snapshot)
         } catch {

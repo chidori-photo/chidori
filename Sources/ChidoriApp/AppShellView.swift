@@ -23,18 +23,25 @@ struct AppShellView: View {
         .frame(minWidth: 720, minHeight: 480)
         .task { await model.start() }
         .onChange(of: model.rootFolderError) { _, error in
-            guard let message = error?.userMessage else {
-                return
-            }
-            NSAccessibility.post(
-                element: NSApp as Any,
-                notification: .announcementRequested,
-                userInfo: [
-                    .announcement: message,
-                    .priority: NSAccessibilityPriorityLevel.high.rawValue,
-                ]
-            )
+            announce(error?.userMessage)
         }
+        .onChange(of: model.indexingError) { _, error in
+            announce(error?.userMessage)
+        }
+    }
+
+    private func announce(_ message: String?) {
+        guard let message else {
+            return
+        }
+        NSAccessibility.post(
+            element: NSApp as Any,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: message,
+                .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ]
+        )
     }
 
     @ViewBuilder
@@ -47,7 +54,11 @@ struct AppShellView: View {
         case .noRootFolder:
             AddRootFolderView(model: model)
         case .ready(let snapshot):
-            LibraryRootSummaryView(snapshot: snapshot, error: model.rootFolderError)
+            LibraryRootSummaryView(
+                model: model,
+                snapshot: snapshot,
+                error: model.rootFolderError
+            )
         case .failed(let error):
             StartupErrorView(title: "Can't load the library", error: error)
         }
@@ -87,12 +98,29 @@ enum LibrarySummaryText {
         return summary
     }
 
+    static func coverageDetails(_ coverage: IndexCoverage) -> String {
+        "Indexed \(coverage.indexedFolderCount) · Indexing \(coverage.indexingFolderCount) · Stale \(coverage.staleFolderCount) · Not indexed \(coverage.notIndexedFolderCount) · Remaining \(coverage.remainingFolderCount)"
+    }
+
+    static func jobStatusText(_ job: IndexJob) -> String {
+        switch job.status {
+        case .queued:
+            return "Indexing is queued."
+        case .running:
+            return "Indexing is running."
+        case .interrupted:
+            return "Indexing is paused. Resume to continue where it stopped."
+        case .completed:
+            return "Indexing is complete."
+        }
+    }
+
     static func volumeText(_ status: VolumeStatus) -> String {
         switch status.availability {
         case .available:
             return "Volume available"
         case .unavailable:
-            return "Volume unavailable. Mount it in Finder, then reopen chidori."
+            return "Volume unavailable. Mount it in Finder, then choose Check Volume Again."
         }
     }
 }
@@ -153,32 +181,160 @@ private struct AddRootFolderView: View {
 }
 
 private struct LibraryRootSummaryView: View {
+    let model: AppModel
     let snapshot: LibrarySnapshot
     let error: AppModel.RootFolderActionError?
 
+    private var volumeAvailable: Bool {
+        snapshot.volumeStatus?.availability != .unavailable
+    }
+
+    private var actionsDisabled: Bool {
+        model.isIndexing || model.isChoosingIndexFolders || model.isAddingRootFolder || !volumeAvailable
+    }
+
     var body: some View {
-        VStack(spacing: 8) {
-            Text(snapshot.rootFolder?.path.displayPath ?? "Library")
-                .font(.title2.weight(.semibold))
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(snapshot.rootFolder?.path.displayPath ?? "Library")
+                    .font(.title2.weight(.semibold))
+                if let status = snapshot.volumeStatus {
+                    Text(LibrarySummaryText.volumeText(status))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             if let coverage = snapshot.coverage {
-                Text(LibrarySummaryText.coverageText(coverage))
-                    .font(.callout)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Index Coverage")
+                        .font(.headline)
+                    Text(LibrarySummaryText.coverageText(coverage))
+                        .font(.callout)
+                        .monospacedDigit()
+                    Text(LibrarySummaryText.coverageDetails(coverage))
+                        .font(.callout)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(LibrarySummaryText.coverageDetails(coverage))
+                    if let job = coverage.activeJob {
+                        if model.isIndexing {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .accessibilityLabel("Indexing in progress")
+                                Text("Indexing is running.")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else {
+                            Text(LibrarySummaryText.jobStatusText(job))
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: 560, alignment: .leading)
+                .background(.quaternary.opacity(0.35), in: Rectangle())
+                .overlay(Rectangle().strokeBorder(.separator, lineWidth: 1))
+                .accessibilityElement(children: .contain)
+
+                controls(for: coverage)
             }
-            if let status = snapshot.volumeStatus {
-                Text(LibrarySummaryText.volumeText(status))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
+
             if let error {
                 Text(error.userMessage)
                     .font(.callout)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 420)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: 560, alignment: .leading)
                     .accessibilityLabel(error.userMessage)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(32)
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func controls(for coverage: IndexCoverage) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if model.isIndexing {
+                Button("Pause Indexing") {
+                    model.cancelIndexing()
+                }
+                .controlSize(.large)
+                .accessibilityLabel("Pause Indexing")
+                .accessibilityHint("Stops indexing and marks in-progress folders stale so indexing can resume later.")
+            } else if let job = coverage.activeJob {
+                Button("Resume Indexing") {
+                    Task { await model.resumeIndexing() }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(actionsDisabled)
+                .accessibilityLabel("Resume Indexing")
+                .accessibilityHint("Continues the queued or paused index job without changing its scope.")
+                if job.status == .running {
+                    Text("A previous indexing run did not finish cleanly. Resume recovers it safely.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                let remaining = coverage.notIndexedFolderCount + coverage.staleFolderCount
+                if coverage.indexedFolderCount == 0 && remaining > 0 {
+                    Button("Index Everything") {
+                        Task { await model.indexEverything() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(actionsDisabled)
+                    .accessibilityLabel("Index Everything")
+                    .accessibilityHint("Indexes the whole root folder and its subfolders.")
+                } else if remaining > 0 {
+                    Button("Index Remaining") {
+                        Task { await model.indexRemaining() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(actionsDisabled)
+                    .accessibilityLabel("Index Remaining")
+                    .accessibilityHint("Indexes only folders that are not indexed or are stale.")
+                    Button("Index Everything") {
+                        Task { await model.indexEverything() }
+                    }
+                    .controlSize(.large)
+                    .disabled(actionsDisabled)
+                    .accessibilityLabel("Index Everything")
+                    .accessibilityHint("Reindexes every known folder from the root.")
+                } else {
+                    Button("Reindex Everything") {
+                        Task { await model.indexEverything() }
+                    }
+                    .controlSize(.large)
+                    .disabled(actionsDisabled)
+                    .accessibilityLabel("Reindex Everything")
+                    .accessibilityHint("Reindexes every known folder from the root.")
+                }
+                Button("Choose Folders...") {
+                    Task { await model.chooseFoldersToIndex() }
+                }
+                .controlSize(.large)
+                .disabled(actionsDisabled)
+                .accessibilityLabel("Choose Folders")
+                .accessibilityHint("Choose one or more folders inside the root folder to index first.")
+            }
+            if !volumeAvailable && !model.isIndexing {
+                Text("Mount the volume in Finder before indexing.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Button("Check Volume Again") {
+                    Task { await model.refreshLibrary() }
+                }
+                .controlSize(.large)
+                .accessibilityLabel("Check Volume Again")
+                .accessibilityHint("Reloads whether the root volume is mounted.")
+            }
+        }
     }
 }

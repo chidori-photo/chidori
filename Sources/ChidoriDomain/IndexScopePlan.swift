@@ -74,7 +74,7 @@ public struct IndexScopePlan: Hashable, Sendable {
                     )
                 }
             } else {
-                guard folder.indexState == .indexing else {
+                guard folder.indexState == .indexing || folder.indexState == .indexed else {
                     throw CatalogError.invalidIndexScopePlan
                 }
             }
