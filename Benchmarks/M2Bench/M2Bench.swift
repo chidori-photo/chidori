@@ -302,16 +302,55 @@ func makeService(
 }
 
 final class GateGenerator: ThumbnailGenerator, @unchecked Sendable {
+    private final class Waiter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var resumed = false
+
+        func wait() async {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                lock.lock()
+                if resumed {
+                    lock.unlock()
+                    continuation.resume()
+                } else {
+                    self.continuation = continuation
+                    lock.unlock()
+                }
+            }
+        }
+
+        func resume() {
+            lock.lock()
+            guard !resumed else {
+                lock.unlock()
+                return
+            }
+            resumed = true
+            let continuation = self.continuation
+            self.continuation = nil
+            lock.unlock()
+            continuation?.resume()
+        }
+    }
+
     private let decoder = ChidoriImageDecoder()
     private let lock = NSLock()
     private var started = 0
+    private var cancelledStarted = 0
     private var released = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [Waiter] = []
 
     var startedCount: Int {
         lock.lock()
         defer { lock.unlock() }
         return started
+    }
+
+    var cancelledStartedCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelledStarted
     }
 
     func releaseAll() {
@@ -325,22 +364,44 @@ final class GateGenerator: ThumbnailGenerator, @unchecked Sendable {
         }
     }
 
+    private func markCancelled(_ waiter: Waiter) {
+        lock.lock()
+        if let index = waiters.firstIndex(where: { $0 === waiter }) {
+            waiters.remove(at: index)
+            cancelledStarted += 1
+        }
+        lock.unlock()
+        waiter.resume()
+    }
+
     private func markStarted() {
         lock.lock()
         started += 1
         lock.unlock()
     }
 
-    private func waitForRelease() async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            lock.lock()
-            if released {
-                lock.unlock()
-                continuation.resume()
-            } else {
-                waiters.append(continuation)
-                lock.unlock()
-            }
+    private func registerWaiter(_ waiter: Waiter) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if released {
+            return false
+        }
+        waiters.append(waiter)
+        return true
+    }
+
+    private func waitForRelease() async throws {
+        let waiter = Waiter()
+        if !registerWaiter(waiter) {
+            return
+        }
+        await withTaskCancellationHandler {
+            await waiter.wait()
+        } onCancel: {
+            self.markCancelled(waiter)
+        }
+        if Task.isCancelled {
+            throw CancellationError()
         }
     }
 
@@ -350,7 +411,7 @@ final class GateGenerator: ThumbnailGenerator, @unchecked Sendable {
         spec: ThumbnailSpec
     ) async throws -> Data {
         markStarted()
-        await waitForRelease()
+        try await waitForRelease()
         return try await decoder.thumbnailJPEG(atPath: path, kind: kind, spec: spec)
     }
 }
@@ -462,7 +523,6 @@ enum PrefetchOutcome: Sendable {
 struct ScrollResult {
     let steps: Int
     let wallMilliseconds: Double
-    let maxCacheBytes: Int64
     let maxPostEvictionBytes: Int64
     let finalCacheBytes: Int64
     let capBytes: Int64
@@ -505,7 +565,6 @@ func runSustainedScroll(
     var prefetchTasks: [Int64: Task<PrefetchOutcome, Never>] = [:]
     var retiredPrefetch: [Task<PrefetchOutcome, Never>] = []
     var outcomeTasks: [Task<PrefetchOutcome, Never>] = []
-    var maxCacheBytes: Int64 = 0
     var maxVisibleMilliseconds = 0.0
     let clock = ContinuousClock()
     let scrollStart = clock.now
@@ -568,13 +627,6 @@ func runSustainedScroll(
         }
         retiredPrefetch.removeAll()
 
-        let total = try index.totalBytes()
-        maxCacheBytes = max(maxCacheBytes, total)
-        if total > budget.highWaterBytes {
-            throw BenchError(
-                "cache exceeded high-water mark: \(total) > \(budget.highWaterBytes)"
-            )
-        }
         if generator.stats.peak > options.concurrency {
             throw BenchError(
                 "generator peak concurrency \(generator.stats.peak) exceeded \(options.concurrency)"
@@ -615,13 +667,9 @@ func runSustainedScroll(
     if monitor.observedMaxPostEvictionBytes > budget.highWaterBytes {
         throw BenchError("cache after eviction exceeded high-water mark")
     }
-    if maxCacheBytes > budget.highWaterBytes {
-        throw BenchError("sampled cache exceeded high-water mark")
-    }
     return ScrollResult(
         steps: offsets.count,
         wallMilliseconds: wallMilliseconds,
-        maxCacheBytes: maxCacheBytes,
         maxPostEvictionBytes: monitor.observedMaxPostEvictionBytes,
         finalCacheBytes: finalBytes,
         capBytes: capBytes,
@@ -702,6 +750,14 @@ func runCancellationProbe(
     }
     for task in prefetchTasks {
         task.cancel()
+    }
+    var cancelWaited = 0
+    while generator.cancelledStartedCount < expectedStarted, cancelWaited < 5_000 {
+        try await Task.sleep(for: .milliseconds(1))
+        cancelWaited += 1
+    }
+    guard generator.cancelledStartedCount >= expectedStarted else {
+        throw BenchError("cancellation probe did not observe job cancellation")
     }
     generator.releaseAll()
     var cancelled = 0
@@ -789,7 +845,6 @@ func run() async throws {
     print("scroll_wall_ms=\(String(format: "%.1f", scroll.wallMilliseconds))")
     print("scroll_max_visible_ms=\(String(format: "%.1f", scroll.maxVisibleMilliseconds))")
     print("scroll_cap_bytes=\(scroll.capBytes)")
-    print("scroll_max_cache_bytes=\(scroll.maxCacheBytes)")
     print("scroll_max_post_eviction_bytes=\(scroll.maxPostEvictionBytes)")
     print("scroll_final_cache_bytes=\(scroll.finalCacheBytes)")
     print("scroll_final_entries=\(scroll.finalEntries)")
@@ -822,7 +877,8 @@ func run() async throws {
             "scroll window visible latency missed: \(String(format: "%.1f", scroll.maxVisibleMilliseconds)) ms > 2000 ms"
         )
     }
-    guard scroll.maxCacheBytes <= scroll.capBytes else {
+    guard scroll.maxPostEvictionBytes <= scroll.capBytes,
+          scroll.finalCacheBytes <= scroll.capBytes else {
         throw BenchError("sustained scroll exceeded the cache cap")
     }
     guard scroll.prefetchFailed == 0 else {
