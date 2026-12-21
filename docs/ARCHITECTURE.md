@@ -60,7 +60,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | Port | Purpose | Real adapter |
 |---|---|---|
 | `FileSystem` | Directory walking, stat, hashing, rename/move; fakeable for crash tests | `FileManager` and `rename()` |
-| `FolderLocationResolver` | Maps a selected folder path to a volume identity and volume-relative path | Mounted-volume identity lookup in `ChidoriFileSystem` |
+| `FolderLocationResolver` | Maps a selected folder path to a volume identity and volume-relative path | `SystemFolderLocationResolver` |
 | `CatalogStore` | Named catalog reads and writes; no SQL leaks to the core | GRDB + SQLite (WAL) |
 | `ImageDecoder` | Still thumbnails and technical image metadata; video poster frames and metadata via ffprobe/ffmpeg | ImageIO; ffprobe/ffmpeg |
 | `Renderer` | Rendered previews with edits applied | Core Image |
@@ -73,6 +73,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 |---|---|
 | GRDB + SQLite (WAL) | `CatalogStore` / the persistence side of `CatalogWriter` |
 | `FileManager` and `rename()` | `FileSystem` |
+| `SystemFolderLocationResolver` | `FolderLocationResolver` using mounted-volume identities |
 | ImageIO | `ImageDecoder` for stills |
 | ffprobe/ffmpeg | Video metadata and poster frames in `ChidoriImaging` (decision [0002](decisions/0002-video-metadata-backend.md)) |
 | Core Image | `Renderer` |
@@ -198,6 +199,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Volume | A storage location tracked by a stable ID; `GetVolumeStatus` reports whether its mount path currently resolves (`available`/`unavailable`). Mount path is session data; a future `VolumeMonitor` adds mount notifications. |
 | Volume availability | Whether the catalog's root volume currently resolves to an absolute, usable mount path: `available` or `unavailable`. Distinct from folder index state and from a missing media file. |
 | Folder | A directory in the root-folder tree; subfolders can appear as tiles before media items in the grid. Unindexed folders are shown as Not indexed, not as empty folders. |
+| Folder location | A selected folder expressed as its containing volume identity plus a `RelativePath` from that volume's mount root; the display spelling is preserved. |
 | Catalog | The local SQLite database on the Mac's SSD; the source of truth for everything the user adds. Never stored on the NAS. |
 | Media item | One indexed regular non-junk file: a photo, video or unsupported file. |
 | Photo / still | A supported still image (JPEG, PNG, GIF, WebP, PSD, HEIC/HEIF) that can produce a thumbnail. |
