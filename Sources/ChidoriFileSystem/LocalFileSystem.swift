@@ -108,10 +108,14 @@ public struct LocalFileSystem: FileSystem, Sendable {
         if values.isRegularFile == true {
             return .regularFile
         }
-        if values.isSymbolicLink != nil || values.isDirectory != nil || values.isRegularFile != nil {
-            return .other
+        // Only classify as `.other` when all three prefetched type keys are
+        // present and false; a partial prefetch must fall back to attributes.
+        guard values.isSymbolicLink != nil,
+              values.isDirectory != nil,
+              values.isRegularFile != nil else {
+            return nil
         }
-        return nil
+        return .other
     }
 
     private static func entry(
