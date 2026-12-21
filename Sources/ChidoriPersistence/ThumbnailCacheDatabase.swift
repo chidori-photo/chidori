@@ -1,0 +1,255 @@
+import Foundation
+import GRDB
+import ChidoriDomain
+import ChidoriServices
+
+/// Separate disposable SQLite database for the thumbnail cache index.
+///
+/// Decision 0010 keeps this cache index outside the catalog and its backups.
+/// The schema stores the version fields needed to rebuild a `ThumbnailSpec`
+/// and the access time used for LRU eviction.
+public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
+    private let dbQueue: DatabaseQueue
+
+    public init(path: String) throws {
+        do {
+            let queue = try DatabaseQueue(path: path)
+            try Self.migrator.migrate(queue)
+            self.dbQueue = queue
+        } catch let error as ThumbnailCacheError {
+            throw error
+        } catch {
+            throw ThumbnailCacheError.storageFailure
+        }
+    }
+
+    private static var migrator: DatabaseMigrator {
+        var migrator = DatabaseMigrator()
+        migrator.registerMigration("thumbnail_cache_v1") { db in
+            try db.create(table: "thumbnail_cache", options: [.strict]) { table in
+                table.column("key", .text).notNull().primaryKey()
+                    .check { length($0) == 64 }
+                table.column("item_id", .integer).notNull().check { $0 > 0 }
+                table.column("spec_version", .integer).notNull().check { $0 > 0 }
+                table.column("spec_format", .text).notNull()
+                    .check { $0 == "jpeg-baseline" }
+                table.column("spec_max_pixel_size", .integer).notNull()
+                    .check { $0 >= 1 && $0 <= 16_384 }
+                table.column("spec_jpeg_quality_bits", .integer).notNull()
+                table.column("renderer_version", .integer).notNull().check { $0 > 0 }
+                table.column("edit_version", .integer).notNull().check { $0 >= 0 }
+                table.column("file_size", .integer).notNull().check { $0 > 0 }
+                table.column("last_access", .integer).notNull().check { $0 >= 0 }
+            }
+            try db.create(indexOn: "thumbnail_cache", columns: ["last_access", "key"])
+        }
+        return migrator
+    }
+
+    public func entry(for key: ThumbnailKey) throws -> ThumbnailCacheEntry? {
+        do {
+            let row = try dbQueue.read { db in
+                try Row.fetchOne(
+                    db,
+                    sql: """
+                        SELECT key, item_id, spec_version, spec_format,
+                               spec_max_pixel_size, spec_jpeg_quality_bits,
+                               renderer_version, edit_version, file_size, last_access
+                        FROM thumbnail_cache
+                        WHERE key = ?
+                        """,
+                    arguments: [key.hex]
+                )
+            }
+            guard let row else {
+                return nil
+            }
+            return try Self.decodeEntry(row)
+        } catch let error as ThumbnailCacheError {
+            throw error
+        } catch {
+            throw ThumbnailCacheError.storageFailure
+        }
+    }
+
+    public func upsert(_ entry: ThumbnailCacheEntry) throws {
+        do {
+            let qualityBits = Int64(bitPattern: entry.spec.jpegQuality.bitPattern)
+            try dbQueue.write { db in
+                try db.execute(
+                    sql: """
+                        INSERT INTO thumbnail_cache (
+                            key, item_id, spec_version, spec_format,
+                            spec_max_pixel_size, spec_jpeg_quality_bits,
+                            renderer_version, edit_version, file_size, last_access
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(key) DO UPDATE SET
+                            item_id = excluded.item_id,
+                            spec_version = excluded.spec_version,
+                            spec_format = excluded.spec_format,
+                            spec_max_pixel_size = excluded.spec_max_pixel_size,
+                            spec_jpeg_quality_bits = excluded.spec_jpeg_quality_bits,
+                            renderer_version = excluded.renderer_version,
+                            edit_version = excluded.edit_version,
+                            file_size = excluded.file_size,
+                            last_access = excluded.last_access
+                        """,
+                    arguments: [
+                        entry.key.hex,
+                        entry.itemID,
+                        entry.spec.version,
+                        Self.formatName(entry.spec.format),
+                        entry.spec.maxPixelSize,
+                        qualityBits,
+                        entry.spec.rendererVersion,
+                        entry.editVersion,
+                        entry.fileSize,
+                        entry.lastAccess,
+                    ]
+                )
+            }
+        } catch let error as ThumbnailCacheError {
+            throw error
+        } catch {
+            throw ThumbnailCacheError.storageFailure
+        }
+    }
+
+    public func touch(keys: [ThumbnailKey], at timestamp: Int64) throws {
+        guard timestamp >= 0 else {
+            throw ThumbnailCacheError.invalidEntry
+        }
+        guard !keys.isEmpty else {
+            return
+        }
+        do {
+            try dbQueue.write { db in
+                for key in keys {
+                    try db.execute(
+                        sql: "UPDATE thumbnail_cache SET last_access = ? WHERE key = ?",
+                        arguments: [timestamp, key.hex]
+                    )
+                }
+            }
+        } catch let error as ThumbnailCacheError {
+            throw error
+        } catch {
+            throw ThumbnailCacheError.storageFailure
+        }
+    }
+
+    public func entries() throws -> [ThumbnailCacheEntry] {
+        do {
+            let rows = try dbQueue.read { db in
+                try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT key, item_id, spec_version, spec_format,
+                               spec_max_pixel_size, spec_jpeg_quality_bits,
+                               renderer_version, edit_version, file_size, last_access
+                        FROM thumbnail_cache
+                        ORDER BY last_access ASC, key ASC
+                        """
+                )
+            }
+            return try rows.map { try Self.decodeEntry($0) }
+        } catch let error as ThumbnailCacheError {
+            throw error
+        } catch {
+            throw ThumbnailCacheError.storageFailure
+        }
+    }
+
+    public func totalBytes() throws -> Int64 {
+        do {
+            let total = try dbQueue.read { db in
+                try Int64.fetchOne(
+                    db,
+                    sql: "SELECT COALESCE(SUM(file_size), 0) FROM thumbnail_cache"
+                ) ?? 0
+            }
+            guard total >= 0 else {
+                throw ThumbnailCacheError.invalidStoredData
+            }
+            return total
+        } catch let error as ThumbnailCacheError {
+            throw error
+        } catch {
+            throw ThumbnailCacheError.storageFailure
+        }
+    }
+
+    public func remove(keys: [ThumbnailKey]) throws {
+        guard !keys.isEmpty else {
+            return
+        }
+        do {
+            try dbQueue.write { db in
+                for key in keys {
+                    try db.execute(
+                        sql: "DELETE FROM thumbnail_cache WHERE key = ?",
+                        arguments: [key.hex]
+                    )
+                }
+            }
+        } catch let error as ThumbnailCacheError {
+            throw error
+        } catch {
+            throw ThumbnailCacheError.storageFailure
+        }
+    }
+
+    private static func formatName(_ format: ThumbnailFormat) -> String {
+        switch format {
+        case .jpegBaseline:
+            return "jpeg-baseline"
+        }
+    }
+
+    private static func decodeEntry(_ row: Row) throws -> ThumbnailCacheEntry {
+        guard let keyHex: String = row["key"] else {
+            throw ThumbnailCacheError.invalidStoredData
+        }
+        let key: ThumbnailKey
+        do {
+            key = try ThumbnailKey(hex: keyHex)
+        } catch {
+            throw ThumbnailCacheError.invalidStoredData
+        }
+        guard let itemID: Int64 = row["item_id"],
+              let specVersion: Int = row["spec_version"],
+              let formatName: String = row["spec_format"],
+              formatName == "jpeg-baseline",
+              let maxPixelSize: Int = row["spec_max_pixel_size"],
+              let qualityBits: Int64 = row["spec_jpeg_quality_bits"],
+              let rendererVersion: Int = row["renderer_version"],
+              let editVersion: Int64 = row["edit_version"],
+              let fileSize: Int64 = row["file_size"],
+              let lastAccess: Int64 = row["last_access"] else {
+            throw ThumbnailCacheError.invalidStoredData
+        }
+        let quality = Double(bitPattern: UInt64(bitPattern: qualityBits))
+        let spec: ThumbnailSpec
+        let entry: ThumbnailCacheEntry
+        do {
+            spec = try ThumbnailSpec(
+                version: specVersion,
+                format: .jpegBaseline,
+                maxPixelSize: maxPixelSize,
+                jpegQuality: quality,
+                rendererVersion: rendererVersion
+            )
+            entry = try ThumbnailCacheEntry(
+                key: key,
+                itemID: itemID,
+                spec: spec,
+                editVersion: editVersion,
+                fileSize: fileSize,
+                lastAccess: lastAccess
+            )
+        } catch {
+            throw ThumbnailCacheError.invalidStoredData
+        }
+        return entry
+    }
+}
