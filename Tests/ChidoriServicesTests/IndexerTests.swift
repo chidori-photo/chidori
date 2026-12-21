@@ -503,7 +503,8 @@ private func makeIndexer(
     decoder: any ImageDecoder,
     mountResolver: (any VolumeMountResolver)? = nil,
     mountPath: String? = nil,
-    batchSize: Int = 200
+    batchSize: Int = 200,
+    metadataConcurrency: Int = 1
 ) -> CatalogIndexer {
     let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? TestMountResolver(
         paths: [catalog.identity.canonicalKey: mountPath ?? testMountPath]
@@ -517,7 +518,8 @@ private func makeIndexer(
         contentHasher: NoopContentHasher(),
         clock: FixedClock(value: 5_000),
         randomSeed: 7,
-        batchSize: batchSize
+        batchSize: batchSize,
+        metadataConcurrency: metadataConcurrency
     )
 }
 
@@ -1252,4 +1254,70 @@ private func directory(_ name: String) -> FileEntry {
         #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })
         #expect(try catalog.database.activeIndexJob() == nil)
     }
+}
+
+private final class ConcurrencyProbeDecoder: ImageDecoder, @unchecked Sendable {
+    private let lock = NSLock()
+    private let delay: Duration
+    private var active = 0
+    private var peak = 0
+
+    init(delay: Duration) {
+        self.delay = delay
+    }
+
+    private func enter() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        active += 1
+        peak = max(peak, active)
+        return active
+    }
+
+    private func leave() {
+        lock.lock()
+        active -= 1
+        lock.unlock()
+    }
+
+    var maxActive: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return peak
+    }
+
+    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+        _ = enter()
+        defer { leave() }
+        try await Task.sleep(for: delay)
+        return try PhotoMetadata(captureDate: 100, width: 100, height: 50, orientation: .up)
+    }
+
+    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+        throw ImageDecodingError.unreadable
+    }
+}
+
+@Test func metadataDecodingUsesBoundedConcurrencyAndPreservesItemOrder() async throws {
+    let catalog = try makeCatalog()
+    let fileSystem = TestFileSystem()
+    let fileNames = (0..<12).map { String(format: "photo%02d.jpg", $0) }
+    fileSystem.set(absolute("Library"), fileNames.map { file($0) })
+    _ = try queueEverything(catalog)
+    let decoder = ConcurrencyProbeDecoder(delay: .milliseconds(40))
+    let indexer = makeIndexer(
+        catalog: catalog,
+        fileSystem: fileSystem,
+        decoder: decoder,
+        metadataConcurrency: 4
+    )
+
+    let report = try #require(try await indexer.runNextJob())
+    #expect(report.processedFolderCount == 1)
+    #expect(report.indexedMediaCount == 12)
+    #expect(decoder.maxActive >= 2)
+    #expect(decoder.maxActive <= 4)
+    let items = try catalog.database.mediaItems(inFolder: catalog.root.id)
+    #expect(items.map(\.displayName) == fileNames.sorted())
+    #expect(try catalog.database.activeIndexJob() == nil)
 }
