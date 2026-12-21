@@ -35,10 +35,16 @@ let package = Package(
         ),
         .target(name: "ChidoriFileSystem", dependencies: ["ChidoriDomain", "ChidoriServices"]),
         .target(name: "ChidoriImaging", dependencies: ["ChidoriDomain", "ChidoriServices"]),
-        // App target: AppKit/SwiftUI views, composition root and lifecycle (UI lands later).
+        // App target: AppKit/SwiftUI views, composition root and lifecycle.
         .executableTarget(
             name: "ChidoriApp",
-            dependencies: ["ChidoriDomain", "ChidoriServices"]
+            dependencies: [
+                "ChidoriDomain",
+                "ChidoriServices",
+                "ChidoriPersistence",
+                "ChidoriFileSystem",
+                "ChidoriImaging",
+            ]
         ),
         .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain"]),
         .testTarget(
@@ -61,6 +67,10 @@ let package = Package(
         .testTarget(
             name: "ChidoriImagingTests",
             dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriImaging"]
+        ),
+        .testTarget(
+            name: "ChidoriAppTests",
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriApp"]
         ),
     ],
     // Swift 6 strict concurrency from the start.
