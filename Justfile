@@ -66,3 +66,7 @@ spikes-grid:
 # Run the thumbnail benchmark against a local manifest TSV.
 spikes-thumbnail manifest:
     swift run -c release --package-path spikes/m0 ThumbnailSpike --manifest {{quote(manifest)}}
+
+# Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default).
+bench-m2:
+    swift run -c release M2Bench

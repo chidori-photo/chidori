@@ -300,6 +300,7 @@ process.waitUntilExit()
 | `Sources/ChidoriPersistence/Catalog/Persistence.swift` + `CatalogDatabase+*.swift` | Production GRDB `CatalogDatabase` core, aggregate extensions, `DatabaseMigrator`, STRICT tables and schema constraints; thumbnail cache index lives under `ThumbnailCache/` |
 | `Sources/ChidoriServices/Ports/` + `Catalog/`, `Indexing/`, `Thumbnails/` | Port protocols next to their value types, then catalog use cases, the indexer/rescan actor and thumbnail service |
 | `Sources/ChidoriApp/` | Feature subfolders: `App/` lifecycle and composition root, `Onboarding/`, `Browser/`, `Thumbnails/`, `Outline/` |
+| `Benchmarks/M2Bench/M2Bench.swift` | Production thumbnail pipeline benchmark with concurrency, cache-cap and cancellation measurements (`just bench-m2`) |
 | `spikes/m0/Package.swift` | SwiftPM manifest, executable targets, dependency pinning, Swift 6 mode |
 | `spikes/m0/Sources/M0Bench/EnvironmentInfo.swift` | Value types, computed/static properties, conditional compilation, Foundation formatting |
 | `spikes/m0/Sources/M0Bench/Bench.swift` | `rethrows`, `ContinuousClock`, `Duration` components, `Sendable` |
