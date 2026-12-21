@@ -219,7 +219,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | ID snapshot | The immutable list of item IDs a grid or filmstrip renders from, so views handle 3.5M items without holding model objects. |
 | Operation plan | (v0.3) The pure description of moves and renames to perform, before anything touches disk. |
 | Journal | (v0.3) The durable record of an operation plan that allows crash recovery and undo. Undo is planning the inverse. |
-| Missing file | A catalog item whose file is no longer present on disk; handled in v0.3 by list, relink or remove from catalog. |
+| Missing file | A catalog item whose file is no longer present on disk, kept with `isMissing` and any cached quick fingerprint for rename/move matching; list, relink or remove UI lands in v0.3. |
 | Port | A protocol the core calls to reach the outside world. Adapters implement ports. |
 | Adapter | A concrete implementation of a port that talks to SQLite, the filesystem, ImageIO, Core Image or the system clock. |
 | Service | An actor in the imperative shell that coordinates domain logic and ports for one use-case area. |

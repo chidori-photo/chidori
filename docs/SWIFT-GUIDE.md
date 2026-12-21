@@ -219,6 +219,7 @@ Production catalog storage lives in `ChidoriPersistence/Persistence.swift`; `GRD
 - `db.makeStatement(sql:)` prepares SQL once; `statement.execute(arguments:)` binds values with `?` placeholders. The argument array is variadic, including `nil` for SQL `NULL`.
 - `Row.fetchAll` / `Int64.fetchAll` materialize query results. `EXPLAIN QUERY PLAN` rows show whether SQLite used an index (`SEARCH ... USING COVERING INDEX`) or scanned.
 - Coverage counts use `SELECT index_state, COUNT(*) ... GROUP BY index_state` so progress queries summarize tens of thousands of folders without decoding every folder row.
+- Migration `v3_media_item_missing` adds `is_missing INTEGER NOT NULL DEFAULT 0 CHECK (is_missing IN (0, 1))` to `media_items`, so existing rows stay present. `MediaItem.isMissing` is validated on read; re-upserting the same canonical path clears it while preserving identity, and `adoptMissingMediaItem` moves a missing item to a new path only if its ID, volume, random key and date added still match, the path is a direct child of the target folder, and no canonical path collision exists.
 - Keyset pagination (`WHERE (random_key, id) > (?, ?)`) beats a large `OFFSET` because SQLite does not have to count and discard earlier rows.
 - SQLite `INTEGER` is signed 64-bit. Random keys are masked to 63 bits so they fit both SQLite and Swift `Int64` without overflow.
 
