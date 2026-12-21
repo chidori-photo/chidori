@@ -38,3 +38,10 @@ Feature: Browse partial indexed results
     Given folders "Photos", "Photos/2024" and "Zebras" under the root
     When the folder list is built
     Then the list is root first, then children alphabetically, with nested folders indented under their parent
+
+  @ui
+  Scenario: Folder tree keeps branches and selection across coverage refresh
+    Given folders "Photos", "Photos/2024" and "Zebras" under the root
+    When the user expands "Photos" and selects "Photos/2024"
+    And coverage refreshes and the folder rows are replaced
+    Then the tree keeps "Photos" expanded and "Photos/2024" selected

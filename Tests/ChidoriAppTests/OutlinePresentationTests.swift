@@ -1,0 +1,159 @@
+import AppKit
+import Foundation
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+@Test func flatRowsBuildOrderedOutlineTreeWithAccessibilityLabels() {
+    let rows = [
+        OutlineFlatRow(id: 1, parentID: nil as Int?, title: "Library", detail: nil),
+        OutlineFlatRow(id: 2, parentID: 1, title: "Photos", detail: "Indexed"),
+        OutlineFlatRow(id: 3, parentID: 2, title: "2024", detail: "Not indexed"),
+        OutlineFlatRow(id: 4, parentID: 1, title: "Zebras", detail: "Stale"),
+    ]
+    let nodes = OutlineNodeSnapshot<Int>.makeTree(from: rows)
+    #expect(nodes.count == 1)
+    let root = nodes[0]
+    #expect(root.id == 1)
+    #expect(root.title == "Library")
+    #expect(root.accessibilityLabel == "Library")
+    #expect(root.children.map(\.id) == [2, 4])
+    #expect(root.children[0].children.map(\.id) == [3])
+    #expect(root.children[0].accessibilityLabel == "Photos, Indexed")
+    #expect(root.children[0].children[0].accessibilityLabel == "2024, Not indexed")
+
+    let cyclic = OutlineNodeSnapshot<Int>.makeTree(from: [
+        OutlineFlatRow(id: 1, parentID: 2, title: "A", detail: nil),
+        OutlineFlatRow(id: 2, parentID: 1, title: "B", detail: nil),
+    ])
+    #expect(cyclic.isEmpty)
+    let orphan = OutlineNodeSnapshot<Int>.makeTree(from: [
+        OutlineFlatRow(id: 5, parentID: 99, title: "Orphan", detail: nil),
+    ])
+    #expect(orphan.map(\.id) == [5])
+}
+
+@Test func folderRowsConvertToOutlineNodesWithStateDetails() throws {
+    let rows = [
+        LibraryFolderRow(
+            folder: Folder(
+                id: 1,
+                volumeID: 1,
+                parentID: nil,
+                path: try RelativePath("Library"),
+                indexState: .indexed
+            ),
+            depth: 0
+        ),
+        LibraryFolderRow(
+            folder: Folder(
+                id: 2,
+                volumeID: 1,
+                parentID: 1,
+                path: try RelativePath("Library/Photos"),
+                indexState: .notIndexed
+            ),
+            depth: 1
+        ),
+        LibraryFolderRow(
+            folder: Folder(
+                id: 3,
+                volumeID: 1,
+                parentID: 2,
+                path: try RelativePath("Library/Photos/2024"),
+                indexState: .stale
+            ),
+            depth: 2
+        ),
+    ]
+    let nodes = LibraryFolderOutline.nodes(from: rows)
+    #expect(nodes.count == 1)
+    #expect(nodes[0].id == 1)
+    #expect(nodes[0].detail == "Indexed")
+    #expect(nodes[0].children.map(\.id) == [2])
+    #expect(nodes[0].children[0].title == "Photos")
+    #expect(nodes[0].children[0].detail == "Not indexed")
+    #expect(nodes[0].children[0].children[0].id == 3)
+    #expect(nodes[0].children[0].children[0].detail == "Stale")
+}
+
+@MainActor
+@Test func outlineControllerExpandsRootAndPreservesExpansionAndSelectionAcrossReload() throws {
+    let nodes = [
+        OutlineNodeSnapshot<Int>(
+            id: 1,
+            title: "Library",
+            detail: "Indexed",
+            children: [
+                OutlineNodeSnapshot<Int>(
+                    id: 2,
+                    title: "Photos",
+                    detail: "Indexed",
+                    children: [
+                        OutlineNodeSnapshot<Int>(id: 3, title: "2024", detail: "Not indexed", children: []),
+                    ]
+                ),
+                OutlineNodeSnapshot<Int>(id: 4, title: "Zebras", detail: "Stale", children: []),
+            ]
+        ),
+    ]
+    let controller = OutlineTreeController<Int>()
+    var selected: Int?
+    controller.onSelectionChange = { selected = $0 }
+    controller.setNodes(nodes)
+    #expect(controller.visibleRowCount == 3)
+    #expect(controller.isExpanded(1))
+    #expect(!controller.isExpanded(2))
+
+    controller.setExpanded(true, for: 2)
+    #expect(controller.isExpanded(2))
+    #expect(controller.visibleRowCount == 4)
+    let row = try #require(controller.row(for: 3))
+    controller.outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+    controller.outlineViewSelectionDidChange(Notification(name: NSOutlineView.selectionDidChangeNotification))
+    #expect(selected == 3)
+    #expect(controller.selectedID == 3)
+
+    let refreshed = [
+        OutlineNodeSnapshot<Int>(
+            id: 1,
+            title: "Library",
+            detail: "Indexed",
+            children: [
+                OutlineNodeSnapshot<Int>(
+                    id: 2,
+                    title: "Photos",
+                    detail: "Indexed",
+                    children: [
+                        OutlineNodeSnapshot<Int>(id: 3, title: "2024", detail: "Indexed", children: []),
+                    ]
+                ),
+                OutlineNodeSnapshot<Int>(id: 4, title: "Zebras", detail: "Stale", children: []),
+            ]
+        ),
+    ]
+    controller.setNodes(refreshed)
+    #expect(controller.isExpanded(1))
+    #expect(controller.isExpanded(2))
+    #expect(controller.selectedID == 3)
+    #expect(controller.visibleRowCount == 4)
+    #expect(controller.row(for: 3) == 2)
+
+    controller.setSelection(4)
+    #expect(controller.selectedID == 4)
+    controller.setExpanded(false, for: 2)
+    #expect(controller.visibleRowCount == 3)
+}
+
+@MainActor
+@Test func outlineCellShowsTitleDetailAndAccessibilityLabel() {
+    let cell = OutlineRowCellView(frame: .zero)
+    cell.configure(title: "Photos", detail: "Not indexed")
+    #expect(cell.accessibilityLabel() == "Photos, Not indexed")
+    #expect(cell.titleText == "Photos")
+    #expect(cell.detailText == "Not indexed")
+    cell.configure(title: "Photos", detail: nil)
+    #expect(cell.accessibilityLabel() == "Photos")
+    #expect(cell.detailText == nil)
+}

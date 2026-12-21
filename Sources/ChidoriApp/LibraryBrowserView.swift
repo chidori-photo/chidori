@@ -2,6 +2,12 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
+enum LibraryFolderOutline {
+    static func nodes(from rows: [LibraryFolderRow]) -> [OutlineNodeSnapshot<Int64>] {
+        []
+    }
+}
+
 /// The known folder tree with explicit index states and indentation by depth.
 struct LibraryFolderListView: View {
     let model: AppModel
