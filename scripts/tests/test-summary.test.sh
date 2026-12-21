@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Tests for the CI test summary. The logs are trimmed from real Swift 6.4
+# `swift test` runs. Usage: scripts/tests/test-summary.test.sh
+set -euo pipefail
+
+script="$(cd "$(dirname "$0")/.." && pwd)/test-summary.sh"
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+failures=0
+
+# expect NAME LINE... — every LINE must be a whole line of the summary of $log.
+expect() {
+  local name=$1 line summary
+  shift
+  summary=$(bash "$script" "$log" 12 34)
+  for line in "$@"; do
+    if ! grep -Fxq -- "$line" <<<"$summary"; then
+      printf 'FAILED: %s: no line "%s" in:\n%s\n' "$name" "$line" "$summary"
+      failures=$((failures + 1))
+      return
+    fi
+  done
+  echo "ok: $name"
+}
+
+cat > "$log" <<'LOG'
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+➜ Test bSkips() skipped: "tool is not installed"
+◇ Test runNextJobReturnsNil() started.
+✔ Test runNextJobReturnsNil() passed after 0.001 seconds.
+✔ Test run with 2 tests in 0 suites passed after 0.001 seconds.
+✘ Test aFails() recorded an issue at A.swift:3:23: Expectation failed: 1 == 2
+✘ Test aFails() failed after 0.001 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.001 seconds with 1 issue.
+LOG
+expect "counts, failure and skip reason" \
+  "3 tests: 1 failed, 1 skipped" \
+  '- `aFails() failed after 0.001 seconds with 1 issue.`' \
+  '- `bSkips() skipped: "tool is not installed"`' \
+  "Build: 12 s. Tests, including compiling them: 34 s."
+
+cat > "$log" <<'LOG'
+error: Process 'swiftpm-testing-helper --testing-library swift-testing' exited with unexpected signal code 5
+✔ Test run with 2 tests in 0 suites passed after 0.001 seconds.
+◇ Test aCrashes() started.
+L/L.swift:1: Fatal error: stub
+LOG
+expect "crash" \
+  "2 tests: 0 failed, 0 skipped" \
+  "**1 test process(es) crashed.** Their tests are missing from the counts."
+
+: > "$log"
+expect "build failed before the tests" "The tests did not run."
+
+if ((failures > 0)); then
+  echo "$failures test-summary test(s) failed" >&2
+  exit 1
+fi

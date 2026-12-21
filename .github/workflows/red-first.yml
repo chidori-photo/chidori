@@ -45,6 +45,7 @@ jobs:
             echo "::error::expected Xcode build $XCODE_BUILD; see docs/CI.md, Toolchain"
             exit 1
           fi
+          printf '### Toolchain\n\n%s\n\n%s\n' "$version" "$(swift --version 2>&1)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Fetch base and default branches
         env:
