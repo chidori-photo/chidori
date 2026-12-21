@@ -99,3 +99,137 @@ private func makeSettingsDefaults() throws -> (UserDefaults, String) {
     #expect(started.thumbnailCacheSettingsError == nil)
     #expect(await environment.thumbnailService.currentBudget.highWaterBytes == 1_073_741_824)
 }
+
+private struct NoopThumbnailGenerator: ThumbnailGenerator {
+    func thumbnailJPEG(
+        atPath path: String,
+        kind: MediaKind,
+        spec: ThumbnailSpec
+    ) async throws -> Data {
+        Data([0xFF, 0xD8, 0xFF, 0xD9])
+    }
+}
+
+private struct NoopThumbnailFileStore: ThumbnailFileStore {
+    func readThumbnail(for key: ThumbnailKey) throws -> Data? { nil }
+    func writeThumbnail(_ data: Data, for key: ThumbnailKey) throws {}
+    func removeThumbnail(for key: ThumbnailKey) throws {}
+}
+
+private final class BlockingThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
+    private let lock = NSLock()
+    private let semaphore = DispatchSemaphore(value: 0)
+    private var blockNextEntries = false
+    private var entriesStarted = false
+
+    func armBlockingEntries() {
+        lock.lock()
+        blockNextEntries = true
+        entriesStarted = false
+        lock.unlock()
+    }
+
+    var hasStartedEntries: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return entriesStarted
+    }
+
+    func releaseEntries() {
+        semaphore.signal()
+    }
+
+    func entry(for key: ThumbnailKey) throws -> ThumbnailCacheEntry? { nil }
+    func upsert(_ entry: ThumbnailCacheEntry) throws {}
+    func touch(keys: [ThumbnailKey], at timestamp: Int64) throws {}
+    func entries() throws -> [ThumbnailCacheEntry] {
+        let shouldBlock: Bool = {
+            lock.lock()
+            defer { lock.unlock() }
+            if blockNextEntries {
+                blockNextEntries = false
+                entriesStarted = true
+                return true
+            }
+            return false
+        }()
+        if shouldBlock {
+            semaphore.wait()
+        }
+        return []
+    }
+    func totalBytes() throws -> Int64 { 0 }
+    func remove(keys: [ThumbnailKey]) throws {}
+}
+
+private func withThumbnailService(
+    _ environment: AppEnvironment,
+    service: ThumbnailService
+) -> AppEnvironment {
+    AppEnvironment(
+        catalogStore: environment.catalogStore,
+        folderLocationResolver: environment.folderLocationResolver,
+        addRootFolder: environment.addRootFolder,
+        chooseIndexScope: environment.chooseIndexScope,
+        chooseIndexSubtrees: environment.chooseIndexSubtrees,
+        getIndexCoverage: environment.getIndexCoverage,
+        getVolumeStatus: environment.getVolumeStatus,
+        getLibrarySnapshot: environment.getLibrarySnapshot,
+        getLibraryFolders: environment.getLibraryFolders,
+        getFolderContents: environment.getFolderContents,
+        getFolderContentsPage: environment.getFolderContentsPage,
+        getMediaItems: environment.getMediaItems,
+        indexer: environment.indexer,
+        thumbnailService: service,
+        thumbnailRequestBuilder: environment.thumbnailRequestBuilder
+    )
+}
+
+@Test func cacheSettingsStoreSnapsValidNonPresetValuesToNearestPreset() throws {
+    let (defaults, suite) = try makeSettingsDefaults()
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = ThumbnailCacheSettingsStore(defaults: defaults)
+
+    defaults.set(300 * 1_048_576, forKey: ThumbnailCacheSettingsStore.defaultsKey)
+    #expect(store.load().capBytes == 256 * 1_048_576)
+    defaults.set(700 * 1_048_576, forKey: ThumbnailCacheSettingsStore.defaultsKey)
+    #expect(store.load().capBytes == 512 * 1_048_576)
+}
+
+@MainActor
+@Test func overlappingCacheCapChangesKeepTheLatestSelection() async throws {
+    let (defaults, suite) = try makeSettingsDefaults()
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = ThumbnailCacheSettingsStore(defaults: defaults)
+    let index = BlockingThumbnailCacheIndex()
+    let oldBudget = try ThumbnailCacheSettings.default.makeBudget()
+    let service = ThumbnailService(
+        generator: NoopThumbnailGenerator(),
+        fileStore: NoopThumbnailFileStore(),
+        cacheIndex: index,
+        clock: FakeClock(value: 1),
+        budget: oldBudget
+    )
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let base = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite")
+    )
+    let environment = withThumbnailService(base, service: service)
+    let model = AppModel(
+        openEnvironment: { environment },
+        thumbnailCacheSettingsStore: store
+    )
+    await model.start()
+    index.armBlockingEntries()
+
+    let first = Task { await model.updateThumbnailCacheCap(1_073_741_824) }
+    await waitUntil { index.hasStartedEntries }
+    await model.updateThumbnailCacheCap(2 * 1_073_741_824)
+    index.releaseEntries()
+    await first.value
+    await waitUntil { model.thumbnailCacheSettings.capBytes == 2 * 1_073_741_824 }
+    #expect(model.thumbnailCacheSettings.capBytes == 2 * 1_073_741_824)
+    #expect(store.load().capBytes == 2 * 1_073_741_824)
+    #expect(await service.currentBudget == oldBudget)
+}
