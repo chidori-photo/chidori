@@ -84,18 +84,54 @@ private func locationCases() throws -> [LocationCase] {
             ))
         ),
         LocationCase(
+            path: "/private/tmp/existing/sub",
+            expected: .success(FolderLocation(
+                volumeIdentity: bootIdentity,
+                relativePath: try RelativePath("private/tmp/existing/sub")
+            ))
+        ),
+        LocationCase(
+            path: "/volumes/photos/2024",
+            expected: .success(FolderLocation(
+                volumeIdentity: networkIdentity,
+                relativePath: try RelativePath("2024")
+            ))
+        ),
+        LocationCase(
             path: "/Volumes/Photos Backup/Album",
             expected: .success(FolderLocation(
                 volumeIdentity: bootIdentity,
                 relativePath: try RelativePath("Volumes/Photos Backup/Album")
             ))
         ),
+        LocationCase(
+            path: "/Volumes/Photos/Caf\u{00E9}",
+            expected: .success(FolderLocation(
+                volumeIdentity: networkIdentity,
+                relativePath: try RelativePath("Caf\u{00E9}")
+            ))
+        ),
         LocationCase(path: "/Volumes/Photos", expected: .failure(.volumeRootSelected)),
+        LocationCase(path: "/Volumes/Photos/", expected: .failure(.volumeRootSelected)),
         LocationCase(path: "/Volumes/Photos/Inner", expected: .failure(.volumeRootSelected)),
+        LocationCase(path: "/Volumes/AFP", expected: .failure(.unsupportedVolume)),
         LocationCase(path: "/Volumes/AFP/Folder", expected: .failure(.unsupportedVolume)),
+        LocationCase(path: "/Volumes/Photos/a/./b", expected: .failure(.invalidFolderPath)),
+        LocationCase(path: "/Volumes/Photos/a/../b", expected: .failure(.invalidFolderPath)),
+        LocationCase(path: "/Volumes/Photos/a\u{0}b", expected: .failure(.invalidFolderPath)),
         LocationCase(path: "Volumes/Photos/2024", expected: .failure(.invalidFolderPath)),
         LocationCase(path: "", expected: .failure(.invalidFolderPath)),
     ]
+}
+
+@Test func folderLocationPreservesDisplaySpellingWithoutURLNormalization() throws {
+    let real = SystemFolderLocationResolver(mountedVolumes: { mountedFixture() })
+    let nfc = try real.location(forFolderAtPath: "/Volumes/Photos/Caf\u{00E9}")
+    let expectedNFC = try RelativePath("Caf\u{00E9}")
+    #expect(nfc.relativePath.hasSameDisplaySpelling(as: expectedNFC))
+
+    let privatePath = try real.location(forFolderAtPath: "/private/tmp/existing/sub")
+    #expect(privatePath.relativePath.displayPath == "private/tmp/existing/sub")
 }
 
 private struct FakeFolderLocationResolver: FolderLocationResolver {
