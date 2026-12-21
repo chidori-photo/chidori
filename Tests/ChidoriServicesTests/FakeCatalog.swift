@@ -1,0 +1,61 @@
+import GRDB
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriPersistence
+
+// Test-only fake: single-threaded use in tests; the real adapter uses GRDB's
+// serialized DatabaseQueue and the future CatalogWriter actor.
+
+final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
+    var volumes: [VolumeIdentity: Volume] = [:]
+    var nextVolumeID: Int64 = 1
+    var storedFolders: [Int64: Folder] = [:]
+    var nextFolderID: Int64 = 2
+    var jobs: [Int64: IndexJob] = [:]
+    var nextJobID: Int64 = 1
+    var storedMediaItems: [Int64: MediaItem] = [:]
+    var nextMediaItemID: Int64 = 1
+
+    func rootFolder() throws -> RootFolder? {
+        guard let root = storedFolders.values.first(where: { $0.parentID == nil }) else {
+            return nil
+        }
+        return RootFolder(
+            id: root.id,
+            volumeID: root.volumeID,
+            path: root.path,
+            indexState: root.indexState
+        )
+    }
+
+    func volume(matching identity: VolumeIdentity) throws -> Volume? {
+        volumes[identity]
+    }
+
+    func volume(id: Int64) throws -> Volume? {
+        volumes.values.first { $0.id == id }
+    }
+
+    func folder(id: Int64) throws -> Folder? {
+        storedFolders[id]
+    }
+
+    func folders() throws -> [Folder] {
+        storedFolders.values.sorted { $0.id < $1.id }
+    }
+
+    func folderIndexStateCounts() throws -> [IndexState: Int] {
+        var counts: [IndexState: Int] = [:]
+        for folder in storedFolders.values {
+            counts[folder.indexState, default: 0] += 1
+        }
+        return counts
+    }
+
+    func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
+        storedMediaItems.values
+            .filter { $0.folderID == folderID }
+            .sorted { $0.id < $1.id }
+    }
+}
