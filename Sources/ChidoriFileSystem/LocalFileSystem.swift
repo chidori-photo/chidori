@@ -29,64 +29,132 @@ public struct LocalFileSystem: FileSystem, Sendable {
             throw FileSystemError.notDirectory
         }
 
-        let names: [String]
+        // Ask Foundation to prefetch the attributes while enumerating the
+        // directory. On SMB, the directory enumeration already carries size,
+        // timestamps and file type, so this avoids one synchronous round trip
+        // per entry (which measured hundreds of milliseconds per small folder).
+        let baseURL = URL(fileURLWithPath: path, isDirectory: true)
+        let keys: Set<URLResourceKey> = [
+            .isDirectoryKey,
+            .isRegularFileKey,
+            .isSymbolicLinkKey,
+            .fileSizeKey,
+            .contentModificationDateKey,
+        ]
+        let itemURLs: [URL]
         do {
-            names = try fileManager.contentsOfDirectory(atPath: path)
+            itemURLs = try fileManager.contentsOfDirectory(
+                at: baseURL,
+                includingPropertiesForKeys: Array(keys),
+                options: []
+            )
         } catch {
             throw Self.mapError(error)
         }
 
-        let baseURL = URL(fileURLWithPath: path, isDirectory: true)
         var entries: [FileEntry] = []
-        entries.reserveCapacity(names.count)
-        for name in names {
-            let itemURL = baseURL.appendingPathComponent(name)
+        entries.reserveCapacity(itemURLs.count)
+        for itemURL in itemURLs {
+            let name = itemURL.lastPathComponent
+            let values: URLResourceValues
+            do {
+                values = try itemURL.resourceValues(forKeys: keys)
+            } catch {
+                throw Self.mapError(error)
+            }
+
+            if let kind = Self.kind(from: values),
+               let modifiedAt = values.contentModificationDate.flatMap(Self.epochMilliseconds),
+               kind != .regularFile || values.fileSize != nil {
+                let fileSize: Int64?
+                if kind == .regularFile {
+                    fileSize = values.fileSize.map(Int64.init)
+                } else {
+                    fileSize = nil
+                }
+                entries.append(
+                    FileEntry(
+                        name: name,
+                        kind: kind,
+                        fileSize: fileSize,
+                        modifiedAt: modifiedAt
+                    )
+                )
+                continue
+            }
+
+            // Filesystems that do not prefetch a complete resource key set
+            // fall back to the per-entry attributes lookup without changing
+            // entry classification or metadata semantics.
             let attributes: [FileAttributeKey: Any]
             do {
                 attributes = try fileManager.attributesOfItem(atPath: itemURL.path)
             } catch {
                 throw Self.mapError(error)
             }
-
-            let kind: FileEntryKind
-            switch attributes[.type] as? FileAttributeType {
-            case .typeDirectory:
-                kind = .directory
-            case .typeRegular:
-                kind = .regularFile
-            case .typeSymbolicLink:
-                kind = .symlink
-            default:
-                kind = .other
-            }
-
-            // Store epoch milliseconds as a plain integer so ordering and
-            // equality are exact across platforms. Non-finite or out-of-range
-            // dates become nil instead of trapping.
-            let modifiedAt: Int64?
-            if let date = attributes[.modificationDate] as? Date {
-                modifiedAt = Self.epochMilliseconds(from: date)
-            } else {
-                modifiedAt = nil
-            }
-            let fileSize: Int64?
-            if kind == .regularFile {
-                fileSize = (attributes[.size] as? NSNumber)?.int64Value
-            } else {
-                fileSize = nil
-            }
-
-            entries.append(
-                FileEntry(
-                    name: name,
-                    kind: kind,
-                    fileSize: fileSize,
-                    modifiedAt: modifiedAt
-                )
-            )
+            entries.append(Self.entry(name: name, attributes: attributes))
         }
         entries.sort { $0.name < $1.name }
         return entries
+    }
+
+    private static func kind(from values: URLResourceValues) -> FileEntryKind? {
+        if values.isSymbolicLink == true {
+            return .symlink
+        }
+        if values.isDirectory == true {
+            return .directory
+        }
+        if values.isRegularFile == true {
+            return .regularFile
+        }
+        // Only classify as `.other` when all three prefetched type keys are
+        // present and false; a partial prefetch must fall back to attributes.
+        guard values.isSymbolicLink != nil,
+              values.isDirectory != nil,
+              values.isRegularFile != nil else {
+            return nil
+        }
+        return .other
+    }
+
+    private static func entry(
+        name: String,
+        attributes: [FileAttributeKey: Any]
+    ) -> FileEntry {
+        let kind: FileEntryKind
+        switch attributes[.type] as? FileAttributeType {
+        case .typeDirectory:
+            kind = .directory
+        case .typeRegular:
+            kind = .regularFile
+        case .typeSymbolicLink:
+            kind = .symlink
+        default:
+            kind = .other
+        }
+
+        // Store epoch milliseconds as a plain integer so ordering and
+        // equality are exact across platforms. Non-finite or out-of-range
+        // dates become nil instead of trapping.
+        let modifiedAt: Int64?
+        if let date = attributes[.modificationDate] as? Date {
+            modifiedAt = epochMilliseconds(from: date)
+        } else {
+            modifiedAt = nil
+        }
+        let fileSize: Int64?
+        if kind == .regularFile {
+            fileSize = (attributes[.size] as? NSNumber)?.int64Value
+        } else {
+            fileSize = nil
+        }
+        return FileEntry(
+            name: name,
+            kind: kind,
+            fileSize: fileSize,
+            modifiedAt: modifiedAt
+        )
     }
 
     /// Converts a Foundation `Date` to epoch milliseconds without trapping on
