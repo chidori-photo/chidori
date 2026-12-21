@@ -1,0 +1,128 @@
+import ChidoriDomain
+
+/// One folder row in the library browser, with its nesting depth.
+public struct LibraryFolderRow: Equatable, Sendable {
+    public let folder: Folder
+    public let depth: Int
+
+    public init(folder: Folder, depth: Int) {
+        self.folder = folder
+        self.depth = depth
+    }
+}
+
+/// Use case: list the known folder tree parent-first for browsing.
+///
+/// Rows are ordered root first, then children by canonical path at each level,
+/// with each row's depth for indentation. Corrupt, duplicate, orphaned or
+/// cyclic stored trees throw `CatalogError.invalidStoredData`.
+public struct GetLibraryFolders: Sendable {
+    private let store: any CatalogStore
+
+    public init(store: any CatalogStore) {
+        self.store = store
+    }
+
+    public func execute() throws -> [LibraryFolderRow] {
+        guard let root = try store.rootFolder() else {
+            throw CatalogError.rootFolderNotFound
+        }
+        let folders = try store.folders()
+        var byID: [Int64: Folder] = [:]
+        byID.reserveCapacity(folders.count)
+        var canonicalKeys = Set<String>()
+        for folder in folders {
+            let canonicalIdentity = "\(folder.volumeID)|\(folder.path.canonicalKey)"
+            guard folder.id > 0,
+                  byID[folder.id] == nil,
+                  canonicalKeys.insert(canonicalIdentity).inserted else {
+                throw CatalogError.invalidStoredData
+            }
+            byID[folder.id] = folder
+        }
+        guard let rootFolder = byID[root.id],
+              rootFolder.parentID == nil,
+              rootFolder.volumeID == root.volumeID,
+              rootFolder.path.canonicalKey == root.path.canonicalKey else {
+            throw CatalogError.invalidStoredData
+        }
+
+        var children: [Int64: [Folder]] = [:]
+        for folder in folders {
+            if let parentID = folder.parentID {
+                guard parentID > 0,
+                      parentID != folder.id,
+                      let parent = byID[parentID],
+                      parent.volumeID == folder.volumeID,
+                      folder.path.isDirectChild(of: parent.path) else {
+                    throw CatalogError.invalidStoredData
+                }
+                children[parentID, default: []].append(folder)
+            } else if folder.id != root.id {
+                throw CatalogError.invalidStoredData
+            }
+        }
+        for key in children.keys {
+            children[key]?.sort {
+                if $0.path.canonicalKey != $1.path.canonicalKey {
+                    return $0.path.canonicalKey < $1.path.canonicalKey
+                }
+                return $0.id < $1.id
+            }
+        }
+
+        // Iterative depth-first walk: no recursion depth limit from untrusted
+        // folder trees, and every folder must be reachable exactly once.
+        var rows: [LibraryFolderRow] = []
+        rows.reserveCapacity(folders.count)
+        var stack: [(folder: Folder, depth: Int)] = [(rootFolder, 0)]
+        while let next = stack.popLast() {
+            rows.append(LibraryFolderRow(folder: next.folder, depth: next.depth))
+            let nextChildren = children[next.folder.id] ?? []
+            for child in nextChildren.reversed() {
+                stack.append((child, next.depth + 1))
+            }
+        }
+        guard rows.count == folders.count else {
+            throw CatalogError.invalidStoredData
+        }
+        return rows
+    }
+}
+
+/// One folder and the media items currently cataloged inside it.
+public struct FolderContents: Equatable, Sendable {
+    public let folder: Folder
+    public let items: [MediaItem]
+
+    public init(folder: Folder, items: [MediaItem]) {
+        self.folder = folder
+        self.items = items
+    }
+}
+
+/// Use case: read a folder and its currently cataloged items.
+///
+/// Items are ordered by canonical path so partial results stay stable while
+/// indexing continues. A missing folder throws `CatalogError.folderNotFound`.
+public struct GetFolderContents: Sendable {
+    private let store: any CatalogStore
+
+    public init(store: any CatalogStore) {
+        self.store = store
+    }
+
+    public func execute(folderID: Int64) throws -> FolderContents {
+        guard let folder = try store.folder(id: folderID) else {
+            throw CatalogError.folderNotFound(folderID)
+        }
+        let items = try store.mediaItems(inFolder: folderID)
+        let sorted = items.sorted {
+            if $0.path.canonicalKey != $1.path.canonicalKey {
+                return $0.path.canonicalKey < $1.path.canonicalKey
+            }
+            return $0.id < $1.id
+        }
+        return FolderContents(folder: folder, items: sorted)
+    }
+}

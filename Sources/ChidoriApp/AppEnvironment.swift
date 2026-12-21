@@ -69,6 +69,8 @@ struct AppEnvironment: Sendable {
     let getIndexCoverage: GetIndexCoverage
     let getVolumeStatus: GetVolumeStatus
     let getLibrarySnapshot: GetLibrarySnapshot
+    let getLibraryFolders: GetLibraryFolders
+    let getFolderContents: GetFolderContents
     let indexer: CatalogIndexer
 
     /// Opens the local catalog and wires live adapters; adapters are injectable
@@ -128,6 +130,8 @@ struct AppEnvironment: Sendable {
                 store: database,
                 mountResolver: mountResolver
             ),
+            getLibraryFolders: GetLibraryFolders(store: database),
+            getFolderContents: GetFolderContents(store: database),
             indexer: indexer
         )
     }

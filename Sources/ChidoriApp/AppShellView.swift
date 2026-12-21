@@ -28,6 +28,9 @@ struct AppShellView: View {
         .onChange(of: model.indexingError) { _, error in
             announce(error?.userMessage)
         }
+        .onChange(of: model.browserError) { _, error in
+            announce(error?.userMessage)
+        }
     }
 
     private func announce(_ message: String?) {
@@ -54,7 +57,7 @@ struct AppShellView: View {
         case .noRootFolder:
             AddRootFolderView(model: model)
         case .ready(let snapshot):
-            LibraryRootSummaryView(
+            LibraryWorkspaceView(
                 model: model,
                 snapshot: snapshot,
                 error: model.rootFolderError
@@ -123,6 +126,33 @@ enum LibrarySummaryText {
             return "Volume unavailable. Mount it in Finder, then choose Check Volume Again."
         }
     }
+
+    static func folderStateText(_ state: IndexState) -> String {
+        switch state {
+        case .notIndexed:
+            return "Not indexed"
+        case .indexing:
+            return "Indexing"
+        case .indexed:
+            return "Indexed"
+        case .stale:
+            return "Stale"
+        }
+    }
+
+    static func mediaItemText(_ item: MediaItem) -> String {
+        if item.isMissing {
+            return "Missing"
+        }
+        switch item.kind {
+        case .photo:
+            return "Photo"
+        case .video:
+            return "Video"
+        case .unsupported:
+            return "Unsupported"
+        }
+    }
 }
 
 private struct StartupErrorView: View {
@@ -180,7 +210,27 @@ private struct AddRootFolderView: View {
     }
 }
 
-private struct LibraryRootSummaryView: View {
+private struct LibraryWorkspaceView: View {
+    let model: AppModel
+    let snapshot: LibrarySnapshot
+    let error: AppModel.RootFolderActionError?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LibrarySummaryPane(model: model, snapshot: snapshot, error: error)
+            Divider()
+            HSplitView {
+                LibraryFolderListView(model: model)
+                    .frame(minWidth: 210, idealWidth: 260, maxWidth: 340, maxHeight: .infinity)
+                FolderContentsView(model: model, snapshot: snapshot)
+                    .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+private struct LibrarySummaryPane: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
     let error: AppModel.RootFolderActionError?
@@ -251,8 +301,8 @@ private struct LibraryRootSummaryView: View {
                     .accessibilityLabel(error.userMessage)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(32)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .padding(24)
         .accessibilityElement(children: .contain)
     }
 
