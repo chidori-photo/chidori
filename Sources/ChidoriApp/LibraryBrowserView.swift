@@ -221,7 +221,7 @@ struct FolderContentsView: View {
 
     @ViewBuilder
     private func itemList(_ contents: FolderContents) -> some View {
-        if contents.items.isEmpty {
+        if contents.snapshot.isEmpty {
             Text(contents.folder.indexState == .indexed
                 ? "No supported media items in this folder."
                 : "No items indexed yet.")
@@ -238,8 +238,11 @@ struct FolderContentsView: View {
                 ThumbnailGridView(
                     model: model,
                     folderID: contents.folder.id,
+                    snapshot: contents.snapshot,
+                    snapshotRevision: model.folderSnapshotRevision,
                     items: contents.items,
                     states: model.thumbnailStates,
+                    unavailableItemIDs: model.unavailableItemIDs,
                     accessibilityLabel: "Items in \(contents.folder.displayName)",
                     selectedItemID: model.selectedItemID,
                     layout: .grid,
@@ -250,8 +253,11 @@ struct FolderContentsView: View {
                 ThumbnailGridView(
                     model: model,
                     folderID: contents.folder.id,
+                    snapshot: contents.snapshot,
+                    snapshotRevision: model.folderSnapshotRevision,
                     items: contents.items,
                     states: model.thumbnailStates,
+                    unavailableItemIDs: model.unavailableItemIDs,
                     accessibilityLabel: "Filmstrip",
                     selectedItemID: model.selectedItemID,
                     layout: .filmstrip
