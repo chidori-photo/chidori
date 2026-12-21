@@ -20,6 +20,7 @@ concurrency:
 # new compiler takes a commit. Keep ci.yml in step (docs/CI.md, Toolchain).
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+  XCODE_BUILD: 27C47
 
 jobs:
   red-first:
@@ -34,11 +35,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Show toolchain
+      - name: Check toolchain
         run: |
           sw_vers
-          xcodebuild -version
           swift --version
+          version=$(xcodebuild -version)
+          echo "$version"
+          if [[ "$version" != *"Build version $XCODE_BUILD"* ]]; then
+            echo "::error::expected Xcode build $XCODE_BUILD; see docs/CI.md, Toolchain"
+            exit 1
+          fi
 
       - name: Fetch base and default branches
         env:
