@@ -149,6 +149,7 @@ public actor CatalogIndexer {
                     mountPath: mountPath,
                     volume: volume
                 )
+                try Task.checkCancellation()
                 _ = try writer.markFolderIndexed(folderID: folder.id)
                 processedFolders += 1
                 mediaCount += contents.mediaCount
@@ -683,32 +684,53 @@ public actor CatalogIndexer {
             try Task.checkCancellation()
             let end = min(workIndex + chunkLimit, mediaWork.count)
             let chunk = Array(mediaWork[workIndex..<end])
-            let resolved: [(Int, ResolvedMedia)] = try await withThrowingTaskGroup(
-                of: (Int, ResolvedMedia).self
+            // Child failures are returned as outcomes instead of throwing out
+            // of the group, so successful entries before a failure can still
+            // fill and flush a batch in entry order like serial indexing.
+            let outcomes: [(Int, Result<ResolvedMedia, any Error>)] = await withTaskGroup(
+                of: (Int, Result<ResolvedMedia, any Error>).self
             ) { group in
                 for (offset, work) in chunk.enumerated() {
                     group.addTask {
-                        try Task.checkCancellation()
-                        let media = try await Self.resolveMedia(
-                            entryName: work.entry.name,
-                            absolutePath: work.absolutePath,
-                            folderID: folder.id,
-                            volume: volume,
-                            mountPath: mountPath,
-                            decoder: decoder,
-                            mountResolver: mountResolver
-                        )
-                        return (offset, media)
+                        do {
+                            try Task.checkCancellation()
+                            let media = try await Self.resolveMedia(
+                                entryName: work.entry.name,
+                                absolutePath: work.absolutePath,
+                                folderID: folder.id,
+                                volume: volume,
+                                mountPath: mountPath,
+                                decoder: decoder,
+                                mountResolver: mountResolver
+                            )
+                            return (offset, .success(media))
+                        } catch {
+                            return (offset, .failure(error))
+                        }
                     }
                 }
-                var results: [(Int, ResolvedMedia)] = []
+                var results: [(Int, Result<ResolvedMedia, any Error>)] = []
                 results.reserveCapacity(chunk.count)
-                for try await result in group {
+                for await result in group {
                     results.append(result)
                 }
                 return results.sorted { $0.0 < $1.0 }
             }
-            for (offset, media) in resolved {
+            // A decoder may ignore cancellation while a synchronous read is in
+            // flight; check before reassembling/flushing so a paused job never
+            // marks the current folder indexed afterwards.
+            if Task.isCancelled {
+                throw CancellationError()
+            }
+            for (offset, outcome) in outcomes {
+                try Task.checkCancellation()
+                let media: ResolvedMedia
+                switch outcome {
+                case .success(let resolved):
+                    media = resolved
+                case .failure(let error):
+                    throw error
+                }
                 let work = chunk[offset]
                 let draft = try MediaItemDraft(
                     volumeID: volume.id,
