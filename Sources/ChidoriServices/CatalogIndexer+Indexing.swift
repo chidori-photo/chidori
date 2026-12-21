@@ -1,0 +1,149 @@
+import ChidoriDomain
+
+/// Index-job folder traversal and metadata batching for `CatalogIndexer`.
+extension CatalogIndexer {
+    func indexFolderContents(
+        folder: Folder,
+        entries: [FileEntry],
+        mountPath: String,
+        volume: Volume
+    ) async throws -> FolderIndexResult {
+        // Sort by entry name so folder discovery and media batches are
+        // deterministic even if a filesystem adapter returns unsorted results.
+        let sortedEntries = entries.sorted { $0.name < $1.name }
+
+        // Preserve provisional provenance across reindex jobs: an item created
+        // by a folder-open rescans without a fingerprint must still be eligible
+        // for scheduled rename/move reconciliation after its folder is reindexed.
+        var existingItemsByKey: [String: MediaItem] = [:]
+        for item in try store.mediaItems(inFolder: folder.id) {
+            guard existingItemsByKey[item.path.canonicalKey] == nil else {
+                throw CatalogError.invalidStoredData
+            }
+            existingItemsByKey[item.path.canonicalKey] = item
+        }
+
+        var discoveredFolders: [Folder] = []
+        for entry in sortedEntries {
+            try Task.checkCancellation()
+            guard entry.kind == .directory, !EntryClassifier.isJunk(name: entry.name) else {
+                continue
+            }
+            guard let childPath = Self.childPath(of: folder.path, component: entry.name) else {
+                continue
+            }
+            // Newly discovered descendants are immediately part of this job's
+            // scope and must start as indexing so completion can succeed.
+            let child = try writer.upsertFolder(
+                volumeID: volume.id,
+                parentID: folder.id,
+                path: childPath,
+                indexState: .indexing
+            )
+            discoveredFolders.append(child)
+        }
+
+        let mediaWork: [MediaIndexWork] = sortedEntries.compactMap { entry in
+            guard entry.kind == .regularFile, !EntryClassifier.isJunk(name: entry.name) else {
+                return nil
+            }
+            guard let relativePath = Self.childPath(of: folder.path, component: entry.name) else {
+                return nil
+            }
+            return MediaIndexWork(
+                entry: entry,
+                relativePath: relativePath,
+                absolutePath: Self.absolutePath(mountPath: mountPath, relative: relativePath)
+            )
+        }
+
+        var drafts: [MediaItemDraft] = []
+        drafts.reserveCapacity(min(batchSize, 1024))
+        var mediaCount = 0
+        // Bound in-flight metadata reads and the number resolved before a batch
+        // flush. Results are reassembled in entry order so drafts, random keys
+        // and batch boundaries stay deterministic.
+        let chunkLimit = max(1, min(metadataConcurrency, batchSize))
+        let decoder = self.decoder
+        let mountResolver = self.mountResolver
+        var workIndex = 0
+        while workIndex < mediaWork.count {
+            try Task.checkCancellation()
+            let end = min(workIndex + chunkLimit, mediaWork.count)
+            let chunk = Array(mediaWork[workIndex..<end])
+            // Child failures are returned as outcomes instead of throwing out
+            // of the group, so successful entries before a failure can still
+            // fill and flush a batch in entry order like serial indexing.
+            let outcomes: [(Int, Result<ResolvedMedia, any Error>)] = await withTaskGroup(
+                of: (Int, Result<ResolvedMedia, any Error>).self
+            ) { group in
+                for (offset, work) in chunk.enumerated() {
+                    group.addTask {
+                        do {
+                            try Task.checkCancellation()
+                            let media = try await Self.resolveMedia(
+                                entryName: work.entry.name,
+                                absolutePath: work.absolutePath,
+                                folderID: folder.id,
+                                volume: volume,
+                                mountPath: mountPath,
+                                decoder: decoder,
+                                mountResolver: mountResolver
+                            )
+                            return (offset, .success(media))
+                        } catch {
+                            return (offset, .failure(error))
+                        }
+                    }
+                }
+                var results: [(Int, Result<ResolvedMedia, any Error>)] = []
+                results.reserveCapacity(chunk.count)
+                for await result in group {
+                    results.append(result)
+                }
+                return results.sorted { $0.0 < $1.0 }
+            }
+            // A decoder may ignore cancellation while a synchronous read is in
+            // flight; check before reassembling/flushing so a paused job never
+            // marks the current folder indexed afterwards.
+            if Task.isCancelled {
+                throw CancellationError()
+            }
+            for (offset, outcome) in outcomes {
+                try Task.checkCancellation()
+                let media: ResolvedMedia
+                switch outcome {
+                case .success(let resolved):
+                    media = resolved
+                case .failure(let error):
+                    throw error
+                }
+                let work = chunk[offset]
+                let draft = try MediaItemDraft(
+                    volumeID: volume.id,
+                    folderID: folder.id,
+                    kind: media.kind,
+                    path: work.relativePath,
+                    randomKey: randomGenerator.nextRandomKey(),
+                    metadata: media.metadata,
+                    fileSize: max(0, work.entry.fileSize ?? 0),
+                    modifiedAt: work.entry.modifiedAt ?? 0,
+                    dateAdded: clock.nowMilliseconds(),
+                    isProvisional: existingItemsByKey[work.relativePath.canonicalKey]?.isProvisional ?? false
+                )
+                drafts.append(draft)
+                if drafts.count >= batchSize {
+                    try writer.upsertMediaItems(drafts)
+                    mediaCount += drafts.count
+                    drafts.removeAll(keepingCapacity: true)
+                }
+            }
+            workIndex = end
+        }
+        if !drafts.isEmpty {
+            try writer.upsertMediaItems(drafts)
+            mediaCount += drafts.count
+        }
+        return FolderIndexResult(mediaCount: mediaCount, discoveredFolders: discoveredFolders)
+    }
+}
