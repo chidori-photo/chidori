@@ -99,7 +99,7 @@ Ports are protocols in `ChidoriServices`; the whiteboard draws them as a separat
 
 - The app depends on services and domain value types. Only the composition root imports concrete adapters.
 - Services depend on `ChidoriDomain` and port protocols. They never import GRDB, ImageIO, Core Image, AppKit or SwiftUI.
-- `ChidoriDomain` imports nothing but the Swift standard library (and Foundation only where it is pure value logic). No I/O, no SQL, no async, no ambient clock or randomness.
+- `ChidoriDomain` imports only the Swift standard library, Foundation where it is pure value logic, and CryptoKit for deterministic hashing. No I/O, no SQL, no async, no ambient clock or randomness.
 - Adapters depend on port protocols and domain value types. Adapters never depend on each other.
 - Foreign models (GRDB rows, `CGImage`, `NSImage`, Core Image types, AppKit/SwiftUI views) stay behind the adapter that owns them. Parse NAS paths, filenames, EXIF, video metadata and file sizes into domain types once, where they enter.
 - The core returns typed errors and codes, never user-facing sentences. Copy is produced at the presentation layer.
