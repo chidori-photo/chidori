@@ -16,9 +16,10 @@ build:
 build-release:
     swift build -c release --force-resolved-versions
 
-# Run the production Swift Testing suite.
-test:
-    swift test --force-resolved-versions
+# Run the production Swift Testing suite; arguments go to `swift test`.
+[positional-arguments]
+test *args:
+    swift test --force-resolved-versions "$@"
 
 # Build and test the production package; preferred check before committing.
 check: build test
@@ -36,6 +37,13 @@ lint-workflows:
 test-scripts:
     @bash scripts/tests/red-first.test.sh
     @bash scripts/tests/changed-paths.test.sh
+    @bash scripts/tests/test-summary.test.sh
+    @bash scripts/tests/local-check.test.sh
+
+# Check a pull request's commit in a clean worktree and post the required
+# `Local check` status to GitHub. Push and open the pull request first.
+local-check rev="HEAD":
+    @bash scripts/local-check.sh {{quote(rev)}}
 
 # Verify the branch's first commit is a test: commit failing at runtime.
 red-first base="origin/main":
