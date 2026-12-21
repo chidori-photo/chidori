@@ -31,7 +31,7 @@ Each push to `main` that passes saves `.build` and the SwiftPM cache under a key
 
 ## Test reports
 
-Every macOS `Check` run writes a job summary: the toolchain, test counts, failed tests, skipped tests with their reasons, crashed test processes, and build and test times. `scripts/test-summary.sh` makes it from the test log. When the job fails, the `test-report-<attempt>` artifact holds the log, the xunit results and any crash reports for 14 days. SwiftPM writes no xunit file when a test process crashes; use the log and the crash report then.
+Every macOS job writes its toolchain to the job summary; `Check` adds test counts, failed tests, skipped tests with their reasons, crashed test processes, and build and test times. `scripts/test-summary.sh` makes it from the test log. The Test step has its own 12-minute limit, so a hung test still gets a summary and an artifact. When the job fails, the `test-report-<attempt>` artifact holds the log, the xunit results and any crash reports for 14 days. SwiftPM writes no xunit file when a test process crashes; use the log and the crash report then.
 
 ## Docs-only paths
 

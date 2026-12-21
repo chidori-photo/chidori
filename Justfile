@@ -17,8 +17,9 @@ build-release:
     swift build -c release --force-resolved-versions
 
 # Run the production Swift Testing suite; arguments go to `swift test`.
+[positional-arguments]
 test *args:
-    swift test --force-resolved-versions {{args}}
+    swift test --force-resolved-versions "$@"
 
 # Build and test the production package; preferred check before committing.
 check: build test

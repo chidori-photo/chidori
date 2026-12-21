@@ -89,6 +89,7 @@ jobs:
             echo "::error::expected Xcode build $XCODE_BUILD; see docs/CI.md, Toolchain"
             exit 1
           fi
+          printf '### Toolchain\n\n%s\n\n%s\n' "$version" "$(swift --version 2>&1)" >> "$GITHUB_STEP_SUMMARY"
 
       # Restore the newest build artifacts saved by main for this Xcode build. The
       # commit in the key never matches on a pull request, so the restore-keys
@@ -126,6 +127,9 @@ jobs:
       - name: Test
         id: test
         if: ${{ needs.changes.outputs.docs-only != 'true' }}
+        # A hung test must fail this step, not cancel the job at its own limit:
+        # a canceled job runs neither the summary nor the upload.
+        timeout-minutes: 12
         shell: bash # turns on pipefail, so tee cannot hide a failed test run
         env:
           CHIDORI_REQUIRE_FFMPEG: "1" # fail the video tests, never skip them
