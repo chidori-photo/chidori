@@ -3,7 +3,9 @@
 /// `id` is the stable catalog identifier; `path` is relative to the owning
 /// volume and carries display spelling plus a canonical key. `modifiedAt` and
 /// `dateAdded` are milliseconds since the Unix epoch. `contentFingerprint` is
-/// nullable and computed lazily, never during the initial index.
+/// nullable and computed lazily, never during the initial index. `isMissing`
+/// marks a file no longer present at its indexed path while keeping identity
+/// and any cached fingerprint for rename/move matching or relinking.
 ///
 /// The throwing initializer keeps invalid combinations unrepresentable:
 /// positive IDs, non-negative size, metadata matching `kind`, and a fingerprint
