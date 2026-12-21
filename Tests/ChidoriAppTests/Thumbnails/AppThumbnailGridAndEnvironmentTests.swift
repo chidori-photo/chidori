@@ -25,6 +25,18 @@ import ChidoriServices
     #expect(AppCacheLocation.defaultThumbnailConcurrency == 8)
 }
 
+@MainActor
+@Test func environmentUsesProductionThumbnailConcurrency() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite")
+    )
+    #expect(await environment.thumbnailService.currentConcurrencyLimit
+        == AppCacheLocation.defaultThumbnailConcurrency)
+    #expect(await environment.thumbnailService.currentConcurrencyLimit == 8)
+}
+
 @Test func environmentBuildsThumbnailRequestsAndCreatesThumbnailCache() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }

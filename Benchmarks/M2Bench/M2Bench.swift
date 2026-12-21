@@ -166,11 +166,16 @@ func writeSyntheticJPEG(to url: URL, width: Int, height: Int, seed: Int) throws 
 func prepareSource(options: Options, root: URL) throws -> (urls: [URL], kind: String) {
     if let sourceDirectory = options.sourceDirectory {
         let allowed: Set<String> = ["jpg", "jpeg", "png", "gif", "webp", "psd", "heic", "heif"]
-        let contents = try FileManager.default.contentsOfDirectory(
-            at: sourceDirectory,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        )
+        let contents: [URL]
+        do {
+            contents = try FileManager.default.contentsOfDirectory(
+                at: sourceDirectory,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            )
+        } catch {
+            throw BenchError("could not list source directory")
+        }
         let files = contents
             .filter { url in
                 allowed.contains(url.pathExtension.lowercased())
@@ -227,28 +232,127 @@ func makeRequests(for urls: [URL]) throws -> [ThumbnailRequest] {
     return requests
 }
 
+final class MonitoringCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
+    private let base: ThumbnailCacheDatabase
+    private let lock = NSLock()
+    private var maxPostEvictionBytes: Int64 = 0
+
+    init(base: ThumbnailCacheDatabase) {
+        self.base = base
+    }
+
+    var observedMaxPostEvictionBytes: Int64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return maxPostEvictionBytes
+    }
+
+    func entry(for key: ThumbnailKey) throws -> ThumbnailCacheEntry? {
+        try base.entry(for: key)
+    }
+
+    func upsert(_ entry: ThumbnailCacheEntry) throws {
+        try base.upsert(entry)
+    }
+
+    func touch(keys: [ThumbnailKey], at timestamp: Int64) throws {
+        try base.touch(keys: keys, at: timestamp)
+    }
+
+    func entries() throws -> [ThumbnailCacheEntry] {
+        try base.entries()
+    }
+
+    func totalBytes() throws -> Int64 {
+        try base.totalBytes()
+    }
+
+    func remove(keys: [ThumbnailKey]) throws {
+        try base.remove(keys: keys)
+        let total = try base.totalBytes()
+        lock.lock()
+        maxPostEvictionBytes = max(maxPostEvictionBytes, total)
+        lock.unlock()
+    }
+}
+
 func makeService(
     cacheRoot: URL,
     budget: ThumbnailCacheBudget,
     generator: CountingGenerator,
     concurrency: Int
-) throws -> (ThumbnailService, ThumbnailCacheDatabase) {
+) throws -> (ThumbnailService, ThumbnailCacheDatabase, MonitoringCacheIndex) {
     let thumbnails = cacheRoot.appendingPathComponent("thumbnails", isDirectory: true)
     try FileManager.default.createDirectory(at: thumbnails, withIntermediateDirectories: true)
     let index = try ThumbnailCacheDatabase(
         path: cacheRoot.appendingPathComponent("cache-index.sqlite").path
     )
+    let monitor = MonitoringCacheIndex(base: index)
     let service = ThumbnailService(
         generator: generator,
         fileStore: LocalThumbnailFileStore(rootURL: thumbnails),
-        cacheIndex: index,
+        cacheIndex: monitor,
         clock: SystemCatalogClock(),
         budget: budget,
         spec: .current,
         maxConcurrentGenerations: concurrency,
         accessBatchSize: 32
     )
-    return (service, index)
+    return (service, index, monitor)
+}
+
+final class GateGenerator: ThumbnailGenerator, @unchecked Sendable {
+    private let decoder = ChidoriImageDecoder()
+    private let lock = NSLock()
+    private var started = 0
+    private var released = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    var startedCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return started
+    }
+
+    func releaseAll() {
+        lock.lock()
+        released = true
+        let waiters = self.waiters
+        self.waiters.removeAll()
+        lock.unlock()
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    private func markStarted() {
+        lock.lock()
+        started += 1
+        lock.unlock()
+    }
+
+    private func waitForRelease() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            if released {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                waiters.append(continuation)
+                lock.unlock()
+            }
+        }
+    }
+
+    func thumbnailJPEG(
+        atPath path: String,
+        kind: MediaKind,
+        spec: ThumbnailSpec
+    ) async throws -> Data {
+        markStarted()
+        await waitForRelease()
+        return try await decoder.thumbnailJPEG(atPath: path, kind: kind, spec: spec)
+    }
 }
 
 struct FirstVisitResult {
@@ -276,7 +380,7 @@ func runFirstVisit(
         lowWaterBytes: 48 * 1_048_576
     )
     let generator = CountingGenerator()
-    let (service, index) = try makeService(
+    let (service, index, _) = try makeService(
         cacheRoot: root.appendingPathComponent("first-visit", isDirectory: true),
         budget: budget,
         generator: generator,
@@ -349,14 +453,24 @@ func runFirstVisit(
     )
 }
 
+enum PrefetchOutcome: Sendable {
+    case completed
+    case cancelled
+    case failed
+}
+
 struct ScrollResult {
     let steps: Int
     let wallMilliseconds: Double
     let maxCacheBytes: Int64
+    let maxPostEvictionBytes: Int64
     let finalCacheBytes: Int64
     let capBytes: Int64
     let finalEntries: Int
-    let cancelledPrefetchTasks: Int
+    let maxVisibleMilliseconds: Double
+    let prefetchCompleted: Int
+    let prefetchCancelled: Int
+    let prefetchFailed: Int
     let generatorCalls: Int
     let peakConcurrency: Int
 }
@@ -375,7 +489,7 @@ func runSustainedScroll(
         lowWaterBytes: capBytes * 3 / 4
     )
     let generator = CountingGenerator()
-    let (service, index) = try makeService(
+    let (service, index, monitor) = try makeService(
         cacheRoot: root.appendingPathComponent("scroll", isDirectory: true),
         budget: budget,
         generator: generator,
@@ -388,33 +502,44 @@ func runSustainedScroll(
         offsets.append(lastOffset)
     }
     var visibleTasks: [Int64: Task<ThumbnailResult, Error>] = [:]
-    var prefetchTasks: [Int64: Task<Void, Never>] = [:]
-    var retiredPrefetch: [Task<Void, Never>] = []
-    var cancelledPrefetchTasks = 0
+    var prefetchTasks: [Int64: Task<PrefetchOutcome, Never>] = [:]
+    var retiredPrefetch: [Task<PrefetchOutcome, Never>] = []
+    var outcomeTasks: [Task<PrefetchOutcome, Never>] = []
     var maxCacheBytes: Int64 = 0
+    var maxVisibleMilliseconds = 0.0
     let clock = ContinuousClock()
     let scrollStart = clock.now
+
+    func startPrefetch(_ request: ThumbnailRequest) -> Task<PrefetchOutcome, Never> {
+        Task {
+            do {
+                _ = try await service.requestThumbnail(for: request, priority: .prefetch)
+                return .completed
+            } catch is CancellationError {
+                return .cancelled
+            } catch {
+                return .failed
+            }
+        }
+    }
 
     for offset in offsets {
         let visibleEnd = min(offset + window, totalItems)
         let prefetchEnd = min(visibleEnd + prefetch, totalItems)
-        let desiredPrefetchIDs = Set(
-            requests[visibleEnd..<prefetchEnd].map(\.itemID)
-        )
-        for (itemID, task) in prefetchTasks where !desiredPrefetchIDs.contains(itemID) {
+        let desiredVisibleIDs = Set(requests[offset..<visibleEnd].map(\.itemID))
+        let desiredPrefetchIDs = Set(requests[visibleEnd..<prefetchEnd].map(\.itemID))
+        for (itemID, task) in prefetchTasks
+        where !desiredPrefetchIDs.contains(itemID) && !desiredVisibleIDs.contains(itemID) {
             task.cancel()
+            outcomeTasks.append(task)
             prefetchTasks.removeValue(forKey: itemID)
-            cancelledPrefetchTasks += 1
         }
-        for request in requests[visibleEnd..<prefetchEnd]
-        where prefetchTasks[request.itemID] == nil
-            && visibleTasks[request.itemID] == nil {
-            prefetchTasks[request.itemID] = Task {
-                _ = try? await service.requestThumbnail(for: request, priority: .prefetch)
-            }
-        }
+
+        let visibleStart = clock.now
         for request in requests[offset..<visibleEnd] {
             if let prefetched = prefetchTasks.removeValue(forKey: request.itemID) {
+                // Keep the prefetch waiter alive while the visible waiter joins
+                // and promotes the shared job; cancel it after the visible cell loads.
                 retiredPrefetch.append(prefetched)
             }
             if visibleTasks[request.itemID] == nil {
@@ -423,16 +548,26 @@ func runSustainedScroll(
                 }
             }
         }
+        for request in requests[visibleEnd..<prefetchEnd]
+        where prefetchTasks[request.itemID] == nil
+            && visibleTasks[request.itemID] == nil {
+            prefetchTasks[request.itemID] = startPrefetch(request)
+        }
         for request in requests[offset..<visibleEnd] {
             if let task = visibleTasks.removeValue(forKey: request.itemID) {
                 _ = try await task.value
             }
         }
+        maxVisibleMilliseconds = max(
+            maxVisibleMilliseconds,
+            milliseconds(visibleStart.duration(to: clock.now))
+        )
         for task in retiredPrefetch {
             task.cancel()
-            cancelledPrefetchTasks += 1
+            outcomeTasks.append(task)
         }
         retiredPrefetch.removeAll()
+
         let total = try index.totalBytes()
         maxCacheBytes = max(maxCacheBytes, total)
         if total > budget.highWaterBytes {
@@ -440,13 +575,32 @@ func runSustainedScroll(
                 "cache exceeded high-water mark: \(total) > \(budget.highWaterBytes)"
             )
         }
+        if generator.stats.peak > options.concurrency {
+            throw BenchError(
+                "generator peak concurrency \(generator.stats.peak) exceeded \(options.concurrency)"
+            )
+        }
     }
+    let wallMilliseconds = milliseconds(scrollStart.duration(to: clock.now))
     for task in prefetchTasks.values {
         task.cancel()
-        cancelledPrefetchTasks += 1
+        outcomeTasks.append(task)
     }
     prefetchTasks.removeAll()
-    let wallMilliseconds = milliseconds(scrollStart.duration(to: clock.now))
+    var prefetchCompleted = 0
+    var prefetchCancelled = 0
+    var prefetchFailed = 0
+    for task in outcomeTasks {
+        switch await task.value {
+        case .completed:
+            prefetchCompleted += 1
+        case .cancelled:
+            prefetchCancelled += 1
+        case .failed:
+            prefetchFailed += 1
+        }
+    }
+
     let finalBytes = try index.totalBytes()
     let entries = try index.entries()
     let stats = generator.stats
@@ -455,16 +609,138 @@ func runSustainedScroll(
             "generator peak concurrency \(stats.peak) exceeded \(options.concurrency)"
         )
     }
+    if finalBytes > budget.highWaterBytes {
+        throw BenchError("final cache exceeded high-water mark")
+    }
+    if monitor.observedMaxPostEvictionBytes > budget.highWaterBytes {
+        throw BenchError("cache after eviction exceeded high-water mark")
+    }
+    if maxCacheBytes > budget.highWaterBytes {
+        throw BenchError("sampled cache exceeded high-water mark")
+    }
     return ScrollResult(
         steps: offsets.count,
         wallMilliseconds: wallMilliseconds,
         maxCacheBytes: maxCacheBytes,
+        maxPostEvictionBytes: monitor.observedMaxPostEvictionBytes,
         finalCacheBytes: finalBytes,
         capBytes: capBytes,
         finalEntries: entries.count,
-        cancelledPrefetchTasks: cancelledPrefetchTasks,
+        maxVisibleMilliseconds: maxVisibleMilliseconds,
+        prefetchCompleted: prefetchCompleted,
+        prefetchCancelled: prefetchCancelled,
+        prefetchFailed: prefetchFailed,
         generatorCalls: stats.calls,
         peakConcurrency: stats.peak
+    )
+}
+
+struct CancellationProbeResult {
+    let prefetchRequests: Int
+    let cancelledTasks: Int
+    let completedTasks: Int
+    let failedTasks: Int
+    let cachedEntriesAfterCancel: Int
+    let visibleRequests: Int
+    let visibleSucceeded: Int
+    let cachedEntriesAfterVisible: Int
+}
+
+func runCancellationProbe(
+    requests: [ThumbnailRequest],
+    options: Options,
+    root: URL
+) async throws -> CancellationProbeResult {
+    let totalItems = min(options.scrollItems, requests.count)
+    let window = min(options.visible, totalItems)
+    let prefetch = min(options.prefetch, max(0, totalItems - window))
+    guard prefetch > 0 else {
+        throw BenchError("cancellation probe needs a non-empty prefetch band")
+    }
+    let budget = try ThumbnailCacheBudget(
+        highWaterBytes: 64 * 1_048_576,
+        lowWaterBytes: 48 * 1_048_576
+    )
+    let generator = GateGenerator()
+    let cacheRoot = root.appendingPathComponent("cancellation", isDirectory: true)
+    let thumbnails = cacheRoot.appendingPathComponent("thumbnails", isDirectory: true)
+    try FileManager.default.createDirectory(at: thumbnails, withIntermediateDirectories: true)
+    let index = try ThumbnailCacheDatabase(
+        path: cacheRoot.appendingPathComponent("cache-index.sqlite").path
+    )
+    let service = ThumbnailService(
+        generator: generator,
+        fileStore: LocalThumbnailFileStore(rootURL: thumbnails),
+        cacheIndex: index,
+        clock: SystemCatalogClock(),
+        budget: budget,
+        spec: .current,
+        maxConcurrentGenerations: options.concurrency,
+        accessBatchSize: 32
+    )
+    let prefetchRequests = Array(requests[window..<(window + prefetch)])
+    let prefetchTasks = prefetchRequests.map { request in
+        Task<PrefetchOutcome, Never> {
+            do {
+                _ = try await service.requestThumbnail(for: request, priority: .prefetch)
+                return .completed
+            } catch is CancellationError {
+                return .cancelled
+            } catch {
+                return .failed
+            }
+        }
+    }
+    let expectedStarted = min(options.concurrency, prefetch)
+    var waited = 0
+    while generator.startedCount < expectedStarted, waited < 5_000 {
+        try await Task.sleep(for: .milliseconds(1))
+        waited += 1
+    }
+    guard generator.startedCount >= expectedStarted else {
+        throw BenchError("cancellation probe did not reach the generation pool")
+    }
+    for task in prefetchTasks {
+        task.cancel()
+    }
+    generator.releaseAll()
+    var cancelled = 0
+    var completed = 0
+    var failed = 0
+    for task in prefetchTasks {
+        switch await task.value {
+        case .completed:
+            completed += 1
+        case .cancelled:
+            cancelled += 1
+        case .failed:
+            failed += 1
+        }
+    }
+    let cachedAfterCancel = try index.entries().count
+
+    var visibleSucceeded = 0
+    let visibleRequests = Array(requests.prefix(window))
+    let visibleTasks = visibleRequests.map { request in
+        Task<ThumbnailResult, Error> {
+            try await service.requestThumbnail(for: request, priority: .visible)
+        }
+    }
+    for task in visibleTasks {
+        if (try? await task.value) != nil {
+            visibleSucceeded += 1
+        }
+    }
+    let cachedAfterVisible = try index.entries().count
+    return CancellationProbeResult(
+        prefetchRequests: prefetchRequests.count,
+        cancelledTasks: cancelled,
+        completedTasks: completed,
+        failedTasks: failed,
+        cachedEntriesAfterCancel: cachedAfterCancel,
+        visibleRequests: visibleRequests.count,
+        visibleSucceeded: visibleSucceeded,
+        cachedEntriesAfterVisible: cachedAfterVisible
     )
 }
 
@@ -488,6 +764,11 @@ func run() async throws {
 
     let firstVisit = try await runFirstVisit(requests: requests, options: options, root: root)
     let scroll = try await runSustainedScroll(requests: requests, options: options, root: root)
+    let cancellation = try await runCancellationProbe(
+        requests: requests,
+        options: options,
+        root: root
+    )
 
     print("M2_BENCH")
     print("source=\(source.kind)")
@@ -506,24 +787,61 @@ func run() async throws {
     print("scroll_items=\(scrollItems)")
     print("scroll_steps=\(scroll.steps)")
     print("scroll_wall_ms=\(String(format: "%.1f", scroll.wallMilliseconds))")
+    print("scroll_max_visible_ms=\(String(format: "%.1f", scroll.maxVisibleMilliseconds))")
     print("scroll_cap_bytes=\(scroll.capBytes)")
     print("scroll_max_cache_bytes=\(scroll.maxCacheBytes)")
+    print("scroll_max_post_eviction_bytes=\(scroll.maxPostEvictionBytes)")
     print("scroll_final_cache_bytes=\(scroll.finalCacheBytes)")
     print("scroll_final_entries=\(scroll.finalEntries)")
-    print("scroll_cancelled_prefetch_tasks=\(scroll.cancelledPrefetchTasks)")
+    print("scroll_prefetch_completed=\(scroll.prefetchCompleted)")
+    print("scroll_prefetch_cancelled=\(scroll.prefetchCancelled)")
+    print("scroll_prefetch_failed=\(scroll.prefetchFailed)")
     print("scroll_generator_calls=\(scroll.generatorCalls)")
     print("scroll_peak_concurrency=\(scroll.peakConcurrency)")
+    print("cancel_probe_prefetch_requests=\(cancellation.prefetchRequests)")
+    print("cancel_probe_cancelled=\(cancellation.cancelledTasks)")
+    print("cancel_probe_completed=\(cancellation.completedTasks)")
+    print("cancel_probe_failed=\(cancellation.failedTasks)")
+    print("cancel_probe_cache_entries_after_cancel=\(cancellation.cachedEntriesAfterCancel)")
+    print("cancel_probe_visible_succeeded=\(cancellation.visibleSucceeded)/\(cancellation.visibleRequests)")
+    print("cancel_probe_cache_entries_after_visible=\(cancellation.cachedEntriesAfterVisible)")
 
     guard firstVisit.coldMilliseconds <= 2_000 else {
         throw BenchError(
             "first visit target missed: \(String(format: "%.1f", firstVisit.coldMilliseconds)) ms > 2000 ms"
         )
     }
+    guard firstVisit.peakConcurrency <= options.concurrency else {
+        throw BenchError("first visit exceeded generator concurrency limit")
+    }
     guard firstVisit.warmCacheHits == firstVisit.visible else {
         throw BenchError("warm visit did not hit the cache for every visible cell")
     }
+    guard scroll.maxVisibleMilliseconds <= 2_000 else {
+        throw BenchError(
+            "scroll window visible latency missed: \(String(format: "%.1f", scroll.maxVisibleMilliseconds)) ms > 2000 ms"
+        )
+    }
     guard scroll.maxCacheBytes <= scroll.capBytes else {
         throw BenchError("sustained scroll exceeded the cache cap")
+    }
+    guard scroll.prefetchFailed == 0 else {
+        throw BenchError("prefetch work failed")
+    }
+    guard cancellation.cancelledTasks == cancellation.prefetchRequests else {
+        throw BenchError("cancelled prefetch probe did not cancel every request")
+    }
+    guard cancellation.failedTasks == 0 else {
+        throw BenchError("cancellation probe had failed requests")
+    }
+    guard cancellation.cachedEntriesAfterCancel == 0 else {
+        throw BenchError("cancelled prefetch results were cached before visible requests")
+    }
+    guard cancellation.visibleSucceeded == cancellation.visibleRequests else {
+        throw BenchError("cancellation probe visible requests failed")
+    }
+    guard cancellation.cachedEntriesAfterVisible == cancellation.visibleRequests else {
+        throw BenchError("cancelled prefetch results leaked into the cache")
     }
     print("RESULT=PASS")
 }
@@ -533,9 +851,13 @@ struct M2Bench {
     static func main() async {
         do {
             try await run()
+        } catch let error as BenchError {
+            print("RESULT=FAIL")
+            print("error=\(error.description)")
+            exit(1)
         } catch {
             print("RESULT=FAIL")
-            print("error=\(error)")
+            print("error=unexpected benchmark failure")
             exit(1)
         }
     }

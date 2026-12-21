@@ -21,6 +21,11 @@ public actor ThumbnailService {
     private let maxConcurrentGenerations: Int
     private let accessBatchSize: Int
 
+    /// Maximum number of thumbnail generations allowed in flight.
+    public var currentConcurrencyLimit: Int {
+        maxConcurrentGenerations
+    }
+
     private var nextJobID = 0
     private var nextWaiterID = 0
     private var jobs: [Int: Job] = [:]
@@ -37,7 +42,7 @@ public actor ThumbnailService {
         clock: any CatalogClock,
         budget: ThumbnailCacheBudget,
         spec: ThumbnailSpec = .current,
-        maxConcurrentGenerations: Int = 4,
+        maxConcurrentGenerations: Int = 8,
         accessBatchSize: Int = 32
     ) {
         self.generator = generator
