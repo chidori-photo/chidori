@@ -21,4 +21,14 @@ import ChidoriFileSystem
     #expect(try !probe.isPresent(atPath: folder.path))
     #expect(try !probe.isPresent(atPath: link.path))
     #expect(try !probe.isPresent(atPath: missing.path))
+
+    // Non-ENOENT failures (here ENOTDIR under /dev/null) are rethrown rather
+    // than reported as a missing file.
+    var threw = false
+    do {
+        _ = try probe.isPresent(atPath: "/dev/null/child")
+    } catch {
+        threw = true
+    }
+    #expect(threw)
 }

@@ -1,4 +1,3 @@
-import Foundation
 import ChidoriDomain
 
 /// Use case that resolves a cataloged media item and action to an absolute path.
@@ -58,17 +57,19 @@ public struct ResolveMediaItemAction: Sendable {
                   let volume = try store.volume(id: folder.volumeID) else {
                 throw MediaItemActionError.actionFailed
             }
-            mountPath = mountResolver.mountPath(for: volume)
+            mountPath = VolumeMountPath.resolve(volume, using: mountResolver)
         } catch let error as MediaItemActionError {
             throw error
         } catch {
             throw MediaItemActionError.actionFailed
         }
-        guard let mountPath,
-              !mountPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard let mountPath else {
             throw MediaItemActionError.volumeUnavailable
         }
-        let absolutePath = Self.join(mountPath: mountPath, relativePath: item.path.displayPath)
+        let absolutePath = VolumeMountPath.absolutePath(
+            mountPath: mountPath,
+            relative: item.path
+        )
         let present: Bool
         do {
             present = try fileProbe.isPresent(atPath: absolutePath)
@@ -83,18 +84,5 @@ public struct ResolveMediaItemAction: Sendable {
             action: action,
             absolutePath: absolutePath
         )
-    }
-
-    /// Joins a mounted volume path and a cataloged relative path without
-    /// duplicating separators or treating a leading slash as a root escape.
-    private static func join(mountPath: String, relativePath: String) -> String {
-        var base = mountPath
-        while base.count > 1 && base.hasSuffix("/") {
-            base.removeLast()
-        }
-        if base == "/" {
-            return "/" + relativePath
-        }
-        return base + "/" + relativePath
     }
 }

@@ -164,6 +164,8 @@ extension AppModel {
         thumbnailLoadedBytes = 0
         thumbnailStates.removeAll()
         selectedItemID = nil
+        mediaActionRevision += 1
+        mediaActionError = nil
         itemLoadFlushTask?.cancel()
         itemLoadFlushTask = nil
         queuedItemLoadIDs.removeAll()
@@ -175,6 +177,7 @@ extension AppModel {
     /// Mirrors grid and filmstrip selection.
     func selectItem(_ itemID: Int64?) {
         selectedItemID = itemID
+        mediaActionRevision += 1
         mediaActionError = nil
     }
 

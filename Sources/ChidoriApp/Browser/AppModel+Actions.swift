@@ -66,16 +66,26 @@ extension AppModel {
         }
         isPerformingMediaItemAction = true
         defer { isPerformingMediaItemAction = false }
+        let actionRevision = mediaActionRevision
         do {
             let resolver = environment.resolveMediaItemAction
             let target = try await Task.detached(priority: .userInitiated) {
                 try resolver.execute(itemID: itemID, action: action)
             }.value
             try await environment.mediaItemActionPerformer.perform(target)
+            guard actionRevision == mediaActionRevision else {
+                return
+            }
             mediaActionError = nil
         } catch let error as MediaItemActionError {
+            guard actionRevision == mediaActionRevision else {
+                return
+            }
             setMediaActionError(error)
         } catch {
+            guard actionRevision == mediaActionRevision else {
+                return
+            }
             setMediaActionError(.actionFailed)
         }
     }

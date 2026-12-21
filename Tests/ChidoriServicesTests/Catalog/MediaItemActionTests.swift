@@ -35,6 +35,12 @@ private final class ActionFileProbe: MediaItemFileProbing, @unchecked Sendable {
     }
 }
 
+private struct ThrowingFileProbe: MediaItemFileProbing {
+    func isPresent(atPath path: String) throws -> Bool {
+        throw CatalogError.storageFailure
+    }
+}
+
 private struct ActionFixture {
     let photo: MediaItem
     let video: MediaItem
@@ -150,13 +156,26 @@ private func assertActionResolutionContract(
     #expect(throws: MediaItemActionError.volumeUnavailable) {
         _ = try unmounted.execute(itemID: fixture.photo.id, action: .quickLook)
     }
-    let blank = ResolveMediaItemAction(
+    for invalidMount in ["   ", "Volumes/Test", " /Volumes/Test"] {
+        let invalid = ResolveMediaItemAction(
+            store: catalog,
+            mountResolver: ActionMountResolver(path: invalidMount),
+            fileProbe: probe
+        )
+        #expect(throws: MediaItemActionError.volumeUnavailable) {
+            _ = try invalid.execute(itemID: fixture.photo.id, action: .quickLook)
+        }
+    }
+
+    // Probe I/O failures surface as actionFailed, not fileNotFound.
+    let failingProbe = ThrowingFileProbe()
+    let failingResolver = ResolveMediaItemAction(
         store: catalog,
-        mountResolver: ActionMountResolver(path: "   "),
-        fileProbe: probe
+        mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+        fileProbe: failingProbe
     )
-    #expect(throws: MediaItemActionError.volumeUnavailable) {
-        _ = try blank.execute(itemID: fixture.photo.id, action: .quickLook)
+    #expect(throws: MediaItemActionError.actionFailed) {
+        _ = try failingResolver.execute(itemID: fixture.photo.id, action: .quickLook)
     }
 
     // Trailing slash and root mount path join cleanly.

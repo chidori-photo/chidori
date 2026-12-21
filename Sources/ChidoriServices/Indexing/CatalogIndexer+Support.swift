@@ -89,19 +89,7 @@ extension CatalogIndexer {
 
     /// Joins the volume mount path with a root-relative display path.
     static func absolutePath(mountPath: String, relative: RelativePath) -> String {
-        let scalars = Array(mountPath.unicodeScalars)
-        var count = scalars.count
-        while count > 1 && scalars[count - 1] == "/" {
-            count -= 1
-        }
-        var base = ""
-        for scalar in scalars[..<count] {
-            base.unicodeScalars.append(scalar)
-        }
-        if base == "/" {
-            return "/" + relative.displayPath
-        }
-        return base + "/" + relative.displayPath
+        VolumeMountPath.absolutePath(mountPath: mountPath, relative: relative)
     }
 
     /// Builds a direct child path from a filesystem entry name.

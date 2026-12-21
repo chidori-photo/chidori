@@ -45,6 +45,31 @@ private final class RecordingActionFileProbe: MediaItemFileProbing, @unchecked S
     }
 }
 
+@MainActor
+private final class SuspendingActionPerformer: MediaItemActionPerforming {
+    private(set) var startedCount = 0
+    private(set) var completedCount = 0
+    private var continuation: CheckedContinuation<Void, Error>?
+
+    func perform(_ target: ResolvedMediaItemAction) async throws {
+        startedCount += 1
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            self.continuation = continuation
+        }
+        completedCount += 1
+    }
+
+    func resume(throwing error: Error? = nil) {
+        let continuation = continuation
+        self.continuation = nil
+        if let error {
+            continuation?.resume(throwing: error)
+        } else {
+            continuation?.resume()
+        }
+    }
+}
+
 private struct ActionLibrary {
     let environment: AppEnvironment
     let model: AppModel
@@ -242,4 +267,69 @@ private func copyEnvironment(
     unmountedModel.selectItem(library.photo.id)
     await unmountedModel.performMediaItemAction(.quickLook)
     #expect(unmountedModel.mediaActionError == .volumeUnavailable)
+}
+
+
+@MainActor
+@Test func mediaActionErrorClearsOnRefreshFolderSelectionAndSuccess() async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let model = library.model
+
+    model.selectItem(library.photo.id)
+    performer.error = .fileNotFound
+    await model.performMediaItemAction(.quickLook)
+    #expect(model.mediaActionError == .fileNotFound)
+
+    await model.refreshLibrary()
+    #expect(model.mediaActionError == nil)
+
+    model.selectItem(library.photo.id)
+    await model.performMediaItemAction(.quickLook)
+    #expect(model.mediaActionError == .fileNotFound)
+
+    await model.selectFolder(1)
+    #expect(model.mediaActionError == nil)
+
+    model.selectItem(library.photo.id)
+    performer.error = nil
+    await model.performMediaItemAction(.quickLook)
+    #expect(model.mediaActionError == nil)
+}
+
+@MainActor
+@Test func mediaActionBusyGuardIgnoresSecondCallAndDropsStaleFailures() async throws {
+    let performer = SuspendingActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let model = library.model
+    model.selectItem(library.photo.id)
+
+    let first = Task {
+        await model.performMediaItemAction(.quickLook, forItemID: library.photo.id)
+    }
+    await waitUntil { performer.startedCount == 1 }
+    #expect(model.isPerformingMediaItemAction)
+
+    // A second call while the first is suspended must be ignored.
+    await model.performMediaItemAction(.revealInFinder, forItemID: library.photo.id)
+    #expect(performer.startedCount == 1)
+
+    performer.resume()
+    await first.value
+    #expect(performer.completedCount == 1)
+    #expect(!model.isPerformingMediaItemAction)
+    #expect(model.mediaActionError == nil)
+
+    // A failure arriving after the selection changed is dropped.
+    let second = Task {
+        await model.performMediaItemAction(.quickLook, forItemID: library.photo.id)
+    }
+    await waitUntil { performer.startedCount == 2 }
+    model.selectItem(library.video.id)
+    performer.resume(throwing: MediaItemActionError.fileNotFound)
+    await second.value
+    #expect(model.mediaActionError == nil)
+    #expect(model.selectedItemID == library.video.id)
 }

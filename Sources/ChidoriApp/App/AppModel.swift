@@ -82,6 +82,7 @@ final class AppModel {
     @ObservationIgnored var itemLoadGeneration = 0
     @ObservationIgnored var isDrainingThumbnailCacheCapUpdates = false
     @ObservationIgnored var pendingThumbnailCacheCapBytes: Int64?
+    @ObservationIgnored var mediaActionRevision = 0
     var hasStarted = false
     let thumbnailMemoryByteLimit: Int64
     let thumbnailMemoryCountLimit: Int

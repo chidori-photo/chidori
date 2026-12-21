@@ -17,7 +17,7 @@ Feature: Media item browser actions
     Then a typed media item action error is returned
     And the action performer is never invoked
 
-  @services
+  @filesystem
   Scenario: The local file probe distinguishes present media from missing paths
     Given a temporary regular file, directory, symlink and absent path
     When the probe checks each path

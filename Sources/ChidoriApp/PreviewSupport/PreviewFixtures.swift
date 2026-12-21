@@ -783,8 +783,6 @@ private final class PreviewThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked 
         lock.unlock()
     }
 }
-#endif
-
 
 private struct PreviewMediaFileProbe: MediaItemFileProbing {
     func isPresent(atPath path: String) throws -> Bool {
@@ -797,3 +795,4 @@ private struct PreviewMediaFileProbe: MediaItemFileProbing {
 private final class PreviewMediaItemActionPerformer: MediaItemActionPerforming {
     func perform(_ target: ResolvedMediaItemAction) async throws {}
 }
+#endif
