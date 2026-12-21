@@ -45,4 +45,12 @@ public enum CatalogError: Error, Equatable, Sendable {
     case mediaItemNotFound(Int64)
     /// The media item exists but is not currently marked missing.
     case mediaItemNotMissing(Int64)
+    /// A thumbnail render spec has an invalid version, pixel size or quality.
+    case invalidThumbnailSpec
+    /// A thumbnail cache key is malformed or its identity inputs are invalid.
+    case invalidThumbnailKey
+    /// A thumbnail cache entry has invalid size, access time or duplicates.
+    case invalidThumbnailCacheEntry
+    /// A thumbnail cache budget has invalid low/high thresholds.
+    case invalidThumbnailCacheBudget
 }
