@@ -84,7 +84,7 @@ final class AppModel {
 
         var isVolumeAvailabilityError: Bool {
             switch self {
-            case .volumeUnavailable, .volumeDisconnected, .folderLocation(.volumeNotMounted):
+            case .volumeUnavailable, .volumeDisconnected:
                 return true
             default:
                 return false
@@ -213,7 +213,7 @@ final class AppModel {
     /// Opens the native multi-folder picker, resolves chosen subfolders under
     /// the root, and queues them as the explicit scope before indexing.
     func chooseFoldersToIndex() async {
-        guard !isIndexing, !isChoosingIndexFolders, environment != nil else {
+        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, environment != nil else {
             return
         }
         isChoosingIndexFolders = true

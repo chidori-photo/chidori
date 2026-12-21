@@ -355,6 +355,56 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
         return job
     }
 
+    func registerSubtreeFoldersAndQueueScope(
+        volumeID: Int64,
+        rootID: Int64,
+        newFolders: [NewFolderPath],
+        selectedPaths: [RelativePath]
+    ) throws -> SubtreeScopeResult {
+        let savedFolders = storedFolders
+        let savedNextFolderID = nextFolderID
+        let savedJobs = jobs
+        let savedNextJobID = nextJobID
+        do {
+            guard try activeIndexJob() == nil else {
+                throw CatalogError.indexJobAlreadyActive
+            }
+            for item in newFolders {
+                guard let parent = storedFolders.values.first(where: {
+                    $0.volumeID == volumeID && $0.path.canonicalKey == item.parentPath.canonicalKey
+                }) else {
+                    throw CatalogError.invalidStoredData
+                }
+                _ = try upsertFolder(
+                    volumeID: volumeID,
+                    parentID: parent.id,
+                    path: item.path,
+                    indexState: .notIndexed
+                )
+            }
+            var ids: [Int64] = []
+            for selected in selectedPaths {
+                guard let folder = storedFolders.values.first(where: {
+                    $0.volumeID == volumeID && $0.path.canonicalKey == selected.canonicalKey
+                }) else {
+                    throw CatalogError.invalidStoredData
+                }
+                ids.append(folder.id)
+            }
+            let scope = try IndexScope.folders(ids)
+            let folders = storedFolders.values.sorted { $0.id < $1.id }
+            let plan = try scope.plan(rootID: rootID, folders: folders)
+            let job = try applyIndexScopePlan(plan, scope: scope)
+            return SubtreeScopeResult(plan: plan, job: job)
+        } catch {
+            storedFolders = savedFolders
+            nextFolderID = savedNextFolderID
+            jobs = savedJobs
+            nextJobID = savedNextJobID
+            throw error
+        }
+    }
+
     func startNextIndexJob() throws -> IndexJob? {
         guard let job = jobs.values
             .filter({ $0.status == .queued || $0.status == .interrupted })

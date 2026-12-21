@@ -253,93 +253,163 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     public func applyIndexScopePlan(_ plan: IndexScopePlan, scope: IndexScope) throws -> IndexJob {
         do {
             return try dbQueue.write { db in
-                try plan.validateForApplication()
-
-                let activeRows = try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT id, root_id, scope_kind, status
-                        FROM index_jobs
-                        WHERE status IN ('queued', 'running', 'interrupted')
-                        LIMIT 2
-                        """
-                )
-                guard activeRows.isEmpty else {
-                    throw CatalogError.indexJobAlreadyActive
-                }
-                guard let rootID = try Int64.fetchOne(
-                    db,
-                    sql: "SELECT id FROM folders WHERE parent_id IS NULL LIMIT 1"
-                ) else {
-                    throw CatalogError.rootFolderNotFound
-                }
-                // Recompute scope coverage from the transaction's folder tree
-                // and reject any plan that does not match it exactly.
-                let folders = try Self.fetchFolders(db)
-                try plan.validate(for: scope, rootID: rootID, folders: folders)
-
-                try db.execute(
-                    sql: "INSERT INTO index_jobs (root_id, scope_kind, status) VALUES (?, ?, ?)",
-                    arguments: [
-                        rootID,
-                        scope.isEverything ? "everything" : "folders",
-                        IndexJobStatus.queued.rawValue,
-                    ]
-                )
-                let jobID = db.lastInsertedRowID
-                if !scope.isEverything {
-                    for folderID in scope.selectedFolderIDs.sorted() {
-                        guard try Bool.fetchOne(
-                            db,
-                            sql: "SELECT EXISTS(SELECT 1 FROM folders WHERE id = ?)",
-                            arguments: [folderID]
-                        ) ?? false else {
-                            throw CatalogError.folderNotFound(folderID)
-                        }
-                        try db.execute(
-                            sql: "INSERT INTO index_job_folders (job_id, folder_id) VALUES (?, ?)",
-                            arguments: [jobID, folderID]
-                        )
-                    }
-                }
-
-                for change in plan.changes {
-                    guard let row = try Row.fetchOne(
-                        db,
-                        sql: "SELECT index_state FROM folders WHERE id = ? LIMIT 1",
-                        arguments: [change.folderID]
-                    ) else {
-                        throw CatalogError.folderNotFound(change.folderID)
-                    }
-                    let currentRaw: String = row["index_state"]
-                    guard let current = IndexState(rawValue: currentRaw) else {
-                        throw CatalogError.invalidStoredData
-                    }
-                    guard current == change.from else {
-                        throw CatalogError.indexStateConflict(
-                            folderID: change.folderID,
-                            expected: change.from,
-                            actual: current
-                        )
-                    }
-                    try db.execute(
-                        sql: "UPDATE folders SET index_state = ? WHERE id = ?",
-                        arguments: [change.to.rawValue, change.folderID]
-                    )
-                }
-
-                return IndexJob(
-                    id: jobID,
-                    rootID: rootID,
-                    scope: scope,
-                    status: .queued
-                )
+                try Self.applyIndexScopePlan(db, plan: plan, scope: scope)
             }
         } catch let error as CatalogError {
             throw error
         } catch {
             throw CatalogError.storageFailure
         }
+    }
+
+    /// Registers missing subtree folders and queues the selected scope in one
+    /// transaction, so a failure or active job leaves the folder tree
+    /// unchanged.
+    public func registerSubtreeFoldersAndQueueScope(
+        volumeID: Int64,
+        rootID: Int64,
+        newFolders: [NewFolderPath],
+        selectedPaths: [RelativePath]
+    ) throws -> SubtreeScopeResult {
+        do {
+            return try dbQueue.write { db in
+                try Self.requireNoActiveIndexJob(db)
+                for item in newFolders {
+                    guard let parentRow = try Row.fetchOne(
+                        db,
+                        sql: """
+                            SELECT id, volume_id, parent_id, display_name, display_path,
+                                   canonical_key, index_state
+                            FROM folders WHERE volume_id = ? AND canonical_key = ? LIMIT 1
+                            """,
+                        arguments: [volumeID, item.parentPath.canonicalKey]
+                    ) else {
+                        throw CatalogError.invalidStoredData
+                    }
+                    let parent = try Self.decodeFolder(parentRow)
+                    guard parent.volumeID == volumeID else {
+                        throw CatalogError.invalidFolder
+                    }
+                    _ = try Self.upsertFolder(
+                        db,
+                        volumeID: volumeID,
+                        parentID: parent.id,
+                        path: item.path,
+                        indexState: .notIndexed
+                    )
+                }
+                let folders = try Self.fetchFolders(db)
+                var selectedIDs: [Int64] = []
+                for selected in selectedPaths {
+                    guard let folder = folders.first(where: {
+                        $0.volumeID == volumeID && $0.path.canonicalKey == selected.canonicalKey
+                    }) else {
+                        throw CatalogError.invalidStoredData
+                    }
+                    selectedIDs.append(folder.id)
+                }
+                let scope = try IndexScope.folders(selectedIDs)
+                let plan = try scope.plan(rootID: rootID, folders: folders)
+                let job = try Self.applyIndexScopePlan(db, plan: plan, scope: scope)
+                return SubtreeScopeResult(plan: plan, job: job)
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    private static func requireNoActiveIndexJob(_ db: Database) throws {
+        let activeRows = try Row.fetchAll(
+            db,
+            sql: """
+                SELECT id, root_id, scope_kind, status
+                FROM index_jobs
+                WHERE status IN ('queued', 'running', 'interrupted')
+                LIMIT 2
+                """
+        )
+        guard activeRows.isEmpty else {
+            throw CatalogError.indexJobAlreadyActive
+        }
+    }
+
+    /// Applies a validated plan and queues its job inside an existing transaction.
+    private static func applyIndexScopePlan(
+        _ db: Database,
+        plan: IndexScopePlan,
+        scope: IndexScope
+    ) throws -> IndexJob {
+        try plan.validateForApplication()
+        try requireNoActiveIndexJob(db)
+        guard let rootID = try Int64.fetchOne(
+            db,
+            sql: "SELECT id FROM folders WHERE parent_id IS NULL LIMIT 1"
+        ) else {
+            throw CatalogError.rootFolderNotFound
+        }
+        // Recompute scope coverage from the transaction's folder tree and
+        // reject any plan that does not match it exactly.
+        let folders = try fetchFolders(db)
+        try plan.validate(for: scope, rootID: rootID, folders: folders)
+
+        try db.execute(
+            sql: "INSERT INTO index_jobs (root_id, scope_kind, status) VALUES (?, ?, ?)",
+            arguments: [
+                rootID,
+                scope.isEverything ? "everything" : "folders",
+                IndexJobStatus.queued.rawValue,
+            ]
+        )
+        let jobID = db.lastInsertedRowID
+        if !scope.isEverything {
+            for folderID in scope.selectedFolderIDs.sorted() {
+                guard try Bool.fetchOne(
+                    db,
+                    sql: "SELECT EXISTS(SELECT 1 FROM folders WHERE id = ?)",
+                    arguments: [folderID]
+                ) ?? false else {
+                    throw CatalogError.folderNotFound(folderID)
+                }
+                try db.execute(
+                    sql: "INSERT INTO index_job_folders (job_id, folder_id) VALUES (?, ?)",
+                    arguments: [jobID, folderID]
+                )
+            }
+        }
+
+        for change in plan.changes {
+            guard let row = try Row.fetchOne(
+                db,
+                sql: "SELECT index_state FROM folders WHERE id = ? LIMIT 1",
+                arguments: [change.folderID]
+            ) else {
+                throw CatalogError.folderNotFound(change.folderID)
+            }
+            let currentRaw: String = row["index_state"]
+            guard let current = IndexState(rawValue: currentRaw) else {
+                throw CatalogError.invalidStoredData
+            }
+            guard current == change.from else {
+                throw CatalogError.indexStateConflict(
+                    folderID: change.folderID,
+                    expected: change.from,
+                    actual: current
+                )
+            }
+            try db.execute(
+                sql: "UPDATE folders SET index_state = ? WHERE id = ?",
+                arguments: [change.to.rawValue, change.folderID]
+            )
+        }
+
+        return IndexJob(
+            id: jobID,
+            rootID: rootID,
+            scope: scope,
+            status: .queued
+        )
     }
 
     /// Starts the earliest queued or interrupted job. Resuming an interrupted
@@ -643,66 +713,8 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     ) throws -> Folder {
         do {
             return try dbQueue.write { db in
-                if let row = try Row.fetchOne(
+                try Self.upsertFolder(
                     db,
-                    sql: """
-                        SELECT id, volume_id, parent_id, display_name, display_path,
-                               canonical_key, index_state
-                        FROM folders WHERE volume_id = ? AND canonical_key = ? LIMIT 1
-                        """,
-                    arguments: [volumeID, path.canonicalKey]
-                ) {
-                    let existing = try Self.decodeFolder(row)
-                    guard existing.path.hasSameDisplaySpelling(as: path) else {
-                        throw CatalogError.pathCollision(
-                            volumeID: volumeID,
-                            canonicalKey: path.canonicalKey
-                        )
-                    }
-                    guard existing.parentID == parentID else {
-                        throw CatalogError.invalidFolder
-                    }
-                    return existing
-                }
-
-                guard let parentID else {
-                    throw CatalogError.invalidFolder
-                }
-                guard let parentRow = try Row.fetchOne(
-                    db,
-                    sql: """
-                        SELECT id, volume_id, parent_id, display_name, display_path,
-                               canonical_key, index_state
-                        FROM folders WHERE id = ? LIMIT 1
-                        """,
-                    arguments: [parentID]
-                ) else {
-                    throw CatalogError.folderNotFound(parentID)
-                }
-                let parent = try Self.decodeFolder(parentRow)
-                guard parent.volumeID == volumeID,
-                      path.isDirectChild(of: parent.path) else {
-                    throw CatalogError.invalidFolder
-                }
-
-                try db.execute(
-                    sql: """
-                        INSERT INTO folders
-                            (root_id, volume_id, parent_id, display_name, display_path,
-                             canonical_key, index_state)
-                        VALUES (1, ?, ?, ?, ?, ?, ?)
-                        """,
-                    arguments: [
-                        volumeID,
-                        parentID,
-                        path.lastComponent,
-                        path.displayPath,
-                        path.canonicalKey,
-                        indexState.rawValue,
-                    ]
-                )
-                return Folder(
-                    id: db.lastInsertedRowID,
                     volumeID: volumeID,
                     parentID: parentID,
                     path: path,
@@ -714,6 +726,80 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         } catch {
             throw CatalogError.storageFailure
         }
+    }
+
+    private static func upsertFolder(
+        _ db: Database,
+        volumeID: Int64,
+        parentID: Int64?,
+        path: RelativePath,
+        indexState: IndexState
+    ) throws -> Folder {
+        if let row = try Row.fetchOne(
+            db,
+            sql: """
+                SELECT id, volume_id, parent_id, display_name, display_path,
+                       canonical_key, index_state
+                FROM folders WHERE volume_id = ? AND canonical_key = ? LIMIT 1
+                """,
+            arguments: [volumeID, path.canonicalKey]
+        ) {
+            let existing = try decodeFolder(row)
+            guard existing.path.hasSameDisplaySpelling(as: path) else {
+                throw CatalogError.pathCollision(
+                    volumeID: volumeID,
+                    canonicalKey: path.canonicalKey
+                )
+            }
+            guard existing.parentID == parentID else {
+                throw CatalogError.invalidFolder
+            }
+            return existing
+        }
+
+        guard let parentID else {
+            throw CatalogError.invalidFolder
+        }
+        guard let parentRow = try Row.fetchOne(
+            db,
+            sql: """
+                SELECT id, volume_id, parent_id, display_name, display_path,
+                       canonical_key, index_state
+                FROM folders WHERE id = ? LIMIT 1
+                """,
+            arguments: [parentID]
+        ) else {
+            throw CatalogError.folderNotFound(parentID)
+        }
+        let parent = try decodeFolder(parentRow)
+        guard parent.volumeID == volumeID,
+              path.isDirectChild(of: parent.path) else {
+            throw CatalogError.invalidFolder
+        }
+
+        try db.execute(
+            sql: """
+                INSERT INTO folders
+                    (root_id, volume_id, parent_id, display_name, display_path,
+                     canonical_key, index_state)
+                VALUES (1, ?, ?, ?, ?, ?, ?)
+                """,
+            arguments: [
+                volumeID,
+                parentID,
+                path.lastComponent,
+                path.displayPath,
+                path.canonicalKey,
+                indexState.rawValue,
+            ]
+        )
+        return Folder(
+            id: db.lastInsertedRowID,
+            volumeID: volumeID,
+            parentID: parentID,
+            path: path,
+            indexState: indexState
+        )
     }
 
     /// Marks existing media items missing in one transaction.

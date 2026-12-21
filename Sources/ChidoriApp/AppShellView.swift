@@ -190,7 +190,7 @@ private struct LibraryRootSummaryView: View {
     }
 
     private var actionsDisabled: Bool {
-        model.isIndexing || model.isChoosingIndexFolders || !volumeAvailable
+        model.isIndexing || model.isChoosingIndexFolders || model.isAddingRootFolder || !volumeAvailable
     }
 
     var body: some View {

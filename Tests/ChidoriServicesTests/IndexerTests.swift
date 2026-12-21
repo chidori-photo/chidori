@@ -234,6 +234,20 @@ private final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.applyIndexScopePlan(plan, scope: scope)
     }
 
+    func registerSubtreeFoldersAndQueueScope(
+        volumeID: Int64,
+        rootID: Int64,
+        newFolders: [NewFolderPath],
+        selectedPaths: [RelativePath]
+    ) throws -> SubtreeScopeResult {
+        try base.registerSubtreeFoldersAndQueueScope(
+            volumeID: volumeID,
+            rootID: rootID,
+            newFolders: newFolders,
+            selectedPaths: selectedPaths
+        )
+    }
+
     func startNextIndexJob() throws -> IndexJob? {
         try base.startNextIndexJob()
     }

@@ -65,10 +65,10 @@ public struct ChooseIndexSubtrees: Sendable {
             byCanonical[folder.path.canonicalKey] = folder
         }
 
-        var plannedPaths: [RelativePath] = []
-        var plannedKeys = Set<String>()
-        var targetKeys: [String] = []
-        targetKeys.reserveCapacity(locations.count)
+        var plannedPaths: [NewFolderPath] = []
+        var plannedByCanonical: [String: RelativePath] = [:]
+        var selectedPaths: [RelativePath] = []
+        selectedPaths.reserveCapacity(locations.count)
 
         for location in locations {
             guard location.volumeIdentity == volume.identity else {
@@ -102,52 +102,28 @@ public struct ChooseIndexSubtrees: Sendable {
                         throw CatalogError.invalidStoredData
                     }
                     components = storedComponents
-                } else if plannedKeys.contains(candidate.canonicalKey) {
-                    guard let planned = plannedPaths.first(where: {
-                        $0.canonicalKey == candidate.canonicalKey
-                    }) else {
-                        throw CatalogError.invalidStoredData
-                    }
+                } else if let planned = plannedByCanonical[candidate.canonicalKey] {
                     components = Self.scalarComponents(planned.displayPath)
                 } else {
-                    plannedKeys.insert(candidate.canonicalKey)
-                    plannedPaths.append(candidate)
+                    let parentPath = try RelativePath(components.dropLast().joined(separator: "/"))
+                    plannedPaths.append(NewFolderPath(path: candidate, parentPath: parentPath))
+                    plannedByCanonical[candidate.canonicalKey] = candidate
                     components = Self.scalarComponents(candidate.displayPath)
                 }
             }
             guard let target = try? RelativePath(components.joined(separator: "/")) else {
                 throw CatalogError.invalidStoredData
             }
-            targetKeys.append(target.canonicalKey)
+            selectedPaths.append(target)
         }
 
-        for path in plannedPaths {
-            let components = Self.scalarComponents(path.displayPath)
-            guard components.count > rootComponents.count else {
-                throw CatalogError.invalidStoredData
-            }
-            let parentPath = try RelativePath(components.dropLast().joined(separator: "/"))
-            guard let parent = byCanonical[parentPath.canonicalKey] else {
-                throw CatalogError.invalidStoredData
-            }
-            let folder = try writer.upsertFolder(
-                volumeID: root.volumeID,
-                parentID: parent.id,
-                path: path,
-                indexState: .notIndexed
-            )
-            byCanonical[folder.path.canonicalKey] = folder
-        }
-
-        var targetIDs = Set<Int64>()
-        for key in targetKeys {
-            guard let target = byCanonical[key] else {
-                throw CatalogError.invalidStoredData
-            }
-            targetIDs.insert(target.id)
-        }
-        let scope = try IndexScope.folders(Array(targetIDs))
-        return try ChooseIndexScope(store: store, writer: writer).execute(scope)
+        let result = try writer.registerSubtreeFoldersAndQueueScope(
+            volumeID: root.volumeID,
+            rootID: root.id,
+            newFolders: plannedPaths,
+            selectedPaths: selectedPaths
+        )
+        return result.plan
     }
 
     /// Splits a normalized relative display path on the `/` scalar itself so a

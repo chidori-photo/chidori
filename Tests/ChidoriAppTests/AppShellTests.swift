@@ -805,6 +805,24 @@ private struct UnexpectedFailure: Error {}
     await cancelled.chooseFoldersToIndex()
     #expect(cancelled.indexingError == nil)
     #expect(try environment.catalogStore.activeIndexJob() == nil)
+
+    let unmountedURL = URL(fileURLWithPath: "/Volumes/Other/Library", isDirectory: true)
+    let locationFailureEnvironment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("location-failure/catalog.sqlite"),
+        folderLocationResolver: FakeFolderLocationResolver(outcomes: [
+            unmountedURL.path: .failure(.volumeNotMounted),
+        ])
+    )
+    try addLibraryRoot(to: locationFailureEnvironment)
+    let locationPicker = FakeFolderPicker(multiple: [[unmountedURL]])
+    let locationModel = AppModel(
+        openEnvironment: { locationFailureEnvironment },
+        folderPicker: locationPicker
+    )
+    await locationModel.start()
+    await locationModel.chooseFoldersToIndex()
+    #expect(locationModel.indexingError == .folderLocation(.volumeNotMounted))
+    #expect(locationModel.indexingError?.userMessage.contains("Mount it in Finder") == true)
 }
 
 private final class MutableMountResolver: VolumeMountResolver, @unchecked Sendable {

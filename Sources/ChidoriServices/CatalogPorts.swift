@@ -31,6 +31,31 @@ public extension CatalogStore {
     }
 }
 
+/// One cumulative folder path to register while selecting subtrees.
+///
+/// Paths are ordered parent-before-child; `parentPath` is the cumulative path
+/// of the parent folder or of the root folder.
+public struct NewFolderPath: Hashable, Sendable {
+    public let path: RelativePath
+    public let parentPath: RelativePath
+
+    public init(path: RelativePath, parentPath: RelativePath) {
+        self.path = path
+        self.parentPath = parentPath
+    }
+}
+
+/// Result of registering selected subtree folders and queueing their scope.
+public struct SubtreeScopeResult: Equatable, Sendable {
+    public let plan: IndexScopePlan
+    public let job: IndexJob
+
+    public init(plan: IndexScopePlan, job: IndexJob) {
+        self.plan = plan
+        self.job = job
+    }
+}
+
 /// Write port for the catalog. The eventual `CatalogWriter` actor is the one
 /// serialized write path; all persistence errors surface as `CatalogError`.
 public protocol CatalogWriter: Sendable {
@@ -38,6 +63,14 @@ public protocol CatalogWriter: Sendable {
     func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder
     /// Applies a domain-planned index scope and queues a job atomically.
     func applyIndexScopePlan(_ plan: IndexScopePlan, scope: IndexScope) throws -> IndexJob
+    /// Registers missing subtree folders and queues the selected scope in one
+    /// transaction, leaving the catalog unchanged if any step fails.
+    func registerSubtreeFoldersAndQueueScope(
+        volumeID: Int64,
+        rootID: Int64,
+        newFolders: [NewFolderPath],
+        selectedPaths: [RelativePath]
+    ) throws -> SubtreeScopeResult
     /// Starts the earliest queued or interrupted job, resuming stale folders.
     func startNextIndexJob() throws -> IndexJob?
     /// Interrupts the running job and marks its in-progress folders stale.
