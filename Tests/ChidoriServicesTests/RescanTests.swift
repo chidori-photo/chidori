@@ -225,7 +225,8 @@ private func makeRescanIndexer(
         contentHasher: hasher,
         clock: RescanClock(value: 5_000),
         randomSeed: 7,
-        batchSize: batchSize
+        batchSize: batchSize,
+        metadataConcurrency: 1
     )
 }
 

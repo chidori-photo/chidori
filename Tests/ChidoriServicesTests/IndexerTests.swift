@@ -1244,7 +1244,8 @@ private func directory(_ name: String) -> FileEntry {
             clock: FixedClock(value: 5_000),
             randomSeed: 7,
             // Non-positive batch sizes are clamped to 1.
-            batchSize: 0
+            batchSize: 0,
+            metadataConcurrency: 1
         )
         let report = try #require(try await indexer.runNextJob())
         #expect(report.processedFolderCount == 2)
