@@ -43,9 +43,10 @@ extension AppModel {
             rescanError = mapRescanError(error)
             await loadLibrary(using: environment, forceBrowserRefresh: true)
         }
+        let failedForVolume = rescanError?.isVolumeAvailabilityError ?? false
         isRescanning = false
         await drainPendingFolderOpenRescan(using: environment)
-        return true
+        return !failedForVolume
     }
 
     /// Runs periodic scheduled rescans while the library window is active.
@@ -54,7 +55,7 @@ extension AppModel {
     /// or an unavailable volume is blocking it retries shortly instead of
     /// waiting another full interval.
     func runScheduledRescans() async {
-        let retryDelay = min(scheduledRescanInterval, .seconds(60))
+        let retryDelay = min(scheduledRescanInterval, scheduledRescanRetryInterval)
         while !Task.isCancelled {
             do {
                 try await Task.sleep(for: scheduledRescanInterval)
