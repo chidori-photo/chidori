@@ -24,11 +24,12 @@ public struct Folder: Hashable, Sendable {
         self.parentID = parentID
         self.path = path
         self.indexState = indexState
-        self.colorLabel = nil
+        self.colorLabel = colorLabel
     }
 
     /// Applies a color label change; nil clears the label.
     public mutating func setColorLabel(_ label: Label?) {
+        colorLabel = label
     }
 
     /// The folder name shown in the UI: the last component of its path.

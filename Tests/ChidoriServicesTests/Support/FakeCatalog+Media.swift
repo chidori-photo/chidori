@@ -47,7 +47,8 @@ extension FakeCatalog {
                     modifiedAt: draft.modifiedAt,
                     dateAdded: existing.dateAdded,
                     contentFingerprint: fingerprint,
-                    isProvisional: draft.isProvisional
+                    isProvisional: draft.isProvisional,
+                    colorLabel: existing.colorLabel
                 )
             } else {
                 let item = try MediaItem(
@@ -91,7 +92,8 @@ extension FakeCatalog {
                 dateAdded: existing.dateAdded,
                 contentFingerprint: existing.contentFingerprint,
                 isMissing: true,
-                isProvisional: existing.isProvisional
+                isProvisional: existing.isProvisional,
+                colorLabel: existing.colorLabel
             )
         }
         storedMediaItems = updatedItems
@@ -130,7 +132,8 @@ extension FakeCatalog {
                 dateAdded: existing.dateAdded,
                 contentFingerprint: existing.contentFingerprint,
                 isMissing: true,
-                isProvisional: existing.isProvisional
+                isProvisional: existing.isProvisional,
+                colorLabel: existing.colorLabel
             )
         }
         var results: [MediaItem] = []
@@ -205,8 +208,9 @@ extension FakeCatalog {
         if let removingProvisionalID {
             items.removeValue(forKey: removingProvisionalID)
         }
-        items[item.id] = item
-        return item
+        let adopted = item.withColorLabel(existing.colorLabel)
+        items[item.id] = adopted
+        return adopted
     }
 }
 
@@ -234,7 +238,8 @@ extension FakeCatalog: MediaTestSeeding {
             dateAdded: existing.dateAdded,
             contentFingerprint: fingerprint,
             isMissing: existing.isMissing,
-            isProvisional: existing.isProvisional
+            isProvisional: existing.isProvisional,
+            colorLabel: existing.colorLabel
         )
     }
 }

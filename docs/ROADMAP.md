@@ -59,6 +59,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - **Exit:** a first visit to a large folder fills the screen within 2 seconds; the cache stays under its cap under sustained scrolling, with prefetch and cancellation behaving correctly.
 
 ### M3: Folders and browsing (3–4 weeks)
+**Status:** In progress — tracking is in [issue #64](https://github.com/chidori-photo/chidori/issues/64). Folder and media item color labels (schema v6, contract tests, and app presentation) are underway.
 - Folder tree (`NSOutlineView`); grid showing subfolders before media items, with a toggle; Not indexed/stale folder states with Index folder and Index remaining actions.
 - Sort by capture date, filename and date added; stable random order with reshuffle.
 - Folder, photo and video color labels.

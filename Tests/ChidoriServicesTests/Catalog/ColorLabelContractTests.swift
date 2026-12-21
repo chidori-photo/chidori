@@ -100,6 +100,28 @@ private func assertColorLabelContract(_ catalog: any CatalogStore & CatalogWrite
     #expect(throws: CatalogError.mediaItemNotFound(88_888)) {
         _ = try catalog.setMediaItemColorLabel(itemID: 88_888, label: .red)
     }
+
+    // Adopting a renamed missing item keeps the same identity and color label.
+    try catalog.markMediaItemsMissing(ids: [first.id])
+    let missing = try #require(try catalog.mediaItems(ids: [first.id]).first)
+    #expect(missing.isMissing)
+    let adopted = try MediaItem(
+        id: missing.id,
+        volumeID: missing.volumeID,
+        folderID: missing.folderID,
+        kind: missing.kind,
+        path: try RelativePath("Library/a-renamed.jpg"),
+        randomKey: missing.randomKey,
+        metadata: missing.metadata,
+        fileSize: missing.fileSize,
+        modifiedAt: missing.modifiedAt,
+        dateAdded: missing.dateAdded,
+        contentFingerprint: missing.contentFingerprint
+    )
+    let adoptedResult = try catalog.adoptMissingMediaItem(adopted)
+    #expect(adoptedResult.colorLabel == .blue)
+    #expect(try catalog.mediaItems(ids: [first.id]).first?.colorLabel == .blue)
+    #expect(try catalog.mediaItems(ids: [first.id]).first?.displayName == "a-renamed.jpg")
 }
 
 @Test func fakeCatalogSatisfiesColorLabelContract() throws {

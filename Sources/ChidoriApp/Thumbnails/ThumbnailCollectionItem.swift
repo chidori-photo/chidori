@@ -177,41 +177,68 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
 
         if item.isMissing {
             thumbnailView.image = placeholderImage(symbol: "exclamationmark.triangle")
-            stateLabel.stringValue = "Missing"
-            view.setAccessibilityLabel("\(item.displayName), Missing")
+            setCaption(detail: "Missing", label: item.colorLabel)
+            view.setAccessibilityLabel(
+                ColorLabelText.accessibilityLabel(
+                    parts: [item.displayName, "Missing"],
+                    label: item.colorLabel
+                )
+            )
             return
         }
         switch item.kind {
         case .unsupported:
             thumbnailView.image = placeholderImage(symbol: "doc")
-            stateLabel.stringValue = "Unsupported"
-            view.setAccessibilityLabel("\(item.displayName), Unsupported")
+            setCaption(detail: "Unsupported", label: item.colorLabel)
+            view.setAccessibilityLabel(
+                ColorLabelText.accessibilityLabel(
+                    parts: [item.displayName, "Unsupported"],
+                    label: item.colorLabel
+                )
+            )
         case .photo, .video:
+            let detail: String
             switch state {
             case .loaded(let data):
                 let cacheKey = Self.imageCacheKey(item: item, data: data)
                 if let cached = imageCache?.object(forKey: cacheKey) {
                     thumbnailView.image = cached
-                    stateLabel.stringValue = ""
+                    detail = ""
                 } else if let image = NSImage(data: data) {
                     imageCache?.setObject(image, forKey: cacheKey, cost: data.count)
                     thumbnailView.image = image
-                    stateLabel.stringValue = ""
+                    detail = ""
                 } else {
                     thumbnailView.image = placeholderImage(symbol: "photo")
-                    stateLabel.stringValue = "Unavailable"
+                    detail = "Unavailable"
                 }
             case .unavailable:
                 thumbnailView.image = placeholderImage(symbol: "photo")
-                stateLabel.stringValue = "Unavailable"
+                detail = "Unavailable"
             case .loading, .none:
                 thumbnailView.image = placeholderImage(symbol: "photo")
-                stateLabel.stringValue = state == .loading ? "Loading" : ""
+                detail = state == .loading ? "Loading" : ""
             }
-            let detail = stateLabel.stringValue
+            setCaption(detail: detail, label: item.colorLabel)
+            var parts = [item.displayName, kindText]
+            if !detail.isEmpty {
+                parts.append(detail)
+            }
             view.setAccessibilityLabel(
-                detail.isEmpty ? "\(item.displayName), \(kindText)" : "\(item.displayName), \(kindText), \(detail)"
+                ColorLabelText.accessibilityLabel(parts: parts, label: item.colorLabel)
             )
+        }
+    }
+
+    /// Caption line shows a grid state/detail plus the label name; when only a
+    /// label is present, its name is tinted with the label color but never
+    /// conveyed by color alone.
+    private func setCaption(detail: String, label: Label?) {
+        stateLabel.stringValue = ColorLabelText.caption(detail: detail, label: label)
+        if detail.isEmpty, let label {
+            stateLabel.textColor = label.nsColor
+        } else {
+            stateLabel.textColor = .secondaryLabelColor
         }
     }
 

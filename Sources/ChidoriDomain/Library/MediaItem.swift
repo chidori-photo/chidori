@@ -71,12 +71,14 @@ public struct MediaItem: Hashable, Sendable {
         self.contentFingerprint = contentFingerprint
         self.isMissing = isMissing
         self.isProvisional = isProvisional
-        self.colorLabel = nil
+        self.colorLabel = colorLabel
     }
 
     /// Returns a copy carrying the supplied color label; nil clears it.
     public func withColorLabel(_ label: Label?) -> MediaItem {
-        self
+        var copy = self
+        copy.colorLabel = label
+        return copy
     }
 
     /// The file name shown in the UI: the last component of the display path.

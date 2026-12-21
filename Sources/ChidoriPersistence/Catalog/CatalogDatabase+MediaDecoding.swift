@@ -35,6 +35,16 @@ extension CatalogDatabase {
               isProvisionalRaw == 0 || isProvisionalRaw == 1 else {
             throw CatalogError.invalidStoredData
         }
+        let colorLabelRaw: String? = row["color_label"]
+        let colorLabel: Label?
+        if let colorLabelRaw {
+            guard let decoded = Label(rawValue: colorLabelRaw) else {
+                throw CatalogError.invalidStoredData
+            }
+            colorLabel = decoded
+        } else {
+            colorLabel = nil
+        }
 
         let path: RelativePath
         do {
@@ -131,7 +141,8 @@ extension CatalogDatabase {
                 dateAdded: dateAdded,
                 contentFingerprint: fingerprint,
                 isMissing: isMissingRaw == 1,
-                isProvisional: isProvisionalRaw == 1
+                isProvisional: isProvisionalRaw == 1,
+                colorLabel: colorLabel
             )
         } catch {
             throw CatalogError.invalidStoredData

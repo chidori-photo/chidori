@@ -35,6 +35,9 @@ struct AppShellView: View {
         .onChange(of: model.browserError) { _, error in
             announce(error?.userMessage)
         }
+        .onChange(of: model.labelError) { _, error in
+            announce(error?.userMessage)
+        }
     }
 
     private func announce(_ message: String?) {

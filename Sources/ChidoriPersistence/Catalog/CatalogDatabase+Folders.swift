@@ -13,7 +13,7 @@ extension CatalogDatabase {
                     db,
                     sql: """
                         SELECT id, volume_id, parent_id, display_name, display_path,
-                               canonical_key, index_state
+                               canonical_key, index_state, color_label
                         FROM folders WHERE parent_id IS NULL LIMIT 1
                         """
                 )
@@ -88,7 +88,7 @@ extension CatalogDatabase {
             db,
             sql: """
                 SELECT id, volume_id, parent_id, display_name, display_path,
-                       canonical_key, index_state
+                       canonical_key, index_state, color_label
                 FROM folders ORDER BY id
                 """
         )
@@ -112,6 +112,7 @@ extension CatalogDatabase {
         let displayPath: String = row["display_path"]
         let canonicalKey: String = row["canonical_key"]
         let stateRaw: String = row["index_state"]
+        let colorLabelRaw: String? = row["color_label"]
 
         let path: RelativePath
         do {
@@ -132,12 +133,22 @@ extension CatalogDatabase {
               let indexState = IndexState(rawValue: stateRaw) else {
             throw CatalogError.invalidStoredData
         }
+        let colorLabel: Label?
+        if let colorLabelRaw {
+            guard let decoded = Label(rawValue: colorLabelRaw) else {
+                throw CatalogError.invalidStoredData
+            }
+            colorLabel = decoded
+        } else {
+            colorLabel = nil
+        }
         return Folder(
             id: id,
             volumeID: volumeID,
             parentID: parentID,
             path: path,
-            indexState: indexState
+            indexState: indexState,
+            colorLabel: colorLabel
         )
     }
 
@@ -159,7 +170,7 @@ extension CatalogDatabase {
                     db,
                     sql: """
                         SELECT id, volume_id, parent_id, display_name, display_path,
-                               canonical_key, index_state
+                               canonical_key, index_state, color_label
                         FROM folders WHERE id = ? LIMIT 1
                         """,
                     arguments: [folderID]
@@ -186,7 +197,7 @@ extension CatalogDatabase {
                     db,
                     sql: """
                         SELECT id, volume_id, parent_id, display_name, display_path,
-                               canonical_key, index_state
+                               canonical_key, index_state, color_label
                         FROM folders WHERE id = ? LIMIT 1
                         """,
                     arguments: [id]
@@ -211,7 +222,7 @@ extension CatalogDatabase {
                     db,
                     sql: """
                         SELECT id, volume_id, parent_id, display_name, display_path,
-                               canonical_key, index_state
+                               canonical_key, index_state, color_label
                         FROM folders WHERE parent_id = ? ORDER BY id
                         """,
                     arguments: [parentID]
@@ -265,7 +276,7 @@ extension CatalogDatabase {
             db,
             sql: """
                 SELECT id, volume_id, parent_id, display_name, display_path,
-                       canonical_key, index_state
+                       canonical_key, index_state, color_label
                 FROM folders WHERE volume_id = ? AND canonical_key = ? LIMIT 1
                 """,
             arguments: [volumeID, path.canonicalKey]
@@ -290,7 +301,7 @@ extension CatalogDatabase {
             db,
             sql: """
                 SELECT id, volume_id, parent_id, display_name, display_path,
-                       canonical_key, index_state
+                       canonical_key, index_state, color_label
                 FROM folders WHERE id = ? LIMIT 1
                 """,
             arguments: [parentID]
