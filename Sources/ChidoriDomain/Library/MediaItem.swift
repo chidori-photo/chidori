@@ -27,6 +27,7 @@ public struct MediaItem: Hashable, Sendable {
     public let contentFingerprint: ContentFingerprint?
     public let isMissing: Bool
     public let isProvisional: Bool
+    public private(set) var colorLabel: Label?
 
     public init(
         id: Int64,
@@ -41,7 +42,8 @@ public struct MediaItem: Hashable, Sendable {
         dateAdded: Int64,
         contentFingerprint: ContentFingerprint?,
         isMissing: Bool = false,
-        isProvisional: Bool = false
+        isProvisional: Bool = false,
+        colorLabel: Label? = nil
     ) throws {
         guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0 else {
             throw CatalogError.invalidMediaItem
@@ -69,6 +71,14 @@ public struct MediaItem: Hashable, Sendable {
         self.contentFingerprint = contentFingerprint
         self.isMissing = isMissing
         self.isProvisional = isProvisional
+        self.colorLabel = colorLabel
+    }
+
+    /// Returns a copy carrying the supplied color label; nil clears it.
+    public func withColorLabel(_ label: Label?) -> MediaItem {
+        var copy = self
+        copy.colorLabel = label
+        return copy
     }
 
     /// The file name shown in the UI: the last component of the display path.

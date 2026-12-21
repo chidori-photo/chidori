@@ -9,7 +9,10 @@ enum LibraryFolderOutline {
                 id: row.folder.id,
                 parentID: row.folder.parentID,
                 title: row.folder.displayName,
-                detail: LibrarySummaryText.folderStateText(row.folder.indexState)
+                detail: ColorLabelText.folderDetail(
+                    indexState: row.folder.indexState,
+                    label: row.folder.colorLabel
+                )
             )
         })
     }
@@ -86,6 +89,9 @@ struct FolderContentsView: View {
                     if let error = model.browserError {
                         browserErrorBanner(error)
                     }
+                    if let error = model.labelError {
+                        labelErrorBanner(error)
+                    }
                     header(contents)
                     Divider()
                     partialCoverageBanner
@@ -116,6 +122,16 @@ struct FolderContentsView: View {
     }
 
     private func browserErrorBanner(_ error: AppModel.BrowserError) -> some View {
+        Text(error.userMessage)
+            .font(.callout)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.25), in: Rectangle())
+            .accessibilityLabel(error.userMessage)
+    }
+
+    private func labelErrorBanner(_ error: AppModel.LabelActionError) -> some View {
         Text(error.userMessage)
             .font(.callout)
             .padding(.horizontal, 16)
@@ -160,6 +176,14 @@ struct FolderContentsView: View {
                 .accessibilityLabel(
                     "Folder state: \(LibrarySummaryText.folderStateText(contents.folder.indexState))"
                 )
+            ColorLabelMenu(
+                label: contents.folder.colorLabel,
+                isDisabled: model.isUpdatingLabel,
+                accessibilityName: "Folder color label",
+                onSelect: { label in
+                    Task { await model.setFolderLabel(label, for: contents.folder.id) }
+                }
+            )
             if contents.folder.indexState != .indexing {
                 let actionTitle = contents.folder.indexState == .notIndexed
                     ? "Index Folder"
@@ -233,6 +257,10 @@ struct FolderContentsView: View {
                     : "No items indexed yet.")
         } else {
             VStack(spacing: 0) {
+                if let selected = selectedItem(in: contents) {
+                    selectedItemLabelBar(selected)
+                    Divider()
+                }
                 thumbnailSizeControl
                 Divider()
                 ThumbnailGridView(
@@ -265,6 +293,34 @@ struct FolderContentsView: View {
                 .frame(maxWidth: .infinity, minHeight: 198, maxHeight: 198)
             }
         }
+    }
+
+    private func selectedItem(in contents: FolderContents) -> MediaItem? {
+        guard let selectedItemID = model.selectedItemID else {
+            return nil
+        }
+        return contents.items.first { $0.id == selectedItemID }
+    }
+
+    private func selectedItemLabelBar(_ item: MediaItem) -> some View {
+        HStack(spacing: 8) {
+            Text(item.displayName)
+                .font(.callout)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .foregroundStyle(.secondary)
+            Spacer()
+            ColorLabelMenu(
+                label: item.colorLabel,
+                isDisabled: model.isUpdatingLabel,
+                accessibilityName: "Color label for \(item.displayName)",
+                onSelect: { label in
+                    Task { await model.setSelectedItemLabel(label) }
+                }
+            )
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 
     private var thumbnailSizeControl: some View {

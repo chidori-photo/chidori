@@ -62,7 +62,7 @@ extension CatalogDatabase {
                             db,
                             sql: """
                                 SELECT id, volume_id, parent_id, display_name, display_path,
-                                       canonical_key, index_state
+                                       canonical_key, index_state, color_label
                                 FROM folders WHERE id = ? LIMIT 1
                                 """,
                             arguments: [draft.folderID]

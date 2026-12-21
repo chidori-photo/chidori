@@ -14,7 +14,7 @@ extension CatalogDatabase {
                     db,
                     sql: """
                         SELECT id, volume_id, parent_id, display_name, display_path,
-                               canonical_key, index_state
+                               canonical_key, index_state, color_label
                         FROM folders WHERE id = ? LIMIT 1
                         """,
                     arguments: [folderID]
@@ -61,7 +61,7 @@ extension CatalogDatabase {
                             SELECT id, volume_id, folder_id, kind, display_name, display_path,
                                    canonical_key, random_key, capture_date, width, height,
                                    orientation, duration_ms, codec, file_size, modified_at,
-                                   date_added, quick_hash, is_missing, is_provisional
+                                   date_added, quick_hash, is_missing, is_provisional, color_label
                             FROM media_items
                             WHERE id IN (\(placeholders))
                             ORDER BY id
@@ -78,7 +78,7 @@ extension CatalogDatabase {
                                 db,
                                 sql: """
                                     SELECT id, volume_id, parent_id, display_name, display_path,
-                                           canonical_key, index_state
+                                           canonical_key, index_state, color_label
                                     FROM folders WHERE id = ? LIMIT 1
                                     """,
                                 arguments: [item.folderID]
@@ -116,7 +116,7 @@ extension CatalogDatabase {
                     db,
                     sql: """
                         SELECT id, volume_id, parent_id, display_name, display_path,
-                               canonical_key, index_state
+                               canonical_key, index_state, color_label
                         FROM folders WHERE id = ? LIMIT 1
                         """,
                     arguments: [folderID]
@@ -130,7 +130,7 @@ extension CatalogDatabase {
                         SELECT id, volume_id, folder_id, kind, display_name, display_path,
                                canonical_key, random_key, capture_date, width, height,
                                orientation, duration_ms, codec, file_size, modified_at,
-                               date_added, quick_hash, is_missing, is_provisional
+                               date_added, quick_hash, is_missing, is_provisional, color_label
                         FROM media_items WHERE folder_id = ? ORDER BY id
                         """,
                     arguments: [folderID]

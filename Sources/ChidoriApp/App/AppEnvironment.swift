@@ -110,6 +110,8 @@ struct AppEnvironment: Sendable {
     let getFolderContents: GetFolderContents
     let getFolderContentsPage: GetFolderContentsPage
     let getMediaItems: GetMediaItems
+    let setFolderColorLabel: SetFolderColorLabel
+    let setMediaItemColorLabels: SetMediaItemColorLabels
     let indexer: CatalogIndexer
     let thumbnailService: ThumbnailService
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
@@ -213,6 +215,8 @@ struct AppEnvironment: Sendable {
             getFolderContents: GetFolderContents(store: database),
             getFolderContentsPage: GetFolderContentsPage(store: database, pageSize: folderPageSize),
             getMediaItems: GetMediaItems(store: database),
+            setFolderColorLabel: SetFolderColorLabel(writer: database),
+            setMediaItemColorLabels: SetMediaItemColorLabels(writer: database),
             indexer: indexer,
             thumbnailService: thumbnailService,
             thumbnailRequestBuilder: ThumbnailRequestBuilder(

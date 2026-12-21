@@ -179,6 +179,19 @@ extension CatalogDatabase {
                 ON media_items (folder_id, canonical_key, id)
                 """)
         }
+        migrator.registerMigration("v6_color_labels") { db in
+            // Folders and media items share the five named color labels;
+            // NULL means unlabeled (decision 0004 / D8).
+            let check = "color_label IS NULL OR color_label IN ('red', 'yellow', 'green', 'blue', 'purple')"
+            try db.execute(sql: """
+                ALTER TABLE folders
+                ADD COLUMN color_label TEXT CHECK (\(check))
+                """)
+            try db.execute(sql: """
+                ALTER TABLE media_items
+                ADD COLUMN color_label TEXT CHECK (\(check))
+                """)
+        }
         return migrator
     }
 }
