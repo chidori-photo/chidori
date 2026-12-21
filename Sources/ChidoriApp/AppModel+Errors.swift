@@ -1,0 +1,93 @@
+import Foundation
+import Observation
+import ChidoriDomain
+import ChidoriServices
+
+/// User-facing action errors owned by `AppModel`.
+extension AppModel {
+    enum RootFolderActionError: Equatable, Sendable {
+        case folderLocation(FolderLocationError)
+        case rootAlreadyExists
+        case failed
+
+        var userMessage: String {
+            switch self {
+            case .folderLocation(.volumeRootSelected):
+                return "Choose a folder inside the volume, not the volume itself."
+            case .folderLocation(.volumeNotMounted):
+                return "That volume isn't mounted. Mount it in Finder, then choose the folder again."
+            case .folderLocation(.unsupportedVolume):
+                return "This volume can't be used. Choose a folder on an SMB network share or a local Mac volume."
+            case .folderLocation(.invalidFolderPath):
+                return "That folder path can't be used. Choose the folder again."
+            case .failed:
+                return "Couldn't add that folder. Check that the folder is still available, disk space, and permissions, then try again."
+            case .rootAlreadyExists:
+                return "A root folder is already added. The existing folder was kept and is shown below."
+            }
+        }
+    }
+
+    enum IndexingActionError: Error, Equatable, Sendable {
+        case folderLocation(FolderLocationError)
+        case invalidSelection
+        case notUnderRoot
+        case volumeMismatch
+        case volumeUnavailable
+        case volumeDisconnected
+        case decoderUnavailable
+        case interruptionFailed
+        case jobAlreadyActive
+        case failed
+
+        var userMessage: String {
+            switch self {
+            case .volumeUnavailable:
+                return "The volume isn't mounted. Mount it in Finder, then try again."
+            case .volumeDisconnected:
+                return "The volume disconnected while indexing. Reconnect it in Finder, then resume indexing."
+            case .folderLocation(.volumeNotMounted):
+                return "That volume isn't mounted. Mount it in Finder, then choose the folders again."
+            case .folderLocation(.volumeRootSelected), .folderLocation(.invalidFolderPath), .invalidSelection:
+                return "Choose folders inside the root folder, not the root folder or volume itself."
+            case .notUnderRoot:
+                return "That folder isn't inside the root folder. Choose folders inside it."
+            case .volumeMismatch:
+                return "That folder is on a different volume. Choose folders on the same volume as the root folder."
+            case .folderLocation(.unsupportedVolume):
+                return "This volume can't be used. Choose folders on the root folder's SMB share or local Mac volume."
+            case .decoderUnavailable:
+                return "Photo metadata tools aren't available. Check the chidori install, then resume indexing."
+            case .interruptionFailed:
+                return "chidori couldn't pause indexing safely. Reopen the app and check coverage before continuing."
+            case .jobAlreadyActive:
+                return "Indexing is already queued or running."
+            case .failed:
+                return "Indexing stopped unexpectedly. Check that the folder is still available, disk space, and permissions, then resume or try again."
+            }
+        }
+
+        var isVolumeAvailabilityError: Bool {
+            switch self {
+            case .volumeUnavailable, .volumeDisconnected:
+                return true
+            default:
+                return false
+            }
+        }
+    }
+
+    enum BrowserError: Error, Equatable, Sendable {
+        case folderNotFound
+        case loadFailed
+
+        var userMessage: String {
+            switch self {
+            case .folderNotFound:
+                return "That folder is no longer in the catalog. Choose another folder."
+            case .loadFailed:
+                return "Couldn't load this folder. Try again or reopen chidori."
+            }
+        }
+    }
+}

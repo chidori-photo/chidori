@@ -1,0 +1,181 @@
+import Foundation
+import Observation
+import ChidoriDomain
+import ChidoriServices
+
+/// Background indexing actions, polling and error mapping for `AppModel`.
+extension AppModel {
+    /// Queues a whole-root job and runs it in the background.
+    func indexEverything() async {
+        await runIndexing { environment in
+            _ = try environment.chooseIndexScope.execute(.everything)
+        }
+    }
+
+    /// Resumes the active queued or interrupted job without changing its scope.
+    func resumeIndexing() async {
+        await runIndexing(choose: nil)
+    }
+
+    /// Queues and runs only folders that are not indexed yet or are stale.
+    func indexRemaining() async {
+        await runIndexing { environment in
+            _ = try environment.chooseIndexScope.executeRemaining()
+        }
+    }
+
+    /// Queues and runs one known folder subtree.
+    func indexFolder(_ folderID: Int64) async {
+        await runIndexing { environment in
+            let scope = try IndexScope.folders([folderID])
+            _ = try environment.chooseIndexScope.execute(scope)
+        }
+    }
+
+    /// Opens the native multi-folder picker, resolves chosen subfolders under
+    /// the root, and queues them as the explicit scope before indexing.
+    func chooseFoldersToIndex() async {
+        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, environment != nil else {
+            return
+        }
+        isChoosingIndexFolders = true
+        let urls = folderPicker.chooseFolders()
+        isChoosingIndexFolders = false
+        guard !urls.isEmpty else {
+            return
+        }
+        let paths = urls.map(\.path)
+        await runIndexing { environment in
+            let resolver = environment.folderLocationResolver
+            var locations: [FolderLocation] = []
+            locations.reserveCapacity(paths.count)
+            for path in paths {
+                locations.append(try resolver.location(forFolderAtPath: path))
+            }
+            _ = try environment.chooseIndexSubtrees.execute(locations)
+        }
+    }
+
+    /// Asks the running index job to pause; the catalog interrupts it and marks
+    /// in-progress folders stale so it can resume later.
+    ///
+    /// If the scope write is still in flight, the queued job is kept and shown
+    /// as queued/resumable instead of being started.
+    func cancelIndexing() {
+        cancelRequested = true
+        activeIndexTask?.cancel()
+    }
+
+
+    private func runIndexing(
+        choose: (@Sendable (AppEnvironment) throws -> Void)?
+    ) async {
+        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, let environment else {
+            return
+        }
+        isIndexing = true
+        cancelRequested = false
+        indexingError = nil
+        defer {
+            activeIndexTask = nil
+            cancelRequested = false
+            isIndexing = false
+        }
+
+        do {
+            if let choose {
+                try await Task.detached(priority: .userInitiated) {
+                    try choose(environment)
+                }.value
+                // Publish the queued scope before starting so the panel can
+                // already show queued coverage and job status.
+                await loadLibrary(using: environment)
+            }
+            // A pause requested while the picker or scope write was in flight
+            // must not start the job afterwards.
+            if cancelRequested {
+                throw CancellationError()
+            }
+            try Task.checkCancellation()
+            let task = Task.detached(priority: .userInitiated) {
+                try await environment.indexer.runNextJob()
+            }
+            activeIndexTask = task
+            let poller = startProgressPolling(using: environment)
+            defer { poller.cancel() }
+            do {
+                _ = try await task.value
+            } catch {
+                poller.cancel()
+                await poller.value
+                throw error
+            }
+            poller.cancel()
+            await poller.value
+            await loadLibrary(using: environment)
+        } catch is CancellationError {
+            await loadLibrary(using: environment)
+        } catch {
+            indexingError = mapIndexingError(error)
+            await loadLibrary(using: environment)
+        }
+    }
+
+    /// Polls the catalog off the main actor while a job runs so coverage and
+    /// folder counts update live without rewalking or blocking the window.
+    private func startProgressPolling(using environment: AppEnvironment) -> Task<Void, Never> {
+        let interval = pollInterval
+        return Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: interval)
+                } catch {
+                    break
+                }
+                guard !Task.isCancelled else {
+                    break
+                }
+                await self?.loadLibrary(using: environment)
+            }
+        }
+    }
+
+    private func mapIndexingError(_ error: Error) -> IndexingActionError {
+        if let locationError = error as? FolderLocationError {
+            return .folderLocation(locationError)
+        }
+        if let subtreeError = error as? IndexSubtreeError {
+            switch subtreeError {
+            case .volumeMismatch:
+                return .volumeMismatch
+            case .notUnderRoot:
+                return .notUnderRoot
+            case .noFoldersSelected, .rootFolderSelected:
+                return .invalidSelection
+            }
+        }
+        if let indexing = error as? IndexingError {
+            switch indexing {
+            case .volumeUnavailable:
+                return .volumeUnavailable
+            case .volumeDisconnected:
+                return .volumeDisconnected
+            case .imageDecoderUnavailable:
+                return .decoderUnavailable
+            case .interruptionFailed, .staleUpdateFailed:
+                return .interruptionFailed
+            case .fileSystemFailure:
+                return .failed
+            }
+        }
+        if let catalogError = error as? CatalogError {
+            switch catalogError {
+            case .indexJobAlreadyActive:
+                return .jobAlreadyActive
+            default:
+                return .failed
+            }
+        }
+        return .failed
+    }
+}

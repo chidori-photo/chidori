@@ -1,0 +1,151 @@
+import Foundation
+import Observation
+import ChidoriDomain
+import ChidoriServices
+
+/// Library refresh and folder browser state updates for `AppModel`.
+extension AppModel {
+    /// Reloads the snapshot and browser, for example after the user remounts
+    /// a volume. Preserves the selected folder when it still exists.
+    func refreshLibrary() async {
+        guard let environment else {
+            return
+        }
+        await loadLibrary(
+            using: environment,
+            forceBrowserRefresh: true,
+            clearBrowserError: true
+        )
+    }
+
+    /// Selects one known folder and loads its current cataloged items.
+    ///
+    /// The selection is published immediately so a concurrent poll captures
+    /// the new folder; a failed selection restores the previous folder and
+    /// reports the typed error.
+    func selectFolder(_ folderID: Int64) async {
+        guard let environment else {
+            return
+        }
+        selectionGeneration += 1
+        let generation = selectionGeneration
+        // Restore the folder whose contents are actually displayed, not an
+        // earlier optimistic highlight whose load may still be in flight.
+        let previousSelection = folderContents?.folder.id ?? selectedFolderID
+        selectedFolderID = folderID
+        do {
+            let contents = try await Task.detached(priority: .userInitiated) {
+                try environment.getFolderContents.execute(folderID: folderID)
+            }.value
+            guard generation == selectionGeneration else {
+                return
+            }
+            folderContents = contents
+            browserError = nil
+        } catch {
+            guard generation == selectionGeneration else {
+                return
+            }
+            selectedFolderID = previousSelection
+            if let catalogError = error as? CatalogError,
+               case .folderNotFound = catalogError {
+                browserError = .folderNotFound
+            } else {
+                browserError = .loadFailed
+            }
+        }
+    }
+
+    func loadLibrary(
+        using environment: AppEnvironment,
+        forceBrowserRefresh: Bool = false,
+        clearBrowserError: Bool = false
+    ) async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        let preferredSelection = selectedFolderID
+        let selectionGenerationAtStart = selectionGeneration
+        let previousSnapshot = currentSnapshot
+        let previousContents = folderContents
+        do {
+            let workspace = try await Task.detached(priority: .userInitiated) {
+                try LibraryWorkspaceLoader.load(
+                    using: environment,
+                    preferredSelection: preferredSelection,
+                    previousSnapshot: previousSnapshot,
+                    previousContents: previousContents,
+                    forceBrowserRefresh: forceBrowserRefresh
+                )
+            }.value
+            guard generation == loadGeneration else {
+                return
+            }
+            if workspace.snapshot.volumeStatus?.availability == .available,
+               let error = indexingError,
+               error.isVolumeAvailabilityError {
+                indexingError = nil
+            }
+            currentSnapshot = workspace.snapshot
+            libraryState = workspace.snapshot.rootFolder == nil
+                ? .noRootFolder
+                : .ready(workspace.snapshot)
+            let selectionStillCurrent = selectedFolderID == preferredSelection
+                && selectionGeneration == selectionGenerationAtStart
+            guard let rows = workspace.rows else {
+                // Snapshot-only poll: either nothing changed, or the selected
+                // indexing folder's contents refreshed live.
+                if selectionStillCurrent {
+                    if let loadedError = workspace.browserError {
+                        browserError = loadedError
+                    } else if case .loaded(let contents) = workspace.contents {
+                        // Keep any selection error banner visible until a
+                        // successful selection or explicit refresh clears it.
+                        folderContents = contents
+                    }
+                }
+                return
+            }
+            folderRows = rows
+            if workspace.snapshot.rootFolder == nil {
+                selectedFolderID = nil
+                folderContents = nil
+                browserError = nil
+                return
+            }
+            if let loadedError = workspace.browserError {
+                // Attach an error only to the selection it was loaded for; a
+                // stale read for an earlier folder must not mark a newer one.
+                if selectionStillCurrent {
+                    browserError = loadedError
+                    selectedFolderID = workspace.selection
+                    folderContents = nil
+                }
+                return
+            }
+            // A selection made while this workspace read was in flight owns
+            // the detail pane; apply the newer snapshot and rows but keep it.
+            if selectionStillCurrent {
+                selectedFolderID = workspace.selection
+                switch workspace.contents {
+                case .unchanged:
+                    break
+                case .loaded(let contents):
+                    folderContents = contents
+                }
+                if clearBrowserError {
+                    browserError = nil
+                }
+            }
+        } catch {
+            guard generation == loadGeneration else {
+                return
+            }
+            currentSnapshot = nil
+            libraryState = .failed(.catalogReadFailed)
+            folderRows = []
+            selectedFolderID = nil
+            folderContents = nil
+            browserError = nil
+        }
+    }
+}
