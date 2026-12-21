@@ -200,6 +200,15 @@ private func assertThumbnailGeneratorContract(
 }
 
 @Test func chidoriImageDecoderThumbnailGeneratorSatisfiesContract() async throws {
+    try await assertImageDecoderContract(includingVideo: false)
+}
+
+@Test(.enabled(if: VideoTools.shouldRunTests, "ffmpeg is not installed"))
+func chidoriImageDecoderThumbnailGeneratorSatisfiesContractWithVideo() async throws {
+    try await assertImageDecoderContract(includingVideo: true)
+}
+
+private func assertImageDecoderContract(includingVideo: Bool) async throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-thumb-contract-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -208,12 +217,11 @@ private func assertThumbnailGeneratorContract(
     let stillURL = directory.appendingPathComponent("still.jpg")
     try contractJPEG(width: 700, height: 350).write(to: stillURL)
 
-    let ffmpegPath = "/opt/homebrew/bin/ffmpeg"
     var videoPath: String?
-    if FileManager.default.isExecutableFile(atPath: ffmpegPath) {
+    if includingVideo {
         let url = directory.appendingPathComponent("video.mp4")
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: ffmpegPath)
+        process.executableURL = URL(fileURLWithPath: VideoTools.ffmpeg)
         process.arguments = [
             "-v", "error", "-y",
             "-f", "lavfi", "-i", "testsrc=size=800x400:rate=5:duration=0.2",
@@ -225,14 +233,13 @@ private func assertThumbnailGeneratorContract(
         try process.run()
         _ = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        if process.terminationStatus == 0 {
-            videoPath = url.path
-        }
+        try #require(process.terminationStatus == 0)
+        videoPath = url.path
     }
 
     let generator = ChidoriImageDecoder(
         videoExecutablePath: "/nonexistent/ffprobe",
-        videoPosterExecutablePath: ffmpegPath
+        videoPosterExecutablePath: VideoTools.ffmpeg
     )
     try await assertThumbnailGeneratorContract(
         generator,

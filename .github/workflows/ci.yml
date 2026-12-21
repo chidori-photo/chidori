@@ -111,8 +111,14 @@ jobs:
             HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install just
           fi
 
+      - name: Install ffmpeg
+        if: ${{ needs.changes.outputs.docs-only != 'true' }}
+        run: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ffmpeg
+
       - name: Build and test
         if: ${{ needs.changes.outputs.docs-only != 'true' }}
+        env:
+          CHIDORI_REQUIRE_FFMPEG: "1" # fail the video tests, never skip them
         run: just check
 
       # Only main saves, once per commit: pull requests can read main's caches,

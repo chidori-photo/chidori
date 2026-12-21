@@ -8,8 +8,6 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriImaging
 
-private let ffmpegTool = "/opt/homebrew/bin/ffmpeg"
-
 private enum FixtureError: Error {
     case setup
     case destination
@@ -288,7 +286,7 @@ private func writeStillToData(width: Int, height: Int) throws -> Data {
     return data as Data
 }
 
-@Test(.enabled(if: FileManager.default.isExecutableFile(atPath: ffmpegTool), "ffmpeg is not installed"))
+@Test(.enabled(if: VideoTools.shouldRunTests, "ffmpeg is not installed"))
 func videoThumbnailIsGeneratedAtSpecAndNeverUpscaled() async throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-thumb-video-\(UUID().uuidString)", isDirectory: true)
@@ -297,18 +295,18 @@ func videoThumbnailIsGeneratedAtSpecAndNeverUpscaled() async throws {
 
     let smallURL = directory.appendingPathComponent("small.mp4")
     let largeURL = directory.appendingPathComponent("large.mp4")
-    #expect(try runTool(ffmpegTool, [
+    #expect(try runTool(VideoTools.ffmpeg, [
         "-v", "error", "-y",
         "-f", "lavfi", "-i", "testsrc=size=64x48:rate=5:duration=0.2",
         "-c:v", "mpeg4", smallURL.path,
     ]) == 0)
-    #expect(try runTool(ffmpegTool, [
+    #expect(try runTool(VideoTools.ffmpeg, [
         "-v", "error", "-y",
         "-f", "lavfi", "-i", "testsrc=size=800x400:rate=5:duration=0.2",
         "-c:v", "mpeg4", largeURL.path,
     ]) == 0)
     let rotatedURL = directory.appendingPathComponent("rotated.mp4")
-    #expect(try runTool(ffmpegTool, [
+    #expect(try runTool(VideoTools.ffmpeg, [
         "-v", "error", "-y",
         "-display_rotation", "90",
         "-i", largeURL.path,

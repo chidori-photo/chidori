@@ -6,7 +6,7 @@ GitHub (`chidori-photo/chidori`) is primary. Every change lands through a pull r
 
 The `Protect main` ruleset requires:
 
-- **`Check`** — `.github/workflows/ci.yml`. On code changes, runs `just check` on macOS. On docs-only pull requests, `scripts/changed-paths.sh` lets the job report from Ubuntu with the macOS steps skipped so the required check still completes quickly. Pushes to `main`, manual runs, failed classification and any non-docs path run the full macOS check.
+- **`Check`** — `.github/workflows/ci.yml`. On code changes, runs `just check` on macOS with Homebrew's `ffmpeg` installed and `CHIDORI_REQUIRE_FFMPEG=1`, so the tests of the real ffmpeg and ffprobe adapters fail instead of being skipped when a tool is missing. On docs-only pull requests, `scripts/changed-paths.sh` lets the job report from Ubuntu with the macOS steps skipped so the required check still completes quickly. Pushes to `main`, manual runs, failed classification and any non-docs path run the full macOS check.
 - **`Pull request title`** — `.github/workflows/pr-title.yml`. The title must be a Conventional Commit; run `just check-pr-title "<title>"` locally.
 
 Pull requests are squash-merged with linear history; force pushes and branch deletion on `main` are blocked.
