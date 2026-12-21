@@ -100,6 +100,8 @@ private struct FakeFolderLocationResolver: FolderLocationResolver {
 private final class FakeFolderPicker: FolderPicker {
     private var urls: [URL?]
     private(set) var callCount = 0
+    private(set) var sawBusyDuringPicker = false
+    var inspectBusy: (() -> Bool)?
 
     init(_ urls: [URL?]) {
         self.urls = urls
@@ -107,6 +109,7 @@ private final class FakeFolderPicker: FolderPicker {
 
     func chooseFolder() -> URL? {
         callCount += 1
+        sawBusyDuringPicker = inspectBusy?() ?? false
         guard !urls.isEmpty else {
             return nil
         }
@@ -288,6 +291,7 @@ private struct UnexpectedFailure: Error {}
     )
     let picker = FakeFolderPicker([folderURL])
     let model = AppModel(openEnvironment: { environment }, folderPicker: picker)
+    picker.inspectBusy = { model.isAddingRootFolder }
     await model.start()
     guard case .noRootFolder = model.libraryState else {
         Issue.record("expected empty catalog before adding root")
@@ -296,6 +300,7 @@ private struct UnexpectedFailure: Error {}
 
     await model.addRootFolder()
     #expect(picker.callCount == 1)
+    #expect(picker.sawBusyDuringPicker)
     #expect(!model.isAddingRootFolder)
     #expect(model.rootFolderError == nil)
     guard case .ready(let snapshot) = model.libraryState else {
@@ -348,7 +353,7 @@ private struct UnexpectedFailure: Error {}
         return
     }
     await failing.addRootFolder()
-    #expect(failing.rootFolderError == nil)
+    #expect(failing.rootFolderError == .folderLocation(.volumeRootSelected))
     guard case .noRootFolder = failing.libraryState else {
         Issue.record("expected cancelled retry to keep the empty state")
         return
@@ -381,4 +386,66 @@ private struct UnexpectedFailure: Error {}
     }
     #expect(before.rootFolder == after.rootFolder)
     #expect(after.rootFolder?.path == (try RelativePath("Library")))
+}
+
+@Test func librarySummaryTextShowsHonestPartialCoverageAndRecovery() throws {
+    let notIndexed = try IndexCoverage(
+        rootID: 1,
+        indexedFolderCount: 0,
+        indexingFolderCount: 0,
+        staleFolderCount: 0,
+        notIndexedFolderCount: 1,
+        activeJob: nil
+    )
+    #expect(LibrarySummaryText.coverageText(notIndexed) == "Not indexed yet")
+
+    let indexing = try IndexCoverage(
+        rootID: 1,
+        indexedFolderCount: 0,
+        indexingFolderCount: 1,
+        staleFolderCount: 0,
+        notIndexedFolderCount: 0,
+        activeJob: nil
+    )
+    #expect(LibrarySummaryText.coverageText(indexing).contains("Partial coverage"))
+    #expect(LibrarySummaryText.coverageText(indexing).contains("indexing in progress"))
+
+    let partialWithIndexing = try IndexCoverage(
+        rootID: 1,
+        indexedFolderCount: 5,
+        indexingFolderCount: 1,
+        staleFolderCount: 0,
+        notIndexedFolderCount: 0,
+        activeJob: nil
+    )
+    #expect(LibrarySummaryText.coverageText(partialWithIndexing).contains("Partial coverage"))
+    #expect(LibrarySummaryText.coverageText(partialWithIndexing).contains("5 of 6"))
+
+    let partialNotIndexed = try IndexCoverage(
+        rootID: 1,
+        indexedFolderCount: 5,
+        indexingFolderCount: 0,
+        staleFolderCount: 0,
+        notIndexedFolderCount: 1,
+        activeJob: nil
+    )
+    #expect(LibrarySummaryText.coverageText(partialNotIndexed).contains("Partial coverage"))
+
+    let complete = try IndexCoverage(
+        rootID: 1,
+        indexedFolderCount: 2,
+        indexingFolderCount: 0,
+        staleFolderCount: 0,
+        notIndexedFolderCount: 0,
+        activeJob: nil
+    )
+    #expect(LibrarySummaryText.coverageText(complete) == "2 of 2 folders indexed")
+
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let available = VolumeStatus(volumeID: 1, identity: identity, availability: .available)
+    let unavailable = VolumeStatus(volumeID: 1, identity: identity, availability: .unavailable)
+    #expect(LibrarySummaryText.volumeText(available) == "Volume available")
+    #expect(LibrarySummaryText.volumeText(unavailable).contains("Mount it in Finder"))
+    #expect(AppModel.RootFolderActionError.folderLocation(.unsupportedVolume).userMessage.contains("SMB"))
+    #expect(AppModel.RootFolderActionError.failed.userMessage.contains("permissions"))
 }

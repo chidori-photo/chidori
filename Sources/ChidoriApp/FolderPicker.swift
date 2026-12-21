@@ -17,6 +17,8 @@ struct OpenPanelFolderPicker: FolderPicker {
         panel.canCreateDirectories = false
         panel.prompt = "Choose Folder"
         panel.message = "Choose the folder that holds your photo library."
+        // The choose button is disabled while the picker is up, so a second
+        // queued click cannot open a second panel.
         return panel.runModal() == .OK ? panel.url : nil
     }
 }

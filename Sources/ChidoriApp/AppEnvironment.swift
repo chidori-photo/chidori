@@ -10,6 +10,7 @@ enum AppStartupError: Error, Equatable, Sendable {
     case applicationSupportUnavailable
     case catalogDirectoryUnavailable
     case catalogOpenFailed
+    case catalogReadFailed
     case unexpected
 
     /// Plain recovery copy produced for the app shell.
@@ -21,6 +22,8 @@ enum AppStartupError: Error, Equatable, Sendable {
             return "Can't create the local catalog folder. Check that you can write to ~/Library/Application Support, then reopen chidori."
         case .catalogOpenFailed:
             return "Can't open the local catalog. Check disk space and folder permissions, then reopen chidori."
+        case .catalogReadFailed:
+            return "Can't read the local catalog. Reopen chidori; if it keeps failing, check the local catalog folder."
         case .unexpected:
             return "chidori couldn't start. Reopen the app; if it keeps failing, check the local catalog folder."
         }

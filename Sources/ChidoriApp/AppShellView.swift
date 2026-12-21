@@ -33,9 +33,38 @@ struct AppShellView: View {
         case .noRootFolder:
             AddRootFolderView(model: model)
         case .ready(let snapshot):
-            LibraryRootSummaryView(snapshot: snapshot)
+            LibraryRootSummaryView(snapshot: snapshot, error: model.rootFolderError)
         case .failed(let error):
             StartupErrorView(error: error)
+        }
+    }
+}
+
+/// Plain summary copy shared by the shell and tests.
+enum LibrarySummaryText {
+    static func coverageText(_ coverage: IndexCoverage) -> String {
+        let total = coverage.totalFolderCount
+        let partial = coverage.isPartial
+        if !partial {
+            return "\(coverage.indexedFolderCount) of \(total) folders indexed"
+        }
+        if coverage.indexedFolderCount == 0
+            && coverage.indexingFolderCount == 0
+            && coverage.activeJob == nil {
+            return "Not indexed yet"
+        }
+        if coverage.indexingFolderCount > 0 || coverage.activeJob != nil {
+            return "Partial coverage: \(coverage.indexedFolderCount) of \(total) folders indexed, indexing in progress"
+        }
+        return "Partial coverage: \(coverage.indexedFolderCount) of \(total) folders indexed"
+    }
+
+    static func volumeText(_ status: VolumeStatus) -> String {
+        switch status.availability {
+        case .available:
+            return "Volume available"
+        case .unavailable:
+            return "Volume unavailable. Mount it in Finder, then reopen chidori."
         }
     }
 }
@@ -69,18 +98,18 @@ private struct AddRootFolderView: View {
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: 420)
+            Button("Choose Folder...") {
+                Task { await model.addRootFolder() }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(model.isAddingRootFolder)
+            .accessibilityLabel("Choose Folder")
+            .accessibilityHint("Opens the folder picker to choose the library root folder.")
             if model.isAddingRootFolder {
                 ProgressView()
                     .controlSize(.small)
                     .accessibilityLabel("Adding root folder")
-            } else {
-                Button("Choose Folder...") {
-                    Task { await model.addRootFolder() }
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .accessibilityLabel("Choose Folder")
-                .accessibilityHint("Opens the folder picker to choose the library root folder.")
             }
             if let error = model.rootFolderError {
                 Text(error.userMessage)
@@ -96,42 +125,31 @@ private struct AddRootFolderView: View {
 
 private struct LibraryRootSummaryView: View {
     let snapshot: LibrarySnapshot
+    let error: AppModel.RootFolderActionError?
 
     var body: some View {
         VStack(spacing: 8) {
             Text(snapshot.rootFolder?.path.displayPath ?? "Library")
                 .font(.title2.weight(.semibold))
             if let coverage = snapshot.coverage {
-                Text(Self.coverageText(coverage))
+                Text(LibrarySummaryText.coverageText(coverage))
                     .font(.callout)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
             if let status = snapshot.volumeStatus {
-                Text(Self.volumeText(status))
+                Text(LibrarySummaryText.volumeText(status))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
+            if let error {
+                Text(error.userMessage)
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
+                    .accessibilityLabel(error.userMessage)
+            }
         }
-        .accessibilityElement(children: .combine)
-    }
-
-    private static func coverageText(_ coverage: IndexCoverage) -> String {
-        if coverage.indexedFolderCount == 0 && coverage.notIndexedFolderCount > 0 {
-            return "Not indexed yet"
-        }
-        if coverage.notIndexedFolderCount > 0 || coverage.staleFolderCount > 0 {
-            return "Partial coverage: \(coverage.indexedFolderCount) of \(coverage.totalFolderCount) folders indexed"
-        }
-        return "\(coverage.indexedFolderCount) of \(coverage.totalFolderCount) folders indexed"
-    }
-
-    private static func volumeText(_ status: VolumeStatus) -> String {
-        switch status.availability {
-        case .available:
-            return "Volume available"
-        case .unavailable:
-            return "Volume unavailable"
-        }
+        .accessibilityElement(children: .contain)
     }
 }
