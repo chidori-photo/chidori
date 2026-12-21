@@ -13,10 +13,12 @@ public enum ThumbnailCacheError: Error, Equatable, Sendable {
 
 /// Storage for sharded thumbnail JPEG files under the disposable cache root.
 public protocol ThumbnailFileStore: Sendable {
-  /// Returns valid cached JPEG bytes, or nil for a missing or corrupt entry.
+  /// Returns structurally valid cached JPEG bytes (SOI/EOI markers and a
+  /// bounded size), or nil for a missing or structurally corrupt entry.
   ///
-  /// A corrupt or oversized file is treated as a cache miss and removed when
-  /// possible so a later generation can replace it.
+  /// A missing, empty, truncated or oversized file is treated as a cache miss
+  /// and removed when possible so a later generation can replace it. Full
+  /// image decode failures are handled as cache misses by the image decoder.
   func readThumbnail(for key: ThumbnailKey) throws -> Data?
   /// Atomically writes JPEG bytes for an immutable key.
   func writeThumbnail(_ data: Data, for key: ThumbnailKey) throws

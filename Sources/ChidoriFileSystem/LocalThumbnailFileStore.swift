@@ -13,7 +13,10 @@ public struct LocalThumbnailFileStore: ThumbnailFileStore, Sendable {
 
     private let rootURL: URL
 
-    /// Returns whether bytes are a complete JPEG starting with SOI and ending with EOI.
+    /// Returns whether bytes are a structurally complete JPEG: an SOI marker
+    /// at the start, an EOI marker at the end, and a bounded size. Full pixel
+    /// decoding happens in the image decoder, which treats decode failures as
+    /// cache misses.
     public static func isValidJPEG(_ data: Data) -> Bool {
         guard data.count >= 4, data.count <= maxThumbnailBytes else {
             return false
@@ -39,28 +42,55 @@ public struct LocalThumbnailFileStore: ThumbnailFileStore, Sendable {
             throw ThumbnailCacheError.storageFailure
         }
         guard (attributes[.type] as? FileAttributeType) == .typeRegular else {
-            try? FileManager.default.removeItem(at: url)
+            removeIfUnchanged(url, original: attributes)
             return nil
         }
         let size = (attributes[.size] as? NSNumber)?.int64Value ?? -1
         guard size > 0, size <= Int64(Self.maxThumbnailBytes) else {
-            try? FileManager.default.removeItem(at: url)
+            removeIfUnchanged(url, original: attributes)
             return nil
         }
         let data: Data
         do {
-            data = try Data(contentsOf: url)
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            var bounded = Data()
+            let limit = Self.maxThumbnailBytes + 1
+            while bounded.count < limit {
+                let remaining = limit - bounded.count
+                guard let chunk = try handle.read(upToCount: remaining), !chunk.isEmpty else {
+                    break
+                }
+                bounded.append(chunk)
+            }
+            data = bounded
         } catch {
             if isMissingFile(error) {
                 return nil
             }
             throw ThumbnailCacheError.storageFailure
         }
-        guard Self.isValidJPEG(data) else {
-            try? FileManager.default.removeItem(at: url)
+        guard data.count <= Self.maxThumbnailBytes, Self.isValidJPEG(data) else {
+            removeIfUnchanged(url, original: attributes)
             return nil
         }
         return data
+    }
+
+    /// Removes only the same file that was inspected; an atomic writer may
+    /// have replaced a corrupt file with a valid one in the meantime.
+    private func removeIfUnchanged(_ url: URL, original: [FileAttributeKey: Any]) {
+        guard let current = try? FileManager.default.attributesOfItem(atPath: url.path) else {
+            return
+        }
+        let originalNumber = (original[.systemFileNumber] as? NSNumber)?.uint64Value
+        let currentNumber = (current[.systemFileNumber] as? NSNumber)?.uint64Value
+        let originalSize = (original[.size] as? NSNumber)?.int64Value
+        let currentSize = (current[.size] as? NSNumber)?.int64Value
+        guard originalNumber == currentNumber, originalSize == currentSize else {
+            return
+        }
+        try? FileManager.default.removeItem(at: url)
     }
 
     public func writeThumbnail(_ data: Data, for key: ThumbnailKey) throws {
