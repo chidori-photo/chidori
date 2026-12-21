@@ -96,6 +96,23 @@ The roadmap's five modules plus the app target map to the whiteboard layers as f
 
 Ports are protocols in `ChidoriServices`; the whiteboard draws them as a separate conceptual box, not a separate SwiftPM module. The `Chidori*` prefix matches the app name (decision [0006](decisions/0006-swiftpm-module-names.md)).
 
+
+### Source layout
+
+SwiftPM compiles every `.swift` file under a target directory recursively, so subfolders organize code without changing targets, imports or `Package.swift`. Folders follow the bounded contexts and hexagonal boundaries rather than file types alone:
+
+| Target | Subfolders |
+|---|---|
+| `Sources/ChidoriDomain/` | `Shared/` (cross-context helpers), `Paths/`, `Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Annotations/`, `Thumbnails/`; `CatalogError.swift` sits at the target root |
+| `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer` and rescans) and `Thumbnails/` |
+| `Sources/ChidoriPersistence/` | `Catalog/` for `Persistence.swift` and the `CatalogDatabase+*.swift` aggregate extensions; `ThumbnailCache/` for the disposable cache database |
+| `Sources/ChidoriFileSystem/` | `Files/`, `Hashing/`, `Resolvers/`, `Thumbnails/` |
+| `Sources/ChidoriImaging/` | `Decoding/`, `Metadata/`, `Thumbnails/`, `Process/` |
+| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Onboarding/`, `Browser/`, `Thumbnails/`, `Outline/` |
+| `Tests/` | Mirrors the same module and bounded-context folders, with shared test doubles in `Support/`; test names carry the BDD scenario tags |
+
+`features/` stays organized by user-facing area in Given/When/Then form. New code goes in the folder of the bounded context or adapter capability that owns the rule; create a new subfolder only when it represents a real context or capability boundary.
+
 ## Dependency rules
 
 - The app depends on services and domain value types. Only the composition root imports concrete adapters.
