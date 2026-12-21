@@ -41,6 +41,9 @@ extension AppModel {
             guard generation == selectionGeneration else {
                 return
             }
+            if folderContents?.folder.id != contents.folder.id {
+                clearThumbnailState()
+            }
             folderContents = contents
             browserError = nil
             if contents.folder.indexState == .indexed {
@@ -118,6 +121,7 @@ extension AppModel {
                 selectedFolderID = nil
                 folderContents = nil
                 browserError = nil
+                clearThumbnailState()
                 return
             }
             if let loadedError = workspace.browserError {

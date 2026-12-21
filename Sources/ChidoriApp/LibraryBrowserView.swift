@@ -232,22 +232,13 @@ struct FolderContentsView: View {
                     ? "No supported media items in this folder."
                     : "No items indexed yet.")
         } else {
-            List(contents.items, id: \.id) { item in
-                HStack(spacing: 8) {
-                    Text(item.displayName)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer()
-                    Text(LibrarySummaryText.mediaItemText(item))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(item.displayName), \(LibrarySummaryText.mediaItemText(item))")
-            }
-            .listStyle(.plain)
-            .accessibilityLabel("Items in \(contents.folder.displayName)")
+            ThumbnailGridView(
+                model: model,
+                items: contents.items,
+                states: model.thumbnailStates,
+                accessibilityLabel: "Items in \(contents.folder.displayName)"
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
