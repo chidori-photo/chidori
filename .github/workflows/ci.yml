@@ -90,17 +90,19 @@ jobs:
             exit 1
           fi
 
-      # Reuse SwiftPM build artifacts between runs with the same resolved
-      # dependencies. A miss simply rebuilds from scratch.
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      # Restore the newest build artifacts saved by main for this Xcode build. The
+      # commit in the key never matches on a pull request, so the restore-keys
+      # prefix picks the newest entry. A miss simply rebuilds from scratch.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: ${{ needs.changes.outputs.docs-only != 'true' }}
         with:
           path: |
             .build
             ~/Library/Caches/org.swift.swiftpm
-          key: ${{ runner.os }}-swiftpm-${{ hashFiles('Package.resolved') }}
+          key: ${{ runner.os }}-xcode-${{ env.XCODE_BUILD }}-swiftpm-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-swiftpm-
+            ${{ runner.os }}-xcode-${{ env.XCODE_BUILD }}-swiftpm-${{ hashFiles('Package.resolved') }}-
+            ${{ runner.os }}-xcode-${{ env.XCODE_BUILD }}-swiftpm-
 
       - name: Install just
         if: ${{ needs.changes.outputs.docs-only != 'true' }}
@@ -112,3 +114,14 @@ jobs:
       - name: Build and test
         if: ${{ needs.changes.outputs.docs-only != 'true' }}
         run: just check
+
+      # Only main saves, once per commit: pull requests can read main's caches,
+      # but a cache saved by a pull request is useless to every other one. The
+      # path list must match the restore step, or the entry is never found.
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        if: ${{ github.event_name == 'push' }}
+        with:
+          path: |
+            .build
+            ~/Library/Caches/org.swift.swiftpm
+          key: ${{ runner.os }}-xcode-${{ env.XCODE_BUILD }}-swiftpm-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
