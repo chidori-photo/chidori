@@ -25,6 +25,7 @@ extension AppModel {
         }
         isRescanning = true
         rescanError = nil
+        var failedForVolume = false
         do {
             let rows = try await Task.detached(priority: .userInitiated) {
                 try environment.getLibraryFolders.execute()
@@ -40,10 +41,11 @@ extension AppModel {
         } catch is CancellationError {
             await loadLibrary(using: environment, forceBrowserRefresh: true)
         } catch {
-            rescanError = mapRescanError(error)
+            let mapped = mapRescanError(error)
+            failedForVolume = mapped.isVolumeAvailabilityError
             await loadLibrary(using: environment, forceBrowserRefresh: true)
+            rescanError = mapped
         }
-        let failedForVolume = rescanError?.isVolumeAvailabilityError ?? false
         isRescanning = false
         await drainPendingFolderOpenRescan(using: environment)
         return !failedForVolume
@@ -66,6 +68,7 @@ extension AppModel {
                 return
             }
             while !Task.isCancelled {
+                scheduledRescanAttempts += 1
                 let ran = await rescanIndexedFolders(policy: .scheduled)
                 if ran {
                     break
@@ -109,6 +112,7 @@ extension AppModel {
             nextFolderID = nil
             rescanError = nil
             var cancelled = false
+            var mappedError: RescanActionError?
             do {
                 try Task.checkCancellation()
                 _ = try await environment.indexer.rescanFolder(
@@ -123,12 +127,17 @@ extension AppModel {
                     // The folder changed state while it was opening; refreshing
                     // shows its current state instead of reporting an error.
                 } else {
-                    rescanError = mapRescanError(error)
+                    mappedError = mapRescanError(error)
                 }
             } catch {
-                rescanError = mapRescanError(error)
+                mappedError = mapRescanError(error)
             }
             await loadLibrary(using: environment, forceBrowserRefresh: true)
+            if let mappedError {
+                // Apply the error after the refresh so a volume-disconnect
+                // error is not mistaken for already-recovered availability.
+                rescanError = mappedError
+            }
             if cancelled {
                 break
             }

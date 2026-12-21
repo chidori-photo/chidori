@@ -286,8 +286,9 @@ private func makeIndexedFolderEnvironment(
     let scheduler = Task { await model.runScheduledRescans() }
     defer { scheduler.cancel() }
 
-    // Let the first scheduled tick fire while the volume is unavailable.
-    try await Task.sleep(for: .milliseconds(1_100))
+    // Wait until the first due tick has been attempted while offline.
+    await waitUntil { model.scheduledRescanAttempts > 0 }
+    #expect(model.scheduledRescanAttempts > 0)
     #expect(hasher.calls == 0)
     mountResolver.setPath("/Volumes/Test")
     await waitUntil(timeout: .milliseconds(400)) { hasher.calls > 0 }
