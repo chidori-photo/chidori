@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Native folder picker abstraction so the root-folder flow is testable.
 @MainActor
@@ -10,6 +10,13 @@ protocol FolderPicker {
 @MainActor
 struct OpenPanelFolderPicker: FolderPicker {
     func chooseFolder() -> URL? {
-        nil
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = false
+        panel.prompt = "Choose Folder"
+        panel.message = "Choose the folder that holds your photo library."
+        return panel.runModal() == .OK ? panel.url : nil
     }
 }

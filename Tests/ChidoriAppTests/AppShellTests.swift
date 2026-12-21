@@ -347,6 +347,12 @@ private struct UnexpectedFailure: Error {}
         Issue.record("expected failed add to keep the empty state")
         return
     }
+    await failing.addRootFolder()
+    #expect(failing.rootFolderError == nil)
+    guard case .noRootFolder = failing.libraryState else {
+        Issue.record("expected cancelled retry to keep the empty state")
+        return
+    }
 
     let existingEnvironment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("existing/catalog.sqlite"),

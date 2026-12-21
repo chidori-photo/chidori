@@ -28,6 +28,18 @@ public struct GetLibrarySnapshot: Sendable {
     }
 
     public func execute() throws -> LibrarySnapshot {
-        LibrarySnapshot(rootFolder: nil, coverage: nil, volumeStatus: nil)
+        guard let rootFolder = try store.rootFolder() else {
+            return LibrarySnapshot(rootFolder: nil, coverage: nil, volumeStatus: nil)
+        }
+        let coverage = try GetIndexCoverage(store: store).execute()
+        let volumeStatus = try GetVolumeStatus(
+            store: store,
+            mountResolver: mountResolver
+        ).execute()
+        return LibrarySnapshot(
+            rootFolder: rootFolder,
+            coverage: coverage,
+            volumeStatus: volumeStatus
+        )
     }
 }

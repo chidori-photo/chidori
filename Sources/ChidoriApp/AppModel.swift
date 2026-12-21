@@ -32,9 +32,11 @@ final class AppModel {
             case .folderLocation(.volumeNotMounted):
                 return "That volume isn't mounted. Mount it in Finder, then choose the folder again."
             case .folderLocation(.unsupportedVolume):
-                return "This volume can't be used. Choose a folder on the SMB share or a local Mac volume."
-            case .folderLocation(.invalidFolderPath), .failed:
-                return "That folder can't be used. Choose the folder again."
+                return "This volume can't be used. Choose a folder on the NAS or a local Mac volume."
+            case .folderLocation(.invalidFolderPath):
+                return "That folder path can't be used. Choose the folder again."
+            case .failed:
+                return "Couldn't add that folder. Check that the volume is available, then try again."
             case .rootAlreadyExists:
                 return "A root folder is already added."
             }
@@ -50,6 +52,7 @@ final class AppModel {
 
     private let openEnvironment: Opener
     private let folderPicker: any FolderPicker
+    @ObservationIgnored private var environment: AppEnvironment?
     private var hasStarted = false
 
     init(
@@ -71,7 +74,9 @@ final class AppModel {
             let environment = try await Task.detached(priority: .userInitiated) {
                 try opener()
             }.value
+            self.environment = environment
             phase = .ready(environment)
+            await loadLibrary(using: environment)
         } catch let error as AppStartupError {
             phase = .failed(error)
         } catch {
@@ -82,6 +87,48 @@ final class AppModel {
     /// Opens the native folder picker, resolves the selected folder, and adds
     /// it as the catalog's single root folder.
     func addRootFolder() async {
-        rootFolderError = .failed
+        guard !isAddingRootFolder, let environment else {
+            return
+        }
+        rootFolderError = nil
+        guard let selectedURL = folderPicker.chooseFolder() else {
+            return
+        }
+        isAddingRootFolder = true
+        defer { isAddingRootFolder = false }
+
+        let path = selectedURL.path
+        do {
+            _ = try await Task.detached(priority: .userInitiated) {
+                let location = try environment.folderLocationResolver.location(
+                    forFolderAtPath: path
+                )
+                return try environment.addRootFolder.execute(
+                    AddRootFolderCommand(
+                        volumeIdentity: location.volumeIdentity,
+                        rootPath: location.relativePath
+                    )
+                )
+            }.value
+            await loadLibrary(using: environment)
+        } catch let error as FolderLocationError {
+            rootFolderError = .folderLocation(error)
+        } catch CatalogError.rootFolderAlreadyExists {
+            rootFolderError = .rootAlreadyExists
+            await loadLibrary(using: environment)
+        } catch {
+            rootFolderError = .failed
+        }
+    }
+
+    private func loadLibrary(using environment: AppEnvironment) async {
+        do {
+            let snapshot = try await Task.detached(priority: .userInitiated) {
+                try environment.getLibrarySnapshot.execute()
+            }.value
+            libraryState = snapshot.rootFolder == nil ? .noRootFolder : .ready(snapshot)
+        } catch {
+            libraryState = .failed(.catalogOpenFailed)
+        }
     }
 }
