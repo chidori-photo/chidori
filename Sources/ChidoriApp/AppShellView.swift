@@ -34,6 +34,7 @@ struct AppShellView: View {
                 .frame(maxWidth: 420)
                 .padding(32)
                 .accessibilityElement(children: .combine)
+                .accessibilityLabel("Can't open chidori. \(error.userMessage)")
             }
         }
         .frame(minWidth: 720, minHeight: 480)

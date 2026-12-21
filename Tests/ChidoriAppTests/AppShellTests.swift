@@ -105,13 +105,15 @@ private func makeTestEnvironment(
     )
 }
 
-@Test func catalogLocationPointsInsideApplicationSupport() {
+@Test func catalogLocationPointsInsideApplicationSupport() throws {
     let base = URL(
         fileURLWithPath: "/Users/example/Library/Application Support",
         isDirectory: true
     )
     let url = AppCatalogLocation.databaseURL(in: base)
     #expect(url.path == "/Users/example/Library/Application Support/Chidori/catalog.sqlite")
+    let defaultURL = try AppCatalogLocation.defaultDatabaseURL()
+    #expect(defaultURL.path.hasSuffix("/Library/Application Support/Chidori/catalog.sqlite"))
 }
 
 @Test func openCreatesCatalogAndWiresServicesAdapters() async throws {
@@ -192,6 +194,8 @@ private func makeTestEnvironment(
     }
 }
 
+private struct UnexpectedFailure: Error {}
+
 @MainActor
 @Test func appModelStartsOnceAndReportsReadyOrFailure() async throws {
     let failing = AppModel(openEnvironment: { throw AppStartupError.catalogOpenFailed })
@@ -202,6 +206,13 @@ private func makeTestEnvironment(
     await failing.start()
     guard case .failed(.catalogOpenFailed) = failing.phase else {
         Issue.record("expected catalogOpenFailed after failed start")
+        return
+    }
+
+    let unexpected = AppModel(openEnvironment: { throw UnexpectedFailure() })
+    await unexpected.start()
+    guard case .failed(.unexpected) = unexpected.phase else {
+        Issue.record("expected unexpected error mapping")
         return
     }
 
