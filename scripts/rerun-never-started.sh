@@ -96,6 +96,7 @@ decision=$(
     --argjson attempt "$attempt" \
     --arg not_acquired "$not_acquired" \
     --argjson max_attempts "$max_attempts" '
+    def safe: (. // "") | tostring | gsub("[\r\n]"; " ") | gsub("::"; ": ");
     def never_started:
       .conclusion == "cancelled"
       and ((.runner_name // "") == "")
@@ -113,13 +114,13 @@ decision=$(
         {rerun: false, reason: "no job was dropped by GitHub before it started"}
       elif ($failed | length) > 0 then
         {rerun: false, reason: ("other jobs failed for real, so the run is left to a person: "
-          + ($failed | map("\(.name) (\(.conclusion))") | join(", ")))}
+          + ($failed | map("\(.name | safe) (\(.conclusion | safe))") | join(", ")))}
       elif $attempt >= $max_attempts then
         {rerun: false, reason: ("attempt \($attempt) is the last one rerun automatically; GitHub dropped "
-          + ($dropped | map(.name) | join(", ")) + " again")}
+          + ($dropped | map(.name | safe) | join(", ")) + " again")}
       else
-        {rerun: true, jobs: ($dropped | map(.name)),
-         reason: ("GitHub dropped " + ($dropped | map(.name) | join(", ")) + " before any runner took it")}
+        {rerun: true, jobs: ($dropped | map(.name | safe)),
+         reason: ("GitHub dropped " + ($dropped | map(.name | safe) | join(", ")) + " before any runner took it")}
       end
   '
 )
