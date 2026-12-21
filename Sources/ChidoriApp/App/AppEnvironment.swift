@@ -63,6 +63,7 @@ enum AppCacheLocation {
     static let cacheIndexFileName = "thumbnail-cache.sqlite"
     static let defaultHighWaterBytes: Int64 = ThumbnailCacheSettings.defaultCapBytes
     static let defaultLowWaterBytes: Int64 = ThumbnailCacheSettings.default.lowWaterBytes
+    static let defaultThumbnailConcurrency = 8
 
     static func cacheDirectoryURL(in cachesDirectory: URL) -> URL {
         cachesDirectory.appendingPathComponent(directoryName, isDirectory: true)
@@ -133,7 +134,7 @@ struct AppEnvironment: Sendable {
         thumbnailCacheDirectoryURL: URL? = nil,
         thumbnailBudget: ThumbnailCacheBudget? = nil,
         thumbnailSpec: ThumbnailSpec = .current,
-        thumbnailMaxConcurrentGenerations: Int = 4,
+        thumbnailMaxConcurrentGenerations: Int = AppCacheLocation.defaultThumbnailConcurrency,
         thumbnailAccessBatchSize: Int = 32,
         folderPageSize: Int = 512,
         fileManager: FileManager = .default

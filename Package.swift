@@ -14,6 +14,7 @@ let package = Package(
         .library(name: "ChidoriFileSystem", targets: ["ChidoriFileSystem"]),
         .library(name: "ChidoriImaging", targets: ["ChidoriImaging"]),
         .executable(name: "Chidori", targets: ["ChidoriApp"]),
+        .executable(name: "M2Bench", targets: ["M2Bench"]),
     ],
     dependencies: [
         // SQLite catalog wrapper; approved for the M1 schema and catalog store.
@@ -45,6 +46,18 @@ let package = Package(
                 "ChidoriFileSystem",
                 "ChidoriImaging",
             ]
+        ),
+        // Standalone M2 thumbnail pipeline benchmark; not imported by production modules.
+        .executableTarget(
+            name: "M2Bench",
+            dependencies: [
+                "ChidoriDomain",
+                "ChidoriServices",
+                "ChidoriPersistence",
+                "ChidoriFileSystem",
+                "ChidoriImaging",
+            ],
+            path: "Benchmarks/M2Bench"
         ),
         .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain"]),
         .testTarget(

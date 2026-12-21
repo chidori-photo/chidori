@@ -121,3 +121,14 @@ private final class RemoveFailingCacheIndex: ThumbnailCacheIndex, @unchecked Sen
     }
     #expect(await service.currentBudget == oldBudget)
 }
+
+@Test func serviceDefaultsToEightConcurrentGenerations() async throws {
+    let service = ThumbnailService(
+        generator: TestGenerator(),
+        fileStore: TestFileStore(),
+        cacheIndex: TestCacheIndex(),
+        clock: TestClock(10),
+        budget: try budget(high: 1_000, low: 500)
+    )
+    #expect(await service.currentConcurrencyLimit == 8)
+}
