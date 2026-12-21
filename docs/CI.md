@@ -20,7 +20,9 @@ Pull requests are squash-merged with linear history; force pushes and branch del
 
 ## Docs-only paths
 
-`docs/**`, any `*.md`, `features/**`, `.github/**`, `.impeccable/**` and `.opencode/**` count as docs-only when *every* changed path matches. Everything else — including `scripts/**`, `Justfile`, Swift sources and tests — runs the macOS check.
+`docs/**`, any `*.md`, `features/**`, `.impeccable/**` and `.opencode/**` count as docs-only when *every* changed path matches. Everything else — including `.github/workflows/**`, `scripts/**`, `Justfile`, Swift sources and tests — runs the macOS check.
+
+CI runs `changed-paths.sh` from `main`, not from the pull request, so a pull request cannot classify itself as docs-only. A change to the script takes effect once merged. A pull request can still edit `ci.yml` itself, because GitHub runs the pull request's copy: review workflow changes by hand.
 
 ## Mirror
 

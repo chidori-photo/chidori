@@ -35,6 +35,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             git fetch origin "$BASE_SHA"
@@ -42,7 +43,12 @@ jobs:
           if ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
             git fetch origin "$HEAD_SHA"
           fi
-          docs_only=$(scripts/changed-paths.sh "$BASE_SHA" "$HEAD_SHA")
+          # Run the classifier from the default branch, never from the pull
+          # request: otherwise a pull request could declare itself docs-only and
+          # pass the required check without building. The base commit is not
+          # enough, because in a stack it is another pull request's branch.
+          git show "origin/$DEFAULT_BRANCH:scripts/changed-paths.sh" > "$RUNNER_TEMP/changed-paths.sh"
+          docs_only=$(bash "$RUNNER_TEMP/changed-paths.sh" "$BASE_SHA" "$HEAD_SHA")
           echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"
           echo "docs-only=$docs_only"
 
