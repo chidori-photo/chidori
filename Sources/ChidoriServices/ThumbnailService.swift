@@ -84,7 +84,7 @@ public actor ThumbnailService {
         let id: Int
         let key: ThumbnailKey
         let request: ThumbnailRequest
-        let priority: ThumbnailPriority
+        var priority: ThumbnailPriority
         var task: Task<ThumbnailResult, Error>?
         var waiters: Set<Int>
         var slotContinuation: CheckedContinuation<Void, Error>?
@@ -159,7 +159,19 @@ public actor ThumbnailService {
         let jobID: Int
         if let existingID = jobIDByKey[key], var existing = jobs[existingID] {
             existing.waiters.insert(waiterID)
-            jobs[existingID] = existing
+            if priority > existing.priority {
+                existing.priority = priority
+                if existing.slotContinuation != nil,
+                   let queueIndex = waitingQueue.firstIndex(of: existingID) {
+                    waitingQueue.remove(at: queueIndex)
+                    jobs[existingID] = existing
+                    insertWaiting(existingID, priority: priority)
+                } else {
+                    jobs[existingID] = existing
+                }
+            } else {
+                jobs[existingID] = existing
+            }
             jobID = existingID
         } else {
             jobID = nextJobID
@@ -215,6 +227,14 @@ public actor ThumbnailService {
         key: ThumbnailKey
     ) throws -> ThumbnailResult? {
         guard let data = try fileStore.readThumbnail(for: key) else {
+            // A file that vanished or was corrupt leaves a stale index row;
+            // remove it so eviction planning does not count bytes that no
+            // longer exist on disk.
+            if try cacheIndex.entry(for: key) != nil {
+                try cacheIndex.remove(keys: [key])
+            }
+            pendingAccessKeys.removeAll { $0 == key }
+            pendingAccessSet.remove(key)
             return nil
         }
         let now = max(0, clock.nowMilliseconds())

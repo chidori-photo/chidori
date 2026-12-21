@@ -324,8 +324,203 @@ private final class TestCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
     }
 }
 
+private final class TestCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func increment() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        count += 1
+        return count
+    }
+}
+
 private func budget(high: Int64, low: Int64) throws -> ThumbnailCacheBudget {
     try ThumbnailCacheBudget(highWaterBytes: high, lowWaterBytes: low)
+}
+
+@Test func invalidThumbnailRequestIsRejected() throws {
+    #expect(throws: ThumbnailServiceError.invalidRequest) {
+        _ = try ThumbnailRequest(
+            itemID: 0,
+            kind: .photo,
+            absolutePath: "/Volumes/library/a.jpg",
+            volumeID: 1,
+            relativePath: try RelativePath("Library/a.jpg"),
+            fileSize: 10,
+            modifiedAt: 1,
+            editVersion: 0
+        )
+    }
+    #expect(throws: ThumbnailServiceError.invalidRequest) {
+        _ = try ThumbnailRequest(
+            itemID: 1,
+            kind: .photo,
+            absolutePath: "",
+            volumeID: 1,
+            relativePath: try RelativePath("Library/a.jpg"),
+            fileSize: 10,
+            modifiedAt: 1,
+            editVersion: 0
+        )
+    }
+    #expect(throws: ThumbnailServiceError.invalidRequest) {
+        _ = try ThumbnailRequest(
+            itemID: 1,
+            kind: .photo,
+            absolutePath: "/Volumes/library/a.jpg",
+            volumeID: 0,
+            relativePath: try RelativePath("Library/a.jpg"),
+            fileSize: 10,
+            modifiedAt: 1,
+            editVersion: 0
+        )
+    }
+    #expect(throws: ThumbnailServiceError.invalidRequest) {
+        _ = try ThumbnailRequest(
+            itemID: 1,
+            kind: .photo,
+            absolutePath: "/Volumes/library/a.jpg",
+            volumeID: 1,
+            relativePath: try RelativePath("Library/a.jpg"),
+            fileSize: -1,
+            modifiedAt: 1,
+            editVersion: 0
+        )
+    }
+}
+
+@Test func fileHitWithoutIndexRowRebuildsIndexRow() async throws {
+    let clock = TestClock(42)
+    let generator = TestGenerator()
+    let store = TestFileStore()
+    let index = TestCacheIndex()
+    let service = ThumbnailService(
+        generator: generator,
+        fileStore: store,
+        cacheIndex: index,
+        clock: clock,
+        budget: try budget(high: 1_000_000, low: 500_000)
+    )
+    let item = try request(itemID: 1, path: "orphan-file.jpg")
+    let itemKey = try key(for: item)
+    let data = jpeg(tag: 11)
+    try store.writeThumbnail(data, for: itemKey)
+    #expect(!index.contains(itemKey))
+
+    let result = try await service.requestThumbnail(for: item)
+    #expect(result.data == data)
+    #expect(result.cacheHit)
+    #expect(generator.calls().isEmpty)
+    let entry = try #require(try index.entry(for: itemKey))
+    #expect(entry.key == itemKey)
+    #expect(entry.itemID == 1)
+    #expect(entry.fileSize == Int64(data.count))
+    #expect(entry.lastAccess == 42)
+    #expect(entry.spec == .current)
+    #expect(try index.totalBytes() == Int64(data.count))
+}
+
+@Test func generatorFailurePropagatesAndAllowsRetry() async throws {
+    let clock = TestClock(10)
+    let counter = TestCounter()
+    let generator = TestGenerator { _, _, _ in
+        if counter.increment() == 1 {
+            throw ImageDecodingError.unreadable
+        }
+        return jpeg(tag: 12)
+    }
+    let store = TestFileStore()
+    let index = TestCacheIndex()
+    let service = ThumbnailService(
+        generator: generator,
+        fileStore: store,
+        cacheIndex: index,
+        clock: clock,
+        budget: try budget(high: 1_000_000, low: 500_000)
+    )
+    let item = try request(itemID: 1, path: "retry.jpg")
+    let itemKey = try key(for: item)
+    do {
+        _ = try await service.requestThumbnail(for: item)
+        Issue.record("expected unreadable")
+    } catch let error as ImageDecodingError {
+        #expect(error == .unreadable)
+    }
+    #expect(!store.contains(itemKey))
+    #expect(!index.contains(itemKey))
+
+    let retried = try await service.requestThumbnail(for: item)
+    #expect(retried.data == jpeg(tag: 12))
+    #expect(retried.cacheHit == false)
+    #expect(store.contains(itemKey))
+    #expect(index.contains(itemKey))
+    #expect(generator.calls().count == 2)
+}
+
+@Test func cacheMissRemovesStaleIndexRowEvenWhenGenerationFails() async throws {
+    let clock = TestClock(10)
+    let generator = TestGenerator { _, _, _ in
+        throw ImageDecodingError.unreadable
+    }
+    let store = TestFileStore()
+    let index = TestCacheIndex()
+    let service = ThumbnailService(
+        generator: generator,
+        fileStore: store,
+        cacheIndex: index,
+        clock: clock,
+        budget: try budget(high: 1_000_000, low: 500_000)
+    )
+    let item = try request(itemID: 1, path: "stale-row.jpg")
+    let itemKey = try key(for: item)
+    try index.upsert(
+        try ThumbnailCacheEntry(
+            key: itemKey, itemID: 1, spec: .current, editVersion: 0, fileSize: 9, lastAccess: 10
+        )
+    )
+    do {
+        _ = try await service.requestThumbnail(for: item)
+        Issue.record("expected unreadable")
+    } catch let error as ImageDecodingError {
+        #expect(error == .unreadable)
+    }
+    #expect(!index.contains(itemKey))
+    #expect(try index.totalBytes() == 0)
+}
+
+@Test func cancelledActiveJobDoesNotCacheEvenIfGeneratorIgnoresCancellation() async throws {
+    let clock = TestClock(10)
+    let gate = TestGate()
+    let generator = TestGenerator { _, _, _ in
+        await gate.wait()
+        return jpeg(tag: 13)
+    }
+    let store = TestFileStore()
+    let index = TestCacheIndex()
+    let service = ThumbnailService(
+        generator: generator,
+        fileStore: store,
+        cacheIndex: index,
+        clock: clock,
+        budget: try budget(high: 1_000_000, low: 500_000)
+    )
+    let item = try request(itemID: 1, path: "ignored-cancel.jpg")
+    let itemKey = try key(for: item)
+    let task = Task { try await service.requestThumbnail(for: item) }
+    await generator.waitUntilStarted("/Volumes/library/ignored-cancel.jpg")
+    task.cancel()
+    gate.open()
+    do {
+        _ = try await task.value
+        Issue.record("expected cancellation")
+    } catch is CancellationError {
+    } catch {
+        Issue.record("expected CancellationError, got \(error)")
+    }
+    #expect(!store.contains(itemKey))
+    #expect(!index.contains(itemKey))
 }
 
 @Test func cacheHitSkipsGenerationAndBatchesAccessUpdates() async throws {
@@ -490,6 +685,56 @@ private func budget(high: Int64, low: Int64) throws -> ThumbnailCacheBudget {
     #expect(calls[2].hasSuffix("prefetch.jpg"))
     #expect(calls[3].hasSuffix("fourth.jpg"))
     #expect(generator.maxActive() == 1)
+}
+
+@Test func visibleRequestPromotesAQueuedPrefetchJobItJoins() async throws {
+    let clock = TestClock(10)
+    let blockerGate = TestGate()
+    let generator = TestGenerator { path, _, _ in
+        if path.hasSuffix("blocker.jpg") {
+            await blockerGate.wait()
+        }
+        return jpeg(tag: 14)
+    }
+    let store = TestFileStore()
+    let index = TestCacheIndex()
+    let service = ThumbnailService(
+        generator: generator,
+        fileStore: store,
+        cacheIndex: index,
+        clock: clock,
+        budget: try budget(high: 1_000_000, low: 500_000),
+        maxConcurrentGenerations: 1
+    )
+    let blocker = try request(itemID: 1, path: "blocker.jpg")
+    let prefetchFirst = try request(itemID: 2, path: "prefetch-first.jpg")
+    let shared = try request(itemID: 3, path: "shared.jpg")
+
+    let blockerTask = Task { try await service.requestThumbnail(for: blocker) }
+    await generator.waitUntilStarted("/Volumes/library/blocker.jpg")
+
+    let firstPrefetchTask = Task {
+        try await service.requestThumbnail(for: prefetchFirst, priority: .prefetch)
+    }
+    let sharedPrefetchTask = Task {
+        try await service.requestThumbnail(for: shared, priority: .prefetch)
+    }
+    try await Task.sleep(nanoseconds: 20_000_000)
+    let visibleJoinTask = Task {
+        try await service.requestThumbnail(for: shared, priority: .visible)
+    }
+    try await Task.sleep(nanoseconds: 20_000_000)
+    blockerGate.open()
+    _ = try await blockerTask.value
+    _ = try await visibleJoinTask.value
+    _ = try await sharedPrefetchTask.value
+    _ = try await firstPrefetchTask.value
+
+    let calls = generator.calls()
+    #expect(calls.count == 3)
+    #expect(calls[0].hasSuffix("blocker.jpg"))
+    #expect(calls[1].hasSuffix("shared.jpg"))
+    #expect(calls[2].hasSuffix("prefetch-first.jpg"))
 }
 
 @Test func boundedConcurrencyActiveCountNeverExceedsLimit() async throws {
