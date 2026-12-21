@@ -131,3 +131,40 @@ struct ThumbnailGridView: NSViewRepresentable {
         coordinator.tearDown()
     }
 }
+
+#if DEBUG
+#Preview("Thumbnail grid") {
+    let contents = PreviewFixtures.folderContents()!
+    let model = PreviewFixtures.makeModel()
+    ThumbnailGridView(
+        model: model,
+        folderID: contents.folder.id,
+        snapshot: contents.snapshot,
+        snapshotRevision: 1,
+        items: contents.items,
+        states: PreviewFixtures.thumbnailStates(for: contents.items),
+        accessibilityLabel: "Items in Photos",
+        selectedItemID: contents.items.first?.id,
+        layout: .grid,
+        thumbnailSize: 160
+    )
+    .frame(width: 760, height: 460)
+}
+
+#Preview("Filmstrip") {
+    let contents = PreviewFixtures.folderContents()!
+    let model = PreviewFixtures.makeModel()
+    ThumbnailGridView(
+        model: model,
+        folderID: contents.folder.id,
+        snapshot: contents.snapshot,
+        snapshotRevision: 1,
+        items: contents.items,
+        states: PreviewFixtures.thumbnailStates(for: contents.items),
+        accessibilityLabel: "Filmstrip",
+        selectedItemID: contents.items.first?.id,
+        layout: .filmstrip
+    )
+    .frame(width: 760, height: 198)
+}
+#endif

@@ -513,3 +513,14 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         let controller = OutlineTreeController<ID>()
     }
 }
+
+#if DEBUG
+#Preview("Outline") {
+    OutlineTreeView(
+        nodes: LibraryFolderOutline.nodes(from: PreviewFixtures.folderRows()),
+        selection: .constant(PreviewFixtures.folderRows().first?.folder.id),
+        accessibilityLabel: "Folders"
+    )
+    .frame(width: 280, height: 320)
+}
+#endif
