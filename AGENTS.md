@@ -11,12 +11,13 @@ chidori is at the start of M1: the M0 spikes are complete, decisions 0001–0015
 | File | Owns |
 |---|---|
 | [PRODUCT.md](PRODUCT.md) | Users, purpose, brand voice, anti-references, design principles, accessibility floor, features by release, boundaries, stack |
+| [DESIGN.md](DESIGN.md) | Design seed: committed visual direction (the familiar Mac photo-library standard), color and type direction, layout, depth, shapes, guardrails; exact tokens are resolved during implementation |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Assumptions, milestones, exit criteria, schedule risks, made and open decisions, first two weeks |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Hexagonal architecture, module map, dependency rules, concurrency, media/storage rules, domain model, system/domain invariants and the ubiquitous-language glossary |
 | [docs/SWIFT-GUIDE.md](docs/SWIFT-GUIDE.md) | Swift, SwiftPM, AppKit/SwiftUI, ImageIO, GRDB and concurrency orientation for the maintainer; read before changing Swift code |
 | [docs/CI.md](docs/CI.md) | GitHub Actions checks, required status checks, docs-only path filters, red-first label and Tangled mirror |
 
-Each fact lives in one file. Link to it rather than copying it. `DESIGN.md` (layout, colors and type) is planned before M3; add it to this table when it lands. Keep PRODUCT.md and the roadmap current with what is built. Record each settled open decision in `docs/decisions/NN-<slug>.md` by the deadline the roadmap gives, with the reasoning, not just the choice.
+Each fact lives in one file. Link to it rather than copying it. Keep PRODUCT.md and the roadmap current with what is built. Record each settled open decision in `docs/decisions/NN-<slug>.md` by the deadline the roadmap gives, with the reasoning, not just the choice.
 
 ## Commands
 

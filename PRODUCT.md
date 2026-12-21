@@ -39,6 +39,9 @@ Quiet, fast and trustworthy. A tool that stays out of the way of the photos.
 - Never alarming without reason; always specific when something is wrong ("NAS offline: moves and edits are paused").
 - No marketing language, no onboarding fluff.
 
+### Visual commitment
+- **The familiar Mac photo-library standard (settled 2026-12-20).** The Library workspace is played straight at full craft in the lineage of Lightroom Classic and Apple Photos — neutral chrome, dense thumbnail grid, folder tree, filmstrip, metadata and labeling panels, system-native controls — with no decorative visual world, irony or smuggled quirk. Those two apps set the craft bar.
+
 ## Anti-references
 - MUST NOT modify the contents of any photo or video file.
 - MUST NOT write XMP sidecars, Finder tags or extended attributes.
@@ -138,5 +141,5 @@ Grouped by release. Everything not in the MVP builds on it.
 
 ## Stack
 - Architecture: hexagonal (ports and adapters) with a pure Swift core; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the [chidori architecture whiteboard](https://claude.ai/artifact/A8GJyKZPL9F9bNoQF2JVkF)
-- AGENTS.md: agent guidance and conventions (initial file exists; build and test commands added when the SwiftPM package lands)
-- DESIGN.md: layout, colors and type (to be written before M3 layout work)
+- AGENTS.md: agent guidance, invariants and conventions
+- [DESIGN.md](DESIGN.md): directional design seed — committed visual direction and guardrails; exact colors, type and tokens to be resolved during implementation, then re-run `/impeccable document` once code exists
