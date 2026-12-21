@@ -13,8 +13,8 @@ Pull requests are squash-merged with linear history; force pushes and branch del
 
 ## Additional checks
 
-- **`Red-first check`** — `.github/workflows/red-first.yml`. Runs on pull requests carrying the `behavior` label. The first commit after the merge base must be a `test:` commit whose tests compile and fail at runtime. Run `just red-first` locally.
-- **`Workflow lint`** — `.github/workflows/workflow-lint.yml`. Runs when workflows, scripts or the `Justfile` change. Runs `just lint-workflows` (actionlint + zizmor).
+- **`Red-first check`** — `.github/workflows/red-first.yml`. Runs on pull requests carrying the `behavior` label. The first commit after the merge base must be a `test:` commit whose tests compile and fail at runtime; a crash (for example a `fatalError` stub) does not count. Run `just red-first` locally.
+- **`Workflow lint`** — `.github/workflows/workflow-lint.yml`. Runs when workflows, scripts or the `Justfile` change. Runs `just lint-workflows` (actionlint + zizmor) and `just test-scripts`.
 - **`Cache cleanup`** — `.github/workflows/cache-cleanup.yml`. Deletes pull-request-scoped Actions caches when a pull request closes.
 - **`Rerun jobs GitHub never started`** — `.github/workflows/rerun-never-started.yml`. When a `CI` or `Red-first` run ends in failure and GitHub canceled a job it never gave a runner (no runner, no steps, and the "not acquired by Runner" annotation), reruns that run's failed jobs. It does nothing for cancelled runs, superseded runs, real failures beside the dropped job, or attempts at the cap (four attempts, so three automatic reruns). It never checks out pull-request code and skips fork runs.
 
@@ -33,5 +33,6 @@ Pull requests are squash-merged with linear history; force pushes and branch del
 | `just check` | Build and test the production package |
 | `just check-pr-title "<title>"` | Validate a Conventional Commit PR title |
 | `just lint-workflows` | Lint GitHub Actions workflows with actionlint and zizmor |
+| `just test-scripts` | Test the CI helper scripts |
 | `just red-first [base]` | Verify the branch's first commit is a runtime-failing `test:` commit |
 | `just changed-paths [base] [head]` | Print `true` for a docs-only commit range, else `false` |

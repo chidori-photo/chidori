@@ -31,6 +31,10 @@ lint-workflows:
     actionlint
     zizmor --no-progress .github/workflows
 
+# Test the CI helper scripts.
+test-scripts:
+    @bash scripts/tests/red-first.test.sh
+
 # Verify the branch's first commit is a test: commit failing at runtime.
 red-first base="origin/main":
     @bash scripts/red-first.sh {{quote(base)}}
