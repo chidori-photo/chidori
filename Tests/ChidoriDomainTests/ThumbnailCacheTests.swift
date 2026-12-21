@@ -25,12 +25,16 @@ private func makeKey(
 private func entry(
     key: ThumbnailKey,
     itemID: Int64,
+    spec: ThumbnailSpec = .current,
+    editVersion: Int64 = 0,
     fileSize: Int64 = 100,
     lastAccess: Int64
 ) throws -> ThumbnailCacheEntry {
     try ThumbnailCacheEntry(
         key: key,
         itemID: itemID,
+        spec: spec,
+        editVersion: editVersion,
         fileSize: fileSize,
         lastAccess: lastAccess
     )
@@ -50,6 +54,7 @@ private func entry(
     let same = try makeKey()
     #expect(same == key)
     #expect(same.relativePath == key.relativePath)
+    #expect(key.hex == "a5cf98e2050a719962f8cc0f27f9ac8a39b4ce9958ce90d8e734f701914dbdeb")
 }
 
 @Test func thumbnailKeyChangesForEveryIdentityEditAndSpecField() throws {
@@ -151,6 +156,50 @@ private func entry(
             rendererVersion: 0
         )
     }
+    #expect(throws: CatalogError.invalidThumbnailSpec) {
+        _ = try ThumbnailSpec(
+            version: 1,
+            format: .jpegBaseline,
+            maxPixelSize: 16_385,
+            jpegQuality: 0.8,
+            rendererVersion: 1
+        )
+    }
+    #expect(throws: CatalogError.invalidThumbnailSpec) {
+        _ = try ThumbnailSpec(
+            version: 1,
+            format: .jpegBaseline,
+            maxPixelSize: 512,
+            jpegQuality: -0.1,
+            rendererVersion: 1
+        )
+    }
+    #expect(throws: CatalogError.invalidThumbnailSpec) {
+        _ = try ThumbnailSpec(
+            version: 1,
+            format: .jpegBaseline,
+            maxPixelSize: 512,
+            jpegQuality: .infinity,
+            rendererVersion: 1
+        )
+    }
+
+    let positiveZero = try ThumbnailSpec(
+        version: 1,
+        format: .jpegBaseline,
+        maxPixelSize: 512,
+        jpegQuality: 0.0,
+        rendererVersion: 1
+    )
+    let negativeZero = try ThumbnailSpec(
+        version: 1,
+        format: .jpegBaseline,
+        maxPixelSize: 512,
+        jpegQuality: -0.0,
+        rendererVersion: 1
+    )
+    #expect(positiveZero == negativeZero)
+    #expect(try makeKey(spec: positiveZero) == makeKey(spec: negativeZero))
 
     #expect(throws: CatalogError.invalidThumbnailKey) {
         _ = try ThumbnailKey(hex: String(repeating: "A", count: 64))
@@ -173,14 +222,38 @@ private func entry(
 
     let key = try ThumbnailKey(hex: validHexA)
     #expect(throws: CatalogError.invalidThumbnailCacheEntry) {
-        _ = try ThumbnailCacheEntry(key: key, itemID: 0, fileSize: 100, lastAccess: 0)
+        _ = try ThumbnailCacheEntry(
+            key: key, itemID: 0, spec: .current, editVersion: 0, fileSize: 100, lastAccess: 0
+        )
     }
     #expect(throws: CatalogError.invalidThumbnailCacheEntry) {
-        _ = try ThumbnailCacheEntry(key: key, itemID: 1, fileSize: 0, lastAccess: 0)
+        _ = try ThumbnailCacheEntry(
+            key: key, itemID: -1, spec: .current, editVersion: 0, fileSize: 100, lastAccess: 0
+        )
     }
     #expect(throws: CatalogError.invalidThumbnailCacheEntry) {
-        _ = try ThumbnailCacheEntry(key: key, itemID: 1, fileSize: 100, lastAccess: -1)
+        _ = try ThumbnailCacheEntry(
+            key: key, itemID: 1, spec: .current, editVersion: -1, fileSize: 100, lastAccess: 0
+        )
     }
+    #expect(throws: CatalogError.invalidThumbnailCacheEntry) {
+        _ = try ThumbnailCacheEntry(
+            key: key, itemID: 1, spec: .current, editVersion: 0, fileSize: 0, lastAccess: 0
+        )
+    }
+    #expect(throws: CatalogError.invalidThumbnailCacheEntry) {
+        _ = try ThumbnailCacheEntry(
+            key: key, itemID: 1, spec: .current, editVersion: 0, fileSize: 100, lastAccess: -1
+        )
+    }
+    let entry = try ThumbnailCacheEntry(
+        key: key, itemID: 7, spec: .current, editVersion: 3, fileSize: 100, lastAccess: 9
+    )
+    #expect(entry.itemID == 7)
+    #expect(entry.spec == .current)
+    #expect(entry.editVersion == 3)
+    #expect(entry.fileSize == 100)
+    #expect(entry.lastAccess == 9)
     #expect(throws: CatalogError.invalidThumbnailCacheBudget) {
         _ = try ThumbnailCacheBudget(highWaterBytes: 100, lowWaterBytes: -1)
     }
@@ -236,6 +309,24 @@ private func entry(
     )
     let empty = try ThumbnailCacheEviction.evictionPlan(entries: [], budget: largeBudget)
     #expect(empty.isEmpty)
+
+    let minimum = try ThumbnailCacheBudget(highWaterBytes: 1, lowWaterBytes: 0)
+    let tiny = try [
+        entry(key: lowKey, itemID: 1, fileSize: 1, lastAccess: 0),
+        entry(key: highKey, itemID: 2, fileSize: 1, lastAccess: 0),
+    ]
+    #expect(
+        try ThumbnailCacheEviction.evictionPlan(entries: tiny, budget: minimum)
+            == [lowKey, highKey]
+    )
+}
+
+@Test func thumbnailKeyHandlesDelimiterCharactersInPaths() throws {
+    let plain = try makeKey(path: "Library/A:1=2|3.jpg")
+    let newline = try makeKey(path: "Library/A:1=2|3.jpg\n")
+    #expect(plain != newline)
+    #expect(plain.hex.count == 64)
+    #expect(newline.hex.count == 64)
 }
 
 @Test func lruEvictionRejectsDuplicateKeysAndOverflow() throws {

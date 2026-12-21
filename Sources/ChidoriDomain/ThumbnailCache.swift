@@ -45,7 +45,8 @@ public struct ThumbnailSpec: Hashable, Sendable {
         self.version = version
         self.format = format
         self.maxPixelSize = maxPixelSize
-        self.jpegQuality = jpegQuality
+        // Normalize -0.0 so equal specs always share one canonical key.
+        self.jpegQuality = jpegQuality == 0 ? 0.0 : jpegQuality
         self.rendererVersion = rendererVersion
     }
 
@@ -85,11 +86,11 @@ public struct ThumbnailKey: Hashable, Sendable {
     public let hex: String
 
     public init(hex: String) throws {
-        let scalars = Array(hex.unicodeScalars)
-        guard scalars.count == 64,
-              scalars.allSatisfy({ scalar in
-                  (scalar.value >= 48 && scalar.value <= 57)
-                      || (scalar.value >= 97 && scalar.value <= 102)
+        // Validate the ASCII byte length before scanning so an untrusted huge
+        // string is rejected without allocating an array of its scalars.
+        guard hex.utf8.count == 64,
+              hex.utf8.allSatisfy({ byte in
+                  (byte >= 48 && byte <= 57) || (byte >= 97 && byte <= 102)
               }) else {
             throw CatalogError.invalidThumbnailKey
         }
@@ -137,20 +138,26 @@ public struct ThumbnailKey: Hashable, Sendable {
 public struct ThumbnailCacheEntry: Hashable, Sendable {
     public let key: ThumbnailKey
     public let itemID: Int64
+    public let spec: ThumbnailSpec
+    public let editVersion: Int64
     public let fileSize: Int64
     public let lastAccess: Int64
 
     public init(
         key: ThumbnailKey,
         itemID: Int64,
+        spec: ThumbnailSpec,
+        editVersion: Int64,
         fileSize: Int64,
         lastAccess: Int64
     ) throws {
-        guard itemID > 0, fileSize > 0, lastAccess >= 0 else {
+        guard itemID > 0, editVersion >= 0, fileSize > 0, lastAccess >= 0 else {
             throw CatalogError.invalidThumbnailCacheEntry
         }
         self.key = key
         self.itemID = itemID
+        self.spec = spec
+        self.editVersion = editVersion
         self.fileSize = fileSize
         self.lastAccess = lastAccess
     }

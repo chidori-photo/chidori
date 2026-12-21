@@ -223,7 +223,7 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 `ChidoriDomain/ThumbnailCache.swift` holds the pure M2 thumbnail cache rules:
 
 - `ThumbnailSpec.current` is the versioned format spec (baseline JPEG, 512 px longest side, quality 0.8, renderer version 1). Changing any field produces a new cache key instead of overwriting an existing thumbnail.
-- `ThumbnailKey.make(spec:volumeID:path:fileSize:modifiedAt:editVersion:)` hashes a canonical, length-delimited description with CryptoKit `SHA256`. Paths contribute `RelativePath.canonicalKey`, so NFC/NFD and case variants share one key while a move or rename creates a new one. A key's `relativePath` is `thumbs/<first two hex>/<next two hex>/<full key>.jpg`.
+- `ThumbnailKey.make(spec:volumeID:path:fileSize:modifiedAt:editVersion:)` hashes a canonical, length-delimited description with CryptoKit `SHA256`. Paths contribute `RelativePath.canonicalKey`, so NFC/NFD and case-only variants share one key while a move or a non-case-only rename creates a new one. A key's `relativePath` is `thumbs/<first two hex>/<next two hex>/<full key>.jpg`.
 - `ThumbnailCacheEntry` and `ThumbnailCacheBudget` reject malformed sizes, access times and high/low thresholds with typed `CatalogError` cases. `ThumbnailCacheEviction.evictionPlan(entries:budget:)` is a pure LRU decision: nothing is evicted at or below the high-water mark; above it, least recently accessed entries (tie-broken by key hex) are returned until the remaining total fits the low-water mark.
 - The cache itself is disposable; only the live catalog is the source of truth, and missing or corrupt thumbnail files are treated as cache misses.
 

@@ -133,7 +133,7 @@ The bounded contexts and aggregates that own the domain invariants. Components f
 |---|---|---|
 | Volumes and roots | `Volume`, `RootFolder` | M1 |
 | Folder tree | `Folder`, `RelativePath`, `IndexState` | M1 |
-| Library | `MediaItem`, `MediaKind`, `TechnicalMetadata`, `ContentFingerprint`, `ThumbnailKey` | M1/M2 |
+| Library | `MediaItem`, `MediaKind`, `TechnicalMetadata`, `ContentFingerprint`, `ThumbnailSpec`, `ThumbnailKey`, `ThumbnailCacheEntry`, `ThumbnailCacheBudget` | M1/M2 |
 | Labeling | `Label`, `Rating`, `Keyword`, `KeywordTree`, item/folder annotation links | M3/M4 |
 | Browsing order | `RandomKey` | M1/M3 |
 | File operations | `OperationPlan`, `PlannedMove`, `JournalEntry`, journal state machine | v0.3 |
@@ -216,6 +216,10 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Edit | (v0.4) Non-destructive crop, rotate, flip or Quick Develop–style adjustment stored in the catalog; originals never change. |
 | Random key | A deterministic 63-bit non-negative SplitMix64 key stored per item for stable random order (`ORDER BY random_key, id`); reshuffle regenerates the current result set. |
 | Thumbnail | An on-demand JPEG preview (512 px longest side) cached as a sharded local file within the user-set size cap, keyed by an immutable versioned cache key. Disposable; never in the catalog or backups. |
+| Thumbnail spec | The versioned format definition for a thumbnail: baseline JPEG, maximum pixel size, JPEG quality and renderer version. A spec change produces new cache keys. |
+| Thumbnail cache key | The immutable SHA-256 key derived from the thumbnail spec, volume ID, canonical path, file size, modification time and edit version; its hex characters determine the sharded cache path. |
+| Thumbnail cache entry | One disposable cache index row: cache key, item ID, thumbnail spec, edit version, file size and last-access time. Used to decide LRU eviction. |
+| Thumbnail cache budget | The user-set size cap expressed as high- and low-water marks; once total entry bytes exceed the high mark, LRU entries are evicted until the total is at or below the low mark. |
 | Indexer | The service that discovers folders and media items in place, builds and resumes the catalog index, and handles rescans and rename/move detection. |
 | Rescan | Re-checking a folder on open or a scheduled full rescan to pick up external changes. |
 | Quick content hash | File size plus SHA-256 over up to three 64 KiB samples (head, middle, tail; whole file if smaller), computed lazily and used only for unambiguous rename/move matching. Duplicates are distinct media items, never merged. |
