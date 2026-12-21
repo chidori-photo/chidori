@@ -24,6 +24,13 @@ struct OpenPanelFolderPicker: FolderPicker {
     }
 
     func chooseFolders() -> [URL] {
-        []
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.canCreateDirectories = false
+        panel.prompt = "Choose Folders"
+        panel.message = "Choose one or more folders inside the root folder to index first."
+        return panel.runModal() == .OK ? panel.urls : []
     }
 }

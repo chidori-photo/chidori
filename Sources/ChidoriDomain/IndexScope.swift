@@ -61,6 +61,24 @@ public struct IndexScope: Hashable, Sendable {
     /// `indexing` stay as they are, avoiding an illegal `indexing -> indexing`
     /// transition.
     public func plan(rootID: Int64, folders: [Folder]) throws -> IndexScopePlan {
+        try plan(rootID: rootID, folders: folders, skipIndexed: false)
+    }
+
+    /// Plans indexing for only the folders in this scope that still need work.
+    ///
+    /// Folders already `indexed` or `indexing` are covered by the job but left
+    /// in their current state, so choosing "Index Remaining" never redoes
+    /// completed folders. `notIndexed` and `stale` folders transition to
+    /// `indexing`.
+    public func planRemaining(rootID: Int64, folders: [Folder]) throws -> IndexScopePlan {
+        try plan(rootID: rootID, folders: folders, skipIndexed: true)
+    }
+
+    private func plan(
+        rootID: Int64,
+        folders: [Folder],
+        skipIndexed: Bool
+    ) throws -> IndexScopePlan {
         let tree = try Self.validatedTree(rootID: rootID, folders: folders)
         let covered = try coveredIDs(in: tree)
 
@@ -72,21 +90,14 @@ public struct IndexScope: Hashable, Sendable {
             if folder.indexState == .indexing {
                 continue
             }
+            if skipIndexed && folder.indexState == .indexed {
+                continue
+            }
             var updated = folder
             try updated.transitionIndexState(to: .indexing)
             changes.append(FolderIndexChange(folderID: id, from: folder.indexState, to: updated.indexState))
         }
         return IndexScopePlan(coveredFolderIDs: covered, changes: changes)
-    }
-
-    /// Plans indexing for only the folders in this scope that still need work.
-    ///
-    /// Folders already `indexed` or `indexing` are covered by the job but left
-    /// in their current state, so choosing "Index Remaining" never redoes
-    /// completed folders. `notIndexed` and `stale` folders transition to
-    /// `indexing`.
-    public func planRemaining(rootID: Int64, folders: [Folder]) throws -> IndexScopePlan {
-        IndexScopePlan(coveredFolderIDs: [], changes: [])
     }
 
     /// The validated folder tree: all folders keyed by ID, child links, and

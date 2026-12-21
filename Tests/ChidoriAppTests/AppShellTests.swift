@@ -551,6 +551,22 @@ private struct UnexpectedFailure: Error {}
     #expect(AppModel.RootFolderActionError.folderLocation(.unsupportedVolume).userMessage.contains("SMB"))
     #expect(AppModel.RootFolderActionError.failed.userMessage.contains("permissions"))
     #expect(AppModel.RootFolderActionError.rootAlreadyExists.userMessage.contains("shown below"))
+
+    #expect(LibrarySummaryText.coverageDetails(partialWithIndexing).contains("Indexed 5"))
+    #expect(LibrarySummaryText.coverageDetails(partialWithIndexing).contains("Remaining 1"))
+    #expect(LibrarySummaryText.jobStatusText(
+        IndexJob(id: 1, rootID: 1, scope: .everything, status: .queued)
+    ).contains("queued"))
+    #expect(LibrarySummaryText.jobStatusText(
+        IndexJob(id: 1, rootID: 1, scope: .everything, status: .running)
+    ).contains("running"))
+    #expect(LibrarySummaryText.jobStatusText(
+        IndexJob(id: 1, rootID: 1, scope: .everything, status: .interrupted)
+    ).contains("paused"))
+    #expect(AppModel.IndexingActionError.volumeDisconnected.userMessage.contains("Reconnect"))
+    #expect(AppModel.IndexingActionError.volumeUnavailable.userMessage.contains("Mount it"))
+    #expect(AppModel.IndexingActionError.folderLocation(.volumeNotMounted).userMessage.contains("Mount it"))
+    #expect(AppModel.IndexingActionError.decoderUnavailable.userMessage.contains("tools"))
 }
 
 @MainActor
@@ -779,4 +795,52 @@ private struct UnexpectedFailure: Error {}
     await cancelled.chooseFoldersToIndex()
     #expect(cancelled.indexingError == nil)
     #expect(try environment.catalogStore.activeIndexJob() == nil)
+}
+
+private final class MutableMountResolver: VolumeMountResolver, @unchecked Sendable {
+    private let lock = NSLock()
+    private var path: String?
+
+    init(_ path: String?) {
+        self.path = path
+    }
+
+    func setPath(_ path: String?) {
+        lock.lock()
+        self.path = path
+        lock.unlock()
+    }
+
+    func mountPath(for volume: Volume) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return path
+    }
+}
+
+@MainActor
+@Test func appModelRefreshesVolumeAvailabilityAfterRemount() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let resolver = MutableMountResolver(nil)
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        mountResolver: resolver
+    )
+    try addLibraryRoot(to: environment)
+    let model = AppModel(openEnvironment: { environment })
+    await model.start()
+    guard case .ready(let offline) = model.libraryState else {
+        Issue.record("expected offline snapshot")
+        return
+    }
+    #expect(offline.volumeStatus?.availability == .unavailable)
+
+    resolver.setPath("/Volumes/Test")
+    await model.refreshLibrary()
+    guard case .ready(let online) = model.libraryState else {
+        Issue.record("expected online snapshot")
+        return
+    }
+    #expect(online.volumeStatus?.availability == .available)
 }

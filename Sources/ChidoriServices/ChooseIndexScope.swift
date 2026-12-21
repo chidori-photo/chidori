@@ -34,6 +34,17 @@ public struct ChooseIndexScope: Sendable {
     /// Already indexed and indexing folders stay untouched. Returns nil without
     /// queueing when every known folder is already indexed or indexing.
     public func executeRemaining() throws -> IndexScopePlan? {
-        nil
+        guard let root = try store.rootFolder() else {
+            throw CatalogError.rootFolderNotFound
+        }
+        let folders = try store.folders()
+        // The whole-root scope covers every known folder so job completion is
+        // honest, while planRemaining leaves already indexed folders untouched.
+        let plan = try IndexScope.everything.planRemaining(rootID: root.id, folders: folders)
+        guard !plan.changes.isEmpty else {
+            return nil
+        }
+        _ = try writer.applyIndexScopePlan(plan, scope: .everything)
+        return plan
     }
 }
