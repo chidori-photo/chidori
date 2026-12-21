@@ -26,43 +26,71 @@ if [[ -n "$(git status --porcelain)" ]]; then
 fi
 
 repo=$(gh repo view "$(git remote get-url origin)" --json nameWithOwner --jq .nameWithOwner)
-# One line: the base branch, a tab, then the labels between commas. GitHub
-# answers with an error when it does not have the commit.
-if ! pull=$(gh api "repos/$repo/commits/$sha/pulls" --jq \
-  "[.[] | select(.state == \"open\" and .head.sha == \"$sha\")][0] // empty
-   | [.base.ref, \",\" + ([.labels[].name] | join(\",\")) + \",\"] | @tsv") || [[ -z "$pull" ]]; then
-  echo "No open pull request has $sha as its head. Push it and open the pull request first." >&2
+
+# Print one line about the open pull request whose head is the commit: its base
+# branch, a tab, then its labels between commas. Print nothing if there is none.
+read_pull() {
+  gh api "repos/$repo/commits/$sha/pulls" --jq \
+    "[.[] | select(.state == \"open\" and .head.sha == \"$sha\")][0] // empty
+     | [.base.ref, \",\" + ([.labels[].name] | join(\",\")) + \",\"] | @tsv"
+}
+
+# post STATE DESCRIPTION
+post() {
+  gh api --silent --method POST "repos/$repo/statuses/$sha" \
+    -f "state=$1" -f "context=Local check" -f "description=$2"
+}
+
+if ! pull=$(read_pull); then
+  echo "Could not look up $sha on GitHub; if it is not pushed yet, push it first." >&2
+  exit 1
+fi
+if [[ -z "$pull" ]]; then
+  echo "No open pull request has $sha as its head. Open one, push this commit, or pull if GitHub updated the branch." >&2
   exit 1
 fi
 base=${pull%%$'\t'*}
 labels=${pull#*$'\t'}
 
-for branch in main "$base"; do
-  git fetch --quiet origin "+refs/heads/$branch:refs/remotes/origin/$branch"
-done
+# Replaces the result of an earlier run, so a run that dies never leaves a stale
+# success behind.
+post pending "running on the maintainer's Mac"
 
 tmp=$(mktemp -d)
 tree="$tmp/tree"
+# Refs of this run only: worktrees share origin/*, so parallel runs would fight
+# over its locks. The empty refmap stops fetch from updating origin/* as well.
+refs="refs/local-check/$$"
 cleanup() {
+  git update-ref -d "$refs/main" || true
+  git update-ref -d "$refs/base" || true
   git worktree remove --force "$tree" >/dev/null 2>&1 || true
   rm -rf "$tmp"
 }
 trap cleanup EXIT
 
-git show origin/main:scripts/changed-paths.sh > "$tmp/changed-paths.sh"
-git show origin/main:scripts/red-first.sh > "$tmp/red-first.sh"
+git fetch --quiet --refmap= origin "+refs/heads/main:$refs/main"
+git fetch --quiet --refmap= origin "+refs/heads/$base:$refs/base"
+git show "$refs/main:scripts/changed-paths.sh" > "$tmp/changed-paths.sh"
+git show "$refs/main:scripts/red-first.sh" > "$tmp/red-first.sh"
 git worktree add --quiet --detach "$tree" "$sha"
 
-# finish success|failure DESCRIPTION — posts the status and exits.
+# finish success|failure DESCRIPTION — posts the result and exits.
 finish() {
-  gh api --silent --method POST "repos/$repo/statuses/$sha" \
-    -f "state=$1" -f "context=Local check" -f "description=$2"
+  post "$1" "$2" || exit 1
   echo "Local check for $sha: $1 ($2)"
-  [[ $1 == success ]]
-  exit
+  [[ $1 == success ]] || exit 1
+  exit 0
 }
 
-if [[ "$(bash "$tmp/changed-paths.sh" "origin/$base" "$sha")" == true ]]; then
+# True when the commit changes only docs, compared with the ref $1.
+docs_only() {
+  [[ "$(bash "$tmp/changed-paths.sh" "$1" "$sha")" == true ]]
+}
+
+# In a stack, the base is another pull request's branch. Compare with main too:
+# docs on top of unmerged code are not docs-only once retargeted to main.
+if docs_only "$refs/base" && docs_only "$refs/main"; then
   result="docs only, no build"
 else
   # A missing ffmpeg must fail the video tests, never skip them.
@@ -71,8 +99,12 @@ else
 fi
 
 if [[ "$labels" == *,behavior,* ]]; then
-  (cd "$tree" && bash "$tmp/red-first.sh" "origin/$base") || finish failure "red-first failed"
+  (cd "$tree" && bash "$tmp/red-first.sh" "$refs/base") || finish failure "red-first failed"
   result="$result; red-first passed"
 fi
 
+# The label or base may have changed during the run.
+if [[ "$(read_pull)" != "$pull" ]]; then
+  finish failure "the pull request changed during the check; run it again"
+fi
 finish success "$result"
