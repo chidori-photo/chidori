@@ -1,0 +1,5 @@
+# actionlint 1.7.12 predates GitHub's hosted `xcode-27` runner label. Remove
+# this once scripts/install-actionlint.sh pins a version that knows it.
+self-hosted-runner:
+  labels:
+    - xcode-27
