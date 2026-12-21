@@ -42,6 +42,8 @@ final class AppModel {
     var folderSnapshotRevision: Int = 0
     var thumbnailCacheSettings: ThumbnailCacheSettings
     var thumbnailCacheSettingsError: ThumbnailCacheSettingsError?
+    var labelError: LabelActionError?
+    var isUpdatingLabel = false
 
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,

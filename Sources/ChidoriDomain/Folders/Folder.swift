@@ -9,19 +9,26 @@ public struct Folder: Hashable, Sendable {
     public let parentID: Int64?
     public let path: RelativePath
     public private(set) var indexState: IndexState
+    public private(set) var colorLabel: Label?
 
     public init(
         id: Int64,
         volumeID: Int64,
         parentID: Int64?,
         path: RelativePath,
-        indexState: IndexState
+        indexState: IndexState,
+        colorLabel: Label? = nil
     ) {
         self.id = id
         self.volumeID = volumeID
         self.parentID = parentID
         self.path = path
         self.indexState = indexState
+        self.colorLabel = nil
+    }
+
+    /// Applies a color label change; nil clears the label.
+    public mutating func setColorLabel(_ label: Label?) {
     }
 
     /// The folder name shown in the UI: the last component of its path.

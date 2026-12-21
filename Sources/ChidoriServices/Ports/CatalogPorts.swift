@@ -127,6 +127,20 @@ public protocol CatalogWriter: Sendable {
     ) throws -> [MediaItem]
     /// Transitions a folder to `stale` through the legal state table.
     func markFolderStale(folderID: Int64) throws -> Folder
+    /// Sets or clears a folder's color label.
+    func setFolderColorLabel(folderID: Int64, label: Label?) throws -> Folder
+    /// Sets or clears the color labels of a batch of media items atomically.
+    func setMediaItemColorLabels(ids: [Int64], label: Label?) throws -> [MediaItem]
+}
+
+public extension CatalogWriter {
+    /// Sets or clears one media item's color label.
+    func setMediaItemColorLabel(itemID: Int64, label: Label?) throws -> MediaItem {
+        guard let item = try setMediaItemColorLabels(ids: [itemID], label: label).first else {
+            throw CatalogError.mediaItemNotFound(itemID)
+        }
+        return item
+    }
 }
 
 /// One validated rename/move adoption request.

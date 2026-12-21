@@ -313,6 +313,14 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     func markFolderStale(folderID: Int64) throws -> Folder {
         try base.markFolderStale(folderID: folderID)
     }
+
+    func setFolderColorLabel(folderID: Int64, label: Label?) throws -> Folder {
+        try base.setFolderColorLabel(folderID: folderID, label: label)
+    }
+
+    func setMediaItemColorLabels(ids: [Int64], label: Label?) throws -> [MediaItem] {
+        try base.setMediaItemColorLabels(ids: ids, label: label)
+    }
 }
 
 final class CountingStore: CatalogStore, @unchecked Sendable {
