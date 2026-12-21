@@ -139,6 +139,41 @@ private func folder(
     }
 }
 
+@Test func remainingScopeSkipsIndexedFoldersAndTransitionsOnlyUnfinishedOnes() throws {
+    let folders = [
+        try folder(id: 1, parentID: nil, path: "Library"),
+        try folder(id: 2, parentID: 1, path: "Library/2024", state: .indexed),
+        try folder(id: 3, parentID: 2, path: "Library/2024/Trip", state: .stale),
+        try folder(id: 4, parentID: 1, path: "Library/Other", state: .notIndexed),
+        try folder(id: 5, parentID: 1, path: "Library/Live", state: .indexing),
+    ]
+
+    let plan = try IndexScope.everything.planRemaining(rootID: 1, folders: folders)
+    #expect(plan.coveredFolderIDs == [1, 2, 3, 4, 5])
+    #expect(plan.changes == [
+        FolderIndexChange(folderID: 1, from: .notIndexed, to: .indexing),
+        FolderIndexChange(folderID: 3, from: .stale, to: .indexing),
+        FolderIndexChange(folderID: 4, from: .notIndexed, to: .indexing),
+    ])
+    // A remaining plan leaves already indexed folders untouched, and the
+    // adapter-facing validator must accept that shape.
+    try plan.validate(for: .everything, rootID: 1, folders: folders)
+}
+
+@Test func remainingScopeOfSelectedFolderOnlyCoversItsSubtree() throws {
+    let folders = [
+        try folder(id: 1, parentID: nil, path: "Library"),
+        try folder(id: 2, parentID: 1, path: "Library/2024"),
+        try folder(id: 3, parentID: 2, path: "Library/2024/Trip", state: .indexed),
+        try folder(id: 4, parentID: 1, path: "Library/Other"),
+    ]
+    let plan = try IndexScope.folders([2]).planRemaining(rootID: 1, folders: folders)
+    #expect(plan.coveredFolderIDs == [2, 3])
+    #expect(plan.changes == [
+        FolderIndexChange(folderID: 2, from: .notIndexed, to: .indexing),
+    ])
+}
+
 @Test func scopeCoveredFolderIDsMatchesPlanCoverage() throws {
     let folders = [
         try folder(id: 1, parentID: nil, path: "Library"),

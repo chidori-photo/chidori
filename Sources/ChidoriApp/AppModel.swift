@@ -43,25 +43,65 @@ final class AppModel {
         }
     }
 
+    enum IndexingActionError: Error, Equatable, Sendable {
+        case folderLocation(FolderLocationError)
+        case invalidSelection
+        case volumeUnavailable
+        case volumeDisconnected
+        case decoderUnavailable
+        case interruptionFailed
+        case jobAlreadyActive
+        case failed
+
+        var userMessage: String {
+            switch self {
+            case .volumeUnavailable:
+                return "The volume isn't mounted. Mount it in Finder, then try again."
+            case .volumeDisconnected:
+                return "The volume disconnected while indexing. Reconnect it in Finder, then resume indexing."
+            case .folderLocation(.volumeNotMounted):
+                return "That volume isn't mounted. Mount it in Finder, then choose the folders again."
+            case .folderLocation(.volumeRootSelected), .folderLocation(.invalidFolderPath), .invalidSelection:
+                return "Choose folders inside the root folder, not the volume itself."
+            case .folderLocation(.unsupportedVolume):
+                return "This volume can't be used. Choose folders on the root folder's SMB share or local Mac volume."
+            case .decoderUnavailable:
+                return "Photo metadata tools aren't available. Check the chidori install, then resume indexing."
+            case .interruptionFailed:
+                return "chidori couldn't pause indexing safely. Reopen the app and check coverage before continuing."
+            case .jobAlreadyActive:
+                return "Indexing is already queued or running."
+            case .failed:
+                return "Indexing stopped unexpectedly. Check that the volume is available, then resume or try again."
+            }
+        }
+    }
+
     typealias Opener = @Sendable () throws -> AppEnvironment
 
     private(set) var phase: Phase = .opening
     private(set) var libraryState: LibraryState = .loading
     private(set) var isAddingRootFolder = false
     private(set) var rootFolderError: RootFolderActionError?
+    private(set) var isIndexing = false
+    private(set) var isChoosingIndexFolders = false
+    private(set) var indexingError: IndexingActionError?
 
     private let openEnvironment: Opener
     private let folderPicker: any FolderPicker
+    private let pollInterval: Duration
     @ObservationIgnored private var environment: AppEnvironment?
     @ObservationIgnored private var loadGeneration = 0
     private var hasStarted = false
 
     init(
         openEnvironment: @escaping Opener = { try AppEnvironment.openDefault() },
-        folderPicker: any FolderPicker = OpenPanelFolderPicker()
+        folderPicker: any FolderPicker = OpenPanelFolderPicker(),
+        pollInterval: Duration = .milliseconds(400)
     ) {
         self.openEnvironment = openEnvironment
         self.folderPicker = folderPicker
+        self.pollInterval = pollInterval
     }
 
     /// Starts the one-time catalog open; later calls are no-ops.
@@ -124,6 +164,32 @@ final class AppModel {
         } catch {
             rootFolderError = .failed
         }
+    }
+
+    /// Queues a whole-root job and runs it in the background.
+    func indexEverything() async {
+    }
+
+    /// Resumes the active queued or interrupted job without changing its scope.
+    func resumeIndexing() async {
+    }
+
+    /// Queues and runs only folders that are not indexed yet or are stale.
+    func indexRemaining() async {
+    }
+
+    /// Queues and runs one known folder subtree.
+    func indexFolder(_ folderID: Int64) async {
+    }
+
+    /// Opens the native multi-folder picker, resolves chosen subfolders under
+    /// the root, and queues them as the explicit scope before indexing.
+    func chooseFoldersToIndex() async {
+    }
+
+    /// Asks the running index job to pause; the catalog interrupts it and marks
+    /// in-progress folders stale so it can resume later.
+    func cancelIndexing() {
     }
 
     private func loadLibrary(using environment: AppEnvironment) async {

@@ -25,6 +25,49 @@ private final class FakeFileSystem: FileSystem, @unchecked Sendable {
         defer { lock.unlock() }
         return calls
     }
+
+    func resetCalls() {
+        lock.lock()
+        calls.removeAll()
+        lock.unlock()
+    }
+}
+
+private final class DelayedDecoder: ImageDecoder, @unchecked Sendable {
+    private let lock = NSLock()
+    private var delay: Duration?
+    private var shouldThrow = false
+
+    init(delay: Duration? = nil) {
+        self.delay = delay
+    }
+
+    func setDelay(_ delay: Duration?) {
+        lock.lock()
+        self.delay = delay
+        lock.unlock()
+    }
+
+    private func snapshot() -> (Duration?, Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (delay, shouldThrow)
+    }
+
+    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+        let (currentDelay, fail) = snapshot()
+        if let currentDelay {
+            try await Task.sleep(for: currentDelay)
+        }
+        if fail {
+            throw ImageDecodingError.unreadable
+        }
+        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
+    }
+
+    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+        throw ImageDecodingError.unreadable
+    }
 }
 
 private struct FakeDecoder: ImageDecoder {
@@ -99,12 +142,15 @@ private struct FakeFolderLocationResolver: FolderLocationResolver {
 @MainActor
 private final class FakeFolderPicker: FolderPicker {
     private var urls: [URL?]
+    private var multipleURLs: [[URL]]
     private(set) var callCount = 0
+    private(set) var multipleCallCount = 0
     private(set) var sawBusyDuringPicker = false
     var inspectBusy: (() -> Bool)?
 
-    init(_ urls: [URL?]) {
+    init(_ urls: [URL?] = [], multiple: [[URL]] = []) {
         self.urls = urls
+        self.multipleURLs = multiple
     }
 
     func chooseFolder() -> URL? {
@@ -115,11 +161,22 @@ private final class FakeFolderPicker: FolderPicker {
         }
         return urls.removeFirst()
     }
+
+    func chooseFolders() -> [URL] {
+        multipleCallCount += 1
+        sawBusyDuringPicker = inspectBusy?() ?? false
+        guard !multipleURLs.isEmpty else {
+            return []
+        }
+        return multipleURLs.removeFirst()
+    }
 }
 
 private func makeTestEnvironment(
     databaseURL: URL,
     fileSystem: FakeFileSystem = FakeFileSystem([:]),
+    decoder: any ImageDecoder = FakeDecoder(),
+    mountResolver: any VolumeMountResolver = FakeMountResolver(path: "/Volumes/Test"),
     hasher: FakeHasher? = nil,
     folderLocationResolver: any FolderLocationResolver = FakeFolderLocationResolver(outcomes: [:])
 ) throws -> AppEnvironment {
@@ -130,13 +187,31 @@ private func makeTestEnvironment(
     return try AppEnvironment.open(
         databaseURL: databaseURL,
         fileSystem: fileSystem,
-        decoder: FakeDecoder(),
-        mountResolver: FakeMountResolver(path: "/Volumes/Test"),
+        decoder: decoder,
+        mountResolver: mountResolver,
         contentHasher: hasher ?? FakeHasher(fingerprint: fingerprint),
         clock: FakeClock(value: 1_234),
         folderLocationResolver: folderLocationResolver,
         randomSeed: 7
     )
+}
+
+private func addLibraryRoot(to environment: AppEnvironment, path: String = "Library") throws {
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    _ = try environment.addRootFolder.execute(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath(path))
+    )
+}
+
+@MainActor
+private func waitUntil(
+    timeout: Duration = .seconds(5),
+    _ condition: @MainActor @escaping () -> Bool
+) async {
+    let deadline = ContinuousClock.now + timeout
+    while !condition() && ContinuousClock.now < deadline {
+        try? await Task.sleep(for: .milliseconds(5))
+    }
 }
 
 @Test func catalogLocationPointsInsideApplicationSupport() throws {
@@ -476,4 +551,232 @@ private struct UnexpectedFailure: Error {}
     #expect(AppModel.RootFolderActionError.folderLocation(.unsupportedVolume).userMessage.contains("SMB"))
     #expect(AppModel.RootFolderActionError.failed.userMessage.contains("permissions"))
     #expect(AppModel.RootFolderActionError.rootAlreadyExists.userMessage.contains("shown below"))
+}
+
+@MainActor
+@Test func appModelIndexesEverythingInBackgroundAndShowsFullCoverage() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library": [
+            FileEntry(name: "photo.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+            FileEntry(name: "Photos", kind: .directory, fileSize: nil, modifiedAt: 1_000),
+        ],
+        "/Volumes/Test/Library/Photos": [
+            FileEntry(name: "other.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+    ])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem
+    )
+    try addLibraryRoot(to: environment)
+    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    await model.start()
+    guard case .ready(let before) = model.libraryState else {
+        Issue.record("expected a root without coverage yet")
+        return
+    }
+    #expect(before.coverage?.notIndexedFolderCount == 1)
+    #expect(before.coverage?.activeJob == nil)
+
+    await model.indexEverything()
+    #expect(!model.isIndexing)
+    #expect(model.indexingError == nil)
+    guard case .ready(let after) = model.libraryState else {
+        Issue.record("expected a loaded snapshot after indexing")
+        return
+    }
+    #expect(after.coverage?.indexedFolderCount == 2)
+    #expect(after.coverage?.notIndexedFolderCount == 0)
+    #expect(after.coverage?.activeJob == nil)
+    #expect(after.coverage?.isComplete == true)
+    #expect(try environment.catalogStore.folders().allSatisfy { $0.indexState == .indexed })
+    #expect(!fileSystem.listedPaths.isEmpty)
+}
+
+@MainActor
+@Test func appModelChoosesFoldersToIndexFirstWithoutWalkingTheRoot() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let folderURL = URL(fileURLWithPath: "/Volumes/Test/Library/Photos", isDirectory: true)
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library/Photos": [
+            FileEntry(name: "photo.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+    ])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        folderLocationResolver: FakeFolderLocationResolver(outcomes: [
+            folderURL.path: .success(FolderLocation(
+                volumeIdentity: identity,
+                relativePath: try RelativePath("Library/Photos")
+            )),
+        ])
+    )
+    try addLibraryRoot(to: environment)
+    let picker = FakeFolderPicker(multiple: [[folderURL]])
+    let model = AppModel(
+        openEnvironment: { environment },
+        folderPicker: picker,
+        pollInterval: .milliseconds(5)
+    )
+    picker.inspectBusy = { model.isChoosingIndexFolders }
+    await model.start()
+
+    await model.chooseFoldersToIndex()
+    #expect(picker.multipleCallCount == 1)
+    #expect(picker.sawBusyDuringPicker)
+    #expect(!model.isChoosingIndexFolders)
+    #expect(model.indexingError == nil)
+    guard case .ready(let snapshot) = model.libraryState else {
+        Issue.record("expected snapshot after scoped indexing")
+        return
+    }
+    #expect(snapshot.coverage?.indexedFolderCount == 1)
+    #expect(snapshot.coverage?.notIndexedFolderCount == 1)
+    #expect(snapshot.coverage?.isPartial == true)
+    let folders = try environment.catalogStore.folders()
+    #expect(folders.first { $0.path.displayPath == "Library" }?.indexState == .notIndexed)
+    #expect(folders.first { $0.path.displayPath == "Library/Photos" }?.indexState == .indexed)
+    #expect(fileSystem.listedPaths == ["/Volumes/Test/Library/Photos"])
+}
+
+@MainActor
+@Test func appModelIndexesOnlyRemainingFoldersAndKeepsIndexedFolders() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library": [
+            FileEntry(name: "Photos", kind: .directory, fileSize: nil, modifiedAt: 1_000),
+            FileEntry(name: "extra.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+        "/Volumes/Test/Library/Photos": [
+            FileEntry(name: "photo.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+    ])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem
+    )
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexSubtrees.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
+    ])
+    let firstReport = try #require(try await environment.indexer.runNextJob())
+    #expect(firstReport.processedFolderCount == 1)
+    fileSystem.resetCalls()
+
+    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    await model.start()
+    await model.indexRemaining()
+    #expect(!model.isIndexing)
+    #expect(model.indexingError == nil)
+    guard case .ready(let snapshot) = model.libraryState else {
+        Issue.record("expected snapshot after indexing remaining")
+        return
+    }
+    #expect(snapshot.coverage?.indexedFolderCount == 2)
+    #expect(snapshot.coverage?.activeJob == nil)
+    #expect(fileSystem.listedPaths == ["/Volumes/Test/Library"])
+    let folders = try environment.catalogStore.folders()
+    #expect(folders.first { $0.path.displayPath == "Library/Photos" }?.indexState == .indexed)
+    #expect(folders.first { $0.path.displayPath == "Library" }?.indexState == .indexed)
+}
+
+@MainActor
+@Test func appModelPausesIndexingAndResumesInterruptedJob() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let decoder = DelayedDecoder(delay: .seconds(10))
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library": [
+            FileEntry(name: "photo.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+    ])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        decoder: decoder
+    )
+    try addLibraryRoot(to: environment)
+    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    await model.start()
+
+    let indexingTask = Task { await model.indexEverything() }
+    await waitUntil { model.isIndexing && !fileSystem.listedPaths.isEmpty }
+    #expect(model.isIndexing)
+    model.cancelIndexing()
+    await indexingTask.value
+    #expect(!model.isIndexing)
+    #expect(model.indexingError == nil)
+    guard case .ready(let paused) = model.libraryState else {
+        Issue.record("expected paused snapshot")
+        return
+    }
+    #expect(paused.coverage?.activeJob?.status == .interrupted)
+    #expect(paused.coverage?.staleFolderCount == 1)
+    #expect(paused.coverage?.indexedFolderCount == 0)
+
+    decoder.setDelay(nil)
+    await model.resumeIndexing()
+    #expect(!model.isIndexing)
+    #expect(model.indexingError == nil)
+    guard case .ready(let resumed) = model.libraryState else {
+        Issue.record("expected resumed snapshot")
+        return
+    }
+    #expect(resumed.coverage?.activeJob == nil)
+    #expect(resumed.coverage?.indexedFolderCount == 1)
+    #expect(resumed.coverage?.staleFolderCount == 0)
+}
+
+@MainActor
+@Test func appModelReportsUnavailableVolumeAndInvalidFolderSelections() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let unmounted = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("unmounted/catalog.sqlite"),
+        mountResolver: FakeMountResolver(path: nil)
+    )
+    try addLibraryRoot(to: unmounted)
+    let unmountedModel = AppModel(openEnvironment: { unmounted }, pollInterval: .milliseconds(5))
+    await unmountedModel.start()
+    await unmountedModel.indexEverything()
+    #expect(unmountedModel.indexingError == .volumeUnavailable)
+    #expect(unmountedModel.indexingError?.userMessage.contains("Mount it in Finder") == true)
+    guard case .ready(let queued) = unmountedModel.libraryState else {
+        Issue.record("expected queued job snapshot after unavailable volume")
+        return
+    }
+    #expect(queued.coverage?.activeJob?.status == .queued)
+
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let outsideURL = URL(fileURLWithPath: "/Volumes/Test/Elsewhere", isDirectory: true)
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("outside/catalog.sqlite"),
+        folderLocationResolver: FakeFolderLocationResolver(outcomes: [
+            outsideURL.path: .success(FolderLocation(
+                volumeIdentity: identity,
+                relativePath: try RelativePath("Elsewhere")
+            )),
+        ])
+    )
+    try addLibraryRoot(to: environment)
+    let picker = FakeFolderPicker(multiple: [[outsideURL]])
+    let model = AppModel(openEnvironment: { environment }, folderPicker: picker)
+    await model.start()
+    await model.chooseFoldersToIndex()
+    #expect(model.indexingError == .invalidSelection)
+    #expect(try environment.catalogStore.activeIndexJob() == nil)
+
+    let cancelPicker = FakeFolderPicker(multiple: [[]])
+    let cancelled = AppModel(openEnvironment: { environment }, folderPicker: cancelPicker)
+    await cancelled.start()
+    await cancelled.chooseFoldersToIndex()
+    #expect(cancelled.indexingError == nil)
+    #expect(try environment.catalogStore.activeIndexJob() == nil)
 }

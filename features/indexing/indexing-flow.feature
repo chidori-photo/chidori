@@ -1,0 +1,40 @@
+Feature: Start and control indexing
+  After adding the root folder, the user chooses an explicit scope and can
+  watch coverage while indexing runs in the background.
+
+  @ui
+  Scenario: Index everything starts a background job
+    Given a catalog with a root folder and no index job
+    When the user chooses Index Everything
+    Then a queued job covers the whole root
+    And indexing runs off the main thread while the window stays responsive
+    And the progress panel shows indexed, indexing and not-indexed folders
+    And the panel explains when coverage is partial or complete
+
+  @ui
+  Scenario: Choose folders to index first
+    Given a catalog with a root folder on an SMB volume
+    When the user chooses one or more subfolders inside the root to index first
+    Then those folders and their descendants are queued without indexing the rest
+    And the catalog reports partial coverage
+
+  @ui
+  Scenario: Remaining folders can be indexed without redoing indexed folders
+    Given some folders are already indexed and others are not indexed or stale
+    When the user chooses Index Remaining
+    Then only not-indexed and stale folders start indexing
+    And already indexed folders are left alone
+
+  @ui
+  Scenario: Pausing indexing leaves resumable partial coverage
+    Given an index job is running
+    When the user pauses indexing
+    Then the job is interrupted and in-progress folders become stale
+    And the panel offers Resume Indexing
+
+  @ui
+  Scenario: An unavailable volume is reported instead of hanging
+    Given the root volume is not mounted
+    When the user starts indexing
+    Then the job is not started
+    And the panel explains how to mount the volume and try again

@@ -28,4 +28,12 @@ public struct ChooseIndexScope: Sendable {
         _ = try writer.applyIndexScopePlan(plan, scope: scope)
         return plan
     }
+
+    /// Queues a whole-root job that only indexes folders still needing work.
+    ///
+    /// Already indexed and indexing folders stay untouched. Returns nil without
+    /// queueing when every known folder is already indexed or indexing.
+    public func executeRemaining() throws -> IndexScopePlan? {
+        nil
+    }
 }

@@ -65,6 +65,7 @@ struct AppEnvironment: Sendable {
     let folderLocationResolver: any FolderLocationResolver
     let addRootFolder: AddRootFolder
     let chooseIndexScope: ChooseIndexScope
+    let chooseIndexSubtrees: ChooseIndexSubtrees
     let getIndexCoverage: GetIndexCoverage
     let getVolumeStatus: GetVolumeStatus
     let getLibrarySnapshot: GetLibrarySnapshot
@@ -120,6 +121,7 @@ struct AppEnvironment: Sendable {
             folderLocationResolver: folderLocationResolver,
             addRootFolder: AddRootFolder(store: database, writer: database),
             chooseIndexScope: ChooseIndexScope(store: database, writer: database),
+            chooseIndexSubtrees: ChooseIndexSubtrees(store: database, writer: database),
             getIndexCoverage: GetIndexCoverage(store: database),
             getVolumeStatus: GetVolumeStatus(store: database, mountResolver: mountResolver),
             getLibrarySnapshot: GetLibrarySnapshot(

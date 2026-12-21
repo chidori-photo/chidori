@@ -79,6 +79,16 @@ public struct IndexScope: Hashable, Sendable {
         return IndexScopePlan(coveredFolderIDs: covered, changes: changes)
     }
 
+    /// Plans indexing for only the folders in this scope that still need work.
+    ///
+    /// Folders already `indexed` or `indexing` are covered by the job but left
+    /// in their current state, so choosing "Index Remaining" never redoes
+    /// completed folders. `notIndexed` and `stale` folders transition to
+    /// `indexing`.
+    public func planRemaining(rootID: Int64, folders: [Folder]) throws -> IndexScopePlan {
+        IndexScopePlan(coveredFolderIDs: [], changes: [])
+    }
+
     /// The validated folder tree: all folders keyed by ID, child links, and
     /// the IDs reachable from the single root.
     private struct FolderTree {

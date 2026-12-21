@@ -4,6 +4,7 @@ import AppKit
 @MainActor
 protocol FolderPicker {
     func chooseFolder() -> URL?
+    func chooseFolders() -> [URL]
 }
 
 /// Live AppKit folder picker for choosing the library root folder.
@@ -20,5 +21,9 @@ struct OpenPanelFolderPicker: FolderPicker {
         // The choose button is disabled while the picker is up, so a second
         // queued click cannot open a second panel.
         return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    func chooseFolders() -> [URL] {
+        []
     }
 }
