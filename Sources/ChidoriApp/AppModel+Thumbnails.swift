@@ -11,36 +11,32 @@ enum ThumbnailState: Equatable, Sendable {
 
 /// On-demand thumbnail requests for visible cells and prefetched cells.
 extension AppModel {
+    private static let defaultThumbnailOwner = UUID()
+
     /// Requests a thumbnail for a media item unless one is already loaded or
-    /// a request at the same or higher priority is in flight.
+    /// an owner at the same or higher priority already requested it.
     ///
-    /// A visible request upgrades an in-flight prefetch request by joining
-    /// the same service job with visible priority, which promotes the queued
-    /// job ahead of other prefetched jobs. Missing and unsupported items
-    /// render a generic unavailable tile and never touch the generator or
-    /// thumbnail cache.
+    /// Multiple owners (for example the grid and the filmstrip) share one
+    /// request; cancelling one owner keeps the request alive for the others.
+    /// A visible request from any owner supersedes a queued prefetch waiter
+    /// with a visible waiter that joins and promotes the same service job.
+    /// Missing and unsupported items render a generic unavailable tile and
+    /// never touch the generator or thumbnail cache.
     func requestThumbnail(
         for item: MediaItem,
-        priority: ThumbnailPriority = .visible
+        priority: ThumbnailPriority = .visible,
+        owner: UUID? = nil
     ) {
         guard let environment else {
             return
         }
+        let ownerID = owner ?? Self.defaultThumbnailOwner
         if item.isMissing || item.kind == .unsupported {
-            supersedeThumbnailRequest(for: item.id)
-            thumbnailPriorities.removeValue(forKey: item.id)
+            invalidateThumbnail(for: item.id)
             thumbnailStates[item.id] = .unavailable
             return
         }
-        if let existingPriority = thumbnailPriorities[item.id],
-           thumbnailTasks[item.id] != nil {
-            guard priority > existingPriority else {
-                return
-            }
-            // Leave the prefetch waiter in place; the new visible request
-            // joins the same service job and promotes it. Cancelling here
-            // would cancel the shared job before the visible waiter joins.
-        } else if let existingState = thumbnailStates[item.id] {
+        if let existingState = thumbnailStates[item.id] {
             switch existingState {
             case .loaded, .unavailable:
                 return
@@ -49,10 +45,26 @@ extension AppModel {
             }
         }
 
+        var owners = thumbnailOwners[item.id] ?? [:]
+        let previousEffective = Self.effectivePriority(owners)
+        owners[ownerID] = max(owners[ownerID] ?? priority, priority)
+        thumbnailOwners[item.id] = owners
+        let effective = Self.effectivePriority(owners)
+
+        if let existingTask = thumbnailTasks[item.id] {
+            guard effective > previousEffective,
+                  effective > (thumbnailPriorities[item.id] ?? priority) else {
+                return
+            }
+            // Keep the old waiter alive until the new one joins the service
+            // job, then retire it so cancellation/folder clearing reaches it.
+            thumbnailRetiredTasks[item.id, default: []].append(existingTask)
+        }
+
         nextThumbnailGeneration += 1
         let generation = nextThumbnailGeneration
         thumbnailGenerations[item.id] = generation
-        thumbnailPriorities[item.id] = priority
+        thumbnailPriorities[item.id] = effective
         thumbnailStates[item.id] = .loading
 
         let builder = environment.thumbnailRequestBuilder
@@ -63,19 +75,25 @@ extension AppModel {
                 let request = try await Task.detached(priority: .userInitiated) {
                     try builder.makeRequest(for: item)
                 }.value
-                let result = try await service.requestThumbnail(for: request, priority: priority)
                 guard let self, self.thumbnailGenerations[itemID] == generation else {
                     return
                 }
+                self.thumbnailRequests[itemID] = request
+                let requestPriority = self.effectivePriorityForItem(itemID) ?? effective
+                let result = try await service.requestThumbnail(
+                    for: request,
+                    priority: requestPriority
+                )
+                guard self.thumbnailGenerations[itemID] == generation else {
+                    return
+                }
                 self.storeLoadedThumbnail(result.data, for: itemID)
-                self.thumbnailTasks.removeValue(forKey: itemID)
-                self.thumbnailPriorities.removeValue(forKey: itemID)
+                self.finishThumbnailRequest(itemID: itemID)
             } catch is CancellationError {
                 guard let self, self.thumbnailGenerations[itemID] == generation else {
                     return
                 }
-                self.thumbnailTasks.removeValue(forKey: itemID)
-                self.thumbnailPriorities.removeValue(forKey: itemID)
+                self.finishThumbnailRequest(itemID: itemID)
                 if self.thumbnailStates[itemID] == .loading {
                     self.thumbnailStates.removeValue(forKey: itemID)
                 }
@@ -83,33 +101,43 @@ extension AppModel {
                 guard let self, self.thumbnailGenerations[itemID] == generation else {
                     return
                 }
+                self.removeLoadedThumbnailAccounting(for: itemID)
                 self.thumbnailStates[itemID] = .unavailable
-                self.thumbnailTasks.removeValue(forKey: itemID)
-                self.thumbnailPriorities.removeValue(forKey: itemID)
+                self.finishThumbnailRequest(itemID: itemID)
             }
         }
         thumbnailTasks[item.id] = task
     }
 
-    /// Cancels a thumbnail request when its cell scrolls away or leaves the
-    /// prefetch band. Visible ownership is never cancelled by a prefetch cancel.
+    /// Cancels one owner's thumbnail request. Prefetch cancellation never
+    /// removes a visible owner; the active job is cancelled only when the
+    /// last owner leaves. Any retired prefetch waiter is cancelled once a
+    /// newer waiter owns the request.
     func cancelThumbnailRequest(
         for itemID: Int64,
-        priority: ThumbnailPriority = .visible
+        priority: ThumbnailPriority = .visible,
+        owner: UUID? = nil
     ) {
-        guard let task = thumbnailTasks[itemID] else {
+        let ownerID = owner ?? Self.defaultThumbnailOwner
+        guard var owners = thumbnailOwners[itemID],
+              let ownedPriority = owners[ownerID] else {
             return
         }
-        if priority == .prefetch, thumbnailPriorities[itemID] == .visible {
+        if priority == .prefetch, ownedPriority == .visible {
             return
         }
-        task.cancel()
-        thumbnailTasks.removeValue(forKey: itemID)
-        thumbnailPriorities.removeValue(forKey: itemID)
-        nextThumbnailGeneration += 1
-        thumbnailGenerations[itemID] = nextThumbnailGeneration
-        if thumbnailStates[itemID] == .loading {
-            thumbnailStates.removeValue(forKey: itemID)
+        owners.removeValue(forKey: ownerID)
+        if owners.isEmpty {
+            thumbnailOwners.removeValue(forKey: itemID)
+            cancelThumbnailTask(itemID: itemID)
+        } else {
+            thumbnailOwners[itemID] = owners
+            // The active waiter still serves the remaining owners; the
+            // superseded prefetch waiters are no longer needed.
+            let retired = thumbnailRetiredTasks.removeValue(forKey: itemID) ?? []
+            for task in retired {
+                task.cancel()
+            }
         }
     }
 
@@ -121,7 +149,15 @@ extension AppModel {
             nextThumbnailGeneration += 1
             thumbnailGenerations[itemID] = nextThumbnailGeneration
         }
+        for tasks in thumbnailRetiredTasks.values {
+            for task in tasks {
+                task.cancel()
+            }
+        }
         thumbnailTasks.removeAll()
+        thumbnailRetiredTasks.removeAll()
+        thumbnailRequests.removeAll()
+        thumbnailOwners.removeAll()
         thumbnailPriorities.removeAll()
         thumbnailGenerations.removeAll()
         thumbnailLoadedOrder.removeAll()
@@ -135,17 +171,84 @@ extension AppModel {
         selectedItemID = itemID
     }
 
+    /// Invalidates only the thumbnails whose cataloged items changed or
+    /// disappeared after a rescan, preserving selection and other thumbnails.
+    func invalidateChangedThumbnails(
+        previousItems: [MediaItem],
+        newItems: [MediaItem]
+    ) {
+        var newByID: [Int64: MediaItem] = [:]
+        newByID.reserveCapacity(newItems.count)
+        for item in newItems {
+            newByID[item.id] = item
+        }
+        for previous in previousItems {
+            if let replacement = newByID[previous.id], replacement == previous {
+                continue
+            }
+            invalidateThumbnail(for: previous.id)
+        }
+    }
+
+    /// Makes failed thumbnails retryable after an explicit refresh or remount
+    /// while leaving already loaded thumbnails and selection intact.
+    func clearUnavailableThumbnailStates() {
+        for (itemID, state) in thumbnailStates where state == .unavailable {
+            thumbnailStates.removeValue(forKey: itemID)
+        }
+    }
+
+    /// Cancels and removes one item's thumbnail state and accounting.
+    func invalidateThumbnail(for itemID: Int64) {
+        cancelThumbnailTask(itemID: itemID)
+        removeLoadedThumbnailAccounting(for: itemID)
+        thumbnailStates.removeValue(forKey: itemID)
+        if selectedItemID == itemID {
+            selectedItemID = nil
+        }
+    }
+
+    private static func effectivePriority(_ owners: [UUID: ThumbnailPriority]) -> ThumbnailPriority {
+        owners.values.max() ?? .prefetch
+    }
+
+    private func effectivePriorityForItem(_ itemID: Int64) -> ThumbnailPriority? {
+        guard let owners = thumbnailOwners[itemID], !owners.isEmpty else {
+            return nil
+        }
+        return Self.effectivePriority(owners)
+    }
+
+    private func cancelThumbnailTask(itemID: Int64) {
+        thumbnailTasks.removeValue(forKey: itemID)?.cancel()
+        for task in thumbnailRetiredTasks.removeValue(forKey: itemID) ?? [] {
+            task.cancel()
+        }
+        thumbnailRequests.removeValue(forKey: itemID)
+        thumbnailOwners.removeValue(forKey: itemID)
+        thumbnailPriorities.removeValue(forKey: itemID)
+        nextThumbnailGeneration += 1
+        thumbnailGenerations[itemID] = nextThumbnailGeneration
+        if thumbnailStates[itemID] == .loading {
+            thumbnailStates.removeValue(forKey: itemID)
+        }
+    }
+
+    private func finishThumbnailRequest(itemID: Int64) {
+        for task in thumbnailRetiredTasks.removeValue(forKey: itemID) ?? [] {
+            task.cancel()
+        }
+        thumbnailTasks.removeValue(forKey: itemID)
+        thumbnailRequests.removeValue(forKey: itemID)
+        thumbnailOwners.removeValue(forKey: itemID)
+        thumbnailPriorities.removeValue(forKey: itemID)
+    }
+
     /// Retains loaded thumbnail bytes in a bounded in-memory LRU window so
     /// scrolling a huge folder cannot grow memory without limit. Evicted
     /// states are re-requested from the disk cache when they become visible.
-    private static let maxLoadedThumbnailBytes: Int64 = 64 * 1024 * 1024
-    private static let maxLoadedThumbnailCount = 4096
-
     private func storeLoadedThumbnail(_ data: Data, for itemID: Int64) {
-        if case .loaded(let previous)? = thumbnailStates[itemID] {
-            thumbnailLoadedBytes = max(0, thumbnailLoadedBytes - Int64(previous.count))
-            thumbnailLoadedOrder.removeAll { $0 == itemID }
-        }
+        removeLoadedThumbnailAccounting(for: itemID)
         thumbnailStates[itemID] = .loaded(data)
         thumbnailLoadedOrder.append(itemID)
         thumbnailLoadedBytes += Int64(data.count)
@@ -153,8 +256,8 @@ extension AppModel {
     }
 
     private func trimLoadedThumbnails() {
-        while thumbnailLoadedBytes > Self.maxLoadedThumbnailBytes
-            || thumbnailLoadedOrder.count > Self.maxLoadedThumbnailCount {
+        while thumbnailLoadedBytes > thumbnailMemoryByteLimit
+            || thumbnailLoadedOrder.count > thumbnailMemoryCountLimit {
             guard !thumbnailLoadedOrder.isEmpty else {
                 break
             }
@@ -166,10 +269,10 @@ extension AppModel {
         }
     }
 
-    private func supersedeThumbnailRequest(for itemID: Int64) {
-        thumbnailTasks[itemID]?.cancel()
-        thumbnailTasks.removeValue(forKey: itemID)
-        nextThumbnailGeneration += 1
-        thumbnailGenerations[itemID] = nextThumbnailGeneration
+    private func removeLoadedThumbnailAccounting(for itemID: Int64) {
+        if case .loaded(let previous)? = thumbnailStates[itemID] {
+            thumbnailLoadedBytes = max(0, thumbnailLoadedBytes - Int64(previous.count))
+        }
+        thumbnailLoadedOrder.removeAll { $0 == itemID }
     }
 }

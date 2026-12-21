@@ -44,7 +44,7 @@ struct ThumbnailGridView: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(model: model)
+        Coordinator(model: model, isHorizontal: layout == .filmstrip)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -107,18 +107,23 @@ struct ThumbnailGridView: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegate, NSCollectionViewPrefetching {
         private let model: AppModel
-        private let imageCache = NSCache<NSNumber, NSImage>()
+        private let ownerID = UUID()
+        private let isHorizontal: Bool
+        private let imageCache = NSCache<NSString, NSImage>()
         weak var collectionView: NSCollectionView?
         private var folderID: Int64?
         private var items: [MediaItem] = []
         private var states: [Int64: ThumbnailState] = [:]
         private var selectedItemID: Int64?
+        private var selectedIndexPath: IndexPath?
         private var isApplyingSelection = false
+        private var requestedItemIDs: Set<Int64> = []
         private var prefetchedItemIDs: [Int: Int64] = [:]
         private var accessibilityLabel = ""
 
-        init(model: AppModel) {
+        init(model: AppModel, isHorizontal: Bool = false) {
             self.model = model
+            self.isHorizontal = isHorizontal
             imageCache.totalCostLimit = 64 * 1024 * 1024
         }
 
@@ -131,6 +136,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         ) {
             let folderChanged = self.folderID != folderID
             let countChanged = self.items.count != items.count
+            let selectionChanged = self.selectedItemID != selectedItemID
             self.folderID = folderID
             self.items = items
             self.states = states
@@ -141,12 +147,19 @@ struct ThumbnailGridView: NSViewRepresentable {
             }
             collectionView.setAccessibilityLabel(accessibilityLabel)
             if folderChanged || countChanged {
-                prefetchedItemIDs.removeAll()
+                if folderChanged {
+                    prefetchedItemIDs.removeAll()
+                    requestedItemIDs.removeAll()
+                }
                 collectionView.reloadData()
-                applySelection(to: collectionView)
+                resolveSelectionIndex()
+                applySelection(to: collectionView, reveal: selectedIndexPath != nil)
                 return
             }
-            applySelection(to: collectionView)
+            if selectionChanged {
+                resolveSelectionIndex()
+                applySelection(to: collectionView, reveal: selectedIndexPath != nil)
+            }
             for indexPath in collectionView.indexPathsForVisibleItems() {
                 guard indexPath.item < items.count,
                       let cell = collectionView.item(at: indexPath) as? ThumbnailCollectionItem else {
@@ -157,24 +170,41 @@ struct ThumbnailGridView: NSViewRepresentable {
                 cell.configure(item: item, state: state, imageCache: imageCache)
                 if state == nil {
                     requestThumbnail(item, priority: .visible)
+                } else if state == .unavailable {
+                    cancelThumbnail(for: item.id, priority: .visible)
                 }
             }
         }
 
-        private func applySelection(to collectionView: NSCollectionView) {
-            let target: Set<IndexPath>
+        private func resolveSelectionIndex() {
             if let selectedItemID,
                let itemIndex = items.firstIndex(where: { $0.id == selectedItemID }) {
-                target = [IndexPath(item: itemIndex, section: 0)]
-            } else {
-                target = []
+                selectedIndexPath = IndexPath(item: itemIndex, section: 0)
+                return
             }
+            selectedIndexPath = nil
+            if selectedItemID != nil {
+                let model = self.model
+                Task { @MainActor in
+                    model.selectItem(nil)
+                }
+            }
+        }
+
+        private func applySelection(to collectionView: NSCollectionView, reveal: Bool) {
+            let target: Set<IndexPath> = selectedIndexPath.map { [$0] } ?? []
             guard collectionView.selectionIndexPaths != target else {
                 return
             }
             isApplyingSelection = true
             collectionView.selectionIndexPaths = target
             isApplyingSelection = false
+            if reveal, let selectedIndexPath {
+                collectionView.scrollToItems(
+                    at: [selectedIndexPath],
+                    scrollPosition: isHorizontal ? .centeredHorizontally : .centeredVertically
+                )
+            }
         }
 
         func collectionView(
@@ -209,9 +239,21 @@ struct ThumbnailGridView: NSViewRepresentable {
         }
 
         func tearDown() {
-            for item in items {
-                cancelThumbnail(for: item.id, priority: .visible)
+            let ids = requestedItemIDs
+            let model = self.model
+            let ownerID = self.ownerID
+            if !ids.isEmpty {
+                Task { @MainActor in
+                    for itemID in ids {
+                        model.cancelThumbnailRequest(
+                            for: itemID,
+                            priority: .visible,
+                            owner: ownerID
+                        )
+                    }
+                }
             }
+            requestedItemIDs.removeAll()
             prefetchedItemIDs.removeAll()
             imageCache.removeAllObjects()
         }
@@ -285,16 +327,26 @@ struct ThumbnailGridView: NSViewRepresentable {
         /// layout pass; hop to the next main-actor turn before mutating
         /// observable model state to avoid modifying state during view update.
         private func requestThumbnail(_ item: MediaItem, priority: ThumbnailPriority) {
+            requestedItemIDs.insert(item.id)
             let model = self.model
+            let ownerID = self.ownerID
             Task { @MainActor in
-                model.requestThumbnail(for: item, priority: priority)
+                model.requestThumbnail(for: item, priority: priority, owner: ownerID)
             }
         }
 
         private func cancelThumbnail(for itemID: Int64, priority: ThumbnailPriority) {
+            if priority == .visible {
+                requestedItemIDs.remove(itemID)
+            }
             let model = self.model
+            let ownerID = self.ownerID
             Task { @MainActor in
-                model.cancelThumbnailRequest(for: itemID, priority: priority)
+                model.cancelThumbnailRequest(
+                    for: itemID,
+                    priority: priority,
+                    owner: ownerID
+                )
             }
         }
     }
@@ -362,10 +414,16 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         self.view = root
     }
 
+    /// Cache key includes content identity so a rescan that changes bytes for
+    /// the same catalog item ID cannot serve a stale decoded image.
+    nonisolated static func imageCacheKey(item: MediaItem, data: Data) -> NSString {
+        "\(item.id)|\(item.modifiedAt)|\(item.fileSize)|\(item.path.canonicalKey)|\(data.count)|\(data.hashValue)" as NSString
+    }
+
     func configure(
         item: MediaItem,
         state: ThumbnailState?,
-        imageCache: NSCache<NSNumber, NSImage>? = nil
+        imageCache: NSCache<NSString, NSImage>? = nil
     ) {
         if configuredItem == item, configuredState == state {
             return
@@ -401,7 +459,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         case .photo, .video:
             switch state {
             case .loaded(let data):
-                let cacheKey = NSNumber(value: item.id)
+                let cacheKey = Self.imageCacheKey(item: item, data: data)
                 if let cached = imageCache?.object(forKey: cacheKey) {
                     thumbnailView.image = cached
                     stateLabel.stringValue = ""

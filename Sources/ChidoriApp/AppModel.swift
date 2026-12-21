@@ -55,24 +55,33 @@ final class AppModel {
     @ObservationIgnored var pendingFolderOpenRescanID: Int64?
     @ObservationIgnored var scheduledRescanAttempts = 0
     @ObservationIgnored var thumbnailTasks: [Int64: Task<Void, Never>] = [:]
+    @ObservationIgnored var thumbnailRetiredTasks: [Int64: [Task<Void, Never>]] = [:]
+    @ObservationIgnored var thumbnailRequests: [Int64: ThumbnailRequest] = [:]
+    @ObservationIgnored var thumbnailOwners: [Int64: [UUID: ThumbnailPriority]] = [:]
     @ObservationIgnored var thumbnailPriorities: [Int64: ThumbnailPriority] = [:]
     @ObservationIgnored var thumbnailGenerations: [Int64: Int] = [:]
     @ObservationIgnored var thumbnailLoadedOrder: [Int64] = []
     @ObservationIgnored var thumbnailLoadedBytes: Int64 = 0
     @ObservationIgnored var nextThumbnailGeneration = 0
     var hasStarted = false
+    let thumbnailMemoryByteLimit: Int64
+    let thumbnailMemoryCountLimit: Int
 
     init(
         openEnvironment: @escaping Opener = { try AppEnvironment.openDefault() },
         folderPicker: any FolderPicker = OpenPanelFolderPicker(),
         pollInterval: Duration = .milliseconds(400),
         scheduledRescanInterval: Duration = .seconds(24 * 60 * 60),
-        scheduledRescanRetryInterval: Duration = .seconds(60)
+        scheduledRescanRetryInterval: Duration = .seconds(60),
+        thumbnailMemoryByteLimit: Int64 = 64 * 1024 * 1024,
+        thumbnailMemoryCountLimit: Int = 4096
     ) {
         self.openEnvironment = openEnvironment
         self.folderPicker = folderPicker
         self.pollInterval = pollInterval
         self.scheduledRescanInterval = scheduledRescanInterval
         self.scheduledRescanRetryInterval = scheduledRescanRetryInterval
+        self.thumbnailMemoryByteLimit = thumbnailMemoryByteLimit
+        self.thumbnailMemoryCountLimit = thumbnailMemoryCountLimit
     }
 }

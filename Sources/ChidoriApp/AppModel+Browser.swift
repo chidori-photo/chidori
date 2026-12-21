@@ -111,6 +111,16 @@ extension AppModel {
                     } else if case .loaded(let contents) = workspace.contents {
                         // Keep any selection error banner visible until a
                         // successful selection or explicit refresh clears it.
+                        if let contents, let previous = folderContents,
+                           previous.folder.id == contents.folder.id {
+                            invalidateChangedThumbnails(
+                                previousItems: previous.items,
+                                newItems: contents.items
+                            )
+                            if forceBrowserRefresh {
+                                clearUnavailableThumbnailStates()
+                            }
+                        }
                         folderContents = contents
                     }
                 }
@@ -147,8 +157,23 @@ extension AppModel {
                         clearThumbnailState()
                     }
                 case .loaded(let loadedContents):
-                    if forceBrowserRefresh
-                        || loadedContents?.folder.id != folderContents?.folder.id {
+                    if let loadedContents {
+                        if let previous = folderContents {
+                            if previous.folder.id != loadedContents.folder.id {
+                                clearThumbnailState()
+                            } else {
+                                invalidateChangedThumbnails(
+                                    previousItems: previous.items,
+                                    newItems: loadedContents.items
+                                )
+                                if forceBrowserRefresh {
+                                    clearUnavailableThumbnailStates()
+                                }
+                            }
+                        } else if forceBrowserRefresh {
+                            clearThumbnailState()
+                        }
+                    } else {
                         clearThumbnailState()
                     }
                     folderContents = loadedContents
