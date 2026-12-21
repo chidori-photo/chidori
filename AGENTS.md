@@ -54,7 +54,7 @@ Every UI change meets the accessibility floor owned by [PRODUCT.md](PRODUCT.md#a
 
 ## Where code goes
 
-The architecture is hexagonal (ports and adapters) with a pure Swift core. The SwiftPM module map, dependency rules and what belongs in each module live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#swiftpm-module-map); read them before adding or moving code. Keep adapters independent of each other, foreign framework types behind their adapter, outside input parsed into domain types once, time and randomness behind injected ports or parameters, and shared mutable services as actors under Swift 6 strict concurrency.
+The architecture is hexagonal (ports and adapters) with a pure Swift core. The SwiftPM module map, dependency rules and what belongs in each module live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#swiftpm-module-map); read them before adding or moving code. Keep adapters independent of each other, foreign framework types behind their adapter, outside input parsed into domain types once, time and randomness behind injected ports or parameters, and shared mutable services as actors under Swift 6 strict concurrency. Inside each module, follow the bounded-context subfolder layout in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#source-layout): ports under `ChidoriServices/Ports/`, app code by feature, tests mirroring source folders, and shared test doubles under `Support/`.
 
 ## How to work: BDD, DDD and TDD
 

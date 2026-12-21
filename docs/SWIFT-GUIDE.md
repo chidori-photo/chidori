@@ -127,6 +127,8 @@ The spikes are mostly synchronous command-line benchmarks. `GridSpike` is the ex
 
 Commands: `swift build --package-path spikes/m0`, `swift test --package-path spikes/m0`, `swift run --package-path spikes/m0 <executable>`. Add `-c release` for benchmarks; `-c debug` (the default) adds runtime checks and is much slower.
 
+SwiftPM compiles every `.swift` file recursively under `Sources/<Target>` and `Tests/<Target>Tests`, so subfolders organize files without changing targets, imports or `Package.swift`. The production subfolder layout is in [docs/ARCHITECTURE.md](ARCHITECTURE.md#source-layout).
+
 ## Testing with Swift Testing
 
 ```swift
@@ -223,7 +225,7 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 
 ## Thumbnail cache keys and eviction
 
-`ChidoriDomain/ThumbnailCache.swift` holds the pure M2 thumbnail cache rules:
+`ChidoriDomain/Thumbnails/ThumbnailCache.swift` holds the pure M2 thumbnail cache rules:
 
 - `ThumbnailSpec.current` is the versioned format spec (baseline JPEG, 512 px longest side, quality 0.8, renderer version 1). Changing any field produces a new cache key instead of overwriting an existing thumbnail.
 - `ThumbnailKey.make(spec:volumeID:path:fileSize:modifiedAt:editVersion:)` hashes a canonical, length-delimited description with CryptoKit `SHA256`. Paths contribute `RelativePath.canonicalKey`, so NFC/NFD and case-only variants share one key while a move or a non-case-only rename creates a new one. A key's `relativePath` is `thumbs/<first two hex>/<next two hex>/<full key>.jpg`.
@@ -253,7 +255,7 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 
 ## GRDB and SQLite
 
-Production catalog storage lives in `ChidoriPersistence/Persistence.swift` and its `CatalogDatabase+*.swift` extensions, split by aggregate (folders, volumes, media reads/writes/drafts/decoding, index jobs and schema); `GRDBSpike` is the throwaway benchmark that measured the same query shapes.
+Production catalog storage lives in `ChidoriPersistence/Catalog/Persistence.swift` and its `CatalogDatabase+*.swift` extensions, split by aggregate (folders, volumes, media reads/writes/drafts/decoding, index jobs and schema); `GRDBSpike` is the throwaway benchmark that measured the same query shapes.
 
 - `CatalogDatabase` owns a GRDB `DatabaseQueue` and applies schema migrations. GRDB types stay inside `ChidoriPersistence`, never in the domain or services.
 - `DatabaseMigrator` with `registerMigration("v1_catalog_schema") { db in ... }` runs each migration once and records it in GRDB's migrations table, so reopening an existing catalog is idempotent. Future schema changes add new named migrations rather than editing v1.
@@ -293,9 +295,10 @@ process.waitUntilExit()
 
 | File | What it demonstrates |
 |---|---|
-| `Sources/ChidoriDomain/` | Pure value types and invariant tests (`Rating`, `Label`, `RelativePath`, `VolumeIdentity`, `RandomKey`, `IndexState`, `MediaKind`) |
-| `Sources/ChidoriPersistence/Persistence.swift` + `CatalogDatabase+*.swift` | Production GRDB `CatalogDatabase` core, aggregate extensions, `DatabaseMigrator`, STRICT tables and schema constraints |
-| `Sources/ChidoriApp/` | SwiftUI `App` lifecycle, `@Observable` startup model, composition root and accessible startup shell |
+| `Sources/ChidoriDomain/` | Pure value types grouped by bounded context (`Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Annotations/`, `Thumbnails/`, `Paths/`, `Shared/`) and invariant tests (`Rating`, `Label`, `RelativePath`, `VolumeIdentity`, `RandomKey`, `IndexState`, `MediaKind`) |
+| `Sources/ChidoriPersistence/Catalog/Persistence.swift` + `CatalogDatabase+*.swift` | Production GRDB `CatalogDatabase` core, aggregate extensions, `DatabaseMigrator`, STRICT tables and schema constraints; thumbnail cache index lives under `ThumbnailCache/` |
+| `Sources/ChidoriServices/Ports/` + `Catalog/`, `Indexing/`, `Thumbnails/` | Port protocols next to their value types, then catalog use cases, the indexer/rescan actor and thumbnail service |
+| `Sources/ChidoriApp/` | Feature subfolders: `App/` lifecycle and composition root, `Onboarding/`, `Browser/`, `Thumbnails/`, `Outline/` |
 | `spikes/m0/Package.swift` | SwiftPM manifest, executable targets, dependency pinning, Swift 6 mode |
 | `spikes/m0/Sources/M0Bench/EnvironmentInfo.swift` | Value types, computed/static properties, conditional compilation, Foundation formatting |
 | `spikes/m0/Sources/M0Bench/Bench.swift` | `rethrows`, `ContinuousClock`, `Duration` components, `Sendable` |
