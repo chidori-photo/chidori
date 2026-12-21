@@ -45,6 +45,12 @@ public protocol CatalogWriter: Sendable {
     ) throws -> Folder
     /// Upserts a batch of indexed media item drafts, preserving identity on known paths.
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws
+    /// Marks existing items missing in one transaction; unknown IDs fail.
+    func markMediaItemsMissing(ids: [Int64]) throws
+    /// Replaces a missing item's path/state/metadata with a validated present item.
+    func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem
+    /// Transitions a folder to `stale` through the legal state table.
+    func markFolderStale(folderID: Int64) throws -> Folder
 }
 
 /// Input for adding the catalog's single root folder in place.

@@ -683,6 +683,19 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         }
     }
 
+    // Stub missing/adoption/stale writes; implementation follows failing tests.
+    public func markMediaItemsMissing(ids: [Int64]) throws {
+        throw CatalogError.storageFailure
+    }
+
+    public func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
+        throw CatalogError.storageFailure
+    }
+
+    public func markFolderStale(folderID: Int64) throws -> Folder {
+        throw CatalogError.storageFailure
+    }
+
     /// Upserts a batch of media item drafts in one transaction.
     ///
     /// New canonical paths get fresh IDs. Existing paths update technical

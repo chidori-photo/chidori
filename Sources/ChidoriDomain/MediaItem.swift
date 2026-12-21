@@ -20,6 +20,7 @@ public struct MediaItem: Hashable, Sendable {
     public let modifiedAt: Int64
     public let dateAdded: Int64
     public let contentFingerprint: ContentFingerprint?
+    public let isMissing: Bool
 
     public init(
         id: Int64,
@@ -32,7 +33,8 @@ public struct MediaItem: Hashable, Sendable {
         fileSize: Int64,
         modifiedAt: Int64,
         dateAdded: Int64,
-        contentFingerprint: ContentFingerprint?
+        contentFingerprint: ContentFingerprint?,
+        isMissing: Bool = false
     ) throws {
         guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0 else {
             throw CatalogError.invalidMediaItem
@@ -58,6 +60,7 @@ public struct MediaItem: Hashable, Sendable {
         self.modifiedAt = modifiedAt
         self.dateAdded = dateAdded
         self.contentFingerprint = contentFingerprint
+        self.isMissing = isMissing
     }
 
     /// The file name shown in the UI: the last component of the display path.

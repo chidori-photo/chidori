@@ -164,6 +164,18 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
         nextMediaItemID = nextID
     }
 
+    func markMediaItemsMissing(ids: [Int64]) throws {
+        throw CatalogError.storageFailure
+    }
+
+    func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
+        throw CatalogError.storageFailure
+    }
+
+    func markFolderStale(folderID: Int64) throws -> Folder {
+        throw CatalogError.storageFailure
+    }
+
     func activeIndexJob() throws -> IndexJob? {
         let active = jobs.values.filter { $0.status != .completed }.sorted { $0.id < $1.id }
         guard active.count <= 1 else {

@@ -276,6 +276,18 @@ private final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         lock.unlock()
         try base.upsertMediaItems(drafts)
     }
+
+    func markMediaItemsMissing(ids: [Int64]) throws {
+        try base.markMediaItemsMissing(ids: ids)
+    }
+
+    func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
+        try base.adoptMissingMediaItem(item)
+    }
+
+    func markFolderStale(folderID: Int64) throws -> Folder {
+        try base.markFolderStale(folderID: folderID)
+    }
 }
 
 private final class CountingStore: CatalogStore, @unchecked Sendable {

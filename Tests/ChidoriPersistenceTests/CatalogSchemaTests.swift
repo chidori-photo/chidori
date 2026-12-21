@@ -444,6 +444,99 @@ private func insertIndexJob(
     }
 }
 
+@Test func migratingVersionTwoCatalogAddsPresentMissingFlag() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-missing-migration-\(UUID().uuidString).sqlite")
+    defer {
+        for suffix in ["", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: url.path + suffix)
+        }
+    }
+    do {
+        var configuration = Configuration()
+        configuration.foreignKeysEnabled = true
+        let queue = try DatabaseQueue(path: url.path, configuration: configuration)
+        try CatalogDatabase.migrator.migrate(queue, upTo: "v2_index_jobs")
+        try queue.write { db in
+            try insertVolume(db)
+            try insertRootFolder(db)
+            try insertMediaItem(db)
+        }
+        try queue.close()
+    }
+
+    let migrated = try CatalogDatabase(path: url.path)
+    let items = try migrated.mediaItems(inFolder: 1)
+    #expect(items.count == 1)
+    #expect(!items[0].isMissing)
+    #expect(throws: DatabaseError.self) {
+        try migrated.write { db in
+            try db.execute(sql: "UPDATE media_items SET is_missing = 7 WHERE id = 1")
+        }
+    }
+}
+
+@Test func mediaItemsReadRejectsCorruptMissingFlag() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try insertMediaItem(db)
+        try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
+        try db.execute(sql: "UPDATE media_items SET is_missing = 7 WHERE id = 1")
+        try db.execute(sql: "PRAGMA ignore_check_constraints = OFF")
+    }
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.mediaItems(inFolder: 1)
+    }
+}
+
+@Test func upsertMediaItemsRestoresMissingItemAndPreservesIdentity() throws {
+    let database = try makeDatabase()
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let root = try database.addRootFolder(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+    )
+    let path = try RelativePath("Library/photo.jpg")
+    let first = try MediaItemDraft(
+        volumeID: root.volumeID,
+        folderID: root.id,
+        kind: .photo,
+        path: path,
+        randomKey: try #require(RandomKey(10)),
+        metadata: .photo(try PhotoMetadata(width: 10, height: 10)),
+        fileSize: 100,
+        modifiedAt: 1_000,
+        dateAdded: 2_000
+    )
+    try database.upsertMediaItems([first])
+    let original = try #require(try database.mediaItems(inFolder: root.id).first)
+    try database.markMediaItemsMissing(ids: [original.id])
+    let missing = try #require(try database.mediaItems(inFolder: root.id).first)
+    #expect(missing.isMissing)
+
+    let restoredDraft = try MediaItemDraft(
+        volumeID: root.volumeID,
+        folderID: root.id,
+        kind: .photo,
+        path: path,
+        randomKey: try #require(RandomKey(99)),
+        metadata: .photo(try PhotoMetadata(width: 20, height: 10)),
+        fileSize: 150,
+        modifiedAt: 1_500,
+        dateAdded: 9_999
+    )
+    try database.upsertMediaItems([restoredDraft])
+    let restored = try #require(try database.mediaItems(inFolder: root.id).first)
+    #expect(!restored.isMissing)
+    #expect(restored.id == original.id)
+    #expect(restored.randomKey == original.randomKey)
+    #expect(restored.dateAdded == original.dateAdded)
+    #expect(restored.metadata == .photo(try PhotoMetadata(width: 20, height: 10)))
+    #expect(restored.fileSize == 150)
+    #expect(restored.modifiedAt == 1_500)
+}
+
 @Test func migratingVersionOneCatalogAddsIndexJobsWithoutLosingData() throws {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-upgrade-\(UUID().uuidString).sqlite")
