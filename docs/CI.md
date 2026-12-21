@@ -21,6 +21,10 @@ Pull requests are squash-merged with linear history; force pushes and branch del
 
 macOS jobs run on GitHub's `xcode-27` runner image (macOS 27, Apple silicon) with Xcode 27.3, build 27C47, the same build used locally. The image's default Xcode is older, so `ci.yml` and `red-first.yml` select 27.3 through `DEVELOPER_DIR`. Each macOS job first prints its toolchain and fails if the build is not `XCODE_BUILD`, because the image can repoint `Xcode_27.3.app` to another build. To move to another Xcode, change `DEVELOPER_DIR` and `XCODE_BUILD` in both files, and the runner label for a new major version. If GitHub drops 27.3 from the image, the jobs fail at `Check toolchain` instead of falling back to another compiler.
 
+## Dependencies
+
+`just build` and `just test` pass `--force-resolved-versions`, so a `Package.swift` change without a matching `Package.resolved` fails locally and in CI. After changing dependencies, run `swift package resolve` and commit both files.
+
 ## Build cache
 
 Each push to `main` that passes saves `.build` and the SwiftPM cache under a key made of the Xcode build, the `Package.resolved` hash and the commit. Pull requests restore the newest entry for their Xcode build and save nothing. GitHub evicts old entries.
