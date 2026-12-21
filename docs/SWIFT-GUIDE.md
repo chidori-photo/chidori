@@ -180,17 +180,18 @@ The app target now uses SwiftUI's `App` lifecycle:
 struct ChidoriApp: App {
     @State private var model = AppModel()
     var body: some Scene {
-        WindowGroup("chidori") { AppShellView(model: model) }
+        Window("chidori", id: "library") { AppShellView(model: model) }
             .defaultSize(width: 1_440, height: 900)
     }
 }
 ```
 
-- `@main` on an `App` type marks the GUI entry point; `WindowGroup` creates the main window and `@State` keeps the model alive for the app's lifetime.
-- `AppModel` is a `@MainActor @Observable` class. SwiftUI re-renders `AppShellView` when `model.phase` changes because the view reads that observed property. `@Bindable` is for two-way editing bindings when inspector controls arrive.
-- `AppModel.start()` runs once. It opens the local catalog on a detached task (`Task.detached`) so disk and migration work do not block the main actor, then publishes `.ready(AppEnvironment)` or `.failed(AppStartupError)`.
-- `AppEnvironment` is the composition root and the only app file that imports the adapters. It creates `~/Library/Application Support/Chidori/catalog.sqlite` through `FileManager`, opens `CatalogDatabase`, and wires `LocalFileSystem`, `ChidoriImageDecoder`, `SystemVolumeMountResolver`, `FileContentHasher`, `SystemCatalogClock` and `CatalogIndexer` to the services used by the UI. Tests inject fake adapters to verify the wiring without touching real volumes.
-- The startup shell sets explicit `.accessibilityLabel` values on its progress indicator and combined text groups, uses plain recovery copy instead of raw errors, and keeps every view readable in light and dark appearance. Full Library workspace views will follow the same accessibility rules: labels on every control, keyboard reach, contrast and Reduce Motion.
+- `@main` on an `App` type marks the GUI entry point; `Window` creates one main window and `@State` keeps the model alive for the app's lifetime.
+- `AppModel` is a `@MainActor @Observable` class. SwiftUI re-renders `AppShellView` when `model.phase`, `model.libraryState` or other observed properties change because the view reads them. `@Bindable` is for two-way editing bindings when inspector controls arrive.
+- `AppModel.start()` runs once. It opens the local catalog on a detached task (`Task.detached`) so disk and migration work do not block the main actor, publishes `.ready(AppEnvironment)` or `.failed(AppStartupError)`, then loads a `LibrarySnapshot` through `GetLibrarySnapshot` and publishes `.noRootFolder` or `.ready(snapshot)`.
+- `FolderPicker` wraps the native `NSOpenPanel` behind an injectable protocol. `AppModel.addRootFolder()` asks for a folder, resolves it through `FolderLocationResolver` into a `VolumeIdentity` and `RelativePath`, calls `AddRootFolder` on a detached task, and reloads the snapshot. Cancellation leaves the empty state unchanged; typed failures map to plain `RootFolderActionError.userMessage` copy. Tests inject a fake picker and resolver.
+- `AppEnvironment` is the composition root and the only app file that imports the adapters. It creates `~/Library/Application Support/Chidori/catalog.sqlite` through `FileManager`, opens `CatalogDatabase`, and wires `LocalFileSystem`, `ChidoriImageDecoder`, `SystemVolumeMountResolver`, `FileContentHasher`, `SystemCatalogClock`, `SystemFolderLocationResolver`, `GetLibrarySnapshot` and `CatalogIndexer` to the services used by the UI. Tests inject fake adapters to verify the wiring without touching real volumes.
+- The root-folder empty state uses native typography and controls, the primary button carries an explicit accessibility label and hint, progress indicators have labels, startup and root summary text groups combine their children for VoiceOver, and errors use plain recovery copy instead of raw error descriptions. The shell keeps readable contrast in light and dark appearance; full Library workspace views will follow the same accessibility rules.
 
 ## ImageIO, CoreGraphics and UniformTypeIdentifiers
 
