@@ -48,6 +48,7 @@ final class AppModel {
     @ObservationIgnored var loadGeneration = 0
     @ObservationIgnored var selectionGeneration = 0
     @ObservationIgnored var currentSnapshot: LibrarySnapshot?
+    @ObservationIgnored var pendingFolderOpenRescanID: Int64?
     var hasStarted = false
 
     init(

@@ -37,7 +37,7 @@ extension AppModel {
     /// cannot open a second panel or start a parallel add. Cancelling leaves
     /// any prior error untouched.
     func addRootFolder() async {
-        guard !isAddingRootFolder, !isIndexing, !isChoosingIndexFolders, let environment else {
+        guard !isAddingRootFolder, !isIndexing, !isChoosingIndexFolders, !isRescanning, let environment else {
             return
         }
         isAddingRootFolder = true

@@ -42,6 +42,9 @@ extension AppModel {
             }
             folderContents = contents
             browserError = nil
+            if contents.folder.indexState == .indexed {
+                await rescanFolderOnOpen(folderID, using: environment)
+            }
         } catch {
             guard generation == selectionGeneration else {
                 return

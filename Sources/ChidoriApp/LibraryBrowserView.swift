@@ -71,6 +71,7 @@ struct FolderContentsView: View {
 
     private var actionsDisabled: Bool {
         model.isIndexing
+            || model.isRescanning
             || model.isChoosingIndexFolders
             || model.isAddingRootFolder
             || snapshot.coverage?.activeJob != nil
