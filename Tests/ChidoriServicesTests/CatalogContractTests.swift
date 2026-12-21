@@ -164,6 +164,75 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
         nextMediaItemID = nextID
     }
 
+    func markMediaItemsMissing(ids: [Int64]) throws {
+        var updatedItems = storedMediaItems
+        for id in ids {
+            guard let existing = updatedItems[id] else {
+                throw CatalogError.mediaItemNotFound(id)
+            }
+            updatedItems[id] = try MediaItem(
+                id: existing.id,
+                volumeID: existing.volumeID,
+                folderID: existing.folderID,
+                kind: existing.kind,
+                path: existing.path,
+                randomKey: existing.randomKey,
+                metadata: existing.metadata,
+                fileSize: existing.fileSize,
+                modifiedAt: existing.modifiedAt,
+                dateAdded: existing.dateAdded,
+                contentFingerprint: existing.contentFingerprint,
+                isMissing: true
+            )
+        }
+        storedMediaItems = updatedItems
+    }
+
+    func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
+        guard !item.isMissing else {
+            throw CatalogError.invalidMediaItem
+        }
+        guard let existing = storedMediaItems[item.id] else {
+            throw CatalogError.mediaItemNotFound(item.id)
+        }
+        guard existing.isMissing else {
+            throw CatalogError.mediaItemNotMissing(item.id)
+        }
+        guard item.volumeID == existing.volumeID,
+              item.randomKey == existing.randomKey,
+              item.dateAdded == existing.dateAdded else {
+            throw CatalogError.invalidMediaItem
+        }
+        guard let folder = storedFolders[item.folderID] else {
+            throw CatalogError.folderNotFound(item.folderID)
+        }
+        guard folder.volumeID == item.volumeID,
+              item.path.isDirectChild(of: folder.path) else {
+            throw CatalogError.invalidMediaItem
+        }
+        if storedMediaItems.values.contains(where: {
+            $0.id != item.id
+                && $0.volumeID == item.volumeID
+                && $0.path.canonicalKey == item.path.canonicalKey
+        }) {
+            throw CatalogError.pathCollision(
+                volumeID: item.volumeID,
+                canonicalKey: item.path.canonicalKey
+            )
+        }
+        storedMediaItems[item.id] = item
+        return item
+    }
+
+    func markFolderStale(folderID: Int64) throws -> Folder {
+        guard var folder = storedFolders[folderID] else {
+            throw CatalogError.folderNotFound(folderID)
+        }
+        try folder.transitionIndexState(to: .stale)
+        storedFolders[folderID] = folder
+        return folder
+    }
+
     func activeIndexJob() throws -> IndexJob? {
         let active = jobs.values.filter { $0.status != .completed }.sorted { $0.id < $1.id }
         guard active.count <= 1 else {
@@ -380,7 +449,8 @@ extension FakeCatalog: MediaTestSeeding {
             fileSize: existing.fileSize,
             modifiedAt: existing.modifiedAt,
             dateAdded: existing.dateAdded,
-            contentFingerprint: fingerprint
+            contentFingerprint: fingerprint,
+            isMissing: existing.isMissing
         )
     }
 }

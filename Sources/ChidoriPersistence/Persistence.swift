@@ -474,6 +474,16 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
 
     /// Marks a folder fully indexed through the legal `indexing -> indexed` move.
     public func markFolderIndexed(folderID: Int64) throws -> Folder {
+        try transitionFolder(folderID: folderID, to: .indexed)
+    }
+
+    /// Marks a folder stale through the legal state table (for example after
+    /// a failed rescan or detected external change).
+    public func markFolderStale(folderID: Int64) throws -> Folder {
+        try transitionFolder(folderID: folderID, to: .stale)
+    }
+
+    private func transitionFolder(folderID: Int64, to state: IndexState) throws -> Folder {
         do {
             return try dbQueue.write { db in
                 guard let row = try Row.fetchOne(
@@ -488,7 +498,7 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                     throw CatalogError.folderNotFound(folderID)
                 }
                 var folder = try Self.decodeFolder(row)
-                try folder.transitionIndexState(to: .indexed)
+                try folder.transitionIndexState(to: state)
                 try Self.saveFolderIndexState(db, folder)
                 return folder
             }
@@ -573,7 +583,7 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                         SELECT id, volume_id, folder_id, kind, display_name, display_path,
                                canonical_key, random_key, capture_date, width, height,
                                orientation, duration_ms, codec, file_size, modified_at,
-                               date_added, quick_hash
+                               date_added, quick_hash, is_missing
                         FROM media_items WHERE folder_id = ? ORDER BY id
                         """,
                     arguments: [folderID]
@@ -683,6 +693,183 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         }
     }
 
+    /// Marks existing media items missing in one transaction.
+    ///
+    /// Every ID must resolve before any change is kept; an unknown ID throws
+    /// `CatalogError.mediaItemNotFound` and rolls back the whole batch.
+    public func markMediaItemsMissing(ids: [Int64]) throws {
+        guard !ids.isEmpty else {
+            return
+        }
+        do {
+            try dbQueue.write { db in
+                for id in ids {
+                    guard try Bool.fetchOne(
+                        db,
+                        sql: "SELECT EXISTS(SELECT 1 FROM media_items WHERE id = ?)",
+                        arguments: [id]
+                    ) ?? false else {
+                        throw CatalogError.mediaItemNotFound(id)
+                    }
+                }
+                for id in ids {
+                    try db.execute(
+                        sql: "UPDATE media_items SET is_missing = 1 WHERE id = ?",
+                        arguments: [id]
+                    )
+                }
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Replaces a missing item's path, metadata and fingerprint while keeping
+    /// its ID, random key, date added and volume.
+    public func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
+        guard !item.isMissing else {
+            throw CatalogError.invalidMediaItem
+        }
+        do {
+            return try dbQueue.write { db in
+                guard let existingRow = try Row.fetchOne(
+                    db,
+                    sql: """
+                        SELECT id, volume_id, folder_id, kind, display_name, display_path,
+                               canonical_key, random_key, capture_date, width, height,
+                               orientation, duration_ms, codec, file_size, modified_at,
+                               date_added, quick_hash, is_missing
+                        FROM media_items WHERE id = ? LIMIT 1
+                        """,
+                    arguments: [item.id]
+                ) else {
+                    throw CatalogError.mediaItemNotFound(item.id)
+                }
+                let existing = try Self.decodeMediaItem(existingRow)
+                guard existing.isMissing else {
+                    throw CatalogError.mediaItemNotMissing(item.id)
+                }
+                guard item.volumeID == existing.volumeID,
+                      item.randomKey == existing.randomKey,
+                      item.dateAdded == existing.dateAdded else {
+                    throw CatalogError.invalidMediaItem
+                }
+                guard let folderRow = try Row.fetchOne(
+                    db,
+                    sql: """
+                        SELECT id, volume_id, parent_id, display_name, display_path,
+                               canonical_key, index_state
+                        FROM folders WHERE id = ? LIMIT 1
+                        """,
+                    arguments: [item.folderID]
+                ) else {
+                    throw CatalogError.folderNotFound(item.folderID)
+                }
+                let folder = try Self.decodeFolder(folderRow)
+                guard folder.volumeID == item.volumeID,
+                      item.path.isDirectChild(of: folder.path) else {
+                    throw CatalogError.invalidMediaItem
+                }
+                if try Bool.fetchOne(
+                    db,
+                    sql: """
+                        SELECT EXISTS(
+                            SELECT 1 FROM media_items
+                            WHERE volume_id = ? AND canonical_key = ? AND id <> ?
+                        )
+                        """,
+                    arguments: [item.volumeID, item.path.canonicalKey, item.id]
+                ) ?? false {
+                    throw CatalogError.pathCollision(
+                        volumeID: item.volumeID,
+                        canonicalKey: item.path.canonicalKey
+                    )
+                }
+
+                let columns = Self.metadataColumns(for: item.metadata)
+                try db.execute(
+                    sql: """
+                        UPDATE media_items SET
+                            folder_id = ?,
+                            kind = ?,
+                            display_name = ?,
+                            display_path = ?,
+                            canonical_key = ?,
+                            capture_date = ?,
+                            width = ?,
+                            height = ?,
+                            orientation = ?,
+                            duration_ms = ?,
+                            codec = ?,
+                            file_size = ?,
+                            modified_at = ?,
+                            quick_hash = ?,
+                            is_missing = 0
+                        WHERE id = ?
+                        """,
+                    arguments: [
+                        item.folderID,
+                        item.kind.rawValue,
+                        item.displayName,
+                        item.path.displayPath,
+                        item.path.canonicalKey,
+                        columns.captureDate,
+                        columns.width,
+                        columns.height,
+                        columns.orientation,
+                        columns.durationMilliseconds,
+                        columns.codec,
+                        item.fileSize,
+                        item.modifiedAt,
+                        item.contentFingerprint?.sha256,
+                        item.id,
+                    ]
+                )
+                return item
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    private static func metadataColumns(
+        for metadata: TechnicalMetadata
+    ) -> (
+        captureDate: Int64?,
+        width: Int?,
+        height: Int?,
+        orientation: Int?,
+        durationMilliseconds: Int64?,
+        codec: String?
+    ) {
+        switch metadata {
+        case .photo(let photo):
+            return (
+                photo.captureDate,
+                photo.width,
+                photo.height,
+                photo.orientation?.rawValue,
+                nil,
+                nil
+            )
+        case .video(let video):
+            return (
+                video.captureDate,
+                video.width,
+                video.height,
+                nil,
+                video.durationMilliseconds,
+                video.codec
+            )
+        case .unsupported:
+            return (nil, nil, nil, nil, nil, nil)
+        }
+    }
+
     /// Upserts a batch of media item drafts in one transaction.
     ///
     /// New canonical paths get fresh IDs. Existing paths update technical
@@ -776,36 +963,7 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                     } else {
                         knownDisplayPaths[key] = draftScalars
                     }
-                    let captureDate: Int64?
-                    let width: Int?
-                    let height: Int?
-                    let orientation: Int?
-                    let durationMilliseconds: Int64?
-                    let codec: String?
-                    switch draft.metadata {
-                    case .photo(let photo):
-                        captureDate = photo.captureDate
-                        width = photo.width
-                        height = photo.height
-                        orientation = photo.orientation?.rawValue
-                        durationMilliseconds = nil
-                        codec = nil
-                    case .video(let video):
-                        captureDate = video.captureDate
-                        width = video.width
-                        height = video.height
-                        orientation = nil
-                        durationMilliseconds = video.durationMilliseconds
-                        codec = video.codec
-                    case .unsupported:
-                        captureDate = nil
-                        width = nil
-                        height = nil
-                        orientation = nil
-                        durationMilliseconds = nil
-                        codec = nil
-                    }
-
+                    let columns = Self.metadataColumns(for: draft.metadata)
                     try db.execute(
                         sql: """
                             INSERT INTO media_items (
@@ -830,7 +988,8 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                                 duration_ms = excluded.duration_ms,
                                 codec = excluded.codec,
                                 file_size = excluded.file_size,
-                                modified_at = excluded.modified_at
+                                modified_at = excluded.modified_at,
+                                is_missing = 0
                             """,
                         arguments: [
                             draft.volumeID,
@@ -840,12 +999,12 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                             draft.path.displayPath,
                             draft.path.canonicalKey,
                             draft.randomKey.rawValue,
-                            captureDate,
-                            width,
-                            height,
-                            orientation,
-                            durationMilliseconds,
-                            codec,
+                            columns.captureDate,
+                            columns.width,
+                            columns.height,
+                            columns.orientation,
+                            columns.durationMilliseconds,
+                            columns.codec,
                             draft.fileSize,
                             draft.modifiedAt,
                             draft.dateAdded,
@@ -885,6 +1044,11 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         let modifiedAt: Int64 = row["modified_at"]
         let dateAdded: Int64 = row["date_added"]
         let quickHash: String? = row["quick_hash"]
+        let isMissingValue: DatabaseValue = row["is_missing"]
+        guard let isMissingRaw = Int.fromDatabaseValue(isMissingValue),
+              isMissingRaw == 0 || isMissingRaw == 1 else {
+            throw CatalogError.invalidStoredData
+        }
 
         let path: RelativePath
         do {
@@ -979,7 +1143,8 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                 fileSize: fileSize,
                 modifiedAt: modifiedAt,
                 dateAdded: dateAdded,
-                contentFingerprint: fingerprint
+                contentFingerprint: fingerprint,
+                isMissing: isMissingRaw == 1
             )
         } catch {
             throw CatalogError.invalidStoredData
@@ -1262,6 +1427,15 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
             try db.execute(sql: """
                 CREATE UNIQUE INDEX idx_index_jobs_single_active
                 ON index_jobs((1)) WHERE status IN ('queued', 'running', 'interrupted')
+                """)
+        }
+        migrator.registerMigration("v3_media_item_missing") { db in
+            // Existing rows stay present; rescans mark items missing when their
+            // file disappears instead of deleting identity (decision 0009).
+            try db.execute(sql: """
+                ALTER TABLE media_items
+                ADD COLUMN is_missing INTEGER NOT NULL DEFAULT 0
+                    CHECK (is_missing IN (0, 1))
                 """)
         }
         return migrator
