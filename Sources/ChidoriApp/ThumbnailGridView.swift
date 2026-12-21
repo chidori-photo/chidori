@@ -11,6 +11,7 @@ import ChidoriServices
 /// grid only creates views for the visible window.
 struct ThumbnailGridView: NSViewRepresentable {
     let model: AppModel
+    let folderID: Int64
     let items: [MediaItem]
     let states: [Int64: ThumbnailState]
     let accessibilityLabel: String
@@ -46,6 +47,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         scrollView.documentView = collectionView
         context.coordinator.collectionView = collectionView
         context.coordinator.update(
+            folderID: folderID,
             items: items,
             states: states,
             accessibilityLabel: accessibilityLabel
@@ -55,30 +57,42 @@ struct ThumbnailGridView: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.update(
+            folderID: folderID,
             items: items,
             states: states,
             accessibilityLabel: accessibilityLabel
         )
     }
 
+    static func dismantleNSView(_ nsView: NSScrollView, coordinator: Coordinator) {
+        coordinator.tearDown()
+    }
+
     @MainActor
     final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegate, NSCollectionViewPrefetching {
         private let model: AppModel
+        private let imageCache = NSCache<NSNumber, NSImage>()
         weak var collectionView: NSCollectionView?
+        private var folderID: Int64?
         private var items: [MediaItem] = []
         private var states: [Int64: ThumbnailState] = [:]
+        private var prefetchedItemIDs: [Int: Int64] = [:]
         private var accessibilityLabel = ""
 
         init(model: AppModel) {
             self.model = model
+            imageCache.totalCostLimit = 64 * 1024 * 1024
         }
 
         func update(
+            folderID: Int64,
             items: [MediaItem],
             states: [Int64: ThumbnailState],
             accessibilityLabel: String
         ) {
-            let idsChanged = self.items.map(\.id) != items.map(\.id)
+            let folderChanged = self.folderID != folderID
+            let countChanged = self.items.count != items.count
+            self.folderID = folderID
             self.items = items
             self.states = states
             self.accessibilityLabel = accessibilityLabel
@@ -86,7 +100,8 @@ struct ThumbnailGridView: NSViewRepresentable {
                 return
             }
             collectionView.setAccessibilityLabel(accessibilityLabel)
-            if idsChanged {
+            if folderChanged || countChanged {
+                prefetchedItemIDs.removeAll()
                 collectionView.reloadData()
                 return
             }
@@ -96,8 +111,20 @@ struct ThumbnailGridView: NSViewRepresentable {
                     continue
                 }
                 let item = items[indexPath.item]
-                cell.configure(item: item, state: states[item.id])
+                let state = states[item.id]
+                cell.configure(item: item, state: state, imageCache: imageCache)
+                if state == nil {
+                    requestThumbnail(item, priority: .visible)
+                }
             }
+        }
+
+        func tearDown() {
+            for item in items {
+                cancelThumbnail(for: item.id, priority: .visible)
+            }
+            prefetchedItemIDs.removeAll()
+            imageCache.removeAllObjects()
         }
 
         func numberOfSections(in collectionView: NSCollectionView) -> Int {
@@ -123,8 +150,10 @@ struct ThumbnailGridView: NSViewRepresentable {
                 return NSCollectionViewItem()
             }
             let item = items[indexPath.item]
-            cell.configure(item: item, state: states[item.id])
-            requestThumbnail(item, priority: .visible)
+            cell.configure(item: item, state: states[item.id], imageCache: imageCache)
+            if states[item.id] == nil {
+                requestThumbnail(item, priority: .visible)
+            }
             return cell
         }
 
@@ -133,10 +162,11 @@ struct ThumbnailGridView: NSViewRepresentable {
             didEndDisplaying item: NSCollectionViewItem,
             forRepresentedObjectAt indexPath: IndexPath
         ) {
-            guard indexPath.item < items.count else {
+            guard let cell = item as? ThumbnailCollectionItem,
+                  let itemID = cell.representedItemID else {
                 return
             }
-            cancelThumbnail(for: items[indexPath.item].id, priority: .visible)
+            cancelThumbnail(for: itemID, priority: .visible)
         }
 
         func collectionView(
@@ -144,7 +174,9 @@ struct ThumbnailGridView: NSViewRepresentable {
             prefetchItemsAt indexPaths: [IndexPath]
         ) {
             for indexPath in indexPaths where indexPath.item < items.count {
-                requestThumbnail(items[indexPath.item], priority: .prefetch)
+                let item = items[indexPath.item]
+                prefetchedItemIDs[indexPath.item] = item.id
+                requestThumbnail(item, priority: .prefetch)
             }
         }
 
@@ -152,8 +184,11 @@ struct ThumbnailGridView: NSViewRepresentable {
             _ collectionView: NSCollectionView,
             cancelPrefetchingForItemsAt indexPaths: [IndexPath]
         ) {
-            for indexPath in indexPaths where indexPath.item < items.count {
-                cancelThumbnail(for: items[indexPath.item].id, priority: .prefetch)
+            for indexPath in indexPaths {
+                guard let itemID = prefetchedItemIDs.removeValue(forKey: indexPath.item) else {
+                    continue
+                }
+                cancelThumbnail(for: itemID, priority: .prefetch)
             }
         }
 
@@ -183,6 +218,9 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private let thumbnailView = NSImageView()
     private let nameLabel = NSTextField(labelWithString: "")
     private let stateLabel = NSTextField(labelWithString: "")
+    private var configuredItem: MediaItem?
+    private var configuredState: ThumbnailState?
+    private(set) var representedItemID: Int64?
 
     override func loadView() {
         let root = NSView()
@@ -192,15 +230,18 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         thumbnailView.layer?.cornerRadius = 6
         thumbnailView.layer?.masksToBounds = true
         thumbnailView.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+        thumbnailView.setAccessibilityElement(false)
 
         nameLabel.translatesAutoresizingMaskIntoConstraints = false
         nameLabel.lineBreakMode = .byTruncatingMiddle
         nameLabel.alignment = .center
+        nameLabel.setAccessibilityElement(false)
 
         stateLabel.translatesAutoresizingMaskIntoConstraints = false
-        stateLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        stateLabel.font = NSFont.preferredFont(forTextStyle: .caption1)
         stateLabel.textColor = .secondaryLabelColor
         stateLabel.alignment = .center
+        stateLabel.setAccessibilityElement(false)
 
         root.addSubview(thumbnailView)
         root.addSubview(nameLabel)
@@ -220,7 +261,17 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         self.view = root
     }
 
-    func configure(item: MediaItem, state: ThumbnailState?) {
+    func configure(
+        item: MediaItem,
+        state: ThumbnailState?,
+        imageCache: NSCache<NSNumber, NSImage>? = nil
+    ) {
+        if configuredItem == item, configuredState == state {
+            return
+        }
+        configuredItem = item
+        configuredState = state
+        representedItemID = item.id
         nameLabel.stringValue = item.displayName
         let kindText: String
         switch item.kind {
@@ -248,7 +299,12 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         case .photo, .video:
             switch state {
             case .loaded(let data):
-                if let image = NSImage(data: data) {
+                let cacheKey = NSNumber(value: item.id)
+                if let cached = imageCache?.object(forKey: cacheKey) {
+                    thumbnailView.image = cached
+                    stateLabel.stringValue = ""
+                } else if let image = NSImage(data: data) {
+                    imageCache?.setObject(image, forKey: cacheKey, cost: data.count)
                     thumbnailView.image = image
                     stateLabel.stringValue = ""
                 } else {

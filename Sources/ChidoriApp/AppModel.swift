@@ -56,6 +56,8 @@ final class AppModel {
     @ObservationIgnored var thumbnailTasks: [Int64: Task<Void, Never>] = [:]
     @ObservationIgnored var thumbnailPriorities: [Int64: ThumbnailPriority] = [:]
     @ObservationIgnored var thumbnailGenerations: [Int64: Int] = [:]
+    @ObservationIgnored var thumbnailLoadedOrder: [Int64] = []
+    @ObservationIgnored var thumbnailLoadedBytes: Int64 = 0
     @ObservationIgnored var nextThumbnailGeneration = 0
     var hasStarted = false
 

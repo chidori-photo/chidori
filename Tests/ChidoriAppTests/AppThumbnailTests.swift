@@ -158,7 +158,6 @@ import ChidoriServices
     #expect(generator.requestedPaths == ["/Volumes/Test/Library/Photos/a.jpg"])
 
     model.requestThumbnail(for: photo, priority: .visible)
-    try await Task.sleep(for: .milliseconds(30))
     #expect(generator.callCount == 1)
 
     model.requestThumbnail(for: unsupported, priority: .visible)
@@ -258,6 +257,241 @@ import ChidoriServices
         _ = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             thumbnailCacheDirectoryURL: blocker.appendingPathComponent("Cache/Chidori")
+        )
+    }
+}
+
+private final class AppTestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    private func suspendUntilOpen() async {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if isOpen {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                waiters.append(continuation)
+                lock.unlock()
+            }
+        }
+    }
+
+    func wait() async {
+        await suspendUntilOpen()
+    }
+
+    func open() {
+        lock.lock()
+        isOpen = true
+        let pending = waiters
+        waiters.removeAll()
+        lock.unlock()
+        for waiter in pending {
+            waiter.resume()
+        }
+    }
+}
+
+private final class GatedThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
+    let gate = AppTestGate()
+    private let lock = NSLock()
+    private var recordedPaths: [String] = []
+
+    private func record(_ path: String) {
+        lock.lock()
+        recordedPaths.append(path)
+        lock.unlock()
+    }
+
+    private func hasStarted(_ path: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedPaths.contains(path)
+    }
+
+    func waitUntilStarted(_ path: String) async {
+        for _ in 0..<200 {
+            if hasStarted(path) {
+                return
+            }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+
+    var callCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedPaths.count
+    }
+
+    func thumbnailJPEG(
+        atPath path: String,
+        kind: MediaKind,
+        spec: ThumbnailSpec
+    ) async throws -> Data {
+        record(path)
+        await gate.wait()
+        return Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9])
+    }
+}
+
+@MainActor
+@Test func visibleUpgradeJoinsPrefetchJobWithoutRestarting() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library/Photos": [
+            FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+    ])
+    let generator = GatedThumbnailGenerator()
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        thumbnailGenerator: generator
+    )
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexSubtrees.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
+    ])
+    _ = try await environment.indexer.runNextJob()
+    let folder = try #require(
+        try environment.catalogStore.folders().first { $0.path.displayPath == "Library/Photos" }
+    )
+    let model = AppModel(openEnvironment: { environment })
+    await model.start()
+    await model.selectFolder(folder.id)
+    let item = try #require(model.folderContents?.items.first)
+
+    model.requestThumbnail(for: item, priority: .prefetch)
+    await generator.waitUntilStarted("/Volumes/Test/Library/Photos/a.jpg")
+    model.requestThumbnail(for: item, priority: .visible)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(generator.callCount == 1)
+    generator.gate.open()
+    await waitUntil {
+        if case .loaded = model.thumbnailStates[item.id] {
+            return true
+        }
+        return false
+    }
+    #expect(generator.callCount == 1)
+}
+
+@MainActor
+@Test func appModelRecoversThumbnailsAfterRemountAndRefresh() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let resolver = MutableMountResolver("/Volumes/Test")
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library/Photos": [
+            FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+    ])
+    let generator = FakeThumbnailGenerator()
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        mountResolver: resolver,
+        thumbnailGenerator: generator
+    )
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexSubtrees.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
+    ])
+    _ = try await environment.indexer.runNextJob()
+    let folder = try #require(
+        try environment.catalogStore.folders().first { $0.path.displayPath == "Library/Photos" }
+    )
+    let model = AppModel(openEnvironment: { environment })
+    await model.start()
+    await model.selectFolder(folder.id)
+    let item = try #require(model.folderContents?.items.first)
+
+    resolver.setPath(nil)
+    model.requestThumbnail(for: item)
+    await waitUntil { model.thumbnailStates[item.id] == .unavailable }
+    #expect(model.thumbnailStates[item.id] == .unavailable)
+    #expect(generator.callCount == 0)
+
+    resolver.setPath("/Volumes/Test")
+    await model.refreshLibrary()
+    #expect(model.thumbnailStates.isEmpty)
+    model.requestThumbnail(for: item)
+    await waitUntil {
+        if case .loaded = model.thumbnailStates[item.id] {
+            return true
+        }
+        return false
+    }
+    #expect(generator.callCount == 1)
+}
+
+@MainActor
+@Test func appModelRecoversGeneratorFailureAfterRefresh() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library/Photos": [
+            FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+    ])
+    let generator = FakeThumbnailGenerator()
+    generator.setFailure(ImageDecodingError.unreadable)
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        thumbnailGenerator: generator
+    )
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexSubtrees.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
+    ])
+    _ = try await environment.indexer.runNextJob()
+    let folder = try #require(
+        try environment.catalogStore.folders().first { $0.path.displayPath == "Library/Photos" }
+    )
+    let model = AppModel(openEnvironment: { environment })
+    await model.start()
+    await model.selectFolder(folder.id)
+    let item = try #require(model.folderContents?.items.first)
+
+    model.requestThumbnail(for: item)
+    await waitUntil { model.thumbnailStates[item.id] == .unavailable }
+    #expect(model.thumbnailStates[item.id] == .unavailable)
+
+    generator.setFailure(nil)
+    await model.refreshLibrary()
+    #expect(model.thumbnailStates.isEmpty)
+    model.requestThumbnail(for: item)
+    await waitUntil {
+        if case .loaded = model.thumbnailStates[item.id] {
+            return true
+        }
+        return false
+    }
+    #expect(generator.callCount == 2)
+}
+
+@Test func environmentMapsThumbnailCacheIndexOpenFailureToStartupError() throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cacheDirectory = directory.appendingPathComponent("Cache/Chidori", isDirectory: true)
+    try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(
+        at: AppCacheLocation.cacheIndexURL(in: cacheDirectory),
+        withIntermediateDirectories: true
+    )
+    #expect(throws: AppStartupError.thumbnailCacheUnavailable) {
+        _ = try makeTestEnvironment(
+            databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+            thumbnailCacheDirectoryURL: cacheDirectory
         )
     }
 }

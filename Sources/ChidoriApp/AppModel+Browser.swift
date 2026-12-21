@@ -138,15 +138,20 @@ extension AppModel {
             // A selection made while this workspace read was in flight owns
             // the detail pane; apply the newer snapshot and rows but keep it.
             if selectionStillCurrent {
-                selectedFolderID = workspace.selection
+                let targetSelection = workspace.selection
+                let folderChanged = folderContents?.folder.id != targetSelection
+                selectedFolderID = targetSelection
                 switch workspace.contents {
                 case .unchanged:
-                    break
-                case .loaded(let contents):
-                    if forceBrowserRefresh {
+                    if folderChanged {
                         clearThumbnailState()
                     }
-                    folderContents = contents
+                case .loaded(let loadedContents):
+                    if forceBrowserRefresh
+                        || loadedContents?.folder.id != folderContents?.folder.id {
+                        clearThumbnailState()
+                    }
+                    folderContents = loadedContents
                 }
                 if clearBrowserError {
                     browserError = nil

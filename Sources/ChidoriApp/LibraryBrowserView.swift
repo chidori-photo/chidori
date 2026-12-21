@@ -234,6 +234,7 @@ struct FolderContentsView: View {
         } else {
             ThumbnailGridView(
                 model: model,
+                folderID: contents.folder.id,
                 items: contents.items,
                 states: model.thumbnailStates,
                 accessibilityLabel: "Items in \(contents.folder.displayName)"

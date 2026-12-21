@@ -14,11 +14,11 @@ extension AppModel {
     /// Requests a thumbnail for a media item unless one is already loaded or
     /// a request at the same or higher priority is in flight.
     ///
-    /// A visible request upgrades an in-flight prefetch request by cancelling
-    /// the prefetch waiter and starting a visible one, so the thumbnail
-    /// service promotes the shared job ahead of other prefetched jobs. Missing
-    /// and unsupported items render a generic unavailable tile and never touch
-    /// the generator or thumbnail cache.
+    /// A visible request upgrades an in-flight prefetch request by joining
+    /// the same service job with visible priority, which promotes the queued
+    /// job ahead of other prefetched jobs. Missing and unsupported items
+    /// render a generic unavailable tile and never touch the generator or
+    /// thumbnail cache.
     func requestThumbnail(
         for item: MediaItem,
         priority: ThumbnailPriority = .visible
@@ -37,7 +37,9 @@ extension AppModel {
             guard priority > existingPriority else {
                 return
             }
-            thumbnailTasks[item.id]?.cancel()
+            // Leave the prefetch waiter in place; the new visible request
+            // joins the same service job and promotes it. Cancelling here
+            // would cancel the shared job before the visible waiter joins.
         } else if let existingState = thumbnailStates[item.id] {
             switch existingState {
             case .loaded, .unavailable:
@@ -65,7 +67,7 @@ extension AppModel {
                 guard let self, self.thumbnailGenerations[itemID] == generation else {
                     return
                 }
-                self.thumbnailStates[itemID] = .loaded(result.data)
+                self.storeLoadedThumbnail(result.data, for: itemID)
                 self.thumbnailTasks.removeValue(forKey: itemID)
                 self.thumbnailPriorities.removeValue(forKey: itemID)
             } catch is CancellationError {
@@ -122,7 +124,40 @@ extension AppModel {
         thumbnailTasks.removeAll()
         thumbnailPriorities.removeAll()
         thumbnailGenerations.removeAll()
+        thumbnailLoadedOrder.removeAll()
+        thumbnailLoadedBytes = 0
         thumbnailStates.removeAll()
+    }
+
+    /// Retains loaded thumbnail bytes in a bounded in-memory LRU window so
+    /// scrolling a huge folder cannot grow memory without limit. Evicted
+    /// states are re-requested from the disk cache when they become visible.
+    private static let maxLoadedThumbnailBytes: Int64 = 64 * 1024 * 1024
+    private static let maxLoadedThumbnailCount = 4096
+
+    private func storeLoadedThumbnail(_ data: Data, for itemID: Int64) {
+        if case .loaded(let previous)? = thumbnailStates[itemID] {
+            thumbnailLoadedBytes = max(0, thumbnailLoadedBytes - Int64(previous.count))
+            thumbnailLoadedOrder.removeAll { $0 == itemID }
+        }
+        thumbnailStates[itemID] = .loaded(data)
+        thumbnailLoadedOrder.append(itemID)
+        thumbnailLoadedBytes += Int64(data.count)
+        trimLoadedThumbnails()
+    }
+
+    private func trimLoadedThumbnails() {
+        while thumbnailLoadedBytes > Self.maxLoadedThumbnailBytes
+            || thumbnailLoadedOrder.count > Self.maxLoadedThumbnailCount {
+            guard !thumbnailLoadedOrder.isEmpty else {
+                break
+            }
+            let oldest = thumbnailLoadedOrder.removeFirst()
+            if case .loaded(let data)? = thumbnailStates[oldest] {
+                thumbnailLoadedBytes = max(0, thumbnailLoadedBytes - Int64(data.count))
+                thumbnailStates.removeValue(forKey: oldest)
+            }
+        }
     }
 
     private func supersedeThumbnailRequest(for itemID: Int64) {
