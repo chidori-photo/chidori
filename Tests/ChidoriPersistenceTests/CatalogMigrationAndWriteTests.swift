@@ -417,3 +417,47 @@ import ChidoriServices
     }
     #expect(storedName == "\u{0301}album")
 }
+
+@Test func migratingVersionFourCatalogAddsFolderCanonicalIndexAndKeepsItems() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-id-snapshot-migration-\(UUID().uuidString).sqlite")
+    defer {
+        for suffix in ["", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: url.path + suffix)
+        }
+    }
+    do {
+        var configuration = Configuration()
+        configuration.foreignKeysEnabled = true
+        let queue = try DatabaseQueue(path: url.path, configuration: configuration)
+        try CatalogDatabase.migrator.migrate(queue, upTo: "v4_media_item_provisional")
+        try queue.write { db in
+            try insertVolume(db)
+            try insertRootFolder(db)
+            try insertMediaItem(db, displayName: "z.jpg", displayPath: "Library/z.jpg", canonicalKey: "library/z.jpg")
+            try insertMediaItem(db, displayName: "a.jpg", displayPath: "Library/a.jpg", canonicalKey: "library/a.jpg")
+        }
+        try queue.close()
+    }
+
+    let migrated = try CatalogDatabase(path: url.path)
+    #expect(try migrated.mediaItemIDs(inFolder: 1) == [2, 1])
+}
+
+@Test func folderIDSnapshotQueryUsesCoveringCanonicalIndex() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
+    let details: [String] = try catalog.write { db in
+        let rows = try Row.fetchAll(
+            db,
+            sql: """
+                EXPLAIN QUERY PLAN
+                SELECT id FROM media_items
+                WHERE folder_id = ? ORDER BY canonical_key, id
+                """,
+            arguments: [1]
+        )
+        return rows.map { $0["detail"] as String }
+    }
+    #expect(details.contains { $0.contains("idx_media_items_folder_canonical_key_id") })
+    #expect(!details.contains { $0.contains("TEMP B-TREE") })
+}

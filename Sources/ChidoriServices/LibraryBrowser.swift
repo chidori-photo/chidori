@@ -126,3 +126,34 @@ public struct GetFolderContents: Sendable {
         return FolderContents(folder: folder, items: sorted)
     }
 }
+
+/// A folder and the immutable item-ID snapshot for its grid and filmstrip.
+public struct FolderIDSnapshot: Equatable, Sendable {
+    public let folder: Folder
+    public let snapshot: MediaIDSnapshot
+
+    public init(folder: Folder, snapshot: MediaIDSnapshot) throws {
+        self.folder = folder
+        self.snapshot = snapshot
+    }
+}
+
+/// Use case: read a folder and the ordered immutable item ID snapshot.
+public struct GetFolderIDSnapshot: Sendable {
+    private let store: any CatalogStore
+
+    public init(store: any CatalogStore) {
+        self.store = store
+    }
+
+    public func execute(folderID: Int64) throws -> FolderIDSnapshot {
+        guard let folder = try store.folder(id: folderID) else {
+            throw CatalogError.folderNotFound(folderID)
+        }
+        let ids = try store.mediaItemIDs(inFolder: folderID)
+        return try FolderIDSnapshot(
+            folder: folder,
+            snapshot: try MediaIDSnapshot(folderID: folderID, itemIDs: ids)
+        )
+    }
+}

@@ -35,6 +35,8 @@ public enum CatalogError: Error, Equatable, Sendable {
     case invalidContentFingerprint
     /// A folder row or lookup has an invalid parent, volume or path shape.
     case invalidFolder
+    /// A media item ID snapshot has an invalid folder or duplicate/non-positive IDs.
+    case invalidIDSnapshot
     /// Two paths in one volume share a canonical key but differ in display spelling.
     case pathCollision(volumeID: Int64, canonicalKey: String)
     /// Index coverage counts or the active job are inconsistent with the root.

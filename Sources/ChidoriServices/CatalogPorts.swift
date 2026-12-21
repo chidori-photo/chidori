@@ -19,6 +19,8 @@ public protocol CatalogStore: Sendable {
     func folderIndexStateCounts() throws -> [IndexState: Int]
     /// Returns media items in a folder ordered by stable catalog ID.
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem]
+    /// Returns item IDs in a folder ordered by canonical path then ID.
+    func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64]
     /// Returns the catalog's single active (queued, running or interrupted) job.
     func activeIndexJob() throws -> IndexJob?
 }
@@ -28,6 +30,10 @@ public extension CatalogStore {
     /// targeted query so rescans do not load the entire folder tree per folder.
     func childFolders(parentID: Int64) throws -> [Folder] {
         try folders().filter { $0.parentID == parentID }.sorted { $0.id < $1.id }
+    }
+
+    func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64] {
+        []
     }
 }
 
