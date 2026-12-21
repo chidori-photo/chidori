@@ -3,6 +3,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
+import SwiftUI
 import UniformTypeIdentifiers
 import ChidoriDomain
 import ChidoriServices
@@ -10,39 +11,92 @@ import ChidoriPersistence
 import ChidoriFileSystem
 import ChidoriImaging
 
+/// Failures while constructing synthetic preview fixtures.
+enum PreviewFixtureError: Error, CustomStringConvertible {
+    case invalidConstant(String)
+    case missingFolder(String)
+
+    var description: String {
+        switch self {
+        case .invalidConstant(let name):
+            return "Invalid preview fixture constant: \(name)"
+        case .missingFolder(let choice):
+            return "Missing preview fixture folder: \(choice)"
+        }
+    }
+}
+
+/// Diagnostic shown instead of a view when a preview fixture cannot be built.
+struct PreviewFixtureErrorView: View {
+    let message: String
+
+    var body: some View {
+        Text(message)
+            .font(.callout)
+            .foregroundStyle(.red)
+            .multilineTextAlignment(.leading)
+            .padding(16)
+    }
+}
+
 /// Debug-only synthetic fixtures for SwiftUI previews.
 ///
 /// Everything here is in-memory and synthetic: an ephemeral SQLite catalog,
-/// fake ports and generated JPEG thumbnails. Previews never read the real
-/// catalog, a mounted volume, the NAS or the user's thumbnail cache/settings.
+/// fake ports, in-memory cache storage and generated JPEG thumbnails. Previews
+/// never read the real catalog, a mounted volume, the NAS or the user's
+/// thumbnail cache/settings.
 enum PreviewFixtures {
-    enum FolderChoice {
+    enum FolderChoice: String {
         case photos
         case videos
         case archive
+        case emptyFolder
     }
 
-    // MARK: - Environments and models
+    // MARK: - Models
 
     /// Creates an in-memory preview model with synthetic folders, items and
-    /// preloaded thumbnail states. `hasStarted` is true so the app shell's
-    /// startup task is a no-op.
+    /// preloaded thumbnail states. `hasStarted` is true and scheduled rescans
+    /// are disabled so the app shell's `.task` blocks are no-ops.
     @MainActor
     static func makeModel(
         selection: FolderChoice = .photos,
         includePartialFolders: Bool = true
     ) -> AppModel {
-        let environment = makeEnvironment(includePartialFolders: includePartialFolders)
-        let snapshot = (try? environment.getLibrarySnapshot.execute())
-            ?? LibrarySnapshot(rootFolder: nil, coverage: nil, volumeStatus: nil)
-        let rows = (try? environment.getLibraryFolders.execute()) ?? []
-        let selectedID = folderID(for: selection, in: rows) ?? rows.first?.folder.id
-        let contents = selectedID.flatMap {
-            try? environment.getFolderContentsPage.execute(folderID: $0)
+        do {
+            return try makeModelThrowing(
+                selection: selection,
+                includePartialFolders: includePartialFolders
+            )
+        } catch {
+            return makeFailureModel()
         }
+    }
+
+    @MainActor
+    static func makeModelThrowing(
+        selection: FolderChoice = .photos,
+        includePartialFolders: Bool = true
+    ) throws -> AppModel {
+        let environment = try makeEnvironment(includePartialFolders: includePartialFolders)
+        return try makeModel(using: environment, selection: selection)
+    }
+
+    @MainActor
+    static func makeModel(
+        using environment: AppEnvironment,
+        selection: FolderChoice = .photos
+    ) throws -> AppModel {
+        let snapshot = try environment.getLibrarySnapshot.execute()
+        let rows = try environment.getLibraryFolders.execute()
+        guard let selectedID = folderID(for: selection, in: rows) else {
+            throw PreviewFixtureError.missingFolder(selection.rawValue)
+        }
+        let contents = try environment.getFolderContentsPage.execute(folderID: selectedID)
         let model = AppModel(
             openEnvironment: { environment },
-            thumbnailCacheSettingsStore: previewSettingsStore()
+            scheduledRescansEnabled: false,
+            thumbnailCacheSettingsStore: .ephemeral()
         )
         model.hasStarted = true
         model.environment = environment
@@ -53,36 +107,50 @@ enum PreviewFixtures {
         model.selectedFolderID = selectedID
         model.folderContents = contents
         model.folderSnapshotRevision = 1
-        if let items = contents?.items {
-            model.thumbnailStates = thumbnailStates(for: items)
-            model.selectedItemID = items.first(where: { $0.kind == .photo && !$0.isMissing })?.id
-        }
+        model.thumbnailStates = thumbnailStates(for: contents.items)
+        model.selectedItemID = contents.items.first(where: { $0.kind == .photo && !$0.isMissing })?.id
+        return model
+    }
+
+    @MainActor
+    static func makeFailureModel() -> AppModel {
+        let model = AppModel(
+            openEnvironment: { throw AppStartupError.catalogReadFailed },
+            scheduledRescansEnabled: false,
+            thumbnailCacheSettingsStore: .ephemeral()
+        )
+        model.hasStarted = true
+        model.phase = .failed(.catalogReadFailed)
+        model.libraryState = .failed(.catalogReadFailed)
+        model.browserError = .loadFailed
         return model
     }
 
     @MainActor
     static func makeNoRootModel() -> AppModel {
-        let environment = makeEnvironment(includePartialFolders: false)
-        let model = AppModel(
-            openEnvironment: { environment },
-            thumbnailCacheSettingsStore: previewSettingsStore()
-        )
-        model.hasStarted = true
-        model.environment = environment
-        model.phase = .ready(environment)
-        model.libraryState = .noRootFolder
-        model.currentSnapshot = nil
-        model.folderRows = []
-        model.selectedFolderID = nil
-        model.folderContents = nil
-        return model
+        do {
+            let environment = try makeEnvironment(includePartialFolders: false)
+            let model = AppModel(
+                openEnvironment: { environment },
+                scheduledRescansEnabled: false,
+                thumbnailCacheSettingsStore: .ephemeral()
+            )
+            model.hasStarted = true
+            model.environment = environment
+            model.phase = .ready(environment)
+            model.libraryState = .noRootFolder
+            return model
+        } catch {
+            return makeFailureModel()
+        }
     }
 
     @MainActor
     static func makeStartupFailureModel() -> AppModel {
         let model = AppModel(
             openEnvironment: { throw AppStartupError.catalogOpenFailed },
-            thumbnailCacheSettingsStore: previewSettingsStore()
+            scheduledRescansEnabled: false,
+            thumbnailCacheSettingsStore: .ephemeral()
         )
         model.hasStarted = true
         model.phase = .failed(.catalogOpenFailed)
@@ -91,39 +159,103 @@ enum PreviewFixtures {
 
     @MainActor
     static func makeLibraryFailureModel() -> AppModel {
-        let environment = makeEnvironment(includePartialFolders: false)
-        let model = AppModel(
-            openEnvironment: { environment },
-            thumbnailCacheSettingsStore: previewSettingsStore()
-        )
-        model.hasStarted = true
-        model.environment = environment
-        model.phase = .ready(environment)
-        model.libraryState = .failed(.catalogReadFailed)
+        do {
+            let environment = try makeEnvironment(includePartialFolders: false)
+            let model = AppModel(
+                openEnvironment: { environment },
+                scheduledRescansEnabled: false,
+                thumbnailCacheSettingsStore: .ephemeral()
+            )
+            model.hasStarted = true
+            model.environment = environment
+            model.phase = .ready(environment)
+            model.libraryState = .failed(.catalogReadFailed)
+            return model
+        } catch {
+            return makeFailureModel()
+        }
+    }
+
+    @MainActor
+    static func makeErrorModel() -> AppModel {
+        let model = makeModel()
+        model.browserError = .loadFailed
+        model.labelError = .failed
         return model
     }
 
+    @MainActor
+    static func makeIndexingModel() -> AppModel {
+        do {
+            let environment = try makeEnvironment(includePartialFolders: true)
+            let model = try makeModel(using: environment, selection: .photos)
+            guard let contents = model.folderContents,
+                  let snapshot = model.currentSnapshot,
+                  let root = snapshot.rootFolder,
+                  let volumeStatus = snapshot.volumeStatus else {
+                throw PreviewFixtureError.missingFolder("Photos")
+            }
+            let indexingFolder = Folder(
+                id: contents.folder.id,
+                volumeID: contents.folder.volumeID,
+                parentID: contents.folder.parentID,
+                path: contents.folder.path,
+                indexState: .indexing,
+                colorLabel: contents.folder.colorLabel
+            )
+            model.folderContents = FolderContents(
+                folder: indexingFolder,
+                snapshot: contents.snapshot,
+                items: contents.items
+            )
+            model.folderRows = model.folderRows.map { row in
+                row.folder.id == indexingFolder.id
+                    ? LibraryFolderRow(folder: indexingFolder, depth: row.depth)
+                    : row
+            }
+            let coverage = try IndexCoverage(
+                rootID: root.id,
+                indexedFolderCount: 2,
+                indexingFolderCount: 1,
+                staleFolderCount: 1,
+                notIndexedFolderCount: 1,
+                activeJob: IndexJob(
+                    id: 1,
+                    rootID: root.id,
+                    scope: .everything,
+                    status: .running
+                )
+            )
+            let snapshotWithJob = LibrarySnapshot(
+                rootFolder: root,
+                coverage: coverage,
+                volumeStatus: volumeStatus
+            )
+            model.currentSnapshot = snapshotWithJob
+            model.libraryState = .ready(snapshotWithJob)
+            model.isIndexing = true
+            return model
+        } catch {
+            return makeFailureModel()
+        }
+    }
+
     static func snapshot(includePartialFolders: Bool = true) -> LibrarySnapshot {
-        let environment = makeEnvironment(includePartialFolders: includePartialFolders)
-        return (try? environment.getLibrarySnapshot.execute())
-            ?? LibrarySnapshot(rootFolder: nil, coverage: nil, volumeStatus: nil)
+        do {
+            let environment = try makeEnvironment(includePartialFolders: includePartialFolders)
+            return try environment.getLibrarySnapshot.execute()
+        } catch {
+            return LibrarySnapshot(rootFolder: nil, coverage: nil, volumeStatus: nil)
+        }
     }
 
     static func folderRows(includePartialFolders: Bool = true) -> [LibraryFolderRow] {
-        let environment = makeEnvironment(includePartialFolders: includePartialFolders)
-        return (try? environment.getLibraryFolders.execute()) ?? []
-    }
-
-    static func folderContents(
-        selection: FolderChoice = .photos,
-        includePartialFolders: Bool = true
-    ) -> FolderContents? {
-        let environment = makeEnvironment(includePartialFolders: includePartialFolders)
-        let rows = (try? environment.getLibraryFolders.execute()) ?? []
-        guard let id = folderID(for: selection, in: rows) else {
-            return nil
+        do {
+            let environment = try makeEnvironment(includePartialFolders: includePartialFolders)
+            return try environment.getLibraryFolders.execute()
+        } catch {
+            return []
         }
-        return try? environment.getFolderContentsPage.execute(folderID: id)
     }
 
     static func folderID(for choice: FolderChoice, in rows: [LibraryFolderRow]) -> Int64? {
@@ -132,28 +264,30 @@ enum PreviewFixtures {
         case .photos: path = "Library/Photos"
         case .videos: path = "Library/Videos"
         case .archive: path = "Library/Archive"
+        case .emptyFolder: path = "Library/Photos/2024"
         }
         return rows.first(where: { $0.folder.path.displayPath == path })?.folder.id
     }
 
     // MARK: - Environment and seeding
 
-    static func makeEnvironment(includePartialFolders: Bool = true) -> AppEnvironment {
-        let database = try! CatalogDatabase(path: ":memory:")
-        seed(database, includePartialFolders: includePartialFolders)
+    static func makeEnvironment(includePartialFolders: Bool = true) throws -> AppEnvironment {
+        let database = try CatalogDatabase(path: ":memory:")
+        try seed(database, includePartialFolders: includePartialFolders)
         let mountResolver = PreviewMountResolver()
         let decoder = PreviewImageDecoder()
         let hasher = PreviewContentHasher()
         let clock = SystemCatalogClock()
+        let budget = try ThumbnailCacheBudget(
+            highWaterBytes: 2 * 1_048_576,
+            lowWaterBytes: 1_572_864
+        )
         let thumbnailService = ThumbnailService(
             generator: decoder,
             fileStore: PreviewThumbnailFileStore(),
             cacheIndex: PreviewThumbnailCacheIndex(),
             clock: clock,
-            budget: try! ThumbnailCacheBudget(
-                highWaterBytes: 2 * 1_048_576,
-                lowWaterBytes: 1_572_864
-            ),
+            budget: budget,
             maxConcurrentGenerations: 2
         )
         let indexer = CatalogIndexer(
@@ -190,162 +324,175 @@ enum PreviewFixtures {
         )
     }
 
-    private static func seed(_ database: CatalogDatabase, includePartialFolders: Bool) {
-        let identity = VolumeIdentity(networkServer: "preview.local", share: "photos")!
-        let root = try! database.addRootFolder(
-            AddRootFolderCommand(volumeIdentity: identity, rootPath: try! RelativePath("Library"))
+    private static func makeVolumeIdentity() throws -> VolumeIdentity {
+        guard let identity = VolumeIdentity(networkServer: "preview.local", share: "photos") else {
+            throw PreviewFixtureError.invalidConstant("volume identity")
+        }
+        return identity
+    }
+
+    private static func makeRandomKey(_ value: Int64) throws -> RandomKey {
+        guard let key = RandomKey(value) else {
+            throw PreviewFixtureError.invalidConstant("random key \(value)")
+        }
+        return key
+    }
+
+    private static func seed(_ database: CatalogDatabase, includePartialFolders: Bool) throws {
+        let identity = try makeVolumeIdentity()
+        let root = try database.addRootFolder(
+            AddRootFolderCommand(
+                volumeIdentity: identity,
+                rootPath: try RelativePath("Library")
+            )
         )
         let scope = ChooseIndexScope(store: database, writer: database)
-        _ = try! scope.execute(.everything)
-        _ = try! database.startNextIndexJob()
-        _ = try! database.markFolderIndexed(folderID: root.id)
-        _ = try! database.completeActiveIndexJob()
+        _ = try scope.execute(.everything)
+        _ = try database.startNextIndexJob()
+        _ = try database.markFolderIndexed(folderID: root.id)
+        _ = try database.completeActiveIndexJob()
 
-        let photos = try! database.upsertFolder(
+        let photos = try database.upsertFolder(
             volumeID: root.volumeID,
             parentID: root.id,
-            path: try! RelativePath("Library/Photos"),
+            path: try RelativePath("Library/Photos"),
             indexState: .indexed
         )
-        _ = try! database.upsertFolder(
+        _ = try database.upsertFolder(
             volumeID: root.volumeID,
             parentID: photos.id,
-            path: try! RelativePath("Library/Photos/2024"),
+            path: try RelativePath("Library/Photos/2024"),
             indexState: .indexed
         )
-        _ = try! database.setFolderColorLabel(folderID: photos.id, label: .red)
+        _ = try database.setFolderColorLabel(folderID: photos.id, label: .red)
         if includePartialFolders {
-            let videos = try! database.upsertFolder(
+            let videos = try database.upsertFolder(
                 volumeID: root.volumeID,
                 parentID: root.id,
-                path: try! RelativePath("Library/Videos"),
+                path: try RelativePath("Library/Videos"),
                 indexState: .stale
             )
-            _ = try! database.setFolderColorLabel(folderID: videos.id, label: .purple)
-            _ = try! database.upsertFolder(
+            _ = try database.setFolderColorLabel(folderID: videos.id, label: .purple)
+            _ = try database.upsertFolder(
                 volumeID: root.volumeID,
                 parentID: root.id,
-                path: try! RelativePath("Library/Archive"),
+                path: try RelativePath("Library/Archive"),
                 indexState: .notIndexed
             )
         }
 
-        let photoMetadata = try! PhotoMetadata(
+        let photoMetadata = try PhotoMetadata(
             captureDate: 1_700_000_000_000,
             width: 4000,
             height: 3000,
             orientation: .up
         )
-        let videoMetadata = try! VideoMetadata(
+        let videoMetadata = try VideoMetadata(
             captureDate: 1_700_100_000_000,
             width: 1920,
             height: 1080,
             durationMilliseconds: 42_000,
             codec: "h264"
         )
-        let drafts: [MediaItemDraft] = [
-            try! MediaItemDraft(
+        func photoDraft(
+            name: String,
+            randomKey: Int64,
+            fileSize: Int64,
+            modifiedAt: Int64,
+            dateAdded: Int64
+        ) throws -> MediaItemDraft {
+            try MediaItemDraft(
                 volumeID: root.volumeID,
                 folderID: photos.id,
                 kind: .photo,
-                path: try! RelativePath("Library/Photos/beach.jpg"),
-                randomKey: RandomKey(11)!,
+                path: RelativePath("Library/Photos/\(name)"),
+                randomKey: makeRandomKey(randomKey),
                 metadata: .photo(photoMetadata),
+                fileSize: fileSize,
+                modifiedAt: modifiedAt,
+                dateAdded: dateAdded
+            )
+        }
+        let drafts: [MediaItemDraft] = [
+            try photoDraft(
+                name: "beach.jpg",
+                randomKey: 11,
                 fileSize: 420_000,
                 modifiedAt: 1_700_000_000_000,
                 dateAdded: 1_700_000_001_000
             ),
-            try! MediaItemDraft(
-                volumeID: root.volumeID,
-                folderID: photos.id,
-                kind: .photo,
-                path: try! RelativePath("Library/Photos/sunset.jpg"),
-                randomKey: RandomKey(12)!,
-                metadata: .photo(photoMetadata),
+            try photoDraft(
+                name: "sunset.jpg",
+                randomKey: 12,
                 fileSize: 380_000,
                 modifiedAt: 1_700_000_100_000,
                 dateAdded: 1_700_000_002_000
             ),
-            try! MediaItemDraft(
-                volumeID: root.volumeID,
-                folderID: photos.id,
-                kind: .photo,
-                path: try! RelativePath("Library/Photos/harbor.jpg"),
-                randomKey: RandomKey(13)!,
-                metadata: .photo(photoMetadata),
+            try photoDraft(
+                name: "harbor.jpg",
+                randomKey: 13,
                 fileSize: 410_000,
                 modifiedAt: 1_700_000_200_000,
                 dateAdded: 1_700_000_003_000
             ),
-            try! MediaItemDraft(
-                volumeID: root.volumeID,
-                folderID: photos.id,
-                kind: .photo,
-                path: try! RelativePath("Library/Photos/forest.jpg"),
-                randomKey: RandomKey(14)!,
-                metadata: .photo(photoMetadata),
+            try photoDraft(
+                name: "forest.jpg",
+                randomKey: 14,
                 fileSize: 450_000,
                 modifiedAt: 1_700_000_300_000,
                 dateAdded: 1_700_000_004_000
             ),
-            try! MediaItemDraft(
+            try MediaItemDraft(
                 volumeID: root.volumeID,
                 folderID: photos.id,
                 kind: .video,
-                path: try! RelativePath("Library/Photos/clip.mkv"),
-                randomKey: RandomKey(15)!,
+                path: try RelativePath("Library/Photos/clip.mkv"),
+                randomKey: try makeRandomKey(15),
                 metadata: .video(videoMetadata),
                 fileSize: 8_400_000,
                 modifiedAt: 1_700_100_000_000,
                 dateAdded: 1_700_100_004_000
             ),
-            try! MediaItemDraft(
-                volumeID: root.volumeID,
-                folderID: photos.id,
-                kind: .photo,
-                path: try! RelativePath("Library/Photos/missing.jpg"),
-                randomKey: RandomKey(16)!,
-                metadata: .photo(photoMetadata),
+            try photoDraft(
+                name: "missing.jpg",
+                randomKey: 16,
                 fileSize: 300_000,
                 modifiedAt: 1_700_000_400_000,
                 dateAdded: 1_700_000_005_000
             ),
-            try! MediaItemDraft(
+            try MediaItemDraft(
                 volumeID: root.volumeID,
                 folderID: photos.id,
                 kind: .unsupported,
-                path: try! RelativePath("Library/Photos/notes.xyz"),
-                randomKey: RandomKey(17)!,
+                path: try RelativePath("Library/Photos/notes.xyz"),
+                randomKey: try makeRandomKey(17),
                 metadata: .unsupported,
                 fileSize: 1_200,
                 modifiedAt: 1_700_000_500_000,
                 dateAdded: 1_700_000_006_000
             ),
         ]
-        try! database.upsertMediaItems(drafts)
-        let items = try! database.mediaItems(inFolder: photos.id)
+        try database.upsertMediaItems(drafts)
+        let items = try database.mediaItems(inFolder: photos.id)
         let byName = Dictionary(uniqueKeysWithValues: items.map { ($0.displayName, $0) })
-        if let item = byName["beach.jpg"] {
-            _ = try! database.setMediaItemColorLabel(itemID: item.id, label: .red)
+        let labels: [(String, ChidoriDomain.Label)] = [
+            ("beach.jpg", .red),
+            ("sunset.jpg", .yellow),
+            ("harbor.jpg", .green),
+            ("forest.jpg", .blue),
+            ("clip.mkv", .purple),
+        ]
+        for (name, label) in labels {
+            if let item = byName[name] {
+                _ = try database.setMediaItemColorLabel(itemID: item.id, label: label)
+            }
         }
-        if let item = byName["sunset.jpg"] {
-            _ = try! database.setMediaItemColorLabel(itemID: item.id, label: .yellow)
-        }
-        if let item = byName["harbor.jpg"] {
-            _ = try! database.setMediaItemColorLabel(itemID: item.id, label: .green)
-        }
-        if let item = byName["forest.jpg"] {
-            _ = try! database.setMediaItemColorLabel(itemID: item.id, label: .blue)
-        }
-        if let item = byName["clip.mkv"] {
-            _ = try! database.setMediaItemColorLabel(itemID: item.id, label: .purple)
-        }
-        if let item = byName["missing.jpg"] {
-            try! database.markMediaItemsMissing(ids: [item.id])
+        if let missing = byName["missing.jpg"] {
+            try database.markMediaItemsMissing(ids: [missing.id])
         }
     }
 
-    // MARK: - Thumbnails
+    // MARK: - Thumbnails and composite previews
 
     static func thumbnailStates(for items: [MediaItem]) -> [Int64: ThumbnailState] {
         var states: [Int64: ThumbnailState] = [:]
@@ -353,6 +500,68 @@ enum PreviewFixtures {
             states[item.id] = .loaded(thumbnailData(seed: item.id))
         }
         return states
+    }
+
+    static func mixedThumbnailStates(for items: [MediaItem]) -> [Int64: ThumbnailState] {
+        var states: [Int64: ThumbnailState] = [:]
+        var index = 0
+        for item in items where !item.isMissing && item.kind != .unsupported {
+            switch index % 3 {
+            case 0:
+                states[item.id] = .loaded(thumbnailData(seed: item.id))
+            case 1:
+                states[item.id] = .loading
+            default:
+                states[item.id] = .unavailable
+            }
+            index += 1
+        }
+        return states
+    }
+
+    @MainActor
+    static func thumbnailGridPreview(
+        layout: ThumbnailGridViewLayout,
+        thumbnailSize: Double = 160,
+        mixedStates: Bool = false
+    ) -> AnyView {
+        do {
+            let environment = try makeEnvironment(includePartialFolders: true)
+            let model = try makeModel(using: environment, selection: .photos)
+            guard let contents = model.folderContents else {
+                throw PreviewFixtureError.missingFolder("Photos")
+            }
+            let states = mixedStates
+                ? mixedThumbnailStates(for: contents.items)
+                : model.thumbnailStates
+            let label: String
+            let height: CGFloat
+            switch layout {
+            case .grid:
+                label = "Items in Photos"
+                height = 460
+            case .filmstrip:
+                label = "Filmstrip"
+                height = 198
+            }
+            return AnyView(
+                ThumbnailGridView(
+                    model: model,
+                    folderID: contents.folder.id,
+                    snapshot: contents.snapshot,
+                    snapshotRevision: 1,
+                    items: contents.items,
+                    states: states,
+                    accessibilityLabel: label,
+                    selectedItemID: model.selectedItemID,
+                    layout: layout,
+                    thumbnailSize: thumbnailSize
+                )
+                .frame(width: 760, height: height)
+            )
+        } catch {
+            return AnyView(PreviewFixtureErrorView(message: "Preview fixtures failed: \(error)"))
+        }
     }
 
     static func thumbnailData(seed: Int64) -> Data {
@@ -427,11 +636,6 @@ enum PreviewFixtures {
         }
         return data as Data
     }
-
-    static func previewSettingsStore() -> ThumbnailCacheSettingsStore {
-        let defaults = UserDefaults(suiteName: "chidori.preview.settings") ?? .standard
-        return ThumbnailCacheSettingsStore(defaults: defaults)
-    }
 }
 
 // MARK: - Preview-only ports
@@ -444,8 +648,11 @@ private struct PreviewMountResolver: VolumeMountResolver {
 
 private struct PreviewFolderLocationResolver: FolderLocationResolver {
     func location(forFolderAtPath path: String) throws -> FolderLocation {
-        FolderLocation(
-            volumeIdentity: VolumeIdentity(networkServer: "preview.local", share: "photos")!,
+        guard let identity = VolumeIdentity(networkServer: "preview.local", share: "photos") else {
+            throw PreviewFixtureError.invalidConstant("volume identity")
+        }
+        return FolderLocation(
+            volumeIdentity: identity,
             relativePath: try RelativePath("Library")
         )
     }

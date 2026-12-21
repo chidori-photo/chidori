@@ -448,4 +448,8 @@ private struct LibrarySummaryPane: View {
 #Preview("Library read failure") {
     AppShellView(model: PreviewFixtures.makeLibraryFailureModel())
 }
+
+#Preview("Indexing in progress") {
+    AppShellView(model: PreviewFixtures.makeIndexingModel())
+}
 #endif

@@ -139,6 +139,12 @@ struct ColorLabelMenu: View {
             accessibilityName: "Folder color label",
             onSelect: { _ in }
         )
+        ColorLabelMenu(
+            label: .green,
+            isDisabled: true,
+            accessibilityName: "Folder color label",
+            onSelect: { _ in }
+        )
     }
     .padding(24)
 }

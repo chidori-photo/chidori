@@ -383,4 +383,33 @@ struct FolderContentsView: View {
     )
     .frame(width: 1000, height: 720)
 }
+
+#Preview("Empty indexed folder") {
+    FolderContentsView(
+        model: PreviewFixtures.makeModel(selection: .emptyFolder, includePartialFolders: true),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: true)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Empty folder tree") {
+    LibraryFolderListView(model: PreviewFixtures.makeNoRootModel())
+        .frame(width: 280, height: 340)
+}
+
+#Preview("Error banners") {
+    FolderContentsView(
+        model: PreviewFixtures.makeErrorModel(),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: true)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Indexing folder") {
+    FolderContentsView(
+        model: PreviewFixtures.makeIndexingModel(),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: true)
+    )
+    .frame(width: 1000, height: 720)
+}
 #endif

@@ -73,26 +73,80 @@ struct ThumbnailCacheSettings: Equatable, Sendable {
     }
 }
 
-/// Persists the thumbnail cache cap in the app's user defaults.
+/// Persists the thumbnail cache cap in the app's user defaults or, for
+/// previews and tests, an in-memory slot.
 /// `UserDefaults` is thread-safe; the unchecked conformance lets AppModel hold it.
 struct ThumbnailCacheSettingsStore: @unchecked Sendable {
     static let defaultsKey = "thumbnailCacheCapBytes"
-    private let defaults: UserDefaults
+    private let loadValue: @Sendable () -> ThumbnailCacheSettings
+    private let saveValue: @Sendable (ThumbnailCacheSettings) -> Void
 
     init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+        // UserDefaults is thread-safe; a tiny unchecked box lets the
+        // @Sendable closures capture it under Swift 6 strict concurrency.
+        final class DefaultsBox: @unchecked Sendable {
+            let defaults: UserDefaults
+
+            init(_ defaults: UserDefaults) {
+                self.defaults = defaults
+            }
+        }
+        let box = DefaultsBox(defaults)
+        loadValue = {
+            if let stored = box.defaults.object(forKey: Self.defaultsKey) as? NSNumber,
+               let settings = try? ThumbnailCacheSettings(capBytes: stored.int64Value) {
+                return ThumbnailCacheSettings.clamped(settings.capBytes)
+            }
+            return .default
+        }
+        saveValue = { settings in
+            box.defaults.set(settings.capBytes, forKey: Self.defaultsKey)
+        }
+    }
+
+    private init(
+        load: @escaping @Sendable () -> ThumbnailCacheSettings,
+        save: @escaping @Sendable (ThumbnailCacheSettings) -> Void
+    ) {
+        loadValue = load
+        saveValue = save
+    }
+
+    /// A volatile in-memory store that never reads or writes `UserDefaults`.
+    static func ephemeral(initial: ThumbnailCacheSettings = .default) -> Self {
+        final class Box: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value: ThumbnailCacheSettings
+
+            init(_ value: ThumbnailCacheSettings) {
+                self.value = value
+            }
+
+            func get() -> ThumbnailCacheSettings {
+                lock.lock()
+                defer { lock.unlock() }
+                return value
+            }
+
+            func set(_ newValue: ThumbnailCacheSettings) {
+                lock.lock()
+                value = newValue
+                lock.unlock()
+            }
+        }
+        let box = Box(initial)
+        return ThumbnailCacheSettingsStore(
+            load: { box.get() },
+            save: { box.set($0) }
+        )
     }
 
     func load() -> ThumbnailCacheSettings {
-        if let stored = defaults.object(forKey: Self.defaultsKey) as? NSNumber,
-           let settings = try? ThumbnailCacheSettings(capBytes: stored.int64Value) {
-            return ThumbnailCacheSettings.clamped(settings.capBytes)
-        }
-        return .default
+        loadValue()
     }
 
     func save(_ settings: ThumbnailCacheSettings) {
-        defaults.set(settings.capBytes, forKey: Self.defaultsKey)
+        saveValue(settings)
     }
 }
 

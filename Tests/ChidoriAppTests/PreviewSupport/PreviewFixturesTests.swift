@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 import Testing
 import ChidoriDomain
@@ -25,15 +26,30 @@ import ChidoriServices
     #expect(stale.folderContents?.folder.indexState == .stale)
     let archive = PreviewFixtures.makeModel(selection: .archive, includePartialFolders: true)
     #expect(archive.folderContents?.folder.indexState == .notIndexed)
+    let empty = PreviewFixtures.makeModel(selection: .emptyFolder, includePartialFolders: true)
+    #expect(empty.folderContents?.folder.indexState == .indexed)
+    #expect(empty.folderContents?.items.isEmpty == true)
+
+    let indexing = PreviewFixtures.makeIndexingModel()
+    #expect(indexing.isIndexing)
+    #expect(indexing.folderContents?.folder.indexState == .indexing)
+    #expect(indexing.scheduledRescansEnabled == false)
+
+    let errors = PreviewFixtures.makeErrorModel()
+    #expect(errors.browserError == .loadFailed)
+    #expect(errors.labelError == .failed)
+    #expect(errors.scheduledRescansEnabled == false)
 
     if case .noRootFolder = PreviewFixtures.makeNoRootModel().libraryState {
         // expected onboarding state
     } else {
         Issue.record("expected noRootFolder preview state")
     }
-    let environment = PreviewFixtures.makeEnvironment()
+    let environment = try PreviewFixtures.makeEnvironment()
     let root = try #require(try environment.catalogStore.rootFolder())
     #expect(root.id == 1)
     let status = try environment.getVolumeStatus.execute()
     #expect(status.availability == .available)
 }
+
+#endif
