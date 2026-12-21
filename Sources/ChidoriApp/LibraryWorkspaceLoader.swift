@@ -1,0 +1,149 @@
+import Foundation
+import Observation
+import ChidoriDomain
+import ChidoriServices
+
+/// Loads the library snapshot and browser data off the main actor.
+///
+/// Kept separate from `AppModel` so the main actor only applies finished
+/// snapshots and selection results rather than doing catalog reads itself.
+enum LibraryWorkspaceLoader {
+    enum ContentsUpdate: Sendable {
+        case unchanged
+        case loaded(FolderContents?)
+    }
+
+    struct LoadedWorkspace: Sendable {
+        let snapshot: LibrarySnapshot
+        /// Nil when the snapshot was unchanged and the folder table was not reloaded.
+        let rows: [LibraryFolderRow]?
+        let selection: Int64?
+        let contents: ContentsUpdate
+        let browserError: AppModel.BrowserError?
+    }
+
+    /// Loads the snapshot and, when needed, the folder list and selected folder
+    /// items. Runs off the main actor.
+    ///
+    /// Idle polls skip browser queries. While the selected folder is indexing,
+    /// its contents refresh even when aggregate coverage has not changed yet,
+    /// so batches inserted mid-folder appear live. Snapshot changes reload the
+    /// folder table but skip contents for an already indexed selected folder.
+    static func load(
+        using environment: AppEnvironment,
+        preferredSelection: Int64?,
+        previousSnapshot: LibrarySnapshot?,
+        previousContents: FolderContents?,
+        forceBrowserRefresh: Bool
+    ) throws -> LoadedWorkspace {
+        let snapshot = try environment.getLibrarySnapshot.execute()
+        guard snapshot.rootFolder != nil else {
+            return LoadedWorkspace(
+                snapshot: snapshot,
+                rows: [],
+                selection: nil,
+                contents: .loaded(nil),
+                browserError: nil
+            )
+        }
+        if !forceBrowserRefresh, snapshot == previousSnapshot {
+            let selectedIsIndexing = preferredSelection != nil
+                && previousContents?.folder.id == preferredSelection
+                && previousContents?.folder.indexState == .indexing
+            guard selectedIsIndexing, let preferredSelection else {
+                return LoadedWorkspace(
+                    snapshot: snapshot,
+                    rows: nil,
+                    selection: nil,
+                    contents: .unchanged,
+                    browserError: nil
+                )
+            }
+            do {
+                let contents = try environment.getFolderContents.execute(
+                    folderID: preferredSelection
+                )
+                return LoadedWorkspace(
+                    snapshot: snapshot,
+                    rows: nil,
+                    selection: preferredSelection,
+                    contents: .loaded(contents),
+                    browserError: nil
+                )
+            } catch {
+                return LoadedWorkspace(
+                    snapshot: snapshot,
+                    rows: nil,
+                    selection: preferredSelection,
+                    contents: .unchanged,
+                    browserError: mapBrowserError(error)
+                )
+            }
+        }
+        let rows = try environment.getLibraryFolders.execute()
+        let selection: Int64?
+        if let preferredSelection,
+           rows.contains(where: { $0.folder.id == preferredSelection }) {
+            selection = preferredSelection
+        } else {
+            selection = rows.first(where: { $0.depth == 0 })?.folder.id
+                ?? rows.first?.folder.id
+        }
+        let selectedState = selection.flatMap { id in
+            rows.first(where: { $0.folder.id == id })?.folder.indexState
+        }
+        let shouldLoadContents: Bool
+        if forceBrowserRefresh {
+            shouldLoadContents = true
+        } else if let previousContents, let selection,
+                  previousContents.folder.id == selection,
+                  previousContents.folder.indexState == .indexed,
+                  selectedState == .indexed {
+            // Another folder finished: this indexed folder's contents are
+            // unchanged, so avoid re-decoding a potentially large item list.
+            shouldLoadContents = false
+        } else {
+            shouldLoadContents = true
+        }
+        guard shouldLoadContents else {
+            return LoadedWorkspace(
+                snapshot: snapshot,
+                rows: rows,
+                selection: selection,
+                contents: .unchanged,
+                browserError: nil
+            )
+        }
+        do {
+            let contents: FolderContents?
+            if let selection {
+                contents = try environment.getFolderContents.execute(folderID: selection)
+            } else {
+                contents = nil
+            }
+            return LoadedWorkspace(
+                snapshot: snapshot,
+                rows: rows,
+                selection: selection,
+                contents: .loaded(contents),
+                browserError: nil
+            )
+        } catch {
+            return LoadedWorkspace(
+                snapshot: snapshot,
+                rows: rows,
+                selection: nil,
+                contents: .loaded(nil),
+                browserError: mapBrowserError(error)
+            )
+        }
+    }
+
+    private static func mapBrowserError(_ error: Error) -> AppModel.BrowserError {
+        if let catalogError = error as? CatalogError,
+           case .folderNotFound = catalogError {
+            return .folderNotFound
+        }
+        return .loadFailed
+    }
+}
