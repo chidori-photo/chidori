@@ -19,10 +19,10 @@ Feature: Browse partial indexed results
 
   @ui
   Scenario: Partial results are shown while indexing continues
-    Given a folder is indexing and already has indexed items
-    When the user views that folder
-    Then it is labeled as indexing
-    And the already indexed items remain visible
+    Given one folder is already indexed with items and another folder is still indexing
+    When the user views the indexed folder
+    Then its items remain visible while the job runs
+    And the other folder is labeled Indexing
     And coverage stays marked as partial until the job finishes
 
   @ui

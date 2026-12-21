@@ -572,6 +572,10 @@ private struct UnexpectedFailure: Error {}
     #expect(LibrarySummaryText.jobStatusText(
         IndexJob(id: 1, rootID: 1, scope: .everything, status: .interrupted)
     ).contains("paused"))
+    #expect(LibrarySummaryText.folderStateText(.notIndexed) == "Not indexed")
+    #expect(LibrarySummaryText.folderStateText(.indexing) == "Indexing")
+    #expect(LibrarySummaryText.folderStateText(.indexed) == "Indexed")
+    #expect(LibrarySummaryText.folderStateText(.stale) == "Stale")
     #expect(AppModel.IndexingActionError.volumeDisconnected.userMessage.contains("Reconnect"))
     #expect(AppModel.IndexingActionError.volumeUnavailable.userMessage.contains("Mount it"))
     #expect(AppModel.IndexingActionError.folderLocation(.volumeNotMounted).userMessage.contains("Mount it"))
@@ -1036,9 +1040,9 @@ private final class SlowPathDecoder: ImageDecoder, @unchecked Sendable {
             && model.folderRows.contains { $0.folder.path.displayPath == "Library/Photos" }
     }
     #expect(model.isIndexing)
-    #expect(model.folderContents?.folder.indexState == .indexing)
+    #expect(model.folderContents?.folder.indexState == .indexed)
     #expect(model.folderContents?.items.map(\.displayName) == ["root.jpg"])
-    let partial = try #require(try environment.getIndexCoverage.execute())
+    let partial = try environment.getIndexCoverage.execute()
     #expect(partial.isPartial)
     #expect(partial.indexedFolderCount == 1)
     #expect(partial.indexingFolderCount == 1)

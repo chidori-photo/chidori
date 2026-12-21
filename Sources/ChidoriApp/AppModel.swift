@@ -272,6 +272,32 @@ final class AppModel {
 
     /// Selects one known folder and loads its current cataloged items.
     func selectFolder(_ folderID: Int64) async {
+        guard let environment else {
+            return
+        }
+        loadGeneration += 1
+        let generation = loadGeneration
+        do {
+            let contents = try await Task.detached(priority: .userInitiated) {
+                try environment.getFolderContents.execute(folderID: folderID)
+            }.value
+            guard generation == loadGeneration else {
+                return
+            }
+            selectedFolderID = folderID
+            folderContents = contents
+            browserError = nil
+        } catch {
+            guard generation == loadGeneration else {
+                return
+            }
+            if let catalogError = error as? CatalogError,
+               case .folderNotFound = catalogError {
+                browserError = .folderNotFound
+            } else {
+                browserError = .loadFailed
+            }
+        }
     }
 
     private func runIndexing(
@@ -389,24 +415,106 @@ final class AppModel {
     private func loadLibrary(using environment: AppEnvironment) async {
         loadGeneration += 1
         let generation = loadGeneration
+        let preferredSelection = selectedFolderID
         do {
-            let snapshot = try await Task.detached(priority: .userInitiated) {
-                try environment.getLibrarySnapshot.execute()
+            let workspace = try await Task.detached(priority: .userInitiated) {
+                try Self.loadWorkspace(
+                    using: environment,
+                    preferredSelection: preferredSelection
+                )
             }.value
             guard generation == loadGeneration else {
                 return
             }
-            if snapshot.volumeStatus?.availability == .available,
+            if workspace.snapshot.volumeStatus?.availability == .available,
                let error = indexingError,
                error.isVolumeAvailabilityError {
                 indexingError = nil
             }
-            libraryState = snapshot.rootFolder == nil ? .noRootFolder : .ready(snapshot)
+            libraryState = workspace.snapshot.rootFolder == nil
+                ? .noRootFolder
+                : .ready(workspace.snapshot)
+            folderRows = workspace.rows
+            selectedFolderID = workspace.selection
+            folderContents = workspace.contents
+            browserError = workspace.browserError
+            if workspace.snapshot.rootFolder == nil {
+                folderRows = []
+                selectedFolderID = nil
+                folderContents = nil
+                browserError = nil
+            }
         } catch {
             guard generation == loadGeneration else {
                 return
             }
             libraryState = .failed(.catalogReadFailed)
+        }
+    }
+
+    private struct LoadedWorkspace: Sendable {
+        let snapshot: LibrarySnapshot
+        let rows: [LibraryFolderRow]
+        let selection: Int64?
+        let contents: FolderContents?
+        let browserError: BrowserError?
+    }
+
+    /// Loads the snapshot and, when a root exists, the folder list and the
+    /// selected folder's current items. Runs off the main actor.
+    nonisolated private static func loadWorkspace(
+        using environment: AppEnvironment,
+        preferredSelection: Int64?
+    ) throws -> LoadedWorkspace {
+        let snapshot = try environment.getLibrarySnapshot.execute()
+        guard snapshot.rootFolder != nil else {
+            return LoadedWorkspace(
+                snapshot: snapshot,
+                rows: [],
+                selection: nil,
+                contents: nil,
+                browserError: nil
+            )
+        }
+        var loadedRows: [LibraryFolderRow] = []
+        do {
+            loadedRows = try environment.getLibraryFolders.execute()
+            let selection: Int64?
+            if let preferredSelection,
+               loadedRows.contains(where: { $0.folder.id == preferredSelection }) {
+                selection = preferredSelection
+            } else {
+                selection = loadedRows.first(where: { $0.depth == 0 })?.folder.id
+                    ?? loadedRows.first?.folder.id
+            }
+            let contents: FolderContents?
+            if let selection {
+                contents = try environment.getFolderContents.execute(folderID: selection)
+            } else {
+                contents = nil
+            }
+            return LoadedWorkspace(
+                snapshot: snapshot,
+                rows: loadedRows,
+                selection: selection,
+                contents: contents,
+                browserError: nil
+            )
+        } catch {
+            let browserError: BrowserError
+            if let catalogError = error as? CatalogError,
+               case .folderNotFound = catalogError {
+                browserError = .folderNotFound
+            } else {
+                browserError = .loadFailed
+            }
+            return LoadedWorkspace(
+                snapshot: snapshot,
+                rows: loadedRows,
+                selection: nil,
+                contents: nil,
+                browserError: browserError
+            )
         }
     }
 }
