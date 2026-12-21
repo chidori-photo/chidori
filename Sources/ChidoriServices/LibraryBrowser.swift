@@ -186,7 +186,10 @@ public struct GetFolderContentsPage: Sendable {
     public func execute(folderID: Int64) throws -> FolderContents {
         let result = try GetFolderIDSnapshot(store: store).execute(folderID: folderID)
         let pageIDs = Array(result.snapshot.itemIDs.prefix(pageSize))
-        let items = try GetMediaItems(store: store).execute(ids: pageIDs)
+        let items = try GetMediaItems(store: store).execute(ids: pageIDs).filter {
+            $0.folderID == result.folder.id
+                && $0.path.isDirectChild(of: result.folder.path)
+        }
         return FolderContents(
             folder: result.folder,
             snapshot: result.snapshot,

@@ -20,8 +20,10 @@ struct ThumbnailGridView: NSViewRepresentable {
     let model: AppModel
     let folderID: Int64
     let snapshot: MediaIDSnapshot?
+    let snapshotRevision: Int
     let items: [MediaItem]
     let states: [Int64: ThumbnailState]
+    let unavailableItemIDs: Set<Int64>
     let selectedItemID: Int64?
     let layout: ThumbnailGridViewLayout
     let thumbnailSize: Double
@@ -31,8 +33,10 @@ struct ThumbnailGridView: NSViewRepresentable {
         model: AppModel,
         folderID: Int64,
         snapshot: MediaIDSnapshot? = nil,
+        snapshotRevision: Int = 0,
         items: [MediaItem],
         states: [Int64: ThumbnailState],
+        unavailableItemIDs: Set<Int64> = [],
         accessibilityLabel: String,
         selectedItemID: Int64? = nil,
         layout: ThumbnailGridViewLayout = .grid,
@@ -41,8 +45,10 @@ struct ThumbnailGridView: NSViewRepresentable {
         self.model = model
         self.folderID = folderID
         self.snapshot = snapshot
+        self.snapshotRevision = snapshotRevision
         self.items = items
         self.states = states
+        self.unavailableItemIDs = unavailableItemIDs
         self.selectedItemID = selectedItemID
         self.layout = layout
         self.thumbnailSize = thumbnailSize
@@ -96,8 +102,10 @@ struct ThumbnailGridView: NSViewRepresentable {
         context.coordinator.update(
             folderID: folderID,
             snapshot: snapshot,
+            snapshotRevision: snapshotRevision,
             items: items,
             states: states,
+            unavailableItemIDs: unavailableItemIDs,
             selectedItemID: selectedItemID,
             thumbnailSize: thumbnailSize,
             accessibilityLabel: accessibilityLabel
@@ -109,8 +117,10 @@ struct ThumbnailGridView: NSViewRepresentable {
         context.coordinator.update(
             folderID: folderID,
             snapshot: snapshot,
+            snapshotRevision: snapshotRevision,
             items: items,
             states: states,
+            unavailableItemIDs: unavailableItemIDs,
             selectedItemID: selectedItemID,
             thumbnailSize: thumbnailSize,
             accessibilityLabel: accessibilityLabel
@@ -133,11 +143,13 @@ struct ThumbnailGridView: NSViewRepresentable {
         private var itemsByID: [Int64: MediaItem] = [:]
         private var states: [Int64: ThumbnailState] = [:]
         private var selectedItemID: Int64?
-        private var selectedIndexPath: IndexPath?
+        private(set) var selectedIndexPath: IndexPath?
         private var isApplyingSelection = false
         private var requestedItemIDs: Set<Int64> = []
         private var prefetchedItemIDs: [Int: Int64] = [:]
         private var thumbnailSide: Double = ThumbnailGridMetrics.filmstripSide
+        private var snapshotRevision = 0
+        private var unavailableItemIDs: Set<Int64> = []
         private var accessibilityLabel = ""
 
         init(model: AppModel, isHorizontal: Bool = false) {
@@ -149,12 +161,15 @@ struct ThumbnailGridView: NSViewRepresentable {
         func update(
             folderID: Int64,
             snapshot: MediaIDSnapshot? = nil,
+            snapshotRevision: Int = 0,
             items: [MediaItem],
             states: [Int64: ThumbnailState],
+            unavailableItemIDs: Set<Int64> = [],
             selectedItemID: Int64?,
             thumbnailSize: Double = ThumbnailGridMetrics.defaultSide,
             accessibilityLabel: String
         ) {
+            let revisionChanged = self.snapshotRevision != snapshotRevision
             let newIDs = snapshot?.itemIDs ?? items.map(\.id)
             var newItemsByID: [Int64: MediaItem] = [:]
             newItemsByID.reserveCapacity(items.count)
@@ -175,6 +190,8 @@ struct ThumbnailGridView: NSViewRepresentable {
             self.itemIDs = newIDs
             self.itemsByID = newItemsByID
             self.states = states
+            self.snapshotRevision = snapshotRevision
+            self.unavailableItemIDs = unavailableItemIDs
             self.selectedItemID = selectedItemID
             self.accessibilityLabel = accessibilityLabel
             guard let collectionView else {
@@ -190,7 +207,7 @@ struct ThumbnailGridView: NSViewRepresentable {
                 flowLayout.invalidateLayout()
             }
             collectionView.setAccessibilityLabel(accessibilityLabel)
-            if folderChanged || countChanged {
+            if folderChanged || countChanged || revisionChanged {
                 if folderChanged {
                     prefetchedItemIDs.removeAll()
                     requestedItemIDs.removeAll()
@@ -224,6 +241,8 @@ struct ThumbnailGridView: NSViewRepresentable {
                     } else if state == .unavailable {
                         cancelThumbnail(for: item.id, priority: .visible)
                     }
+                } else if unavailableItemIDs.contains(itemID) {
+                    cell.configureUnavailable(itemID: itemID, thumbnailSide: thumbnailSide)
                 } else {
                     cell.configurePlaceholder(itemID: itemID, thumbnailSide: thumbnailSide)
                     missingIDs.append(itemID)
@@ -349,6 +368,8 @@ struct ThumbnailGridView: NSViewRepresentable {
                 if states[item.id] == nil {
                     requestThumbnail(item, priority: .visible)
                 }
+            } else if unavailableItemIDs.contains(itemID) {
+                cell.configureUnavailable(itemID: itemID, thumbnailSide: thumbnailSide)
             } else {
                 cell.configurePlaceholder(itemID: itemID, thumbnailSide: thumbnailSide)
                 requestItems(for: [itemID])
@@ -378,7 +399,7 @@ struct ThumbnailGridView: NSViewRepresentable {
                 prefetchedItemIDs[indexPath.item] = itemID
                 if let item = itemsByID[itemID] {
                     requestThumbnail(item, priority: .prefetch)
-                } else {
+                } else if !unavailableItemIDs.contains(itemID) {
                     missingIDs.append(itemID)
                 }
             }
@@ -452,6 +473,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var thumbnailWidthConstraint: NSLayoutConstraint?
     private var thumbnailHeightConstraint: NSLayoutConstraint?
     private var configuredPlaceholderID: Int64?
+    private var configuredUnavailableID: Int64?
     private(set) var representedItemID: Int64?
 
     override var isSelected: Bool {
@@ -531,6 +553,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             return
         }
         configuredPlaceholderID = itemID
+        configuredUnavailableID = nil
         configuredItem = nil
         configuredState = nil
         configuredSide = thumbnailSide
@@ -546,6 +569,34 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         view.setAccessibilityLabel("Loading media item")
     }
 
+    /// Shows a terminal unavailable tile when metadata cannot be loaded for a
+    /// snapshot ID (catalog read failure or a vanished row).
+    func configureUnavailable(
+        itemID: Int64,
+        thumbnailSide: Double = ThumbnailGridMetrics.filmstripSide
+    ) {
+        if configuredUnavailableID == itemID,
+           configuredItem == nil,
+           configuredSide == thumbnailSide {
+            return
+        }
+        configuredUnavailableID = itemID
+        configuredPlaceholderID = nil
+        configuredItem = nil
+        configuredState = nil
+        configuredSide = thumbnailSide
+        thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
+        thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)
+        representedItemID = itemID
+        thumbnailView.image = placeholderImage(symbol: "exclamationmark.triangle")
+        nameLabel.stringValue = "Unavailable"
+        stateLabel.stringValue = ""
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.group)
+        updateSelectionAppearance()
+        view.setAccessibilityLabel("Unavailable media item")
+    }
+
     func configure(
         item: MediaItem,
         state: ThumbnailState?,
@@ -555,12 +606,14 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         if configuredItem == item,
            configuredState == state,
            configuredPlaceholderID == nil,
+           configuredUnavailableID == nil,
            configuredSide == thumbnailSide {
             return
         }
         configuredItem = item
         configuredState = state
         configuredPlaceholderID = nil
+        configuredUnavailableID = nil
         configuredSide = thumbnailSide
         thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
         thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)

@@ -164,7 +164,11 @@ extension AppModel {
         thumbnailLoadedBytes = 0
         thumbnailStates.removeAll()
         selectedItemID = nil
+        itemLoadFlushTask?.cancel()
+        itemLoadFlushTask = nil
+        queuedItemLoadIDs.removeAll()
         pendingItemLoads.removeAll()
+        unavailableItemIDs.removeAll()
         itemLoadGeneration += 1
     }
 

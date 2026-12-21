@@ -11,6 +11,7 @@ extension AppModel {
         guard let environment else {
             return
         }
+        unavailableItemIDs.removeAll()
         await loadLibrary(
             using: environment,
             forceBrowserRefresh: true,
@@ -41,12 +42,13 @@ extension AppModel {
             guard generation == selectionGeneration else {
                 return
             }
-            if folderContents?.folder.id != contents.folder.id {
+            let nextContents = preservingLoadedPages(in: contents)
+            if folderContents?.folder.id != nextContents.folder.id {
                 clearThumbnailState()
             }
-            setFolderContents(contents)
+            setFolderContents(nextContents)
             browserError = nil
-            if contents.folder.indexState == .indexed {
+            if nextContents.folder.indexState == .indexed {
                 await rescanFolderOnOpen(folderID, using: environment)
             }
         } catch {
@@ -111,17 +113,22 @@ extension AppModel {
                     } else if case .loaded(let contents) = workspace.contents {
                         // Keep any selection error banner visible until a
                         // successful selection or explicit refresh clears it.
-                        if let contents, let previous = folderContents,
-                           previous.folder.id == contents.folder.id {
-                            invalidateChangedThumbnails(
-                                previousItems: previous.items,
-                                newItems: contents.items
-                            )
-                            if forceBrowserRefresh {
-                                clearUnavailableThumbnailStates()
+                        if let contents {
+                            let nextContents = preservingLoadedPages(in: contents)
+                            if let previous = folderContents,
+                               previous.folder.id == nextContents.folder.id {
+                                invalidateChangedThumbnails(
+                                    previousItems: previous.items,
+                                    newItems: nextContents.items
+                                )
+                                if forceBrowserRefresh {
+                                    clearUnavailableThumbnailStates()
+                                }
                             }
+                            setFolderContents(nextContents)
+                        } else {
+                            setFolderContents(nil)
                         }
-                        setFolderContents(contents)
                     }
                 }
                 return
@@ -158,13 +165,14 @@ extension AppModel {
                     }
                 case .loaded(let loadedContents):
                     if let loadedContents {
+                        let nextContents = preservingLoadedPages(in: loadedContents)
                         if let previous = folderContents {
-                            if previous.folder.id != loadedContents.folder.id {
+                            if previous.folder.id != nextContents.folder.id {
                                 clearThumbnailState()
                             } else {
                                 invalidateChangedThumbnails(
                                     previousItems: previous.items,
-                                    newItems: loadedContents.items
+                                    newItems: nextContents.items
                                 )
                                 if forceBrowserRefresh {
                                     clearUnavailableThumbnailStates()
@@ -173,10 +181,11 @@ extension AppModel {
                         } else if forceBrowserRefresh {
                             clearThumbnailState()
                         }
+                        setFolderContents(nextContents)
                     } else {
                         clearThumbnailState()
+                        setFolderContents(nil)
                     }
-                    setFolderContents(loadedContents)
                 }
                 if clearBrowserError {
                     browserError = nil

@@ -96,3 +96,71 @@ private func assertPagedContentsContract<C: CatalogStore & CatalogWriter>(
     #expect(contents.snapshot.itemIDs == contents.items.map(\.id))
     #expect(contents.items.map(\.displayName) == ["a.jpg", "b.jpg", "c.jpg", "e.jpg", "z.jpg"])
 }
+
+private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
+    let base: FakeCatalog
+    let foreignID: Int64
+    let dropID: Int64
+
+    init(base: FakeCatalog, foreignID: Int64, dropID: Int64) {
+        self.base = base
+        self.foreignID = foreignID
+        self.dropID = dropID
+    }
+
+    func rootFolder() throws -> RootFolder? { try base.rootFolder() }
+    func volume(matching identity: VolumeIdentity) throws -> Volume? {
+        try base.volume(matching: identity)
+    }
+    func volume(id: Int64) throws -> Volume? { try base.volume(id: id) }
+    func folder(id: Int64) throws -> Folder? { try base.folder(id: id) }
+    func folders() throws -> [Folder] { try base.folders() }
+    func folderIndexStateCounts() throws -> [IndexState: Int] {
+        try base.folderIndexStateCounts()
+    }
+    func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
+        try base.mediaItems(inFolder: folderID)
+    }
+    func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64] {
+        var ids = try base.mediaItemIDs(inFolder: folderID)
+        if !ids.contains(foreignID) { ids.append(foreignID) }
+        return ids
+    }
+    func mediaItems(ids: [Int64]) throws -> [MediaItem] {
+        try base.mediaItems(ids: ids).filter { $0.id != dropID }
+    }
+    func activeIndexJob() throws -> IndexJob? { try base.activeIndexJob() }
+}
+
+@Test func pagedContentsFilterForeignItemsAndTolerateRowRemovalBetweenReads() throws {
+    let fake = FakeCatalog()
+    let root = try pagedRoot(fake)
+    let rootFolder = Folder(
+        id: root.id,
+        volumeID: root.volumeID,
+        parentID: nil,
+        path: root.path,
+        indexState: root.indexState
+    )
+    let child = try fake.upsertFolder(
+        volumeID: root.volumeID,
+        parentID: root.id,
+        path: try RelativePath("Library/Child"),
+        indexState: .indexed
+    )
+    try fake.upsertMediaItems([
+        try pagedDraft(folder: rootFolder, name: "a.jpg", key: 1),
+        try pagedDraft(folder: rootFolder, name: "b.jpg", key: 2),
+        try pagedDraft(folder: child, name: "child.jpg", key: 3),
+    ])
+    let rootItems = try fake.mediaItems(inFolder: root.id)
+    let childID = try #require(try fake.mediaItems(inFolder: child.id).first?.id)
+    let dropID = try #require(rootItems.first?.id)
+    let store = MutatedPageStore(base: fake, foreignID: childID, dropID: dropID)
+
+    let page = try GetFolderContentsPage(store: store, pageSize: 10)
+        .execute(folderID: root.id)
+    #expect(page.snapshot.itemIDs.count == 3)
+    #expect(page.items.map(\.displayName) == ["b.jpg"])
+    #expect(page.items.allSatisfy { $0.folderID == root.id })
+}
