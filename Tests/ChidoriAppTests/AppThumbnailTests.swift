@@ -236,6 +236,19 @@ import ChidoriServices
     #expect(model.thumbnailStates.isEmpty)
 }
 
+@Test func environmentMapsThumbnailCacheCreationFailureToStartupError() throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let blocker = directory.appendingPathComponent("blocker")
+    try Data("x".utf8).write(to: blocker)
+    #expect(throws: AppStartupError.thumbnailCacheUnavailable) {
+        _ = try makeTestEnvironment(
+            databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+            thumbnailCacheDirectoryURL: blocker.appendingPathComponent("Cache/Chidori")
+        )
+    }
+}
+
 @MainActor
 @Test func thumbnailCellHasAccessibleLabelsForEachState() throws {
     let metadata = try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
