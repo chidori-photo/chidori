@@ -2,10 +2,13 @@ import ChidoriDomain
 
 /// Runs queued or interrupted catalog index jobs against the mounted volume.
 ///
-/// The actor owns the only indexing loop, so folder listings, decoder calls and
-/// catalog writes are serialized. Each folder is processed parent-first: its
-/// direct child folders are registered as `indexing`, its regular media files
-/// are decoded and upserted in bounded batches, and then the folder is marked
+/// The actor owns the only indexing loop, so folder listings and catalog writes
+/// are serialized. Photo/video metadata reads run concurrently up to
+/// `metadataConcurrency` within a folder, because SMB metadata latency is
+/// per-file and serial reads would take hours for a large library. Each folder
+/// is processed parent-first: its direct child folders are registered as
+/// `indexing`, its regular media files are decoded and upserted in bounded
+/// batches in deterministic entry order, and then the folder is marked
 /// `indexed`. On cancellation or failure the running job is interrupted so
 /// in-progress folders become `stale` and a later call resumes unfinished
 /// folders without re-walking already indexed ones.
@@ -13,6 +16,17 @@ public actor CatalogIndexer {
     private struct FolderIndexResult {
         let mediaCount: Int
         let discoveredFolders: [Folder]
+    }
+
+    private struct MediaIndexWork: Sendable {
+        let entry: FileEntry
+        let relativePath: RelativePath
+        let absolutePath: String
+    }
+
+    private struct ResolvedMedia: Sendable {
+        let kind: MediaKind
+        let metadata: TechnicalMetadata
     }
 
     private let store: any CatalogStore
@@ -23,12 +37,16 @@ public actor CatalogIndexer {
     private let contentHasher: any ContentHasher
     private let clock: any CatalogClock
     private let batchSize: Int
+    private let metadataConcurrency: Int
     private var randomGenerator: SplitMix64
 
     /// Creates an indexer with injected I/O, clock and deterministic random seed.
     ///
     /// `randomSeed` seeds SplitMix64 for new item random keys; existing items
-    /// keep their persisted keys on upsert. `batchSize` is clamped to at least 1.
+    /// keep their persisted keys on upsert. `batchSize` and
+    /// `metadataConcurrency` are clamped to at least 1. The production app uses
+    /// the default bounded concurrency of 8; tests inject 1 when they depend on
+    /// serial call order.
     public init(
         store: any CatalogStore,
         writer: any CatalogWriter,
@@ -38,7 +56,8 @@ public actor CatalogIndexer {
         contentHasher: any ContentHasher,
         clock: any CatalogClock,
         randomSeed: UInt64,
-        batchSize: Int = 200
+        batchSize: Int = 200,
+        metadataConcurrency: Int = 8
     ) {
         self.store = store
         self.writer = writer
@@ -48,6 +67,7 @@ public actor CatalogIndexer {
         self.contentHasher = contentHasher
         self.clock = clock
         self.batchSize = max(1, batchSize)
+        self.metadataConcurrency = max(1, metadataConcurrency)
         self.randomGenerator = SplitMix64(seed: randomSeed)
     }
 
@@ -129,6 +149,7 @@ public actor CatalogIndexer {
                     mountPath: mountPath,
                     volume: volume
                 )
+                try Task.checkCancellation()
                 _ = try writer.markFolderIndexed(folderID: folder.id)
                 processedFolders += 1
                 mediaCount += contents.mediaCount
@@ -417,12 +438,14 @@ public actor CatalogIndexer {
             let key = disk.path.canonicalKey
             let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
             if let matched = matchedItemByNewKey[key] {
-                let resolved = try await resolveMedia(
+                let resolved = try await Self.resolveMedia(
                     entryName: disk.entry.name,
                     absolutePath: absolutePath,
                     folderID: folder.id,
                     volume: volume,
-                    mountPath: mountPath
+                    mountPath: mountPath,
+                    decoder: decoder,
+                    mountResolver: mountResolver
                 )
                 let candidate = try MediaItem(
                     id: matched.id,
@@ -449,12 +472,14 @@ public actor CatalogIndexer {
                     || existing.fileSize != disk.fileSize
                     || existing.modifiedAt != disk.modifiedAt
                 if changed {
-                    let resolved = try await resolveMedia(
+                    let resolved = try await Self.resolveMedia(
                         entryName: disk.entry.name,
                         absolutePath: absolutePath,
                         folderID: folder.id,
                         volume: volume,
-                        mountPath: mountPath
+                        mountPath: mountPath,
+                        decoder: decoder,
+                        mountResolver: mountResolver
                     )
                     drafts.append(try MediaItemDraft(
                         volumeID: volume.id,
@@ -490,12 +515,14 @@ public actor CatalogIndexer {
                     ))
                 }
             } else {
-                let resolved = try await resolveMedia(
+                let resolved = try await Self.resolveMedia(
                     entryName: disk.entry.name,
                     absolutePath: absolutePath,
                     folderID: folder.id,
                     volume: volume,
-                    mountPath: mountPath
+                    mountPath: mountPath,
+                    decoder: decoder,
+                    mountResolver: mountResolver
                 )
                 drafts.append(try MediaItemDraft(
                     volumeID: volume.id,
@@ -557,7 +584,12 @@ public actor CatalogIndexer {
         } catch is CancellationError {
             throw CancellationError()
         } catch ContentHashingError.unavailable {
-            try ensureStillMounted(volume: volume, mountPath: mountPath, folderID: folderID)
+            try Self.ensureStillMounted(
+                volume: volume,
+                mountPath: mountPath,
+                folderID: folderID,
+                mountResolver: mountResolver
+            )
             throw IndexingError.volumeDisconnected(folderID: folderID)
         } catch {
             return nil
@@ -624,43 +656,102 @@ public actor CatalogIndexer {
             discoveredFolders.append(child)
         }
 
+        let mediaWork: [MediaIndexWork] = sortedEntries.compactMap { entry in
+            guard entry.kind == .regularFile, !EntryClassifier.isJunk(name: entry.name) else {
+                return nil
+            }
+            guard let relativePath = Self.childPath(of: folder.path, component: entry.name) else {
+                return nil
+            }
+            return MediaIndexWork(
+                entry: entry,
+                relativePath: relativePath,
+                absolutePath: Self.absolutePath(mountPath: mountPath, relative: relativePath)
+            )
+        }
+
         var drafts: [MediaItemDraft] = []
         drafts.reserveCapacity(min(batchSize, 1024))
         var mediaCount = 0
-        for entry in sortedEntries {
+        // Bound in-flight metadata reads and the number resolved before a batch
+        // flush. Results are reassembled in entry order so drafts, random keys
+        // and batch boundaries stay deterministic.
+        let chunkLimit = max(1, min(metadataConcurrency, batchSize))
+        let decoder = self.decoder
+        let mountResolver = self.mountResolver
+        var workIndex = 0
+        while workIndex < mediaWork.count {
             try Task.checkCancellation()
-            guard entry.kind == .regularFile, !EntryClassifier.isJunk(name: entry.name) else {
-                continue
+            let end = min(workIndex + chunkLimit, mediaWork.count)
+            let chunk = Array(mediaWork[workIndex..<end])
+            // Child failures are returned as outcomes instead of throwing out
+            // of the group, so successful entries before a failure can still
+            // fill and flush a batch in entry order like serial indexing.
+            let outcomes: [(Int, Result<ResolvedMedia, any Error>)] = await withTaskGroup(
+                of: (Int, Result<ResolvedMedia, any Error>).self
+            ) { group in
+                for (offset, work) in chunk.enumerated() {
+                    group.addTask {
+                        do {
+                            try Task.checkCancellation()
+                            let media = try await Self.resolveMedia(
+                                entryName: work.entry.name,
+                                absolutePath: work.absolutePath,
+                                folderID: folder.id,
+                                volume: volume,
+                                mountPath: mountPath,
+                                decoder: decoder,
+                                mountResolver: mountResolver
+                            )
+                            return (offset, .success(media))
+                        } catch {
+                            return (offset, .failure(error))
+                        }
+                    }
+                }
+                var results: [(Int, Result<ResolvedMedia, any Error>)] = []
+                results.reserveCapacity(chunk.count)
+                for await result in group {
+                    results.append(result)
+                }
+                return results.sorted { $0.0 < $1.0 }
             }
-            guard let relativePath = Self.childPath(of: folder.path, component: entry.name) else {
-                continue
+            // A decoder may ignore cancellation while a synchronous read is in
+            // flight; check before reassembling/flushing so a paused job never
+            // marks the current folder indexed afterwards.
+            if Task.isCancelled {
+                throw CancellationError()
             }
-            let absolutePath = Self.absolutePath(mountPath: mountPath, relative: relativePath)
-            let resolved = try await resolveMedia(
-                entryName: entry.name,
-                absolutePath: absolutePath,
-                folderID: folder.id,
-                volume: volume,
-                mountPath: mountPath
-            )
-            let draft = try MediaItemDraft(
-                volumeID: volume.id,
-                folderID: folder.id,
-                kind: resolved.kind,
-                path: relativePath,
-                randomKey: randomGenerator.nextRandomKey(),
-                metadata: resolved.metadata,
-                fileSize: max(0, entry.fileSize ?? 0),
-                modifiedAt: entry.modifiedAt ?? 0,
-                dateAdded: clock.nowMilliseconds(),
-                isProvisional: existingItemsByKey[relativePath.canonicalKey]?.isProvisional ?? false
-            )
-            drafts.append(draft)
-            if drafts.count >= batchSize {
-                try writer.upsertMediaItems(drafts)
-                mediaCount += drafts.count
-                drafts.removeAll(keepingCapacity: true)
+            for (offset, outcome) in outcomes {
+                try Task.checkCancellation()
+                let media: ResolvedMedia
+                switch outcome {
+                case .success(let resolved):
+                    media = resolved
+                case .failure(let error):
+                    throw error
+                }
+                let work = chunk[offset]
+                let draft = try MediaItemDraft(
+                    volumeID: volume.id,
+                    folderID: folder.id,
+                    kind: media.kind,
+                    path: work.relativePath,
+                    randomKey: randomGenerator.nextRandomKey(),
+                    metadata: media.metadata,
+                    fileSize: max(0, work.entry.fileSize ?? 0),
+                    modifiedAt: work.entry.modifiedAt ?? 0,
+                    dateAdded: clock.nowMilliseconds(),
+                    isProvisional: existingItemsByKey[work.relativePath.canonicalKey]?.isProvisional ?? false
+                )
+                drafts.append(draft)
+                if drafts.count >= batchSize {
+                    try writer.upsertMediaItems(drafts)
+                    mediaCount += drafts.count
+                    drafts.removeAll(keepingCapacity: true)
+                }
             }
+            workIndex = end
         }
         if !drafts.isEmpty {
             try writer.upsertMediaItems(drafts)
@@ -669,42 +760,54 @@ public actor CatalogIndexer {
         return FolderIndexResult(mediaCount: mediaCount, discoveredFolders: discoveredFolders)
     }
 
-    private func resolveMedia(
+    private static func resolveMedia(
         entryName: String,
         absolutePath: String,
         folderID: Int64,
         volume: Volume,
-        mountPath: String
-    ) async throws -> (kind: MediaKind, metadata: TechnicalMetadata) {
+        mountPath: String,
+        decoder: any ImageDecoder,
+        mountResolver: any VolumeMountResolver
+    ) async throws -> ResolvedMedia {
         switch EntryClassifier.mediaKind(forFileName: entryName) {
         case .photo:
             do {
                 let metadata = try await decoder.photoMetadata(atPath: absolutePath)
-                return (.photo, .photo(metadata))
+                return ResolvedMedia(kind: .photo, metadata: .photo(metadata))
             } catch ImageDecodingError.toolUnavailable {
                 throw IndexingError.imageDecoderUnavailable
             } catch is CancellationError {
                 throw CancellationError()
             } catch is ImageDecodingError {
-                try ensureStillMounted(volume: volume, mountPath: mountPath, folderID: folderID)
+                try ensureStillMounted(
+                    volume: volume,
+                    mountPath: mountPath,
+                    folderID: folderID,
+                    mountResolver: mountResolver
+                )
                 // Undecodable or timed-out photos remain visible as unsupported
                 // items instead of disappearing from the catalog.
-                return (.unsupported, .unsupported)
+                return ResolvedMedia(kind: .unsupported, metadata: .unsupported)
             }
         case .video:
             do {
                 let metadata = try await decoder.videoMetadata(atPath: absolutePath)
-                return (.video, .video(metadata))
+                return ResolvedMedia(kind: .video, metadata: .video(metadata))
             } catch ImageDecodingError.toolUnavailable {
                 throw IndexingError.imageDecoderUnavailable
             } catch is CancellationError {
                 throw CancellationError()
             } catch is ImageDecodingError {
-                try ensureStillMounted(volume: volume, mountPath: mountPath, folderID: folderID)
-                return (.unsupported, .unsupported)
+                try ensureStillMounted(
+                    volume: volume,
+                    mountPath: mountPath,
+                    folderID: folderID,
+                    mountResolver: mountResolver
+                )
+                return ResolvedMedia(kind: .unsupported, metadata: .unsupported)
             }
         case .unsupported:
-            return (.unsupported, .unsupported)
+            return ResolvedMedia(kind: .unsupported, metadata: .unsupported)
         }
     }
 
@@ -712,10 +815,11 @@ public actor CatalogIndexer {
     /// the volume is still mounted at the same path; otherwise it may be a
     /// disconnect and must interrupt the job instead of persisting a false
     /// unsupported item.
-    private func ensureStillMounted(
+    private static func ensureStillMounted(
         volume: Volume,
         mountPath: String,
-        folderID: Int64
+        folderID: Int64,
+        mountResolver: any VolumeMountResolver
     ) throws {
         guard VolumeMountPath.resolve(volume, using: mountResolver) == mountPath else {
             throw IndexingError.volumeDisconnected(folderID: folderID)
