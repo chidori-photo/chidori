@@ -1,0 +1,240 @@
+import GRDB
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriPersistence
+
+// Test-only fake: single-threaded use in tests; the real adapter uses GRDB's
+
+extension FakeCatalog {
+    func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
+        var updatedItems = storedMediaItems
+        var nextID = nextMediaItemID
+        for draft in drafts {
+            guard let folder = storedFolders[draft.folderID] else {
+                throw CatalogError.folderNotFound(draft.folderID)
+            }
+            guard folder.volumeID == draft.volumeID else {
+                throw CatalogError.invalidFolder
+            }
+            guard draft.path.isDirectChild(of: folder.path) else {
+                throw CatalogError.invalidMediaItem
+            }
+            if let existing = updatedItems.values.first(where: {
+                $0.volumeID == draft.volumeID && $0.path.canonicalKey == draft.path.canonicalKey
+            }) {
+                guard existing.path.hasSameDisplaySpelling(as: draft.path) else {
+                    throw CatalogError.pathCollision(
+                        volumeID: draft.volumeID,
+                        canonicalKey: draft.path.canonicalKey
+                    )
+                }
+                let fingerprint: ContentFingerprint?
+                if existing.fileSize == draft.fileSize && existing.modifiedAt == draft.modifiedAt {
+                    fingerprint = draft.contentFingerprint ?? existing.contentFingerprint
+                } else {
+                    fingerprint = draft.contentFingerprint
+                }
+                updatedItems[existing.id] = try MediaItem(
+                    id: existing.id,
+                    volumeID: draft.volumeID,
+                    folderID: draft.folderID,
+                    kind: draft.kind,
+                    path: existing.path,
+                    randomKey: existing.randomKey,
+                    metadata: draft.metadata,
+                    fileSize: draft.fileSize,
+                    modifiedAt: draft.modifiedAt,
+                    dateAdded: existing.dateAdded,
+                    contentFingerprint: fingerprint,
+                    isProvisional: draft.isProvisional
+                )
+            } else {
+                let item = try MediaItem(
+                    id: nextID,
+                    volumeID: draft.volumeID,
+                    folderID: draft.folderID,
+                    kind: draft.kind,
+                    path: draft.path,
+                    randomKey: draft.randomKey,
+                    metadata: draft.metadata,
+                    fileSize: draft.fileSize,
+                    modifiedAt: draft.modifiedAt,
+                    dateAdded: draft.dateAdded,
+                    contentFingerprint: draft.contentFingerprint,
+                    isProvisional: draft.isProvisional
+                )
+                updatedItems[nextID] = item
+                nextID += 1
+            }
+        }
+        storedMediaItems = updatedItems
+        nextMediaItemID = nextID
+    }
+
+    func markMediaItemsMissing(ids: [Int64]) throws {
+        var updatedItems = storedMediaItems
+        for id in ids {
+            guard let existing = updatedItems[id] else {
+                throw CatalogError.mediaItemNotFound(id)
+            }
+            updatedItems[id] = try MediaItem(
+                id: existing.id,
+                volumeID: existing.volumeID,
+                folderID: existing.folderID,
+                kind: existing.kind,
+                path: existing.path,
+                randomKey: existing.randomKey,
+                metadata: existing.metadata,
+                fileSize: existing.fileSize,
+                modifiedAt: existing.modifiedAt,
+                dateAdded: existing.dateAdded,
+                contentFingerprint: existing.contentFingerprint,
+                isMissing: true,
+                isProvisional: existing.isProvisional
+            )
+        }
+        storedMediaItems = updatedItems
+    }
+
+    func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
+        var updatedItems = storedMediaItems
+        let adopted = try applyAdoption(
+            item,
+            removingProvisionalID: nil,
+            items: &updatedItems
+        )
+        storedMediaItems = updatedItems
+        return adopted
+    }
+
+    func applyRenameMoveAdoptions(
+        markingMissingIDs: [Int64],
+        adoptions: [RenameMoveAdoption]
+    ) throws -> [MediaItem] {
+        var updatedItems = storedMediaItems
+        for id in markingMissingIDs {
+            guard let existing = updatedItems[id] else {
+                throw CatalogError.mediaItemNotFound(id)
+            }
+            updatedItems[id] = try MediaItem(
+                id: existing.id,
+                volumeID: existing.volumeID,
+                folderID: existing.folderID,
+                kind: existing.kind,
+                path: existing.path,
+                randomKey: existing.randomKey,
+                metadata: existing.metadata,
+                fileSize: existing.fileSize,
+                modifiedAt: existing.modifiedAt,
+                dateAdded: existing.dateAdded,
+                contentFingerprint: existing.contentFingerprint,
+                isMissing: true,
+                isProvisional: existing.isProvisional
+            )
+        }
+        var results: [MediaItem] = []
+        for adoption in adoptions {
+            results.append(try applyAdoption(
+                adoption.item,
+                removingProvisionalID: adoption.removeProvisionalID,
+                items: &updatedItems
+            ))
+        }
+        storedMediaItems = updatedItems
+        return results
+    }
+
+    private func applyAdoption(
+        _ item: MediaItem,
+        removingProvisionalID: Int64?,
+        items: inout [Int64: MediaItem]
+    ) throws -> MediaItem {
+        guard !item.isMissing, !item.isProvisional else {
+            throw CatalogError.invalidMediaItem
+        }
+        guard let existing = items[item.id] else {
+            throw CatalogError.mediaItemNotFound(item.id)
+        }
+        guard existing.isMissing else {
+            throw CatalogError.mediaItemNotMissing(item.id)
+        }
+        guard item.volumeID == existing.volumeID,
+              item.randomKey == existing.randomKey,
+              item.dateAdded == existing.dateAdded else {
+            throw CatalogError.invalidMediaItem
+        }
+        guard let folder = storedFolders[item.folderID] else {
+            throw CatalogError.folderNotFound(item.folderID)
+        }
+        guard folder.volumeID == item.volumeID,
+              item.path.isDirectChild(of: folder.path) else {
+            throw CatalogError.invalidMediaItem
+        }
+        if let removingProvisionalID {
+            guard removingProvisionalID != item.id else {
+                throw CatalogError.invalidMediaItem
+            }
+            guard let provisional = items[removingProvisionalID] else {
+                throw CatalogError.mediaItemNotFound(removingProvisionalID)
+            }
+            guard provisional.isProvisional,
+                  provisional.volumeID == item.volumeID,
+                  provisional.path.canonicalKey == item.path.canonicalKey else {
+                throw CatalogError.invalidMediaItem
+            }
+            guard provisional.path.hasSameDisplaySpelling(as: item.path) else {
+                throw CatalogError.pathCollision(
+                    volumeID: item.volumeID,
+                    canonicalKey: item.path.canonicalKey
+                )
+            }
+        }
+        let excludedProvisionalID = removingProvisionalID ?? -1
+        if items.values.contains(where: {
+            $0.id != item.id
+                && $0.id != excludedProvisionalID
+                && $0.volumeID == item.volumeID
+                && $0.path.canonicalKey == item.path.canonicalKey
+        }) {
+            throw CatalogError.pathCollision(
+                volumeID: item.volumeID,
+                canonicalKey: item.path.canonicalKey
+            )
+        }
+        if let removingProvisionalID {
+            items.removeValue(forKey: removingProvisionalID)
+        }
+        items[item.id] = item
+        return item
+    }
+}
+
+extension FakeCatalog: MediaTestSeeding {
+    func setContentFingerprint(
+        folderID: Int64,
+        canonicalKey: String,
+        fingerprint: ContentFingerprint
+    ) throws {
+        guard let existing = storedMediaItems.values.first(where: {
+            $0.folderID == folderID && $0.path.canonicalKey == canonicalKey
+        }) else {
+            throw CatalogError.storageFailure
+        }
+        storedMediaItems[existing.id] = try MediaItem(
+            id: existing.id,
+            volumeID: existing.volumeID,
+            folderID: existing.folderID,
+            kind: existing.kind,
+            path: existing.path,
+            randomKey: existing.randomKey,
+            metadata: existing.metadata,
+            fileSize: existing.fileSize,
+            modifiedAt: existing.modifiedAt,
+            dateAdded: existing.dateAdded,
+            contentFingerprint: fingerprint,
+            isMissing: existing.isMissing,
+            isProvisional: existing.isProvisional
+        )
+    }
+}
