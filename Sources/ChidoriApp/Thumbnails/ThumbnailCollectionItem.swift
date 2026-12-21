@@ -245,9 +245,8 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         }
     }
 
-    /// Caption line shows a grid state/detail plus the label name; when only a
-    /// label is present, its name is tinted with the label color but never
-    /// conveyed by color alone.
+    /// Caption line shows a grid state/detail plus the label name; the label
+    /// color is a separate swatch and the name carries the meaning.
     private func setCaption(detail: String, label: Label?) {
         stateLabel.stringValue = ColorLabelText.caption(detail: detail, label: label)
         // Keep caption text at the system secondary label color so small text

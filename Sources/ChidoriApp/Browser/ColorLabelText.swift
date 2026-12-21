@@ -70,7 +70,7 @@ extension ChidoriDomain.Label {
         }
     }
 
-    /// AppKit color used to tint the label name in recycled grid cells.
+    /// AppKit color used for the supplementary swatch in recycled grid cells.
     var nsColor: NSColor {
         switch self {
         case .red: return .systemRed
