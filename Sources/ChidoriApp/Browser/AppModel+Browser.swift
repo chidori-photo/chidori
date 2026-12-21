@@ -39,6 +39,7 @@ extension AppModel {
         let previousSelection = folderContents?.folder.id ?? selectedFolderID
         let previousContents = folderContents
         let sortOrder = folderSortOrder
+        let sortRevisionAtStart = sortRevision
         selectedFolderID = folderID
         do {
             let contents = try await Task.detached(priority: .userInitiated) {
@@ -47,7 +48,8 @@ extension AppModel {
                     sortOrder: sortOrder
                 )
             }.value
-            guard generation == selectionGeneration else {
+            guard generation == selectionGeneration,
+                  sortRevision == sortRevisionAtStart else {
                 return
             }
             let nextContents = preservingLoadedPages(in: contents)
@@ -86,6 +88,7 @@ extension AppModel {
         let previousSnapshot = currentSnapshot
         let previousContents = folderContents
         let sortOrder = folderSortOrder
+        let sortRevisionAtStart = sortRevision
         do {
             let workspace = try await Task.detached(priority: .userInitiated) {
                 try LibraryWorkspaceLoader.load(
@@ -97,7 +100,8 @@ extension AppModel {
                     forceBrowserRefresh: forceBrowserRefresh
                 )
             }.value
-            guard generation == loadGeneration else {
+            guard generation == loadGeneration,
+                  sortRevision == sortRevisionAtStart else {
                 return
             }
             if workspace.snapshot.volumeStatus?.availability == .available {

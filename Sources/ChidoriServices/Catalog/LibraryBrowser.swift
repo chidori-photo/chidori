@@ -105,8 +105,9 @@ public struct FolderContents: Equatable, Sendable {
 
 /// Use case: read a folder and its currently cataloged items.
 ///
-/// Items are ordered by canonical path so partial results stay stable while
-/// indexing continues. A missing folder throws `CatalogError.folderNotFound`.
+/// Items are ordered by `sortOrder` (filename by default) so partial results
+/// stay stable while indexing continues. A missing folder throws
+/// `CatalogError.folderNotFound`.
 public struct GetFolderContents: Sendable {
     private let store: any CatalogStore
 
@@ -147,8 +148,9 @@ public struct FolderIDSnapshot: Equatable, Sendable {
 
 /// Use case: read a folder and the ordered immutable item ID snapshot.
 ///
-/// IDs come from the catalog store already ordered by canonical path then item
-/// ID. Corrupt stored IDs map to `CatalogError.invalidStoredData`.
+/// IDs come from the catalog store already ordered by `sortOrder` (canonical
+/// filename then item ID by default). Corrupt stored IDs map to
+/// `CatalogError.invalidStoredData`.
 public struct GetFolderIDSnapshot: Sendable {
     private let store: any CatalogStore
 
@@ -173,8 +175,8 @@ public struct GetFolderIDSnapshot: Sendable {
     }
 }
 
-/// Use case: load a folder's full ID snapshot and one canonical-order page
-/// of media item models for the grid/filmstrip.
+/// Use case: load a folder's full ID snapshot and one sorted page of media
+/// item models for the grid/filmstrip.
 public struct GetFolderContentsPage: Sendable {
     private let store: any CatalogStore
     private let pageSize: Int

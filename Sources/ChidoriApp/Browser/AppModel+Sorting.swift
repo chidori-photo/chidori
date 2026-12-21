@@ -37,7 +37,7 @@ extension AppModel {
             sortError = nil
             return
         }
-        guard let folderID = folderContents?.folder.id ?? selectedFolderID else {
+        guard let folderID = selectedFolderID ?? folderContents?.folder.id else {
             folderSortOrder = order
             sortPreferenceStore.save(order)
             sortError = nil
@@ -45,7 +45,9 @@ extension AppModel {
         }
         isUpdatingSort = true
         defer { isUpdatingSort = false }
+        sortRevision += 1
         let generation = selectionGeneration
+        let revision = sortRevision
         do {
             let contents = try await Task.detached(priority: .userInitiated) {
                 try environment.getFolderContentsPage.execute(
@@ -54,9 +56,11 @@ extension AppModel {
                 )
             }.value
             guard generation == selectionGeneration,
+                  revision == sortRevision,
                   folderContents?.folder.id == folderID else {
                 return
             }
+            sortRevision += 1
             folderSortOrder = order
             sortPreferenceStore.save(order)
             applySortedContents(contents)
@@ -80,12 +84,14 @@ extension AppModel {
         guard !isUpdatingSort, let environment else {
             return
         }
-        guard let folderID = folderContents?.folder.id ?? selectedFolderID else {
+        guard let folderID = selectedFolderID ?? folderContents?.folder.id else {
             return
         }
         isUpdatingSort = true
         defer { isUpdatingSort = false }
+        sortRevision += 1
         let generation = selectionGeneration
+        let revision = sortRevision
         let seed = reshuffleSeedProvider()
         do {
             let contents = try await Task.detached(priority: .userInitiated) {
@@ -99,9 +105,11 @@ extension AppModel {
                 )
             }.value
             guard generation == selectionGeneration,
+                  revision == sortRevision,
                   folderContents?.folder.id == folderID else {
                 return
             }
+            sortRevision += 1
             folderSortOrder = .random
             sortPreferenceStore.save(.random)
             applySortedContents(contents)

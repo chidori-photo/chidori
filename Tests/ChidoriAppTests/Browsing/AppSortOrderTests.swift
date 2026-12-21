@@ -28,7 +28,8 @@ private func makeSortStore() throws -> (FolderSortPreferenceStore, UserDefaults,
 
 @MainActor
 private func indexedSortLibrary(
-    sortStore: FolderSortPreferenceStore
+    sortStore: FolderSortPreferenceStore,
+    folderPageSize: Int = 512
 ) async throws -> (
     environment: AppEnvironment,
     model: AppModel,
@@ -45,7 +46,8 @@ private func indexedSortLibrary(
     ])
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
-        fileSystem: fileSystem
+        fileSystem: fileSystem,
+        folderPageSize: folderPageSize
     )
     try addLibraryRoot(to: environment)
     _ = try environment.chooseIndexScope.execute(.everything)
@@ -117,4 +119,192 @@ private func indexedSortLibrary(
     let expectedOrder = try environment.catalogStore.mediaItemIDs(inFolder: 1, sortedBy: .random)
     #expect(model.folderContents?.snapshot.itemIDs == expectedOrder)
     #expect(model.folderContents?.items.map(\.id) == expectedOrder)
+}
+
+
+/// Wraps a catalog store and holds the first `mediaItemIDs(inFolder:)` call
+/// until the test releases it, to force a deterministic load/sort race.
+private final class GatedSortStore: CatalogStore, @unchecked Sendable {
+    private let base: any CatalogStore
+    private let lock = NSLock()
+    private var armed = false
+    private var consumed = false
+    private var entered = false
+    private let release = DispatchSemaphore(value: 0)
+
+    init(base: any CatalogStore) {
+        self.base = base
+    }
+
+    var didEnter: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return entered
+    }
+
+    func arm() {
+        lock.lock()
+        armed = true
+        consumed = false
+        entered = false
+        lock.unlock()
+    }
+
+    func releaseGate() {
+        release.signal()
+    }
+
+    private func gateIfArmed() {
+        lock.lock()
+        let shouldWait = armed && !consumed
+        if shouldWait {
+            consumed = true
+            entered = true
+        }
+        lock.unlock()
+        if shouldWait {
+            release.wait()
+        }
+    }
+
+    func rootFolder() throws -> RootFolder? { try base.rootFolder() }
+    func volume(matching identity: VolumeIdentity) throws -> Volume? {
+        try base.volume(matching: identity)
+    }
+    func volume(id: Int64) throws -> Volume? { try base.volume(id: id) }
+    func folder(id: Int64) throws -> Folder? { try base.folder(id: id) }
+    func folders() throws -> [Folder] { try base.folders() }
+    func folderIndexStateCounts() throws -> [IndexState: Int] {
+        try base.folderIndexStateCounts()
+    }
+    func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
+        try base.mediaItems(inFolder: folderID)
+    }
+    func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64] {
+        gateIfArmed()
+        return try base.mediaItemIDs(inFolder: folderID)
+    }
+    func mediaItems(ids: [Int64]) throws -> [MediaItem] {
+        try base.mediaItems(ids: ids)
+    }
+    func activeIndexJob() throws -> IndexJob? { try base.activeIndexJob() }
+}
+
+private func withGatedFolderPage(
+    _ environment: AppEnvironment,
+    store: GatedSortStore,
+    pageSize: Int = 512
+) -> AppEnvironment {
+    AppEnvironment(
+        catalogStore: environment.catalogStore,
+        folderLocationResolver: environment.folderLocationResolver,
+        addRootFolder: environment.addRootFolder,
+        chooseIndexScope: environment.chooseIndexScope,
+        chooseIndexSubtrees: environment.chooseIndexSubtrees,
+        getIndexCoverage: environment.getIndexCoverage,
+        getVolumeStatus: environment.getVolumeStatus,
+        getLibrarySnapshot: environment.getLibrarySnapshot,
+        getLibraryFolders: environment.getLibraryFolders,
+        getFolderContents: environment.getFolderContents,
+        getFolderContentsPage: GetFolderContentsPage(store: store, pageSize: pageSize),
+        getMediaItems: environment.getMediaItems,
+        setFolderColorLabel: environment.setFolderColorLabel,
+        setMediaItemColorLabels: environment.setMediaItemColorLabels,
+        reshuffleFolderOrder: environment.reshuffleFolderOrder,
+        indexer: environment.indexer,
+        thumbnailService: environment.thumbnailService,
+        thumbnailRequestBuilder: environment.thumbnailRequestBuilder
+    )
+}
+
+@MainActor
+@Test func inFlightLibraryLoadCannotOverwriteSortChange() async throws {
+    let (store, defaults, suite) = try makeSortStore()
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let (environment, _, itemIDs, directory) = try await indexedSortLibrary(sortStore: store)
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let gated = GatedSortStore(base: environment.catalogStore)
+    let appEnvironment = withGatedFolderPage(environment, store: gated)
+    let model = AppModel(
+        openEnvironment: { appEnvironment },
+        sortPreferenceStore: store,
+        reshuffleSeedProvider: { 42 }
+    )
+    await model.start()
+    await model.selectFolder(1)
+    #expect(model.folderContents?.snapshot.itemIDs == itemIDs)
+
+    gated.arm()
+    let backgroundLoad = Task {
+        await model.loadLibrary(using: appEnvironment, forceBrowserRefresh: true)
+    }
+    await waitUntil { gated.didEnter }
+    await model.setFolderSortOrder(.random)
+    let expectedRandom = try environment.catalogStore.mediaItemIDs(inFolder: 1, sortedBy: .random)
+    #expect(model.folderSortOrder == .random)
+    #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
+
+    gated.releaseGate()
+    await backgroundLoad.value
+    #expect(model.folderSortOrder == .random)
+    #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
+
+    // A fresh load after the sort change also keeps the new order.
+    await model.loadLibrary(using: appEnvironment, forceBrowserRefresh: true)
+    #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
+}
+
+@MainActor
+@Test func inFlightLibraryLoadCannotOverwriteReshuffle() async throws {
+    let (store, defaults, suite) = try makeSortStore()
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let (environment, _, itemIDs, directory) = try await indexedSortLibrary(sortStore: store)
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let gated = GatedSortStore(base: environment.catalogStore)
+    let appEnvironment = withGatedFolderPage(environment, store: gated)
+    let model = AppModel(
+        openEnvironment: { appEnvironment },
+        sortPreferenceStore: store,
+        reshuffleSeedProvider: { 42 }
+    )
+    await model.start()
+    await model.selectFolder(1)
+    #expect(model.folderContents?.snapshot.itemIDs == itemIDs)
+
+    gated.arm()
+    let backgroundLoad = Task {
+        await model.loadLibrary(using: appEnvironment, forceBrowserRefresh: true)
+    }
+    await waitUntil { gated.didEnter }
+    await model.reshuffleCurrentFolder()
+    let expectedRandom = try environment.catalogStore.mediaItemIDs(inFolder: 1, sortedBy: .random)
+    #expect(model.folderSortOrder == .random)
+    #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
+
+    gated.releaseGate()
+    await backgroundLoad.value
+    #expect(model.folderSortOrder == .random)
+    #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
+}
+
+@MainActor
+@Test func lazyLoadedPagesFollowTheCurrentSortOrder() async throws {
+    let (store, defaults, suite) = try makeSortStore()
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let (environment, model, _, directory) = try await indexedSortLibrary(
+        sortStore: store,
+        folderPageSize: 1
+    )
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    await model.setFolderSortOrder(.random)
+    let expected = try environment.catalogStore.mediaItemIDs(inFolder: 1, sortedBy: .random)
+    #expect(model.folderContents?.snapshot.itemIDs == expected)
+    #expect(model.folderContents?.items.map(\.id) == Array(expected.prefix(1)))
+
+    model.loadItemsIfNeeded(ids: expected)
+    await waitUntil { model.folderContents?.items.count == expected.count }
+    #expect(model.folderContents?.items.map(\.id) == expected)
 }
