@@ -4,7 +4,7 @@ Guidance for coding agents working on chidori, a macOS app for browsing, labelin
 
 ## Status
 
-chidori is at the start of M1: the M0 spikes are complete, decisions 0001–0015 are settled, and the production SwiftPM package is scaffolded with the pure `ChidoriDomain` foundations landing first. [docs/ROADMAP.md](docs/ROADMAP.md) holds milestones M0–M5, exit criteria, schedule risks and the decision log; [PRODUCT.md](PRODUCT.md) holds what chidori is and isn't. Work follows the roadmap in order unless the maintainer redirects it. New ideas go to "Later" in the roadmap unless they replace something.
+Current milestone status, completed work and open exit criteria live in [docs/ROADMAP.md](docs/ROADMAP.md); do not duplicate a status snapshot here. [PRODUCT.md](PRODUCT.md) owns what chidori is and isn't. Work follows the roadmap in order unless the maintainer redirects it. New ideas go to "Later" in the roadmap unless they replace something.
 
 ## Read first
 
@@ -12,7 +12,7 @@ chidori is at the start of M1: the M0 spikes are complete, decisions 0001–0015
 |---|---|
 | [PRODUCT.md](PRODUCT.md) | Users, purpose, brand voice, anti-references, design principles, accessibility floor, features by release, boundaries, stack |
 | [DESIGN.md](DESIGN.md) | Design seed: committed visual direction (the familiar Mac photo-library standard), color and type direction, layout, depth, shapes, guardrails; exact tokens are resolved during implementation |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Assumptions, milestones, exit criteria, schedule risks, made and open decisions, first two weeks |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Current milestone status, assumptions, milestones, exit criteria, schedule risks and decision log |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Hexagonal architecture, module map, dependency rules, concurrency, media/storage rules, domain model, system/domain invariants and the ubiquitous-language glossary |
 | [docs/SWIFT-GUIDE.md](docs/SWIFT-GUIDE.md) | Swift, SwiftPM, AppKit/SwiftUI, ImageIO, GRDB and concurrency orientation for the maintainer; read before changing Swift code |
 | [docs/CI.md](docs/CI.md) | GitHub Actions checks, required status checks, docs-only path filters, red-first label and Tangled mirror |
@@ -35,12 +35,8 @@ Common recipes live in the root `Justfile`; run `just --list` to see them. Use t
 | `just red-first [base]` | Verify the branch's first commit is a `test:` commit that fails at runtime |
 | `just changed-paths [base] [head]` | Classify a commit range as docs-only (`true`) or code (`false`) for CI lanes |
 | `just run` | Run the macOS app shell (opens the chidori window) |
-| `just spikes-build` | Build the M0 measurement workspace (debug) |
-| `just spikes-test` | Run the M0 workspace tests (Swift Testing) |
-| `just spikes-probe` | Run the workspace toolchain probe |
-| `just spikes-grdb` | Run the 3.5M-row GRDB insert/index/query benchmark (release) |
-| `just spikes-thumbnail <manifest.tsv>` | Run the ImageIO still / ffprobe+ffmpeg video thumbnail benchmark (release) |
-| `just spikes-grid` | Run the 3.5M-item `NSCollectionView` grid benchmark (release; opens a window) |
+
+M0 spike recipes (`spikes-build`, `spikes-test`, `spikes-probe`, `spikes-grdb`, `spikes-thumbnail`, `spikes-grid`) live in the same `Justfile`; run `just --list` for the full list.
 
 Scenario runner: `features/**/*.feature` files are the behavior spec in ubiquitous language; while no Gherkin runner dependency is adopted, Swift Testing step suites in `Tests/` mirror them and carry the scenario tag. `@domain` scenarios are covered by pure domain tests now, `@persistence` scenarios by GRDB tests against a temporary SQLite database, `@filesystem` scenarios by filesystem adapter tests against temporary directories, `@imaging` scenarios by imaging adapter tests using synthetic stills, EXIF and ffprobe fixtures, and `@services` scenarios by service/actor tests through fake I/O ports and a temporary or in-memory catalog; `@ui` and real-app/integration tags are added when those runners land.
 
@@ -48,37 +44,17 @@ The active developer directory is `/Applications/Xcode-27.3.0.app/Contents/Devel
 
 ## Invariants
 
-The canonical lists live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): **system invariants S1–S8** and **domain invariants D1–D19**. Product anti-references and design principles live in [PRODUCT.md](PRODUCT.md). None are negotiable. A change that weakens one doesn't merge, and a change that touches one adds or updates the test that proves it.
+The canonical **system invariants S1–S8** and **domain invariants D1–D19** live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#domain-invariants); product anti-references, design principles, accessibility and boundaries live in [PRODUCT.md](PRODUCT.md). None are negotiable. A change that weakens one doesn't merge, and a change that touches one adds or updates the test that proves it.
 
-- **System invariants S1–S8:** originals read-only; technical metadata only; journaled disk changes; local single-writer catalog as source of truth; no NAS I/O on the main thread; network and backup boundaries; no rendered output files; fixed scope.
-- **Domain invariants D1–D19:** single root folder, root/folder/media identity and normalized path keys; closed label and rating value domains; ID-keyed keyword tree with unique links; stable persisted random keys; pure move/rename plan and legal journal transitions; deterministic smart-collection rules; non-destructive edits; duplicate-content matching, immutable thumbnail cache keys and explicit index scope/folder index state.
-- **Product constraints:** anti-references, Design Principles, Accessibility and Boundaries in [PRODUCT.md](PRODUCT.md).
-
-When an open value domain is settled (see [docs/ROADMAP.md](docs/ROADMAP.md), Decisions → Open), update the matching invariant in `docs/ARCHITECTURE.md` in the same change.
+When a decision settles a value domain, update the matching invariant in `docs/ARCHITECTURE.md` and the decision log in [docs/ROADMAP.md](docs/ROADMAP.md) in the same change.
 
 ## Accessibility
 
-Every UI change meets the accessibility floor in [PRODUCT.md](PRODUCT.md):
-
-- Color labels are never shown by color alone: each also has a name, and a distinct shape or position where space allows.
-- Every grid cell, panel control and toolbar button has a VoiceOver label; every action is reachable from the keyboard with visible focus.
-- Respect Reduce Motion, Increase Contrast and text size settings where AppKit and SwiftUI allow. Light and dark appearance both meet WCAG AA contrast.
-- Copy is plain and short: say what happened and what to do next, never alarming without reason, no marketing language or onboarding fluff.
+Every UI change meets the accessibility floor owned by [PRODUCT.md](PRODUCT.md#accessibility--inclusion): labels are never color alone, every control has a VoiceOver label and keyboard path, system appearance/reduce-motion/contrast/text-size settings are respected, and copy is plain and short. Read that section before UI work.
 
 ## Where code goes
 
-The architecture is hexagonal (ports and adapters) with a pure Swift core. The SwiftPM modules (M1) are `ChidoriDomain`, `ChidoriServices`, `ChidoriPersistence`, `ChidoriFileSystem`, `ChidoriImaging` and the app target (decision [0006](docs/decisions/0006-swiftpm-module-names.md)).
-
-| The code knows about… | It goes in |
-|---|---|
-| Rules only: no I/O, no clock, no randomness | `ChidoriDomain` |
-| Use cases and the ports they call | `ChidoriServices` |
-| SQL, SQLite, GRDB, migrations | `ChidoriPersistence` |
-| The filesystem, NAS access, volume IDs, file walking and hashing | `ChidoriFileSystem` |
-| ImageIO, thumbnails, video poster frames, Core Image adjustments | `ChidoriImaging` |
-| AppKit and SwiftUI views, app lifecycle, composition root | App target |
-
-Adapters never depend on each other; the core depends on ports, not adapters. Foreign models (GRDB, ImageIO, Core Image, AppKit and SwiftUI types) stay behind the adapter that owns them. Parse outside input (NAS paths, filenames, EXIF, file sizes) into domain types once where it enters. Time and randomness reach the core through injected ports or parameters. Use actors from the start for shared mutable work (first: `ThumbnailService`); Swift 6 strict concurrency is on from the start.
+The architecture is hexagonal (ports and adapters) with a pure Swift core. The SwiftPM module map, dependency rules and what belongs in each module live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#swiftpm-module-map); read them before adding or moving code. Keep adapters independent of each other, foreign framework types behind their adapter, outside input parsed into domain types once, time and randomness behind injected ports or parameters, and shared mutable services as actors under Swift 6 strict concurrency.
 
 ## How to work: BDD, DDD and TDD
 
