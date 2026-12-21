@@ -315,6 +315,12 @@ enum PreviewFixtures {
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
             setMediaItemColorLabels: SetMediaItemColorLabels(writer: database),
+            resolveMediaItemAction: ResolveMediaItemAction(
+                store: database,
+                mountResolver: mountResolver,
+                fileProbe: PreviewMediaFileProbe()
+            ),
+            mediaItemActionPerformer: PreviewMediaItemActionPerformer(),
             indexer: indexer,
             thumbnailService: thumbnailService,
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
@@ -778,3 +784,16 @@ private final class PreviewThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked 
     }
 }
 #endif
+
+
+private struct PreviewMediaFileProbe: MediaItemFileProbing {
+    func isPresent(atPath path: String) throws -> Bool {
+        true
+    }
+}
+
+/// Preview-only performer: actions never open system windows or launch apps.
+@MainActor
+private final class PreviewMediaItemActionPerformer: MediaItemActionPerforming {
+    func perform(_ target: ResolvedMediaItemAction) throws {}
+}

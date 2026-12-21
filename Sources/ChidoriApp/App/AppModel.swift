@@ -45,6 +45,9 @@ final class AppModel {
     var labelError: LabelActionError?
     var labelErrorSequence = 0
     var isUpdatingLabel = false
+    var mediaActionError: MediaItemActionError?
+    var mediaActionErrorSequence = 0
+    var isPerformingMediaItemAction = false
 
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,
