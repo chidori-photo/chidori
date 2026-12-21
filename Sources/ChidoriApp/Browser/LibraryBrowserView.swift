@@ -345,3 +345,71 @@ struct FolderContentsView: View {
         .padding(.vertical, 8)
     }
 }
+
+#if DEBUG
+#Preview("Folder tree") {
+    LibraryFolderListView(model: PreviewFixtures.makeModel())
+        .frame(width: 280, height: 340)
+}
+
+#Preview("Folder contents") {
+    FolderContentsView(
+        model: PreviewFixtures.makeModel(includePartialFolders: false),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: false)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Partial coverage") {
+    FolderContentsView(
+        model: PreviewFixtures.makeModel(includePartialFolders: true),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: true)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Stale folder") {
+    FolderContentsView(
+        model: PreviewFixtures.makeModel(selection: .videos, includePartialFolders: true),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: true)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Not indexed folder") {
+    FolderContentsView(
+        model: PreviewFixtures.makeModel(selection: .archive, includePartialFolders: true),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: true)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Empty indexed folder") {
+    FolderContentsView(
+        model: PreviewFixtures.makeModel(selection: .emptyFolder, includePartialFolders: true),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: true)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Empty folder tree") {
+    LibraryFolderListView(model: PreviewFixtures.makeNoRootModel())
+        .frame(width: 280, height: 340)
+}
+
+#Preview("Error banners") {
+    FolderContentsView(
+        model: PreviewFixtures.makeErrorModel(),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: true)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Indexing folder") {
+    FolderContentsView(
+        model: PreviewFixtures.makeIndexingModel(),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: true)
+    )
+    .frame(width: 1000, height: 720)
+}
+#endif

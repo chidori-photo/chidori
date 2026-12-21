@@ -57,6 +57,9 @@ extension AppModel {
     /// or an unavailable volume is blocking it retries shortly instead of
     /// waiting another full interval.
     func runScheduledRescans() async {
+        guard scheduledRescansEnabled else {
+            return
+        }
         let retryDelay = min(scheduledRescanInterval, scheduledRescanRetryInterval)
         while !Task.isCancelled {
             do {

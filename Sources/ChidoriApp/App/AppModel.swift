@@ -54,6 +54,7 @@ final class AppModel {
     let pollInterval: Duration
     let scheduledRescanInterval: Duration
     let scheduledRescanRetryInterval: Duration
+    let scheduledRescansEnabled: Bool
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
     @ObservationIgnored var environment: AppEnvironment?
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
@@ -88,6 +89,7 @@ final class AppModel {
         pollInterval: Duration = .milliseconds(400),
         scheduledRescanInterval: Duration = .seconds(24 * 60 * 60),
         scheduledRescanRetryInterval: Duration = .seconds(60),
+        scheduledRescansEnabled: Bool = true,
         thumbnailMemoryByteLimit: Int64 = 64 * 1024 * 1024,
         thumbnailMemoryCountLimit: Int = 4096,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = ThumbnailCacheSettingsStore()
@@ -97,6 +99,7 @@ final class AppModel {
         self.pollInterval = pollInterval
         self.scheduledRescanInterval = scheduledRescanInterval
         self.scheduledRescanRetryInterval = scheduledRescanRetryInterval
+        self.scheduledRescansEnabled = scheduledRescansEnabled
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
         self.thumbnailCacheSettings = thumbnailCacheSettingsStore.load()
         self.thumbnailMemoryByteLimit = thumbnailMemoryByteLimit

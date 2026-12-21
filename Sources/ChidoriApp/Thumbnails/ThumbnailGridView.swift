@@ -131,3 +131,17 @@ struct ThumbnailGridView: NSViewRepresentable {
         coordinator.tearDown()
     }
 }
+
+#if DEBUG
+#Preview("Thumbnail grid") {
+    PreviewFixtures.thumbnailGridPreview(layout: .grid)
+}
+
+#Preview("Grid loading and unavailable cells") {
+    PreviewFixtures.thumbnailGridPreview(layout: .grid, mixedStates: true)
+}
+
+#Preview("Filmstrip") {
+    PreviewFixtures.thumbnailGridPreview(layout: .filmstrip)
+}
+#endif
