@@ -222,7 +222,7 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 
 `ChidoriFileSystem/LocalFileSystem.swift` is the read-only M1 filesystem adapter behind the `FileSystem` port:
 
-- `FileManager.default.contentsOfDirectory(atPath:)` lists one directory's immediate child names; it does not recurse or sort, so the adapter sorts entries by name.
+- `FileManager.default.contentsOfDirectory(at:includingPropertiesForKeys:)` lists one directory's immediate children and prefetches type, size and modification-date resource values during enumeration. On SMB the directory response already carries those attributes, avoiding one synchronous round trip per entry; when a filesystem does not provide a complete prefetched key set the adapter falls back to `attributesOfItem(atPath:)` per entry.
 - `FileManager.default.attributesOfItem(atPath:)` returns a dictionary keyed by `FileAttributeKey`. `.type` is a `FileAttributeType` such as `.typeDirectory`, `.typeRegular` or `.typeSymbolicLink`, so symlinks are reported without being followed as directories.
 - The adapter inspects the target path with `attributesOfItem` rather than `fileExists`, because `fileExists` follows symlinks and reports permission errors as a missing path. A symlink path requested as a directory is rejected, and permission failures map to `.permissionDenied`.
 - `.modificationDate` is a Foundation `Date`; the adapter converts it to epoch milliseconds (`Int64((date.timeIntervalSince1970 * 1000).rounded())`) so stored values are exact integers.
