@@ -1,0 +1,59 @@
+import Foundation
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+@MainActor
+@Test func liveIndexingRefreshPreservesLazyLoadedPagesAndSelection() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var entries: [FileEntry] = []
+    entries += (0..<200).map { index in
+        FileEntry(
+            name: String(format: "a%03d.jpg", index),
+            kind: .regularFile,
+            fileSize: 100,
+            modifiedAt: 1_000
+        )
+    }
+    entries += (0..<200).map { index in
+        FileEntry(
+            name: String(format: "b%03d.jpg", index),
+            kind: .regularFile,
+            fileSize: 100,
+            modifiedAt: 1_000
+        )
+    }
+    entries.append(FileEntry(name: "slow.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000))
+    let fileSystem = FakeFileSystem(["/Volumes/Test/Library": entries])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        decoder: BatchedSlowDecoder(),
+        folderPageSize: 2
+    )
+    try addLibraryRoot(to: environment)
+    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    await model.start()
+    let task = Task { await model.indexEverything() }
+    await waitUntil {
+        model.folderContents?.folder.indexState == .indexing
+            && model.folderContents?.snapshot.itemIDs.count == 200
+    }
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    #expect(model.folderContents?.items.count == 2)
+
+    model.loadItemsIfNeeded(ids: [ids[5]])
+    await waitUntil { model.folderContents?.items.contains { $0.id == ids[5] } == true }
+    let selected = ids[5]
+    model.selectItem(selected)
+
+    await waitUntil { model.folderContents?.snapshot.itemIDs.count == 400 }
+    #expect(model.selectedItemID == selected)
+    #expect(model.folderContents?.items.map(\.id) == [ids[0], ids[1], selected])
+
+    model.cancelIndexing()
+    await task.value
+    #expect(!model.isIndexing)
+}

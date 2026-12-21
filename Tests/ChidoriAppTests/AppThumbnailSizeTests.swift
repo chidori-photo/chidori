@@ -1,0 +1,41 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+@MainActor
+@Test func thumbnailSizeDefaultsAndClampsToSliderRange() {
+    let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
+    #expect(model.thumbnailSize == ThumbnailGridMetrics.defaultSide)
+    #expect(model.thumbnailSize == 160)
+
+    model.setThumbnailSize(50)
+    #expect(model.thumbnailSize == 96)
+    model.setThumbnailSize(500)
+    #expect(model.thumbnailSize == 320)
+    model.setThumbnailSize(224)
+    #expect(model.thumbnailSize == 224)
+}
+
+@Test func thumbnailGridMetricsMapSliderSideToGridAndFilmstripCells() {
+    #expect(ThumbnailGridMetrics.thumbnailSide(layout: .grid, requested: 160) == 160)
+    let grid = ThumbnailGridMetrics.cellSize(layout: .grid, requested: 160)
+    #expect(grid.width == 168)
+    #expect(grid.height == 198)
+
+    let small = ThumbnailGridMetrics.cellSize(layout: .grid, requested: 10)
+    #expect(small.width == 104)
+    #expect(small.height == 134)
+
+    let large = ThumbnailGridMetrics.cellSize(layout: .grid, requested: 999)
+    #expect(large.width == 328)
+    #expect(large.height == 358)
+
+    #expect(ThumbnailGridMetrics.thumbnailSide(layout: .filmstrip, requested: 160) == 152)
+    let filmstrip = ThumbnailGridMetrics.cellSize(layout: .filmstrip, requested: 300)
+    #expect(filmstrip.width == 160)
+    #expect(filmstrip.height == 190)
+}

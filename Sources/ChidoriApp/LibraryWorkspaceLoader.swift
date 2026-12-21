@@ -60,9 +60,21 @@ enum LibraryWorkspaceLoader {
                 )
             }
             do {
-                let contents = try environment.getFolderContents.execute(
+                let contents = try environment.getFolderContentsPage.execute(
                     folderID: preferredSelection
                 )
+                if let previousContents,
+                   previousContents.folder.id == contents.folder.id,
+                   previousContents.snapshot.itemIDs.count
+                       == contents.snapshot.itemIDs.count {
+                    return LoadedWorkspace(
+                        snapshot: snapshot,
+                        rows: nil,
+                        selection: preferredSelection,
+                        contents: .unchanged,
+                        browserError: nil
+                    )
+                }
                 return LoadedWorkspace(
                     snapshot: snapshot,
                     rows: nil,
@@ -117,7 +129,7 @@ enum LibraryWorkspaceLoader {
         do {
             let contents: FolderContents?
             if let selection {
-                contents = try environment.getFolderContents.execute(folderID: selection)
+                contents = try environment.getFolderContentsPage.execute(folderID: selection)
             } else {
                 contents = nil
             }

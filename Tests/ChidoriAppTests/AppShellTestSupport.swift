@@ -239,7 +239,8 @@ func makeTestEnvironment(
     folderLocationResolver: any FolderLocationResolver = FakeFolderLocationResolver(outcomes: [:]),
     thumbnailGenerator: any ThumbnailGenerator = FakeThumbnailGenerator(),
     thumbnailCacheDirectoryURL: URL? = nil,
-    thumbnailBudget: ThumbnailCacheBudget? = nil
+    thumbnailBudget: ThumbnailCacheBudget? = nil,
+    folderPageSize: Int = 512
 ) throws -> AppEnvironment {
     let fingerprint = try ContentFingerprint(
         fileSize: 100,
@@ -261,7 +262,8 @@ func makeTestEnvironment(
         randomSeed: 7,
         thumbnailGenerator: thumbnailGenerator,
         thumbnailCacheDirectoryURL: cacheDirectory,
-        thumbnailBudget: thumbnailBudget
+        thumbnailBudget: thumbnailBudget,
+        folderPageSize: folderPageSize
     )
 }
 
