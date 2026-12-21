@@ -35,6 +35,7 @@ final class AppModel {
     var selectedFolderID: Int64?
     var folderContents: FolderContents?
     var browserError: BrowserError?
+    var thumbnailStates: [Int64: ThumbnailState] = [:]
 
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,
@@ -52,6 +53,10 @@ final class AppModel {
     @ObservationIgnored var currentSnapshot: LibrarySnapshot?
     @ObservationIgnored var pendingFolderOpenRescanID: Int64?
     @ObservationIgnored var scheduledRescanAttempts = 0
+    @ObservationIgnored var thumbnailTasks: [Int64: Task<Void, Never>] = [:]
+    @ObservationIgnored var thumbnailPriorities: [Int64: ThumbnailPriority] = [:]
+    @ObservationIgnored var thumbnailGenerations: [Int64: Int] = [:]
+    @ObservationIgnored var nextThumbnailGeneration = 0
     var hasStarted = false
 
     init(

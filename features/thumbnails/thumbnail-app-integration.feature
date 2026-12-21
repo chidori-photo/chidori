@@ -1,0 +1,28 @@
+Feature: Thumbnail app integration
+  The app builds thumbnail requests from catalog items and the mounted root
+  volume, wires the thumbnail service with a local cache, and requests
+  thumbnails for visible cells while unsupported and missing items get a
+  generic unavailable tile.
+
+  @services
+  Scenario: A catalog item becomes a thumbnail request with its mounted path
+    Given an indexed photo in a folder on the mounted root volume
+    When the app builds the thumbnail request for that item
+    Then the request uses the item's volume, relative path, size, modified time and edit version
+    And the absolute path joins the volume mount path and the display path
+    And an unmounted volume fails as volume unavailable
+
+  @services
+  Scenario: Opening the app creates the disposable thumbnail cache and service
+    Given a temporary catalog and thumbnail cache directory
+    When the environment opens
+    Then the thumbnail cache index database is created
+    And requesting a thumbnail stores sharded JPEG bytes under the cache directory
+
+  @ui
+  Scenario: Visible cells load thumbnails and generic tiles skip generation
+    Given the library browser shows a folder with a photo and an unsupported file
+    When the model requests thumbnails for those items
+    Then the photo becomes a loaded thumbnail
+    And the unsupported item becomes unavailable without calling the generator
+    And a missing item also becomes unavailable without calling the generator

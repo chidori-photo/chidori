@@ -18,6 +18,8 @@ public enum ThumbnailServiceError: Error, Equatable, Sendable {
     case invalidRequest
     /// The generator returned bytes that are not a complete JPEG.
     case invalidThumbnailData
+    /// The item's volume is not currently mounted.
+    case volumeUnavailable
 }
 
 /// Everything the thumbnail service needs to derive a cache key and generate one thumbnail.

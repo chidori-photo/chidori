@@ -11,6 +11,7 @@ enum AppStartupError: Error, Equatable, Sendable {
     case catalogDirectoryUnavailable
     case catalogOpenFailed
     case catalogReadFailed
+    case thumbnailCacheUnavailable
     case unexpected
 
     /// Plain recovery copy produced for the app shell.
@@ -24,6 +25,8 @@ enum AppStartupError: Error, Equatable, Sendable {
             return "Can't open the local catalog. Check disk space and folder permissions, then reopen chidori."
         case .catalogReadFailed:
             return "Can't read the local catalog. Reopen chidori; if it keeps failing, check the local catalog folder."
+        case .thumbnailCacheUnavailable:
+            return "Can't open the local thumbnail cache. Check disk space and permissions, then reopen chidori."
         case .unexpected:
             return "chidori couldn't start. Reopen the app; if it keeps failing, check the local catalog folder."
         }
@@ -54,6 +57,39 @@ enum AppCatalogLocation {
     }
 }
 
+/// Location and default budget rules for the disposable thumbnail cache.
+enum AppCacheLocation {
+    static let directoryName = "Chidori"
+    static let cacheIndexFileName = "thumbnail-cache.sqlite"
+    static let defaultHighWaterBytes: Int64 = 2 * 1_073_741_824
+    static let defaultLowWaterBytes: Int64 = 1_610_612_736
+
+    static func cacheDirectoryURL(in cachesDirectory: URL) -> URL {
+        cachesDirectory.appendingPathComponent(directoryName, isDirectory: true)
+    }
+
+    static func cacheIndexURL(in cacheDirectory: URL) -> URL {
+        cacheDirectory.appendingPathComponent(cacheIndexFileName, isDirectory: false)
+    }
+
+    static func defaultCacheDirectoryURL(fileManager: FileManager = .default) throws -> URL {
+        guard let caches = fileManager.urls(
+            for: .cachesDirectory,
+            in: .userDomainMask
+        ).first else {
+            throw AppStartupError.thumbnailCacheUnavailable
+        }
+        return cacheDirectoryURL(in: caches)
+    }
+
+    static func defaultThumbnailBudget() throws -> ThumbnailCacheBudget {
+        try ThumbnailCacheBudget(
+            highWaterBytes: defaultHighWaterBytes,
+            lowWaterBytes: defaultLowWaterBytes
+        )
+    }
+}
+
 /// Composition root: the only place that wires concrete adapters to ports.
 ///
 /// Views and view models call the use cases and actor services exposed here;
@@ -72,6 +108,8 @@ struct AppEnvironment: Sendable {
     let getLibraryFolders: GetLibraryFolders
     let getFolderContents: GetFolderContents
     let indexer: CatalogIndexer
+    let thumbnailService: ThumbnailService
+    let thumbnailRequestBuilder: ThumbnailRequestBuilder
 
     /// Opens the local catalog and wires live adapters; adapters are injectable
     /// so tests can prove the composition without touching real volumes.
@@ -89,6 +127,12 @@ struct AppEnvironment: Sendable {
         clock: any CatalogClock = SystemCatalogClock(),
         folderLocationResolver: any FolderLocationResolver = SystemFolderLocationResolver(),
         randomSeed: UInt64 = UInt64.random(in: UInt64.min...UInt64.max),
+        thumbnailGenerator: any ThumbnailGenerator = ChidoriImageDecoder(),
+        thumbnailCacheDirectoryURL: URL? = nil,
+        thumbnailBudget: ThumbnailCacheBudget? = nil,
+        thumbnailSpec: ThumbnailSpec = .current,
+        thumbnailMaxConcurrentGenerations: Int = 4,
+        thumbnailAccessBatchSize: Int = 32,
         fileManager: FileManager = .default
     ) throws -> AppEnvironment {
         let directory = databaseURL.deletingLastPathComponent()
@@ -118,6 +162,37 @@ struct AppEnvironment: Sendable {
             clock: clock,
             randomSeed: randomSeed
         )
+        let cacheDirectory: URL
+        let budget: ThumbnailCacheBudget
+        do {
+            cacheDirectory = try thumbnailCacheDirectoryURL
+                ?? AppCacheLocation.defaultCacheDirectoryURL(fileManager: fileManager)
+            budget = try thumbnailBudget ?? AppCacheLocation.defaultThumbnailBudget()
+            try fileManager.createDirectory(
+                at: cacheDirectory,
+                withIntermediateDirectories: true
+            )
+        } catch {
+            throw AppStartupError.thumbnailCacheUnavailable
+        }
+        let thumbnailIndex: ThumbnailCacheDatabase
+        do {
+            thumbnailIndex = try ThumbnailCacheDatabase(
+                path: AppCacheLocation.cacheIndexURL(in: cacheDirectory).path
+            )
+        } catch {
+            throw AppStartupError.thumbnailCacheUnavailable
+        }
+        let thumbnailService = ThumbnailService(
+            generator: thumbnailGenerator,
+            fileStore: LocalThumbnailFileStore(rootURL: cacheDirectory),
+            cacheIndex: thumbnailIndex,
+            clock: clock,
+            budget: budget,
+            spec: thumbnailSpec,
+            maxConcurrentGenerations: thumbnailMaxConcurrentGenerations,
+            accessBatchSize: thumbnailAccessBatchSize
+        )
         return AppEnvironment(
             catalogStore: database,
             folderLocationResolver: folderLocationResolver,
@@ -132,7 +207,12 @@ struct AppEnvironment: Sendable {
             ),
             getLibraryFolders: GetLibraryFolders(store: database),
             getFolderContents: GetFolderContents(store: database),
-            indexer: indexer
+            indexer: indexer,
+            thumbnailService: thumbnailService,
+            thumbnailRequestBuilder: ThumbnailRequestBuilder(
+                store: database,
+                mountResolver: mountResolver
+            )
         )
     }
 
