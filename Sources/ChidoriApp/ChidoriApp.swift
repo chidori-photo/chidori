@@ -1,13 +1,17 @@
-import Foundation
+import SwiftUI
 
-/// Composition root and entry point for the app target.
+/// SwiftUI lifecycle entry point for the chidori macOS app.
 ///
-/// This is intentionally a small placeholder while M1 builds the catalog,
-/// indexer and pure domain core. The AppKit/SwiftUI lifecycle, views and
-/// concrete adapter wiring arrive with the UI milestones.
+/// The app owns one main window; the composition root creates the local
+/// catalog and services in `AppModel`, off the main actor.
 @main
-struct ChidoriApp {
-    static func main() {
-        print("chidori")
+struct ChidoriApp: App {
+    @State private var model = AppModel()
+
+    var body: some Scene {
+        Window("chidori", id: "library") {
+            AppShellView(model: model)
+        }
+        .defaultSize(width: 1_440, height: 900)
     }
 }

@@ -39,7 +39,7 @@ red-first base="origin/main":
 changed-paths base="origin/main" head="HEAD":
     @bash scripts/changed-paths.sh {{quote(base)}} {{quote(head)}}
 
-# Run the placeholder app target (UI lands in M2/M3).
+# Run the macOS app shell (opens the chidori window).
 run:
     swift run Chidori
 
