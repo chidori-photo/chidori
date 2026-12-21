@@ -1,0 +1,283 @@
+import Foundation
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+final class FakeFileSystem: FileSystem, @unchecked Sendable {
+    private let lock = NSLock()
+    private let listing: [String: [FileEntry]]
+    private var calls: [String] = []
+    private var onMainThread = false
+
+    init(_ listing: [String: [FileEntry]]) {
+        self.listing = listing
+    }
+
+    func listDirectory(atPath path: String) throws -> [FileEntry] {
+        lock.lock()
+        defer { lock.unlock() }
+        calls.append(path)
+        onMainThread = onMainThread || Thread.isMainThread
+        return listing[path] ?? []
+    }
+
+    var listedPaths: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return calls
+    }
+
+    var listedOnMainThread: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return onMainThread
+    }
+
+    func resetCalls() {
+        lock.lock()
+        calls.removeAll()
+        lock.unlock()
+    }
+}
+
+final class DelayedDecoder: ImageDecoder, @unchecked Sendable {
+    private let lock = NSLock()
+    private var delay: Duration?
+    private var shouldThrow = false
+
+    init(delay: Duration? = nil) {
+        self.delay = delay
+    }
+
+    func setDelay(_ delay: Duration?) {
+        lock.lock()
+        self.delay = delay
+        lock.unlock()
+    }
+
+    private func snapshot() -> (Duration?, Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (delay, shouldThrow)
+    }
+
+    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+        let (currentDelay, fail) = snapshot()
+        if let currentDelay {
+            try await Task.sleep(for: currentDelay)
+        }
+        if fail {
+            throw ImageDecodingError.unreadable
+        }
+        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
+    }
+
+    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+        throw ImageDecodingError.unreadable
+    }
+}
+
+struct FakeDecoder: ImageDecoder {
+    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+        try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
+    }
+
+    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+        throw ImageDecodingError.unreadable
+    }
+}
+
+struct FakeMountResolver: VolumeMountResolver {
+    let path: String?
+
+    func mountPath(for volume: Volume) -> String? {
+        path
+    }
+}
+
+struct FakeHasher: ContentHasher {
+    let fingerprint: ContentFingerprint
+
+    func quickFingerprint(atPath path: String) async throws -> ContentFingerprint {
+        fingerprint
+    }
+}
+
+struct FakeClock: CatalogClock {
+    let value: Int64
+
+    func nowMilliseconds() -> Int64 {
+        value
+    }
+}
+
+final class OpenCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func increment() {
+        lock.lock()
+        count += 1
+        lock.unlock()
+    }
+
+    var value: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+}
+
+func makeTemporaryDirectory() throws -> URL {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-app-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}
+
+struct FakeFolderLocationResolver: FolderLocationResolver {
+    let outcomes: [String: Result<FolderLocation, FolderLocationError>]
+
+    func location(forFolderAtPath path: String) throws -> FolderLocation {
+        guard let outcome = outcomes[path] else {
+            throw FolderLocationError.volumeNotMounted
+        }
+        return try outcome.get()
+    }
+}
+
+@MainActor
+final class FakeFolderPicker: FolderPicker {
+    private var urls: [URL?]
+    private var multipleURLs: [[URL]]
+    private(set) var callCount = 0
+    private(set) var multipleCallCount = 0
+    private(set) var sawBusyDuringPicker = false
+    var inspectBusy: (() -> Bool)?
+
+    init(_ urls: [URL?] = [], multiple: [[URL]] = []) {
+        self.urls = urls
+        self.multipleURLs = multiple
+    }
+
+    func chooseFolder() -> URL? {
+        callCount += 1
+        sawBusyDuringPicker = inspectBusy?() ?? false
+        guard !urls.isEmpty else {
+            return nil
+        }
+        return urls.removeFirst()
+    }
+
+    func chooseFolders() -> [URL] {
+        multipleCallCount += 1
+        sawBusyDuringPicker = inspectBusy?() ?? false
+        guard !multipleURLs.isEmpty else {
+            return []
+        }
+        return multipleURLs.removeFirst()
+    }
+}
+
+func makeTestEnvironment(
+    databaseURL: URL,
+    fileSystem: FakeFileSystem = FakeFileSystem([:]),
+    decoder: any ImageDecoder = FakeDecoder(),
+    mountResolver: any VolumeMountResolver = FakeMountResolver(path: "/Volumes/Test"),
+    hasher: FakeHasher? = nil,
+    folderLocationResolver: any FolderLocationResolver = FakeFolderLocationResolver(outcomes: [:])
+) throws -> AppEnvironment {
+    let fingerprint = try ContentFingerprint(
+        fileSize: 100,
+        sha256: String(repeating: "a", count: 64)
+    )
+    return try AppEnvironment.open(
+        databaseURL: databaseURL,
+        fileSystem: fileSystem,
+        decoder: decoder,
+        mountResolver: mountResolver,
+        contentHasher: hasher ?? FakeHasher(fingerprint: fingerprint),
+        clock: FakeClock(value: 1_234),
+        folderLocationResolver: folderLocationResolver,
+        randomSeed: 7
+    )
+}
+
+func addLibraryRoot(to environment: AppEnvironment, path: String = "Library") throws {
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    _ = try environment.addRootFolder.execute(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath(path))
+    )
+}
+
+@MainActor
+func waitUntil(
+    timeout: Duration = .seconds(5),
+    _ condition: @MainActor @escaping () -> Bool
+) async {
+    let deadline = ContinuousClock.now + timeout
+    while !condition() && ContinuousClock.now < deadline {
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+}
+
+struct UnexpectedFailure: Error {}
+
+final class MutableMountResolver: VolumeMountResolver, @unchecked Sendable {
+    private let lock = NSLock()
+    private var path: String?
+
+    init(_ path: String?) {
+        self.path = path
+    }
+
+    func setPath(_ path: String?) {
+        lock.lock()
+        self.path = path
+        lock.unlock()
+    }
+
+    func mountPath(for volume: Volume) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return path
+    }
+}
+
+final class SlowPathDecoder: ImageDecoder, @unchecked Sendable {
+    private let marker: String
+    private let delay: Duration
+
+    init(marker: String, delay: Duration = .seconds(10)) {
+        self.marker = marker
+        self.delay = delay
+    }
+
+    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+        if path.contains(marker) {
+            try await Task.sleep(for: delay)
+        }
+        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
+    }
+
+    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+        throw ImageDecodingError.unreadable
+    }
+}
+
+final class BatchedSlowDecoder: ImageDecoder, @unchecked Sendable {
+    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+        if path.hasSuffix("slow.jpg") {
+            try await Task.sleep(for: .seconds(10))
+        } else {
+            try await Task.sleep(for: .milliseconds(3))
+        }
+        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
+    }
+
+    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+        throw ImageDecodingError.unreadable
+    }
+}
+
