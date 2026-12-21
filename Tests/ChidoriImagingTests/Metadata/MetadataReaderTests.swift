@@ -341,16 +341,13 @@ private func expectProcessCancelled<T: Sendable>(_ task: Task<T, Error>) async {
     }
 }
 
-private let ffmpegPath = "/opt/homebrew/bin/ffmpeg"
-private let ffprobePath = "/opt/homebrew/bin/ffprobe"
-
-@Test(.enabled(if: FileManager.default.isExecutableFile(atPath: ffmpegPath), "ffmpeg is not installed"))
+@Test(.enabled(if: VideoTools.shouldRunTests, "ffmpeg is not installed"))
 func ffprobeReadsGeneratedVideoMetadata() async throws {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-video-\(UUID().uuidString).mp4")
     defer { try? FileManager.default.removeItem(at: url) }
 
-    let status = try runTool(ffmpegPath, [
+    let status = try runTool(VideoTools.ffmpeg, [
         "-v", "error", "-y",
         "-f", "lavfi",
         "-i", "testsrc=size=64x48:rate=10:duration=0.5",
@@ -359,7 +356,7 @@ func ffprobeReadsGeneratedVideoMetadata() async throws {
     ])
     #expect(status == 0)
 
-    let decoder = ChidoriImageDecoder(videoExecutablePath: ffprobePath, videoTimeoutSeconds: 5)
+    let decoder = ChidoriImageDecoder(videoExecutablePath: VideoTools.ffprobe, videoTimeoutSeconds: 5)
     let metadata = try await decoder.videoMetadata(atPath: url.path)
     #expect(metadata.width == 64)
     #expect(metadata.height == 48)
