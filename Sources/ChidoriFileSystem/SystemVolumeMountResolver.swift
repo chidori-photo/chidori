@@ -44,6 +44,19 @@ public struct SystemVolumeMountResolver: VolumeMountResolver, Sendable {
         }
     }
 
+    /// The stable identity of one mounted volume, or nil when macOS gives no
+    /// supported identity (for example an AFP share or a missing UUID).
+    static func identity(for mounted: MountedVolumeInfo) -> VolumeIdentity? {
+        if let remountURL = mounted.remountURL,
+           let identity = networkIdentity(fromRemountURL: remountURL) {
+            return identity
+        }
+        if let uuid = mounted.uuid {
+            return VolumeIdentity(localUUID: uuid)
+        }
+        return nil
+    }
+
     /// Pure matching step, separated so both network and local branches can be
     /// tested against synthetic mounted-volume descriptors.
     static func mountPath(for volume: Volume, among mountedVolumes: [MountedVolumeInfo]) -> String? {

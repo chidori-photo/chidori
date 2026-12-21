@@ -92,6 +92,25 @@ import ChidoriServices
     #expect(SystemVolumeMountResolver.mountPath(for: missingVolume, among: mounted) == nil)
 }
 
+@Test func localVolumeStillMatchesMountWithUUIDAndSMBRemountURL() throws {
+    let uuid = "A1B2C3D4-E5F6-4789-9ABC-DEF012345678"
+    let localVolume = Volume(
+        id: 1,
+        identity: try #require(VolumeIdentity(localUUID: uuid))
+    )
+    let mounted = [
+        SystemVolumeMountResolver.MountedVolumeInfo(
+            path: "/Volumes/Both",
+            remountURL: URL(string: "smb://nas.local/Share"),
+            uuid: uuid
+        ),
+    ]
+    #expect(
+        SystemVolumeMountResolver.mountPath(for: localVolume, among: mounted)
+            == "/Volumes/Both"
+    )
+}
+
 @Test func resolverFindsMountedBootVolumeByUUID() throws {
     let mountedVolumes = SystemVolumeMountResolver.systemMountedVolumes()
     let boot = try #require(mountedVolumes.first(where: { $0.path == "/" }))
