@@ -61,8 +61,8 @@ enum AppCatalogLocation {
 enum AppCacheLocation {
     static let directoryName = "Chidori"
     static let cacheIndexFileName = "thumbnail-cache.sqlite"
-    static let defaultHighWaterBytes: Int64 = 2 * 1_073_741_824
-    static let defaultLowWaterBytes: Int64 = 1_610_612_736
+    static let defaultHighWaterBytes: Int64 = ThumbnailCacheSettings.defaultCapBytes
+    static let defaultLowWaterBytes: Int64 = ThumbnailCacheSettings.default.lowWaterBytes
 
     static func cacheDirectoryURL(in cachesDirectory: URL) -> URL {
         cachesDirectory.appendingPathComponent(directoryName, isDirectory: true)

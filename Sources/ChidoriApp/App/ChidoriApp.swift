@@ -2,8 +2,9 @@ import SwiftUI
 
 /// SwiftUI lifecycle entry point for the chidori macOS app.
 ///
-/// The app owns one main window; the composition root creates the local
-/// catalog and services in `AppModel`, off the main actor.
+/// The app owns one main window plus the standard macOS Settings scene; the
+/// composition root creates the local catalog and services in `AppModel`, off
+/// the main actor.
 @main
 struct ChidoriApp: App {
     @State private var model = AppModel()
@@ -13,5 +14,8 @@ struct ChidoriApp: App {
             AppShellView(model: model)
         }
         .defaultSize(width: 1_440, height: 900)
+        Settings {
+            ThumbnailCacheSettingsView(model: model)
+        }
     }
 }
