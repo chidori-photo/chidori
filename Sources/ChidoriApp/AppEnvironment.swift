@@ -59,10 +59,12 @@ enum AppCatalogLocation {
 /// `CatalogDatabase` instance as both store and writer.
 struct AppEnvironment: Sendable {
     let catalogStore: any CatalogStore
+    let folderLocationResolver: any FolderLocationResolver
     let addRootFolder: AddRootFolder
     let chooseIndexScope: ChooseIndexScope
     let getIndexCoverage: GetIndexCoverage
     let getVolumeStatus: GetVolumeStatus
+    let getLibrarySnapshot: GetLibrarySnapshot
     let indexer: CatalogIndexer
 
     /// Opens the local catalog and wires live adapters; adapters are injectable
@@ -79,6 +81,7 @@ struct AppEnvironment: Sendable {
         mountResolver: any VolumeMountResolver = SystemVolumeMountResolver(),
         contentHasher: any ContentHasher = FileContentHasher(),
         clock: any CatalogClock = SystemCatalogClock(),
+        folderLocationResolver: any FolderLocationResolver = SystemFolderLocationResolver(),
         randomSeed: UInt64 = UInt64.random(in: UInt64.min...UInt64.max),
         fileManager: FileManager = .default
     ) throws -> AppEnvironment {
@@ -111,10 +114,15 @@ struct AppEnvironment: Sendable {
         )
         return AppEnvironment(
             catalogStore: database,
+            folderLocationResolver: folderLocationResolver,
             addRootFolder: AddRootFolder(store: database, writer: database),
             chooseIndexScope: ChooseIndexScope(store: database, writer: database),
             getIndexCoverage: GetIndexCoverage(store: database),
             getVolumeStatus: GetVolumeStatus(store: database, mountResolver: mountResolver),
+            getLibrarySnapshot: GetLibrarySnapshot(
+                store: database,
+                mountResolver: mountResolver
+            ),
             indexer: indexer
         )
     }
