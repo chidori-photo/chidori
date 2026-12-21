@@ -63,6 +63,7 @@ enum AppCacheLocation {
     static let cacheIndexFileName = "thumbnail-cache.sqlite"
     static let defaultHighWaterBytes: Int64 = ThumbnailCacheSettings.defaultCapBytes
     static let defaultLowWaterBytes: Int64 = ThumbnailCacheSettings.default.lowWaterBytes
+    static let defaultThumbnailConcurrency = 4
 
     static func cacheDirectoryURL(in cachesDirectory: URL) -> URL {
         cachesDirectory.appendingPathComponent(directoryName, isDirectory: true)

@@ -22,6 +22,7 @@ import ChidoriServices
     #expect(budget.highWaterBytes == 2 * 1_073_741_824)
     #expect(budget.lowWaterBytes == 1_610_612_736)
     #expect(budget.highWaterBytes > budget.lowWaterBytes)
+    #expect(AppCacheLocation.defaultThumbnailConcurrency == 8)
 }
 
 @Test func environmentBuildsThumbnailRequestsAndCreatesThumbnailCache() async throws {
