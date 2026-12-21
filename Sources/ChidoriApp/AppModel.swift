@@ -464,7 +464,19 @@ final class AppModel {
             libraryState = workspace.snapshot.rootFolder == nil
                 ? .noRootFolder
                 : .ready(workspace.snapshot)
+            let selectionStillCurrent = selectedFolderID == preferredSelection
+                && selectionGeneration == selectionGenerationAtStart
             guard let rows = workspace.rows else {
+                // Snapshot-only poll: either nothing changed, or the selected
+                // indexing folder's contents refreshed live.
+                if selectionStillCurrent {
+                    if let loadedError = workspace.browserError {
+                        browserError = loadedError
+                    } else if case .loaded(let contents) = workspace.contents {
+                        folderContents = contents
+                        browserError = nil
+                    }
+                }
                 return
             }
             folderRows = rows
@@ -474,8 +486,6 @@ final class AppModel {
                 browserError = nil
                 return
             }
-            let selectionStillCurrent = selectedFolderID == preferredSelection
-                && selectionGeneration == selectionGenerationAtStart
             if let loadedError = workspace.browserError {
                 // Attach an error only to the selection it was loaded for; a
                 // stale read for an earlier folder must not mark a newer one.

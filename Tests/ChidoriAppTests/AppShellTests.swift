@@ -1277,13 +1277,37 @@ private final class SlowPathDecoder: ImageDecoder, @unchecked Sendable {
     #expect(paused.coverage?.staleFolderCount == 1)
 }
 
+private final class BatchedSlowDecoder: ImageDecoder, @unchecked Sendable {
+    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+        if path.hasSuffix("slow.jpg") {
+            try await Task.sleep(for: .seconds(10))
+        } else {
+            try await Task.sleep(for: .milliseconds(3))
+        }
+        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
+    }
+
+    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+        throw ImageDecodingError.unreadable
+    }
+}
+
 @MainActor
 @Test func appModelRefreshesItemsLiveWhileSelectedFolderStaysIndexing() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    var entries: [FileEntry] = (0..<200).map { index in
+    var entries: [FileEntry] = []
+    entries += (0..<200).map { index in
         FileEntry(
-            name: String(format: "photo%03d.jpg", index),
+            name: String(format: "a%03d.jpg", index),
+            kind: .regularFile,
+            fileSize: 100,
+            modifiedAt: 1_000
+        )
+    }
+    entries += (0..<200).map { index in
+        FileEntry(
+            name: String(format: "b%03d.jpg", index),
             kind: .regularFile,
             fileSize: 100,
             modifiedAt: 1_000
@@ -1294,7 +1318,7 @@ private final class SlowPathDecoder: ImageDecoder, @unchecked Sendable {
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,
-        decoder: SlowPathDecoder(marker: "slow.jpg", delay: .seconds(10))
+        decoder: BatchedSlowDecoder()
     )
     try addLibraryRoot(to: environment)
     let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
@@ -1306,9 +1330,15 @@ private final class SlowPathDecoder: ImageDecoder, @unchecked Sendable {
             && model.folderContents?.items.count == 200
     }
     #expect(model.isIndexing)
+    #expect(model.folderContents?.items.count == 200)
+    await waitUntil {
+        model.folderContents?.folder.indexState == .indexing
+            && model.folderContents?.items.count == 400
+    }
+    #expect(model.isIndexing)
     #expect(model.folderContents?.folder.indexState == .indexing)
     #expect(model.folderContents?.folder.id == model.selectedFolderID)
-    #expect(model.folderContents?.items.count == 200)
+    #expect(model.folderContents?.items.count == 400)
     guard case .ready(let during) = model.libraryState else {
         Issue.record("expected indexing snapshot")
         return

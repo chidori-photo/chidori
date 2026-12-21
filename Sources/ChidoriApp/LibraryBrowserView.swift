@@ -92,7 +92,7 @@ struct FolderContentsView: View {
                     Divider()
                     partialCoverageBanner
                     stateNotice(contents.folder.indexState)
-                    activeJobNotice
+                    activeJobNotice(for: contents.folder.indexState)
                     if contents.folder.indexState != .notIndexed {
                         itemList(contents)
                     }
@@ -128,8 +128,9 @@ struct FolderContentsView: View {
     }
 
     @ViewBuilder
-    private var activeJobNotice: some View {
-        if snapshot.coverage?.activeJob != nil {
+    private func activeJobNotice(for state: IndexState) -> some View {
+        // A folder that is itself indexing has no action button to explain.
+        if snapshot.coverage?.activeJob != nil, state != .indexing {
             let message = model.isIndexing
                 ? "Indexing is in progress. Index this folder after the active job finishes."
                 : "Resume or finish the active index job before indexing this folder."
