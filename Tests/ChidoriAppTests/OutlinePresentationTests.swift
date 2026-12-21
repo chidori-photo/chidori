@@ -164,6 +164,12 @@ import ChidoriServices
     #expect(controller.visibleRowCount == 3)
     #expect(controller.selectedID == nil)
 
+    // Re-expanding the collapsed branch restores the bound selection highlight.
+    controller.setExpanded(true, for: 2)
+    #expect(controller.selectedID == 3)
+    controller.setExpanded(false, for: 2)
+    #expect(controller.selectedID == nil)
+
     // A genuine binding change still selects and reveals the new folder.
     controller.syncSelectionFromBinding(4)
     #expect(controller.selectedID == 4)
@@ -173,6 +179,38 @@ import ChidoriServices
     controller.setSelection(3)
     #expect(controller.selectedID == 3)
     #expect(controller.isExpanded(2))
+}
+
+@MainActor
+@Test func outlineControllerAppliesPendingBindingSelectionWhenNodeAppears() {
+    let leafRoot = [
+        OutlineNodeSnapshot<Int>(id: 1, title: "Library", detail: "Not indexed", children: []),
+    ]
+    let populated = [
+        OutlineNodeSnapshot<Int>(
+            id: 1,
+            title: "Library",
+            detail: "Indexing",
+            children: [
+                OutlineNodeSnapshot<Int>(id: 2, title: "Photos", detail: "Indexing", children: []),
+            ]
+        ),
+    ]
+    let controller = OutlineTreeController<Int>()
+    controller.setNodes(leafRoot)
+    controller.syncSelectionFromBinding(2)
+    #expect(controller.selectedID == nil)
+    controller.setNodes(populated)
+    controller.syncSelectionFromBinding(2)
+    #expect(controller.selectedID == 2)
+    #expect(controller.isExpanded(1))
+
+    let initiallyEmpty = OutlineTreeController<Int>()
+    initiallyEmpty.setNodes([])
+    initiallyEmpty.syncSelectionFromBinding(2)
+    initiallyEmpty.setNodes(populated)
+    initiallyEmpty.syncSelectionFromBinding(2)
+    #expect(initiallyEmpty.selectedID == 2)
 }
 
 @MainActor
@@ -249,9 +287,11 @@ import ChidoriServices
     controller.setNodes([deep])
     let deepColumnWidth = controller.outlineView.tableColumns.first?.width ?? 0
     #expect(deepColumnWidth >= 220 + 20 * 12)
+    #expect(controller.outlineView.frame.width >= deepColumnWidth + 16)
 
     let shallow = OutlineTreeController<Int>()
     shallow.setNodes([OutlineNodeSnapshot<Int>(id: 1, title: "Root", detail: nil, children: [])])
     let shallowColumnWidth = shallow.outlineView.tableColumns.first?.width ?? 0
     #expect(shallowColumnWidth < deepColumnWidth)
+    #expect(shallow.outlineView.frame.width >= shallowColumnWidth + 16)
 }
