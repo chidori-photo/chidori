@@ -226,6 +226,8 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 - `ThumbnailKey.make(spec:volumeID:path:fileSize:modifiedAt:editVersion:)` hashes a canonical, length-delimited description with CryptoKit `SHA256`. Paths contribute `RelativePath.canonicalKey`, so NFC/NFD and case-only variants share one key while a move or a non-case-only rename creates a new one. A key's `relativePath` is `thumbs/<first two hex>/<next two hex>/<full key>.jpg`.
 - `ThumbnailCacheEntry` and `ThumbnailCacheBudget` reject malformed sizes, access times and high/low thresholds with typed `CatalogError` cases. `ThumbnailCacheEviction.evictionPlan(entries:budget:)` is a pure LRU decision: nothing is evicted at or below the high-water mark; above it, least recently accessed entries (tie-broken by key hex) are returned until the remaining total fits the low-water mark.
 - The cache itself is disposable; only the live catalog is the source of truth, and missing or corrupt thumbnail files are treated as cache misses.
+- `LocalThumbnailFileStore` implements sharded file storage under the cache root: it derives path components only from the validated key hex, checks file type and bounded size before reading, writes atomically after creating shard directories, and removes corrupt or oversized files as cache misses.
+- `ThumbnailCacheDatabase` is a separate disposable GRDB `DatabaseQueue` (not the catalog), with its own STRICT schema and migrator storing the key, item ID, spec version/format/max pixel/quality bits, renderer version, edit version, size and last access. `touch` and `remove` run in one write transaction, and malformed stored rows map to `ThumbnailCacheError.invalidStoredData`.
 
 ## FileManager and filesystem listings
 
