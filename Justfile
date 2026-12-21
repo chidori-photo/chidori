@@ -16,9 +16,9 @@ build:
 build-release:
     swift build -c release --force-resolved-versions
 
-# Run the production Swift Testing suite.
-test:
-    swift test --force-resolved-versions
+# Run the production Swift Testing suite; arguments go to `swift test`.
+test *args:
+    swift test --force-resolved-versions {{args}}
 
 # Build and test the production package; preferred check before committing.
 check: build test
@@ -36,6 +36,7 @@ lint-workflows:
 test-scripts:
     @bash scripts/tests/red-first.test.sh
     @bash scripts/tests/changed-paths.test.sh
+    @bash scripts/tests/test-summary.test.sh
 
 # Verify the branch's first commit is a test: commit failing at runtime.
 red-first base="origin/main":

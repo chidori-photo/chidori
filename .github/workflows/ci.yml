@@ -115,11 +115,47 @@ jobs:
         if: ${{ needs.changes.outputs.docs-only != 'true' }}
         run: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ffmpeg
 
-      - name: Build and test
+      # Build and Test together are `just check`, split to time each part.
+      - name: Build
+        id: build
         if: ${{ needs.changes.outputs.docs-only != 'true' }}
+        run: |
+          just build
+          echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        id: test
+        if: ${{ needs.changes.outputs.docs-only != 'true' }}
+        shell: bash # turns on pipefail, so tee cannot hide a failed test run
         env:
           CHIDORI_REQUIRE_FFMPEG: "1" # fail the video tests, never skip them
-        run: just check
+        run: |
+          report="$RUNNER_TEMP/test-report"
+          mkdir -p "$report"
+          status=0
+          just test --xunit-output "$report/tests.xml" 2>&1 | tee "$report/test.log" || status=$?
+          echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+      - name: Summarize tests
+        if: ${{ !cancelled() && needs.changes.outputs.docs-only != 'true' }}
+        env:
+          BUILD_SECONDS: ${{ steps.build.outputs.seconds }}
+          TEST_SECONDS: ${{ steps.test.outputs.seconds }}
+        run: >-
+          bash scripts/test-summary.sh "$RUNNER_TEMP/test-report/test.log"
+          "$BUILD_SECONDS" "$TEST_SECONDS" >> "$GITHUB_STEP_SUMMARY"
+
+      # The log, SwiftPM's xunit file (missing after a crash) and crash reports.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() && needs.changes.outputs.docs-only != 'true' }}
+        with:
+          name: test-report-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/test-report
+            ~/Library/Logs/DiagnosticReports
+          if-no-files-found: ignore
+          retention-days: 14
 
       # Only main saves, once per commit: pull requests can read main's caches,
       # but a cache saved by a pull request is useless to every other one. The
