@@ -47,8 +47,24 @@ private final class OpenedURLs {
     var playerURLs: [URL] = []
 }
 
+
 @MainActor
-@Test func systemPerformerUsesInjectedOpenersForQuickLookAndReveal() throws {
+private func expectActionError(
+    _ expected: MediaItemActionError,
+    performing operation: () async throws -> Void
+) async {
+    do {
+        try await operation()
+        Issue.record("Expected \(expected), but no error was thrown")
+    } catch let error as MediaItemActionError {
+        #expect(error == expected)
+    } catch {
+        Issue.record("Expected \(expected), got \(error)")
+    }
+}
+
+@MainActor
+@Test func systemPerformerUsesInjectedOpenersForQuickLookAndReveal() async throws {
     let opened = OpenedURLs()
     let performer = SystemMediaItemActionPerformer(
         quickLook: { url in opened.urls.append(url) },
@@ -58,11 +74,11 @@ private final class OpenedURLs {
         openVideoDefault: { _ in Issue.record("no video expected") }
     )
 
-    try performer.perform(try actionTarget(.quickLook))
+    try await performer.perform(try actionTarget(.quickLook))
     #expect(opened.urls.map(\.path) == [URL(fileURLWithPath: "/Volumes/Test/Library/a.jpg").path])
 
     opened.urls.removeAll()
-    try performer.perform(try actionTarget(.revealInFinder, path: "/Volumes/Test/Library/notes.xyz"))
+    try await performer.perform(try actionTarget(.revealInFinder, path: "/Volumes/Test/Library/notes.xyz"))
     #expect(opened.urls.map(\.path) == [URL(fileURLWithPath: "/Volumes/Test/Library/notes.xyz").path])
 
     let failure = SystemMediaItemActionPerformer(
@@ -72,16 +88,16 @@ private final class OpenedURLs {
         openVideoWithPlayer: { _, _ in },
         openVideoDefault: { _ in }
     )
-    #expect(throws: MediaItemActionError.actionFailed) {
-        try failure.perform(try actionTarget(.quickLook))
+    await expectActionError(.actionFailed) {
+        try await failure.perform(try actionTarget(.quickLook))
     }
-    #expect(throws: MediaItemActionError.actionFailed) {
-        try failure.perform(try actionTarget(.revealInFinder))
+    await expectActionError(.actionFailed) {
+        try await failure.perform(try actionTarget(.revealInFinder))
     }
 }
 
 @MainActor
-@Test func systemPerformerPrefersVideoPlayerAndFallsBackToDefaultHandler() throws {
+@Test func systemPerformerPrefersVideoPlayerAndFallsBackToDefaultHandler() async throws {
     let iina = URL(fileURLWithPath: "/Applications/IINA.app")
     let opened = OpenedURLs()
     let preferred = SystemMediaItemActionPerformer(
@@ -94,7 +110,7 @@ private final class OpenedURLs {
         },
         openVideoDefault: { _ in Issue.record("default handler should not be used") }
     )
-    try preferred.perform(try actionTarget(.openVideoExternally, path: "/Volumes/Test/Library/clip.mkv", kind: .video))
+    try await preferred.perform(try actionTarget(.openVideoExternally, path: "/Volumes/Test/Library/clip.mkv", kind: .video))
     #expect(opened.urls.map(\.path) == [URL(fileURLWithPath: "/Volumes/Test/Library/clip.mkv").path])
     #expect(opened.playerURLs == [iina])
 
@@ -106,7 +122,7 @@ private final class OpenedURLs {
         openVideoWithPlayer: { _, _ in Issue.record("no player available") },
         openVideoDefault: { url in fallback.urls.append(url) }
     )
-    try withoutPlayer.perform(try actionTarget(.openVideoExternally, path: "/Volumes/Test/Library/clip.mkv", kind: .video))
+    try await withoutPlayer.perform(try actionTarget(.openVideoExternally, path: "/Volumes/Test/Library/clip.mkv", kind: .video))
     #expect(fallback.urls.map(\.path) == [URL(fileURLWithPath: "/Volumes/Test/Library/clip.mkv").path])
 
     let preferredFailure = OpenedURLs()
@@ -117,7 +133,7 @@ private final class OpenedURLs {
         openVideoWithPlayer: { _, _ in throw UnexpectedFailure() },
         openVideoDefault: { url in preferredFailure.urls.append(url) }
     )
-    try fallbackAfterFailure.perform(
+    try await fallbackAfterFailure.perform(
         try actionTarget(.openVideoExternally, path: "/Volumes/Test/Library/clip.mkv", kind: .video)
     )
     #expect(preferredFailure.urls.count == 1)
@@ -129,7 +145,7 @@ private final class OpenedURLs {
         openVideoWithPlayer: { _, _ in },
         openVideoDefault: { _ in throw UnexpectedFailure() }
     )
-    #expect(throws: MediaItemActionError.playerUnavailable) {
-        try failing.perform(try actionTarget(.openVideoExternally, kind: .video))
+    await expectActionError(.playerUnavailable) {
+        try await failing.perform(try actionTarget(.openVideoExternally, kind: .video))
     }
 }

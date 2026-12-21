@@ -17,7 +17,7 @@ final class FakeMediaItemActionPerformer: MediaItemActionPerforming {
 
     nonisolated init() {}
 
-    func perform(_ target: ResolvedMediaItemAction) throws {
+    func perform(_ target: ResolvedMediaItemAction) async throws {
         performed.append(target)
         if let error {
             throw error

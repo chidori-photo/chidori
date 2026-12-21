@@ -795,5 +795,5 @@ private struct PreviewMediaFileProbe: MediaItemFileProbing {
 /// Preview-only performer: actions never open system windows or launch apps.
 @MainActor
 private final class PreviewMediaItemActionPerformer: MediaItemActionPerforming {
-    func perform(_ target: ResolvedMediaItemAction) throws {}
+    func perform(_ target: ResolvedMediaItemAction) async throws {}
 }

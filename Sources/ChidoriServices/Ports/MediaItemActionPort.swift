@@ -39,5 +39,5 @@ public protocol MediaItemFileProbing: Sendable {
 /// Performs a resolved action through system UI on the main actor.
 @MainActor
 public protocol MediaItemActionPerforming: Sendable {
-    func perform(_ target: ResolvedMediaItemAction) throws
+    func perform(_ target: ResolvedMediaItemAction) async throws
 }

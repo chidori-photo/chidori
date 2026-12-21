@@ -175,6 +175,7 @@ extension AppModel {
     /// Mirrors grid and filmstrip selection.
     func selectItem(_ itemID: Int64?) {
         selectedItemID = itemID
+        mediaActionError = nil
     }
 
     /// Invalidates only the thumbnails whose cataloged items changed or
