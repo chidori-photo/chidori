@@ -41,6 +41,9 @@ extension AppModel {
             guard generation == selectionGeneration else {
                 return
             }
+            if folderContents?.folder.id != contents.folder.id {
+                clearThumbnailState()
+            }
             folderContents = contents
             browserError = nil
             if contents.folder.indexState == .indexed {
@@ -108,6 +111,16 @@ extension AppModel {
                     } else if case .loaded(let contents) = workspace.contents {
                         // Keep any selection error banner visible until a
                         // successful selection or explicit refresh clears it.
+                        if let contents, let previous = folderContents,
+                           previous.folder.id == contents.folder.id {
+                            invalidateChangedThumbnails(
+                                previousItems: previous.items,
+                                newItems: contents.items
+                            )
+                            if forceBrowserRefresh {
+                                clearUnavailableThumbnailStates()
+                            }
+                        }
                         folderContents = contents
                     }
                 }
@@ -118,6 +131,7 @@ extension AppModel {
                 selectedFolderID = nil
                 folderContents = nil
                 browserError = nil
+                clearThumbnailState()
                 return
             }
             if let loadedError = workspace.browserError {
@@ -127,18 +141,42 @@ extension AppModel {
                     browserError = loadedError
                     selectedFolderID = workspace.selection
                     folderContents = nil
+                    clearThumbnailState()
                 }
                 return
             }
             // A selection made while this workspace read was in flight owns
             // the detail pane; apply the newer snapshot and rows but keep it.
             if selectionStillCurrent {
-                selectedFolderID = workspace.selection
+                let targetSelection = workspace.selection
+                let folderChanged = folderContents?.folder.id != targetSelection
+                selectedFolderID = targetSelection
                 switch workspace.contents {
                 case .unchanged:
-                    break
-                case .loaded(let contents):
-                    folderContents = contents
+                    if folderChanged {
+                        clearThumbnailState()
+                    }
+                case .loaded(let loadedContents):
+                    if let loadedContents {
+                        if let previous = folderContents {
+                            if previous.folder.id != loadedContents.folder.id {
+                                clearThumbnailState()
+                            } else {
+                                invalidateChangedThumbnails(
+                                    previousItems: previous.items,
+                                    newItems: loadedContents.items
+                                )
+                                if forceBrowserRefresh {
+                                    clearUnavailableThumbnailStates()
+                                }
+                            }
+                        } else if forceBrowserRefresh {
+                            clearThumbnailState()
+                        }
+                    } else {
+                        clearThumbnailState()
+                    }
+                    folderContents = loadedContents
                 }
                 if clearBrowserError {
                     browserError = nil
@@ -154,6 +192,7 @@ extension AppModel {
             selectedFolderID = nil
             folderContents = nil
             browserError = nil
+            clearThumbnailState()
         }
     }
 }

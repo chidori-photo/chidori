@@ -232,22 +232,29 @@ struct FolderContentsView: View {
                     ? "No supported media items in this folder."
                     : "No items indexed yet.")
         } else {
-            List(contents.items, id: \.id) { item in
-                HStack(spacing: 8) {
-                    Text(item.displayName)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer()
-                    Text(LibrarySummaryText.mediaItemText(item))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(item.displayName), \(LibrarySummaryText.mediaItemText(item))")
+            VStack(spacing: 0) {
+                ThumbnailGridView(
+                    model: model,
+                    folderID: contents.folder.id,
+                    items: contents.items,
+                    states: model.thumbnailStates,
+                    accessibilityLabel: "Items in \(contents.folder.displayName)",
+                    selectedItemID: model.selectedItemID,
+                    layout: .grid
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider()
+                ThumbnailGridView(
+                    model: model,
+                    folderID: contents.folder.id,
+                    items: contents.items,
+                    states: model.thumbnailStates,
+                    accessibilityLabel: "Filmstrip",
+                    selectedItemID: model.selectedItemID,
+                    layout: .filmstrip
+                )
+                .frame(maxWidth: .infinity, minHeight: 198, maxHeight: 198)
             }
-            .listStyle(.plain)
-            .accessibilityLabel("Items in \(contents.folder.displayName)")
         }
     }
 }

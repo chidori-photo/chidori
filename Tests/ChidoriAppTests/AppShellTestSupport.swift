@@ -236,12 +236,20 @@ func makeTestEnvironment(
     decoder: any ImageDecoder = FakeDecoder(),
     mountResolver: any VolumeMountResolver = FakeMountResolver(path: "/Volumes/Test"),
     hasher: (any ContentHasher)? = nil,
-    folderLocationResolver: any FolderLocationResolver = FakeFolderLocationResolver(outcomes: [:])
+    folderLocationResolver: any FolderLocationResolver = FakeFolderLocationResolver(outcomes: [:]),
+    thumbnailGenerator: any ThumbnailGenerator = FakeThumbnailGenerator(),
+    thumbnailCacheDirectoryURL: URL? = nil,
+    thumbnailBudget: ThumbnailCacheBudget? = nil
 ) throws -> AppEnvironment {
     let fingerprint = try ContentFingerprint(
         fileSize: 100,
         sha256: String(repeating: "a", count: 64)
     )
+    let cacheDirectory = thumbnailCacheDirectoryURL
+        ?? databaseURL.deletingLastPathComponent().appendingPathComponent(
+            "ThumbnailCache",
+            isDirectory: true
+        )
     return try AppEnvironment.open(
         databaseURL: databaseURL,
         fileSystem: fileSystem,
@@ -250,7 +258,10 @@ func makeTestEnvironment(
         contentHasher: hasher ?? FakeHasher(fingerprint: fingerprint),
         clock: FakeClock(value: 1_234),
         folderLocationResolver: folderLocationResolver,
-        randomSeed: 7
+        randomSeed: 7,
+        thumbnailGenerator: thumbnailGenerator,
+        thumbnailCacheDirectoryURL: cacheDirectory,
+        thumbnailBudget: thumbnailBudget
     )
 }
 
@@ -292,6 +303,58 @@ final class MutableMountResolver: VolumeMountResolver, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return path
+    }
+}
+
+final class FakeThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
+    private let lock = NSLock()
+    private let data: Data
+    private var failure: (any Error)?
+    private var recordedPaths: [String] = []
+
+    init(data: Data = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9])) {
+        self.data = data
+    }
+
+    func setFailure(_ error: (any Error)?) {
+        lock.lock()
+        failure = error
+        lock.unlock()
+    }
+
+    private func recordCall(at path: String) -> (data: Data, failure: (any Error)?) {
+        lock.lock()
+        defer { lock.unlock() }
+        recordedPaths.append(path)
+        return (data, failure)
+    }
+
+    func thumbnailJPEG(
+        atPath path: String,
+        kind: MediaKind,
+        spec: ThumbnailSpec
+    ) async throws -> Data {
+        let recorded = recordCall(at: path)
+        if let failure = recorded.failure {
+            throw failure
+        }
+        return recorded.data
+    }
+
+    var thumbnailJPEGTestData: Data {
+        data
+    }
+
+    var callCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedPaths.count
+    }
+
+    var requestedPaths: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedPaths
     }
 }
 

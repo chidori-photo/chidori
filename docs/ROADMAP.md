@@ -50,6 +50,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - **Exit:** a full index of the real library completes, survives being interrupted, and picks up external changes; partial results can be browsed while indexing; unindexed folders are visibly Not indexed and can be indexed later without masquerading as empty; disconnecting and reconnecting the NAS is detected without hanging or a false "missing" state.
 
 ### M2: Thumbnails, grid and filmstrip (4–6 weeks)
+**Status:** In progress — thumbnail cache keys/LRU policy, ImageIO/ffmpeg generation, disposable file and cache-index adapters, the `ThumbnailService` actor and the app's thumbnail request/model/grid wiring are implemented. The grid and a selection-mirroring filmstrip are wired with a bounded decoded-image memory cache. The thumbnail size slider, ID-snapshot grid/filmstrip paging, and the exit benchmarks remain open.
 - `ThumbnailService` actor: on-demand generation, visible cells first, prefetch band, cancellation, shared in-flight jobs.
 - Sharded JPEG file cache (512 px) with a separate cache index database, user-set size cap, LRU eviction between high and low thresholds, batched access-time updates and immutable versioned cache keys.
 - Video metadata/poster frames through the chosen backend; unsupported files get a generic tile with no thumbnail.
