@@ -22,10 +22,14 @@ struct AppShellView: View {
         }
         .frame(minWidth: 720, minHeight: 480)
         .task { await model.start() }
+        .task { await model.runScheduledRescans() }
         .onChange(of: model.rootFolderError) { _, error in
             announce(error?.userMessage)
         }
         .onChange(of: model.indexingError) { _, error in
+            announce(error?.userMessage)
+        }
+        .onChange(of: model.rescanError) { _, error in
             announce(error?.userMessage)
         }
         .onChange(of: model.browserError) { _, error in
@@ -240,7 +244,11 @@ private struct LibrarySummaryPane: View {
     }
 
     private var actionsDisabled: Bool {
-        model.isIndexing || model.isChoosingIndexFolders || model.isAddingRootFolder || !volumeAvailable
+        model.isIndexing
+            || model.isRescanning
+            || model.isChoosingIndexFolders
+            || model.isAddingRootFolder
+            || !volumeAvailable
     }
 
     var body: some View {
@@ -300,6 +308,20 @@ private struct LibrarySummaryPane: View {
                     .frame(maxWidth: 560, alignment: .leading)
                     .accessibilityLabel(error.userMessage)
             }
+            if let indexingError = model.indexingError {
+                Text(indexingError.userMessage)
+                    .font(.callout)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: 560, alignment: .leading)
+                    .accessibilityLabel(indexingError.userMessage)
+            }
+            if let rescanError = model.rescanError {
+                Text(rescanError.userMessage)
+                    .font(.callout)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: 560, alignment: .leading)
+                    .accessibilityLabel(rescanError.userMessage)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .padding(24)
@@ -316,6 +338,15 @@ private struct LibrarySummaryPane: View {
                 .controlSize(.large)
                 .accessibilityLabel("Pause Indexing")
                 .accessibilityHint("Stops indexing and marks in-progress folders stale so indexing can resume later.")
+            } else if model.isRescanning {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Checking folders for changes")
+                    Text("Checking folders for changes.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             } else if let job = coverage.activeJob {
                 Button("Resume Indexing") {
                     Task { await model.resumeIndexing() }
@@ -373,6 +404,15 @@ private struct LibrarySummaryPane: View {
                 .disabled(actionsDisabled)
                 .accessibilityLabel("Choose Folders")
                 .accessibilityHint("Choose one or more folders inside the root folder to index first.")
+                if coverage.indexedFolderCount > 0 {
+                    Button("Check for Changes") {
+                        Task { await model.rescanIndexedFolders(policy: .scheduled) }
+                    }
+                    .controlSize(.large)
+                    .disabled(actionsDisabled)
+                    .accessibilityLabel("Check for Changes")
+                    .accessibilityHint("Rescans indexed folders for files added, changed, renamed or removed outside chidori.")
+                }
             }
             if !volumeAvailable && !model.isIndexing {
                 Text("Mount the volume in Finder before indexing.")

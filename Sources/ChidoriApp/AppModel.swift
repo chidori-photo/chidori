@@ -28,7 +28,9 @@ final class AppModel {
     var rootFolderError: RootFolderActionError?
     var isIndexing = false
     var isChoosingIndexFolders = false
+    var isRescanning = false
     var indexingError: IndexingActionError?
+    var rescanError: RescanActionError?
     var folderRows: [LibraryFolderRow] = []
     var selectedFolderID: Int64?
     var folderContents: FolderContents?
@@ -40,21 +42,29 @@ final class AppModel {
     let openEnvironment: Opener
     let folderPicker: any FolderPicker
     let pollInterval: Duration
+    let scheduledRescanInterval: Duration
+    let scheduledRescanRetryInterval: Duration
     @ObservationIgnored var environment: AppEnvironment?
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
     @ObservationIgnored var loadGeneration = 0
     @ObservationIgnored var selectionGeneration = 0
     @ObservationIgnored var currentSnapshot: LibrarySnapshot?
+    @ObservationIgnored var pendingFolderOpenRescanID: Int64?
+    @ObservationIgnored var scheduledRescanAttempts = 0
     var hasStarted = false
 
     init(
         openEnvironment: @escaping Opener = { try AppEnvironment.openDefault() },
         folderPicker: any FolderPicker = OpenPanelFolderPicker(),
-        pollInterval: Duration = .milliseconds(400)
+        pollInterval: Duration = .milliseconds(400),
+        scheduledRescanInterval: Duration = .seconds(24 * 60 * 60),
+        scheduledRescanRetryInterval: Duration = .seconds(60)
     ) {
         self.openEnvironment = openEnvironment
         self.folderPicker = folderPicker
         self.pollInterval = pollInterval
+        self.scheduledRescanInterval = scheduledRescanInterval
+        self.scheduledRescanRetryInterval = scheduledRescanRetryInterval
     }
 }

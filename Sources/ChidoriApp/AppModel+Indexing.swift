@@ -35,7 +35,7 @@ extension AppModel {
     /// Opens the native multi-folder picker, resolves chosen subfolders under
     /// the root, and queues them as the explicit scope before indexing.
     func chooseFoldersToIndex() async {
-        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, environment != nil else {
+        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning, environment != nil else {
             return
         }
         isChoosingIndexFolders = true
@@ -70,7 +70,7 @@ extension AppModel {
     private func runIndexing(
         choose: (@Sendable (AppEnvironment) throws -> Void)?
     ) async {
-        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, let environment else {
+        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning, let environment else {
             return
         }
         isIndexing = true
@@ -140,7 +140,7 @@ extension AppModel {
         }
     }
 
-    private func mapIndexingError(_ error: Error) -> IndexingActionError {
+    func mapIndexingError(_ error: Error) -> IndexingActionError {
         if let locationError = error as? FolderLocationError {
             return .folderLocation(locationError)
         }

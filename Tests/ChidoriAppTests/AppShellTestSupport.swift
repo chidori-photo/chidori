@@ -6,12 +6,18 @@ import ChidoriServices
 
 final class FakeFileSystem: FileSystem, @unchecked Sendable {
     private let lock = NSLock()
-    private let listing: [String: [FileEntry]]
+    private var listing: [String: [FileEntry]]
     private var calls: [String] = []
     private var onMainThread = false
 
     init(_ listing: [String: [FileEntry]]) {
         self.listing = listing
+    }
+
+    func setListing(_ entries: [FileEntry], at path: String) {
+        lock.lock()
+        listing[path] = entries
+        lock.unlock()
     }
 
     func listDirectory(atPath path: String) throws -> [FileEntry] {
@@ -104,6 +110,50 @@ struct FakeHasher: ContentHasher {
     }
 }
 
+final class CountingHasher: ContentHasher, @unchecked Sendable {
+    private let lock = NSLock()
+    private let fingerprint: ContentFingerprint
+    private var count = 0
+    private var mainThreadUse = false
+
+    init(fingerprint: ContentFingerprint) {
+        self.fingerprint = fingerprint
+    }
+
+    var calls: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+
+    var ranOnMainThread: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return mainThreadUse
+    }
+
+    func resetCalls() {
+        lock.lock()
+        count = 0
+        mainThreadUse = false
+        lock.unlock()
+    }
+
+    private func increment() {
+        lock.lock()
+        count += 1
+        if Thread.isMainThread {
+            mainThreadUse = true
+        }
+        lock.unlock()
+    }
+
+    func quickFingerprint(atPath path: String) async throws -> ContentFingerprint {
+        increment()
+        return fingerprint
+    }
+}
+
 struct FakeClock: CatalogClock {
     let value: Int64
 
@@ -185,7 +235,7 @@ func makeTestEnvironment(
     fileSystem: FakeFileSystem = FakeFileSystem([:]),
     decoder: any ImageDecoder = FakeDecoder(),
     mountResolver: any VolumeMountResolver = FakeMountResolver(path: "/Volumes/Test"),
-    hasher: FakeHasher? = nil,
+    hasher: (any ContentHasher)? = nil,
     folderLocationResolver: any FolderLocationResolver = FakeFolderLocationResolver(outcomes: [:])
 ) throws -> AppEnvironment {
     let fingerprint = try ContentFingerprint(
