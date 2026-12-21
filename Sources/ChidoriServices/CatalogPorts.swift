@@ -21,6 +21,8 @@ public protocol CatalogStore: Sendable {
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem]
     /// Returns item IDs in a folder ordered by canonical path then ID.
     func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64]
+    /// Returns media items matching these catalog IDs.
+    func mediaItems(ids: [Int64]) throws -> [MediaItem]
     /// Returns the catalog's single active (queued, running or interrupted) job.
     func activeIndexJob() throws -> IndexJob?
 }
@@ -41,6 +43,10 @@ public extension CatalogStore {
                 return $0.id < $1.id
             }
             .map(\.id)
+    }
+
+    func mediaItems(ids: [Int64]) throws -> [MediaItem] {
+        []
     }
 }
 

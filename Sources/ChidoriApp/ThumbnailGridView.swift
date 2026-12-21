@@ -142,12 +142,14 @@ struct ThumbnailGridView: NSViewRepresentable {
 
         func update(
             folderID: Int64,
+            snapshot: MediaIDSnapshot? = nil,
             items: [MediaItem],
             states: [Int64: ThumbnailState],
             selectedItemID: Int64?,
             thumbnailSize: Double = ThumbnailGridMetrics.defaultSide,
             accessibilityLabel: String
         ) {
+            _ = snapshot
             let folderChanged = self.folderID != folderID
             let countChanged = self.items.count != items.count
             let selectionChanged = self.selectedItemID != selectedItemID

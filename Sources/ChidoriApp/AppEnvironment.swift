@@ -107,6 +107,8 @@ struct AppEnvironment: Sendable {
     let getLibrarySnapshot: GetLibrarySnapshot
     let getLibraryFolders: GetLibraryFolders
     let getFolderContents: GetFolderContents
+    let getFolderContentsPage: GetFolderContentsPage
+    let getMediaItems: GetMediaItems
     let indexer: CatalogIndexer
     let thumbnailService: ThumbnailService
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
@@ -133,6 +135,7 @@ struct AppEnvironment: Sendable {
         thumbnailSpec: ThumbnailSpec = .current,
         thumbnailMaxConcurrentGenerations: Int = 4,
         thumbnailAccessBatchSize: Int = 32,
+        folderPageSize: Int = 512,
         fileManager: FileManager = .default
     ) throws -> AppEnvironment {
         let directory = databaseURL.deletingLastPathComponent()
@@ -207,6 +210,8 @@ struct AppEnvironment: Sendable {
             ),
             getLibraryFolders: GetLibraryFolders(store: database),
             getFolderContents: GetFolderContents(store: database),
+            getFolderContentsPage: GetFolderContentsPage(store: database, pageSize: folderPageSize),
+            getMediaItems: GetMediaItems(store: database),
             indexer: indexer,
             thumbnailService: thumbnailService,
             thumbnailRequestBuilder: ThumbnailRequestBuilder(

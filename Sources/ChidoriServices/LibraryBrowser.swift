@@ -93,10 +93,12 @@ public struct GetLibraryFolders: Sendable {
 /// One folder and the media items currently cataloged inside it.
 public struct FolderContents: Equatable, Sendable {
     public let folder: Folder
+    public let snapshot: MediaIDSnapshot
     public let items: [MediaItem]
 
-    public init(folder: Folder, items: [MediaItem]) {
+    public init(folder: Folder, snapshot: MediaIDSnapshot, items: [MediaItem]) {
         self.folder = folder
+        self.snapshot = snapshot
         self.items = items
     }
 }
@@ -123,7 +125,11 @@ public struct GetFolderContents: Sendable {
             }
             return $0.id < $1.id
         }
-        return FolderContents(folder: folder, items: sorted)
+        let snapshot = try MediaIDSnapshot(
+            folderID: folder.id,
+            itemIDs: sorted.map(\.id)
+        )
+        return FolderContents(folder: folder, snapshot: snapshot, items: sorted)
     }
 }
 
@@ -164,4 +170,18 @@ public struct GetFolderIDSnapshot: Sendable {
             throw CatalogError.invalidStoredData
         }
     }
+}
+
+/// Stub: paged folder contents.
+public struct GetFolderContentsPage: Sendable {
+    public init(store: any CatalogStore, pageSize: Int = 512) {}
+    public func execute(folderID: Int64) throws -> FolderContents {
+        throw CatalogError.storageFailure
+    }
+}
+
+/// Stub: media items by ID.
+public struct GetMediaItems: Sendable {
+    public init(store: any CatalogStore) {}
+    public func execute(ids: [Int64]) throws -> [MediaItem] { [] }
 }

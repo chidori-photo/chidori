@@ -39,6 +39,9 @@ final class AppModel {
     var selectedItemID: Int64?
     var thumbnailSize: Double = ThumbnailGridMetrics.defaultSide
 
+    /// Stub: lazily loads item metadata for visible snapshot IDs.
+    func loadItemsIfNeeded(ids: [Int64]) {}
+
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,
     // and @MainActor still serializes every mutation on the main actor.
