@@ -10,7 +10,8 @@ extension AppModel {
     /// rescans never hash. Rescan work runs through the actor service, off the
     /// main actor, and the browser refreshes afterward so additions, renames
     /// and missing items appear without reopening the folder.
-    func rescanIndexedFolders(policy: RescanPolicy) async {
+    @discardableResult
+    func rescanIndexedFolders(policy: RescanPolicy) async -> Bool {
         guard !isRescanning,
               !isIndexing,
               !isChoosingIndexFolders,
@@ -20,10 +21,10 @@ extension AppModel {
               snapshot.rootFolder != nil,
               snapshot.volumeStatus?.availability != .unavailable,
               snapshot.coverage?.activeJob == nil else {
-            return
+            return false
         }
         isRescanning = true
-        indexingError = nil
+        rescanError = nil
         do {
             let rows = try await Task.detached(priority: .userInitiated) {
                 try environment.getLibraryFolders.execute()
@@ -39,15 +40,21 @@ extension AppModel {
         } catch is CancellationError {
             await loadLibrary(using: environment, forceBrowserRefresh: true)
         } catch {
-            indexingError = mapIndexingError(error)
+            rescanError = mapRescanError(error)
             await loadLibrary(using: environment, forceBrowserRefresh: true)
         }
         isRescanning = false
         await drainPendingFolderOpenRescan(using: environment)
+        return true
     }
 
     /// Runs periodic scheduled rescans while the library window is active.
+    ///
+    /// A due rescan that is skipped because a folder-open rescan, an index job
+    /// or an unavailable volume is blocking it retries shortly instead of
+    /// waiting another full interval.
     func runScheduledRescans() async {
+        let retryDelay = min(scheduledRescanInterval, .seconds(60))
         while !Task.isCancelled {
             do {
                 try await Task.sleep(for: scheduledRescanInterval)
@@ -57,7 +64,23 @@ extension AppModel {
             guard !Task.isCancelled else {
                 return
             }
-            await rescanIndexedFolders(policy: .scheduled)
+            while !Task.isCancelled {
+                let ran = await rescanIndexedFolders(policy: .scheduled)
+                if ran {
+                    break
+                }
+                if let environment {
+                    await loadLibrary(using: environment)
+                }
+                guard !Task.isCancelled else {
+                    return
+                }
+                do {
+                    try await Task.sleep(for: retryDelay)
+                } catch {
+                    return
+                }
+            }
         }
     }
 
@@ -83,6 +106,7 @@ extension AppModel {
         var nextFolderID: Int64? = folderID
         while let currentID = nextFolderID {
             nextFolderID = nil
+            rescanError = nil
             var cancelled = false
             do {
                 try Task.checkCancellation()
@@ -98,10 +122,10 @@ extension AppModel {
                     // The folder changed state while it was opening; refreshing
                     // shows its current state instead of reporting an error.
                 } else {
-                    indexingError = mapIndexingError(error)
+                    rescanError = mapRescanError(error)
                 }
             } catch {
-                indexingError = mapIndexingError(error)
+                rescanError = mapRescanError(error)
             }
             await loadLibrary(using: environment, forceBrowserRefresh: true)
             if cancelled {
@@ -119,5 +143,18 @@ extension AppModel {
         }
         pendingFolderOpenRescanID = nil
         await rescanFolderOnOpen(pending, using: environment)
+    }
+
+    private func mapRescanError(_ error: Error) -> RescanActionError {
+        switch mapIndexingError(error) {
+        case .volumeUnavailable:
+            return .volumeUnavailable
+        case .volumeDisconnected:
+            return .volumeDisconnected
+        case .decoderUnavailable:
+            return .decoderUnavailable
+        default:
+            return .failed
+        }
     }
 }

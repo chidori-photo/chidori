@@ -29,9 +29,10 @@ extension AppModel {
         }
         selectionGeneration += 1
         let generation = selectionGeneration
-        // Restore the folder whose contents are actually displayed, not an
+        // Restore the folder and contents that are actually displayed, not an
         // earlier optimistic highlight whose load may still be in flight.
         let previousSelection = folderContents?.folder.id ?? selectedFolderID
+        let previousContents = folderContents
         selectedFolderID = folderID
         do {
             let contents = try await Task.detached(priority: .userInitiated) {
@@ -50,6 +51,7 @@ extension AppModel {
                 return
             }
             selectedFolderID = previousSelection
+            folderContents = previousContents
             if let catalogError = error as? CatalogError,
                case .folderNotFound = catalogError {
                 browserError = .folderNotFound
@@ -83,10 +85,13 @@ extension AppModel {
             guard generation == loadGeneration else {
                 return
             }
-            if workspace.snapshot.volumeStatus?.availability == .available,
-               let error = indexingError,
-               error.isVolumeAvailabilityError {
-                indexingError = nil
+            if workspace.snapshot.volumeStatus?.availability == .available {
+                if let error = indexingError, error.isVolumeAvailabilityError {
+                    indexingError = nil
+                }
+                if let error = rescanError, error.isVolumeAvailabilityError {
+                    rescanError = nil
+                }
             }
             currentSnapshot = workspace.snapshot
             libraryState = workspace.snapshot.rootFolder == nil

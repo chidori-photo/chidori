@@ -29,6 +29,9 @@ struct AppShellView: View {
         .onChange(of: model.indexingError) { _, error in
             announce(error?.userMessage)
         }
+        .onChange(of: model.rescanError) { _, error in
+            announce(error?.userMessage)
+        }
         .onChange(of: model.browserError) { _, error in
             announce(error?.userMessage)
         }
@@ -311,6 +314,13 @@ private struct LibrarySummaryPane: View {
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: 560, alignment: .leading)
                     .accessibilityLabel(indexingError.userMessage)
+            }
+            if let rescanError = model.rescanError {
+                Text(rescanError.userMessage)
+                    .font(.callout)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: 560, alignment: .leading)
+                    .accessibilityLabel(rescanError.userMessage)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
