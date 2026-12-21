@@ -27,7 +27,7 @@ Milestone tags refer to [docs/ROADMAP.md](ROADMAP.md); components for later rele
 | Component | Responsibility |
 |---|---|
 | Grid and filmstrip | `NSCollectionView` over an ID snapshot; recycled cells, thumbnail size slider |
-| Folder and keyword trees | `NSOutlineView` folder tree and keyword panel |
+| Folder and keyword trees | Shared AppKit outline presentation kit (`OutlineTreeView`, `OutlineTreeController`, `OutlineRowCellView`, `OutlineNodeSnapshot`) over stable-ID presentation snapshots; folder and keyword adapters stay domain-specific |
 | Inspector panels | SwiftUI with `@Observable` view models; Lightroom-style single Library workspace |
 
 The app calls services and renders domain values. It owns no SQL, no NAS access and no file operations beyond the services. The composition root in the app target is the only place that wires concrete adapters to ports.
