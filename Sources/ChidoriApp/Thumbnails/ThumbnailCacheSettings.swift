@@ -53,8 +53,16 @@ struct ThumbnailCacheSettings: Equatable, Sendable {
     var lowWaterBytes: Int64 { capBytes - capBytes / 4 }
 
     static func clamped(_ bytes: Int64) -> ThumbnailCacheSettings {
-        let clamped = min(max(bytes, minimumCapBytes), maximumCapBytes)
-        return ThumbnailCacheSettings(validatedCapBytes: clamped)
+        let bounded = min(max(bytes, minimumCapBytes), maximumCapBytes)
+        let nearest = presets.min { lhs, rhs in
+            let left = abs(lhs - bounded)
+            let right = abs(rhs - bounded)
+            if left != right {
+                return left < right
+            }
+            return lhs < rhs
+        } ?? defaultCapBytes
+        return ThumbnailCacheSettings(validatedCapBytes: nearest)
     }
 
     func makeBudget() throws -> ThumbnailCacheBudget {
@@ -78,7 +86,7 @@ struct ThumbnailCacheSettingsStore: @unchecked Sendable {
     func load() -> ThumbnailCacheSettings {
         if let stored = defaults.object(forKey: Self.defaultsKey) as? NSNumber,
            let settings = try? ThumbnailCacheSettings(capBytes: stored.int64Value) {
-            return settings
+            return ThumbnailCacheSettings.clamped(settings.capBytes)
         }
         return .default
     }
@@ -91,22 +99,33 @@ struct ThumbnailCacheSettingsStore: @unchecked Sendable {
 /// Updates the live thumbnail cache limit and persists the choice.
 extension AppModel {
     func updateThumbnailCacheCap(_ capBytes: Int64) async {
-        let settings = ThumbnailCacheSettings.clamped(capBytes)
-        thumbnailCacheSettingsError = nil
-        guard settings != thumbnailCacheSettings else {
+        let requested = ThumbnailCacheSettings.clamped(capBytes)
+        pendingThumbnailCacheCapBytes = requested.capBytes
+        guard !isDrainingThumbnailCacheCapUpdates else {
             return
         }
-        guard let environment else {
-            thumbnailCacheSettings = settings
-            thumbnailCacheSettingsStore.save(settings)
-            return
-        }
-        do {
-            try await environment.thumbnailService.updateBudget(try settings.makeBudget())
-            thumbnailCacheSettings = settings
-            thumbnailCacheSettingsStore.save(settings)
-        } catch {
-            thumbnailCacheSettingsError = .updateFailed
+        isDrainingThumbnailCacheCapUpdates = true
+        defer { isDrainingThumbnailCacheCapUpdates = false }
+        while let desiredBytes = pendingThumbnailCacheCapBytes {
+            pendingThumbnailCacheCapBytes = nil
+            let desired = ThumbnailCacheSettings.clamped(desiredBytes)
+            guard desired != thumbnailCacheSettings else {
+                continue
+            }
+            guard let environment else {
+                thumbnailCacheSettings = desired
+                thumbnailCacheSettingsStore.save(desired)
+                thumbnailCacheSettingsError = nil
+                continue
+            }
+            do {
+                try await environment.thumbnailService.updateBudget(try desired.makeBudget())
+                thumbnailCacheSettings = desired
+                thumbnailCacheSettingsStore.save(desired)
+                thumbnailCacheSettingsError = nil
+            } catch {
+                thumbnailCacheSettingsError = .updateFailed
+            }
         }
     }
 }

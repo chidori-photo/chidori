@@ -73,6 +73,8 @@ final class AppModel {
     @ObservationIgnored var queuedItemLoadIDs: Set<Int64> = []
     @ObservationIgnored var itemLoadFlushTask: Task<Void, Never>?
     @ObservationIgnored var itemLoadGeneration = 0
+    @ObservationIgnored var isDrainingThumbnailCacheCapUpdates = false
+    @ObservationIgnored var pendingThumbnailCacheCapBytes: Int64?
     var hasStarted = false
     let thumbnailMemoryByteLimit: Int64
     let thumbnailMemoryCountLimit: Int
