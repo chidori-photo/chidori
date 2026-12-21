@@ -6,6 +6,9 @@
 /// nullable and computed lazily, never during the initial index. `isMissing`
 /// marks a file no longer present at its indexed path while keeping identity
 /// and any cached fingerprint for rename/move matching or relinking.
+/// `isProvisional` marks an item created by a rescan that deferred or could not
+/// finish hashing; once a scheduled rescan hashes it, it may reconcile with a
+/// missing item's identity or clear the flag.
 ///
 /// The throwing initializer keeps invalid combinations unrepresentable:
 /// positive IDs, non-negative size, metadata matching `kind`, and a fingerprint
@@ -23,6 +26,7 @@ public struct MediaItem: Hashable, Sendable {
     public let dateAdded: Int64
     public let contentFingerprint: ContentFingerprint?
     public let isMissing: Bool
+    public let isProvisional: Bool
 
     public init(
         id: Int64,
@@ -36,7 +40,8 @@ public struct MediaItem: Hashable, Sendable {
         modifiedAt: Int64,
         dateAdded: Int64,
         contentFingerprint: ContentFingerprint?,
-        isMissing: Bool = false
+        isMissing: Bool = false,
+        isProvisional: Bool = false
     ) throws {
         guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0 else {
             throw CatalogError.invalidMediaItem
@@ -63,6 +68,7 @@ public struct MediaItem: Hashable, Sendable {
         self.dateAdded = dateAdded
         self.contentFingerprint = contentFingerprint
         self.isMissing = isMissing
+        self.isProvisional = isProvisional
     }
 
     /// The file name shown in the UI: the last component of the display path.

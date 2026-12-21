@@ -241,7 +241,7 @@ public actor CatalogIndexer {
         // Register newly discovered direct child folders as notIndexed so they
         // stay honestly unindexed until a later explicit scope includes them.
         var existingChildrenByKey: [String: Folder] = [:]
-        for child in try store.folders() where child.parentID == folder.id {
+        for child in try store.childFolders(parentID: folder.id) {
             guard existingChildrenByKey[child.path.canonicalKey] == nil else {
                 throw CatalogError.invalidStoredData
             }
@@ -349,7 +349,9 @@ public actor CatalogIndexer {
                 try Task.checkCancellation()
                 let key = disk.path.canonicalKey
                 let existing = existingByKey[key]
-                let needsHash = existing == nil || existing?.contentFingerprint == nil
+                let needsHash = existing == nil
+                    || existing?.contentFingerprint == nil
+                    || existing?.isProvisional == true
                 guard needsHash else {
                     continue
                 }
@@ -369,7 +371,11 @@ public actor CatalogIndexer {
         var matches: [RenameMoveMatch] = []
         if policy == .scheduled, !missingCandidates.isEmpty {
             var newPathCandidates: [NewPathCandidate] = []
-            for disk in diskItems where existingByKey[disk.path.canonicalKey] == nil {
+            for disk in diskItems {
+                let existing = existingByKey[disk.path.canonicalKey]
+                guard existing == nil || existing?.isProvisional == true else {
+                    continue
+                }
                 newPathCandidates.append(try NewPathCandidate(
                     path: disk.path,
                     fileSize: disk.fileSize,
@@ -382,23 +388,27 @@ public actor CatalogIndexer {
             )
         }
         var matchedItemByNewKey: [String: MediaItem] = [:]
+        var matchedProvisionalIDByNewKey: [String: Int64] = [:]
         var matchedItemIDs: Set<Int64> = []
         for match in matches {
             guard let item = existingByID[match.itemID] else {
                 throw CatalogError.invalidStoredData
             }
-            matchedItemByNewKey[match.newPath.canonicalKey] = item
+            let key = match.newPath.canonicalKey
+            matchedItemByNewKey[key] = item
             matchedItemIDs.insert(match.itemID)
-        }
-
-        // Matched items that were present before the rescan become missing
-        // briefly so the validated adoption write can keep their identity.
-        if !newlyMissingIDs.isEmpty {
-            try writer.markMediaItemsMissing(ids: newlyMissingIDs)
+            if let existingAtNewPath = existingByKey[key] {
+                guard existingAtNewPath.isProvisional else {
+                    throw CatalogError.invalidStoredData
+                }
+                matchedProvisionalIDByNewKey[key] = existingAtNewPath.id
+            }
         }
 
         var drafts: [MediaItemDraft] = []
         drafts.reserveCapacity(min(batchSize, 1024))
+        var adoptions: [RenameMoveAdoption] = []
+        adoptions.reserveCapacity(matches.count)
         var added = 0
         var updated = 0
         var adopted = 0
@@ -427,7 +437,10 @@ public actor CatalogIndexer {
                     dateAdded: matched.dateAdded,
                     contentFingerprint: matched.contentFingerprint
                 )
-                _ = try writer.adoptMissingMediaItem(candidate)
+                adoptions.append(RenameMoveAdoption(
+                    item: candidate,
+                    removeProvisionalID: matchedProvisionalIDByNewKey[key]
+                ))
                 adopted += 1
                 continue
             }
@@ -453,13 +466,15 @@ public actor CatalogIndexer {
                         fileSize: disk.fileSize,
                         modifiedAt: disk.modifiedAt,
                         dateAdded: existing.dateAdded,
-                        contentFingerprint: diskFingerprints[key]
+                        contentFingerprint: diskFingerprints[key],
+                        isProvisional: existing.isProvisional && diskFingerprints[key] == nil
                     ))
                     updated += 1
                 } else if policy == .scheduled,
-                          existing.contentFingerprint == nil,
-                          let fingerprint = diskFingerprints[key] {
-                    // Backfill fingerprint without changing identity or counts.
+                          let fingerprint = diskFingerprints[key],
+                          existing.contentFingerprint == nil || existing.isProvisional {
+                    // Backfill fingerprint without changing identity or counts;
+                    // a provisional item is now a regular hashed item.
                     drafts.append(try MediaItemDraft(
                         volumeID: volume.id,
                         folderID: folder.id,
@@ -470,7 +485,8 @@ public actor CatalogIndexer {
                         fileSize: existing.fileSize,
                         modifiedAt: existing.modifiedAt,
                         dateAdded: existing.dateAdded,
-                        contentFingerprint: fingerprint
+                        contentFingerprint: fingerprint,
+                        isProvisional: false
                     ))
                 }
             } else {
@@ -491,7 +507,8 @@ public actor CatalogIndexer {
                     fileSize: disk.fileSize,
                     modifiedAt: disk.modifiedAt,
                     dateAdded: clock.nowMilliseconds(),
-                    contentFingerprint: diskFingerprints[key]
+                    contentFingerprint: diskFingerprints[key],
+                    isProvisional: policy == .folderOpen || diskFingerprints[key] == nil
                 ))
                 added += 1
             }
@@ -502,6 +519,14 @@ public actor CatalogIndexer {
         }
         if !drafts.isEmpty {
             try writer.upsertMediaItems(drafts)
+        }
+        // Mark absent items missing and reconcile matched renames/moves in one
+        // transaction so a failure cannot leave a matched item half-adopted.
+        if !newlyMissingIDs.isEmpty || !adoptions.isEmpty {
+            _ = try writer.applyRenameMoveAdoptions(
+                markingMissingIDs: newlyMissingIDs,
+                adoptions: adoptions
+            )
         }
         let adoptedNewlyMissing = newlyMissingIDs.filter { matchedItemIDs.contains($0) }.count
         return RescanReport(

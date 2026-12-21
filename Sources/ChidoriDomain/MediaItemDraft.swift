@@ -3,8 +3,11 @@
 /// Drafts carry the indexer's already-generated random key and `dateAdded`
 /// timestamp; persistence preserves the stored ID, random key and date added
 /// when an item with the same canonical path already exists, updating only the
-/// technical file state. Like `MediaItem`, invalid ID, size or kind/metadata
-/// combinations cannot be represented.
+/// technical file state. A supplied fingerprint replaces the cached one; a nil
+/// fingerprint preserves it only when file size and modification time are
+/// unchanged and clears it otherwise. `isProvisional` marks a new item whose
+/// content has not been hashed yet. Like `MediaItem`, invalid ID, size or
+/// kind/metadata combinations cannot be represented.
 public struct MediaItemDraft: Hashable, Sendable {
     public let volumeID: Int64
     public let folderID: Int64
@@ -16,6 +19,7 @@ public struct MediaItemDraft: Hashable, Sendable {
     public let modifiedAt: Int64
     public let dateAdded: Int64
     public let contentFingerprint: ContentFingerprint?
+    public let isProvisional: Bool
 
     public init(
         volumeID: Int64,
@@ -27,7 +31,8 @@ public struct MediaItemDraft: Hashable, Sendable {
         fileSize: Int64,
         modifiedAt: Int64,
         dateAdded: Int64,
-        contentFingerprint: ContentFingerprint? = nil
+        contentFingerprint: ContentFingerprint? = nil,
+        isProvisional: Bool = false
     ) throws {
         guard volumeID > 0, folderID > 0, fileSize >= 0 else {
             throw CatalogError.invalidMediaItem
@@ -52,6 +57,7 @@ public struct MediaItemDraft: Hashable, Sendable {
         self.modifiedAt = modifiedAt
         self.dateAdded = dateAdded
         self.contentFingerprint = contentFingerprint
+        self.isProvisional = isProvisional
     }
 
     /// The file name shown in the UI: the last component of the display path.

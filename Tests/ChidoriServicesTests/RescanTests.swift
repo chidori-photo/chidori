@@ -266,6 +266,12 @@ private func fingerprint(_ hexChar: Character, size: Int64 = 100) throws -> Cont
     let byPath = Dictionary(uniqueKeysWithValues: seeded.map { ($0.path.displayPath, $0) })
     let restoredBefore = try #require(byPath["Library/2024/restored.jpg"])
     try catalog.database.markMediaItemsMissing(ids: [restoredBefore.id])
+    let existingChild = try catalog.database.upsertFolder(
+        volumeID: catalog.root.volumeID,
+        parentID: catalog.folder.id,
+        path: try RelativePath("Library/2024/ExistingChild"),
+        indexState: .indexed
+    )
 
     let fileSystem = RescanFileSystem()
     fileSystem.set(rescanAbsolute("Library/2024"), [
@@ -274,9 +280,11 @@ private func fingerprint(_ hexChar: Character, size: Int64 = 100) throws -> Cont
         regularEntry("restored.jpg", size: 150, modified: 1_500),
         regularEntry("new.jpg", size: 200, modified: 2_000),
         regularEntry("clip.mkv", size: 300, modified: 3_000),
+        regularEntry("data.xyz", size: 10, modified: 1_000),
         regularEntry(".DS_Store"),
         regularEntry("._old.jpg"),
         FileEntry(name: "link.jpg", kind: .symlink),
+        FileEntry(name: "ExistingChild", kind: .directory),
         FileEntry(name: "NewFolder", kind: .directory),
         regularEntry("bad/name.jpg"),
     ])
@@ -293,14 +301,14 @@ private func fingerprint(_ hexChar: Character, size: Int64 = 100) throws -> Cont
 
     let report = try await indexer.rescanFolder(catalog.folder.id, policy: .folderOpen)
     #expect(report.folderID == catalog.folder.id)
-    #expect(report.addedItemCount == 2)
+    #expect(report.addedItemCount == 3)
     #expect(report.updatedItemCount == 2)
     #expect(report.newlyMissingItemCount == 1)
     #expect(report.adoptedRenameMoveCount == 0)
     #expect(hasher.calledPaths.isEmpty)
 
     let items = try catalog.database.mediaItems(inFolder: catalog.folder.id)
-    #expect(items.count == 6)
+    #expect(items.count == 7)
     let after = Dictionary(uniqueKeysWithValues: items.map { ($0.path.displayPath, $0) })
     let oldAfter = try #require(after["Library/2024/old.jpg"])
     #expect(oldAfter.id == byPath["Library/2024/old.jpg"]?.id)
@@ -343,6 +351,7 @@ private func fingerprint(_ hexChar: Character, size: Int64 = 100) throws -> Cont
     #expect(newAfter.modifiedAt == 2_000)
     #expect(newAfter.dateAdded == 5_000)
     #expect(!newAfter.isMissing)
+    #expect(newAfter.isProvisional)
     #expect(newAfter.contentFingerprint == nil)
     let clipAfter = try #require(after["Library/2024/clip.mkv"])
     #expect(clipAfter.kind == .video)
@@ -353,6 +362,10 @@ private func fingerprint(_ hexChar: Character, size: Int64 = 100) throws -> Cont
         durationMilliseconds: 3_000,
         codec: "h264"
     )))
+    let unsupportedAfter = try #require(after["Library/2024/data.xyz"])
+    #expect(unsupportedAfter.kind == .unsupported)
+    #expect(unsupportedAfter.metadata == .unsupported)
+    #expect(unsupportedAfter.isProvisional)
     #expect(!items.contains(where: { $0.path.lastComponent == ".DS_Store" }))
     #expect(!items.contains(where: { $0.path.lastComponent == "._old.jpg" }))
     #expect(!items.contains(where: { $0.path.lastComponent == "link.jpg" }))
@@ -364,6 +377,7 @@ private func fingerprint(_ hexChar: Character, size: Int64 = 100) throws -> Cont
     )
     #expect(newFolder.parentID == catalog.folder.id)
     #expect(newFolder.indexState == .notIndexed)
+    #expect(try catalog.database.folder(id: existingChild.id)?.indexState == .indexed)
     #expect(try catalog.database.folder(id: catalog.folder.id)?.indexState == .indexed)
 
     let decodedPhotoCount = decoder.photoCallPaths.count
@@ -375,7 +389,7 @@ private func fingerprint(_ hexChar: Character, size: Int64 = 100) throws -> Cont
     #expect(decoder.photoCallPaths.count == decodedPhotoCount)
     #expect(hasher.calledPaths.isEmpty)
     let itemsAfterSecond = try catalog.database.mediaItems(inFolder: catalog.folder.id)
-    #expect(itemsAfterSecond.count == 6)
+    #expect(itemsAfterSecond.count == 7)
     #expect(Dictionary(uniqueKeysWithValues: itemsAfterSecond.map { ($0.path.displayPath, $0.id) })
         == Dictionary(uniqueKeysWithValues: items.map { ($0.path.displayPath, $0.id) }))
 }
@@ -533,7 +547,48 @@ private func fingerprint(_ hexChar: Character, size: Int64 = 100) throws -> Cont
     let newItem = try #require(byPath["Library/2024/renamed.jpg"])
     #expect(newItem.id != original.id)
     #expect(!newItem.isMissing)
+    #expect(newItem.isProvisional)
     #expect(newItem.contentFingerprint == nil)
+}
+
+@Test func scheduledRescanClearsProvisionalFlagWhenNoMissingMatchExists() async throws {
+    let catalog = try makeRescanCatalog()
+    let fileSystem = RescanFileSystem()
+    fileSystem.set(rescanAbsolute("Library/2024"), [
+        regularEntry("new.jpg", size: 200, modified: 2_000),
+    ])
+    let newFP = try fingerprint("6", size: 200)
+    let hasher = RescanHasher(outcomes: [
+        rescanAbsolute("Library/2024/new.jpg"): .success(newFP),
+    ])
+    let indexer = makeRescanIndexer(
+        catalog: catalog,
+        fileSystem: fileSystem,
+        decoder: RescanDecoder(),
+        hasher: hasher
+    )
+    let openReport = try await indexer.rescanFolder(catalog.folder.id, policy: .folderOpen)
+    #expect(openReport.addedItemCount == 1)
+    #expect(hasher.calledPaths.isEmpty)
+    let created = try #require(
+        try catalog.database.mediaItems(inFolder: catalog.folder.id).first
+    )
+    #expect(created.isProvisional)
+    #expect(created.contentFingerprint == nil)
+
+    let scheduledReport = try await indexer.rescanFolder(catalog.folder.id, policy: .scheduled)
+    #expect(scheduledReport.addedItemCount == 0)
+    #expect(scheduledReport.updatedItemCount == 0)
+    #expect(scheduledReport.adoptedRenameMoveCount == 0)
+    #expect(hasher.calledPaths == [rescanAbsolute("Library/2024/new.jpg")])
+    let afterScheduled = try #require(
+        try catalog.database.mediaItems(inFolder: catalog.folder.id).first
+    )
+    #expect(afterScheduled.id == created.id)
+    #expect(afterScheduled.randomKey == created.randomKey)
+    #expect(afterScheduled.dateAdded == created.dateAdded)
+    #expect(!afterScheduled.isProvisional)
+    #expect(afterScheduled.contentFingerprint == newFP)
 }
 
 @Test func scheduledRescanLeavesAmbiguousDuplicatesMissingAndAddsNewItems() async throws {

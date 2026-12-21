@@ -560,6 +560,29 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         }
     }
 
+    /// Reads direct child folders of one parent ordered by ID using an indexed
+    /// parent lookup, so a rescan does not load the whole folder table.
+    public func childFolders(parentID: Int64) throws -> [Folder] {
+        do {
+            return try dbQueue.read { db in
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT id, volume_id, parent_id, display_name, display_path,
+                               canonical_key, index_state
+                        FROM folders WHERE parent_id = ? ORDER BY id
+                        """,
+                    arguments: [parentID]
+                )
+                return try rows.map { try Self.decodeFolder($0) }
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
     /// Reads every media item in a folder ordered by stable ID, validating
     /// stored metadata/path consistency instead of repairing corrupt rows.
     public func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
@@ -583,7 +606,7 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                         SELECT id, volume_id, folder_id, kind, display_name, display_path,
                                canonical_key, random_key, capture_date, width, height,
                                orientation, duration_ms, codec, file_size, modified_at,
-                               date_added, quick_hash, is_missing
+                               date_added, quick_hash, is_missing, is_provisional
                         FROM media_items WHERE folder_id = ? ORDER BY id
                         """,
                     arguments: [folderID]
@@ -729,111 +752,199 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     /// Replaces a missing item's path, metadata and fingerprint while keeping
     /// its ID, random key, date added and volume.
     public func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
-        guard !item.isMissing else {
-            throw CatalogError.invalidMediaItem
-        }
         do {
             return try dbQueue.write { db in
-                guard let existingRow = try Row.fetchOne(
-                    db,
-                    sql: """
-                        SELECT id, volume_id, folder_id, kind, display_name, display_path,
-                               canonical_key, random_key, capture_date, width, height,
-                               orientation, duration_ms, codec, file_size, modified_at,
-                               date_added, quick_hash, is_missing
-                        FROM media_items WHERE id = ? LIMIT 1
-                        """,
-                    arguments: [item.id]
-                ) else {
-                    throw CatalogError.mediaItemNotFound(item.id)
-                }
-                let existing = try Self.decodeMediaItem(existingRow)
-                guard existing.isMissing else {
-                    throw CatalogError.mediaItemNotMissing(item.id)
-                }
-                guard item.volumeID == existing.volumeID,
-                      item.randomKey == existing.randomKey,
-                      item.dateAdded == existing.dateAdded else {
-                    throw CatalogError.invalidMediaItem
-                }
-                guard let folderRow = try Row.fetchOne(
-                    db,
-                    sql: """
-                        SELECT id, volume_id, parent_id, display_name, display_path,
-                               canonical_key, index_state
-                        FROM folders WHERE id = ? LIMIT 1
-                        """,
-                    arguments: [item.folderID]
-                ) else {
-                    throw CatalogError.folderNotFound(item.folderID)
-                }
-                let folder = try Self.decodeFolder(folderRow)
-                guard folder.volumeID == item.volumeID,
-                      item.path.isDirectChild(of: folder.path) else {
-                    throw CatalogError.invalidMediaItem
-                }
-                if try Bool.fetchOne(
-                    db,
-                    sql: """
-                        SELECT EXISTS(
-                            SELECT 1 FROM media_items
-                            WHERE volume_id = ? AND canonical_key = ? AND id <> ?
-                        )
-                        """,
-                    arguments: [item.volumeID, item.path.canonicalKey, item.id]
-                ) ?? false {
-                    throw CatalogError.pathCollision(
-                        volumeID: item.volumeID,
-                        canonicalKey: item.path.canonicalKey
-                    )
-                }
-
-                let columns = Self.metadataColumns(for: item.metadata)
-                try db.execute(
-                    sql: """
-                        UPDATE media_items SET
-                            folder_id = ?,
-                            kind = ?,
-                            display_name = ?,
-                            display_path = ?,
-                            canonical_key = ?,
-                            capture_date = ?,
-                            width = ?,
-                            height = ?,
-                            orientation = ?,
-                            duration_ms = ?,
-                            codec = ?,
-                            file_size = ?,
-                            modified_at = ?,
-                            quick_hash = ?,
-                            is_missing = 0
-                        WHERE id = ?
-                        """,
-                    arguments: [
-                        item.folderID,
-                        item.kind.rawValue,
-                        item.displayName,
-                        item.path.displayPath,
-                        item.path.canonicalKey,
-                        columns.captureDate,
-                        columns.width,
-                        columns.height,
-                        columns.orientation,
-                        columns.durationMilliseconds,
-                        columns.codec,
-                        item.fileSize,
-                        item.modifiedAt,
-                        item.contentFingerprint?.sha256,
-                        item.id,
-                    ]
+                try Self.applyMissingMediaItemAdoption(
+                    db: db,
+                    item: item,
+                    removingProvisionalID: nil
                 )
-                return item
             }
         } catch let error as CatalogError {
             throw error
         } catch {
             throw CatalogError.storageFailure
         }
+    }
+
+    /// Atomically marks items missing, removes matched provisional rows and
+    /// adopts missing items at their new paths. Any validation failure rolls
+    /// back every change in the call.
+    public func applyRenameMoveAdoptions(
+        markingMissingIDs: [Int64],
+        adoptions: [RenameMoveAdoption]
+    ) throws -> [MediaItem] {
+        do {
+            return try dbQueue.write { db in
+                for id in markingMissingIDs {
+                    guard try Bool.fetchOne(
+                        db,
+                        sql: "SELECT EXISTS(SELECT 1 FROM media_items WHERE id = ?)",
+                        arguments: [id]
+                    ) ?? false else {
+                        throw CatalogError.mediaItemNotFound(id)
+                    }
+                }
+                for id in markingMissingIDs {
+                    try db.execute(
+                        sql: "UPDATE media_items SET is_missing = 1 WHERE id = ?",
+                        arguments: [id]
+                    )
+                }
+                var results: [MediaItem] = []
+                results.reserveCapacity(adoptions.count)
+                for adoption in adoptions {
+                    results.append(try Self.applyMissingMediaItemAdoption(
+                        db: db,
+                        item: adoption.item,
+                        removingProvisionalID: adoption.removeProvisionalID
+                    ))
+                }
+                return results
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    private static func applyMissingMediaItemAdoption(
+        db: Database,
+        item: MediaItem,
+        removingProvisionalID: Int64?
+    ) throws -> MediaItem {
+        guard !item.isMissing, !item.isProvisional else {
+            throw CatalogError.invalidMediaItem
+        }
+        guard let existingRow = try Row.fetchOne(
+            db,
+            sql: """
+                SELECT id, volume_id, folder_id, kind, display_name, display_path,
+                       canonical_key, random_key, capture_date, width, height,
+                       orientation, duration_ms, codec, file_size, modified_at,
+                       date_added, quick_hash, is_missing, is_provisional
+                FROM media_items WHERE id = ? LIMIT 1
+                """,
+            arguments: [item.id]
+        ) else {
+            throw CatalogError.mediaItemNotFound(item.id)
+        }
+        let existing = try Self.decodeMediaItem(existingRow)
+        guard existing.isMissing else {
+            throw CatalogError.mediaItemNotMissing(item.id)
+        }
+        guard item.volumeID == existing.volumeID,
+              item.randomKey == existing.randomKey,
+              item.dateAdded == existing.dateAdded else {
+            throw CatalogError.invalidMediaItem
+        }
+        guard let folderRow = try Row.fetchOne(
+            db,
+            sql: """
+                SELECT id, volume_id, parent_id, display_name, display_path,
+                       canonical_key, index_state
+                FROM folders WHERE id = ? LIMIT 1
+                """,
+            arguments: [item.folderID]
+        ) else {
+            throw CatalogError.folderNotFound(item.folderID)
+        }
+        let folder = try Self.decodeFolder(folderRow)
+        guard folder.volumeID == item.volumeID,
+              item.path.isDirectChild(of: folder.path) else {
+            throw CatalogError.invalidMediaItem
+        }
+        if let removingProvisionalID {
+            guard removingProvisionalID != item.id else {
+                throw CatalogError.invalidMediaItem
+            }
+            guard let row = try Row.fetchOne(
+                db,
+                sql: """
+                    SELECT id, volume_id, folder_id, kind, display_name, display_path,
+                           canonical_key, random_key, capture_date, width, height,
+                           orientation, duration_ms, codec, file_size, modified_at,
+                           date_added, quick_hash, is_missing, is_provisional
+                    FROM media_items WHERE id = ? LIMIT 1
+                    """,
+                arguments: [removingProvisionalID]
+            ) else {
+                throw CatalogError.mediaItemNotFound(removingProvisionalID)
+            }
+            let provisional = try Self.decodeMediaItem(row)
+            guard provisional.isProvisional,
+                  !provisional.isMissing,
+                  provisional.volumeID == item.volumeID,
+                  provisional.path.canonicalKey == item.path.canonicalKey else {
+                throw CatalogError.invalidMediaItem
+            }
+        }
+        let excludedProvisionalID = removingProvisionalID ?? -1
+        if try Bool.fetchOne(
+            db,
+            sql: """
+                SELECT EXISTS(
+                    SELECT 1 FROM media_items
+                    WHERE volume_id = ? AND canonical_key = ?
+                      AND id <> ? AND id <> ?
+                )
+                """,
+            arguments: [item.volumeID, item.path.canonicalKey, item.id, excludedProvisionalID]
+        ) ?? false {
+            throw CatalogError.pathCollision(
+                volumeID: item.volumeID,
+                canonicalKey: item.path.canonicalKey
+            )
+        }
+        if let removingProvisionalID {
+            try db.execute(
+                sql: "DELETE FROM media_items WHERE id = ?",
+                arguments: [removingProvisionalID]
+            )
+        }
+
+        let columns = Self.metadataColumns(for: item.metadata)
+        try db.execute(
+            sql: """
+                UPDATE media_items SET
+                    folder_id = ?,
+                    kind = ?,
+                    display_name = ?,
+                    display_path = ?,
+                    canonical_key = ?,
+                    capture_date = ?,
+                    width = ?,
+                    height = ?,
+                    orientation = ?,
+                    duration_ms = ?,
+                    codec = ?,
+                    file_size = ?,
+                    modified_at = ?,
+                    quick_hash = ?,
+                    is_missing = 0,
+                    is_provisional = 0
+                WHERE id = ?
+                """,
+            arguments: [
+                item.folderID,
+                item.kind.rawValue,
+                item.displayName,
+                item.path.displayPath,
+                item.path.canonicalKey,
+                columns.captureDate,
+                columns.width,
+                columns.height,
+                columns.orientation,
+                columns.durationMilliseconds,
+                columns.codec,
+                item.fileSize,
+                item.modifiedAt,
+                item.contentFingerprint?.sha256,
+                item.id,
+            ]
+        )
+        return item
     }
 
     private static func metadataColumns(
@@ -970,8 +1081,8 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                                 root_id, volume_id, folder_id, kind, display_name,
                                 display_path, canonical_key, random_key, capture_date,
                                 width, height, orientation, duration_ms, codec,
-                                file_size, modified_at, date_added, quick_hash
-                            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                file_size, modified_at, date_added, is_provisional, quick_hash
+                            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             ON CONFLICT (volume_id, canonical_key) DO UPDATE SET
                                 quick_hash = CASE
                                     WHEN media_items.file_size <> excluded.file_size
@@ -991,7 +1102,8 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                                 codec = excluded.codec,
                                 file_size = excluded.file_size,
                                 modified_at = excluded.modified_at,
-                                is_missing = 0
+                                is_missing = 0,
+                                is_provisional = excluded.is_provisional
                             """,
                         arguments: [
                             draft.volumeID,
@@ -1010,6 +1122,7 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                             draft.fileSize,
                             draft.modifiedAt,
                             draft.dateAdded,
+                            draft.isProvisional,
                             draft.contentFingerprint?.sha256,
                         ]
                     )
@@ -1050,6 +1163,11 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         let isMissingValue: DatabaseValue = row["is_missing"]
         guard let isMissingRaw = Int.fromDatabaseValue(isMissingValue),
               isMissingRaw == 0 || isMissingRaw == 1 else {
+            throw CatalogError.invalidStoredData
+        }
+        let isProvisionalValue: DatabaseValue = row["is_provisional"]
+        guard let isProvisionalRaw = Int.fromDatabaseValue(isProvisionalValue),
+              isProvisionalRaw == 0 || isProvisionalRaw == 1 else {
             throw CatalogError.invalidStoredData
         }
 
@@ -1147,7 +1265,8 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                 modifiedAt: modifiedAt,
                 dateAdded: dateAdded,
                 contentFingerprint: fingerprint,
-                isMissing: isMissingRaw == 1
+                isMissing: isMissingRaw == 1,
+                isProvisional: isProvisionalRaw == 1
             )
         } catch {
             throw CatalogError.invalidStoredData
@@ -1439,6 +1558,21 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                 ALTER TABLE media_items
                 ADD COLUMN is_missing INTEGER NOT NULL DEFAULT 0
                     CHECK (is_missing IN (0, 1))
+                """)
+        }
+        migrator.registerMigration("v4_media_item_provisional") { db in
+            // Items created by a folder-open rescan or a failed hash remain
+            // eligible for later scheduled rename/move reconciliation.
+            try db.execute(sql: """
+                ALTER TABLE media_items
+                ADD COLUMN is_provisional INTEGER NOT NULL DEFAULT 0
+                    CHECK (is_provisional IN (0, 1))
+                """)
+            // Rescans look up direct child folders by parent; without this
+            // index a per-folder rescan would scan the whole folder table.
+            try db.execute(sql: """
+                CREATE INDEX idx_folders_parent_id_id
+                ON folders(parent_id, id)
                 """)
         }
         return migrator

@@ -285,6 +285,16 @@ private final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.adoptMissingMediaItem(item)
     }
 
+    func applyRenameMoveAdoptions(
+        markingMissingIDs: [Int64],
+        adoptions: [RenameMoveAdoption]
+    ) throws -> [MediaItem] {
+        try base.applyRenameMoveAdoptions(
+            markingMissingIDs: markingMissingIDs,
+            adoptions: adoptions
+        )
+    }
+
     func markFolderStale(folderID: Int64) throws -> Folder {
         try base.markFolderStale(folderID: folderID)
     }

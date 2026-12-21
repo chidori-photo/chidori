@@ -77,6 +77,39 @@ private func makeDraft(
     }
 }
 
+@Test func mediaItemDraftAndItemExposeProvisionalFlag() throws {
+    let path = try RelativePath("Library/2024/new.jpg")
+    let draft = try MediaItemDraft(
+        volumeID: 1,
+        folderID: 2,
+        kind: .photo,
+        path: path,
+        randomKey: try #require(RandomKey(7)),
+        metadata: .photo(try PhotoMetadata(width: 10, height: 20)),
+        fileSize: 10,
+        modifiedAt: 1_000,
+        dateAdded: 2_000,
+        isProvisional: true
+    )
+    #expect(draft.isProvisional)
+    let item = try MediaItem(
+        id: 3,
+        volumeID: 1,
+        folderID: 2,
+        kind: .photo,
+        path: path,
+        randomKey: try #require(RandomKey(7)),
+        metadata: .photo(try PhotoMetadata(width: 10, height: 20)),
+        fileSize: 10,
+        modifiedAt: 1_000,
+        dateAdded: 2_000,
+        contentFingerprint: nil,
+        isProvisional: true
+    )
+    #expect(item.isProvisional)
+    #expect(!item.isMissing)
+}
+
 @Test func mediaItemDraftRejectsInvalidIdentitySizeOrKindMetadataPairing() {
     let photo = TechnicalMetadata.photo(try! PhotoMetadata(width: 10, height: 20))
     let video = TechnicalMetadata.video(try! VideoMetadata(width: 10, height: 20, durationMilliseconds: 10, codec: "h264"))

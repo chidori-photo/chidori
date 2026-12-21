@@ -444,6 +444,46 @@ private func insertIndexJob(
     }
 }
 
+@Test func migratingVersionThreeCatalogAddsNonProvisionalFlag() throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-provisional-migration-\(UUID().uuidString).sqlite")
+    defer {
+        for suffix in ["", "-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: url.path + suffix)
+        }
+    }
+    do {
+        var configuration = Configuration()
+        configuration.foreignKeysEnabled = true
+        let queue = try DatabaseQueue(path: url.path, configuration: configuration)
+        try CatalogDatabase.migrator.migrate(queue, upTo: "v3_media_item_missing")
+        try queue.write { db in
+            try insertVolume(db)
+            try insertRootFolder(db)
+            try insertMediaItem(db)
+        }
+        try queue.close()
+    }
+
+    let migrated = try CatalogDatabase(path: url.path)
+    let items = try migrated.mediaItems(inFolder: 1)
+    #expect(items.count == 1)
+    #expect(!items[0].isProvisional)
+    #expect(throws: DatabaseError.self) {
+        try migrated.write { db in
+            try db.execute(sql: "UPDATE media_items SET is_provisional = 7 WHERE id = 1")
+        }
+    }
+    try migrated.write { db in
+        try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
+        try db.execute(sql: "UPDATE media_items SET is_provisional = 7 WHERE id = 1")
+        try db.execute(sql: "PRAGMA ignore_check_constraints = OFF")
+    }
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try migrated.mediaItems(inFolder: 1)
+    }
+}
+
 @Test func migratingVersionTwoCatalogAddsPresentMissingFlag() throws {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-missing-migration-\(UUID().uuidString).sqlite")

@@ -13,12 +13,22 @@ public protocol CatalogStore: Sendable {
     func folder(id: Int64) throws -> Folder?
     /// Returns every known folder, including the root, ordered by ID.
     func folders() throws -> [Folder]
+    /// Returns direct child folders of a parent ordered by ID.
+    func childFolders(parentID: Int64) throws -> [Folder]
     /// Returns counts of known folders grouped by their persisted index state.
     func folderIndexStateCounts() throws -> [IndexState: Int]
     /// Returns media items in a folder ordered by stable catalog ID.
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem]
     /// Returns the catalog's single active (queued, running or interrupted) job.
     func activeIndexJob() throws -> IndexJob?
+}
+
+public extension CatalogStore {
+    /// Default for lightweight fakes and test stores; adapters override with a
+    /// targeted query so rescans do not load the entire folder tree per folder.
+    func childFolders(parentID: Int64) throws -> [Folder] {
+        try folders().filter { $0.parentID == parentID }.sorted { $0.id < $1.id }
+    }
 }
 
 /// Write port for the catalog. The eventual `CatalogWriter` actor is the one
@@ -49,8 +59,29 @@ public protocol CatalogWriter: Sendable {
     func markMediaItemsMissing(ids: [Int64]) throws
     /// Replaces a missing item's path/state/metadata with a validated present item.
     func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem
+    /// Atomically marks IDs missing, removes matched provisional items and
+    /// adopts missing items at their new paths, all or nothing.
+    func applyRenameMoveAdoptions(
+        markingMissingIDs: [Int64],
+        adoptions: [RenameMoveAdoption]
+    ) throws -> [MediaItem]
     /// Transitions a folder to `stale` through the legal state table.
     func markFolderStale(folderID: Int64) throws -> Folder
+}
+
+/// One validated rename/move adoption request.
+///
+/// `removeProvisionalID` names the fingerprintless item created by an earlier
+/// deferred rescan at the new path; the adoption deletes that provisional row
+/// and preserves the missing item's identity in its place.
+public struct RenameMoveAdoption: Hashable, Sendable {
+    public let item: MediaItem
+    public let removeProvisionalID: Int64?
+
+    public init(item: MediaItem, removeProvisionalID: Int64? = nil) {
+        self.item = item
+        self.removeProvisionalID = removeProvisionalID
+    }
 }
 
 /// Input for adding the catalog's single root folder in place.

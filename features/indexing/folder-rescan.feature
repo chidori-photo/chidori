@@ -28,10 +28,20 @@ Feature: Folder rescan for external changes
     And the new path stores the matched fingerprint
 
   @services
-  Scenario: Folder-open rescan defers rename matching even when a cached fingerprint exists
+  Scenario: Folder-open rescan defers rename matching until a scheduled rescan
     Given a missing catalog item with a cached fingerprint and a new path with the same content
     When I rescan the folder for folder-open
-    Then the missing item stays missing and the new path becomes a new item without hashing
+    Then the missing item stays missing and the new path becomes a provisional new item without hashing
+    When I later rescan the folder for scheduled work
+    Then the missing item is adopted at the new path and the provisional item is removed
+
+  @services
+  Scenario: A transient hashing failure does not prevent later rename adoption
+    Given a missing catalog item with a cached fingerprint and a new path whose hash fails
+    When I rescan the folder for scheduled work
+    Then the new path becomes a provisional item
+    When I rescan the folder for scheduled work again and hashing succeeds
+    Then the missing item is adopted at the new path and the provisional item is removed
 
   @services
   Scenario: Ambiguous duplicate content stays missing and new paths become new items
