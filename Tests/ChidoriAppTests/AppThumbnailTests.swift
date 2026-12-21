@@ -225,6 +225,19 @@ import ChidoriServices
     }
     #expect(model.thumbnailStates[item.id] != nil)
 
+    // A forced refresh (for example after a rescan) drops cached in-memory
+    // states so changed files can get new cache keys and thumbnails.
+    await model.refreshLibrary()
+    #expect(model.thumbnailStates.isEmpty)
+    model.requestThumbnail(for: item)
+    await waitUntil {
+        if case .loaded = model.thumbnailStates[item.id] {
+            return true
+        }
+        return false
+    }
+    #expect(model.thumbnailStates[item.id] != nil)
+
     // A failed selection restores the previous folder and keeps its thumbnails.
     await model.selectFolder(999_999)
     #expect(model.browserError == .folderNotFound)

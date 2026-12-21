@@ -131,6 +131,7 @@ extension AppModel {
                     browserError = loadedError
                     selectedFolderID = workspace.selection
                     folderContents = nil
+                    clearThumbnailState()
                 }
                 return
             }
@@ -142,6 +143,9 @@ extension AppModel {
                 case .unchanged:
                     break
                 case .loaded(let contents):
+                    if forceBrowserRefresh {
+                        clearThumbnailState()
+                    }
                     folderContents = contents
                 }
                 if clearBrowserError {
@@ -158,6 +162,7 @@ extension AppModel {
             selectedFolderID = nil
             folderContents = nil
             browserError = nil
+            clearThumbnailState()
         }
     }
 }
