@@ -92,6 +92,7 @@ The architecture's *ports* (`FileSystem`, `CatalogStore`, `ImageDecoder`, ...) a
 - `@testable import` exposes internal symbols to a test target.
 - Swift Testing uses macros (`@Test`, `#expect`) that look like syntax but expand to test code.
 - `#if arch(arm64)` is compile-time conditional compilation, like `cfg` in Rust.
+- `#Preview` registers a SwiftUI preview for Xcode's canvas; it is a declaration macro, not a test (see [SwiftUI previews](#swiftui-previews)).
 
 ### Strings
 
@@ -201,6 +202,27 @@ struct ChidoriApp: App {
 - `LibraryWorkspaceView` puts the summary/coverage pane above an `HSplitView`: `LibraryFolderListView` hosts the shared AppKit outline presentation kit with explicit state names (Not indexed, Indexing, Indexed, Stale); `FolderContentsView` shows the selected folder's state copy, a partial-coverage banner, an Index Folder/Reindex Folder action, and the item list labeled Photo, Video, Unsupported or Missing. An unindexed folder is never rendered as an empty indexed folder.
 - `OutlinePresentation.swift` is the shared outline presentation kit for folder and future keyword trees: `OutlineNodeSnapshot<ID>` holds title, optional detail and children; `OutlineFlatRow` plus `makeTree(from:)` converts parent-linked rows into ordered snapshots safely (missing parents become roots, cycles are omitted); `OutlineRowCellView` is the reusable neutral title/detail cell with an accessibility label; `OutlineTreeController<ID>` owns the `NSOutlineView` data source/delegate and preserves expanded IDs and selection across snapshot reloads; `OutlineTreeView<ID>` is a thin `NSViewRepresentable` host. The kit accepts only presentation snapshots and owns no catalog or domain types. `LibraryFolderOutline.nodes(from:)` adapts folder rows into snapshots.
 - The root-folder empty state uses native typography and controls, the primary button stays mounted and disabled while busy with an explicit accessibility label and hint, progress indicators have labels, startup error groups combine their children for VoiceOver, root summary text stays as separate elements, and new root-folder errors are posted as VoiceOver announcements. Errors use plain recovery copy instead of raw error descriptions. The shell keeps readable contrast in light and dark appearance; full Library workspace views will follow the same accessibility rules.
+
+### SwiftUI previews
+
+Xcode's canvas renders a SwiftUI view from a `#Preview` macro without running the real app. See Apple's [Adding previews to your interface files](https://developer.apple.com/documentation/xcode/adding-previews-to-your-interface-files) for the Xcode workflow. In chidori:
+
+```swift
+#if DEBUG
+#Preview("Folder contents") {
+    FolderContentsView(
+        model: PreviewFixtures.makeModel(),
+        snapshot: PreviewFixtures.snapshot
+    )
+}
+#endif
+```
+
+- `#Preview("Name") { ... }` is a free-standing Swift macro that expands to preview-registration code; it compiles into debug builds on macOS 14+, so `just build` and `just test` type-check every preview. Wrap previews in `#if DEBUG` so release builds contain no preview registration.
+- Put synthetic fixtures in `Sources/ChidoriApp/PreviewSupport/` behind `#if DEBUG`: sample folders, media items, metadata, coverage, thumbnails and a preview `AppModel`. Never use a real catalog path, mounted volume, NAS data, standard `UserDefaults` or the default thumbnail cache in a preview.
+- A preview must be self-contained: do not call `AppModel.start()`, start rescan loops or open real services. Set `hasStarted = true` on a fixture model so `AppShellView`'s `.task` is a no-op, and provide preloaded `ThumbnailState.loaded` data or no items so no background reads start; prefer previewing stable internal subviews (for example `FolderContentsView`, `LibraryFolderListView`, `LibraryWorkspaceView`) when a parent view owns long-lived tasks.
+- Add one named preview per meaningful state a view can render (ready/empty/partial/error/not indexed/stale/labeled) instead of one "everything works" preview. Use `@Previewable @State` only for preview-local interactive state.
+- Previews are for visual iteration; behavior, accessibility and state transitions still need the BDD scenarios and Swift Testing/AppKit tests. Keep preview-only helpers in the preview support folder, never in production types.
 
 ## ImageIO, CoreGraphics and UniformTypeIdentifiers
 
