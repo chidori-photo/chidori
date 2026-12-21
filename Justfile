@@ -7,17 +7,18 @@
 default:
     @just --list
 
-# Build the production package (debug).
+# Build the production package (debug). Fails if Package.resolved is out of
+# date; run `swift package resolve` after changing dependencies.
 build:
-    swift build
+    swift build --force-resolved-versions
 
 # Build the production package (release).
 build-release:
-    swift build -c release
+    swift build -c release --force-resolved-versions
 
 # Run the production Swift Testing suite.
 test:
-    swift test
+    swift test --force-resolved-versions
 
 # Build and test the production package; preferred check before committing.
 check: build test
