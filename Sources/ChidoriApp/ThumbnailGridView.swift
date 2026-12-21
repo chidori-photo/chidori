@@ -3,33 +3,64 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
-/// Recycled AppKit collection-view grid for a folder's media items.
+/// Orientation for the recycled AppKit thumbnail collection view.
+enum ThumbnailGridViewLayout {
+    case grid
+    case filmstrip
+}
+
+/// Recycled AppKit collection-view grid or filmstrip for a folder's media items.
 ///
 /// Cells request visible thumbnails through the model, while the prefetch
 /// data source requests a band ahead with lower priority and cancels work for
 /// cells that never appear. Cells are recycled by `NSCollectionView`, so the
-/// grid only creates views for the visible window.
+/// grid only creates views for the visible window. Grid and filmstrip selection
+/// mirrors `AppModel.selectedItemID`.
 struct ThumbnailGridView: NSViewRepresentable {
     let model: AppModel
     let folderID: Int64
     let items: [MediaItem]
     let states: [Int64: ThumbnailState]
+    let selectedItemID: Int64?
+    let layout: ThumbnailGridViewLayout
     let accessibilityLabel: String
+
+    init(
+        model: AppModel,
+        folderID: Int64,
+        items: [MediaItem],
+        states: [Int64: ThumbnailState],
+        accessibilityLabel: String,
+        selectedItemID: Int64? = nil,
+        layout: ThumbnailGridViewLayout = .grid
+    ) {
+        self.model = model
+        self.folderID = folderID
+        self.items = items
+        self.states = states
+        self.selectedItemID = selectedItemID
+        self.layout = layout
+        self.accessibilityLabel = accessibilityLabel
+    }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(model: model)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let layout = NSCollectionViewFlowLayout()
-        layout.itemSize = NSSize(width: 160, height: 190)
-        layout.minimumInteritemSpacing = 12
-        layout.minimumLineSpacing = 12
-        layout.sectionInset = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+        let flowLayout = NSCollectionViewFlowLayout()
+        flowLayout.itemSize = NSSize(width: 160, height: 190)
+        flowLayout.minimumInteritemSpacing = 12
+        flowLayout.minimumLineSpacing = 12
+        flowLayout.sectionInset = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+        if layout == .filmstrip {
+            flowLayout.scrollDirection = .horizontal
+        }
 
         let collectionView = NSCollectionView()
-        collectionView.collectionViewLayout = layout
-        collectionView.isSelectable = false
+        collectionView.collectionViewLayout = flowLayout
+        collectionView.isSelectable = true
+        collectionView.allowsMultipleSelection = false
         collectionView.backgroundColors = [.clear]
         collectionView.register(
             ThumbnailCollectionItem.self,
@@ -41,7 +72,8 @@ struct ThumbnailGridView: NSViewRepresentable {
         collectionView.setAccessibilityLabel(accessibilityLabel)
 
         let scrollView = NSScrollView()
-        scrollView.hasVerticalScroller = true
+        scrollView.hasVerticalScroller = layout == .grid
+        scrollView.hasHorizontalScroller = layout == .filmstrip
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
         scrollView.documentView = collectionView
@@ -50,6 +82,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             folderID: folderID,
             items: items,
             states: states,
+            selectedItemID: selectedItemID,
             accessibilityLabel: accessibilityLabel
         )
         return scrollView
@@ -60,6 +93,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             folderID: folderID,
             items: items,
             states: states,
+            selectedItemID: selectedItemID,
             accessibilityLabel: accessibilityLabel
         )
     }
@@ -76,6 +110,8 @@ struct ThumbnailGridView: NSViewRepresentable {
         private var folderID: Int64?
         private var items: [MediaItem] = []
         private var states: [Int64: ThumbnailState] = [:]
+        private var selectedItemID: Int64?
+        private var isApplyingSelection = false
         private var prefetchedItemIDs: [Int: Int64] = [:]
         private var accessibilityLabel = ""
 
@@ -88,6 +124,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             folderID: Int64,
             items: [MediaItem],
             states: [Int64: ThumbnailState],
+            selectedItemID: Int64?,
             accessibilityLabel: String
         ) {
             let folderChanged = self.folderID != folderID
@@ -95,6 +132,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             self.folderID = folderID
             self.items = items
             self.states = states
+            self.selectedItemID = selectedItemID
             self.accessibilityLabel = accessibilityLabel
             guard let collectionView else {
                 return
@@ -103,8 +141,10 @@ struct ThumbnailGridView: NSViewRepresentable {
             if folderChanged || countChanged {
                 prefetchedItemIDs.removeAll()
                 collectionView.reloadData()
+                applySelection(to: collectionView)
                 return
             }
+            applySelection(to: collectionView)
             for indexPath in collectionView.indexPathsForVisibleItems() {
                 guard indexPath.item < items.count,
                       let cell = collectionView.item(at: indexPath) as? ThumbnailCollectionItem else {
@@ -116,6 +156,53 @@ struct ThumbnailGridView: NSViewRepresentable {
                 if state == nil {
                     requestThumbnail(item, priority: .visible)
                 }
+            }
+        }
+
+        private func applySelection(to collectionView: NSCollectionView) {
+            let target: Set<IndexPath>
+            if let selectedItemID,
+               let itemIndex = items.firstIndex(where: { $0.id == selectedItemID }) {
+                target = [IndexPath(item: itemIndex, section: 0)]
+            } else {
+                target = []
+            }
+            guard collectionView.selectionIndexPaths != target else {
+                return
+            }
+            isApplyingSelection = true
+            collectionView.selectionIndexPaths = target
+            isApplyingSelection = false
+        }
+
+        func collectionView(
+            _ collectionView: NSCollectionView,
+            didSelectItemsAt indexPaths: Set<IndexPath>
+        ) {
+            guard !isApplyingSelection else {
+                return
+            }
+            guard let indexPath = indexPaths.first,
+                  indexPath.item < items.count else {
+                return
+            }
+            let itemID = items[indexPath.item].id
+            let model = self.model
+            Task { @MainActor in
+                model.selectItem(itemID)
+            }
+        }
+
+        func collectionView(
+            _ collectionView: NSCollectionView,
+            didDeselectItemsAt indexPaths: Set<IndexPath>
+        ) {
+            guard !isApplyingSelection, collectionView.selectionIndexPaths.isEmpty else {
+                return
+            }
+            let model = self.model
+            Task { @MainActor in
+                model.selectItem(nil)
             }
         }
 

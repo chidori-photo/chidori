@@ -127,6 +127,12 @@ extension AppModel {
         thumbnailLoadedOrder.removeAll()
         thumbnailLoadedBytes = 0
         thumbnailStates.removeAll()
+        selectedItemID = nil
+    }
+
+    /// Mirrors grid and filmstrip selection.
+    func selectItem(_ itemID: Int64?) {
+        selectedItemID = itemID
     }
 
     /// Retains loaded thumbnail bytes in a bounded in-memory LRU window so

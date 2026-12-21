@@ -232,14 +232,29 @@ struct FolderContentsView: View {
                     ? "No supported media items in this folder."
                     : "No items indexed yet.")
         } else {
-            ThumbnailGridView(
-                model: model,
-                folderID: contents.folder.id,
-                items: contents.items,
-                states: model.thumbnailStates,
-                accessibilityLabel: "Items in \(contents.folder.displayName)"
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 0) {
+                ThumbnailGridView(
+                    model: model,
+                    folderID: contents.folder.id,
+                    items: contents.items,
+                    states: model.thumbnailStates,
+                    accessibilityLabel: "Items in \(contents.folder.displayName)",
+                    selectedItemID: model.selectedItemID,
+                    layout: .grid
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider()
+                ThumbnailGridView(
+                    model: model,
+                    folderID: contents.folder.id,
+                    items: contents.items,
+                    states: model.thumbnailStates,
+                    accessibilityLabel: "Filmstrip",
+                    selectedItemID: model.selectedItemID,
+                    layout: .filmstrip
+                )
+                .frame(maxWidth: .infinity, minHeight: 198, maxHeight: 198)
+            }
         }
     }
 }

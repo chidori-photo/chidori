@@ -36,6 +36,7 @@ final class AppModel {
     var folderContents: FolderContents?
     var browserError: BrowserError?
     var thumbnailStates: [Int64: ThumbnailState] = [:]
+    var selectedItemID: Int64?
 
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,
