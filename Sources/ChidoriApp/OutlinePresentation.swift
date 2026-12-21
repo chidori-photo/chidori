@@ -554,6 +554,15 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
         onSelectionChange?(selectedID)
     }
+
+    /// A user disclosure click expands through AppKit rather than
+    /// `setExpanded`; restore the bound selection highlight here as well.
+    func outlineViewItemDidExpand(_ notification: Notification) {
+        guard !isApplyingState else {
+            return
+        }
+        restoreBindingSelectionIfNeeded()
+    }
 }
 
 /// SwiftUI host for the shared AppKit outline presentation kit.

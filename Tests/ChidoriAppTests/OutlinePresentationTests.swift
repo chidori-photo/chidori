@@ -170,6 +170,18 @@ import ChidoriServices
     controller.setExpanded(false, for: 2)
     #expect(controller.selectedID == nil)
 
+    // A user disclosure toggle goes through NSOutlineView directly and must
+    // restore the highlight too, not only the programmatic setExpanded helper.
+    let item2Row = try #require(controller.row(for: 2))
+    let item2 = try #require(controller.outlineView.item(atRow: item2Row))
+    controller.outlineView.expandItem(item2)
+    #expect(controller.selectedID == 3)
+    controller.outlineView.collapseItem(item2)
+    #expect(controller.selectedID == nil)
+    controller.outlineView.expandItem(item2)
+    #expect(controller.selectedID == 3)
+    controller.outlineView.collapseItem(item2)
+
     // A genuine binding change still selects and reveals the new folder.
     controller.syncSelectionFromBinding(4)
     #expect(controller.selectedID == 4)
