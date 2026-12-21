@@ -16,7 +16,7 @@ public actor ThumbnailService {
     private let fileStore: any ThumbnailFileStore
     private let cacheIndex: any ThumbnailCacheIndex
     private let clock: any CatalogClock
-    private let budget: ThumbnailCacheBudget
+    private var budget: ThumbnailCacheBudget
     private let spec: ThumbnailSpec
     private let maxConcurrentGenerations: Int
     private let accessBatchSize: Int
@@ -48,6 +48,15 @@ public actor ThumbnailService {
         self.spec = spec
         self.maxConcurrentGenerations = max(1, maxConcurrentGenerations)
         self.accessBatchSize = max(1, accessBatchSize)
+    }
+
+    /// Current cache eviction budget.
+    public var currentBudget: ThumbnailCacheBudget {
+        budget
+    }
+
+    /// Stub: replaces the cache budget and evicts if needed.
+    public func updateBudget(_ newBudget: ThumbnailCacheBudget) throws {
     }
 
     /// Returns cached thumbnail bytes or generates the missing thumbnail.

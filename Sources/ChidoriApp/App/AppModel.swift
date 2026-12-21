@@ -40,6 +40,8 @@ final class AppModel {
     var thumbnailSize: Double = ThumbnailGridMetrics.defaultSide
     var unavailableItemIDs: Set<Int64> = []
     var folderSnapshotRevision: Int = 0
+    var thumbnailCacheSettings: ThumbnailCacheSettings = .default
+    var thumbnailCacheSettingsError: ThumbnailCacheSettingsError?
 
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,
@@ -49,6 +51,7 @@ final class AppModel {
     let pollInterval: Duration
     let scheduledRescanInterval: Duration
     let scheduledRescanRetryInterval: Duration
+    @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
     @ObservationIgnored var environment: AppEnvironment?
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
@@ -81,13 +84,15 @@ final class AppModel {
         scheduledRescanInterval: Duration = .seconds(24 * 60 * 60),
         scheduledRescanRetryInterval: Duration = .seconds(60),
         thumbnailMemoryByteLimit: Int64 = 64 * 1024 * 1024,
-        thumbnailMemoryCountLimit: Int = 4096
+        thumbnailMemoryCountLimit: Int = 4096,
+        thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = ThumbnailCacheSettingsStore()
     ) {
         self.openEnvironment = openEnvironment
         self.folderPicker = folderPicker
         self.pollInterval = pollInterval
         self.scheduledRescanInterval = scheduledRescanInterval
         self.scheduledRescanRetryInterval = scheduledRescanRetryInterval
+        self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
         self.thumbnailMemoryByteLimit = thumbnailMemoryByteLimit
         self.thumbnailMemoryCountLimit = thumbnailMemoryCountLimit
     }
