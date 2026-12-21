@@ -4,8 +4,8 @@
 #
 # The pull request's changed paths are computed with plain git (`BASE...HEAD`).
 # Anything not clearly docs counts as code, workflows included: a pull request
-# that edits CI must run it. An empty diff or a git failure is
-# treated as code so the full macOS check runs.
+# that edits CI must pass the full check. An empty diff or a git failure is
+# treated as code so the full check runs.
 set -euo pipefail
 
 if (($# != 2)); then
