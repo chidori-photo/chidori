@@ -10,6 +10,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private let thumbnailView = NSImageView()
     private let nameLabel = NSTextField(labelWithString: "")
     private let stateLabel = NSTextField(labelWithString: "")
+    private let labelSwatchView = NSImageView()
     private var configuredItem: MediaItem?
     private var configuredState: ThumbnailState?
     private var configuredSide: Double?
@@ -52,7 +53,15 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         stateLabel.alignment = .center
         stateLabel.setAccessibilityElement(false)
 
+        labelSwatchView.translatesAutoresizingMaskIntoConstraints = false
+        labelSwatchView.isHidden = true
+        labelSwatchView.setAccessibilityElement(false)
+        labelSwatchView.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
+        labelSwatchView.image?.isTemplate = true
+        labelSwatchView.contentTintColor = .secondaryLabelColor
+
         root.addSubview(thumbnailView)
+        root.addSubview(labelSwatchView)
         root.addSubview(nameLabel)
         root.addSubview(stateLabel)
         let widthConstraint = thumbnailView.widthAnchor.constraint(
@@ -74,6 +83,10 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             stateLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: 2),
             stateLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 4),
             stateLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -4),
+            labelSwatchView.topAnchor.constraint(equalTo: thumbnailView.topAnchor, constant: 6),
+            labelSwatchView.leadingAnchor.constraint(equalTo: thumbnailView.leadingAnchor, constant: 6),
+            labelSwatchView.widthAnchor.constraint(equalToConstant: 10),
+            labelSwatchView.heightAnchor.constraint(equalToConstant: 10),
         ])
         self.view = root
     }
@@ -100,6 +113,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredItem = nil
         configuredState = nil
         configuredSide = thumbnailSide
+        labelSwatchView.isHidden = true
         thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
         thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)
         representedItemID = itemID
@@ -128,6 +142,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredItem = nil
         configuredState = nil
         configuredSide = thumbnailSide
+        labelSwatchView.isHidden = true
         thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
         thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)
         representedItemID = itemID
@@ -235,10 +250,15 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     /// conveyed by color alone.
     private func setCaption(detail: String, label: Label?) {
         stateLabel.stringValue = ColorLabelText.caption(detail: detail, label: label)
-        if detail.isEmpty, let label {
-            stateLabel.textColor = label.nsColor
+        // Keep caption text at the system secondary label color so small text
+        // meets WCAG AA contrast in both appearances; the color label's tint
+        // is shown by a separate swatch while the name carries the meaning.
+        stateLabel.textColor = .secondaryLabelColor
+        if let label {
+            labelSwatchView.contentTintColor = label.nsColor
+            labelSwatchView.isHidden = false
         } else {
-            stateLabel.textColor = .secondaryLabelColor
+            labelSwatchView.isHidden = true
         }
     }
 

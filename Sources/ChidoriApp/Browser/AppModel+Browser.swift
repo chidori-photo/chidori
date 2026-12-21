@@ -12,6 +12,7 @@ extension AppModel {
             return
         }
         unavailableItemIDs.removeAll()
+        labelError = nil
         await loadLibrary(
             using: environment,
             forceBrowserRefresh: true,
@@ -30,6 +31,7 @@ extension AppModel {
         }
         selectionGeneration += 1
         let generation = selectionGeneration
+        labelError = nil
         // Restore the folder and contents that are actually displayed, not an
         // earlier optimistic highlight whose load may still be in flight.
         let previousSelection = folderContents?.folder.id ?? selectedFolderID

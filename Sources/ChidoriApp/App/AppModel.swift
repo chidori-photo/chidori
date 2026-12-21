@@ -43,6 +43,7 @@ final class AppModel {
     var thumbnailCacheSettings: ThumbnailCacheSettings
     var thumbnailCacheSettingsError: ThumbnailCacheSettingsError?
     var labelError: LabelActionError?
+    var labelErrorSequence = 0
     var isUpdatingLabel = false
 
     // Observable state and dependencies are internal so the focused AppModel

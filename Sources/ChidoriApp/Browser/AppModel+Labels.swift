@@ -51,12 +51,12 @@ extension AppModel {
         } catch let error as CatalogError {
             switch error {
             case .folderNotFound:
-                labelError = .folderNotFound
+                setLabelError(.folderNotFound)
             default:
-                labelError = .failed
+                setLabelError(.failed)
             }
         } catch {
-            labelError = .failed
+            setLabelError(.failed)
         }
     }
 
@@ -92,12 +92,19 @@ extension AppModel {
         } catch let error as CatalogError {
             switch error {
             case .mediaItemNotFound:
-                labelError = .itemNotFound
+                setLabelError(.itemNotFound)
             default:
-                labelError = .failed
+                setLabelError(.failed)
             }
         } catch {
-            labelError = .failed
+            setLabelError(.failed)
         }
+    }
+
+    /// Records a failure and advances the announcement token so repeating the
+    /// same failure is announced again.
+    private func setLabelError(_ error: LabelActionError) {
+        labelError = error
+        labelErrorSequence += 1
     }
 }
