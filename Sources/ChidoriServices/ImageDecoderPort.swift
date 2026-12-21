@@ -10,7 +10,8 @@ public enum ImageDecodingError: Error, Equatable, Sendable {
     case unsupported
 }
 
-/// Port for technical metadata reading (and, from M2, thumbnails).
+/// Port for technical metadata reading of stills and videos. Thumbnail
+/// generation is the separate `ThumbnailGenerator` port.
 ///
 /// Implementations run blocking ImageIO or external-process work off the main
 /// actor and never expose user metadata such as keywords, ratings, labels or GPS

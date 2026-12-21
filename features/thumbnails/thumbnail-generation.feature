@@ -18,6 +18,8 @@ Feature: Thumbnail generation
     When I generate a video thumbnail at the current spec
     Then the output is decodable JPEG
     And its longest side is at most the spec maximum
+    And a small video is never upscaled
+    And a rotated video poster frame swaps width and height
     And a missing ffmpeg fails as tool unavailable
 
   @imaging
