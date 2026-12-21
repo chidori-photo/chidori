@@ -74,7 +74,13 @@ extension AppModel {
                     break
                 }
                 if let environment {
+                    // Refreshing volume status must not clear the disconnect
+                    // error that caused this retry before the retry runs.
+                    let retainedError = rescanError
                     await loadLibrary(using: environment)
+                    if rescanError == nil, let retainedError {
+                        rescanError = retainedError
+                    }
                 }
                 guard !Task.isCancelled else {
                     return
