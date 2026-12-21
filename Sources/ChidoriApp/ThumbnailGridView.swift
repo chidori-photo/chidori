@@ -124,7 +124,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             }
             let item = items[indexPath.item]
             cell.configure(item: item, state: states[item.id])
-            model.requestThumbnail(for: item, priority: .visible)
+            requestThumbnail(item, priority: .visible)
             return cell
         }
 
@@ -136,7 +136,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             guard indexPath.item < items.count else {
                 return
             }
-            model.cancelThumbnailRequest(for: items[indexPath.item].id, priority: .visible)
+            cancelThumbnail(for: items[indexPath.item].id, priority: .visible)
         }
 
         func collectionView(
@@ -144,7 +144,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             prefetchItemsAt indexPaths: [IndexPath]
         ) {
             for indexPath in indexPaths where indexPath.item < items.count {
-                model.requestThumbnail(for: items[indexPath.item], priority: .prefetch)
+                requestThumbnail(items[indexPath.item], priority: .prefetch)
             }
         }
 
@@ -153,7 +153,24 @@ struct ThumbnailGridView: NSViewRepresentable {
             cancelPrefetchingForItemsAt indexPaths: [IndexPath]
         ) {
             for indexPath in indexPaths where indexPath.item < items.count {
-                model.cancelThumbnailRequest(for: items[indexPath.item].id, priority: .prefetch)
+                cancelThumbnail(for: items[indexPath.item].id, priority: .prefetch)
+            }
+        }
+
+        /// The collection view may call these from inside a SwiftUI update or
+        /// layout pass; hop to the next main-actor turn before mutating
+        /// observable model state to avoid modifying state during view update.
+        private func requestThumbnail(_ item: MediaItem, priority: ThumbnailPriority) {
+            let model = self.model
+            Task { @MainActor in
+                model.requestThumbnail(for: item, priority: priority)
+            }
+        }
+
+        private func cancelThumbnail(for itemID: Int64, priority: ThumbnailPriority) {
+            let model = self.model
+            Task { @MainActor in
+                model.cancelThumbnailRequest(for: itemID, priority: priority)
             }
         }
     }
