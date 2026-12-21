@@ -56,10 +56,11 @@ public actor ThumbnailService {
     }
 
     /// Replaces the cache budget and immediately evicts least-recently-used
-    /// entries when the existing cache exceeds the new high-water mark.
+    /// entries when the existing cache exceeds the new high-water mark. The
+    /// new budget becomes active only after eviction succeeds.
     public func updateBudget(_ newBudget: ThumbnailCacheBudget) throws {
+        try evictIfNeeded(using: newBudget)
         budget = newBudget
-        try evictIfNeeded()
     }
 
     /// Returns cached thumbnail bytes or generates the missing thumbnail.
@@ -307,9 +308,16 @@ public actor ThumbnailService {
     }
 
     private func evictIfNeeded() throws {
+        try evictIfNeeded(using: budget)
+    }
+
+    private func evictIfNeeded(using candidateBudget: ThumbnailCacheBudget) throws {
         try flushPendingAccess(at: max(0, clock.nowMilliseconds()))
         let entries = try cacheIndex.entries()
-        let plan = try ThumbnailCacheEviction.evictionPlan(entries: entries, budget: budget)
+        let plan = try ThumbnailCacheEviction.evictionPlan(
+            entries: entries,
+            budget: candidateBudget
+        )
         guard !plan.isEmpty else {
             return
         }
