@@ -60,7 +60,7 @@ enum LibraryWorkspaceLoader {
                 )
             }
             do {
-                let contents = try environment.getFolderContents.execute(
+                let contents = try environment.getFolderContentsPage.execute(
                     folderID: preferredSelection
                 )
                 return LoadedWorkspace(
@@ -117,7 +117,7 @@ enum LibraryWorkspaceLoader {
         do {
             let contents: FolderContents?
             if let selection {
-                contents = try environment.getFolderContents.execute(folderID: selection)
+                contents = try environment.getFolderContentsPage.execute(folderID: selection)
             } else {
                 contents = nil
             }

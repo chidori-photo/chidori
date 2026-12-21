@@ -36,7 +36,7 @@ extension AppModel {
         selectedFolderID = folderID
         do {
             let contents = try await Task.detached(priority: .userInitiated) {
-                try environment.getFolderContents.execute(folderID: folderID)
+                try environment.getFolderContentsPage.execute(folderID: folderID)
             }.value
             guard generation == selectionGeneration else {
                 return
@@ -44,7 +44,7 @@ extension AppModel {
             if folderContents?.folder.id != contents.folder.id {
                 clearThumbnailState()
             }
-            folderContents = contents
+            setFolderContents(contents)
             browserError = nil
             if contents.folder.indexState == .indexed {
                 await rescanFolderOnOpen(folderID, using: environment)
@@ -54,7 +54,7 @@ extension AppModel {
                 return
             }
             selectedFolderID = previousSelection
-            folderContents = previousContents
+            setFolderContents(previousContents)
             if let catalogError = error as? CatalogError,
                case .folderNotFound = catalogError {
                 browserError = .folderNotFound
@@ -121,7 +121,7 @@ extension AppModel {
                                 clearUnavailableThumbnailStates()
                             }
                         }
-                        folderContents = contents
+                        setFolderContents(contents)
                     }
                 }
                 return
@@ -129,7 +129,7 @@ extension AppModel {
             folderRows = rows
             if workspace.snapshot.rootFolder == nil {
                 selectedFolderID = nil
-                folderContents = nil
+                setFolderContents(nil)
                 browserError = nil
                 clearThumbnailState()
                 return
@@ -140,7 +140,7 @@ extension AppModel {
                 if selectionStillCurrent {
                     browserError = loadedError
                     selectedFolderID = workspace.selection
-                    folderContents = nil
+                    setFolderContents(nil)
                     clearThumbnailState()
                 }
                 return
@@ -176,7 +176,7 @@ extension AppModel {
                     } else {
                         clearThumbnailState()
                     }
-                    folderContents = loadedContents
+                    setFolderContents(loadedContents)
                 }
                 if clearBrowserError {
                     browserError = nil
@@ -190,7 +190,7 @@ extension AppModel {
             libraryState = .failed(.catalogReadFailed)
             folderRows = []
             selectedFolderID = nil
-            folderContents = nil
+            setFolderContents(nil)
             browserError = nil
             clearThumbnailState()
         }

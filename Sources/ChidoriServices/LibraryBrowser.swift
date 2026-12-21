@@ -172,16 +172,52 @@ public struct GetFolderIDSnapshot: Sendable {
     }
 }
 
-/// Stub: paged folder contents.
+/// Use case: load a folder's full ID snapshot and one canonical-order page
+/// of media item models for the grid/filmstrip.
 public struct GetFolderContentsPage: Sendable {
-    public init(store: any CatalogStore, pageSize: Int = 512) {}
+    private let store: any CatalogStore
+    private let pageSize: Int
+
+    public init(store: any CatalogStore, pageSize: Int = 512) {
+        self.store = store
+        self.pageSize = max(1, pageSize)
+    }
+
     public func execute(folderID: Int64) throws -> FolderContents {
-        throw CatalogError.storageFailure
+        let result = try GetFolderIDSnapshot(store: store).execute(folderID: folderID)
+        let pageIDs = Array(result.snapshot.itemIDs.prefix(pageSize))
+        let items = try GetMediaItems(store: store).execute(ids: pageIDs)
+        return FolderContents(
+            folder: result.folder,
+            snapshot: result.snapshot,
+            items: items
+        )
     }
 }
 
-/// Stub: media items by ID.
+/// Use case: read media item models for requested snapshot IDs, preserving
+/// the requested order and skipping IDs that are no longer in the catalog.
 public struct GetMediaItems: Sendable {
-    public init(store: any CatalogStore) {}
-    public func execute(ids: [Int64]) throws -> [MediaItem] { [] }
+    private let store: any CatalogStore
+
+    public init(store: any CatalogStore) {
+        self.store = store
+    }
+
+    public func execute(ids: [Int64]) throws -> [MediaItem] {
+        guard !ids.isEmpty else {
+            return []
+        }
+        for id in ids where id <= 0 {
+            throw CatalogError.invalidMediaItem
+        }
+        let unique = Array(Set(ids))
+        let fetched = try store.mediaItems(ids: unique)
+        var byID: [Int64: MediaItem] = [:]
+        byID.reserveCapacity(fetched.count)
+        for item in fetched {
+            byID[item.id] = item
+        }
+        return ids.compactMap { byID[$0] }
+    }
 }

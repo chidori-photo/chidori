@@ -46,7 +46,15 @@ public extension CatalogStore {
     }
 
     func mediaItems(ids: [Int64]) throws -> [MediaItem] {
-        []
+        let wanted = Set(ids.filter { $0 > 0 })
+        guard !wanted.isEmpty else {
+            return []
+        }
+        var found: [MediaItem] = []
+        for folder in try folders() {
+            found.append(contentsOf: try mediaItems(inFolder: folder.id).filter { wanted.contains($0.id) })
+        }
+        return found.sorted { $0.id < $1.id }
     }
 }
 
