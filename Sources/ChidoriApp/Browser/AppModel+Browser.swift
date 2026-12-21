@@ -13,6 +13,7 @@ extension AppModel {
         }
         unavailableItemIDs.removeAll()
         labelError = nil
+        sortError = nil
         await loadLibrary(
             using: environment,
             forceBrowserRefresh: true,
@@ -32,14 +33,19 @@ extension AppModel {
         selectionGeneration += 1
         let generation = selectionGeneration
         labelError = nil
+        sortError = nil
         // Restore the folder and contents that are actually displayed, not an
         // earlier optimistic highlight whose load may still be in flight.
         let previousSelection = folderContents?.folder.id ?? selectedFolderID
         let previousContents = folderContents
+        let sortOrder = folderSortOrder
         selectedFolderID = folderID
         do {
             let contents = try await Task.detached(priority: .userInitiated) {
-                try environment.getFolderContentsPage.execute(folderID: folderID)
+                try environment.getFolderContentsPage.execute(
+                    folderID: folderID,
+                    sortOrder: sortOrder
+                )
             }.value
             guard generation == selectionGeneration else {
                 return
@@ -79,6 +85,7 @@ extension AppModel {
         let selectionGenerationAtStart = selectionGeneration
         let previousSnapshot = currentSnapshot
         let previousContents = folderContents
+        let sortOrder = folderSortOrder
         do {
             let workspace = try await Task.detached(priority: .userInitiated) {
                 try LibraryWorkspaceLoader.load(
@@ -86,6 +93,7 @@ extension AppModel {
                     preferredSelection: preferredSelection,
                     previousSnapshot: previousSnapshot,
                     previousContents: previousContents,
+                    sortOrder: sortOrder,
                     forceBrowserRefresh: forceBrowserRefresh
                 )
             }.value

@@ -43,7 +43,10 @@ public extension CatalogStore {
         inFolder folderID: Int64,
         sortedBy order: FolderSortOrder
     ) throws -> [Int64] {
-        FolderSort.sorted(try mediaItems(inFolder: folderID), by: order).map(\.id)
+        if order == .filename {
+            return try mediaItemIDs(inFolder: folderID)
+        }
+        return FolderSort.sorted(try mediaItems(inFolder: folderID), by: order).map(\.id)
     }
 
     func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64] {

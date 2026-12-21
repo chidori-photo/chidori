@@ -122,12 +122,7 @@ public struct GetFolderContents: Sendable {
             throw CatalogError.folderNotFound(folderID)
         }
         let items = try store.mediaItems(inFolder: folderID)
-        let sorted = items.sorted {
-            if $0.path.canonicalKey != $1.path.canonicalKey {
-                return $0.path.canonicalKey < $1.path.canonicalKey
-            }
-            return $0.id < $1.id
-        }
+        let sorted = FolderSort.sorted(items, by: sortOrder)
         let snapshot = try MediaIDSnapshot(
             folderID: folder.id,
             itemIDs: sorted.map(\.id)

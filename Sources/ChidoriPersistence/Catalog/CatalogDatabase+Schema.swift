@@ -192,6 +192,19 @@ extension CatalogDatabase {
                 ADD COLUMN color_label TEXT CHECK (\(check))
                 """)
         }
+        migrator.registerMigration("v7_folder_sort_indexes") { db in
+            // Folder grids page by every supported sort order without a
+            // temporary B-tree; capture date and date added are newest first
+            // with NULL dates last, matching FolderSort in ChidoriDomain.
+            try db.execute(sql: """
+                CREATE INDEX idx_media_items_folder_capture_date_id
+                ON media_items (folder_id, capture_date DESC, canonical_key, id)
+                """)
+            try db.execute(sql: """
+                CREATE INDEX idx_media_items_folder_date_added_id
+                ON media_items (folder_id, date_added DESC, canonical_key, id)
+                """)
+        }
         return migrator
     }
 }

@@ -45,7 +45,7 @@ extension AppModel {
         return FolderContents(
             folder: loaded.folder,
             snapshot: loaded.snapshot,
-            items: Self.sortedMediaItems(Array(byID.values))
+            items: Self.sortedMediaItems(Array(byID.values), snapshot: loaded.snapshot)
         )
     }
 
@@ -140,17 +140,28 @@ extension AppModel {
             self.folderContents = FolderContents(
                 folder: current.folder,
                 snapshot: current.snapshot,
-                items: Self.sortedMediaItems(Array(byID.values))
+                items: Self.sortedMediaItems(Array(byID.values), snapshot: current.snapshot)
             )
         }
     }
 
-    private static func sortedMediaItems(_ items: [MediaItem]) -> [MediaItem] {
-        items.sorted {
-            if $0.path.canonicalKey != $1.path.canonicalKey {
-                return $0.path.canonicalKey < $1.path.canonicalKey
+    /// Orders loaded item models by their position in the immutable snapshot,
+    /// so the current sort order holds even while pages load or indexing
+    /// refreshes the snapshot.
+    private static func sortedMediaItems(
+        _ items: [MediaItem],
+        snapshot: MediaIDSnapshot
+    ) -> [MediaItem] {
+        let position = Dictionary(
+            uniqueKeysWithValues: snapshot.itemIDs.enumerated().map { ($1, $0) }
+        )
+        return items.sorted { lhs, rhs in
+            let left = position[lhs.id] ?? Int.max
+            let right = position[rhs.id] ?? Int.max
+            if left != right {
+                return left < right
             }
-            return $0.id < $1.id
+            return lhs.id < rhs.id
         }
     }
 }

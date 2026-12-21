@@ -11,9 +11,14 @@ struct FolderSortPreferenceStore: @unchecked Sendable {
     }
 
     func load() -> FolderSortOrder {
-        .filename
+        guard let raw = defaults.string(forKey: Self.defaultsKey),
+              let order = FolderSortOrder(rawValue: raw) else {
+            return .filename
+        }
+        return order
     }
 
     func save(_ order: FolderSortOrder) {
+        defaults.set(order.rawValue, forKey: Self.defaultsKey)
     }
 }
