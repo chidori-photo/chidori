@@ -61,7 +61,22 @@ public struct SystemVolumeMountResolver: VolumeMountResolver, Sendable {
     /// tested against synthetic mounted-volume descriptors.
     static func mountPath(for volume: Volume, among mountedVolumes: [MountedVolumeInfo]) -> String? {
         for mounted in mountedVolumes {
-            if let mountedIdentity = identity(for: mounted),
+            let mountedIdentity: VolumeIdentity?
+            switch volume.identity.kind {
+            case .network:
+                if let remountURL = mounted.remountURL {
+                    mountedIdentity = networkIdentity(fromRemountURL: remountURL)
+                } else {
+                    mountedIdentity = nil
+                }
+            case .local:
+                if let uuid = mounted.uuid {
+                    mountedIdentity = VolumeIdentity(localUUID: uuid)
+                } else {
+                    mountedIdentity = nil
+                }
+            }
+            if let mountedIdentity,
                mountedIdentity.canonicalKey == volume.identity.canonicalKey {
                 return mounted.path
             }

@@ -26,6 +26,11 @@ public enum FolderLocationError: Error, Equatable, Sendable {
 
 /// Port that maps a user-selected absolute folder path to a stable volume
 /// identity and root-relative display path.
+///
+/// Callers pass an absolute, symlink-resolved path such as the path from the
+/// system folder picker; `.` and `..` components and NUL are rejected. Repeated
+/// and trailing `/` separators are normalized, and the returned display path
+/// preserves the selected path's scalar spelling.
 public protocol FolderLocationResolver: Sendable {
     func location(forFolderAtPath path: String) throws -> FolderLocation
 }
