@@ -240,7 +240,9 @@ func makeTestEnvironment(
     thumbnailGenerator: any ThumbnailGenerator = FakeThumbnailGenerator(),
     thumbnailCacheDirectoryURL: URL? = nil,
     thumbnailBudget: ThumbnailCacheBudget? = nil,
-    folderPageSize: Int = 512
+    folderPageSize: Int = 512,
+    mediaItemFileProbe: any MediaItemFileProbing = AlwaysPresentMediaFileProbe(),
+    mediaItemActionPerformer: any MediaItemActionPerforming = FakeMediaItemActionPerformer()
 ) throws -> AppEnvironment {
     let fingerprint = try ContentFingerprint(
         fileSize: 100,
@@ -263,7 +265,9 @@ func makeTestEnvironment(
         thumbnailGenerator: thumbnailGenerator,
         thumbnailCacheDirectoryURL: cacheDirectory,
         thumbnailBudget: thumbnailBudget,
-        folderPageSize: folderPageSize
+        folderPageSize: folderPageSize,
+        mediaItemFileProbe: mediaItemFileProbe,
+        mediaItemActionPerformer: mediaItemActionPerformer
     )
 }
 

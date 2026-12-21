@@ -211,6 +211,8 @@ private func withGatedFolderPage(
         setFolderColorLabel: environment.setFolderColorLabel,
         setMediaItemColorLabels: environment.setMediaItemColorLabels,
         reshuffleFolderOrder: environment.reshuffleFolderOrder,
+        resolveMediaItemAction: environment.resolveMediaItemAction,
+        mediaItemActionPerformer: environment.mediaItemActionPerformer,
         indexer: environment.indexer,
         thumbnailService: environment.thumbnailService,
         thumbnailRequestBuilder: environment.thumbnailRequestBuilder
@@ -307,4 +309,17 @@ private func withGatedFolderPage(
     model.loadItemsIfNeeded(ids: expected)
     await waitUntil { model.folderContents?.items.count == expected.count }
     #expect(model.folderContents?.items.map(\.id) == expected)
+}
+
+
+@Test func ephemeralFolderSortPreferenceStoreNeverTouchesUserDefaults() {
+    let store = FolderSortPreferenceStore.ephemeral()
+    #expect(store.load() == .filename)
+    store.save(.dateAdded)
+    #expect(store.load() == .dateAdded)
+    let independent = FolderSortPreferenceStore.ephemeral(initial: .random)
+    #expect(independent.load() == .random)
+    independent.save(.filename)
+    #expect(independent.load() == .filename)
+    #expect(store.load() == .dateAdded)
 }

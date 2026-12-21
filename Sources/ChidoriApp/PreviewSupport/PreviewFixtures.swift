@@ -96,7 +96,8 @@ enum PreviewFixtures {
         let model = AppModel(
             openEnvironment: { environment },
             scheduledRescansEnabled: false,
-            thumbnailCacheSettingsStore: .ephemeral()
+            thumbnailCacheSettingsStore: .ephemeral(),
+            sortPreferenceStore: .ephemeral()
         )
         model.hasStarted = true
         model.environment = environment
@@ -117,7 +118,8 @@ enum PreviewFixtures {
         let model = AppModel(
             openEnvironment: { throw AppStartupError.catalogReadFailed },
             scheduledRescansEnabled: false,
-            thumbnailCacheSettingsStore: .ephemeral()
+            thumbnailCacheSettingsStore: .ephemeral(),
+            sortPreferenceStore: .ephemeral()
         )
         model.hasStarted = true
         model.phase = .failed(.catalogReadFailed)
@@ -133,7 +135,8 @@ enum PreviewFixtures {
             let model = AppModel(
                 openEnvironment: { environment },
                 scheduledRescansEnabled: false,
-                thumbnailCacheSettingsStore: .ephemeral()
+                thumbnailCacheSettingsStore: .ephemeral(),
+                sortPreferenceStore: .ephemeral()
             )
             model.hasStarted = true
             model.environment = environment
@@ -150,7 +153,8 @@ enum PreviewFixtures {
         let model = AppModel(
             openEnvironment: { throw AppStartupError.catalogOpenFailed },
             scheduledRescansEnabled: false,
-            thumbnailCacheSettingsStore: .ephemeral()
+            thumbnailCacheSettingsStore: .ephemeral(),
+            sortPreferenceStore: .ephemeral()
         )
         model.hasStarted = true
         model.phase = .failed(.catalogOpenFailed)
@@ -164,7 +168,8 @@ enum PreviewFixtures {
             let model = AppModel(
                 openEnvironment: { environment },
                 scheduledRescansEnabled: false,
-                thumbnailCacheSettingsStore: .ephemeral()
+                thumbnailCacheSettingsStore: .ephemeral(),
+                sortPreferenceStore: .ephemeral()
             )
             model.hasStarted = true
             model.environment = environment
@@ -315,6 +320,13 @@ enum PreviewFixtures {
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
             setMediaItemColorLabels: SetMediaItemColorLabels(writer: database),
+            reshuffleFolderOrder: ReshuffleFolderOrder(store: database, writer: database),
+            resolveMediaItemAction: ResolveMediaItemAction(
+                store: database,
+                mountResolver: mountResolver,
+                fileProbe: PreviewMediaFileProbe()
+            ),
+            mediaItemActionPerformer: PreviewMediaItemActionPerformer(),
             indexer: indexer,
             thumbnailService: thumbnailService,
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
@@ -776,5 +788,17 @@ private final class PreviewThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked 
         }
         lock.unlock()
     }
+}
+
+private struct PreviewMediaFileProbe: MediaItemFileProbing {
+    func isPresent(atPath path: String) throws -> Bool {
+        true
+    }
+}
+
+/// Preview-only performer: actions never open system windows or launch apps.
+@MainActor
+private final class PreviewMediaItemActionPerformer: MediaItemActionPerforming {
+    func perform(_ target: ResolvedMediaItemAction) async throws {}
 }
 #endif

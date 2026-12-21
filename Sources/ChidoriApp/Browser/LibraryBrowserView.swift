@@ -95,6 +95,9 @@ struct FolderContentsView: View {
                     if let error = model.sortError {
                         sortErrorBanner(error)
                     }
+                    if let error = model.mediaActionError {
+                        mediaActionErrorBanner(error)
+                    }
                     header(contents)
                     Divider()
                     partialCoverageBanner
@@ -152,6 +155,17 @@ struct FolderContentsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary.opacity(0.25), in: Rectangle())
             .accessibilityLabel(error.userMessage)
+    }
+
+    private func mediaActionErrorBanner(_ error: MediaItemActionError) -> some View {
+        let message = AppModel.mediaActionMessage(for: error)
+        return Text(message)
+            .font(.callout)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.25), in: Rectangle())
+            .accessibilityLabel(message)
     }
 
     @ViewBuilder
@@ -324,6 +338,26 @@ struct FolderContentsView: View {
                 .truncationMode(.middle)
                 .foregroundStyle(.secondary)
             Spacer()
+            Button("Quick Look") {
+                Task { await model.performMediaItemAction(.quickLook, forItemID: item.id) }
+            }
+            .disabled(!model.canPerformMediaItemAction(.quickLook, for: item))
+            .accessibilityLabel("Quick Look \(item.displayName)")
+            .accessibilityHint("Opens a system preview of this item.")
+            Button("Reveal in Finder") {
+                Task { await model.performMediaItemAction(.revealInFinder, forItemID: item.id) }
+            }
+            .disabled(!model.canPerformMediaItemAction(.revealInFinder, for: item))
+            .accessibilityLabel("Reveal \(item.displayName) in Finder")
+            .accessibilityHint("Shows this file in Finder without changing it.")
+            if item.kind == .video {
+                Button("Open in Player") {
+                    Task { await model.performMediaItemAction(.openVideoExternally, forItemID: item.id) }
+                }
+                .disabled(!model.canPerformMediaItemAction(.openVideoExternally, for: item))
+                .accessibilityLabel("Open \(item.displayName) in external player")
+                .accessibilityHint("Opens this video in an installed player or the default video app.")
+            }
             ColorLabelMenu(
                 label: item.colorLabel,
                 isDisabled: model.isUpdatingLabel,

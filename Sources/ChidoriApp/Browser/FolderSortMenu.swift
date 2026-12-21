@@ -42,3 +42,11 @@ struct FolderSortMenu: View {
         .accessibilityHint("Chooses how items in this folder are ordered.")
     }
 }
+
+
+#if DEBUG
+#Preview("Folder sort menu") {
+    FolderSortMenu(model: PreviewFixtures.makeModel())
+        .padding(24)
+}
+#endif

@@ -1,0 +1,43 @@
+import ChidoriDomain
+
+/// User-visible actions available for a cataloged media item.
+public enum MediaItemBrowserAction: String, CaseIterable, Hashable, Sendable {
+    case quickLook
+    case revealInFinder
+    case openVideoExternally
+}
+
+/// Typed failures for resolving or performing a media item action.
+public enum MediaItemActionError: Error, Equatable, Hashable, Sendable {
+    case itemNotFound(Int64)
+    case itemMissing
+    case unsupportedAction(MediaKind)
+    case volumeUnavailable
+    case fileNotFound
+    case playerUnavailable
+    case actionFailed
+}
+
+/// An action validated against the catalog and resolved to an absolute path.
+public struct ResolvedMediaItemAction: Equatable, Sendable {
+    public let item: MediaItem
+    public let action: MediaItemBrowserAction
+    public let absolutePath: String
+
+    public init(item: MediaItem, action: MediaItemBrowserAction, absolutePath: String) {
+        self.item = item
+        self.action = action
+        self.absolutePath = absolutePath
+    }
+}
+
+/// Checks whether a resolved catalog path is still present on disk.
+public protocol MediaItemFileProbing: Sendable {
+    func isPresent(atPath path: String) throws -> Bool
+}
+
+/// Performs a resolved action through system UI on the main actor.
+@MainActor
+public protocol MediaItemActionPerforming: Sendable {
+    func perform(_ target: ResolvedMediaItemAction) async throws
+}

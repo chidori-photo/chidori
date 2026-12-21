@@ -1,0 +1,97 @@
+import Foundation
+import Observation
+import ChidoriDomain
+import ChidoriServices
+
+/// Browser actions for the selected media item.
+extension AppModel {
+    /// Plain recovery copy for media item action failures.
+    static func mediaActionMessage(for error: MediaItemActionError) -> String {
+        switch error {
+        case .itemNotFound:
+            return "That media item is no longer in the catalog."
+        case .itemMissing:
+            return "This media item is marked missing. Refresh the folder to check again."
+        case .unsupportedAction:
+            return "This action isn't available for this kind of item."
+        case .volumeUnavailable:
+            return "The volume isn't mounted. Mount it in Finder, then try again."
+        case .fileNotFound:
+            return "This file isn't available at its cataloged location. Refresh the folder or check that the volume is mounted."
+        case .playerUnavailable:
+            return "No video player is available. Install a video player or choose a default app for this file, then try again."
+        case .actionFailed:
+            return "Couldn't open this item. Try again."
+        }
+    }
+
+    /// Whether the selected item supports the action right now.
+    func canPerformMediaItemAction(_ action: MediaItemBrowserAction) -> Bool {
+        guard let selectedItemID,
+              let item = folderContents?.items.first(where: { $0.id == selectedItemID }) else {
+            return false
+        }
+        return canPerformMediaItemAction(action, for: item)
+    }
+
+    /// Whether a particular loaded item supports the action right now.
+    func canPerformMediaItemAction(
+        _ action: MediaItemBrowserAction,
+        for item: MediaItem
+    ) -> Bool {
+        guard !isPerformingMediaItemAction, !item.isMissing else {
+            return false
+        }
+        switch action {
+        case .quickLook:
+            return item.kind == .photo || item.kind == .video
+        case .revealInFinder:
+            return true
+        case .openVideoExternally:
+            return item.kind == .video
+        }
+    }
+
+    /// Resolves the cataloged path off the main actor and invokes the system
+    /// performer on the main actor. Failures use typed errors and plain copy.
+    func performMediaItemAction(
+        _ action: MediaItemBrowserAction,
+        forItemID: Int64? = nil
+    ) async {
+        guard !isPerformingMediaItemAction, let environment else {
+            return
+        }
+        guard let itemID = forItemID ?? selectedItemID else {
+            return
+        }
+        isPerformingMediaItemAction = true
+        defer { isPerformingMediaItemAction = false }
+        let actionRevision = mediaActionRevision
+        do {
+            let resolver = environment.resolveMediaItemAction
+            let target = try await Task.detached(priority: .userInitiated) {
+                try resolver.execute(itemID: itemID, action: action)
+            }.value
+            try await environment.mediaItemActionPerformer.perform(target)
+            guard actionRevision == mediaActionRevision else {
+                return
+            }
+            mediaActionError = nil
+        } catch let error as MediaItemActionError {
+            guard actionRevision == mediaActionRevision else {
+                return
+            }
+            setMediaActionError(error)
+        } catch {
+            guard actionRevision == mediaActionRevision else {
+                return
+            }
+            setMediaActionError(.actionFailed)
+        }
+    }
+
+    private func setMediaActionError(_ error: MediaItemActionError) {
+        mediaActionError = error
+        mediaActionErrorSequence += 1
+    }
+}

@@ -48,6 +48,9 @@ final class AppModel {
     var folderSortOrder: FolderSortOrder = .filename
     var sortError: SortActionError?
     var isUpdatingSort = false
+    var mediaActionError: MediaItemActionError?
+    var mediaActionErrorSequence = 0
+    var isPerformingMediaItemAction = false
 
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,
@@ -86,6 +89,7 @@ final class AppModel {
     @ObservationIgnored var pendingThumbnailCacheCapBytes: Int64?
     @ObservationIgnored var sortRevision = 0
     @ObservationIgnored var itemPositionCache: (snapshot: MediaIDSnapshot, positions: [Int64: Int])?
+    @ObservationIgnored var mediaActionRevision = 0
     var hasStarted = false
     let thumbnailMemoryByteLimit: Int64
     let thumbnailMemoryCountLimit: Int

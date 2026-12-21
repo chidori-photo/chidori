@@ -14,6 +14,9 @@ struct ChidoriApp: App {
             AppShellView(model: model)
         }
         .defaultSize(width: 1_440, height: 900)
+        .commands {
+            MediaItemCommands(model: model)
+        }
         Settings {
             ThumbnailCacheSettingsView(model: model)
         }

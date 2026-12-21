@@ -113,6 +113,8 @@ struct AppEnvironment: Sendable {
     let setFolderColorLabel: SetFolderColorLabel
     let setMediaItemColorLabels: SetMediaItemColorLabels
     let reshuffleFolderOrder: ReshuffleFolderOrder
+    let resolveMediaItemAction: ResolveMediaItemAction
+    let mediaItemActionPerformer: any MediaItemActionPerforming
     let indexer: CatalogIndexer
     let thumbnailService: ThumbnailService
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
@@ -140,6 +142,8 @@ struct AppEnvironment: Sendable {
         thumbnailMaxConcurrentGenerations: Int = AppCacheLocation.defaultThumbnailConcurrency,
         thumbnailAccessBatchSize: Int = 32,
         folderPageSize: Int = 512,
+        mediaItemFileProbe: any MediaItemFileProbing = LocalMediaItemFileProbe(),
+        mediaItemActionPerformer: any MediaItemActionPerforming = SystemMediaItemActionPerformer(),
         fileManager: FileManager = .default
     ) throws -> AppEnvironment {
         let directory = databaseURL.deletingLastPathComponent()
@@ -219,6 +223,12 @@ struct AppEnvironment: Sendable {
             setFolderColorLabel: SetFolderColorLabel(writer: database),
             setMediaItemColorLabels: SetMediaItemColorLabels(writer: database),
             reshuffleFolderOrder: ReshuffleFolderOrder(store: database, writer: database),
+            resolveMediaItemAction: ResolveMediaItemAction(
+                store: database,
+                mountResolver: mountResolver,
+                fileProbe: mediaItemFileProbe
+            ),
+            mediaItemActionPerformer: mediaItemActionPerformer,
             indexer: indexer,
             thumbnailService: thumbnailService,
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
