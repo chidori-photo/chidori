@@ -5,7 +5,7 @@
 #        scripts/red-first.sh --verdict STATUS LOG
 #
 # --verdict only judges a saved `swift test` log and its exit status; the script
-# tests use it. CI runs this file on its own, from the base branch, so it must
+# tests use it. CI runs this file on its own, from main, so it must
 # not depend on other scripts.
 #
 # The first commit after the merge base must be a Conventional Commit with a

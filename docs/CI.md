@@ -22,7 +22,7 @@ Pull requests are squash-merged with linear history; force pushes and branch del
 
 `docs/**`, any `*.md`, `features/**`, `.impeccable/**` and `.opencode/**` count as docs-only when *every* changed path matches. Everything else — including `.github/workflows/**`, `scripts/**`, `Justfile`, Swift sources and tests — runs the macOS check.
 
-CI runs `changed-paths.sh` from `main`, not from the pull request, so a pull request cannot classify itself as docs-only. A change to the script takes effect once merged. A pull request can still edit `ci.yml` itself, because GitHub runs the pull request's copy: review workflow changes by hand.
+CI runs `changed-paths.sh`, `check-pr-title.sh` and `red-first.sh` from `main`, not from the pull request or its base, which in a stack is another pull request's branch. So a pull request cannot classify itself as docs-only or loosen its own checks. A change to these scripts takes effect once merged. A pull request can still edit `ci.yml` itself, because GitHub runs the pull request's copy: review workflow changes by hand.
 
 ## Mirror
 
