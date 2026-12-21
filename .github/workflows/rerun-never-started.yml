@@ -1,4 +1,4 @@
-# Reruns failed jobs of a CI or Red-first run in which GitHub canceled a job
+# Reruns failed jobs of a CI run in which GitHub canceled a job
 # it never gave a runner, at most three times per run. Such a job waits in the
 # queue and ends `cancelled` 15 to 25 minutes later with no runner, no steps
 # and GitHub's "not acquired by Runner" annotation. scripts/rerun-never-started.sh
@@ -15,7 +15,7 @@ name: Rerun jobs GitHub never started
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- reads the run's jobs and calls the rerun API; never checks out or runs the run's code
-    workflows: [CI, Red-first]
+    workflows: [CI]
     types: [completed]
 
 permissions: {}

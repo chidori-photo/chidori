@@ -38,6 +38,12 @@ test-scripts:
     @bash scripts/tests/red-first.test.sh
     @bash scripts/tests/changed-paths.test.sh
     @bash scripts/tests/test-summary.test.sh
+    @bash scripts/tests/local-check.test.sh
+
+# Check a pull request's commit in a clean worktree and post the required
+# `Local check` status to GitHub. Push and open the pull request first.
+local-check rev="HEAD":
+    @bash scripts/local-check.sh {{quote(rev)}}
 
 # Verify the branch's first commit is a test: commit failing at runtime.
 red-first base="origin/main":

@@ -15,7 +15,7 @@ Current milestone status, completed work and open exit criteria live in [docs/RO
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Current milestone status, assumptions, milestones, exit criteria, schedule risks and decision log |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Hexagonal architecture, module map, dependency rules, concurrency, media/storage rules, domain model, system/domain invariants and the ubiquitous-language glossary |
 | [docs/SWIFT-GUIDE.md](docs/SWIFT-GUIDE.md) | Swift, SwiftPM, AppKit/SwiftUI, ImageIO, GRDB and concurrency orientation for the maintainer; read before changing Swift code |
-| [docs/CI.md](docs/CI.md) | GitHub Actions checks, required status checks, docs-only path filters, red-first label and Tangled mirror |
+| [docs/CI.md](docs/CI.md) | Required checks, the local merge gate, GitHub Actions, docs-only paths, red-first label and Tangled mirror |
 
 Each fact lives in one file. Link to it rather than copying it. Keep PRODUCT.md and the roadmap current with what is built. Record each settled open decision in `docs/decisions/NN-<slug>.md` by the deadline the roadmap gives, with the reasoning, not just the choice.
 
@@ -30,11 +30,12 @@ Common recipes live in the root `Justfile`; run `just --list` to see them. Use t
 | `just build` | Build the production package (debug) |
 | `just test` | Run production tests with Swift Testing |
 | `just check` | Build and test the production package |
+| `just local-check [rev]` | Check a pull request's pushed commit in a clean worktree and post the required `Local check` status |
 | `just check-pr-title "<title>"` | Validate a pull request title as a Conventional Commit |
 | `just lint-workflows` | Lint GitHub Actions workflows with actionlint and zizmor |
 | `just test-scripts` | Test the CI helper scripts in `scripts/` |
 | `just red-first [base]` | Verify the branch's first commit is a `test:` commit that fails at runtime |
-| `just changed-paths [base] [head]` | Classify a commit range as docs-only (`true`) or code (`false`) for CI lanes |
+| `just changed-paths [base] [head]` | Classify a commit range as docs-only (`true`) or code (`false`) |
 | `just run` | Run the macOS app shell (opens the chidori window) |
 | `just bench-m2` | Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default) |
 
@@ -78,7 +79,7 @@ Follow all three whenever possible. Deviating needs a stated reason in the pull 
 **Test first (TDD).**
 
 - No production behavior without a failing test that requires it: red, green, refactor. A bug fix starts with a test that reproduces the bug.
-- A pull request that changes behavior carries the `behavior` label and starts with a `test:` commit whose tests fail at run time, not just at compile time (stub the production entry points so the test compiles and fails), followed by implementation commits. Exempt changes (renames, formatting, wording, dependency bumps, CI tooling) are named in the pull request. Run `just red-first` locally to verify the first commit; CI runs the same check when the `behavior` label is present.
+- A pull request that changes behavior carries the `behavior` label and starts with a `test:` commit whose tests fail at run time, not just at compile time (stub the production entry points so the test compiles and fails), followed by implementation commits. Exempt changes (renames, formatting, wording, dependency bumps, CI tooling) are named in the pull request. Run `just red-first` locally to verify the first commit; `just local-check` runs the same check when the `behavior` label is present, so add the label first.
 - Test behavior, boundaries, invariants and errors, not wiring, mock echoes or incidental defaults. There is no coverage gate.
 - Fakes replace ports only. Domain behavior is never mocked. A new port gets a contract suite that runs against both its fake and its real adapter.
 - Prove the hard parts with the roadmap's tools: stateful property tests with crash injection on a fake filesystem for the move journal (v0.3), golden-file tests for the smart-collection query compiler (v0.2), and performance regression tests against the synthetic 3.5M-photo catalog (M5, using M0 benchmarks as targets).
@@ -111,7 +112,7 @@ If a worktree directory is ever created with another name and shows up as untrac
 ## Conventions
 
 - **Commits:** commit your work as you go in atomic commits, grouped logically — each commit is one coherent change for one reason, builds, passes its tests and can be reverted alone. Split unrelated changes, formatting, refactors and dependency updates into their own commits instead of one large commit, and don't leave finished work uncommitted. Follow Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `refactor:`, `chore:`), with an imperative subject and a body saying why. Never stage secrets, local config, catalog data or generated artifacts.
-- **Main and pull requests:** GitHub `chidori-photo/chidori` is primary (`origin`); Tangled is a read-only mirror (`tangled`), updated only by `.github/workflows/mirror.yml` for `main` and `v*` tags. Nobody pushes to `main`; all changes land through a pull request from a feature branch/worktree, squash-merged after `Check` and `Pull request title` pass. A pull request title is a Conventional Commit saying one behavior in one sentence; one that needs "and" is two pull requests. Don't push, open, edit, close or merge a pull request, or rewrite history, without the maintainer's approval.
+- **Main and pull requests:** GitHub `chidori-photo/chidori` is primary (`origin`); Tangled is a read-only mirror (`tangled`), updated only by `.github/workflows/mirror.yml` for `main` and `v*` tags. Nobody pushes to `main`; all changes land through a pull request from a feature branch/worktree, squash-merged after `Local check` and `Pull request title` pass. After each push to a pull request ready to merge, run `just local-check` and quote its result; never post the `Local check` status any other way. Hosted `CI` runs only after merging, nightly and on demand: don't wait for it, don't add macOS jobs to pull requests, and tell the maintainer when it fails on `main` ([docs/CI.md](docs/CI.md)). A pull request title is a Conventional Commit saying one behavior in one sentence; one that needs "and" is two pull requests. Don't push, open, edit, close or merge a pull request, or rewrite history, without the maintainer's approval.
 - **Spelling:** American English in docs, identifiers and UI copy (`color`, `normalize`, `organize`).
 - **Keep NAS details out of the repo:** never commit real NAS server/share names, mount paths, file paths, file names, thumbnails, manifests or library content statistics. Use placeholders such as `<NAS root>` / `server/share` and synthetic data in docs, tests and commits; benchmark docs record only the aggregate timings and counts needed for decisions.
 - **Explain Swift to a newcomer:** the maintainer is new to Swift and AppKit/SwiftUI. Write doc comments on types and non-obvious methods, and inline comments wherever a Swift, AppKit, SwiftUI, CoreGraphics, GRDB or concurrency idiom would surprise a reader coming from another language. Explain why and the framework contract, not obvious syntax; update `docs/SWIFT-GUIDE.md` when adding a new framework or pattern.
