@@ -10,6 +10,7 @@ enum AppStartupError: Error, Equatable, Sendable {
     case applicationSupportUnavailable
     case catalogDirectoryUnavailable
     case catalogOpenFailed
+    case catalogReadFailed
     case unexpected
 
     /// Plain recovery copy produced for the app shell.
@@ -21,6 +22,8 @@ enum AppStartupError: Error, Equatable, Sendable {
             return "Can't create the local catalog folder. Check that you can write to ~/Library/Application Support, then reopen chidori."
         case .catalogOpenFailed:
             return "Can't open the local catalog. Check disk space and folder permissions, then reopen chidori."
+        case .catalogReadFailed:
+            return "Can't read the local catalog. Reopen chidori; if it keeps failing, check the local catalog folder."
         case .unexpected:
             return "chidori couldn't start. Reopen the app; if it keeps failing, check the local catalog folder."
         }
@@ -59,10 +62,12 @@ enum AppCatalogLocation {
 /// `CatalogDatabase` instance as both store and writer.
 struct AppEnvironment: Sendable {
     let catalogStore: any CatalogStore
+    let folderLocationResolver: any FolderLocationResolver
     let addRootFolder: AddRootFolder
     let chooseIndexScope: ChooseIndexScope
     let getIndexCoverage: GetIndexCoverage
     let getVolumeStatus: GetVolumeStatus
+    let getLibrarySnapshot: GetLibrarySnapshot
     let indexer: CatalogIndexer
 
     /// Opens the local catalog and wires live adapters; adapters are injectable
@@ -79,6 +84,7 @@ struct AppEnvironment: Sendable {
         mountResolver: any VolumeMountResolver = SystemVolumeMountResolver(),
         contentHasher: any ContentHasher = FileContentHasher(),
         clock: any CatalogClock = SystemCatalogClock(),
+        folderLocationResolver: any FolderLocationResolver = SystemFolderLocationResolver(),
         randomSeed: UInt64 = UInt64.random(in: UInt64.min...UInt64.max),
         fileManager: FileManager = .default
     ) throws -> AppEnvironment {
@@ -111,10 +117,15 @@ struct AppEnvironment: Sendable {
         )
         return AppEnvironment(
             catalogStore: database,
+            folderLocationResolver: folderLocationResolver,
             addRootFolder: AddRootFolder(store: database, writer: database),
             chooseIndexScope: ChooseIndexScope(store: database, writer: database),
             getIndexCoverage: GetIndexCoverage(store: database),
             getVolumeStatus: GetVolumeStatus(store: database, mountResolver: mountResolver),
+            getLibrarySnapshot: GetLibrarySnapshot(
+                store: database,
+                mountResolver: mountResolver
+            ),
             indexer: indexer
         )
     }
