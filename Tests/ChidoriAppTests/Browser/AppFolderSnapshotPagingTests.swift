@@ -124,6 +124,7 @@ private func withFailingMediaLookups(
         getMediaItems: GetMediaItems(store: store),
         setFolderColorLabel: environment.setFolderColorLabel,
         setMediaItemColorLabels: environment.setMediaItemColorLabels,
+        reshuffleFolderOrder: environment.reshuffleFolderOrder,
         indexer: environment.indexer,
         thumbnailService: environment.thumbnailService,
         thumbnailRequestBuilder: environment.thumbnailRequestBuilder

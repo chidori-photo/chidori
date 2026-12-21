@@ -181,6 +181,7 @@ private func withThumbnailService(
         getMediaItems: environment.getMediaItems,
         setFolderColorLabel: environment.setFolderColorLabel,
         setMediaItemColorLabels: environment.setMediaItemColorLabels,
+        reshuffleFolderOrder: environment.reshuffleFolderOrder,
         indexer: environment.indexer,
         thumbnailService: service,
         thumbnailRequestBuilder: environment.thumbnailRequestBuilder

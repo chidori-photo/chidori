@@ -45,6 +45,9 @@ final class AppModel {
     var labelError: LabelActionError?
     var labelErrorSequence = 0
     var isUpdatingLabel = false
+    var folderSortOrder: FolderSortOrder = .filename
+    var sortError: SortActionError?
+    var isUpdatingSort = false
 
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,
@@ -55,6 +58,8 @@ final class AppModel {
     let scheduledRescanInterval: Duration
     let scheduledRescanRetryInterval: Duration
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
+    @ObservationIgnored let sortPreferenceStore: FolderSortPreferenceStore
+    @ObservationIgnored let reshuffleSeedProvider: @Sendable () -> UInt64
     @ObservationIgnored var environment: AppEnvironment?
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
@@ -90,7 +95,11 @@ final class AppModel {
         scheduledRescanRetryInterval: Duration = .seconds(60),
         thumbnailMemoryByteLimit: Int64 = 64 * 1024 * 1024,
         thumbnailMemoryCountLimit: Int = 4096,
-        thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = ThumbnailCacheSettingsStore()
+        thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = ThumbnailCacheSettingsStore(),
+        sortPreferenceStore: FolderSortPreferenceStore = FolderSortPreferenceStore(),
+        reshuffleSeedProvider: @escaping @Sendable () -> UInt64 = {
+            UInt64.random(in: UInt64.min...UInt64.max)
+        }
     ) {
         self.openEnvironment = openEnvironment
         self.folderPicker = folderPicker
@@ -98,7 +107,10 @@ final class AppModel {
         self.scheduledRescanInterval = scheduledRescanInterval
         self.scheduledRescanRetryInterval = scheduledRescanRetryInterval
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
+        self.sortPreferenceStore = sortPreferenceStore
+        self.reshuffleSeedProvider = reshuffleSeedProvider
         self.thumbnailCacheSettings = thumbnailCacheSettingsStore.load()
+        self.folderSortOrder = sortPreferenceStore.load()
         self.thumbnailMemoryByteLimit = thumbnailMemoryByteLimit
         self.thumbnailMemoryCountLimit = thumbnailMemoryCountLimit
     }

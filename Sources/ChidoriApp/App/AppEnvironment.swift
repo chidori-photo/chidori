@@ -112,6 +112,7 @@ struct AppEnvironment: Sendable {
     let getMediaItems: GetMediaItems
     let setFolderColorLabel: SetFolderColorLabel
     let setMediaItemColorLabels: SetMediaItemColorLabels
+    let reshuffleFolderOrder: ReshuffleFolderOrder
     let indexer: CatalogIndexer
     let thumbnailService: ThumbnailService
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
@@ -217,6 +218,7 @@ struct AppEnvironment: Sendable {
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
             setMediaItemColorLabels: SetMediaItemColorLabels(writer: database),
+            reshuffleFolderOrder: ReshuffleFolderOrder(store: database, writer: database),
             indexer: indexer,
             thumbnailService: thumbnailService,
             thumbnailRequestBuilder: ThumbnailRequestBuilder(

@@ -114,7 +114,10 @@ public struct GetFolderContents: Sendable {
         self.store = store
     }
 
-    public func execute(folderID: Int64) throws -> FolderContents {
+    public func execute(
+        folderID: Int64,
+        sortOrder: FolderSortOrder = .filename
+    ) throws -> FolderContents {
         guard let folder = try store.folder(id: folderID) else {
             throw CatalogError.folderNotFound(folderID)
         }
@@ -158,11 +161,14 @@ public struct GetFolderIDSnapshot: Sendable {
         self.store = store
     }
 
-    public func execute(folderID: Int64) throws -> FolderIDSnapshot {
+    public func execute(
+        folderID: Int64,
+        sortOrder: FolderSortOrder = .filename
+    ) throws -> FolderIDSnapshot {
         guard let folder = try store.folder(id: folderID) else {
             throw CatalogError.folderNotFound(folderID)
         }
-        let ids = try store.mediaItemIDs(inFolder: folderID)
+        let ids = try store.mediaItemIDs(inFolder: folderID, sortedBy: sortOrder)
         do {
             let snapshot = try MediaIDSnapshot(folderID: folderID, itemIDs: ids)
             return try FolderIDSnapshot(folder: folder, snapshot: snapshot)
@@ -183,8 +189,14 @@ public struct GetFolderContentsPage: Sendable {
         self.pageSize = max(1, pageSize)
     }
 
-    public func execute(folderID: Int64) throws -> FolderContents {
-        let result = try GetFolderIDSnapshot(store: store).execute(folderID: folderID)
+    public func execute(
+        folderID: Int64,
+        sortOrder: FolderSortOrder = .filename
+    ) throws -> FolderContents {
+        let result = try GetFolderIDSnapshot(store: store).execute(
+            folderID: folderID,
+            sortOrder: sortOrder
+        )
         let pageIDs = Array(result.snapshot.itemIDs.prefix(pageSize))
         let items = try GetMediaItems(store: store).execute(ids: pageIDs).filter {
             $0.folderID == result.folder.id

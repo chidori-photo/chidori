@@ -21,6 +21,11 @@ public protocol CatalogStore: Sendable {
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem]
     /// Returns item IDs in a folder ordered by canonical path then ID.
     func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64]
+    /// Returns item IDs in a folder ordered by the requested sort order.
+    func mediaItemIDs(
+        inFolder folderID: Int64,
+        sortedBy order: FolderSortOrder
+    ) throws -> [Int64]
     /// Returns media items matching these catalog IDs.
     func mediaItems(ids: [Int64]) throws -> [MediaItem]
     /// Returns the catalog's single active (queued, running or interrupted) job.
@@ -32,6 +37,13 @@ public extension CatalogStore {
     /// targeted query so rescans do not load the entire folder tree per folder.
     func childFolders(parentID: Int64) throws -> [Folder] {
         try folders().filter { $0.parentID == parentID }.sorted { $0.id < $1.id }
+    }
+
+    func mediaItemIDs(
+        inFolder folderID: Int64,
+        sortedBy order: FolderSortOrder
+    ) throws -> [Int64] {
+        FolderSort.sorted(try mediaItems(inFolder: folderID), by: order).map(\.id)
     }
 
     func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64] {
@@ -131,6 +143,19 @@ public protocol CatalogWriter: Sendable {
     func setFolderColorLabel(folderID: Int64, label: Label?) throws -> Folder
     /// Sets or clears the color labels of a batch of media items atomically.
     func setMediaItemColorLabels(ids: [Int64], label: Label?) throws -> [MediaItem]
+    /// Replaces every item's random key in one folder atomically.
+    func applyRandomKeys(folderID: Int64, assignments: [RandomKeyAssignment]) throws
+}
+
+/// One item's replacement random key for a folder reshuffle.
+public struct RandomKeyAssignment: Hashable, Sendable {
+    public let itemID: Int64
+    public let randomKey: RandomKey
+
+    public init(itemID: Int64, randomKey: RandomKey) {
+        self.itemID = itemID
+        self.randomKey = randomKey
+    }
 }
 
 public extension CatalogWriter {

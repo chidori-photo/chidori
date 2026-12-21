@@ -85,4 +85,9 @@ public struct MediaItem: Hashable, Sendable {
     public var displayName: String {
         path.lastComponent
     }
+
+    /// Technical capture date in epoch milliseconds, or nil when unavailable.
+    public var captureDate: Int64? {
+        nil
+    }
 }
