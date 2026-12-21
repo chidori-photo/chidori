@@ -90,4 +90,33 @@ extension AppModel {
             }
         }
     }
+
+    enum RescanActionError: Error, Equatable, Sendable {
+        case volumeUnavailable
+        case volumeDisconnected
+        case decoderUnavailable
+        case failed
+
+        var userMessage: String {
+            switch self {
+            case .volumeUnavailable:
+                return "The volume isn't mounted. Mount it in Finder, then try again."
+            case .volumeDisconnected:
+                return "The volume disconnected while checking for changes. Reconnect it in Finder, then try again."
+            case .decoderUnavailable:
+                return "Photo metadata tools aren't available. Check the chidori install, then try again."
+            case .failed:
+                return "Couldn't check folders for changes. Check that the folder is still available, then try again."
+            }
+        }
+
+        var isVolumeAvailabilityError: Bool {
+            switch self {
+            case .volumeUnavailable, .volumeDisconnected:
+                return true
+            default:
+                return false
+            }
+        }
+    }
 }

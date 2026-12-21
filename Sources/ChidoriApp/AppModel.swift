@@ -30,6 +30,7 @@ final class AppModel {
     var isChoosingIndexFolders = false
     var isRescanning = false
     var indexingError: IndexingActionError?
+    var rescanError: RescanActionError?
     var folderRows: [LibraryFolderRow] = []
     var selectedFolderID: Int64?
     var folderContents: FolderContents?

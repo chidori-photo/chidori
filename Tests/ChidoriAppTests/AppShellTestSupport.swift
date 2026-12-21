@@ -114,6 +114,7 @@ final class CountingHasher: ContentHasher, @unchecked Sendable {
     private let lock = NSLock()
     private let fingerprint: ContentFingerprint
     private var count = 0
+    private var mainThreadUse = false
 
     init(fingerprint: ContentFingerprint) {
         self.fingerprint = fingerprint
@@ -125,15 +126,25 @@ final class CountingHasher: ContentHasher, @unchecked Sendable {
         return count
     }
 
+    var ranOnMainThread: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return mainThreadUse
+    }
+
     func resetCalls() {
         lock.lock()
         count = 0
+        mainThreadUse = false
         lock.unlock()
     }
 
     private func increment() {
         lock.lock()
         count += 1
+        if Thread.isMainThread {
+            mainThreadUse = true
+        }
         lock.unlock()
     }
 

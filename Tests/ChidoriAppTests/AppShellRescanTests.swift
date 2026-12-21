@@ -171,4 +171,131 @@ private func makeIndexedFolderEnvironment(
     scheduler.cancel()
     await scheduler.value
     #expect(!fileSystem.listedOnMainThread)
+    #expect(!hasher.ranOnMainThread)
+}
+
+@MainActor
+@Test func appModelFolderOpenRescanFailureKeepsItemsAndReportsRescanError() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library/Photos": [rescanEntry("a.jpg")],
+    ])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        mountResolver: mountResolver,
+        hasher: CountingHasher(fingerprint: try rescanFingerprint())
+    )
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexSubtrees.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
+    ])
+    _ = try await environment.indexer.runNextJob()
+    let photos = try #require(
+        try environment.catalogStore.folders().first { $0.path.displayPath == "Library/Photos" }
+    )
+    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    await model.start()
+
+    mountResolver.setPath(nil)
+    await model.selectFolder(photos.id)
+
+    #expect(model.rescanError == .volumeUnavailable)
+    #expect(model.indexingError == nil)
+    #expect(model.folderContents?.folder.indexState == .stale)
+    #expect(model.folderContents?.items.map(\.displayName) == ["a.jpg"])
+}
+
+@MainActor
+@Test func appModelScheduledRescanRetriesAfterVolumeReturns() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library/Photos": [rescanEntry("a.jpg")],
+    ])
+    let hasher = CountingHasher(fingerprint: try rescanFingerprint())
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        mountResolver: mountResolver,
+        hasher: hasher
+    )
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexSubtrees.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
+    ])
+    _ = try await environment.indexer.runNextJob()
+    mountResolver.setPath(nil)
+    let model = AppModel(
+        openEnvironment: { environment },
+        pollInterval: .milliseconds(5),
+        scheduledRescanInterval: .milliseconds(20)
+    )
+    await model.start()
+    let scheduler = Task { await model.runScheduledRescans() }
+    defer { scheduler.cancel() }
+
+    try await Task.sleep(for: .milliseconds(60))
+    #expect(hasher.calls == 0)
+    mountResolver.setPath("/Volumes/Test")
+    await waitUntil { hasher.calls > 0 }
+    #expect(hasher.calls > 0)
+    #expect(model.rescanError == nil)
+    scheduler.cancel()
+    await scheduler.value
+}
+
+@MainActor
+@Test func appModelQueuesNewestFolderOpenRescanDuringActiveRescan() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let decoder = DelayedDecoder()
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library/A": [rescanEntry("a0.jpg")],
+        "/Volumes/Test/Library/B": [rescanEntry("b0.jpg")],
+    ])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        decoder: decoder,
+        hasher: CountingHasher(fingerprint: try rescanFingerprint())
+    )
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexSubtrees.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/A")),
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/B")),
+    ])
+    _ = try await environment.indexer.runNextJob()
+    let folders = try environment.catalogStore.folders()
+    let folderA = try #require(folders.first { $0.path.displayPath == "Library/A" })
+    let folderB = try #require(folders.first { $0.path.displayPath == "Library/B" })
+    fileSystem.setListing(
+        [rescanEntry("a0.jpg"), rescanEntry("aNew.jpg")],
+        at: "/Volumes/Test/Library/A"
+    )
+    fileSystem.setListing(
+        [rescanEntry("b0.jpg"), rescanEntry("bNew.jpg")],
+        at: "/Volumes/Test/Library/B"
+    )
+    decoder.setDelay(.milliseconds(250))
+
+    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    await model.start()
+    let selectingA = Task { await model.selectFolder(folderA.id) }
+    await waitUntil { model.isRescanning }
+    await model.selectFolder(folderB.id)
+    #expect(model.selectedFolderID == folderB.id)
+    await selectingA.value
+    await waitUntil {
+        model.folderContents?.items.map(\.displayName) == ["b0.jpg", "bNew.jpg"]
+    }
+    #expect(model.selectedFolderID == folderB.id)
+    #expect(model.folderContents?.items.map(\.displayName) == ["b0.jpg", "bNew.jpg"])
+    #expect(!model.isRescanning)
 }

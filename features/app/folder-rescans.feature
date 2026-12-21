@@ -32,3 +32,17 @@ Feature: App rescans folders for external changes
     Given an indexed folder with cataloged items
     When the scheduled rescan loop becomes due
     Then the indexed folder is rescanned without hashing on the main thread
+
+  @ui
+  Scenario: A missed scheduled rescan retries after the blocker clears
+    Given the volume is unavailable when a scheduled rescan is due
+    When the volume becomes available again
+    Then the scheduled rescan runs without waiting another full interval
+
+  @ui
+  Scenario: A failed folder-open rescan marks the folder stale and reports the rescan error
+    Given an indexed folder whose volume becomes unavailable
+    When I open the folder
+    Then the folder becomes stale with its cataloged items kept
+    And the rescan error explains the volume is unavailable
+    And no indexing error is reported
