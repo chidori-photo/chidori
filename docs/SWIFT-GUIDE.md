@@ -253,7 +253,7 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 
 ## GRDB and SQLite
 
-Production catalog storage lives in `ChidoriPersistence/Persistence.swift` and its `CatalogDatabase+*.swift` extensions, split by aggregate (folders, volumes, media, index jobs and schema); `GRDBSpike` is the throwaway benchmark that measured the same query shapes.
+Production catalog storage lives in `ChidoriPersistence/Persistence.swift` and its `CatalogDatabase+*.swift` extensions, split by aggregate (folders, volumes, media reads/writes/drafts/decoding, index jobs and schema); `GRDBSpike` is the throwaway benchmark that measured the same query shapes.
 
 - `CatalogDatabase` owns a GRDB `DatabaseQueue` and applies schema migrations. GRDB types stay inside `ChidoriPersistence`, never in the domain or services.
 - `DatabaseMigrator` with `registerMigration("v1_catalog_schema") { db in ... }` runs each migration once and records it in GRDB's migrations table, so reopening an existing catalog is idempotent. Future schema changes add new named migrations rather than editing v1.
