@@ -221,7 +221,7 @@ struct FolderContentsView: View {
 
     @ViewBuilder
     private func itemList(_ contents: FolderContents) -> some View {
-        if contents.items.isEmpty {
+        if contents.snapshot.isEmpty {
             Text(contents.folder.indexState == .indexed
                 ? "No supported media items in this folder."
                 : "No items indexed yet.")
@@ -233,22 +233,31 @@ struct FolderContentsView: View {
                     : "No items indexed yet.")
         } else {
             VStack(spacing: 0) {
+                thumbnailSizeControl
+                Divider()
                 ThumbnailGridView(
                     model: model,
                     folderID: contents.folder.id,
+                    snapshot: contents.snapshot,
+                    snapshotRevision: model.folderSnapshotRevision,
                     items: contents.items,
                     states: model.thumbnailStates,
+                    unavailableItemIDs: model.unavailableItemIDs,
                     accessibilityLabel: "Items in \(contents.folder.displayName)",
                     selectedItemID: model.selectedItemID,
-                    layout: .grid
+                    layout: .grid,
+                    thumbnailSize: model.thumbnailSize
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
                 ThumbnailGridView(
                     model: model,
                     folderID: contents.folder.id,
+                    snapshot: contents.snapshot,
+                    snapshotRevision: model.folderSnapshotRevision,
                     items: contents.items,
                     states: model.thumbnailStates,
+                    unavailableItemIDs: model.unavailableItemIDs,
                     accessibilityLabel: "Filmstrip",
                     selectedItemID: model.selectedItemID,
                     layout: .filmstrip
@@ -256,5 +265,27 @@ struct FolderContentsView: View {
                 .frame(maxWidth: .infinity, minHeight: 198, maxHeight: 198)
             }
         }
+    }
+
+    private var thumbnailSizeControl: some View {
+        HStack(spacing: 8) {
+            Text("Thumbnail size")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Slider(
+                value: Binding(
+                    get: { model.thumbnailSize },
+                    set: { model.setThumbnailSize($0) }
+                ),
+                in: ThumbnailGridMetrics.minimumSide...ThumbnailGridMetrics.maximumSide,
+                step: 16
+            )
+            .frame(maxWidth: 220)
+            .accessibilityLabel("Thumbnail size")
+            .accessibilityValue("\(Int(model.thumbnailSize)) points")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 }

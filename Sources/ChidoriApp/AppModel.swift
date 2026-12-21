@@ -37,6 +37,9 @@ final class AppModel {
     var browserError: BrowserError?
     var thumbnailStates: [Int64: ThumbnailState] = [:]
     var selectedItemID: Int64?
+    var thumbnailSize: Double = ThumbnailGridMetrics.defaultSide
+    var unavailableItemIDs: Set<Int64> = []
+    var folderSnapshotRevision: Int = 0
 
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,
@@ -63,6 +66,10 @@ final class AppModel {
     @ObservationIgnored var thumbnailLoadedOrder: [Int64] = []
     @ObservationIgnored var thumbnailLoadedBytes: Int64 = 0
     @ObservationIgnored var nextThumbnailGeneration = 0
+    @ObservationIgnored var pendingItemLoads: Set<Int64> = []
+    @ObservationIgnored var queuedItemLoadIDs: Set<Int64> = []
+    @ObservationIgnored var itemLoadFlushTask: Task<Void, Never>?
+    @ObservationIgnored var itemLoadGeneration = 0
     var hasStarted = false
     let thumbnailMemoryByteLimit: Int64
     let thumbnailMemoryCountLimit: Int

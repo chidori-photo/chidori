@@ -93,10 +93,12 @@ public struct GetLibraryFolders: Sendable {
 /// One folder and the media items currently cataloged inside it.
 public struct FolderContents: Equatable, Sendable {
     public let folder: Folder
+    public let snapshot: MediaIDSnapshot
     public let items: [MediaItem]
 
-    public init(folder: Folder, items: [MediaItem]) {
+    public init(folder: Folder, snapshot: MediaIDSnapshot, items: [MediaItem]) {
         self.folder = folder
+        self.snapshot = snapshot
         self.items = items
     }
 }
@@ -123,7 +125,11 @@ public struct GetFolderContents: Sendable {
             }
             return $0.id < $1.id
         }
-        return FolderContents(folder: folder, items: sorted)
+        let snapshot = try MediaIDSnapshot(
+            folderID: folder.id,
+            itemIDs: sorted.map(\.id)
+        )
+        return FolderContents(folder: folder, snapshot: snapshot, items: sorted)
     }
 }
 
@@ -163,5 +169,58 @@ public struct GetFolderIDSnapshot: Sendable {
         } catch CatalogError.invalidIDSnapshot {
             throw CatalogError.invalidStoredData
         }
+    }
+}
+
+/// Use case: load a folder's full ID snapshot and one canonical-order page
+/// of media item models for the grid/filmstrip.
+public struct GetFolderContentsPage: Sendable {
+    private let store: any CatalogStore
+    private let pageSize: Int
+
+    public init(store: any CatalogStore, pageSize: Int = 512) {
+        self.store = store
+        self.pageSize = max(1, pageSize)
+    }
+
+    public func execute(folderID: Int64) throws -> FolderContents {
+        let result = try GetFolderIDSnapshot(store: store).execute(folderID: folderID)
+        let pageIDs = Array(result.snapshot.itemIDs.prefix(pageSize))
+        let items = try GetMediaItems(store: store).execute(ids: pageIDs).filter {
+            $0.folderID == result.folder.id
+                && $0.path.isDirectChild(of: result.folder.path)
+        }
+        return FolderContents(
+            folder: result.folder,
+            snapshot: result.snapshot,
+            items: items
+        )
+    }
+}
+
+/// Use case: read media item models for requested snapshot IDs, preserving
+/// the requested order and skipping IDs that are no longer in the catalog.
+public struct GetMediaItems: Sendable {
+    private let store: any CatalogStore
+
+    public init(store: any CatalogStore) {
+        self.store = store
+    }
+
+    public func execute(ids: [Int64]) throws -> [MediaItem] {
+        guard !ids.isEmpty else {
+            return []
+        }
+        for id in ids where id <= 0 {
+            throw CatalogError.invalidMediaItem
+        }
+        let unique = Array(Set(ids))
+        let fetched = try store.mediaItems(ids: unique)
+        var byID: [Int64: MediaItem] = [:]
+        byID.reserveCapacity(fetched.count)
+        for item in fetched {
+            byID[item.id] = item
+        }
+        return ids.compactMap { byID[$0] }
     }
 }
