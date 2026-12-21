@@ -46,6 +46,8 @@ final class AppModel {
     enum IndexingActionError: Error, Equatable, Sendable {
         case folderLocation(FolderLocationError)
         case invalidSelection
+        case notUnderRoot
+        case volumeMismatch
         case volumeUnavailable
         case volumeDisconnected
         case decoderUnavailable
@@ -62,7 +64,11 @@ final class AppModel {
             case .folderLocation(.volumeNotMounted):
                 return "That volume isn't mounted. Mount it in Finder, then choose the folders again."
             case .folderLocation(.volumeRootSelected), .folderLocation(.invalidFolderPath), .invalidSelection:
-                return "Choose folders inside the root folder, not the volume itself."
+                return "Choose folders inside the root folder, not the root folder or volume itself."
+            case .notUnderRoot:
+                return "That folder isn't inside the root folder. Choose folders inside it."
+            case .volumeMismatch:
+                return "That folder is on a different volume. Choose folders on the same volume as the root folder."
             case .folderLocation(.unsupportedVolume):
                 return "This volume can't be used. Choose folders on the root folder's SMB share or local Mac volume."
             case .decoderUnavailable:
@@ -72,7 +78,16 @@ final class AppModel {
             case .jobAlreadyActive:
                 return "Indexing is already queued or running."
             case .failed:
-                return "Indexing stopped unexpectedly. Check that the volume is available, then resume or try again."
+                return "Indexing stopped unexpectedly. Check that the folder is still available, disk space, and permissions, then resume or try again."
+            }
+        }
+
+        var isVolumeAvailabilityError: Bool {
+            switch self {
+            case .volumeUnavailable, .volumeDisconnected, .folderLocation(.volumeNotMounted):
+                return true
+            default:
+                return false
             }
         }
     }
@@ -134,7 +149,7 @@ final class AppModel {
     /// cannot open a second panel or start a parallel add. Cancelling leaves
     /// any prior error untouched.
     func addRootFolder() async {
-        guard !isAddingRootFolder, let environment else {
+        guard !isAddingRootFolder, !isIndexing, !isChoosingIndexFolders, let environment else {
             return
         }
         isAddingRootFolder = true
@@ -221,6 +236,9 @@ final class AppModel {
 
     /// Asks the running index job to pause; the catalog interrupts it and marks
     /// in-progress folders stale so it can resume later.
+    ///
+    /// If the scope write is still in flight, the queued job is kept and shown
+    /// as queued/resumable instead of being started.
     func cancelIndexing() {
         cancelRequested = true
         activeIndexTask?.cancel()
@@ -237,7 +255,7 @@ final class AppModel {
     private func runIndexing(
         choose: (@Sendable (AppEnvironment) throws -> Void)?
     ) async {
-        guard !isIndexing, let environment else {
+        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, let environment else {
             return
         }
         isIndexing = true
@@ -311,8 +329,15 @@ final class AppModel {
         if let locationError = error as? FolderLocationError {
             return .folderLocation(locationError)
         }
-        if error is IndexSubtreeError {
-            return .invalidSelection
+        if let subtreeError = error as? IndexSubtreeError {
+            switch subtreeError {
+            case .volumeMismatch:
+                return .volumeMismatch
+            case .notUnderRoot:
+                return .notUnderRoot
+            case .noFoldersSelected, .rootFolderSelected:
+                return .invalidSelection
+            }
         }
         if let indexing = error as? IndexingError {
             switch indexing {
@@ -348,6 +373,11 @@ final class AppModel {
             }.value
             guard generation == loadGeneration else {
                 return
+            }
+            if snapshot.volumeStatus?.availability == .available,
+               let error = indexingError,
+               error.isVolumeAvailabilityError {
+                indexingError = nil
             }
             libraryState = snapshot.rootFolder == nil ? .noRootFolder : .ready(snapshot)
         } catch {

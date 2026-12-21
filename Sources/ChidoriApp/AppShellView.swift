@@ -120,7 +120,7 @@ enum LibrarySummaryText {
         case .available:
             return "Volume available"
         case .unavailable:
-            return "Volume unavailable. Mount it in Finder, then reopen chidori."
+            return "Volume unavailable. Mount it in Finder, then choose Check Volume Again."
         }
     }
 }

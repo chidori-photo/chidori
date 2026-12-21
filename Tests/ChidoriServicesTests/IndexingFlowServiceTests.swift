@@ -153,3 +153,60 @@ private func seedFolder(
     #expect(plan.coveredFolderIDs == [year.id, trip.id])
     #expect(try catalog.folder(id: root.id)?.indexState == .notIndexed)
 }
+
+@Test func chooseSubtreesLeavesTreeUnchangedWhenAJobIsAlreadyActive() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
+    let root = try makeRoot(catalog)
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    _ = try ChooseIndexScope(store: catalog, writer: catalog).execute(.everything)
+    let before = try catalog.folders()
+    let choose = ChooseIndexSubtrees(store: catalog, writer: catalog)
+    #expect(throws: CatalogError.indexJobAlreadyActive) {
+        _ = try choose.execute([
+            FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/New/Sub")),
+        ])
+    }
+    #expect(try catalog.folders() == before)
+    #expect(try catalog.folder(id: root.id)?.indexState == before[0].indexState)
+}
+
+@Test func chooseSubtreesReusesStoredSpellingForExistingAncestorsInAnyOrder() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
+    let root = try makeRoot(catalog)
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let choose = ChooseIndexSubtrees(store: catalog, writer: catalog)
+    let first = try choose.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
+    ])
+    #expect(first.coveredFolderIDs.count == 1)
+    let indexed = try #require(try catalog.folders().first { $0.path.displayPath == "Library/Photos" })
+    _ = try catalog.startNextIndexJob()
+    _ = try catalog.markFolderIndexed(folderID: indexed.id)
+    _ = try catalog.completeActiveIndexJob()
+
+    let plan = try choose.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("library/photos/Trip")),
+    ])
+    let folders = try catalog.folders()
+    let photos = try #require(folders.first { $0.path.canonicalKey == indexed.path.canonicalKey })
+    let trip = try #require(folders.first { $0.path.displayPath == "Library/Photos/Trip" })
+    #expect(photos.path.displayPath == "Library/Photos")
+    #expect(trip.parentID == photos.id)
+    #expect(plan.coveredFolderIDs == [trip.id])
+    #expect(try catalog.folder(id: root.id)?.indexState == .notIndexed)
+    let expectedScope = try IndexScope.folders([trip.id])
+    #expect(try catalog.activeIndexJob()?.scope == expectedScope)
+}
+
+@Test func chooseSubtreesRejectsSelectingTheRootItself() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
+    _ = try makeRoot(catalog)
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let choose = ChooseIndexSubtrees(store: catalog, writer: catalog)
+    #expect(throws: IndexSubtreeError.rootFolderSelected) {
+        _ = try choose.execute([
+            FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library")),
+        ])
+    }
+    #expect(try catalog.activeIndexJob() == nil)
+}

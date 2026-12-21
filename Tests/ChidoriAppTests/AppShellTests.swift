@@ -8,6 +8,7 @@ private final class FakeFileSystem: FileSystem, @unchecked Sendable {
     private let lock = NSLock()
     private let listing: [String: [FileEntry]]
     private var calls: [String] = []
+    private var onMainThread = false
 
     init(_ listing: [String: [FileEntry]]) {
         self.listing = listing
@@ -17,6 +18,7 @@ private final class FakeFileSystem: FileSystem, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         calls.append(path)
+        onMainThread = onMainThread || Thread.isMainThread
         return listing[path] ?? []
     }
 
@@ -24,6 +26,12 @@ private final class FakeFileSystem: FileSystem, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return calls
+    }
+
+    var listedOnMainThread: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return onMainThread
     }
 
     func resetCalls() {
@@ -548,6 +556,7 @@ private struct UnexpectedFailure: Error {}
     let unavailable = VolumeStatus(volumeID: 1, identity: identity, availability: .unavailable)
     #expect(LibrarySummaryText.volumeText(available) == "Volume available")
     #expect(LibrarySummaryText.volumeText(unavailable).contains("Mount it in Finder"))
+    #expect(LibrarySummaryText.volumeText(unavailable).contains("Check Volume Again"))
     #expect(AppModel.RootFolderActionError.folderLocation(.unsupportedVolume).userMessage.contains("SMB"))
     #expect(AppModel.RootFolderActionError.failed.userMessage.contains("permissions"))
     #expect(AppModel.RootFolderActionError.rootAlreadyExists.userMessage.contains("shown below"))
@@ -609,6 +618,7 @@ private struct UnexpectedFailure: Error {}
     #expect(after.coverage?.isComplete == true)
     #expect(try environment.catalogStore.folders().allSatisfy { $0.indexState == .indexed })
     #expect(!fileSystem.listedPaths.isEmpty)
+    #expect(!fileSystem.listedOnMainThread)
 }
 
 @MainActor
@@ -786,7 +796,7 @@ private struct UnexpectedFailure: Error {}
     let model = AppModel(openEnvironment: { environment }, folderPicker: picker)
     await model.start()
     await model.chooseFoldersToIndex()
-    #expect(model.indexingError == .invalidSelection)
+    #expect(model.indexingError == .notUnderRoot)
     #expect(try environment.catalogStore.activeIndexJob() == nil)
 
     let cancelPicker = FakeFolderPicker(multiple: [[]])
@@ -836,6 +846,8 @@ private final class MutableMountResolver: VolumeMountResolver, @unchecked Sendab
     }
     #expect(offline.volumeStatus?.availability == .unavailable)
 
+    await model.indexEverything()
+    #expect(model.indexingError == .volumeUnavailable)
     resolver.setPath("/Volumes/Test")
     await model.refreshLibrary()
     guard case .ready(let online) = model.libraryState else {
@@ -843,4 +855,51 @@ private final class MutableMountResolver: VolumeMountResolver, @unchecked Sendab
         return
     }
     #expect(online.volumeStatus?.availability == .available)
+    #expect(model.indexingError == nil)
+    #expect(online.coverage?.activeJob?.status == .queued)
+    await model.resumeIndexing()
+    #expect(model.indexingError == nil)
+    guard case .ready(let resumed) = model.libraryState else {
+        Issue.record("expected resumed snapshot")
+        return
+    }
+    #expect(resumed.coverage?.activeJob == nil)
+}
+
+@MainActor
+@Test func appModelIndexesOneKnownFolderWithoutTouchingOthers() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library/Photos": [
+            FileEntry(name: "photo.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+    ])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem
+    )
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexSubtrees.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
+    ])
+    _ = try await environment.indexer.runNextJob()
+    let photos = try #require(
+        try environment.catalogStore.folders().first { $0.path.displayPath == "Library/Photos" }
+    )
+    fileSystem.resetCalls()
+
+    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    await model.start()
+    await model.indexFolder(photos.id)
+    #expect(model.indexingError == nil)
+    #expect(fileSystem.listedPaths == ["/Volumes/Test/Library/Photos"])
+    guard case .ready(let snapshot) = model.libraryState else {
+        Issue.record("expected snapshot after reindexing one folder")
+        return
+    }
+    #expect(snapshot.coverage?.indexedFolderCount == 1)
+    #expect(snapshot.coverage?.notIndexedFolderCount == 1)
+    #expect(snapshot.coverage?.activeJob == nil)
 }
