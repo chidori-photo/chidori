@@ -970,13 +970,15 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                                 root_id, volume_id, folder_id, kind, display_name,
                                 display_path, canonical_key, random_key, capture_date,
                                 width, height, orientation, duration_ms, codec,
-                                file_size, modified_at, date_added
-                            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                file_size, modified_at, date_added, quick_hash
+                            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             ON CONFLICT (volume_id, canonical_key) DO UPDATE SET
                                 quick_hash = CASE
                                     WHEN media_items.file_size <> excluded.file_size
                                         OR media_items.modified_at <> excluded.modified_at
-                                    THEN NULL
+                                    THEN excluded.quick_hash
+                                    WHEN excluded.quick_hash IS NOT NULL
+                                    THEN excluded.quick_hash
                                     ELSE media_items.quick_hash
                                 END,
                                 folder_id = excluded.folder_id,
@@ -1008,6 +1010,7 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
                             draft.fileSize,
                             draft.modifiedAt,
                             draft.dateAdded,
+                            draft.contentFingerprint?.sha256,
                         ]
                     )
                 }

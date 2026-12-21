@@ -1,0 +1,51 @@
+Feature: Folder rescan for external changes
+  Rescanning an indexed folder picks up added, changed, restored and missing
+  files without deleting missing identity. Folder-open rescans defer hashing
+  so opening a folder never blocks; scheduled rescans backfill quick
+  fingerprints and auto-adopt only unambiguous one-to-one renames or moves.
+
+  @services
+  Scenario: Folder-open rescan detects added, changed, restored and missing items without hashing
+    Given an indexed folder with present and missing catalog items
+    And disk entries with an unchanged file, a changed file, a restored path, new files, junk, a symlink and a new child folder
+    When I rescan the folder for folder-open
+    Then unchanged files are skipped without decoding
+    And changed files and restored missing paths keep identity and update metadata
+    And new files become new items with photo, video or unsupported kinds
+    And absent catalog paths become missing without losing identity or fingerprints
+    And the new child folder is registered as not indexed
+    And the quick content hasher is never called
+    And repeating the folder-open rescan is idempotent
+
+  @services
+  Scenario: Scheduled rescan backfills fingerprints and adopts unambiguous renames
+    Given an indexed folder with present items lacking fingerprints and a new file
+    When I rescan the folder for scheduled work
+    Then present and new items receive quick fingerprints
+    Given a missing item with a cached fingerprint and a new path with matching content
+    When I rescan the folder for scheduled work
+    Then the missing item is adopted at the new path with its ID, random key and date added preserved
+    And the new path stores the matched fingerprint
+
+  @services
+  Scenario: Folder-open rescan defers rename matching even when a cached fingerprint exists
+    Given a missing catalog item with a cached fingerprint and a new path with the same content
+    When I rescan the folder for folder-open
+    Then the missing item stays missing and the new path becomes a new item without hashing
+
+  @services
+  Scenario: Ambiguous duplicate content stays missing and new paths become new items
+    Given two missing items and two new paths with the same content fingerprint
+    When I rescan the folder for scheduled work
+    Then neither missing item is adopted
+    And both new paths become distinct new items with their fingerprints
+
+  @services
+  Scenario: Rescans require an indexed folder and mark it stale on failure
+    Given a not-indexed folder
+    When I rescan it
+    Then it fails with an index state conflict
+    Given an indexed folder whose volume is not mounted
+    When I rescan it
+    Then it fails as volume unavailable and the folder is marked stale without losing items
+    And case-only path collisions fail as path collisions and mark the folder stale

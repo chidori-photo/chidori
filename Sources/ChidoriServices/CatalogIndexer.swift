@@ -20,6 +20,7 @@ public actor CatalogIndexer {
     private let fileSystem: any FileSystem
     private let decoder: any ImageDecoder
     private let mountResolver: any VolumeMountResolver
+    private let contentHasher: any ContentHasher
     private let clock: any CatalogClock
     private let batchSize: Int
     private var randomGenerator: SplitMix64
@@ -34,6 +35,7 @@ public actor CatalogIndexer {
         fileSystem: any FileSystem,
         decoder: any ImageDecoder,
         mountResolver: any VolumeMountResolver,
+        contentHasher: any ContentHasher,
         clock: any CatalogClock,
         randomSeed: UInt64,
         batchSize: Int = 200
@@ -43,6 +45,7 @@ public actor CatalogIndexer {
         self.fileSystem = fileSystem
         self.decoder = decoder
         self.mountResolver = mountResolver
+        self.contentHasher = contentHasher
         self.clock = clock
         self.batchSize = max(1, batchSize)
         self.randomGenerator = SplitMix64(seed: randomSeed)
@@ -160,6 +163,14 @@ public actor CatalogIndexer {
             }
             throw error
         }
+    }
+
+    // Stub rescan entry point; implementation follows failing tests.
+    public func rescanFolder(
+        _ folderID: Int64,
+        policy: RescanPolicy = .folderOpen
+    ) async throws -> RescanReport {
+        throw CatalogError.storageFailure
     }
 
     /// Lists a folder, distinguishing a genuine filesystem error from a volume

@@ -34,6 +34,49 @@ private func makeDraft(
     #expect(unsupported.kind == .unsupported)
 }
 
+@Test func mediaItemDraftAcceptsOptionalFingerprintMatchingFileSize() throws {
+    let fingerprint = try ContentFingerprint(fileSize: 10, sha256: String(repeating: "a", count: 64))
+    let withFingerprint = try MediaItemDraft(
+        volumeID: 1,
+        folderID: 2,
+        kind: .photo,
+        path: try RelativePath("Library/2024/photo.jpg"),
+        randomKey: try #require(RandomKey(7)),
+        metadata: .photo(try PhotoMetadata(width: 10, height: 20)),
+        fileSize: 10,
+        modifiedAt: 1_000,
+        dateAdded: 2_000,
+        contentFingerprint: fingerprint
+    )
+    #expect(withFingerprint.contentFingerprint == fingerprint)
+    let without = try MediaItemDraft(
+        volumeID: 1,
+        folderID: 2,
+        kind: .photo,
+        path: try RelativePath("Library/2024/photo.jpg"),
+        randomKey: try #require(RandomKey(7)),
+        metadata: .photo(try PhotoMetadata(width: 10, height: 20)),
+        fileSize: 10,
+        modifiedAt: 1_000,
+        dateAdded: 2_000
+    )
+    #expect(without.contentFingerprint == nil)
+    #expect(throws: CatalogError.invalidMediaItem) {
+        _ = try MediaItemDraft(
+            volumeID: 1,
+            folderID: 2,
+            kind: .photo,
+            path: try RelativePath("Library/2024/photo.jpg"),
+            randomKey: try #require(RandomKey(7)),
+            metadata: .photo(try PhotoMetadata(width: 10, height: 20)),
+            fileSize: 9,
+            modifiedAt: 1_000,
+            dateAdded: 2_000,
+            contentFingerprint: fingerprint
+        )
+    }
+}
+
 @Test func mediaItemDraftRejectsInvalidIdentitySizeOrKindMetadataPairing() {
     let photo = TechnicalMetadata.photo(try! PhotoMetadata(width: 10, height: 20))
     let video = TechnicalMetadata.video(try! VideoMetadata(width: 10, height: 20, durationMilliseconds: 10, codec: "h264"))

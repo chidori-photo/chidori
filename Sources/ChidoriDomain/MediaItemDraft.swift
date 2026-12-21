@@ -15,6 +15,7 @@ public struct MediaItemDraft: Hashable, Sendable {
     public let fileSize: Int64
     public let modifiedAt: Int64
     public let dateAdded: Int64
+    public let contentFingerprint: ContentFingerprint?
 
     public init(
         volumeID: Int64,
@@ -25,7 +26,8 @@ public struct MediaItemDraft: Hashable, Sendable {
         metadata: TechnicalMetadata,
         fileSize: Int64,
         modifiedAt: Int64,
-        dateAdded: Int64
+        dateAdded: Int64,
+        contentFingerprint: ContentFingerprint? = nil
     ) throws {
         guard volumeID > 0, folderID > 0, fileSize >= 0 else {
             throw CatalogError.invalidMediaItem
@@ -34,6 +36,9 @@ public struct MediaItemDraft: Hashable, Sendable {
         case (.photo, .photo), (.video, .video), (.unsupported, .unsupported):
             break
         default:
+            throw CatalogError.invalidMediaItem
+        }
+        if let contentFingerprint, contentFingerprint.fileSize != fileSize {
             throw CatalogError.invalidMediaItem
         }
 
@@ -46,6 +51,7 @@ public struct MediaItemDraft: Hashable, Sendable {
         self.fileSize = fileSize
         self.modifiedAt = modifiedAt
         self.dateAdded = dateAdded
+        self.contentFingerprint = contentFingerprint
     }
 
     /// The file name shown in the UI: the last component of the display path.

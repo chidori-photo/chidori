@@ -125,9 +125,9 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
                 }
                 let fingerprint: ContentFingerprint?
                 if existing.fileSize == draft.fileSize && existing.modifiedAt == draft.modifiedAt {
-                    fingerprint = existing.contentFingerprint
+                    fingerprint = draft.contentFingerprint ?? existing.contentFingerprint
                 } else {
-                    fingerprint = nil
+                    fingerprint = draft.contentFingerprint
                 }
                 updatedItems[existing.id] = try MediaItem(
                     id: existing.id,
@@ -154,7 +154,7 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
                     fileSize: draft.fileSize,
                     modifiedAt: draft.modifiedAt,
                     dateAdded: draft.dateAdded,
-                    contentFingerprint: nil
+                    contentFingerprint: draft.contentFingerprint
                 )
                 updatedItems[nextID] = item
                 nextID += 1
