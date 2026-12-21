@@ -82,7 +82,23 @@ struct FolderContentsView: View {
 
     var body: some View {
         Group {
-            if let error = model.browserError {
+            if let contents = model.folderContents,
+               model.selectedFolderID == contents.folder.id {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let error = model.browserError {
+                        browserErrorBanner(error)
+                    }
+                    header(contents)
+                    Divider()
+                    partialCoverageBanner
+                    stateNotice(contents.folder.indexState)
+                    activeJobNotice
+                    if contents.folder.indexState != .notIndexed {
+                        itemList(contents)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if let error = model.browserError, model.selectedFolderID == nil {
                 VStack(spacing: 8) {
                     Text(error.userMessage)
                         .font(.callout)
@@ -92,31 +108,37 @@ struct FolderContentsView: View {
                 }
                 .padding(32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let contents = model.folderContents {
-                VStack(alignment: .leading, spacing: 0) {
-                    header(contents)
-                    Divider()
-                    partialCoverageBanner
-                    stateNotice(contents.folder.indexState)
-                    if snapshot.coverage?.activeJob != nil, !model.isIndexing {
-                        Text("Resume or finish the active index job before indexing this folder.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 8)
-                            .accessibilityLabel("Resume or finish the active index job before indexing this folder.")
-                    }
-                    if contents.folder.indexState != .notIndexed {
-                        itemList(contents)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 ProgressView()
                     .controlSize(.small)
-                    .accessibilityLabel("Loading folder contents")
+                    .accessibilityLabel("Loading selected folder")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+    }
+
+    private func browserErrorBanner(_ error: AppModel.BrowserError) -> some View {
+        Text(error.userMessage)
+            .font(.callout)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.25), in: Rectangle())
+            .accessibilityLabel(error.userMessage)
+    }
+
+    @ViewBuilder
+    private var activeJobNotice: some View {
+        if snapshot.coverage?.activeJob != nil {
+            let message = model.isIndexing
+                ? "Indexing is in progress. Index this folder after the active job finishes."
+                : "Resume or finish the active index job before indexing this folder."
+            Text(message)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+                .accessibilityLabel(message)
         }
     }
 

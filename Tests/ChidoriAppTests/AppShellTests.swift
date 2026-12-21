@@ -1017,6 +1017,11 @@ private final class SlowPathDecoder: ImageDecoder, @unchecked Sendable {
     #expect(model.browserError == .folderNotFound)
     #expect(model.selectedFolderID == photos.id)
     #expect(model.folderContents?.folder.id == photos.id)
+
+    await model.refreshLibrary()
+    #expect(model.browserError == nil)
+    #expect(model.selectedFolderID == photos.id)
+    #expect(model.folderContents?.items.map(\.displayName) == ["a.jpg", "b.jpg"])
 }
 
 @MainActor
@@ -1264,6 +1269,57 @@ private final class SlowPathDecoder: ImageDecoder, @unchecked Sendable {
     await model.selectFolder(photos.id)
     #expect(model.folderContents?.folder.indexState == .stale)
     #expect(model.folderContents?.items.map(\.displayName) == ["photo.jpg"])
+    guard case .ready(let paused) = model.libraryState else {
+        Issue.record("expected paused snapshot")
+        return
+    }
+    #expect(paused.coverage?.activeJob?.status == .interrupted)
+    #expect(paused.coverage?.staleFolderCount == 1)
+}
+
+@MainActor
+@Test func appModelRefreshesItemsLiveWhileSelectedFolderStaysIndexing() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var entries: [FileEntry] = (0..<200).map { index in
+        FileEntry(
+            name: String(format: "photo%03d.jpg", index),
+            kind: .regularFile,
+            fileSize: 100,
+            modifiedAt: 1_000
+        )
+    }
+    entries.append(FileEntry(name: "slow.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000))
+    let fileSystem = FakeFileSystem(["/Volumes/Test/Library": entries])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        decoder: SlowPathDecoder(marker: "slow.jpg", delay: .seconds(10))
+    )
+    try addLibraryRoot(to: environment)
+    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    await model.start()
+
+    let task = Task { await model.indexEverything() }
+    await waitUntil {
+        model.folderContents?.folder.indexState == .indexing
+            && model.folderContents?.items.count == 200
+    }
+    #expect(model.isIndexing)
+    #expect(model.folderContents?.folder.indexState == .indexing)
+    #expect(model.folderContents?.folder.id == model.selectedFolderID)
+    #expect(model.folderContents?.items.count == 200)
+    guard case .ready(let during) = model.libraryState else {
+        Issue.record("expected indexing snapshot")
+        return
+    }
+    #expect(during.coverage?.indexedFolderCount == 0)
+    #expect(during.coverage?.indexingFolderCount == 1)
+    #expect(during.coverage?.activeJob?.status == .running)
+
+    model.cancelIndexing()
+    await task.value
+    #expect(!model.isIndexing)
     guard case .ready(let paused) = model.libraryState else {
         Issue.record("expected paused snapshot")
         return
