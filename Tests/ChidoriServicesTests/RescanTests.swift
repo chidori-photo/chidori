@@ -315,7 +315,12 @@ private func fingerprint(_ hexChar: Character, size: Int64 = 100) throws -> Cont
     #expect(changedAfter.randomKey == byPath["Library/2024/changed.jpg"]?.randomKey)
     #expect(changedAfter.fileSize == 150)
     #expect(changedAfter.modifiedAt == 1_500)
-    #expect(changedAfter.metadata == .photo(try PhotoMetadata(width: 200, height: 100)))
+    #expect(changedAfter.metadata == .photo(try PhotoMetadata(
+        captureDate: 100,
+        width: 200,
+        height: 100,
+        orientation: .up
+    )))
 
     let restoredAfter = try #require(after["Library/2024/restored.jpg"])
     #expect(restoredAfter.id == restoredBefore.id)
@@ -470,13 +475,18 @@ private func fingerprint(_ hexChar: Character, size: Int64 = 100) throws -> Cont
     #expect(adopted.dateAdded == original.dateAdded)
     #expect(!adopted.isMissing)
     #expect(adopted.contentFingerprint == cachedFP)
-    #expect(adopted.metadata == .photo(try PhotoMetadata(width: 200, height: 100)))
+    #expect(adopted.metadata == .photo(try PhotoMetadata(
+        captureDate: 100,
+        width: 200,
+        height: 100,
+        orientation: .up
+    )))
     let other = try #require(byPath["Library/2024/other.jpg"])
     #expect(other.id != original.id)
     #expect(other.contentFingerprint == otherFP)
     #expect(hasher.calledPaths == [
-        rescanAbsolute("Library/2024/renamed.jpg"),
         rescanAbsolute("Library/2024/other.jpg"),
+        rescanAbsolute("Library/2024/renamed.jpg"),
     ])
 }
 
