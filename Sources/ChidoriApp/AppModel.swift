@@ -473,8 +473,9 @@ final class AppModel {
                     if let loadedError = workspace.browserError {
                         browserError = loadedError
                     } else if case .loaded(let contents) = workspace.contents {
+                        // Keep any selection error banner visible until a
+                        // successful selection or explicit refresh clears it.
                         folderContents = contents
-                        browserError = nil
                     }
                 }
                 return

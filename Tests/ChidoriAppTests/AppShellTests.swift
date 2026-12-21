@@ -1331,6 +1331,10 @@ private final class BatchedSlowDecoder: ImageDecoder, @unchecked Sendable {
     }
     #expect(model.isIndexing)
     #expect(model.folderContents?.items.count == 200)
+    let selectedID = try #require(model.selectedFolderID)
+    await model.selectFolder(999)
+    #expect(model.browserError == .folderNotFound)
+    #expect(model.selectedFolderID == selectedID)
     await waitUntil {
         model.folderContents?.folder.indexState == .indexing
             && model.folderContents?.items.count == 400
@@ -1339,6 +1343,7 @@ private final class BatchedSlowDecoder: ImageDecoder, @unchecked Sendable {
     #expect(model.folderContents?.folder.indexState == .indexing)
     #expect(model.folderContents?.folder.id == model.selectedFolderID)
     #expect(model.folderContents?.items.count == 400)
+    #expect(model.browserError == .folderNotFound)
     guard case .ready(let during) = model.libraryState else {
         Issue.record("expected indexing snapshot")
         return
