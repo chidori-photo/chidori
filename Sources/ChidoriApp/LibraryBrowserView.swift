@@ -4,11 +4,19 @@ import ChidoriServices
 
 enum LibraryFolderOutline {
     static func nodes(from rows: [LibraryFolderRow]) -> [OutlineNodeSnapshot<Int64>] {
-        []
+        OutlineNodeSnapshot.makeTree(from: rows.map { row in
+            OutlineFlatRow(
+                id: row.folder.id,
+                parentID: row.folder.parentID,
+                title: row.folder.displayName,
+                detail: LibrarySummaryText.folderStateText(row.folder.indexState)
+            )
+        })
     }
 }
 
-/// The known folder tree with explicit index states and indentation by depth.
+/// The known folder tree with explicit index states, hosted by the shared
+/// AppKit outline presentation kit.
 struct LibraryFolderListView: View {
     let model: AppModel
 
@@ -40,29 +48,12 @@ struct LibraryFolderListView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(selection: selection) {
-                    ForEach(model.folderRows, id: \.folder.id) { row in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(row.folder.displayName)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Spacer(minLength: 4)
-                            Text(LibrarySummaryText.folderStateText(row.folder.indexState))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        // Cap untrusted deep trees so names stay inside the
-                        // sidebar instead of being pushed past its width.
-                        .padding(.leading, CGFloat(min(row.depth, 8)) * 12)
-                        .tag(row.folder.id)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel(
-                            "\(row.folder.displayName), \(LibrarySummaryText.folderStateText(row.folder.indexState))"
-                        )
-                    }
-                }
-                .listStyle(.sidebar)
-                .accessibilityLabel("Folders")
+                OutlineTreeView(
+                    nodes: LibraryFolderOutline.nodes(from: model.folderRows),
+                    selection: selection,
+                    accessibilityLabel: "Folders"
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
