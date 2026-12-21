@@ -28,6 +28,7 @@ final class AppModel {
     var rootFolderError: RootFolderActionError?
     var isIndexing = false
     var isChoosingIndexFolders = false
+    var isRescanning = false
     var indexingError: IndexingActionError?
     var folderRows: [LibraryFolderRow] = []
     var selectedFolderID: Int64?
@@ -40,6 +41,7 @@ final class AppModel {
     let openEnvironment: Opener
     let folderPicker: any FolderPicker
     let pollInterval: Duration
+    let scheduledRescanInterval: Duration
     @ObservationIgnored var environment: AppEnvironment?
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
@@ -51,10 +53,12 @@ final class AppModel {
     init(
         openEnvironment: @escaping Opener = { try AppEnvironment.openDefault() },
         folderPicker: any FolderPicker = OpenPanelFolderPicker(),
-        pollInterval: Duration = .milliseconds(400)
+        pollInterval: Duration = .milliseconds(400),
+        scheduledRescanInterval: Duration = .seconds(24 * 60 * 60)
     ) {
         self.openEnvironment = openEnvironment
         self.folderPicker = folderPicker
         self.pollInterval = pollInterval
+        self.scheduledRescanInterval = scheduledRescanInterval
     }
 }
