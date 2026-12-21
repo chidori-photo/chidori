@@ -30,14 +30,19 @@ public struct GetLibraryFolders: Sendable {
         let folders = try store.folders()
         var byID: [Int64: Folder] = [:]
         byID.reserveCapacity(folders.count)
+        var canonicalKeys = Set<String>()
         for folder in folders {
-            guard folder.id > 0, byID[folder.id] == nil else {
+            let canonicalIdentity = "\(folder.volumeID)|\(folder.path.canonicalKey)"
+            guard folder.id > 0,
+                  byID[folder.id] == nil,
+                  canonicalKeys.insert(canonicalIdentity).inserted else {
                 throw CatalogError.invalidStoredData
             }
             byID[folder.id] = folder
         }
         guard let rootFolder = byID[root.id],
               rootFolder.parentID == nil,
+              rootFolder.volumeID == root.volumeID,
               rootFolder.path.canonicalKey == root.path.canonicalKey else {
             throw CatalogError.invalidStoredData
         }

@@ -80,6 +80,27 @@ private func addFolder(
     #expect(throws: CatalogError.invalidStoredData) {
         _ = try GetLibraryFolders(store: catalog).execute()
     }
+
+    let duplicates = FakeCatalog()
+    let duplicateRoot = try AddRootFolder(store: duplicates, writer: duplicates).execute(
+        AddRootFolderCommand(
+            volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
+            rootPath: try RelativePath("Library")
+        )
+    )
+    _ = try duplicates.seedFolder(
+        parentID: duplicateRoot.id,
+        path: "Library/Photos",
+        indexState: .notIndexed
+    )
+    _ = try duplicates.seedFolder(
+        parentID: duplicateRoot.id,
+        path: "Library/photos",
+        indexState: .notIndexed
+    )
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try GetLibraryFolders(store: duplicates).execute()
+    }
 }
 
 private func photoDraft(

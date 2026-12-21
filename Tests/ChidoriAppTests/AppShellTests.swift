@@ -1008,8 +1008,15 @@ private final class SlowPathDecoder: ImageDecoder, @unchecked Sendable {
     #expect(model.folderContents?.items.map(\.displayName) == ["a.jpg", "b.jpg"])
     #expect(model.browserError == nil)
 
+    await model.refreshLibrary()
+    #expect(model.selectedFolderID == photos.id)
+    #expect(model.folderContents?.folder.id == photos.id)
+    #expect(model.folderContents?.items.map(\.displayName) == ["a.jpg", "b.jpg"])
+
     await model.selectFolder(999)
     #expect(model.browserError == .folderNotFound)
+    #expect(model.selectedFolderID == photos.id)
+    #expect(model.folderContents?.folder.id == photos.id)
 }
 
 @MainActor
@@ -1107,4 +1114,160 @@ private final class SlowPathDecoder: ImageDecoder, @unchecked Sendable {
     let root = try #require(try environment.catalogStore.rootFolder())
     #expect(root.indexState == .notIndexed)
     #expect(try environment.getIndexCoverage.execute().isPartial)
+}
+
+@Test func mediaItemTextLabelsKindAndMissingState() throws {
+    let folderID: Int64 = 1
+    let volumeID: Int64 = 1
+    let photo = try MediaItem(
+        id: 1,
+        volumeID: volumeID,
+        folderID: folderID,
+        kind: .photo,
+        path: try RelativePath("Library/a.jpg"),
+        randomKey: try #require(RandomKey(1)),
+        metadata: .photo(try PhotoMetadata()),
+        fileSize: 1,
+        modifiedAt: 1,
+        dateAdded: 1,
+        contentFingerprint: nil
+    )
+    let video = try MediaItem(
+        id: 2,
+        volumeID: volumeID,
+        folderID: folderID,
+        kind: .video,
+        path: try RelativePath("Library/b.mkv"),
+        randomKey: try #require(RandomKey(2)),
+        metadata: .video(try VideoMetadata()),
+        fileSize: 1,
+        modifiedAt: 1,
+        dateAdded: 1,
+        contentFingerprint: nil
+    )
+    let unsupported = try MediaItem(
+        id: 3,
+        volumeID: volumeID,
+        folderID: folderID,
+        kind: .unsupported,
+        path: try RelativePath("Library/c.raw"),
+        randomKey: try #require(RandomKey(3)),
+        metadata: .unsupported,
+        fileSize: 1,
+        modifiedAt: 1,
+        dateAdded: 1,
+        contentFingerprint: nil
+    )
+    let missing = try MediaItem(
+        id: 4,
+        volumeID: volumeID,
+        folderID: folderID,
+        kind: .photo,
+        path: try RelativePath("Library/d.jpg"),
+        randomKey: try #require(RandomKey(4)),
+        metadata: .photo(try PhotoMetadata()),
+        fileSize: 1,
+        modifiedAt: 1,
+        dateAdded: 1,
+        contentFingerprint: nil,
+        isMissing: true
+    )
+    #expect(LibrarySummaryText.mediaItemText(photo) == "Photo")
+    #expect(LibrarySummaryText.mediaItemText(video) == "Video")
+    #expect(LibrarySummaryText.mediaItemText(unsupported) == "Unsupported")
+    #expect(LibrarySummaryText.mediaItemText(missing) == "Missing")
+}
+
+@MainActor
+@Test func appModelKeepsSelectionAndUpdatesCoverageWhenIndexingFinishes() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library": [
+            FileEntry(name: "root.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+            FileEntry(name: "Photos", kind: .directory, fileSize: nil, modifiedAt: 1_000),
+        ],
+        "/Volumes/Test/Library/Photos": [
+            FileEntry(name: "slow.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+    ])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        decoder: SlowPathDecoder(marker: "Library/Photos", delay: .milliseconds(300))
+    )
+    try addLibraryRoot(to: environment)
+    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    await model.start()
+
+    let indexingTask = Task { await model.indexEverything() }
+    await waitUntil {
+        model.folderRows.contains { $0.folder.path.displayPath == "Library/Photos" }
+            && model.isIndexing
+    }
+    let childID = try #require(
+        model.folderRows.first { $0.folder.path.displayPath == "Library/Photos" }?.folder.id
+    )
+    await model.selectFolder(childID)
+    #expect(model.selectedFolderID == childID)
+
+    await indexingTask.value
+    #expect(model.selectedFolderID == childID)
+    #expect(model.folderContents?.folder.id == childID)
+    #expect(model.folderContents?.folder.indexState == .indexed)
+    #expect(model.folderContents?.items.map(\.displayName) == ["slow.jpg"])
+    guard case .ready(let finished) = model.libraryState else {
+        Issue.record("expected complete snapshot after indexing")
+        return
+    }
+    #expect(finished.coverage?.isComplete == true)
+    #expect(finished.coverage?.activeJob == nil)
+}
+
+@MainActor
+@Test func appModelKeepsCatalogedItemsVisibleWhenFolderBecomesStale() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let decoder = DelayedDecoder()
+    let fileSystem = FakeFileSystem([
+        "/Volumes/Test/Library/Photos": [
+            FileEntry(name: "photo.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
+        ],
+    ])
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: fileSystem,
+        decoder: decoder
+    )
+    try addLibraryRoot(to: environment)
+    _ = try environment.chooseIndexSubtrees.execute([
+        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
+    ])
+    _ = try await environment.indexer.runNextJob()
+    let photos = try #require(
+        try environment.catalogStore.folders().first { $0.path.displayPath == "Library/Photos" }
+    )
+
+    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    await model.start()
+    await model.selectFolder(photos.id)
+    #expect(model.folderContents?.items.map(\.displayName) == ["photo.jpg"])
+
+    decoder.setDelay(.seconds(10))
+    fileSystem.resetCalls()
+    let task = Task { await model.indexFolder(photos.id) }
+    await waitUntil { fileSystem.listedPaths.contains("/Volumes/Test/Library/Photos") }
+    model.cancelIndexing()
+    await task.value
+
+    await model.selectFolder(photos.id)
+    #expect(model.folderContents?.folder.indexState == .stale)
+    #expect(model.folderContents?.items.map(\.displayName) == ["photo.jpg"])
+    guard case .ready(let paused) = model.libraryState else {
+        Issue.record("expected paused snapshot")
+        return
+    }
+    #expect(paused.coverage?.activeJob?.status == .interrupted)
+    #expect(paused.coverage?.staleFolderCount == 1)
 }

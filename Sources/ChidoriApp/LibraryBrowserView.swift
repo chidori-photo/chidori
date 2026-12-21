@@ -45,7 +45,9 @@ struct LibraryFolderListView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                        .padding(.leading, CGFloat(row.depth) * 12)
+                        // Cap untrusted deep trees so names stay inside the
+                        // sidebar instead of being pushed past its width.
+                        .padding(.leading, CGFloat(min(row.depth, 8)) * 12)
                         .tag(row.folder.id)
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(
@@ -96,6 +98,14 @@ struct FolderContentsView: View {
                     Divider()
                     partialCoverageBanner
                     stateNotice(contents.folder.indexState)
+                    if snapshot.coverage?.activeJob != nil, !model.isIndexing {
+                        Text("Resume or finish the active index job before indexing this folder.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
+                            .accessibilityLabel("Resume or finish the active index job before indexing this folder.")
+                    }
                     if contents.folder.indexState != .notIndexed {
                         itemList(contents)
                     }
@@ -176,7 +186,7 @@ struct FolderContentsView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(16)
-                .accessibilityLabel("Stale. Cataloged items are shown, but the folder may have external changes.")
+                .accessibilityLabel("Stale. Cataloged items are shown, but the folder may have external changes. Index it again to refresh.")
         case .indexing:
             Text("Indexing. Partial results are shown and update while indexing continues.")
                 .font(.callout)
