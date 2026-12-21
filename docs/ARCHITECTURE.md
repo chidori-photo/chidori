@@ -134,7 +134,7 @@ The bounded contexts and aggregates that own the domain invariants. Components f
 |---|---|---|
 | Volumes and roots | `Volume`, `RootFolder` | M1 |
 | Folder tree | `Folder`, `RelativePath`, `IndexState` | M1 |
-| Library | `MediaItem`, `MediaKind`, `TechnicalMetadata`, `ContentFingerprint`, `ThumbnailSpec`, `ThumbnailKey`, `ThumbnailCacheEntry`, `ThumbnailCacheBudget` | M1/M2 |
+| Library | `MediaItem`, `MediaIDSnapshot`, `MediaKind`, `TechnicalMetadata`, `ContentFingerprint`, `ThumbnailSpec`, `ThumbnailKey`, `ThumbnailCacheEntry`, `ThumbnailCacheBudget` | M1/M2 |
 | Labeling | `Label`, `Rating`, `Keyword`, `KeywordTree`, item/folder annotation links | M3/M4 |
 | Browsing order | `RandomKey` | M1/M3 |
 | File operations | `OperationPlan`, `PlannedMove`, `JournalEntry`, journal state machine | v0.3 |

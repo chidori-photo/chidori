@@ -5,6 +5,40 @@ import ChidoriServices
 
 /// Media item reads, writes, missing state and rename/move adoption for `CatalogDatabase`.
 extension CatalogDatabase {
+    /// Returns IDs for one folder in canonical-path then item-ID order using
+    /// the covering folder/canonical index, without decoding model objects.
+    public func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64] {
+        do {
+            return try dbQueue.read { db in
+                guard let folderRow = try Row.fetchOne(
+                    db,
+                    sql: """
+                        SELECT id, volume_id, parent_id, display_name, display_path,
+                               canonical_key, index_state
+                        FROM folders WHERE id = ? LIMIT 1
+                        """,
+                    arguments: [folderID]
+                ) else {
+                    return []
+                }
+                _ = try Self.decodeFolder(folderRow)
+                return try Int64.fetchAll(
+                    db,
+                    sql: """
+                        SELECT id FROM media_items
+                        WHERE folder_id = ?
+                        ORDER BY canonical_key, id
+                        """,
+                    arguments: [folderID]
+                )
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
     /// Reads every media item in a folder ordered by stable ID, validating
     /// stored metadata/path consistency instead of repairing corrupt rows.
     public func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {

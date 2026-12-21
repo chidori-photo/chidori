@@ -133,12 +133,18 @@ public struct FolderIDSnapshot: Equatable, Sendable {
     public let snapshot: MediaIDSnapshot
 
     public init(folder: Folder, snapshot: MediaIDSnapshot) throws {
+        guard folder.id > 0, folder.id == snapshot.folderID else {
+            throw CatalogError.invalidIDSnapshot
+        }
         self.folder = folder
         self.snapshot = snapshot
     }
 }
 
 /// Use case: read a folder and the ordered immutable item ID snapshot.
+///
+/// IDs come from the catalog store already ordered by canonical path then item
+/// ID. Corrupt stored IDs map to `CatalogError.invalidStoredData`.
 public struct GetFolderIDSnapshot: Sendable {
     private let store: any CatalogStore
 
@@ -151,9 +157,11 @@ public struct GetFolderIDSnapshot: Sendable {
             throw CatalogError.folderNotFound(folderID)
         }
         let ids = try store.mediaItemIDs(inFolder: folderID)
-        return try FolderIDSnapshot(
-            folder: folder,
-            snapshot: try MediaIDSnapshot(folderID: folderID, itemIDs: ids)
-        )
+        do {
+            let snapshot = try MediaIDSnapshot(folderID: folderID, itemIDs: ids)
+            return try FolderIDSnapshot(folder: folder, snapshot: snapshot)
+        } catch CatalogError.invalidIDSnapshot {
+            throw CatalogError.invalidStoredData
+        }
     }
 }

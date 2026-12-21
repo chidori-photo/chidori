@@ -33,7 +33,14 @@ public extension CatalogStore {
     }
 
     func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64] {
-        []
+        try mediaItems(inFolder: folderID)
+            .sorted {
+                if $0.path.canonicalKey != $1.path.canonicalKey {
+                    return $0.path.canonicalKey < $1.path.canonicalKey
+                }
+                return $0.id < $1.id
+            }
+            .map(\.id)
     }
 }
 
