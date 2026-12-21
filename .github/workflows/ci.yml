@@ -17,6 +17,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The macOS toolchain is pinned here and in the `xcode-27` runner label, so a
+# new compiler takes a commit. Keep red-first.yml in step (docs/CI.md, Toolchain).
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+
 jobs:
   changes:
     name: Changed paths
@@ -59,7 +64,7 @@ jobs:
     # (push/manual) or failed. A docs-only pull request moves the job to Ubuntu
     # with every macOS step skipped, so the required check still reports success.
     if: ${{ !cancelled() }}
-    runs-on: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.docs-only == 'true' && 'ubuntu-latest' || 'macos-latest' }}
+    runs-on: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.docs-only == 'true' && 'ubuntu-latest' || 'xcode-27' }}
     timeout-minutes: 20
     steps:
       - name: Docs-only change
@@ -71,6 +76,13 @@ jobs:
         if: ${{ needs.changes.outputs.docs-only != 'true' }}
         with:
           persist-credentials: false
+
+      - name: Show toolchain
+        if: ${{ needs.changes.outputs.docs-only != 'true' }}
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
 
       # Reuse SwiftPM build artifacts between runs with the same resolved
       # dependencies. A miss simply rebuilds from scratch.

@@ -16,11 +16,16 @@ concurrency:
   group: red-first-${{ github.event.pull_request.number }}-${{ github.event.action == 'synchronize' && 'push' || github.run_id }}
   cancel-in-progress: true
 
+# The macOS toolchain is pinned here and in the `xcode-27` runner label, so a
+# new compiler takes a commit. Keep ci.yml in step (docs/CI.md, Toolchain).
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+
 jobs:
   red-first:
     name: Red-first check
     if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'behavior')
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -28,6 +33,12 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
 
       - name: Fetch base and default branches
         env:
