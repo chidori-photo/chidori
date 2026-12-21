@@ -60,6 +60,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | Port | Purpose | Real adapter |
 |---|---|---|
 | `FileSystem` | Directory walking, stat, hashing, rename/move; fakeable for crash tests | `FileManager` and `rename()` |
+| `FolderLocationResolver` | Maps a selected folder path to a volume identity and volume-relative path | Mounted-volume identity lookup in `ChidoriFileSystem` |
 | `CatalogStore` | Named catalog reads and writes; no SQL leaks to the core | GRDB + SQLite (WAL) |
 | `ImageDecoder` | Still thumbnails and technical image metadata; video poster frames and metadata via ffprobe/ffmpeg | ImageIO; ffprobe/ffmpeg |
 | `Renderer` | Rendered previews with edits applied | Core Image |
