@@ -34,6 +34,7 @@ lint-workflows:
 # Test the CI helper scripts.
 test-scripts:
     @bash scripts/tests/red-first.test.sh
+    @bash scripts/tests/changed-paths.test.sh
 
 # Verify the branch's first commit is a test: commit failing at runtime.
 red-first base="origin/main":

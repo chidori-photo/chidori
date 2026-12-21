@@ -29,15 +29,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Fetch base branch
+      - name: Fetch base and default branches
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: git fetch origin "refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          for branch in "$BASE_REF" "$DEFAULT_BRANCH"; do
+            git fetch origin "refs/heads/$branch:refs/remotes/origin/$branch"
+          done
 
       - name: Run red-first check
         env:
           BASE_REF: ${{ github.base_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          # Run the checker from the base branch, never from the pull request.
-          git show "origin/$BASE_REF:scripts/red-first.sh" > "$RUNNER_TEMP/red-first.sh"
+          # Run the checker from the default branch, never from the pull request
+          # or its base: in a stack, the base is another pull request's branch.
+          git show "origin/$DEFAULT_BRANCH:scripts/red-first.sh" > "$RUNNER_TEMP/red-first.sh"
           bash "$RUNNER_TEMP/red-first.sh" "origin/$BASE_REF"
