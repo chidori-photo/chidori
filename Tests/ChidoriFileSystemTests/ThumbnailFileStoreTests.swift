@@ -7,7 +7,7 @@ import ChidoriDomain
 import ChidoriServices
 import ChidoriFileSystem
 
-private func validJPEG(length: Int = 200) throws -> Data {
+private func validJPEG() throws -> Data {
     guard let context = CGContext(
         data: nil,
         width: 7,
@@ -32,7 +32,6 @@ private func validJPEG(length: Int = 200) throws -> Data {
     guard CGImageDestinationFinalize(destination) else {
         throw ThumbnailCacheError.storageFailure
     }
-    _ = length
     return data as Data
 }
 
@@ -65,6 +64,9 @@ private final class FakeThumbnailFileStore: ThumbnailFileStore, @unchecked Senda
     }
 
     func writeThumbnail(_ data: Data, for key: ThumbnailKey) throws {
+        guard LocalThumbnailFileStore.isValidJPEG(data) else {
+            throw ThumbnailCacheError.invalidEntry
+        }
         lock.lock()
         files[key.relativePath] = data
         lock.unlock()
@@ -148,6 +150,10 @@ private func assertThumbnailFileStoreContract(_ fixture: any ThumbnailFileStoreF
     let jpeg = try validJPEG()
 
     #expect(try fixture.store.readThumbnail(for: key) == nil)
+    #expect(throws: ThumbnailCacheError.invalidEntry) {
+        try fixture.store.writeThumbnail(Data([0x01, 0x02, 0x03]), for: key)
+    }
+    #expect(try fixture.store.readThumbnail(for: key) == nil)
     try fixture.store.writeThumbnail(jpeg, for: key)
     #expect(try fixture.store.readThumbnail(for: key) == jpeg)
     #expect(fixture.rawExists(for: key))
@@ -162,10 +168,12 @@ private func assertThumbnailFileStoreContract(_ fixture: any ThumbnailFileStoreF
 
     fixture.overwriteRaw(Data(), for: key)
     #expect(try fixture.store.readThumbnail(for: key) == nil)
+    #expect(!fixture.rawExists(for: key))
 
     // A file starting with a JPEG signature but missing its EOI is corrupt.
     fixture.overwriteRaw(Data([0xFF, 0xD8, 0xFF, 0xE0]), for: key)
     #expect(try fixture.store.readThumbnail(for: key) == nil)
+    #expect(!fixture.rawExists(for: key))
 
     try fixture.store.removeThumbnail(for: key)
     try fixture.store.removeThumbnail(for: key)
@@ -182,17 +190,32 @@ private func assertThumbnailFileStoreContract(_ fixture: any ThumbnailFileStoreF
     try assertThumbnailFileStoreContract(FakeFileStoreFixture())
 }
 
+private func structurallyValidJPEG(size: Int) -> Data {
+    precondition(size >= 5)
+    var data = Data([0xFF, 0xD8, 0xFF])
+    data.append(Data(repeating: 0x00, count: size - 5))
+    data.append(Data([0xFF, 0xD9]))
+    return data
+}
+
 @Test func localThumbnailFileStoreRejectsOversizedFilesAndWrites() throws {
     let fixture = try LocalFileStoreFixture()
     defer { fixture.tearDown() }
     let key = try fileStoreKey("oversized")
-    let huge = Data(repeating: 0xFF, count: LocalThumbnailFileStore.maxThumbnailBytes + 1)
+    let maximum = LocalThumbnailFileStore.maxThumbnailBytes
+    let huge = structurallyValidJPEG(size: maximum + 1)
+    #expect(huge.count == maximum + 1)
     #expect(throws: ThumbnailCacheError.invalidEntry) {
         try fixture.store.writeThumbnail(huge, for: key)
     }
     fixture.overwriteRaw(huge, for: key)
     #expect(try fixture.store.readThumbnail(for: key) == nil)
     #expect(!fixture.rawExists(for: key))
+
+    let boundary = structurallyValidJPEG(size: maximum)
+    #expect(boundary.count == maximum)
+    try fixture.store.writeThumbnail(boundary, for: key)
+    #expect(try fixture.store.readThumbnail(for: key) == boundary)
 }
 
 @Test func localThumbnailFileStoreWritesShardedPathAtomically() throws {
