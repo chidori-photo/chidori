@@ -427,6 +427,24 @@ private struct OpenedLibrary {
 }
 
 @MainActor
+@Test func folderLabelSetWhileTheFolderReopensStaysInItsHeader() async throws {
+    let library = try await OpenedLibrary()
+    defer { library.remove() }
+    await library.model.selectFolder(library.photos.id)
+    let gate = ReadGate()
+    library.probe.afterNextItemIDsRead { gate.pass() }
+    let reopening = Task { await library.model.selectFolder(library.photos.id) }
+    await waitUntil { gate.didEnter }
+
+    // The reopening read already has the folder without the label.
+    await library.model.setFolderLabel(.red, for: library.photos.id)
+    gate.release()
+    await reopening.value
+
+    #expect(library.model.folderContents?.folder.colorLabel == .red)
+}
+
+@MainActor
 @Test func newSubfolderAppearsWhenTheSortOrderChangesDuringTheRefresh() async throws {
     let library = try await OpenedLibrary()
     defer { library.remove() }

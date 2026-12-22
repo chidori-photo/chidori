@@ -47,13 +47,14 @@ extension AppModel {
         selectedFolderID = folderID
         do {
             var contents: FolderContents
-            var revisionAtStart: Int
+            var versionAtStart: Int
             // `repeat ... while` runs the body before checking the condition.
-            // When the folder was already open, a rescan may show newer items
-            // while this read is running. Read again then, because the rescan
-            // below finds nothing new and wouldn't replace the older items.
+            // When the folder was already open, a rescan or a new color label
+            // may change what it shows while this read is running. Read again
+            // then, because the rescan below finds nothing new and wouldn't
+            // replace the older contents.
             repeat {
-                revisionAtStart = folderSnapshotRevision
+                versionAtStart = folderContentsVersion
                 contents = try await Task.detached(priority: .userInitiated) {
                     try environment.getFolderContentsPage.execute(
                         folderID: folderID,
@@ -64,7 +65,7 @@ extension AppModel {
                       sortRevision == sortRevisionAtStart else {
                     return
                 }
-            } while folderSnapshotRevision != revisionAtStart
+            } while folderContentsVersion != versionAtStart
                 && folderContents?.folder.id == folderID
             let nextContents = preservingLoadedPages(in: contents)
             if folderContents?.folder.id != nextContents.folder.id {

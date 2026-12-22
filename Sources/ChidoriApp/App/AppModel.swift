@@ -49,7 +49,15 @@ public final class AppModel {
     /// tens of thousands of nodes each time would drop frames.
     private(set) var folderNodes: [OutlineNodeSnapshot<Int64>] = []
     var selectedFolderID: Int64?
-    var folderContents: FolderContents?
+    var folderContents: FolderContents? {
+        didSet {
+            folderContentsVersion += 1
+        }
+    }
+    /// Counts every change to `folderContents`, including a new color label or
+    /// another loaded page, so a slow read can tell that it is out of date.
+    /// `folderSnapshotRevision` counts only changes that reload the grid.
+    @ObservationIgnored private(set) var folderContentsVersion = 0
     var browserError: BrowserError?
     var thumbnailStates: [Int64: ThumbnailState] = [:]
     var selectedItemID: Int64?

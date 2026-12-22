@@ -60,6 +60,13 @@ Feature: App rescans folders for external changes
     Then the new file stays in the folder contents
 
   @ui
+  Scenario: A color label set while a folder reopens stays visible
+    Given an open indexed folder with no changes on disk
+    When I open the same folder again
+    And I give the folder a color label before its items finish loading
+    Then the folder header keeps showing the color label
+
+  @ui
   Scenario: Opening an unindexed folder does not rescan it
     Given a not-indexed folder
     When I open the folder
