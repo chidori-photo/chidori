@@ -21,6 +21,10 @@ private struct Library {
     }
 
     func add(_ paths: String..., to folderID: Int64? = nil) throws -> FolderWithSubfolders {
+        try add(paths, to: folderID)
+    }
+
+    func add(_ paths: [String], to folderID: Int64? = nil) throws -> FolderWithSubfolders {
         try catalog.addSubfolders(
             paths.map { ListedSubfolder(path: try RelativePath($0)) },
             to: folderID ?? root.id
@@ -108,22 +112,59 @@ func newSubfolderIsChosenIfItsFolderIs(kind: CatalogKind) throws {
     #expect(try library.catalog.automaticIndexScope()?.selectedFolderIDs == [new.id])
 }
 
+/// Otherwise a folder that was empty once could never be expanded again, even if
+/// it has subfolders by now.
 @Test(arguments: CatalogKind.allCases)
-func missingSubfolderComesBackWithoutWhatIsInsideIt(kind: CatalogKind) throws {
+func listingAFolderForgetsThatItsSubfoldersWereEmpty(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let paths = ["Library/Empty", "Library/Full", "Library/Emptied", "Library/Indexed"]
+    _ = try library.add(paths)
+    _ = try library.add([], to: library.folder("Library/Empty").id)
+    _ = try library.add(["Library/Full/Day"], to: library.folder("Library/Full").id)
+    _ = try library.add([], to: library.folder("Library/Full/Day").id)
+    // All it had is missing now.
+    _ = try library.add(["Library/Emptied/Day"], to: library.folder("Library/Emptied").id)
+    _ = try library.catalog.markFolderMissing(folderID: library.folder("Library/Emptied/Day").id)
+    // Rescans look after this one.
+    try library.index(library.folder("Library/Indexed"))
+    #expect(try library.catalog.childFolders(parentID: library.root.id).allSatisfy(\.subfoldersKnown))
+
+    let result = try library.add(paths)
+
+    #expect(result.subfolders.filter(\.subfoldersKnown).map(\.displayName) == ["Full", "Indexed"])
+    #expect(result.subfolders == (try library.catalog.childFolders(parentID: library.root.id)))
+    #expect(result.folder.subfoldersKnown)
+    // Only the listed folder's own subfolders are concerned.
+    #expect(try library.folder("Library/Full/Day").subfoldersKnown)
+}
+
+/// The listing may be older than the lookup that found the folder gone.
+@Test(arguments: CatalogKind.allCases)
+func missingSubfolderStaysMissing(kind: CatalogKind) throws {
     let library = try Library(kind)
     _ = try library.add("Library/A")
-    let a = try library.folder("Library/A")
-    _ = try library.add("Library/A/Day", to: a.id)
-    _ = try library.catalog.setFolderColorLabel(folderID: a.id, label: .red)
-    _ = try library.catalog.markFolderMissing(folderID: a.id)
-    #expect(try library.add().subfolders.isEmpty)
+    _ = try library.catalog.markFolderMissing(folderID: library.folder("Library/A").id)
+    let missing = try library.folder("Library/A")
 
-    let found = try #require(try library.add("Library/a").subfolders.first)
-    #expect(found.id == a.id)
-    #expect(!found.isMissing)
-    #expect(found.colorLabel == .red)
-    #expect(!found.subfoldersKnown)
-    #expect(try library.catalog.childFolders(parentID: a.id).map(\.isMissing) == [true])
+    let result = try library.add("Library/a", "Library/B")
+
+    #expect(result.subfolders.map(\.path.displayPath) == ["Library/B"])
+    #expect(try library.folder("Library/A") == missing)
+}
+
+@Test(arguments: CatalogKind.allCases)
+func subfoldersAreAddedTogetherOrNotAtAll(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    _ = try library.add("Library/Empty")
+    _ = try library.add([], to: library.folder("Library/Empty").id)
+    let before = try library.catalog.folders()
+
+    // The second one isn't directly inside the folder, which is noticed only
+    // after the first one was added.
+    #expect(throws: CatalogError.invalidFolder) {
+        try library.add("Library/New", "Elsewhere/Trip")
+    }
+    #expect(try library.catalog.folders() == before)
 }
 
 @Test(arguments: CatalogKind.allCases)

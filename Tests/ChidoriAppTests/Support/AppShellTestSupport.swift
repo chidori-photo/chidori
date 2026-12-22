@@ -11,10 +11,16 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
     private var calls: [String] = []
     private var onMainThread = false
     private var beforeListing: (@Sendable (String) -> Void)?
+    private var beforeLookup: (@Sendable (String) -> Void)?
 
     /// Runs `action` at the start of every listing, with its path.
     func setBeforeListing(_ action: @escaping @Sendable (String) -> Void) {
         lock.withLock { beforeListing = action }
+    }
+
+    /// Runs `action` at the start of every lookup of a single name, with its path.
+    func setBeforeLookup(_ action: @escaping @Sendable (String) -> Void) {
+        lock.withLock { beforeLookup = action }
     }
 
     init(_ listing: [String: [FileEntry]]) {
@@ -49,7 +55,8 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
     /// Finds what the parent's listing shows, unless listing the path itself
     /// says that it is gone.
     func entryKind(atPath path: String) throws -> FileEntryKind? {
-        lock.withLock {
+        lock.withLock { beforeLookup }?(path)
+        return lock.withLock {
             onMainThread = onMainThread || Thread.isMainThread
             switch failures[path] {
             case .notFound: return nil

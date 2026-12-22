@@ -239,3 +239,20 @@ private struct Tree {
     await waitUntil { tree.listings.canceled == [2] }
     #expect(tree.listings.canceled == [2])
 }
+
+/// The folder was empty when it was listed, and may have subfolders by now.
+@MainActor
+@Test func folderThatGetsItsTriangleBackIsListedAgain() async {
+    let tree = Tree([node(1, [node(2, unlisted: true)])])
+    tree.click(2)
+    await tree.waitForListings([2])
+    tree.controller.setNodes([node(1, [node(2)])])
+    tree.listings.finish(2)
+    await waitUntil { !tree.isLoading(2) }
+
+    tree.controller.setNodes([node(1, [node(2, unlisted: true)])])
+    #expect(!tree.controller.isExpanded(2))
+    tree.click(2)
+    await tree.waitForListings([2, 2])
+    tree.listings.finish(2)
+}

@@ -265,39 +265,84 @@ private struct NewLibrary {
     await model.indexFolder(try library.id("Library/Work"))
 
     library.fileSystem.setListing([folder("Work")], at: libraryPath)
-    #expect(await model.listSubfolders(of: try library.id("Library")))
+    let gate = AppTestGate()
+    defer { gate.open() }
+    let lookups = OpenCounter()
+    library.fileSystem.setBeforeLookup { _ in
+        lookups.increment()
+        gate.blockUntilOpen()
+    }
+    // The row says "Loading…" until this returns, so it must not wait for the
+    // lookup of the deleted folder.
+    let rootID = try library.id("Library")
+    let listed = OpenCounter()
+    Task {
+        #expect(await model.listSubfolders(of: rootID))
+        listed.increment()
+    }
+    await waitUntil { lookups.value == 1 && listed.value == 1 }
+    #expect(lookups.value == 1)
+    #expect(listed.value == 1)
+
+    gate.open()
+    await waitUntil { library.rows == ["0 Library", "1 Library/Work"] }
     #expect(library.rows == ["0 Library", "1 Library/Work"])
+}
+
+/// The triangle comes back when the folder above is listed.
+@MainActor
+@Test func folderThatWasEmptyCanBeExpandedAgain() async throws {
+    let library = try await NewLibrary()
+    defer { library.remove() }
+    let model = library.model
+    #expect(await model.listSubfolders(of: try library.id("Library")))
+    #expect(await model.listSubfolders(of: try library.id("Library/Work")))
+    #expect(model.folderNodes.first?.children.last?.mayHaveChildren == false)
+
+    library.fileSystem.setListing([folder("Edited")], at: libraryPath + "/Work")
+    #expect(await model.listSubfolders(of: try library.id("Library")))
+    #expect(model.folderNodes.first?.children.last?.mayHaveChildren == true)
+    #expect(await model.listSubfolders(of: try library.id("Library/Work")))
+    #expect(library.rows.contains("2 Library/Work/Edited"))
 }
 
 /// While indexing runs, the shown list may have been read after the listing.
 @MainActor
 @Test func listingDoesNotTurnBackWhatTheTreeShows() throws {
-    func folder(_ id: Int64, _ path: String, _ state: IndexState, isMissing: Bool = false) throws -> Folder {
+    func folder(
+        _ id: Int64, _ path: String, _ state: IndexState, isMissing: Bool = false, isKnown: Bool = false
+    ) throws -> Folder {
         Folder(
             id: id, volumeID: 1, parentID: id == 1 ? nil : 1, path: try RelativePath(path),
-            indexState: state, isMissing: isMissing
+            indexState: state, isMissing: isMissing, subfoldersKnown: isKnown
         )
     }
     let list = FolderList(rows: [
         LibraryFolderRow(folder: try folder(1, "Library", .indexed), depth: 0),
-        LibraryFolderRow(folder: try folder(2, "Library/B", .indexed), depth: 1),
+        LibraryFolderRow(folder: try folder(2, "Library/B", .indexed, isKnown: true), depth: 1),
         LibraryFolderRow(folder: try folder(3, "Library/D", .stale, isMissing: true), depth: 1),
+        LibraryFolderRow(folder: try folder(7, "Library/F", .notIndexed, isKnown: true), depth: 1),
+        LibraryFolderRow(folder: try folder(8, "Library/G", .notIndexed, isKnown: true), depth: 1),
     ])
     let shown = list.showing(SubfolderListing(
         folder: try folder(1, "Library", .indexing),
         subfolders: [
-            try folder(2, "Library/B", .indexing),
+            try folder(2, "Library/B", .notIndexed),
             try folder(3, "Library/D", .stale),
             try folder(4, "Library/A", .notIndexed),
             try folder(5, "Library/C", .notIndexed),
             try folder(6, "Library/E", .notIndexed),
+            try folder(7, "Library/F", .notIndexed),
+            try folder(8, "Library/G", .notIndexed, isKnown: true),
         ],
         renamed: [],
         absent: []
     ))
-    #expect(shown.rows.map(\.folder.displayName) == ["Library", "A", "B", "C", "D", "E"])
+    #expect(shown.rows.map(\.folder.displayName) == ["Library", "A", "B", "C", "D", "E", "F", "G"])
     #expect(shown.rows.map(\.folder.indexState)
-        == [.indexed, .notIndexed, .indexed, .notIndexed, .stale, .notIndexed])
-    #expect(shown.rows.allSatisfy { !$0.folder.isMissing })
-    #expect(shown.rows.first?.folder.subfoldersKnown == true)
+        == [.indexed, .notIndexed, .indexed, .notIndexed, .stale, .notIndexed, .notIndexed, .notIndexed])
+    // Bringing D back is left to `updateKnownSubfolders`, which looks it up.
+    #expect(shown.rows.filter(\.folder.isMissing).map(\.folder.displayName) == ["D"])
+    // F was empty once, and may have subfolders by now.
+    #expect(shown.rows.filter(\.folder.subfoldersKnown).map(\.folder.displayName) == ["Library", "B", "G"])
 }

@@ -39,6 +39,8 @@ Feature: Explore folders before they are indexed
     Then I can expand it
     When I expand it and it has no subfolders
     Then its triangle goes away
+    When a subfolder is added to it on the NAS and I expand the folder above it again
+    Then I can expand it again and see the new subfolder
 
   @ui
   Scenario: Only expanding a folder myself reads it
@@ -98,6 +100,19 @@ Feature: Explore folders before they are indexed
     Then the subfolder isn't marked as missing by that
     When I expand it again after indexing
     Then it is
+
+  @ui
+  Scenario: Looking for deleted folders doesn't hold me up
+    Given a folder whose subfolders I have seen, one of which is deleted on the NAS
+    When I expand the folder again
+    Then its row stops saying that it is loading as soon as I see its subfolders
+    And the deleted one goes away a moment later
+
+  @services
+  Scenario: A folder that was found to be deleted doesn't come back
+    Given I expand a folder while the NAS is slow
+    When a subfolder is deleted and indexing notices it before I see the result
+    Then the subfolder stays missing
 
   @persistence
   Scenario: New folders inside a chosen folder are chosen too

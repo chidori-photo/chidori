@@ -112,11 +112,12 @@ struct ListSubfoldersTests {
         #expect(try library.folder("Library/New").indexState == .notIndexed)
         #expect(try library.folder("Library/Indexed") == indexed)
 
-        library.nas.addFolders("Library/Gone")
+        library.nas.addFolders("Library/GONE")
         try await library.expand("Library")
-        #expect(try library.folder("Library/Gone").isMissing == false)
-        #expect(try library.folder("Library/Gone").colorLabel == .red)
-        #expect(try library.folder("Library/Gone/Day").isMissing)
+        #expect(try library.folder("Library/GONE").isMissing == false)
+        #expect(try library.folder("Library/GONE").colorLabel == .red)
+        #expect(try library.folder("Library/GONE").subfoldersKnown == false)
+        #expect(try library.folder("Library/GONE/Day").isMissing)
     }
 
     /// Decision 0016: without a file that can be read, a wrong answer and a
@@ -186,6 +187,9 @@ struct ListSubfoldersTests {
         try await stalled.waitForRead(1)
         #expect(try await library.expand("Library/Fast").subfolders.map(\.displayName) == ["Day"])
 
+        // Checking the connection again could take just as long, so the volume
+        // isn't looked at any more.
+        library.mountResolver.setPath(nil)
         let slowID = try library.folder("Library/Slow").id
         library.timeLimit.pass()
         await #expect(throws: IndexingError.fileSystemFailure(folderID: slowID, error: .timedOut)) {
@@ -297,6 +301,35 @@ struct ListSubfoldersTests {
         held.open()
         await #expect(throws: CancellationError.self) { try await expanding.value }
         #expect(try library.folder("Library/Gone").isMissing == false)
+    }
+
+    /// The listing still shows folders that were deleted right after it, and the
+    /// index job has noticed that by the time the listing is stored.
+    @Test func lateListingDoesNotBringBackDeletedFolders() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/A", "Library/B", "Library/B/Gone", "Library/B/Old")
+        library.nas.addFile("Library/A/a.jpg")
+        try await library.expand("Library")
+        try await library.expand("Library/B")
+        try await library.index("Library/A")
+        library.nas.move("Library/B/Old", to: "Library/B/OLD")
+        let held = StalledReads()
+        defer { held.open() }
+        library.nas.setAfterListing { if $0 == "Library/B" { try? held.block() } }
+        let expanding = Task { try await library.expand("Library/B") }
+        try await held.waitForRead(1)
+        held.letNewReadsPass()
+
+        library.nas.remove("Library/B/Gone")
+        library.nas.remove("Library/B/OLD")
+        try await library.index("Library/B")
+        #expect(try library.folder("Library/B/Gone").isMissing)
+        #expect(try library.folder("Library/B/Old").isMissing)
+
+        held.open()
+        _ = try await expanding.value
+        #expect(try library.folder("Library/B/Gone").isMissing)
+        #expect(try library.folder("Library/B/Old").isMissing)
     }
 
     /// The scope is planned before it is stored, and a folder found in between
