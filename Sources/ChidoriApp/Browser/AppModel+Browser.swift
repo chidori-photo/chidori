@@ -96,7 +96,8 @@ extension AppModel {
     /// Parts that aren't requested still reload when the snapshot shows they
     /// changed; see `LibraryWorkspaceLoader.load`. A result is dropped when a
     /// newer load started, its contents are dropped when the user opened
-    /// another folder, and a changed sort order starts the load over.
+    /// another folder, and a changed sort order starts the load over. Color
+    /// labels set while it was reading are kept.
     ///
     /// `start` passes the state saved by the last session as `savedState` so
     /// the same load selects its folder. The returned value says whether that
@@ -111,6 +112,9 @@ extension AppModel {
     ) async -> LibraryWorkspaceLoader.SavedFolderMatch {
         loadGeneration += 1
         let generation = loadGeneration
+        // Labels set until now are in the catalog, so this load reads them.
+        itemsLabeledDuringLoad.removeAll()
+        foldersLabeledDuringLoad.removeAll()
         let preferredSelection = selectedFolderID
         let selectionGenerationAtStart = selectionGeneration
         let previousSnapshot = currentSnapshot
@@ -173,7 +177,7 @@ extension AppModel {
                 }
                 return workspace.savedFolder
             }
-            folderRows = rows
+            folderRows = withLabelsSetDuringLoad(rows)
             if workspace.snapshot.rootFolder == nil {
                 selectedFolderID = nil
                 setFolderContents(nil)
@@ -237,7 +241,7 @@ extension AppModel {
             setFolderContents(nil)
             return
         }
-        showFolderContents(loaded)
+        showFolderContents(withLabelsSetDuringLoad(loaded))
         if refresh.contains(.contents) {
             clearUnavailableThumbnailStates()
         }
