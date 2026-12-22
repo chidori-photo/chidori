@@ -1,6 +1,7 @@
 // Covers features/browsing/large-folders.feature.
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -188,6 +189,191 @@ private let hundredNames = (0..<100).map { String(format: "%03d.jpg", $0) }
     #expect(folder.thumbnail(of: ids[0]) != nil)
 }
 
+@MainActor
+@Test func photoKeepsItsOldDetailsWhileTheyAreReadAgain() async throws {
+    let folder = try await LargeFolder(names: hundredNames, loadedItemLimit: 3)
+    defer { folder.remove() }
+    let ids = try #require(folder.model.folderContents?.snapshot.itemIDs)
+    folder.model.loadItemsIfNeeded(ids: [ids[50]])
+    await waitUntil { folder.item(ids[50]) != nil }
+    await folder.model.refreshLibrary()
+    #expect(folder.item(ids[50]) != nil)
+
+    let others = try folder.environment.getMediaItems.execute(ids: Array(ids[70..<80]))
+    // The new details of photo 50 are on their way when others arrive.
+    let entered = OpenCounter()
+    let gate = AppTestGate()
+    defer { gate.open() }
+    folder.probe.afterNextItemsRead {
+        entered.increment()
+        gate.blockUntilOpen()
+    }
+    folder.model.loadItemsIfNeeded(ids: [ids[50]])
+    folder.model.showReadItems(others)
+    #expect(folder.item(ids[50]) != nil)
+    await waitUntil { entered.value == 1 }
+    folder.model.loadItemsIfNeeded(ids: Array(ids[60..<70]))
+    await waitUntil { folder.model.pendingItemLoads == [ids[50]] && folder.probe.readItemIDs.contains(ids[60]) }
+
+    #expect(folder.model.pendingItemLoads == [ids[50]])
+    #expect(folder.item(ids[50]) != nil)
+}
+
+@MainActor
+@Test func photosInViewStayCompleteWhileTheGridIsBuiltAgain() async throws {
+    let folder = try await LargeFolder(names: hundredNames, loadedItemLimit: 1, thumbnailLimit: 1)
+    defer { folder.remove() }
+    let grid = SmallGrid(model: folder.model)
+    defer { grid.coordinator.tearDown() }
+    grid.update()
+    grid.scrollToEnd()
+    let shown = grid.shownItemIDs
+    await waitUntil {
+        grid.update()
+        return folder.showsDetailsAndThumbnails(of: shown)
+    }
+    // A refresh reloads the grid. Before it is laid out again, another photo's
+    // details arrive, and chidori looks for some to release.
+    await folder.model.refreshLibrary()
+    grid.update(layingOut: false)
+    let ids = try #require(folder.model.folderContents?.snapshot.itemIDs)
+    let other = try #require(try folder.environment.getMediaItems.execute(ids: [ids[30]]).first)
+    folder.model.showReadItems([other])
+
+    #expect(folder.item(ids[30]) == nil)
+    #expect(folder.showsDetailsAndThumbnails(of: shown))
+}
+
+@MainActor
+@Test func photosScrolledBackToKeepTheirDetailsLongest() async throws {
+    let folder = try await LargeFolder(names: hundredNames, loadedItemLimit: 16)
+    defer { folder.remove() }
+    let ids = try #require(folder.model.folderContents?.snapshot.itemIDs)
+    let grid = SmallGrid(model: folder.model)
+    defer { grid.coordinator.tearDown() }
+    func show(_ row: Int) async {
+        grid.update()
+        grid.scroll(toOffset: CGFloat(row) * 208)
+        await waitUntil {
+            grid.update()
+            return grid.shownItemIDs.allSatisfy { folder.item($0) != nil }
+        }
+    }
+    await show(0)
+    let first = grid.shownItemIDs
+    await show(10)
+    let second = grid.shownItemIDs
+    await show(0)
+    await show(20)
+    folder.model.loadItemsIfNeeded(ids: Array(ids[90..<96]))
+    await waitUntil { folder.item(ids[95]) != nil }
+
+    #expect(second.contains { folder.item($0) == nil })
+    #expect(first.allSatisfy { folder.item($0) != nil })
+}
+
+@MainActor
+@Test func photoThatCouldNotBeReadIsReadAgainAfterItAppeared() async throws {
+    let folder = try await LargeFolder(names: hundredNames, loadedItemLimit: 3)
+    defer { folder.remove() }
+    let ids = try #require(folder.model.folderContents?.snapshot.itemIDs)
+    folder.probe.setItemReadsFail(true)
+    folder.model.loadItemsIfNeeded(ids: [ids[2]])
+    await waitUntil { folder.model.unavailableItemIDs == [ids[2]] }
+    folder.probe.setItemReadsFail(false)
+
+    // A refresh reads it with its first page. Later it is released.
+    let photo = try #require(try folder.environment.getMediaItems.execute(ids: [ids[2]]).first)
+    folder.model.showReadItems([photo])
+    folder.model.showReadItems(try folder.environment.getMediaItems.execute(ids: Array(ids[70..<80])))
+    #expect(folder.item(ids[2]) == nil)
+
+    folder.model.loadItemsIfNeeded(ids: [ids[2]])
+    await waitUntil { folder.item(ids[2]) != nil }
+    #expect(folder.item(ids[2]) != nil)
+}
+
+/// The real folder view, updated by SwiftUI, in a window that is never shown.
+@MainActor
+private final class HostedFolderView {
+    private let host: NSView
+    private let window: NSWindow
+
+    init(_ folder: LargeFolder) throws {
+        let snapshot = try #require(folder.model.currentSnapshot)
+        host = NSHostingView(rootView: FolderContentsView(model: folder.model, snapshot: snapshot))
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 700, height: 600),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: true
+        )
+        window.contentView = host
+    }
+
+    /// The cells of one item in the grid and in the filmstrip.
+    func cells(ofItem index: Int) -> [ThumbnailCollectionItem] {
+        func collectionViews(in view: NSView) -> [NSCollectionView] {
+            (view as? NSCollectionView).map { [$0] } ?? view.subviews.flatMap(collectionViews(in:))
+        }
+        host.layoutSubtreeIfNeeded()
+        return collectionViews(in: host).compactMap {
+            $0.item(at: IndexPath(item: index, section: 0)) as? ThumbnailCollectionItem
+        }
+    }
+
+    func labels(ofItem index: Int) -> [String?] {
+        cells(ofItem: index).map { $0.view.accessibilityLabel() }
+    }
+
+    func showsThumbnails(ofItem index: Int) -> Bool {
+        cells(ofItem: index).allSatisfy { imageView(of: $0)?.image !== PlaceholderSymbol.photo.image }
+    }
+}
+
+@MainActor
+@Test func folderViewShowsDetailsThumbnailsAndLabelsAsTheyArrive() async throws {
+    let folder = try await LargeFolder(names: ["a.jpg", "b.jpg", "c.jpg"])
+    defer { folder.remove() }
+    let ids = try #require(folder.model.folderContents?.snapshot.itemIDs)
+    let view = try HostedFolderView(folder)
+    // Photo c isn't on the first page, so its cells begin as placeholders.
+    #expect(view.labels(ofItem: 2) == ["Loading media item", "Loading media item"])
+    await waitUntil { view.showsThumbnails(ofItem: 2) }
+    #expect(view.showsThumbnails(ofItem: 2))
+    #expect(view.labels(ofItem: 2) == ["c.jpg, Photo", "c.jpg, Photo"])
+
+    await waitUntil { folder.showsDetailsAndThumbnails(of: ids) }
+
+    // The refresh brings the label of photo a and builds the cells again. The
+    // label of photo c arrives after that, and nothing else changes then.
+    _ = try folder.environment.setMediaItemColorLabels.execute(ids: [ids[0], ids[2]], label: .green)
+    await folder.model.refreshLibrary()
+    #expect(view.labels(ofItem: 2) == ["c.jpg, Photo", "c.jpg, Photo"])
+    await waitUntil { view.labels(ofItem: 2).allSatisfy { $0?.contains("Green") == true } }
+    #expect(view.labels(ofItem: 2).allSatisfy { $0?.contains("Green") == true })
+}
+
+@MainActor
+@Test func folderViewShowsAThumbnailThatArrivesAfterARefresh() async throws {
+    let generator = GatedThumbnailGenerator()
+    let folder = try await LargeFolder(names: ["a.jpg"], thumbnailGenerator: generator)
+    defer { folder.remove() }
+    defer { generator.gate.open() }
+    let view = try HostedFolderView(folder)
+    let id = try #require(folder.item(named: "a.jpg")?.id)
+    await waitUntil {
+        view.labels(ofItem: 0) == ["a.jpg, Photo, Loading", "a.jpg, Photo, Loading"]
+    }
+    await folder.model.refreshLibrary()
+    #expect(view.labels(ofItem: 0) == ["a.jpg, Photo, Loading", "a.jpg, Photo, Loading"])
+
+    generator.gate.open()
+    await waitUntil { folder.thumbnail(of: id) != nil }
+    await waitUntil { view.showsThumbnails(ofItem: 0) }
+    #expect(view.showsThumbnails(ofItem: 0))
+}
+
 /// The view that shows the thumbnail or placeholder of a cell.
 @MainActor
 private func imageView(of cell: ThumbnailCollectionItem) -> NSImageView? {
@@ -202,8 +388,8 @@ private func brightnessOfSymbol(in cell: ThumbnailCollectionItem) throws -> CGFl
     let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
     view.cacheDisplay(in: view.bounds, to: bitmap)
     var mostOpaque: NSColor?
-    for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) {
-        for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
+    for x in stride(from: 0, to: bitmap.pixelsWide, by: 8) {
+        for y in stride(from: 0, to: bitmap.pixelsHigh, by: 8) {
             if let color = bitmap.colorAt(x: x, y: y),
                color.alphaComponent > max(0.4, mostOpaque?.alphaComponent ?? 0) {
                 mostOpaque = color

@@ -59,7 +59,7 @@ Requested by the maintainer on 2026-12-22, ahead of the roadmap's order. The des
 ## Phase 6: Browser
 
 - [ ] Shuffle the photos of all subfolders, as a shuffle setting
-- [ ] Keep the main actor free with a large population: `itemPositionCache`, `showReadItems` and the memory of loaded items
+- [x] Keep the main actor free with a large population: one store of loaded items by ID with a limit (#137)
 - [ ] Shuffle settings: only those that apply to the chosen strategy
 - [ ] Reshuffle, and entering a seed
 - [ ] Presets: built-in and named
@@ -80,4 +80,4 @@ Requested by the maintainer on 2026-12-22, ahead of the roadmap's order. The des
 
 ## Open questions
 
-- Can the grid show the whole library at once? In a prototype, building the position map took 88 ms and merging a page of details 184 ms for 3,500,000 items, both on the main actor today. If phase 5's measurement shows that it can't, subfolders are offered up to a stated number of items.
+- Can the grid show the whole library at once? Building the position map and merging a page of details took too long for 3,500,000 items, and both are gone (#137). If phase 5's measurement still shows that it can't, subfolders are offered up to a stated number of items.

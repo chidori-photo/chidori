@@ -70,7 +70,7 @@ enum LibraryWorkspaceLoader {
         using environment: AppEnvironment,
         preferredSelection: Int64?,
         previousSnapshot: LibrarySnapshot?,
-        previousContents: FolderContents?,
+        previousContents: OpenFolderContents?,
         sortOrder: FolderSortOrder,
         refreshing refresh: BrowserRefresh,
         restoring savedState: PersistedBrowserState? = nil

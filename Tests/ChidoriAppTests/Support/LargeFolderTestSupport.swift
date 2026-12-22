@@ -7,6 +7,13 @@ import ChidoriServices
 
 private let travelPath = "/Volumes/Test/Library/Travel"
 
+@MainActor
+extension OpenFolderContents {
+    /// The loaded items in the order of the folder. The app itself never needs
+    /// all of them, and looking up every ID would take long in a huge folder.
+    var items: [MediaItem] { snapshot.itemIDs.compactMap { loadedItems[$0] } }
+}
+
 /// The ways an open folder is refreshed.
 enum Refresh: CaseIterable {
     case folderOpen
@@ -254,7 +261,7 @@ final class SmallGrid {
         window.contentView = scrollView
     }
 
-    func update() {
+    func update(layingOut: Bool = true) {
         guard let contents = model.folderContents else {
             return
         }
@@ -262,13 +269,14 @@ final class SmallGrid {
             folderID: contents.folder.id,
             snapshot: contents.snapshot,
             snapshotRevision: model.folderSnapshotRevision,
-            items: contents.items,
-            states: model.thumbnailStates,
+            loadedItems: contents.loadedItems,
             unavailableItemIDs: model.unavailableItemIDs,
             selectedItemID: model.selectedItemID,
             accessibilityLabel: "Items"
         )
-        collectionView.layoutSubtreeIfNeeded()
+        if layingOut {
+            collectionView.layoutSubtreeIfNeeded()
+        }
     }
 
     /// The photos in view.

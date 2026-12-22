@@ -134,7 +134,7 @@ struct FolderContentsView: View {
 
     /// A folder that was never indexed isn't shown as an empty one, and neither
     /// is a missing one that has no items.
-    static func showsItems(of contents: FolderContents) -> Bool {
+    static func showsItems(of contents: OpenFolderContents) -> Bool {
         contents.folder.isMissing
             ? !contents.snapshot.isEmpty
             : contents.folder.indexState != .notIndexed
@@ -202,7 +202,7 @@ struct FolderContentsView: View {
         }
     }
 
-    private func header(_ contents: FolderContents) -> some View {
+    private func header(_ contents: OpenFolderContents) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(contents.folder.displayName)
@@ -303,7 +303,7 @@ struct FolderContentsView: View {
     }
 
     @ViewBuilder
-    private func itemList(_ contents: FolderContents) -> some View {
+    private func itemList(_ contents: OpenFolderContents) -> some View {
         if contents.snapshot.isEmpty {
             Text(contents.folder.indexState == .indexed
                 ? "No supported media items in this folder."
@@ -327,8 +327,7 @@ struct FolderContentsView: View {
                     folderID: contents.folder.id,
                     snapshot: contents.snapshot,
                     snapshotRevision: model.folderSnapshotRevision,
-                    items: contents.items,
-                    states: model.thumbnailStates,
+                    loadedItems: contents.loadedItems,
                     unavailableItemIDs: model.unavailableItemIDs,
                     accessibilityLabel: "Items in \(contents.folder.displayName)",
                     selectedItemID: model.selectedItemID,
@@ -343,8 +342,7 @@ struct FolderContentsView: View {
                     folderID: contents.folder.id,
                     snapshot: contents.snapshot,
                     snapshotRevision: model.folderSnapshotRevision,
-                    items: contents.items,
-                    states: model.thumbnailStates,
+                    loadedItems: contents.loadedItems,
                     unavailableItemIDs: model.unavailableItemIDs,
                     accessibilityLabel: "Filmstrip",
                     selectedItemID: model.selectedItemID,
@@ -356,11 +354,11 @@ struct FolderContentsView: View {
         }
     }
 
-    private func selectedItem(in contents: FolderContents) -> MediaItem? {
+    private func selectedItem(in contents: OpenFolderContents) -> MediaItem? {
         guard let selectedItemID = model.selectedItemID else {
             return nil
         }
-        return contents.items.first { $0.id == selectedItemID }
+        return contents.loadedItems[selectedItemID]
     }
 
     private func selectedItemLabelBar(_ item: MediaItem) -> some View {

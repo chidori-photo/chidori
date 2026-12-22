@@ -2,117 +2,111 @@ import Foundation
 import ChidoriDomain
 import ChidoriServices
 
-/// Paged loading of media item models for visible IDs in the current folder
-/// snapshot. The snapshot is complete, while `folderContents.items` grows by
-/// canonical-order pages as cells request missing IDs.
+/// Loading and releasing the details of photos and videos in the open folder.
+///
+/// The folder's order is complete from the start. The details are read as cells
+/// ask for them, and those not used for longest are released again, so a long
+/// scroll doesn't fill the memory.
 extension AppModel {
-    /// Replaces the displayed folder contents, invalidating pending page loads
-    /// and advancing the snapshot revision so grid selection can re-resolve.
-    /// `outdatedItemIDs` names the items that must be read again when shown.
-    func setFolderContents(
-        _ contents: FolderContents?,
-        outdatedItemIDs: Set<Int64> = []
-    ) {
+    /// Replaces the open folder or its order. Reads that are still running are
+    /// for the earlier one, so their results are dropped. The new revision makes
+    /// the grid show the order and find the selection again.
+    func setFolderContents(_ contents: OpenFolderContents?) {
         itemLoadGeneration += 1
         pendingItemLoads.removeAll()
         queuedItemLoadIDs.removeAll()
         itemLoadFlushTask?.cancel()
         itemLoadFlushTask = nil
-        let previousFolderID = folderContents?.folder.id
         folderContents = contents
-        self.outdatedItemIDs = outdatedItemIDs
         folderSnapshotRevision += 1
-        guard let contents else {
-            itemPositionCache = nil
-            unavailableItemIDs.removeAll()
-            return
-        }
-        updateItemPositionCache(for: contents.snapshot)
-        if previousFolderID != contents.folder.id {
-            unavailableItemIDs.removeAll()
-        } else {
-            let presentIDs = Set(contents.items.map(\.id))
-            unavailableItemIDs.subtract(presentIDs)
-        }
     }
 
     /// Shows contents just read from the catalog.
     ///
     /// When the folder was already open, everything the user has loaded stays:
     /// items beyond the page that was read, thumbnails of unchanged files and
-    /// the selection. Only what left the folder goes away. The kept items may
-    /// have changed too, but reading all of them again would be slow after a
-    /// long scroll. They are marked in `outdatedItemIDs` instead, and each is
-    /// read again when a cell shows or prefetches it. The selected item is read
-    /// right away, because its details are shown even while it is out of view.
+    /// the selection. The kept items may have changed too, but reading all of
+    /// them again would be slow after a long scroll. They are marked as outdated
+    /// instead, and each is read again when a cell shows or prefetches it. The
+    /// selected item is read right away, because its details are shown even
+    /// while it is out of view.
+    ///
+    /// Items that left the folder aren't looked for, which would take long in a
+    /// folder of millions. Nothing shows them anymore, so they are soon released.
     func showFolderContents(_ loaded: FolderContents) {
-        guard let previous = folderContents,
-              previous.folder.id == loaded.folder.id else {
+        let loadedItems: LoadedMediaItems
+        if let previous = folderContents, previous.folder.id == loaded.folder.id {
+            loadedItems = previous.loadedItems
+            loadedItems.markAllOutdated()
+        } else {
             clearThumbnailState()
-            setFolderContents(loaded)
-            return
+            loadedItems = LoadedMediaItems()
         }
-        let positions = itemPositions(for: loaded.snapshot)
-        let readIDs = Set(loaded.items.map(\.id))
-        let kept = previous.items.filter {
-            !readIDs.contains($0.id) && positions[$0.id] != nil
-        }
-        let items = kept.isEmpty
-            ? loaded.items
-            : Self.sortedMediaItems(loaded.items + kept, positions: positions)
-        invalidateChangedThumbnails(previousItems: previous.items, newItems: items)
-        setFolderContents(
-            FolderContents(folder: loaded.folder, snapshot: loaded.snapshot, items: items),
-            outdatedItemIDs: Set(kept.map(\.id))
-        )
+        setFolderContents(OpenFolderContents(
+            folder: loaded.folder,
+            snapshot: loaded.snapshot,
+            loadedItems: loadedItems
+        ))
+        showReadItems(loaded.items)
         guard let selectedItemID else {
             return
         }
-        if positions[selectedItemID] == nil {
+        if !loaded.snapshot.itemIDs.contains(selectedItemID) {
             selectItem(nil)
-        } else if outdatedItemIDs.contains(selectedItemID) {
+            showReadItems([], removing: [selectedItemID])
+        } else {
             loadItemsIfNeeded(ids: [selectedItemID])
         }
     }
 
-    /// Merges items just read from the catalog into the loaded ones, and drops
+    /// Adds items just read from the catalog to the loaded ones, and drops
     /// `goneIDs`, which the catalog no longer has in this folder. A changed file
     /// also loses its thumbnail, so its cell requests a new one.
     func showReadItems(_ read: [MediaItem], removing goneIDs: Set<Int64> = []) {
-        guard let current = folderContents else {
+        guard let loadedItems = folderContents?.loadedItems else {
             return
         }
-        outdatedItemIDs.subtract(read.map(\.id))
-        outdatedItemIDs.subtract(goneIDs)
-        var byID = Dictionary(uniqueKeysWithValues: current.items.map { ($0.id, $0) })
-        var replaced: [MediaItem] = []
-        var changed = false
-        for item in read where byID[item.id] != item {
-            // `updateValue` returns the value it replaced, or nil for a new key.
-            if let old = byID.updateValue(item, forKey: item.id) {
-                replaced.append(old)
+        let changesBefore = loadedItems.changeCount
+        for item in read {
+            if let old = loadedItems.insert(item), !item.isSameFile(as: old) {
+                invalidateThumbnail(for: item.id)
             }
-            changed = true
+        }
+        if !unavailableItemIDs.isEmpty {
+            unavailableItemIDs.subtract(read.map(\.id))
         }
         for id in goneIDs {
-            if let old = byID.removeValue(forKey: id) {
-                replaced.append(old)
-                changed = true
-            }
+            loadedItems.remove(id)
+            invalidateThumbnail(for: id)
         }
-        // Unchanged items don't need another view update.
-        guard changed else {
+        if loadedItems.changeCount != changesBefore {
+            folderContentsVersion += 1
+        }
+        releaseUnusedItems()
+    }
+
+    /// Releases the details that weren't used for longest once there are more
+    /// than `loadedItemLimit`. What is on screen, selected or still loading
+    /// stays, even if that alone is more than the limit. Otherwise a cell would
+    /// go blank and load again, and push out the next one.
+    ///
+    /// A thumbnail goes together with the details. They are what tells whether
+    /// the file changed, so without them an old thumbnail could come back.
+    private func releaseUnusedItems() {
+        guard let loadedItems = folderContents?.loadedItems,
+              loadedItems.count > loadedItemLimit else {
             return
         }
-        invalidateChangedThumbnails(previousItems: replaced, newItems: read)
-        folderContents = FolderContents(
-            folder: current.folder,
-            snapshot: current.snapshot,
-            items: Self.sortedMediaItems(
-                Array(byID.values),
-                positions: itemPositions(for: current.snapshot)
-            )
-        )
+        var kept = visibleItemIDs
+        kept.formUnion(pendingItemLoads)
+        kept.formUnion(queuedItemLoadIDs)
+        kept.formUnion(thumbnailTasks.keys)
+        if let selectedItemID {
+            kept.insert(selectedItemID)
+        }
+        for id in loadedItems.release(downTo: loadedItemLimit, keeping: kept) {
+            invalidateThumbnail(for: id)
+        }
     }
 
     /// The items whose cells the grid and the filmstrip show now.
@@ -124,9 +118,10 @@ extension AppModel {
         return ids
     }
 
-    /// Notes that a cell shows this item, so its thumbnail is released later
-    /// than others.
+    /// Notes that a cell shows this item, so its details and its thumbnail are
+    /// released later than others.
     func noteItemShown(_ id: Int64) {
+        folderContents?.loadedItems.noteUse(of: id)
         if case .loaded = thumbnailStates[id] {
             thumbnailRecency.use(id)
         }
@@ -139,15 +134,7 @@ extension AppModel {
         guard let contents = folderContents, !contents.snapshot.isEmpty else {
             return
         }
-        // `lazy` builds the set on first use, which outdated items never need.
-        lazy var loadedIDs = Set(contents.items.map(\.id))
-        for id in ids where id > 0 {
-            if (!outdatedItemIDs.contains(id) && loadedIDs.contains(id))
-                || pendingItemLoads.contains(id)
-                || unavailableItemIDs.contains(id)
-                || queuedItemLoadIDs.contains(id) {
-                continue
-            }
+        for id in ids where id > 0 && canRequest(id, in: contents) {
             queuedItemLoadIDs.insert(id)
         }
         guard !queuedItemLoadIDs.isEmpty, itemLoadFlushTask == nil else {
@@ -161,33 +148,33 @@ extension AppModel {
         }
     }
 
+    /// Whether an item should be read and no read of it is running. One that
+    /// can't be read isn't tried again until the folder is refreshed.
+    private func canRequest(_ id: Int64, in contents: OpenFolderContents) -> Bool {
+        contents.loadedItems.needsReading(id)
+            && !pendingItemLoads.contains(id)
+            && !unavailableItemIDs.contains(id)
+    }
+
     private func flushQueuedItemLoads() {
         guard let environment, let contents = folderContents else {
             queuedItemLoadIDs.removeAll()
             return
         }
-        let requestedIDs = Array(queuedItemLoadIDs)
+        let requestIDs = queuedItemLoadIDs.filter { canRequest($0, in: contents) }
         queuedItemLoadIDs.removeAll()
-        lazy var loadedIDs = Set(contents.items.map(\.id))
-        let missing = requestedIDs.filter {
-            (outdatedItemIDs.contains($0) || !loadedIDs.contains($0))
-                && !pendingItemLoads.contains($0)
-                && !unavailableItemIDs.contains($0)
-        }
-        guard !missing.isEmpty else {
+        guard !requestIDs.isEmpty else {
             return
         }
         let folderID = contents.folder.id
         let generation = itemLoadGeneration
-        let requestIDs = missing
-        let outdatedRequestIDs = outdatedItemIDs.intersection(requestIDs)
         pendingItemLoads.formUnion(requestIDs)
         let service = environment.getMediaItems
         Task { @MainActor [weak self] in
             let fetched: [MediaItem]
             do {
                 fetched = try await Task.detached(priority: .userInitiated) {
-                    try service.execute(ids: requestIDs)
+                    try service.execute(ids: Array(requestIDs))
                 }.value
             } catch {
                 guard let self, generation == self.itemLoadGeneration else {
@@ -197,7 +184,7 @@ extension AppModel {
                 // Old details are better than none: outdated items stay as they
                 // are, and are read again the next time they are shown.
                 self.unavailableItemIDs.formUnion(
-                    requestIDs.filter { !outdatedRequestIDs.contains($0) }
+                    requestIDs.filter { contents.loadedItems[$0] == nil }
                 )
                 return
             }
@@ -209,11 +196,9 @@ extension AppModel {
                   current.folder.id == folderID else {
                 return
             }
-            // An item that is no longer outdated got newer details while this
+            // An item that no longer needs reading got newer details while this
             // read was running, for example a color label. Keep those.
-            let requested = Set(requestIDs.filter {
-                !outdatedRequestIDs.contains($0) || self.outdatedItemIDs.contains($0)
-            })
+            let requested = requestIDs.filter { current.loadedItems.needsReading($0) }
             let validFetched = fetched.filter {
                 requested.contains($0.id)
                     && $0.folderID == folderID
@@ -222,50 +207,9 @@ extension AppModel {
                     && $0.path.isInside(current.folder.path)
             }
             let foundIDs = Set(validFetched.map(\.id))
-            self.unavailableItemIDs.subtract(foundIDs)
             let goneIDs = requested.subtracting(foundIDs)
             self.unavailableItemIDs.formUnion(goneIDs)
             self.showReadItems(validFetched, removing: goneIDs)
-        }
-    }
-
-    /// Caches the ID-to-position map for one immutable snapshot so lazy page
-    /// loads never rebuild it over the whole folder.
-    private func updateItemPositionCache(for snapshot: MediaIDSnapshot) {
-        if let cache = itemPositionCache, cache.snapshot == snapshot {
-            return
-        }
-        itemPositionCache = (snapshot, Self.makePositionMap(snapshot))
-    }
-
-    private func itemPositions(for snapshot: MediaIDSnapshot) -> [Int64: Int] {
-        if let cache = itemPositionCache, cache.snapshot == snapshot {
-            return cache.positions
-        }
-        updateItemPositionCache(for: snapshot)
-        return itemPositionCache?.positions ?? [:]
-    }
-
-    private static func makePositionMap(_ snapshot: MediaIDSnapshot) -> [Int64: Int] {
-        Dictionary(
-            uniqueKeysWithValues: snapshot.itemIDs.enumerated().map { ($1, $0) }
-        )
-    }
-
-    /// Orders loaded item models by their position in the immutable snapshot,
-    /// so the current sort order holds even while pages load or indexing
-    /// refreshes the snapshot.
-    private static func sortedMediaItems(
-        _ items: [MediaItem],
-        positions: [Int64: Int]
-    ) -> [MediaItem] {
-        items.sorted { lhs, rhs in
-            let left = positions[lhs.id] ?? Int.max
-            let right = positions[rhs.id] ?? Int.max
-            if left != right {
-                return left < right
-            }
-            return lhs.id < rhs.id
         }
     }
 }

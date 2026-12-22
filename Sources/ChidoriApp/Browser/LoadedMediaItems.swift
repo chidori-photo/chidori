@@ -1,0 +1,94 @@
+import Observation
+import ChidoriDomain
+
+/// The details of the open folder's photos and videos that are in memory, by ID.
+///
+/// The model, the grid and the filmstrip share this one object. That is why it
+/// is a class: a struct would be copied for each of them. The order of the folder
+/// isn't known here; it is in the folder's `MediaIDSnapshot`.
+///
+/// `@Observable` lets SwiftUI notice changes. Only `changeCount` is watched, not
+/// the dictionary: a view that reads any item is updated after any change, which
+/// costs the same for ten items as for a hundred thousand.
+@MainActor
+@Observable
+final class LoadedMediaItems {
+    private struct Entry {
+        var item: MediaItem
+        /// The refresh after which the item was read.
+        var refresh: Int
+    }
+
+    @ObservationIgnored private var entries: [Int64: Entry] = [:]
+    @ObservationIgnored private var recency = RecencyList()
+    @ObservationIgnored private var refresh = 0
+    /// Goes up with every change to what the items show.
+    private(set) var changeCount = 0
+
+    init(_ items: [MediaItem] = []) {
+        for item in items {
+            insert(item)
+        }
+    }
+
+    var count: Int { entries.count }
+
+    subscript(id: Int64) -> MediaItem? {
+        // `@Observable` generates `access`. It tells SwiftUI that the view that
+        // is being built depends on this property.
+        access(keyPath: \.changeCount)
+        return entries[id]?.item
+    }
+
+    /// Whether the item has to be read from the catalog: it isn't loaded, or was
+    /// loaded before the last refresh and may have changed since.
+    func needsReading(_ id: Int64) -> Bool {
+        entries[id]?.refresh != refresh
+    }
+
+    /// Adds an item that was just read, or replaces its details. Returns the
+    /// item it replaced.
+    @discardableResult
+    func insert(_ item: MediaItem) -> MediaItem? {
+        recency.use(item.id)
+        let old = entries.updateValue(Entry(item: item, refresh: refresh), forKey: item.id)?.item
+        if old != item {
+            changeCount += 1
+        }
+        return old
+    }
+
+    func remove(_ id: Int64) {
+        recency.remove(id)
+        if entries.removeValue(forKey: id) != nil {
+            changeCount += 1
+        }
+    }
+
+    /// Notes that the item is shown now, so it is released later than others.
+    func noteUse(of id: Int64) {
+        if entries[id] != nil {
+            recency.use(id)
+        }
+    }
+
+    /// Notes that the catalog may have newer details of every item. They stay
+    /// until they are read again.
+    func markAllOutdated() {
+        refresh += 1
+    }
+
+    /// Releases the items that weren't used for the longest time until at most
+    /// `limit` are left, but none of `kept`. Returns the released IDs.
+    func release(downTo limit: Int, keeping kept: Set<Int64>) -> [Int64] {
+        var released: [Int64] = []
+        while entries.count > limit, let id = recency.removeOldest(keeping: kept) {
+            entries.removeValue(forKey: id)
+            released.append(id)
+        }
+        if !released.isEmpty {
+            changeCount += 1
+        }
+        return released
+    }
+}

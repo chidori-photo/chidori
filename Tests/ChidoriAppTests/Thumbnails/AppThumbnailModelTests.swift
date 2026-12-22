@@ -301,7 +301,7 @@ import ChidoriServices
         dateAdded: items[0].dateAdded,
         contentFingerprint: nil
     )
-    model.invalidateChangedThumbnails(previousItems: items, newItems: [changed, items[1]])
+    model.showReadItems([changed, items[1]])
     #expect(model.thumbnailStates[items[0].id] == nil)
     #expect(model.thumbnailStates[items[1].id] != nil)
     #expect(model.selectedItemID == items[0].id)
@@ -524,9 +524,15 @@ private func catalogedPhoto(
 @Test func onlyChangesToTheFileItselfReplaceAThumbnail() throws {
     let before = try catalogedPhoto()
     let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
+    model.setFolderContents(OpenFolderContents(
+        folder: Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed),
+        snapshot: try MediaIDSnapshot(folderID: 1, itemIDs: [before.id]),
+        loadedItems: LoadedMediaItems()
+    ))
     func keepsThumbnail(_ after: MediaItem) -> Bool {
+        model.showReadItems([before])
         model.thumbnailStates[before.id] = .loaded(Data([1]))
-        model.invalidateChangedThumbnails(previousItems: [before], newItems: [after])
+        model.showReadItems([after])
         return model.thumbnailStates[before.id] != nil
     }
 
