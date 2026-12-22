@@ -6,14 +6,16 @@ import Testing
 @Test func everyRoundHasOnePhotoOfEachGroupWithPhotosLeft() throws {
     let sizes = [1_000, 100, 10, 2]
     let schedule = try stratifiedSchedule(sizes: sizes, seed: 1)
-    var start = 0
-    for round in 0..<1_000 {
-        let expected = sizes.indices.filter { sizes[$0] > round }
-        let groups = schedule[start..<start + expected.count]
-        #expect(groups.sorted() == expected, "round \(round)")
-        start += expected.count
+    #expect(groupCounts(schedule, groups: 4) == sizes)
+    #expect(isInRounds(schedule))
+    // The same in the numbers of the scenario.
+    for round in 0..<2 {
+        #expect(schedule[round * 4..<round * 4 + 4].sorted() == [0, 1, 2, 3])
     }
-    #expect(start == schedule.count)
+    for round in 0..<8 {
+        #expect(schedule[8 + round * 3..<8 + round * 3 + 3].sorted() == [0, 1, 2])
+    }
+    #expect(schedule.suffix(900).allSatisfy { $0 == 0 })
 }
 
 @Test func everyPlaceInARoundIsOpenToEveryGroup() throws {

@@ -17,3 +17,23 @@ func groupCounts(_ schedule: some Sequence<Int>, groups: Int) -> [Int] {
     }
     return counts
 }
+
+/// Whether a sequence consists of rounds: each has every group with items left
+/// exactly once. The group sizes are counted from the sequence itself.
+func isInRounds(_ schedule: [Int]) -> Bool {
+    var remaining: [Int: Int] = [:]
+    for group in schedule {
+        remaining[group, default: 0] += 1
+    }
+    var start = 0
+    while start < schedule.count {
+        let expected = Set(remaining.filter { $0.value > 0 }.keys)
+        let round = schedule[start..<min(start + expected.count, schedule.count)]
+        guard round.count == expected.count, Set(round) == expected else { return false }
+        for group in round {
+            remaining[group, default: 0] -= 1
+        }
+        start += expected.count
+    }
+    return true
+}
