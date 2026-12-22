@@ -96,12 +96,6 @@ enum ShuffleText {
     static let seedExplanation =
         "The same photos, settings and seed give the same order. Each folder has its own seed."
 
-    static func unreadablePresets(count: Int) -> String {
-        count == 1
-            ? "1 saved preset can’t be read by this version of chidori. It is kept."
-            : "\(count) saved presets can’t be read by this version of chidori. They are kept."
-    }
-
     static func problem(_ problem: ShufflePresetNameProblem) -> String {
         switch problem {
         case .empty: "Enter a name."

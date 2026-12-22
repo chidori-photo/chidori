@@ -108,9 +108,6 @@ struct ShuffleSettingsView: View {
                 HStack { presetButtons }
                 VStack(alignment: .leading) { presetButtons }
             }
-            if !presets.unreadable.isEmpty {
-                note(ShuffleText.unreadablePresets(count: presets.unreadable.count))
-            }
         }
     }
 
@@ -468,7 +465,7 @@ private struct NameProblemStyle: LabelStyle {
     ShuffleSettingsPreview(.uniform, seedText: "twelve")
 }
 
-#Preview("Named presets, one of them unreadable") {
+#Preview("Named presets") {
     ShuffleSettingsPreview(
         .distributed(by: .captureDay), includesSubfolders: true,
         presets: PreviewFixtures.shufflePresets())

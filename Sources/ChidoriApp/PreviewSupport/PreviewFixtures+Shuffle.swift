@@ -7,9 +7,9 @@ extension PreviewFixtures {
     static let shuffleStrength = ShuffleStrength(0.3)!
     static let shuffleRunLimit = ShuffleRunLimit(3)!
 
-    /// Two presets that the user named, and one that can't be read.
+    /// Two presets that the user named.
     static func shufflePresets() -> ShufflePresets {
-        var presets = ShufflePresets(unreadable: [Data("damaged".utf8)])
+        var presets = ShufflePresets()
         // `try?` ignores an error. A name that is refused would only be missing here.
         _ = try? presets.save(
             ShuffleSettings(
