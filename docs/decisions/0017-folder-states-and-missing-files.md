@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and schema v8
 
-- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4) and new folders inside chosen ones (section 6).
+- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7).
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
@@ -102,7 +102,7 @@ Matching covers the whole library instead of one folder. It runs at the start of
 - A failed listing changes nothing.
 - Marking a folder missing forgets that its subfolders are known.
 
-### 7. Schema v8
+### 7. Schema
 
 | Table | Change | Used by |
 |---|---|---|
@@ -113,18 +113,18 @@ Matching covers the whole library instead of one folder. It runs at the start of
 | `folders` | `is_chosen` | #170 |
 | `index_jobs` | `is_automatic` | #170 |
 | `folders`, `media_items` | `other_name`: the second spelling | #104 |
-| `media_items` | the path is unique only among items that aren't missing | #108, #109 |
+| `media_items` | the name is unique per folder only among items that aren't missing | #108, #109 |
 | `media_items` | index on `file_size`, to find matches | #109, #128 |
 | `media_items` | `replaced_size` and `replaced_hash`, both or neither, with an index: the earlier fingerprint of a replaced photo | #109 |
 | `volumes` | `last_rescan_at` | #111, #112 |
 
-Only `media_items` has to be rebuilt, for its path rule. That is easiest now: no other table refers to it yet, and the first real group isn't indexed.
+These are part of the catalog's first migration. #103 added them as migration v8, on top of seven that were never released. [#177](https://github.com/chidori-photo/chidori/issues/177) replaced all eight with a single one, `v1_names_in_folders`. Since then an item stores only its name, and takes its path and volume from its folder, so a new spelling of a folder changes no item.
 
-**v8 starts with a new catalog.** The existing one is deleted, as #102 describes. Its folders have no last check and its items aren't provisional, so rescans and matching would skip them.
+**It starts with a new catalog.** Older ones are refused without changing them, and are deleted, as #102 describes. Their folders have no last check and their items aren't provisional, so rescans and matching would skip them.
 
 Tested on synthetic catalogs: SQLite accepts the changes and refuses the forbidden combinations. With 1 million items, finding 20,000 moved files among 50,000 provisional ones took 0.9 s.
 
-#103 added the migration. The columns for #109 and #170 came later and are added by those issues. Until the first real group is indexed the migration may still be edited, as #102 describes.
+The columns for #109 and #170 are added by those issues. Until the first real group is indexed, the migration may still be edited, as #102 describes. It then gets a new name that starts with `v1_`, so that catalogs made before the change are refused.
 
 ## What this gives up
 

@@ -60,7 +60,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - **Exit:** a first visit to a large folder fills the screen within 2 seconds; the cache stays under its cap under sustained scrolling, with prefetch and cancellation behaving correctly.
 
 ### M3: Folders and browsing (3–4 weeks)
-**Status:** In progress — tracking is in [issue #64](https://github.com/chidori-photo/chidori/issues/64). Folder and media item color labels (schema v6), folder sort orders and reshuffle (schema v7), and media item browser actions have landed; persisted browser folder, selection and scroll state is implemented on the browser-state branch.
+**Status:** In progress — tracking is in [issue #64](https://github.com/chidori-photo/chidori/issues/64). Folder and media item color labels, folder sort orders and reshuffle, and media item browser actions have landed; persisted browser folder, selection and scroll state is implemented on the browser-state branch.
 - Folder tree (`NSOutlineView`); grid showing subfolders before media items, with a toggle; Not indexed/stale folder states with Index folder and Index remaining actions.
 - Sort by capture date, filename and date added; stable random order with reshuffle.
 - Folder, photo and video color labels.
@@ -155,7 +155,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - Catalog backups: destination [decision 0005](decisions/0005-backup-destination.md), schedule and retention [decision 0014](decisions/0014-backup-schedule-and-retention.md).
 - SMB volume identity: [decision 0013](decisions/0013-volume-identity-on-smb.md).
 - NAS connection checks and time limits: [decision 0016](decisions/0016-nas-connection-checks.md).
-- Folder states, missing and moved files, colliding names, and schema v8: [decision 0017](decisions/0017-folder-states-and-missing-files.md).
+- Folder states, missing and moved files, colliding names, and the catalog changes they need: [decision 0017](decisions/0017-folder-states-and-missing-files.md).
 - SwiftPM `Chidori*` module names: [decision 0006](decisions/0006-swiftpm-module-names.md).
 - Path display spelling, canonical keys and keyword normalization: [decision 0007](decisions/0007-path-and-keyword-normalization.md).
 - Random order and reshuffle: [decision 0008](decisions/0008-random-order.md).
