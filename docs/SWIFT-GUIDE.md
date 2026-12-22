@@ -295,6 +295,16 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 - **`withTaskCancellationHandler`** passes a cancellation on. A task made with `Task { ... }` is independent, so canceling the caller doesn't cancel it by itself.
 - **After every `await`, look again:** another call may have changed the actor's state. `Task.checkCancellation()` right after the work is enough here, because whoever replaces or closes a request also cancels its task.
 
+## Shuffle settings: editing a draft
+
+`ChidoriApp/Browser/Shuffle` has a form that changes nothing until the user applies it:
+
+- **A draft is a value.** `ShuffleSettingsDraft` is a struct with all rules for editing, so tests need no window. The view keeps it in `@State`. SwiftUI sets that from the initializer only when the view first appears, so later updates from the app don't overwrite what the user typed.
+- **`$draft.strategy`** is a `Binding`: it lets a control read and change one property of the draft.
+- **Values in, closures out.** The view gets the presets as a value and reports changes through closures. It doesn't know `AppModel` or `UserDefaults`, so previews and tests can show it with anything.
+- **`tag` in a `Picker`** must have exactly the type of the selection. If the selection is optional, write `.tag(id as ID?)`; otherwise the picker shows nothing as selected, without an error.
+- **`UserDefaults(suiteName:)` with a file path** keeps settings in that file. The tests use it to stay out of `~/Library`.
+
 ## FileManager and filesystem listings
 
 `ChidoriFileSystem/LocalFileSystem.swift` is the read-only M1 filesystem adapter behind the `FileSystem` port:
