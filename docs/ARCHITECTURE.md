@@ -244,6 +244,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Keyword | A nested user term stored in a closure table, identified by ID; duplicate sibling names are allowed, lookup/autocomplete use NFC + case-fold names, and cycle checks guard moves and merges. |
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree, validated in the domain and compiled to SQL in persistence. |
+| Loupe view | (M4) Shows one photo large in the center of the window, in place of the grid. |
 | Edit | (v0.4) Non-destructive crop, rotate, flip or Quick Develop–style adjustment stored in the catalog; originals never change. |
 | Population | (Being built) The items a view can show: those the catalog has in a folder, or in the folder and everything below it. |
 | Shuffle strategy | (Being built) How a population is put in random order: uniform, stratified, weighted, distributed or hierarchical (decision [0019](decisions/0019-shuffle-strategies.md)). |
