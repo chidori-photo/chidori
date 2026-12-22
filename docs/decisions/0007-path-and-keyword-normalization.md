@@ -1,6 +1,6 @@
 # 0007: Path and keyword case and normalization
 
-- **Status:** Accepted — 2026-12-20.
+- **Status:** Accepted — 2026-12-20. [Decision 0017](0017-folder-states-and-missing-files.md) adds how indexing handles colliding names and case-only renames made outside chidori, and lets a missing item share its path with a new one.
 - **Decides:** the Unicode and case handling open decision in [docs/ROADMAP.md](../ROADMAP.md) (domain invariants D4 and D10).
 
 ## Decision

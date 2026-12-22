@@ -1,0 +1,125 @@
+# 0017: Folder states, missing files and schema v8
+
+- **Status:** Proposed — 2026-12-22.
+- **Date:** 2026-12-22
+- **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
+
+## Context
+
+The M1 review found that one bad folder blocks all indexing, and that renaming or moving things on the NAS loses color labels. The issues overlap: #103, #104, #108, #109, #112, #113, #118, #119, #128 and #158 all change folder states or how photos are matched. This decision settles them once.
+
+It builds on [decision 0016](0016-nas-connection-checks.md) for telling an outage from a real change, and on [decision 0009](0009-quick-content-hash.md) for fingerprints.
+
+## Decision
+
+### 1. Folder states stay the same four
+
+`notIndexed`, `indexing`, `indexed` and `stale` remain. Three facts are stored next to the state instead of adding states:
+
+| Fact | Meaning |
+|---|---|
+| Last checked | When an index job or scheduled rescan last finished the folder. Empty means it was never completely indexed |
+| Failure | Why the folder couldn't be read: no permission, unreadable, or too slow. Empty when the last attempt worked |
+| Missing | The folder is gone from the NAS |
+
+Two transitions are new:
+
+- `indexing → notIndexed`: indexing stopped before a folder that was never completely indexed got any items. If it has items or was completely indexed before, it becomes `stale` instead. This is the **stop rule** below.
+- `stale → indexed`: a rescan succeeded.
+
+**Rescans** accept folders that are not missing, are `indexed` or `stale`, and were completely indexed before. So folders recover without user action, and a rescan never indexes a folder the user didn't choose. A disconnect, a stop or quitting the app leaves the state of a rescanned folder unchanged. Only a failure of the folder itself makes it `stale`.
+
+A paused index job doesn't block rescans; only a running one does.
+
+### 2. One bad folder doesn't stop a job
+
+- When a folder fails and the connection check passes, record the failure and continue. Skip everything inside that folder for the rest of the job, also after resuming; those folders follow the stop rule.
+- **A job completes** when no folder in its scope is still `indexing`. Failed folders don't hold it up.
+- **Missing folders are never in scope,** and neither is anything inside them. Queuing and resuming skip them, and they don't count as remaining or in a folder's mark (#158).
+- After five failed folders in a row, interrupt the job, even if the connection check passes. The five stay recorded as failed.
+- **Resuming skips failed folders.** Otherwise the same five would stop it every time. Queuing a job clears the failure of every folder in its scope first. Retry queues the failed folders, and is offered when no job is active.
+- Everything that isn't about one folder, such as a full disk or damaged catalog data, still interrupts the job.
+- **Abandoning a job deletes it.** Its folders follow the stop rule. Only a queued or interrupted job can be abandoned.
+- A folder found by a job is in its scope even if the tree already listed it as `notIndexed`, so the job indexes it too.
+
+### 3. Missing files and folders
+
+A folder's contents are compared with the catalog in the same way by index jobs and rescans.
+
+- An absent file or folder is marked missing only after its own lookup, as decision 0016 requires. "Not found" counts, and so does finding something of another kind under that name, such as a file where a folder was.
+- **A folder is found missing** when its parent is listed, or when listing the folder itself finds nothing there. If decision 0016 can't confirm it, because nothing has been indexed yet, it is recorded as failed (`unreadable`) instead.
+- **A missing folder** takes everything inside it along, folders and items, in one transaction. No further lookups are needed below it. An `indexed` folder becomes `stale`; one that was `indexing` follows the stop rule.
+- Nothing is deleted: items, labels and IDs stay.
+- **Coming back.** Every scheduled rescan looks up each missing folder whose parent isn't missing. If it is there again, it is no longer missing, it is rescanned if it was completely indexed before, and the missing folders inside it are looked up in the same way. Listing the parent brings it back too.
+- **A missing item comes back** only if a file at its path has the same size and, to the second, the same modification time. If another item took its place meanwhile, that one becomes missing, without the lookup, because its file was replaced. Any other file there becomes a new item next to the missing one, and matching (section 4) decides whether it is the same photo. Camera file names repeat, so a new `IMG_0001.JPG` must not get the label of an earlier one.
+- **The tree** shows a missing folder only if it, or something inside it, has a color label or items. Otherwise it is hidden.
+- The root folder is never marked missing. If it can't be found, that is reported as a volume problem.
+
+### 4. Recognizing moved and renamed files
+
+Matching covers the whole library instead of one folder. It runs at the start of every scheduled rescan, for what earlier ones left over, and again when it finishes or reaches the hashing limit. It replaces the matching inside a single folder.
+
+- **Every newly created item is provisional**, whether an index job or a rescan created it. It stays provisional until it has a fingerprint and was compared. Empty files are never provisional and never matched.
+- A provisional item is compared with all other items that have the same size and fingerprint. The **candidates** are those that are missing, not counting missing items that are provisional themselves and have no color label.
+- An item that still counts as present is looked up on the NAS first. This way it doesn't matter which of the two folders was rescanned first. If its file is gone, it is marked missing and is a candidate; if it is there, it is just a copy and doesn't count.
+- **It is a move** when there is exactly one candidate, and exactly one provisional item that isn't missing has the fingerprint. The candidate takes over the new path and technical details, keeps its ID, color label, date added and random key, and the provisional item is removed, all in one transaction.
+- If only the new item has a color label, the kept item takes it over. If both have different labels, they aren't matched and both stay.
+- Without exactly one match, the new items become ordinary ones.
+- Wait for the next pass if a lookup couldn't be trusted, or if another provisional item of the same size hasn't been hashed yet. A file that was tried and couldn't be hashed doesn't hold up others.
+
+**Hashing** is limited to 50,000 files per pass, about one group, counting failed attempts. The number may change once #112 has measured it. No progress is stored: whatever has no fingerprint is still to do. Folders are checked in the order of their last check, oldest first, so a stopped pass continues with the folders it didn't reach.
+
+**Taking turns.** Opening a folder or starting an index job doesn't wait for a scheduled rescan to finish: the rescan gives way between folders, and while hashing between files. The user can stop it at the same points. What it already hashed is kept.
+
+**The time of the last scheduled rescan** is saved with the volume when a pass finishes or reaches the hashing limit, not when it is stopped or loses the connection. A new catalog has none, so its first rescan is due.
+
+### 5. Names that differ only by case or Unicode form
+
+- **Two such names in one listing:** use one, and store the other spelling with it so the user can see the pair. Keep the spelling the catalog has, or else take the first in byte order. The job continues. The stored spelling is cleared once a listing no longer shows both.
+- **Only one name, but spelled differently than in the catalog:** it is the same path, because the share ignores case. Update the spelling, and treat the file or folder like one whose name didn't change. For a folder, also update the spelling of everything below it.
+- A rename keeps IDs, labels, dates added and random keys.
+
+### 6. Subfolders of folders that aren't indexed
+
+Expanding a folder stores its subfolders as `notIndexed`, and that its subfolders are known (#158). Index jobs and rescans store the same when they list a folder.
+
+- Expanding shows the stored subfolders at once and lists the folder again in the background, following sections 3 and 5.
+- A failed listing changes nothing.
+- Marking a folder missing forgets that its subfolders are known.
+
+### 7. Schema v8
+
+| Table | Change | Used by |
+|---|---|---|
+| `folders` | `last_checked_at` | #112, #113, #119 |
+| `folders` | `failure`: `permissionDenied`, `unreadable`, `timedOut`; only with `notIndexed` or `stale` | #103 |
+| `folders` | `is_missing`: never for the root; only with `notIndexed` or `stale` | #108 |
+| `folders` | `subfolders_known` | #158 |
+| `folders`, `media_items` | `other_name`: the second spelling | #104 |
+| `media_items` | the path is unique only among items that aren't missing | #108, #109 |
+| `media_items` | index on `file_size`, to find matches | #109, #128 |
+| `volumes` | `last_rescan_at` | #111, #112 |
+
+Only `media_items` has to be rebuilt, for its path rule. That is easiest now: no other table refers to it yet, and the first real group isn't indexed.
+
+**v8 starts with a new catalog.** The existing one is deleted, as #102 describes. Its folders have no last check and its items aren't provisional, so rescans and matching would skip them.
+
+Tested on synthetic catalogs: SQLite accepts the changes and refuses the forbidden combinations. With 1 million items, finding 20,000 moved files among 50,000 provisional ones took 0.9 s.
+
+The first issue implemented, #103, adds the whole migration. Until the first real group is indexed it may still be edited, as #102 describes.
+
+## What this gives up
+
+- **A label is only safe from moves once its photo has a fingerprint.** Scheduled rescans add them, up to 50,000 per pass, and again after a file changes. A photo moved before that becomes missing, with its label, and a new item appears.
+- **Replacing a file under the same name keeps the label,** because it can't be told apart from editing the photo in another app. This includes swapping two names, and moving a photo away and putting another with the same name in its place before a rescan notices.
+- **Copying a photo and deleting the original later** isn't recognized as a move if a scheduled rescan ran in between. The label stays with the missing item.
+- **A renamed folder has to be indexed again by the user** before its photos get their labels back, because new folders are never indexed silently (D19).
+- **A folder's own color label doesn't follow a rename**, except a change of case. The missing folder stays visible with its label, so the user can set it on the new one.
+- **Missing items stay in the catalog** until v0.3 adds relinking and removal.
+- **Folders that were never completely indexed aren't retried automatically** after a failure. The others are tried again by every scheduled rescan.
+
+## Alternatives not chosen
+
+- **New folder states such as `failed` or `missing`.** Every combination would need its own state, for example failed but indexed before.
+- **Recognizing renamed folders directly.** File IDs over SMB haven't been checked, and matching the files already restores the labels that matter most.
+- **Treating a file whose case and content both changed as a conflict.** The old item can't be confirmed missing on a share that ignores case, and the photo would disappear from the app until the user renames it.
