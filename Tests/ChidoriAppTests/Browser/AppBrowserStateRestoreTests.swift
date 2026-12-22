@@ -4,6 +4,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
+// Steps for the scenarios in features/browsing/browser-state.feature.
+
 private struct BrowserStateDecoder: ImageDecoder {
     func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
         try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
@@ -428,6 +430,7 @@ private func copyStateEnvironment(
     _ environment: AppEnvironment,
     catalogStore: (any CatalogStore)? = nil,
     getLibrarySnapshot: GetLibrarySnapshot? = nil,
+    getLibraryFolders: GetLibraryFolders? = nil,
     getFolderContentsPage: GetFolderContentsPage? = nil,
     getMediaItems: GetMediaItems? = nil
 ) -> AppEnvironment {
@@ -440,7 +443,7 @@ private func copyStateEnvironment(
         getIndexCoverage: environment.getIndexCoverage,
         getVolumeStatus: environment.getVolumeStatus,
         getLibrarySnapshot: getLibrarySnapshot ?? environment.getLibrarySnapshot,
-        getLibraryFolders: environment.getLibraryFolders,
+        getLibraryFolders: getLibraryFolders ?? environment.getLibraryFolders,
         getFolderContents: environment.getFolderContents,
         getFolderContentsPage: getFolderContentsPage ?? environment.getFolderContentsPage,
         getMediaItems: getMediaItems ?? environment.getMediaItems,
@@ -507,6 +510,100 @@ private func copyStateEnvironment(
     #expect(mismatchedModel.selectedItemID == nil)
     #expect(mismatchedModel.gridScrollRestore == nil)
     #expect(mismatchedModel.browserError == nil)
+}
+
+@MainActor
+@Test func relaunchReadsTheFolderListOnceAndRestoresAFolderWithANewID() async throws {
+    let library = try await makeBrowserStateLibrary()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let a = try #require(library.itemsByName["a.jpg"])
+    let b = try #require(library.itemsByName["b.jpg"])
+    let gridAnchor = BrowserScrollAnchor(
+        itemID: b.id,
+        itemCanonicalKey: b.path.canonicalKey,
+        offsetX: 0,
+        offsetY: 24
+    )
+    let filmstripAnchor = BrowserScrollAnchor(
+        itemID: a.id,
+        itemCanonicalKey: a.path.canonicalKey,
+        offsetX: 6,
+        offsetY: 0
+    )
+    // The second ID now belongs to another folder, as after a catalog rebuild.
+    for savedFolderID in [library.photos.id, library.root.id] {
+        let store = BrowserStateStore.ephemeral(initial: savedState(
+            library: library,
+            folderID: savedFolderID,
+            selectedItemID: b.id,
+            selectedItemCanonicalKey: b.path.canonicalKey,
+            gridScroll: gridAnchor,
+            filmstripScroll: filmstripAnchor
+        ))
+        let probe = BrowserReadProbe(base: library.environment.catalogStore)
+        let environment = copyStateEnvironment(
+            library.environment,
+            getLibraryFolders: GetLibraryFolders(store: probe)
+        )
+        let model = makeBrowserStateModel(environment: environment, store: store)
+
+        await model.start()
+
+        #expect(probe.folderListReads == 1)
+        #expect(model.selectedFolderID == library.photos.id)
+        #expect(model.folderContents?.folder.id == library.photos.id)
+        #expect(model.selectedItemID == b.id)
+        #expect(model.gridScrollRestore?.anchor == gridAnchor)
+        #expect(model.filmstripScrollRestore?.anchor == filmstripAnchor)
+        #expect(model.browserError == nil)
+    }
+}
+
+@MainActor
+@Test func relaunchForgetsAPlaceThatIsGoneAndShowsTheRootAfterOneRead() async throws {
+    let library = try await makeBrowserStateLibrary()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let photosID = library.photos.id
+    let gonePlaces = [
+        savedState(library: library, folderID: photosID, folderCanonicalKey: "library/missing"),
+        savedState(library: library, folderID: photosID, volumeIdentityKey: "elsewhere/other"),
+        savedState(library: library, folderID: photosID, rootCanonicalKey: "other"),
+    ]
+    for saved in gonePlaces {
+        let store = BrowserStateStore.ephemeral(initial: saved)
+        let probe = BrowserReadProbe(base: library.environment.catalogStore)
+        let environment = copyStateEnvironment(
+            library.environment,
+            getLibraryFolders: GetLibraryFolders(store: probe)
+        )
+        let model = makeBrowserStateModel(environment: environment, store: store)
+
+        await model.start()
+
+        #expect(probe.folderListReads == 1)
+        #expect(model.selectedFolderID == library.root.id)
+        #expect(model.folderContents?.folder.id == library.root.id)
+        #expect(model.browserError == nil)
+        #expect(store.load() == nil)
+    }
+}
+
+@MainActor
+@Test func relaunchWithoutARootFolderKeepsTheSavedPlace() async throws {
+    let library = try await makeBrowserStateLibrary()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let saved = savedState(library: library, folderID: library.photos.id)
+    let store = BrowserStateStore.ephemeral(initial: saved)
+    let emptyEnvironment = try makeTestEnvironment(
+        databaseURL: library.directory.appendingPathComponent("Empty/catalog.sqlite")
+    )
+    let model = makeBrowserStateModel(environment: emptyEnvironment, store: store)
+
+    await model.start()
+
+    #expect(model.selectedFolderID == nil)
+    #expect(model.browserError == nil)
+    #expect(store.load() == saved)
 }
 
 @MainActor

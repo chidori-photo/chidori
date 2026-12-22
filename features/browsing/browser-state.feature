@@ -3,19 +3,27 @@ Feature: Remember the last folder, selection and scroll position
   grid and filmstrip scrolled back where the user left them.
 
   @ui
-  Scenario: Relaunch restores a valid folder, selected item and scroll anchors
-    Given a saved browser state for the catalog volume and root
-    And the saved folder and selected item still exist
-    When the app model starts again
-    Then the saved folder and item are selected
-    And the saved grid and filmstrip scroll anchors are queued for restore
+  Scenario: Reopening the library returns me to where I left off
+    Given I left the library in a folder with an item selected
+    And I had scrolled the grid and the filmstrip
+    When I open chidori again
+    Then I see that folder with the same item selected
+    And the grid and filmstrip are scrolled where I left them
+    And I don't wait longer than when the library opens on the root folder
 
   @ui
-  Scenario: Missing, corrupt or mismatched saved state falls back cleanly
-    Given saved state that is corrupt, from another catalog, or points at a missing folder
-    When the app model starts
-    Then it falls back to the default root folder with no error banner
-    And no scroll anchors are restored
+  Scenario: The remembered folder is found again after the catalog was rebuilt
+    Given I left the library in a folder
+    And the catalog was rebuilt and still has that folder
+    When I open chidori again
+    Then I see that folder
+
+  @ui
+  Scenario: A remembered place that is gone opens the root folder
+    Given the remembered place is unreadable, in another library, or a folder that no longer exists
+    When I open chidori again
+    Then I see the root folder with no error
+    And nothing is selected and the grid starts at the top
 
   @ui
   Scenario: Missing items drop only the invalid selection or scroll anchors
