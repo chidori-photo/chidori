@@ -18,9 +18,9 @@ struct ShuffleProgressView: View {
             Button("Cancel", action: onCancel)
                 .controlSize(.small)
                 .keyboardShortcut(.cancelAction)
-                .help("Keep what was shown before (Esc)")
+                .help("Stop shuffling (Esc)")
                 .accessibilityLabel("Cancel Shuffling")
-                .accessibilityHint("Keeps what was shown before.")
+                .accessibilityHint("Stops shuffling.")
         }
         // VoiceOver reads the text and the button as parts of one group.
         .accessibilityElement(children: .contain)
