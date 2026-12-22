@@ -22,7 +22,7 @@
 | Ordered how? | The shuffle strategy |
 | Until when? | The ordering session |
 
-The strategies are pure functions in `ChidoriDomain`. They receive item IDs and a group for each, and know nothing about folders, the catalog or the browser.
+The strategies are pure functions in `ChidoriDomain`. They receive item IDs and a group for each, and know nothing about folders, the catalog or the browser. The input names the criterion its groups were made for, and a configuration with another one is refused. The input of a uniform shuffle has no groups.
 
 **Missing items** aren't shuffled in. They follow at the end, shuffled among themselves, so that a renamed folder's old entries don't fill the first screen with empty tiles.
 
@@ -38,11 +38,11 @@ The strategies are pure functions in `ChidoriDomain`. They receive item IDs and 
 | Distributed | Spreads each group over the whole order | O(N log N) |
 | Hierarchical | Stratified at every level of a folder tree | O(N · D) |
 
-All need O(N + G) memory. The times for stratified and hierarchical hold because an exhausted group leaves the list that is shuffled for each round.
+All need O(N + G) memory. The times for stratified and hierarchical hold because an exhausted group leaves the list that is shuffled for each round. Sorting the input first (section 5) adds O(N log N) and often takes longer than the shuffle. Both can be canceled.
 
 - **Equal early representation isn't equal probability.** Stratified guarantees one item per group and round. Weighted with strength 1 only gives every group the same chance at each pick. Distributed guarantees neither: a small group may first appear late.
-- **Weighted:** weights are integers, because sums of fractions drift after many changes: the remaining count at strength 0, 1 at strength 1, and otherwise the formula times 2²⁰, rounded, but at least 1. An exhausted group weighs 0. A Fenwick tree holds the weights, so a pick doesn't visit every group.
-- **Distributed:** item `k` of a group with `n` items, already shuffled, gets the position `(k + u) / n`, with `u` random in `0..<1` and drawn again for each item. Sorting by position gives the order; ties go by the group's place in canonical order, then by `k`. On this scale any two neighbors in a group are less than `2 / n` apart, and no stretch of length `1 / n` holds more than two. The place in the final order follows that scale only approximately.
+- **Weighted:** weights are integers, because sums of fractions drift after many changes. At every strength, the weight is the formula in units of 2⁻²⁰: multiplied by 2²⁰ and rounded. So strength 0 is exactly the remaining count times 2²⁰, and strength 1 is 2²⁰ for every group. The unit doesn't change the chances, but it does change which order a seed gives. An exhausted group weighs 0. A Fenwick tree holds the weights, so a pick doesn't visit every group.
+- **Distributed:** item `k` of a group with `n` items, already shuffled, gets the position `(k + u) / n`, with `u` random in `0..<1` and drawn again for each item. Sorting by position gives the order; ties go by the group's place in canonical order, then by `k`. On this scale any two neighbors in a group are less than `2 / n` apart, and no stretch of length `1 / n` holds more than two. The place in the final order differs from that scale by less than the number of groups, so gaps there can be longer than `2 / n`.
 - **Hierarchical:** the branches of a folder are its subfolders plus, if it has any, its own items as one more branch. Each level runs its own rounds over the branches that aren't exhausted. Branches without eligible items don't take part. The tree starts at the open folder.
 
 ### 3. Grouping criteria
@@ -64,10 +64,11 @@ Ratings, keywords, collections and camera data are added with the features that 
 
 An optional limit prefers no more than `L` consecutive items from the same group. For a hierarchical shuffle, that is the item's own folder.
 
-- It follows the strategy's order and takes the next item of another group when the limit is reached.
-- It also looks at what is left. With `m` items in the largest remaining group and `r` in all others, it takes from the largest group while `m > L · r`. Otherwise the others would be used up early and the order would end in one long run.
-- If the limit can't be held, it becomes `⌈m / (r + 1)⌉`.
-- It never drops or repeats an item, and takes O(log G) per item.
+- `m` is the number of items left in the largest remaining group, `r` the number in all others.
+- **While the limit can be held** (`m ≤ L · (r + 1)`), each pick takes the first item in the strategy's order whose group may continue, but one of the largest group if `m > L · r`. Otherwise the others would be used up early and the order would end in one long run. A limit that can be held at the start holds to the end.
+- **When it can't,** runs are only capped at `⌈m / (r + 1)⌉`, recalculated at every pick. Nothing is moved forward, because that would undo the strategy's balance from the first photo on.
+- So the limit has no effect where a strategy leaves one large group for the end, as stratified does with 1,000, 100, 10 and 2 items. In rare cases a run gets somewhat longer than without a limit.
+- It never drops or repeats an item, and takes constant time per item.
 
 It isn't offered for uniform shuffle, because the result would no longer be uniform, and it weakens the guarantees of the other strategies: a round may overlap the next one.
 
@@ -77,7 +78,7 @@ It isn't offered for uniform shuffle, because the result would no longer be unif
 - Randomness comes from the existing `SplitMix64`. Numbers in a range are drawn without modulo bias. Neither Swift's `Hasher` nor the order of a `Set` or `Dictionary` is used.
 - This holds across launches on one Mac. For a weighted strength between 0 and 1, `pow` may round differently in another version of macOS. After the catalog is rebuilt, items have new IDs, so the order changes.
 - A change that alters any result raises the algorithm version. Only the current version is implemented; an order saved with an older one is made anew with the same seed.
-- With other items, the same seed gives another order.
+- With other items, the same seed gives another order. Items added to an open view are shuffled with numbers made from the seed and all their IDs, so each batch has its own pattern.
 
 ### 6. Ordering sessions
 
@@ -90,14 +91,14 @@ A session is one established order with its population, configuration and seed.
 | Other strategy, criterion, strength or run limit | New session, same seed |
 | Subfolders shown or hidden | New session, same seed |
 | Items added while the view is open | They follow at the end, shuffled uniformly among themselves |
-| Items that leave the population while the view is open | They disappear; the others stay in order |
+| Items that leave the population while the view is open | They disappear; the others stay in order. One that comes back follows at the end |
 | An item's date, label, missing state or folder changes within the population | None |
 | Indexing of a folder in the population ends | Computed once more from the seed, if items were added |
 | The view is opened again | Computed again from the seed: unchanged items give the same order, otherwise everything is balanced again |
 
 New items go to the end so that the photos in view don't jump while indexing adds more. The end of indexing is the exception: an order that started with the first few hundred photos would otherwise follow the order of indexing.
 
-- **A refresh never starts a session.** It only adds and removes items. If the first order is still being computed, it waits for that. So polling every 400 ms can't keep a slow computation from finishing.
+- **A refresh never starts a session.** It only adds and removes items, and passes on just those changes. Comparing the whole library every 400 ms would take about as long. If the first order is still being computed, it waits for that. So polling every 400 ms can't keep a slow computation from finishing.
 - The whole order is computed once, off the main thread, and paging reads from it. A newer request cancels an older one, whose result is dropped.
 - **Seeds:** each folder has its own, so reshuffling one leaves the others alone. The catalog stores the seed of a folder that was reshuffled; the others derive theirs from the folder's ID.
 - **Configuration:** one for the app, like the sort order today, with named presets. Both are kept in the settings as versioned JSON. An unreadable one falls back to uniform.

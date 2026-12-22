@@ -19,31 +19,31 @@ Requested by the maintainer on 2026-12-22, ahead of the roadmap's order. The des
 - [x] Decision record with semantics, guarantees and limits
 - [x] Independent review of the design
 - [x] Glossary terms in `docs/ARCHITECTURE.md`
-- [ ] Scenarios in `features/browsing/shuffle.feature`
+- [x] Scenarios in `features/browsing/shuffle.feature`
 
 ## Phase 2: Uniform shuffle (`ChidoriDomain`)
 
-- [ ] Unbiased random numbers in a range, with fixed expected values
-- [ ] Shuffle input that sorts items and groups first and refuses repeated IDs
-- [ ] Shuffle configuration that can't hold an invalid combination
-- [ ] Uniform shuffle: every item once, reproducible, position frequencies
+- [x] Unbiased random numbers in a range, with fixed expected values
+- [x] Shuffle input that sorts items and groups first and refuses repeated IDs
+- [x] Shuffle configuration that can't hold an invalid combination
+- [x] Uniform shuffle: every item once, reproducible, position frequencies
 
 ## Phase 3: Groups and stratified shuffle (`ChidoriDomain`)
 
-- [ ] Groups per criterion, including items without a value
-- [ ] Exclusive assignment for overlapping groups
-- [ ] Stratified shuffle: rounds, exhausted groups, no bias by group order
+- [x] Groups per criterion, including items without a value
+- [x] Exclusive assignment for overlapping groups
+- [x] Stratified shuffle: rounds, exhausted groups, no bias by group order
 
 ## Phase 4: The other strategies (`ChidoriDomain`)
 
-- [ ] Weighted: both ends, values between them, many groups
-- [ ] Distributed: spacing guarantees
-- [ ] Hierarchical: branches, own items, empty branches, deep trees, cycles refused
-- [ ] Limit on runs
-- [ ] Missing items at the end
-- [ ] Generated cases for the rules all strategies share
-- [ ] Golden orders for algorithm version 1
-- [ ] Benchmark with 1,000 to 1,000,000 items, balanced and skewed
+- [x] Weighted: both ends, values between them, many groups
+- [x] Distributed: spacing guarantees
+- [x] Hierarchical: branches, own items, empty branches, deep trees, cycles refused
+- [x] Limit on runs
+- [x] Missing items at the end
+- [x] Generated cases for the rules all strategies share
+- [x] Golden orders for algorithm version 1
+- [x] Benchmark with 1,000 to 1,000,000 items, balanced and skewed
 
 ## Phase 5: Sessions and the catalog (`ChidoriServices`, `ChidoriPersistence`)
 
