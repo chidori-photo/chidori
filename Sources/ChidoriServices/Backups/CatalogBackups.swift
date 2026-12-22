@@ -112,7 +112,19 @@ public actor CatalogBackups {
     /// and the files in the earlier folder stay.
     /// - Throws: `BackupFolderError`, or what the catalog throws.
     public func setFolder(_ folder: FolderLocation) throws {
-        // Not implemented yet.
+        guard folder.volumeIdentity.kind == .network else {
+            throw BackupFolderError.onThisMac
+        }
+        if let library = try library(), library.contains(folder) {
+            throw BackupFolderError.insideLibrary
+        }
+        failure = nil
+        guard folder != settings.loadFolder() else {
+            return
+        }
+        knownBackup = nil
+        settings.saveFolder(folder)
+        settings.saveHistory(CatalogBackupHistory(folderChosen: now))
     }
 
     /// Whether it is time for the daily backup. Ask every few minutes: that way a
@@ -139,6 +151,11 @@ public actor CatalogBackups {
             result = .success(try await makeBackup(of: library, in: folder))
         } catch {
             result = .failure(error as? CatalogBackupError ?? .nasFailed)
+        }
+        // The user may have chosen another folder meanwhile. This says nothing
+        // about that one.
+        guard settings.loadFolder() == folder else {
+            return
         }
         switch result {
         case .success(let time):
@@ -194,8 +211,14 @@ public actor CatalogBackups {
 
     /// Returns when the backup was made.
     private func makeBackup(of library: Library, in location: FolderLocation) async throws -> Date {
-        // Not implemented yet: the backup folder's own volume.
-        let volume = library.volume
+        // The library can have been added after the folder was chosen.
+        guard !library.contains(location) else {
+            throw CatalogBackupError.folderInsideLibrary
+        }
+        // The backup folder can be on another volume than the library. The
+        // catalog doesn't know that volume, so it has no ID there. Finding its
+        // mount only takes the identity.
+        let volume = Volume(id: 0, identity: location.volumeIdentity)
         let connection = self.connection
         // Without an answer to this, the volume can't be reached either.
         guard let mount = try? await reader.read({ connection.currentMount(of: volume) }),
@@ -314,6 +337,14 @@ public actor CatalogBackups {
         guard let current = try? await reader.read({ connection.currentMount(of: volume) }),
               current == folder.mount else {
             return false
+        }
+        guard volume.identity == library.volume.identity else {
+            guard let knownBackup,
+                  let file = try? RelativePath(folder.path.displayPath + "/" + knownBackup.fileName) else {
+                return true
+            }
+            // Gone together with a folder that was renamed, it proves nothing.
+            return await read(file, on: folder.mount) != .failed
         }
         var generator = SplitMix64(seed: UInt64.random(in: .min ... .max))
         // A file may be gone, so try up to three.

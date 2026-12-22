@@ -186,12 +186,18 @@ public struct SystemBackupFileStore: BackupFileStore {
         // `O_NOFOLLOW_ANY` refuses a symlink anywhere in the path, which could
         // lead into the library or to the Mac.
         let descriptor = openat(
-            top, folder.path.displayPath, O_RDONLY | O_DIRECTORY | O_CLOEXEC
+            top, folder.path.displayPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC
         )
         guard descriptor >= 0 else {
-            throw Self.error(errno) // Not implemented yet: a missing folder.
+            throw errno == ENOENT || errno == ENOTDIR
+                ? CatalogBackupError.folderMissing
+                : Self.error(errno)
         }
         defer { close(descriptor) }
+        // Another volume could be mounted somewhere inside this one.
+        guard Self.sessionID(of: descriptor) == folder.mount.sessionID else {
+            throw CatalogBackupError.folderMissing
+        }
         return try body(descriptor)
     }
 
