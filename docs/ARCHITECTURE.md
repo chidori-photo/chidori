@@ -241,6 +241,13 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree, validated in the domain and compiled to SQL in persistence. |
 | Edit | (v0.4) Non-destructive crop, rotate, flip or Quick Develop–style adjustment stored in the catalog; originals never change. |
+| Population | (Being built) The items a view can show: those the catalog has in a folder, or in the folder and everything below it. |
+| Shuffle strategy | (Being built) How a population is put in random order: uniform, stratified, weighted, distributed or hierarchical (decision [0019](decisions/0019-shuffle-strategies.md)). |
+| Grouping criterion | (Being built) What a shuffle balances, such as folder, capture year, color label or kind. |
+| Stratum | (Being built) The items of a population that share one value of the grouping criterion. Called a group in the app. |
+| Shuffle configuration | (Being built) A strategy with its criterion and settings. A saved one with a name is a shuffle preset. |
+| Shuffle seed | (Being built) The number that makes a shuffle repeatable. |
+| Ordering session | (Being built) One established random order with its population, configuration and seed. It lasts until the user or a listed event replaces it. |
 | Random key | A deterministic 63-bit non-negative SplitMix64 key stored per item for stable random order (`ORDER BY random_key, id`); reshuffle regenerates the current result set. |
 | Thumbnail | An on-demand JPEG preview (512 px longest side) cached as a sharded local file within the user-set size cap, keyed by an immutable versioned cache key. Disposable; never in the catalog or backups. |
 | Thumbnail spec | The versioned format definition for a thumbnail: baseline JPEG, maximum pixel size, JPEG quality and renderer version. A spec change produces new cache keys. |
