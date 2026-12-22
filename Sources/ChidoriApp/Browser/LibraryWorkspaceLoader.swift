@@ -74,8 +74,8 @@ enum LibraryWorkspaceLoader {
         sortOrder: FolderSortOrder,
         refreshing refresh: BrowserRefresh,
         restoring savedState: PersistedBrowserState? = nil
-    ) throws -> LoadedWorkspace {
-        let snapshot = try environment.getLibrarySnapshot.execute()
+    ) async throws -> LoadedWorkspace {
+        let snapshot = try await environment.getLibrarySnapshot.execute()
         guard snapshot.rootFolder != nil else {
             return LoadedWorkspace(
                 snapshot: snapshot,

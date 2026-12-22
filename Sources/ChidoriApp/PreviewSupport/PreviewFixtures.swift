@@ -87,7 +87,7 @@ enum PreviewFixtures {
         using environment: AppEnvironment,
         selection: FolderChoice = .photos
     ) throws -> AppModel {
-        let snapshot = try environment.getLibrarySnapshot.execute()
+        let snapshot = try snapshot(of: environment)
         let rows = try environment.getLibraryFolders.execute()
         guard let selectedID = folderID(for: selection, in: rows) else {
             throw PreviewFixtureError.missingFolder(selection.rawValue)
@@ -331,10 +331,25 @@ enum PreviewFixtures {
         }
     }
 
+    /// Previews are built without `await`, so they can't use
+    /// `GetLibrarySnapshot`, which looks up the volume in the background.
+    private static func snapshot(of environment: AppEnvironment) throws -> LibrarySnapshot {
+        let root = try environment.catalogStore.rootFolder()
+        return LibrarySnapshot(
+            rootFolder: root,
+            coverage: try environment.getIndexCoverage.execute(),
+            volumeStatus: VolumeStatus(
+                volumeID: root?.volumeID ?? 1,
+                identity: try makeVolumeIdentity(),
+                availability: .available
+            )
+        )
+    }
+
     static func snapshot(includePartialFolders: Bool = true) -> LibrarySnapshot {
         do {
             let environment = try makeEnvironment(includePartialFolders: includePartialFolders)
-            return try environment.getLibrarySnapshot.execute()
+            return try snapshot(of: environment)
         } catch {
             return LibrarySnapshot(rootFolder: nil, coverage: nil, volumeStatus: nil)
         }

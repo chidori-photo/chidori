@@ -39,7 +39,7 @@ import ChidoriServices
     #expect(coverageBefore.notIndexedFolderCount == 1)
     #expect(coverageBefore.activeJob == nil)
 
-    let status = try environment.getVolumeStatus.execute()
+    let status = try await environment.getVolumeStatus.execute()
     #expect(status.availability == .available)
     #expect(status.identity == identity)
 

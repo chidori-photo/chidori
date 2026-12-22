@@ -6,7 +6,7 @@ import ChidoriServices
 @testable import ChidoriApp
 
 @MainActor
-@Test func previewFixturesBuildInMemoryLabeledLibrary() throws {
+@Test func previewFixturesBuildInMemoryLabeledLibrary() async throws {
     let model = PreviewFixtures.makeModel()
     #expect(model.hasStarted)
     #expect(model.folderRows.count >= 3)
@@ -56,7 +56,7 @@ import ChidoriServices
     let environment = try PreviewFixtures.makeEnvironment()
     let root = try #require(try environment.catalogStore.rootFolder())
     #expect(root.id == 1)
-    let status = try environment.getVolumeStatus.execute()
+    let status = try await environment.getVolumeStatus.execute()
     #expect(status.availability == .available)
 }
 
