@@ -105,7 +105,7 @@ enum PreviewFixtures {
         model.phase = .ready(environment)
         model.libraryState = .ready(snapshot)
         model.currentSnapshot = snapshot
-        model.folderRows = rows
+        model.folderList = FolderList(rows: rows)
         model.selectedFolderID = selectedID
         model.folderContents = contents
         model.folderSnapshotRevision = 1
@@ -214,11 +214,11 @@ enum PreviewFixtures {
                 snapshot: contents.snapshot,
                 items: contents.items
             )
-            model.folderRows = model.folderRows.map { row in
+            model.folderList = FolderList(rows: model.folderRows.map { row in
                 row.folder.id == indexingFolder.id
                     ? LibraryFolderRow(folder: indexingFolder, depth: row.depth)
                     : row
-            }
+            })
             let coverage = try IndexCoverage(
                 rootID: root.id,
                 indexedFolderCount: 2,
@@ -328,7 +328,7 @@ enum PreviewFixtures {
             )
             model.currentSnapshot = notIndexed
             model.libraryState = .ready(notIndexed)
-            model.folderRows = [LibraryFolderRow(folder: folder, depth: 0)]
+            model.folderList = FolderList(rows: [LibraryFolderRow(folder: folder, depth: 0)])
             model.selectedFolderID = root.id
             model.folderContents = FolderContents(
                 folder: folder,

@@ -188,7 +188,8 @@ extension AppModel {
     }
 
     /// Polls the catalog off the main actor while a job runs so coverage and
-    /// folder counts update live without rewalking or blocking the window.
+    /// folder counts update live without rewalking or blocking the window. The
+    /// folder list follows less often; see `folderListInterval`.
     private func startProgressPolling(using environment: AppEnvironment) -> Task<Void, Never> {
         let interval = pollInterval
         return Task { @MainActor [weak self] in
@@ -202,7 +203,7 @@ extension AppModel {
                     break
                 }
                 self?.indexProgress = environment.indexer.progress
-                await self?.loadLibrary(using: environment)
+                await self?.loadLibrary(using: environment, isProgressPoll: true)
             }
         }
     }
