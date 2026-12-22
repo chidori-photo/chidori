@@ -155,7 +155,7 @@ private func expectUpgrade(of old: OldCatalog, keeping before: [String]) throws 
     let catalog = try CatalogDatabase(path: old.path)
     try catalog.read { (db: Database) throws in
         #expect(try contents(db) == before)
-        #expect(try RecordedCatalogs.record(db) == RecordedCatalogs.sql(catalogNumber: 3))
+        #expect(try RecordedCatalogs.record(db) == RecordedCatalogs.sql(catalogNumber: CatalogDatabase.catalogNumber))
         #expect(try Row.fetchAll(db, sql: "PRAGMA foreign_key_check").isEmpty)
         #expect(try String.fetchAll(db, sql: "PRAGMA quick_check") == ["ok"])
         #expect(try Bool.fetchOne(db, sql: "PRAGMA foreign_keys") == true)

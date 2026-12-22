@@ -3,9 +3,9 @@
 /// Drafts carry the indexer's `dateAdded` timestamp; persistence preserves the
 /// stored ID and date added when an item with the same canonical path already
 /// exists, updating only the technical file state and the spelling of the name.
-/// A supplied fingerprint replaces the cached one; a nil fingerprint preserves it only when file size and modification time are
-/// unchanged and clears it otherwise. `isProvisional` marks a new item whose
-/// content has not been hashed yet. Like `MediaItem`, invalid ID, size or
+/// A supplied fingerprint replaces the cached one; a nil fingerprint preserves it
+/// only when file size and modification time are unchanged and clears it
+/// otherwise. `isProvisional` marks a new item whose content has not been hashed yet. Like `MediaItem`, invalid ID, size or
 /// kind/metadata combinations cannot be represented.
 public struct MediaItemDraft: Hashable, Sendable {
     public let volumeID: Int64
