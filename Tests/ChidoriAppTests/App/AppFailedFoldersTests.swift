@@ -96,11 +96,27 @@ private struct OpenedLibrary {
     #expect(library.fileSystem.listedPaths == [rootPath + "/Bad2"])
     #expect(library.failedNames == ["Bad4"])
     #expect(library.model.folderContents?.folder.indexState == .indexed)
+
+    // The window can be a moment behind. This must not run a job that waits.
+    let paused = try #require(library.coverage?.failedFolders.first)
+    _ = try library.environment.chooseIndexScope.execute(.folders([paused.id]))
+    await library.model.retryFolder(failed.id)
+    #expect(library.coverage?.activeJob?.status == .queued)
+    #expect(!library.model.isIndexing)
+}
+
+@Test func jobNoticeNamesTheButtonThatIsShown() {
+    #expect(LibrarySummaryText.waitForJobText(isIndexing: true, hasFailed: false)
+        == "Indexing is in progress. Index this folder after the active job finishes.")
+    #expect(LibrarySummaryText.waitForJobText(isIndexing: true, hasFailed: true)
+        == "Indexing is in progress. Try this folder again after the active job finishes.")
+    #expect(LibrarySummaryText.waitForJobText(isIndexing: false, hasFailed: true)
+        == "Finish or abandon the active index job before trying this folder again.")
 }
 
 @Test(arguments: [
     (FolderFailure.permissionDenied, "permission"),
-    (.unreadable, "damaged"),
+    (.unreadable, "moved, renamed or damaged"),
     (.timedOut, "too long"),
 ])
 func failedFolderSaysWhyAndWhatToDo(failure: FolderFailure, reason: String) {

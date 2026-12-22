@@ -170,10 +170,18 @@ func oneFailedFolderCanBeRetriedAlone(kind: CatalogKind) throws {
 @Test(arguments: CatalogKind.allCases)
 func aFolderThatDidNotFailIsNotRetried(kind: CatalogKind) throws {
     let library = try Library(kind)
-    let fine = try library.add("Library/Fine", .notIndexed)
-    let choose = ChooseIndexScope(store: library.catalog, writer: library.catalog)
+    let catalog = library.catalog
+    let bad = try library.add("Library/Bad")
+    let fine = try library.add("Library/Fine")
+    try library.queue(.folders([bad]))
+    _ = try catalog.startNextIndexJob()
+    _ = try catalog.recordFolderFailure(folderID: bad, failure: .timedOut)
+    _ = try catalog.completeActiveIndexJob()
+
+    let choose = ChooseIndexScope(store: catalog, writer: catalog)
     #expect(try choose.executeFailed(onlyFolderID: fine) == nil)
-    #expect(try library.catalog.activeIndexJob() == nil)
+    #expect(try catalog.activeIndexJob() == nil)
+    #expect(try library.failure(bad) == .timedOut)
 }
 
 @Test(arguments: CatalogKind.allCases)

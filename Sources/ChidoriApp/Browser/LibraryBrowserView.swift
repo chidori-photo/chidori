@@ -111,7 +111,7 @@ struct FolderContentsView: View {
                         } else {
                             stateNotice(contents.folder)
                         }
-                        activeJobNotice(for: contents.folder.indexState)
+                        activeJobNotice(for: contents.folder)
                     }
                     if Self.showsItems(of: contents) {
                         itemList(contents)
@@ -192,13 +192,14 @@ struct FolderContentsView: View {
     }
 
     @ViewBuilder
-    private func activeJobNotice(for state: IndexState) -> some View {
+    private func activeJobNotice(for folder: Folder) -> some View {
         // A folder that is itself indexing has no action button to explain.
-        if let coverage = snapshot.coverage, state != .indexing,
+        if let coverage = snapshot.coverage, folder.indexState != .indexing,
            coverage.hasUserJob || (coverage.hasActiveJob && model.isIndexing) {
-            let message = model.isIndexing
-                ? "Indexing is in progress. Index this folder after the active job finishes."
-                : "Finish or abandon the active index job before indexing this folder."
+            let message = LibrarySummaryText.waitForJobText(
+                isIndexing: model.isIndexing,
+                hasFailed: folder.failure != nil
+            )
             Text(message)
                 .font(.callout)
                 .foregroundStyle(.secondary)
