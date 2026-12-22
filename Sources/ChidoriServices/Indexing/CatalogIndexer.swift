@@ -19,7 +19,8 @@ import ChidoriDomain
 /// One bad folder doesn't stop a job (decision 0017). If the volume is still
 /// connected, the folder's failure is recorded and the job continues without
 /// it and everything inside it. Several such folders in a row interrupt the
-/// job anyway, in case the check is wrong.
+/// job anyway, in case the check is wrong. A folder that is gone from the NAS is
+/// marked missing instead, and doesn't count as failed.
 ///
 /// An actor runs one piece of code at a time, but only between `await`s: while
 /// a run waits for a metadata read, another call can start on the same actor.
@@ -53,6 +54,8 @@ public actor CatalogIndexer {
     struct FolderIndexResult {
         let mediaCount: Int
         let discoveredFolders: [Folder]
+        /// The subfolders that are gone, and all folders inside them.
+        let missingFolderIDs: Set<Int64>
         /// One file whose metadata could be read, for later connection checks.
         let readFile: RelativePath?
     }
@@ -66,6 +69,10 @@ public actor CatalogIndexer {
         let path: RelativePath
         /// The second of two names that differ only by case or Unicode form.
         let otherName: String?
+
+        // Values a file has in the catalog if the NAS doesn't report them.
+        var fileSize: Int64 { max(0, entry.fileSize ?? 0) }
+        var modifiedAt: Int64 { entry.modifiedAt ?? 0 }
     }
 
     struct MediaIndexWork: Sendable {
@@ -303,14 +310,18 @@ public actor CatalogIndexer {
                     guard let failure = FolderFailure(indexingError: error) else {
                         throw error
                     }
-                    try await requireConnection(connection, after: folder)
+                    let isGone = try await isGone(
+                        folder,
+                        afterFailedListing: error,
+                        connection: connection,
+                        run: run
+                    )
                     try Task.checkCancellation()
-                    // Every folder is inside the root. If it can't be listed,
-                    // that is a problem with the volume, not with one folder.
-                    // In a new catalog the check above can't notice it, because
-                    // there is no file to read yet.
-                    if folder.isRoot, case IndexingError.fileSystemFailure = error {
-                        throw IndexingError.volumeDisconnected(folderID: folder.id)
+                    if isGone {
+                        skippedFolderIDs.formUnion(
+                            try currentWriter(for: run).markFolderMissing(folderID: folder.id)
+                        )
+                        continue
                     }
                     skippedFolderIDs.formUnion(
                         try currentWriter(for: run).recordFolderFailure(
@@ -329,6 +340,7 @@ public actor CatalogIndexer {
                     folderID: folder.id,
                     checkedAt: clock.nowMilliseconds()
                 )
+                skippedFolderIDs.formUnion(contents.missingFolderIDs)
                 failuresInARow = 0
                 connection.readFile = contents.readFile ?? connection.readFile
                 processedFolders += 1

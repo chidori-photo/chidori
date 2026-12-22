@@ -13,6 +13,10 @@ extension CatalogIndexer {
     /// unless a newer run has taken over (see `CatalogIndexer`). While an index
     /// job runs, it throws `CatalogError.indexJobAlreadyActive` and changes
     /// nothing.
+    ///
+    /// If the folder itself is gone, it is marked missing and the report says so.
+    /// Missing subfolders that are listed again come back, and those that were
+    /// completely indexed before are rescanned as well.
     public func rescanFolder(
         _ folderID: Int64,
         policy: RescanPolicy = .folderOpen
@@ -28,29 +32,19 @@ extension CatalogIndexer {
                 actual: folder.indexState
             )
         }
-        if currentRun?.kind == .indexJob,
-           try store.activeIndexJob()?.status == .running {
-            throw CatalogError.indexJobAlreadyActive
-        }
-        let run = beginRun(.rescan)
+        let run = try beginRescan()
         defer { endRun(run) }
+        let connection: RunConnection
+        let result: FolderRescan
         do {
-            guard let root = try store.rootFolder() else {
-                throw CatalogError.rootFolderNotFound
-            }
-            guard root.volumeID == folder.volumeID,
-                  let volume = try store.volume(id: folder.volumeID) else {
-                throw CatalogError.invalidStoredData
-            }
-            let connection = try await connect(to: volume, rootID: root.id)
-            let report = try await rescanFolderContents(
+            connection = try await connectToRoot()
+            result = try await rescanFolderContents(
                 folder: folder,
                 connection: connection,
                 policy: policy,
                 run: run
             )
             try checkCanContinue(run)
-            return report
         } catch {
             // After losing its token, this rescan's error no longer matters,
             // and a newer run may be working on the folder.
@@ -62,17 +56,111 @@ extension CatalogIndexer {
             }
             throw error
         }
+        // This folder is done, so a failure in one below doesn't concern it.
+        try await rescanReturnedFolders(
+            result.returnedFolders,
+            connection: connection,
+            policy: policy,
+            run: run
+        )
+        return result.report
     }
 
-    /// Looks for the missing folders on the NAS again. Not done yet (#108).
-    public func rescanMissingFolders(policy: RescanPolicy = .scheduled) async throws {}
+    /// Looks for the missing folders on the NAS again. Call it once at the start
+    /// of every scheduled rescan of the library.
+    ///
+    /// Only those are looked up whose parent isn't missing. If one is there
+    /// again, it is no longer missing, it is rescanned if it was completely
+    /// indexed before, and what is inside it is looked for in the same way. While
+    /// an index job runs, it throws `CatalogError.indexJobAlreadyActive`.
+    public func rescanMissingFolders(policy: RescanPolicy = .scheduled) async throws {
+        try Task.checkCancellation()
+        let folders = try store.folders()
+        let missingIDs = Set(folders.filter(\.isMissing).map(\.id))
+        let topmost = folders.filter { folder in
+            folder.isMissing && !(folder.parentID.map(missingIDs.contains) ?? false)
+        }
+        guard !topmost.isEmpty else {
+            return
+        }
+        let run = try beginRescan()
+        defer { endRun(run) }
+        let connection = try await connectToRoot()
+        try await rescanReturnedFolders(
+            try await findAgain(topmost, connection: connection, run: run),
+            connection: connection,
+            policy: policy,
+            run: run
+        )
+    }
 
-    private struct RescanDiskItem {
-        let listed: ListedEntry
-        let fileSize: Int64
-        let modifiedAt: Int64
+    /// Starts a rescan, unless an index job is running.
+    private func beginRescan() throws -> RunToken {
+        if currentRun?.kind == .indexJob,
+           try store.activeIndexJob()?.status == .running {
+            throw CatalogError.indexJobAlreadyActive
+        }
+        return beginRun(.rescan)
+    }
 
-        var path: RelativePath { listed.path }
+    /// Finds the volume of the root folder, which all folders are on.
+    private func connectToRoot() async throws -> RunConnection {
+        guard let root = try store.rootFolder() else {
+            throw CatalogError.rootFolderNotFound
+        }
+        guard let volume = try store.volume(id: root.volumeID) else {
+            throw CatalogError.invalidStoredData
+        }
+        return try await connect(to: volume, rootID: root.id)
+    }
+
+    /// Brings folders up to date that are no longer missing, and everything
+    /// inside them that came back too.
+    ///
+    /// A folder that fails stays `stale`, and doesn't keep the others from being
+    /// rescanned. The next scheduled rescan looks for what is missing inside it.
+    private func rescanReturnedFolders(
+        _ folders: [Folder],
+        connection: RunConnection,
+        policy: RescanPolicy,
+        run: RunToken
+    ) async throws {
+        var worklist = folders
+        while let folder = worklist.popLast() {
+            try checkCanContinue(run)
+            guard let lastCheckedAt = folder.lastCheckedAt else {
+                // Only an index job may index it, but folders inside it may have
+                // been indexed.
+                let missing = try store.childFolders(parentID: folder.id).filter(\.isMissing)
+                worklist += try await findAgain(missing, connection: connection, run: run)
+                continue
+            }
+            do {
+                let result = try await rescanFolderContents(
+                    folder: folder,
+                    connection: connection,
+                    policy: policy,
+                    run: run
+                )
+                try checkCanContinue(run)
+                if !result.report.isFolderMissing {
+                    _ = try currentWriter(for: run).markFolderIndexed(
+                        folderID: folder.id,
+                        // Opening a folder doesn't count as a complete check.
+                        checkedAt: policy == .scheduled ? clock.nowMilliseconds() : lastCheckedAt
+                    )
+                }
+                worklist += result.returnedFolders
+            } catch where FolderFailure(indexingError: error) != nil {
+                continue
+            }
+        }
+    }
+
+    private struct FolderRescan {
+        let report: RescanReport
+        /// Subfolders that were missing and are listed again.
+        var returnedFolders: [Folder] = []
     }
 
     private func rescanFolderContents(
@@ -80,41 +168,42 @@ extension CatalogIndexer {
         connection: RunConnection,
         policy: RescanPolicy,
         run: RunToken
-    ) async throws -> RescanReport {
+    ) async throws -> FolderRescan {
         let volume = connection.volume
         let mountPath = connection.mount.path
         let listed: [FileEntry]
         do {
             listed = try await listEntries(of: folder, mountPath: mountPath)
-        } catch let error as IndexingError {
-            if case .fileSystemFailure = error {
-                try await requireConnection(connection, after: folder)
+        } catch where FolderFailure(indexingError: error) != nil {
+            guard try await isGone(
+                folder,
+                afterFailedListing: error,
+                connection: connection,
+                run: run
+            ) else {
+                throw error
             }
-            throw error
+            _ = try currentWriter(for: run).markFolderMissing(folderID: folder.id)
+            return FolderRescan(report: RescanReport(missingFolderID: folder.id))
         }
         try Task.checkCancellation()
-        let existingItems = try store.mediaItems(inFolder: folder.id)
-        let existingByKey = try Self.itemsByPath(existingItems)
-        let existingChildrenByKey = try subfoldersByPath(of: folder)
-        let listedFolders = Self.listedEntries(listed, of: .directory, in: folder) {
-            existingChildrenByKey[$0]?.path
-        }
-        let listedFiles = Self.listedEntries(listed, of: .regularFile, in: folder) {
-            existingByKey[$0]?.path
-        }
+        let comparison = try compare(listed, with: folder)
 
         // Register newly discovered direct child folders as notIndexed so they
         // stay honestly unindexed until a later explicit scope includes them.
-        // Known ones keep their state and take over a new spelling.
+        // Known ones keep their state and take over a new spelling. Missing ones
+        // come back.
+        var returnedFolders: [Folder] = []
         var addedSubfolders = 0
         var updatedSubfolders = 0
-        for entry in listedFolders {
+        for entry in comparison.listedFolders {
             try Task.checkCancellation()
-            let existing = existingChildrenByKey[entry.path.canonicalKey]
-            if let existing, existing.isListed(as: entry.path, otherName: entry.otherName) {
+            let existing = comparison.subfolders[entry.path.canonicalKey]
+            if let existing, !existing.isMissing,
+               existing.isListed(as: entry.path, otherName: entry.otherName) {
                 continue
             }
-            _ = try currentWriter(for: run).upsertFolder(
+            let subfolder = try currentWriter(for: run).upsertFolder(
                 volumeID: volume.id,
                 parentID: folder.id,
                 path: entry.path,
@@ -126,49 +215,57 @@ extension CatalogIndexer {
             } else {
                 updatedSubfolders += 1
             }
+            if existing?.isMissing == true {
+                returnedFolders.append(subfolder)
+            }
         }
-        updatedSubfolders += try forgetSecondNames(
-            ofSubfolders: existingChildrenByKey,
-            items: existingByKey,
-            notIn: listedFolders + listedFiles,
+        updatedSubfolders += try forgetSecondNames(notIn: comparison, run: run)
+
+        let gone = try await confirm(
+            comparison.absence,
+            in: folder,
+            connection: connection,
             run: run
         )
-
-        let diskItems = listedFiles.map { file in
-            RescanDiskItem(
-                listed: file,
-                fileSize: max(0, file.entry.fileSize ?? 0),
-                modifiedAt: file.entry.modifiedAt ?? 0
-            )
+        for subfolder in gone.folders {
+            _ = try currentWriter(for: run).markFolderMissing(folderID: subfolder.id)
         }
-        let diskKeys = Set(diskItems.map(\.path.canonicalKey))
 
-        var existingByID: [Int64: MediaItem] = [:]
-        for item in existingItems {
-            guard existingByID.updateValue(item, forKey: item.id) == nil else {
-                throw CatalogError.invalidStoredData
+        // The item each listed file belongs to. Files without one are new.
+        var existingByKey: [String: MediaItem] = [:]
+        var ownerIDs: Set<Int64> = []
+        for file in comparison.listedFiles {
+            if let item = comparison.item(for: file) {
+                existingByKey[file.path.canonicalKey] = item
+                ownerIDs.insert(item.id)
             }
         }
-
-        var missingCandidates: [MissingMediaCandidate] = []
-        var newlyMissingIDs: [Int64] = []
-        for item in existingItems where !diskKeys.contains(item.path.canonicalKey) {
-            missingCandidates.append(try MissingMediaCandidate(
-                itemID: item.id,
-                fileSize: item.fileSize,
-                fingerprint: item.contentFingerprint
-            ))
-            if !item.isMissing {
-                newlyMissingIDs.append(item.id)
+        // Items whose file is gone: missing ones that don't come back, those
+        // just confirmed, and present ones that lose their place to a missing
+        // one that does.
+        let confirmedIDs = Set(gone.items.map(\.id))
+        var missingItems: [Int64: MediaItem] = [:]
+        var replacedIDs: Set<Int64> = []
+        for item in comparison.items where !ownerIDs.contains(item.id) {
+            if !item.isMissing, existingByKey[item.path.canonicalKey] != nil {
+                replacedIDs.insert(item.id)
+            }
+            if item.isMissing || confirmedIDs.contains(item.id) || replacedIDs.contains(item.id) {
+                missingItems[item.id] = item
             }
         }
+        let newlyMissingIDs = confirmedIDs.union(replacedIDs)
 
+        // If a lookup couldn't be trusted, a new file may be a renamed one whose
+        // item still counts as present. Hashing waits for the next rescan then,
+        // so that the new item stays provisional and can still be matched.
+        let isHashing = policy == .scheduled && !gone.isUndecided
         // Folder-open rescans never hash. Scheduled rescans hash every new path
         // (so future renames can match and new items are backfilled) and any
         // existing item still lacking a fingerprint.
         var diskFingerprints: [String: ContentFingerprint] = [:]
-        if policy == .scheduled {
-            for disk in diskItems {
+        if isHashing {
+            for disk in comparison.listedFiles {
                 try checkCanContinue(run)
                 let key = disk.path.canonicalKey
                 let existing = existingByKey[key]
@@ -191,9 +288,9 @@ extension CatalogIndexer {
         }
 
         var matches: [RenameMoveMatch] = []
-        if policy == .scheduled, !missingCandidates.isEmpty {
+        if isHashing, !missingItems.isEmpty {
             var newPathCandidates: [NewPathCandidate] = []
-            for disk in diskItems {
+            for disk in comparison.listedFiles {
                 let existing = existingByKey[disk.path.canonicalKey]
                 guard existing == nil || existing?.isProvisional == true else {
                     continue
@@ -205,7 +302,13 @@ extension CatalogIndexer {
                 ))
             }
             matches = try RenameMoveMatcher.match(
-                missingItems: missingCandidates,
+                missingItems: missingItems.values.map { item in
+                    try MissingMediaCandidate(
+                        itemID: item.id,
+                        fileSize: item.fileSize,
+                        fingerprint: item.contentFingerprint
+                    )
+                },
                 newPaths: newPathCandidates
             )
         }
@@ -213,7 +316,7 @@ extension CatalogIndexer {
         var matchedProvisionalIDByNewKey: [String: Int64] = [:]
         var matchedItemIDs: Set<Int64> = []
         for match in matches {
-            guard let item = existingByID[match.itemID] else {
+            guard let item = missingItems[match.itemID] else {
                 throw CatalogError.invalidStoredData
             }
             let key = match.newPath.canonicalKey
@@ -234,13 +337,13 @@ extension CatalogIndexer {
         var added = 0
         var updated = 0
         var adopted = 0
-        for disk in diskItems {
+        for disk in comparison.listedFiles {
             try checkCanContinue(run)
             let key = disk.path.canonicalKey
             let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
             if let matched = matchedItemByNewKey[key] {
                 let resolved = try await resolveMedia(
-                    entryName: disk.listed.entry.name,
+                    entryName: disk.entry.name,
                     absolutePath: absolutePath,
                     folder: folder,
                     connection: connection
@@ -257,7 +360,7 @@ extension CatalogIndexer {
                     modifiedAt: disk.modifiedAt,
                     dateAdded: matched.dateAdded,
                     contentFingerprint: matched.contentFingerprint,
-                    otherName: disk.listed.otherName
+                    otherName: disk.otherName
                 )
                 adoptions.append(RenameMoveAdoption(
                     item: candidate,
@@ -279,7 +382,7 @@ extension CatalogIndexer {
                 var resolved: ResolvedMedia?
                 if changed || failedBefore {
                     resolved = try await resolveMedia(
-                        entryName: disk.listed.entry.name,
+                        entryName: disk.entry.name,
                         absolutePath: absolutePath,
                         folder: folder,
                         connection: connection
@@ -298,11 +401,11 @@ extension CatalogIndexer {
                         dateAdded: existing.dateAdded,
                         contentFingerprint: diskFingerprints[key],
                         isProvisional: existing.isProvisional && diskFingerprints[key] == nil,
-                        otherName: disk.listed.otherName
+                        otherName: disk.otherName
                     ))
                     updated += 1
                 } else {
-                    let isRenamed = !existing.isListed(as: disk.path, otherName: disk.listed.otherName)
+                    let isRenamed = !existing.isListed(as: disk.path, otherName: disk.otherName)
                     // Hashed above only if the item still needed it. An item
                     // with a fingerprint is no longer provisional.
                     let fingerprint = diskFingerprints[key]
@@ -310,7 +413,7 @@ extension CatalogIndexer {
                         drafts.append(try MediaItemDraft(
                             unchanged: existing,
                             path: disk.path,
-                            otherName: disk.listed.otherName,
+                            otherName: disk.otherName,
                             contentFingerprint: fingerprint
                         ))
                     }
@@ -320,7 +423,7 @@ extension CatalogIndexer {
                 }
             } else {
                 let resolved = try await resolveMedia(
-                    entryName: disk.listed.entry.name,
+                    entryName: disk.entry.name,
                     absolutePath: absolutePath,
                     folder: folder,
                     connection: connection
@@ -337,7 +440,7 @@ extension CatalogIndexer {
                     dateAdded: clock.nowMilliseconds(),
                     contentFingerprint: diskFingerprints[key],
                     isProvisional: policy == .folderOpen || diskFingerprints[key] == nil,
-                    otherName: disk.listed.otherName
+                    otherName: disk.otherName
                 ))
                 added += 1
             }
@@ -351,23 +454,24 @@ extension CatalogIndexer {
         }
         // Mark absent items missing and reconcile matched renames/moves in one
         // transaction so a failure cannot leave a matched item half-adopted.
-        if !newlyMissingIDs.isEmpty || !adoptions.isEmpty {
+        // Replaced items became missing with the upserts above.
+        if !confirmedIDs.isEmpty || !adoptions.isEmpty {
             _ = try currentWriter(for: run).applyRenameMoveAdoptions(
-                markingMissingIDs: newlyMissingIDs,
+                markingMissingIDs: confirmedIDs.sorted(),
                 adoptions: adoptions
             )
         }
-        let adoptedNewlyMissing = newlyMissingIDs.filter { matchedItemIDs.contains($0) }.count
-        return RescanReport(
+        let report = RescanReport(
             folderID: folder.id,
             addedItemCount: added,
             updatedItemCount: updated,
-            newlyMissingItemCount: newlyMissingIDs.count - adoptedNewlyMissing,
+            newlyMissingItemCount: newlyMissingIDs.subtracting(matchedItemIDs).count,
             adoptedRenameMoveCount: adopted,
             addedSubfolderCount: addedSubfolders,
             updatedSubfolderCount: updatedSubfolders,
-            missingSubfolderCount: 0
+            missingSubfolderCount: gone.folders.count
         )
+        return FolderRescan(report: report, returnedFolders: returnedFolders)
     }
 
     /// Hashes one present path for a scheduled rescan. Cancellation and a

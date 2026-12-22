@@ -4,7 +4,8 @@ import ChidoriServices
 
 /// Folder rescans for external changes.
 extension AppModel {
-    /// Rescans every currently indexed folder with the requested policy.
+    /// Rescans every currently indexed folder with the requested policy, after
+    /// looking for missing folders that came back.
     ///
     /// Scheduled rescans may hash files and reconcile renames; folder-open
     /// rescans never hash. Rescan work runs through the actor service, off the
@@ -33,9 +34,18 @@ extension AppModel {
             let indexedFolderIDs = rows
                 .filter { $0.folder.indexState == .indexed }
                 .map(\.folder.id)
+            // This rescans what comes back. It isn't in the list above, because
+            // a missing folder is never indexed.
+            try await environment.indexer.rescanMissingFolders(policy: policy)
             for folderID in indexedFolderIDs {
                 try Task.checkCancellation()
-                _ = try await environment.indexer.rescanFolder(folderID, policy: policy)
+                do {
+                    _ = try await environment.indexer.rescanFolder(folderID, policy: policy)
+                } catch CatalogError.indexStateConflict {
+                    // It went missing together with a folder above it, which
+                    // this loop reached first.
+                    continue
+                }
             }
             await loadLibrary(using: environment, refreshing: .everything)
         } catch is CancellationError {

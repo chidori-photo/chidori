@@ -67,15 +67,16 @@ extension CatalogDatabase {
         outside folders: [RelativePath],
         notDirectlyIn folderID: Int64?
     ) throws -> RelativePath? {
-        let excludedPrefix = folders.first.map { $0.canonicalKey + "/" }
         do {
+            let encoded = try JSONEncoder().encode(folders.map { $0.canonicalKey + "/" })
+            let excludedPrefixes = String(decoding: encoded, as: UTF8.self)
             return try dbQueue.read { db in
                 // Start again from the lowest key when there is none above.
                 for start in [randomKey.rawValue, 0] {
                     if let stored = try String.fetchOne(
                         db,
                         sql: Self.presentItemPathSQL,
-                        arguments: [start, excludedPrefix, excludedPrefix, excludedPrefix]
+                        arguments: [start, folderID, folderID, excludedPrefixes]
                     ) {
                         guard let path = try? RelativePath(stored) else {
                             throw CatalogError.invalidStoredData
@@ -92,8 +93,10 @@ extension CatalogDatabase {
         }
     }
 
-    /// Finds the path of the first suitable item from a random key on. Its last
-    /// three arguments are the start of the paths to leave out, or nil.
+    /// Finds the path of the first suitable item from a random key on. Its other
+    /// arguments are the folder whose own items to leave out, or nil, twice, and
+    /// a JSON array with the starts of the paths to leave out. `json_each` turns
+    /// that into rows, because an SQL argument can't be a list.
     ///
     /// `CROSS JOIN` is SQLite's way to fix the order: go through the items by
     /// random key and look up each one's folder, instead of the other way round.
@@ -104,7 +107,11 @@ extension CatalogDatabase {
         FROM media_items CROSS JOIN folders ON folders.id = media_items.folder_id
         WHERE media_items.random_key >= ? AND media_items.is_missing = 0
           AND media_items.file_size > 0 AND media_items.kind <> 'unsupported'
-          AND (? IS NULL OR substr(folders.canonical_key || '/', 1, length(?)) <> ?)
+          AND (? IS NULL OR media_items.folder_id <> ?)
+          AND NOT EXISTS (
+              SELECT 1 FROM json_each(?) AS excluded
+              WHERE substr(folders.canonical_key || '/', 1, length(excluded.value)) = excluded.value
+          )
         ORDER BY media_items.random_key, media_items.id LIMIT 1
         """
 
