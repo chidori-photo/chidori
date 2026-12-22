@@ -339,6 +339,107 @@ private func refreshDoesNotScrollBackToTheSelection(_ refresh: Refresh) async th
     #expect(folder.model.thumbnailStates == thumbnails)
 }
 
+/// Starts a refresh and returns once it has read the first page, but before it
+/// shows it. The refresh goes on when the test releases the gate.
+@MainActor
+private func startRefresh(
+    _ refresh: Refresh,
+    of folder: LargeFolder
+) async -> (gate: ReadGate, task: Task<Void, any Error>) {
+    let gate = ReadGate()
+    folder.pageProbe.afterNextItemsRead { gate.pass() }
+    let task = Task { try await folder.refresh(refresh) }
+    await waitUntil { gate.didEnter }
+    #expect(gate.didEnter)
+    return (gate, task)
+}
+
+@MainActor
+@Test(arguments: [Refresh.manual, .scheduled])
+private func colorLabelSetWhileARefreshReadsThePhotoStays(_ refresh: Refresh) async throws {
+    // b.jpg is on the first page, which the refresh reads.
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let selected = try await folder.scrollAndSelect("b.jpg")
+    let thumbnails = folder.model.thumbnailStates
+    folder.fileSystem.setListing((names + ["g.jpg"]).map { file($0) }, at: photosPath)
+
+    let running = await startRefresh(refresh, of: folder)
+    await folder.model.setSelectedItemLabel(.red)
+    running.gate.release()
+    try await running.task.value
+
+    #expect(folder.item(selected.id)?.colorLabel == .red)
+    #expect(folder.model.selectedItemID == selected.id)
+    #expect(folder.model.thumbnailStates == thumbnails)
+    // The refresh still shows what it found.
+    #expect(folder.model.folderContents?.snapshot.itemIDs.count == names.count + 1)
+}
+
+@MainActor
+@Test func colorLabelsSetDuringSeveralRefreshesStay() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let selected = try await folder.scrollAndSelect("b.jpg")
+
+    // `nil` clears the label, which must last as well.
+    for label in [Label.red, .green, nil] {
+        folder.pageProbe.resetItemReads()
+        let running = await startRefresh(.manual, of: folder)
+        await folder.model.setSelectedItemLabel(label)
+        running.gate.release()
+        try await running.task.value
+
+        #expect(folder.item(selected.id)?.colorLabel == label)
+        // Starting over for every label would keep a refresh of a huge folder
+        // from ever ending while I label photos.
+        #expect(folder.pageProbe.itemReadCount == 1)
+    }
+
+    // The second refresh starts and ends while the first one is still reading.
+    let first = await startRefresh(.manual, of: folder)
+    await folder.model.setSelectedItemLabel(.red)
+    await folder.model.refreshLibrary()
+    #expect(folder.item(selected.id)?.colorLabel == .red)
+    first.gate.release()
+    try await first.task.value
+    #expect(folder.item(selected.id)?.colorLabel == .red)
+    await folder.model.refreshLibrary()
+    #expect(folder.item(selected.id)?.colorLabel == .red)
+}
+
+@MainActor
+@Test func folderColorLabelSetDuringARefreshStaysInTheTreeAndTheHeader() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+
+    let running = await startRefresh(.manual, of: folder)
+    await folder.model.setFolderLabel(.red, for: folder.photos.id)
+    running.gate.release()
+    try await running.task.value
+
+    let row = folder.model.folderRows.first { $0.folder.id == folder.photos.id }
+    #expect(row?.folder.colorLabel == .red)
+    #expect(folder.model.folderContents?.folder.colorLabel == .red)
+}
+
+@MainActor
+@Test func laterRefreshShowsTheColorLabelsInTheCatalog() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let selected = try await folder.scrollAndSelect("b.jpg")
+    await folder.model.setSelectedItemLabel(.red)
+    await folder.model.setFolderLabel(.red, for: folder.photos.id)
+    // A rescan can also change a label, when it finds that a file was renamed.
+    _ = try folder.environment.setMediaItemColorLabels.execute(ids: [selected.id], label: .green)
+    _ = try folder.environment.setFolderColorLabel.execute(folderID: folder.photos.id, label: .green)
+
+    await folder.model.refreshLibrary()
+
+    #expect(folder.item(selected.id)?.colorLabel == .green)
+    #expect(folder.model.folderContents?.folder.colorLabel == .green)
+}
+
 @MainActor
 @Test func colorLabelSetElsewhereAppearsWithoutANewThumbnail() async throws {
     let folder = try await LargeFolder(names: names)
