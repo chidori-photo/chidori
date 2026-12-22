@@ -60,6 +60,12 @@ public struct AppShellView: View {
         .onChange(of: model.sortError) { _, error in
             announce(error?.userMessage)
         }
+        .onChange(of: model.showsShuffleProgress) { _, isShuffling in
+            // An error has its own announcement.
+            if isShuffling || model.sortError == nil {
+                announce(isShuffling ? ShuffleText.progress : ShuffleText.progressEnded)
+            }
+        }
         .onChange(of: model.labelErrorSequence) { _, _ in
             announce(model.labelError?.userMessage)
         }

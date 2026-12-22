@@ -103,6 +103,12 @@ struct FolderContentsView: View {
                     }
                     header(contents)
                     Divider()
+                    if model.showsShuffleProgress {
+                        shuffleProgress
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                        Divider()
+                    }
                     // A folder that isn't indexed shows no results to qualify.
                     if contents.folder.indexState != .notIndexed {
                         partialCoverageBanner
@@ -128,6 +134,10 @@ struct FolderContentsView: View {
                 }
                 .padding(32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.showsShuffleProgress {
+                // Another folder is opening. Canceling goes back to the one before.
+                shuffleProgress
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ProgressView()
                     .controlSize(.small)
@@ -151,6 +161,12 @@ struct FolderContentsView: View {
         contents.folder.indexState == .notIndexed
             && contents.snapshot.population.includesSubfolders
             && !contents.snapshot.isEmpty
+    }
+
+    private var shuffleProgress: some View {
+        ShuffleProgressView {
+            Task { await model.cancelShuffle() }
+        }
     }
 
     /// Indexing reads the folder on the NAS, so a missing one can't be indexed.
@@ -478,6 +494,14 @@ struct FolderContentsView: View {
 #Preview("Random order with subfolders") {
     FolderContentsView(
         model: PreviewFixtures.makeShuffledModel(),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: false)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Shuffling takes a while") {
+    FolderContentsView(
+        model: PreviewFixtures.makeShuffledModel(showsProgress: true),
         snapshot: PreviewFixtures.snapshot(includePartialFolders: false)
     )
     .frame(width: 1000, height: 720)

@@ -68,6 +68,11 @@ enum ShuffleText {
         }
     }
 
+    static let progress = "Shuffling photos…"
+
+    /// Also true if the user canceled.
+    static let progressEnded = "Shuffling has ended."
+
     static let includesSubfolders = "Includes photos from subfolders"
 
     /// Where a photo is, as seen from the open folder, or nil if it is directly in
