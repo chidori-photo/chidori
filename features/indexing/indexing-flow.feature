@@ -8,14 +8,14 @@ Feature: Start and control indexing
     When the user chooses Index Everything
     Then a queued job covers the whole root
     And indexing runs off the main thread while the window stays responsive
-    And the status bar says how many folders are indexed
-    And its details show indexed, indexing and not-indexed folders
+    And the toolbar says how many folders are done
+    And the details show indexed, indexing and not-indexed folders
 
   @ui
   Scenario: I can see how far indexing is
     Given I chose a group of folders to index
     When indexing runs
-    Then the status bar shows how many of this job's folders are done
+    Then the toolbar shows how many of this job's folders are done
     And the number of photos and videos keeps growing, also inside a large folder
     And folders outside the group aren't counted
     But after I resume a job, it says that it counts only the rest
@@ -24,7 +24,7 @@ Feature: Start and control indexing
   Scenario: I can tell when indexing is done
     Given indexing runs
     When it finishes
-    Then the status bar says so, with the number of folders, photos and videos
+    Then a message says so, with the number of folders, photos and videos
     And VoiceOver reads it
     And it stays until I dismiss it or index something else
 
@@ -32,20 +32,20 @@ Feature: Start and control indexing
   Scenario: Pausing isn't shown as done
     Given indexing runs
     When I pause it
-    Then the status bar says that it is paused, not that it is done
+    Then the toolbar says that it is paused, not that it is done
 
   @ui
   Scenario: The photos keep the window
     Given indexing is idle, running or paused
     When I look at the window
-    Then the index status takes one short bar at the top
-    And it offers what I can do next
+    Then the index status takes no space of its own, only a line in the toolbar
+    And the toolbar offers what I can do next
 
   @ui
   Scenario: A crash while indexing isn't shown as running
     Given chidori quit unexpectedly while indexing
     When I open it again
-    Then the status bar says that the last run didn't finish
+    Then the toolbar says that the last run didn't finish
     And it offers to resume
 
   @ui
@@ -59,15 +59,30 @@ Feature: Start and control indexing
   Scenario: Indexing what I selected in the folder tree is suggested
     Given I selected folders in the folder tree
     When something in them isn't indexed yet or may have changed
-    Then the status bar suggests to index them
+    Then the toolbar suggests to index them
     And choosing folders in a file dialog is in its menu
     When everything in them is indexed
-    Then the status bar suggests to check for changes
+    Then the toolbar suggests to check for changes
+
+  @ui
+  Scenario Outline: Only starting or resuming indexing stands out
+    Given <moment>
+    When I look at the toolbar
+    Then <button> is <look>
+
+    Examples:
+      | moment                                     | button             | look  |
+      | something I selected is left to index      | Index Folder       | blue  |
+      | nothing is indexed yet                     | Choose Folders…    | blue  |
+      | indexing is paused                         | Resume Indexing    | blue  |
+      | everything I chose is indexed              | Check for Changes  | plain |
+      | indexing runs                              | Pause Indexing     | plain |
+      | the volume isn't mounted                   | Check Volume Again | plain |
 
   @ui
   Scenario: The whole library is never suggested
     Given I just added the root folder, so it is open and selected
-    Then the status bar suggests to choose folders
+    Then the toolbar suggests to choose folders
     And indexing everything is in its menu
 
   @ui
@@ -112,7 +127,7 @@ Feature: Start and control indexing
     Given an index job is running
     When the user pauses indexing
     Then indexing stops, and folders it never reached are shown as not indexed
-    And the status bar offers Resume Indexing and Abandon Indexing
+    And the toolbar offers Resume Indexing and Abandon Indexing
 
   @ui
   Scenario Outline: A folder that couldn't be read says why
@@ -137,18 +152,18 @@ Feature: Start and control indexing
 
   @ui
   Scenario: I can open a folder from the list of problems
-    Given the status bar's Details list a folder that couldn't be read
+    Given the details list a folder that couldn't be read
     When I double-click it, press Return on it or choose Show
-    Then Details close and that folder opens
+    Then the details close and that folder opens
 
   @ui
   Scenario: Failed folders are shown and can be retried
     Given indexing finished, but one folder couldn't be read
-    Then the status bar says that a folder couldn't be read
-    And its details show that folder and the reason
+    Then a message says that a folder couldn't be read
+    And the details show that folder and the reason
     When I choose Retry Failed Folders
     Then only that folder is read again
-    And once it is indexed, the status bar no longer mentions it
+    And once it is indexed, no message mentions it any longer
 
   @ui
   Scenario: Many bad folders in a row pause indexing
@@ -180,7 +195,7 @@ Feature: Start and control indexing
     Given the root volume is not mounted
     When the user starts indexing
     Then the job is not started
-    And the status bar explains how to mount the volume and try again
+    And a message explains how to mount the volume and try again
 
   @ui
   Scenario Outline: Every indexing action works from the menu bar

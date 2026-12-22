@@ -50,6 +50,9 @@ public final class AppModel {
     /// whole library.
     var actionToConfirm: LibraryIndexAction?
     var isConfirmingAbandon = false
+    /// Whether the popover with the details is open. The toolbar and the Library
+    /// menu open it.
+    var isShowingDetails = false
     /// All known folders. Kept as built, because SwiftUI can update the sidebar
     /// at any time, for example on every folder click.
     var folderList = FolderList() {
@@ -123,9 +126,15 @@ public final class AppModel {
     /// How photos are shuffled. Changes once an order with new settings is shown.
     var shuffleSettings: ShuffleSettings
     var shufflePresets: ShufflePresets
+    /// Set while the shuffle settings are open. The grid's toolbar and the View
+    /// menu open them.
+    var shuffleSettingsSheet: ShuffleSettingsSheet?
     /// Whether a random order has been worked out for longer than a moment.
     var showsShuffleProgress = false
     var mediaActionError: MediaItemActionError?
+    /// The name of the photo or video that `mediaActionError` is about. Another
+    /// one can be selected by now.
+    var mediaActionErrorItemName: String?
     var mediaActionErrorSequence = 0
     var isPerformingMediaItemAction = false
     var gridScrollRestore: BrowserScrollRestore?

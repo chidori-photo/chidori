@@ -20,6 +20,23 @@ import ChidoriServices
     #expect(model.thumbnailSize == 224)
 }
 
+/// View > Larger Thumbnails and Smaller Thumbnails.
+@MainActor
+@Test func theViewMenuChangesTheThumbnailSizeWithinTheSlidersRange() {
+    let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
+    model.stepThumbnailSize(1)
+    #expect(model.thumbnailSize == 192)
+    model.stepThumbnailSize(-1)
+    #expect(model.thumbnailSize == 160)
+    for (step, end) in [(1, ThumbnailGridMetrics.maximumSide), (-1, ThumbnailGridMetrics.minimumSide)] {
+        while model.canStepThumbnailSize(step) {
+            model.stepThumbnailSize(step)
+        }
+        #expect(model.thumbnailSize == end)
+        #expect(model.canStepThumbnailSize(-step))
+    }
+}
+
 @Test func thumbnailGridMetricsMapSliderSideToGridAndFilmstripCells() {
     #expect(ThumbnailGridMetrics.thumbnailSide(layout: .grid, requested: 160) == 160)
     let grid = ThumbnailGridMetrics.cellSize(layout: .grid, requested: 160)

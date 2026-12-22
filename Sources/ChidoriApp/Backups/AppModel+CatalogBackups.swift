@@ -51,7 +51,7 @@ extension AppModel {
         }
     }
 
-    /// What the status bar says about backups, or nil if nothing needs attention.
+    /// What the window says about backups, or nil if nothing needs attention.
     /// Without a library there is nothing to back up. A refused folder is shown
     /// beside this, never instead of it (`backupFolderError`).
     var catalogBackupNotice: String? {

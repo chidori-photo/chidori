@@ -5,6 +5,13 @@ import Testing
 import ChidoriDomain
 @testable import ChidoriApp
 
+/// The tests that lay out whole windows. That keeps the main thread busy, so they
+/// run one after another (`.serialized`). Otherwise tests that run at the same time
+/// could wait for it longer than they allow.
+@MainActor
+@Suite(.serialized)
+struct WindowTests {}
+
 /// The whole app in a window that is never shown. The tests measure what SwiftUI
 /// and AppKit really lay out in it.
 @MainActor

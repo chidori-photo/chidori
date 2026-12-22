@@ -151,7 +151,7 @@ private struct TreeLibrary {
     #expect(single.title == "Index Folder")
     #expect(single.isEnabled)
     let both = library.model.folderMenu(for: library.model.selectedFolderIDs)
-    #expect(both.map(\.title) == ["Index 2 Folders"])
+    #expect(both.map(\.title) == ["Index 2 Folders", "Color Label for 2 Folders"])
 
     single.action()
     await waitUntil { library.model.finishedIndexing != nil && !library.model.isIndexing }
@@ -165,7 +165,7 @@ private struct TreeLibrary {
     defer { library.remove() }
     try await library.select("Library")
     let item = try #require(library.item("Index Folder…"))
-    #expect(library.model.folderMenu(for: [try library.id("Library")]).map(\.title) == ["Index Folder…"])
+    #expect(library.model.folderMenu(for: [try library.id("Library")]).first?.title == "Index Folder…")
     library.model.perform(try #require(item.control))
     #expect(library.model.actionToConfirm == .indexEverything)
     #expect(!library.model.isIndexing)
@@ -204,8 +204,9 @@ private struct TreeLibrary {
     model.selectedFolderIDs = [id]
     #expect(model.selectionIndexAction == nil)
     let items = model.folderMenu(for: [id])
-    #expect(items.map(\.title) == ["Index Folder"])
-    #expect(items.map(\.isEnabled) == [false])
+    // Its color label is kept in case it comes back, and can be changed.
+    #expect(items.map(\.title) == ["Index Folder", "Folder Color Label"])
+    #expect(items.map(\.isEnabled) == [false, true])
 }
 
 // MARK: - Which folder is open
@@ -404,6 +405,62 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     }
 }
 
+// MARK: - Color labels of folders (features/browsing/library-window.feature)
+
+@MainActor
+@Test func aFolderIsLabeledInItsContextMenu() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    let (a, b, c) = (try library.id("Library/A"), try library.id("Library/B"), try library.id("Library/C"))
+    func labels() -> [ChidoriDomain.Label?] {
+        library.model.folderList.known([a, b, c]).map(\.colorLabel)
+    }
+    func menu(_ ids: [Int64]) throws -> OutlineMenuItem {
+        try #require(library.model.folderMenu(for: ids).last)
+    }
+    func item(_ title: String, _ ids: [Int64]) throws -> OutlineMenuItem {
+        try #require(try menu(ids).submenu.first { $0.title == title })
+    }
+    #expect(try menu([a]).submenu.map(\.title)
+        == ["No label", "Red label", "Yellow label", "Green label", "Blue label", "Purple label"])
+    #expect(try item("No label", [a]).isChecked)
+
+    try item("Green label", [a]).action()
+    await waitUntil { labels() == [.green, nil, nil] && !library.model.isUpdatingLabel }
+    #expect(labels() == [.green, nil, nil])
+    #expect(try menu([a]).submenu.filter(\.isChecked).map(\.title) == ["Green label"])
+    // Only a label that all of them have is checked.
+    #expect(try menu([a, b]).submenu.allSatisfy { !$0.isChecked })
+
+    try item("Blue label", [a, b]).action()
+    await waitUntil { labels() == [.blue, .blue, nil] && !library.model.isUpdatingLabel }
+    #expect(labels() == [.blue, .blue, nil])
+    try item("No label", [b]).action()
+    await waitUntil { labels() == [.blue, nil, nil] && !library.model.isUpdatingLabel }
+    #expect(labels() == [.blue, nil, nil])
+}
+
+@MainActor
+@Test func theLibraryMenuLabelsTheSelectedFolders() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    let model = library.model
+    try await library.select("Library/B", "Library/C")
+    let menu = model.selectionLabelMenu
+    #expect(menu.title == "Color Label for 2 Folders")
+    #expect(model.canLabelFolders(menu))
+    await model.setFolderLabel(.red, for: menu)
+    #expect(model.folderList.known(menu.folderIDs).map(\.colorLabel) == [.red, .red])
+    #expect(model.selectionLabelMenu.isChecked(.red))
+
+    // The first failure stops it, so its message isn't replaced.
+    let gone = Folder(id: 999, volumeID: 1, parentID: nil, path: try RelativePath("Gone"), indexState: .notIndexed)
+    let known = model.folderList.known([try library.id("Library/B")])
+    await model.setFolderLabel(.green, for: FolderLabelMenu(folders: [gone] + known))
+    #expect(model.labelError == .folderNotFound)
+    #expect(model.folderList.known([try library.id("Library/B")]).map(\.colorLabel) == [.red])
+}
+
 @MainActor
 @Test func shortcutsAreUnique() {
     let model = PreviewFixtures.makeModel()
@@ -412,6 +469,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     let library = model.libraryMenu.joined().compactMap(\.shortcut)
     #expect(library.count >= 6)
     shortcuts += library
+    shortcuts.append(LibraryCommands.detailsShortcut)
     for (index, shortcut) in shortcuts.enumerated() {
         #expect(!shortcuts[..<index].contains(shortcut))
     }

@@ -25,7 +25,7 @@ public struct AppShellView: View {
             }
         }
         // Room for a full row of thumbnails, also in a folder that says why it
-        // couldn't be read while the status bar shows a problem.
+        // couldn't be read while another message is shown.
         .frame(minWidth: 720, minHeight: 500)
         .task { await model.start() }
         .task { await model.runScheduledRescans() }
@@ -82,9 +82,7 @@ public struct AppShellView: View {
             announce(model.labelError?.userMessage)
         }
         .onChange(of: model.mediaActionErrorSequence) { _, _ in
-            if let error = model.mediaActionError {
-                announce(AppModel.mediaActionMessage(for: error))
-            }
+            announce(model.mediaActionMessage)
         }
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
@@ -134,11 +132,7 @@ public struct AppShellView: View {
         case .noRootFolder:
             AddRootFolderView(model: model)
         case .ready(let snapshot):
-            LibraryWorkspaceView(
-                model: model,
-                snapshot: snapshot,
-                error: model.rootFolderError
-            )
+            LibraryWorkspaceView(model: model, snapshot: snapshot)
         case .failed(let error):
             StartupErrorView(title: "Can't load the library", error: error)
         }
@@ -175,10 +169,67 @@ enum LibrarySummaryText {
         if coverage.indexingFolderCount > 0 {
             return "\(summary), indexing in progress"
         }
-        // Folders that couldn't be read have their own line below the status.
+        // Folders that couldn't be read have a message of their own.
         return coverage.chosenStaleFolderCount > 0
             ? "\(summary), \(coverage.chosenStaleFolderCount.formatted()) stale"
             : summary
+    }
+
+    /// A short version of the status for the toolbar, below the folder's name.
+    /// What is going on in the library comes first, and then how much of the open
+    /// folder is indexed.
+    static func subtitle(
+        coverage: IndexCoverage?,
+        volume: VolumeAvailability,
+        isIndexing: Bool,
+        isRescanning: Bool,
+        progress: IndexProgress?,
+        mark: FolderMark?,
+        includesSubfolders: Bool
+    ) -> String {
+        if isIndexing {
+            guard let progress else {
+                return "Starting to index"
+            }
+            // The items keep growing inside a large folder too.
+            return "\(progress.isResumed ? "Indexing the rest:" : "Indexing") "
+                + "\(progress.finishedFolderCount.formatted()) of "
+                + "\(foldersText(progress.foundFolderCount)) · \(progress.mediaCount.formatted()) items"
+        }
+        if volume == .unavailable {
+            return "Volume unavailable"
+        }
+        switch coverage?.activeJob?.status {
+        case .running: return "Indexing didn't finish"
+        case .interrupted: return "Indexing paused"
+        case .queued: return "Indexing queued"
+        case .completed, nil: break
+        }
+        if isRescanning {
+            return "Checking for changes"
+        }
+        return [mark?.text, includesSubfolders ? "With subfolders" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The open folder's state, label and whether photos of subfolders are shown.
+    static func folderDetails(
+        mark: FolderMark?, label: ChidoriDomain.Label?, includesSubfolders: Bool
+    ) -> String {
+        [
+            mark?.text,
+            label.map(ColorLabelText.labelText),
+            includesSubfolders ? ShuffleText.includesSubfolders : nil,
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The details of a selected item can still be on their way, or couldn't be
+    /// read. Its cell says the same.
+    static func itemName(_ name: String?, selectedID: Int64?, unavailableIDs: Set<Int64>) -> String {
+        guard let selectedID else {
+            return "Nothing selected"
+        }
+        return name ?? (unavailableIDs.contains(selectedID) ? "Unavailable" : "Loading…")
     }
 
     static func coverageDetails(_ coverage: IndexCoverage) -> String {
@@ -289,6 +340,9 @@ enum LibrarySummaryText {
         let action = hasFailed ? "trying this folder again" : "indexing this folder"
         return "Finish or abandon the active index job before \(action)."
     }
+
+    static let missingFolderText =
+        "Missing. This folder is no longer on the NAS. Its items and color labels are kept in case it comes back."
 
     /// Shown in a folder that couldn't be read.
     static func failureNotice(_ failure: FolderFailure, showsItems: Bool) -> String {
@@ -418,78 +472,26 @@ private struct AddRootFolderView: View {
 private struct LibraryWorkspaceView: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
-    let error: AppModel.RootFolderActionError?
 
     var body: some View {
-        VStack(spacing: 0) {
-            LibraryStatusBar(model: model, snapshot: snapshot, error: error)
-            Divider()
-            HSplitView {
-                LibraryFolderListView(model: model)
-                    .frame(minWidth: 210, maxWidth: 340, maxHeight: .infinity)
-                    .background(SplitPaneOpeningWidth(width: 260))
-                FolderContentsView(model: model, snapshot: snapshot)
-                    // Room for the widest titles of its controls.
-                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
-                    // Gets all the space that a larger window adds. Without it,
-                    // both panes would share that space, and the folder pane
-                    // would lose the width that the user gave it.
-                    .layoutPriority(1)
-            }
+        // Gives the window a system sidebar, with a button in the toolbar that
+        // hides it. The edge between the columns can be dragged.
+        NavigationSplitView {
+            LibraryFolderListView(model: model)
+                .navigationSplitViewColumnWidth(min: 210, ideal: 260, max: 340)
+        } detail: {
+            FolderContentsView(model: model, snapshot: snapshot)
+                // Room for the widest titles of its controls.
+                .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                // macOS shows both in the toolbar.
+                .navigationTitle(AppBuild.current.windowTitle(folder: model.openFolder?.displayName))
+                .navigationSubtitle(model.librarySubtitle)
+                .toolbar {
+                    LibraryToolbar(model: model, snapshot: snapshot)
+                }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
-/// Opens the first pane of the `HSplitView` around it at a width.
-///
-/// `HSplitView` ignores a pane's `idealWidth`: it shares its space evenly within
-/// the panes' limits, or gives it to the one with the higher layout priority. So
-/// a pane opens at its maximum or minimum. SwiftUI has no way to set the width,
-/// but `HSplitView` is an AppKit `NSSplitView`, which has one. If a later macOS
-/// changes that, the pane opens at its minimum and can still be resized.
-private struct SplitPaneOpeningWidth: NSViewRepresentable {
-    let width: CGFloat
-
-    func makeNSView(context: Context) -> OpeningWidthView {
-        OpeningWidthView(width: width)
-    }
-
-    func updateNSView(_ view: OpeningWidthView, context: Context) {}
-
-    /// An invisible view behind the pane that looks for the split view.
-    final class OpeningWidthView: NSView {
-        private let width: CGFloat
-        private var isDone = false
-
-        init(width: CGFloat) {
-            self.width = width
-            super.init(frame: .zero)
-        }
-
-        // `NSView` requires it for views that come from a storyboard.
-        @available(*, unavailable)
-        required init?(coder: NSCoder) {
-            nil
-        }
-
-        /// AppKit calls this once the view has its size, before it is drawn.
-        override func layout() {
-            super.layout()
-            guard !isDone else {
-                return
-            }
-            var ancestor = superview
-            while let view = ancestor, !(view is NSSplitView) {
-                ancestor = view.superview
-            }
-            guard let splitView = ancestor as? NSSplitView, splitView.bounds.width > 0 else {
-                return
-            }
-            // Only once: afterwards the width is the user's.
-            isDone = true
-            splitView.setPosition(width, ofDividerAt: 0)
-        }
+        .confirmsIndexActions(model: model)
+        .showsShuffleSettings(model: model)
     }
 }
 

@@ -1,0 +1,109 @@
+import SwiftUI
+import ChidoriDomain
+import ChidoriServices
+
+/// The toolbar below the grid, as in Lightroom Classic's Library: how the photos
+/// are sorted, the color label of the selected one, and the thumbnail size.
+///
+/// It is one floating piece of glass, so the menus inside it have none of their
+/// own. Everything is there without a selection too, and nothing moves when that
+/// changes: only the text in the middle does, and it takes the space that is left.
+struct GridToolbar: View {
+    let model: AppModel
+
+    /// Room for the widest label, so that a longer name moves nothing.
+    @ScaledMetric private var labelWidth: CGFloat = 118
+
+    var body: some View {
+        let item = model.selectedItem
+        HStack(spacing: 8) {
+            FolderSortMenu(model: model)
+                .fixedSize()
+            subfolderText(item)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ColorLabelMenu(
+                label: item?.colorLabel,
+                isDisabled: item == nil || model.isUpdatingLabel,
+                accessibilityName: item.map { "Color label for \($0.displayName)" }
+                    ?? "Item color label, nothing selected",
+                onSelect: { label in
+                    Task { await model.setSelectedItemLabel(label) }
+                }
+            )
+            .frame(width: labelWidth)
+            .help(item.map { "Color label for \($0.displayName)" } ?? "Select a photo or video to label it")
+            thumbnailSizeSlider
+                .frame(minWidth: 90, idealWidth: 160, maxWidth: 160)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderless)
+        // Borderless titles are gray, which is hard to read over some photos.
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 14)
+        .frame(height: 36)
+        // macOS has no toolbar for the lower edge, so this is the one piece of
+        // glass that doesn't come with a standard component. The system's bars dim
+        // what scrolls under them; here the background color does it. Without it,
+        // white text would be hard to read over a white photo.
+        .glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.5)))
+        .padding(.horizontal, 16)
+        .frame(height: ThumbnailGridMetrics.gridToolbarHeight)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Photo toolbar")
+    }
+
+    /// Where the selected photo is, if the photos of subfolders are shown.
+    @ViewBuilder
+    private func subfolderText(_ item: MediaItem?) -> some View {
+        if let item, let contents = model.openContents,
+           contents.snapshot.population.includesSubfolders,
+           let subfolder = ShuffleText.subfolder(of: item, in: contents.folder) {
+            ViewThatFits(in: .horizontal) {
+                Label(subfolder, systemImage: "folder")
+                // In a narrow window there is only room for the last folder.
+                Text(subfolder.unicodeScalars.split(separator: "/").last.map(String.init) ?? subfolder)
+                    .truncationMode(.middle)
+            }
+            .font(.callout)
+            .lineLimit(1)
+            .help(item.path.displayPath)
+            .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(item.displayName) is in subfolder \(subfolder)")
+        } else {
+            Color.clear
+        }
+    }
+
+    private var thumbnailSizeSlider: some View {
+        Slider(
+            value: Binding(
+                get: { model.thumbnailSize },
+                set: { model.setThumbnailSize($0) }
+            ),
+            in: ThumbnailGridMetrics.minimumSide...ThumbnailGridMetrics.maximumSide,
+            step: ThumbnailGridMetrics.sizeStep
+        )
+        .help("Thumbnail size")
+        .accessibilityLabel("Thumbnail size")
+        .accessibilityValue("\(Int(model.thumbnailSize)) points")
+    }
+}
+
+#if DEBUG
+#Preview("Photo selected") {
+    GridToolbar(model: PreviewFixtures.makeModel())
+        .frame(width: 900)
+}
+
+#Preview("Nothing selected, narrow") {
+    let model = PreviewFixtures.makeModel()
+    model.selectedItemID = nil
+    return GridToolbar(model: model)
+        .frame(width: 420)
+}
+
+#Preview("Photos of subfolders") {
+    GridToolbar(model: PreviewFixtures.makeShuffledModel())
+        .frame(width: 900)
+}
+#endif

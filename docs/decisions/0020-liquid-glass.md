@@ -11,8 +11,10 @@ The design seed ruled out glass, together with gradients and textures, to keep t
 ## Decision
 
 - **Glass is the chrome's material, and only the chrome's:** toolbar, sidebar, the later right pane, menus, popovers, and Loupe's controls. Photos, cells, captions, the filmstrip and notices stay matte. [DESIGN.md](../../DESIGN.md) has the rules.
-- **It comes from standard components:** a window toolbar, a navigation split view and later an inspector. They bring the right material, Reduce Transparency, Increase Contrast and keyboard access. A custom `glassEffect` is the exception.
-- **The bars go away instead of turning into glass.** Their controls move to the toolbar, the menu bar and the context menus.
+- **It comes from standard components:** a window toolbar, a navigation split view and later an inspector. They bring the right material, Reduce Transparency, Increase Contrast and keyboard access. A custom `glassEffect` is the exception. The toolbar below the grid is one, because macOS has no toolbar for the lower edge of a view.
+- **The bars go away instead of turning into glass.** Their controls move to the toolbar, a toolbar over the lower edge of the grid as in Lightroom Classic, the menu bar and the context menus.
+
+- **The oldest supported macOS is 26,** the first with Liquid Glass. The only Mac has 27, so older ones would only mean a second version of every view.
 
 - **The oldest supported macOS is 26,** the first with Liquid Glass. The only Mac has 27, so older ones would only mean a second version of every view.
 

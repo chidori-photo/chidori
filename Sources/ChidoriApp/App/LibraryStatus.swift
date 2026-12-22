@@ -1,0 +1,90 @@
+import ChidoriDomain
+import ChidoriServices
+
+/// An index action that a button or a menu item offers.
+enum LibraryStatusControl: Hashable {
+    case pause
+    case resume
+    case abandon
+    case checkVolume
+    case retryFailed
+    case start(LibraryIndexAction)
+}
+
+/// What the window says about the index, and which index actions it offers.
+struct LibraryStatus: Equatable {
+    let text: String
+    /// The first one is the suggested next step.
+    let controls: [LibraryStatusControl]
+    /// The first control if it starts or resumes indexing. It is the one tinted
+    /// button of the window, so nothing stands out while there is nothing to index.
+    var highlightedControl: LibraryStatusControl? {
+        switch controls.first {
+        case .resume, .start(.indexFolders), .start(.chooseFolders):
+            controls.first
+        default:
+            nil
+        }
+    }
+    /// Other ways to start index work, shown in a menu.
+    let more: [LibraryIndexAction]
+    /// Whether the folders that couldn't be read can be tried again now.
+    let offersRetry: Bool
+    /// Whether a job of the user's could be started now.
+    let canStartIndexing: Bool
+
+    init(
+        coverage: IndexCoverage,
+        volume: VolumeAvailability,
+        isIndexing: Bool,
+        isRescanning: Bool,
+        progress: IndexProgress? = nil,
+        selection: LibraryIndexAction? = nil
+    ) {
+        let job = coverage.activeJob
+        // Only one job can be active. An automatic one makes room for the user's.
+        canStartIndexing = !isIndexing && volume != .unavailable && !coverage.hasUserJob
+        // Only one job can be active, and resuming one leaves failed folders
+        // out. An automatic job makes room for the user's own.
+        offersRetry = !coverage.failedFolders.isEmpty && !coverage.hasUserJob
+        let coverageText = LibrarySummaryText.coverageText(coverage)
+        if isIndexing {
+            // There is no progress in the first moment.
+            text = progress.map(LibrarySummaryText.progressText) ?? "Starting to index"
+            controls = [.pause]
+            more = []
+        } else if volume == .unavailable {
+            text = switch job?.status {
+            case .running:
+                "The last indexing run didn't finish. Mount the volume in Finder to resume it."
+            case .interrupted:
+                "Indexing is paused. Mount the volume in Finder to resume it."
+            case .queued:
+                "Indexing is queued. Mount the volume in Finder to start it."
+            case .completed, nil:
+                LibrarySummaryText.volumeText(.unavailable)
+            }
+            // Abandoning works without the volume, because it only changes the
+            // catalog.
+            controls = job == nil ? [.checkVolume] : [.checkVolume, .abandon]
+            more = []
+        } else if let job {
+            // Nothing runs right now, so a running job is left from a crash.
+            text = job.status == .running
+                ? "The last indexing run didn't finish. Resume continues it safely."
+                : coverageText
+            controls = [.resume, .abandon]
+            // An automatic job makes room for the user's own. In the narrowest
+            // window only the menu has space for starting one.
+            let actions = LibraryIndexActions(coverage: coverage, selection: selection)
+            more = coverage.hasUserJob ? [] : [actions.primary] + actions.more
+        } else {
+            let actions = LibraryIndexActions(coverage: coverage, selection: selection)
+            // Opening a folder checks it too, so only the text changes. The
+            // buttons stay in place and are disabled meanwhile.
+            text = isRescanning ? "\(coverageText), checking for changes" : coverageText
+            controls = [.start(actions.primary)]
+            more = actions.more
+        }
+    }
+}

@@ -1,8 +1,8 @@
 import SwiftUI
 import ChidoriDomain
 
-/// The folders that couldn't be read, and why. The status bar offers to try
-/// them again.
+/// The folders that couldn't be read, and why. A message above the photos offers
+/// to try them again.
 struct FailedFoldersView: View {
     let folders: [Folder]
     let onShow: (Int64) -> Void

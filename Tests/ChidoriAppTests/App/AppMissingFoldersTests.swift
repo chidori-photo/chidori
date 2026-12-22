@@ -137,11 +137,11 @@ private struct IndexedLibrary {
     #expect(contents.folder.id == trip.id)
     #expect(contents.items.map(\.isMissing) == [true])
     #expect(library.model.openFolderMark?.text == "Missing")
-    #expect(!FolderContentsView.canIndex(contents.folder))
+    #expect(library.model.folderList.indexAction(for: [contents.folder.id]) == nil)
     #expect(FolderContentsView.showsItems(of: contents))
 
     let zoo = try library.folder("Library/Zoo")
-    #expect(FolderContentsView.canIndex(zoo))
+    #expect(library.model.folderList.indexAction(for: [zoo.id]) != nil)
 }
 
 @MainActor

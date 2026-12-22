@@ -7,20 +7,52 @@ import ChidoriDomain
 /// never conveyed by an icon alone.
 struct FolderSortMenu: View {
     let model: AppModel
-    /// Set while the shuffle settings are open.
-    @State private var settingsSheet: ShuffleSettingsSheet?
 
-    private var isRandom: Bool {
-        model.folderSortOrder == .random
-    }
-
-    /// The preset in use, if the settings are those of one.
-    private var preset: ShufflePreset? {
-        isRandom ? model.shufflePresets.preset(matching: model.shuffleSettings) : nil
-    }
+    /// VoiceOver takes a menu's name from the picture in its title. Without a
+    /// description, that would be the symbol's, "sort".
+    private static let icon =
+        NSImage(systemSymbolName: "arrow.up.arrow.down", accessibilityDescription: "Sort order") ?? NSImage()
 
     var body: some View {
         Menu {
+            FolderSortMenuItems(model: model)
+        } label: {
+            Label {
+                Text("Sort: \(FolderSortText.name(for: model.folderSortOrder))")
+            } icon: {
+                Image(nsImage: Self.icon)
+            }
+        }
+        .disabled(model.isUpdatingSort)
+        .accessibilityLabel("Sort order")
+        .accessibilityValue(
+            FolderSortText.value(
+                for: model.folderSortOrder, presetName: model.shufflePresetInUse?.name,
+                includesSubfolders: model.shuffleSettings.includesSubfolders))
+        .accessibilityHint("Chooses how items in this folder are ordered.")
+    }
+}
+
+extension AppModel {
+    /// The preset in use, if the photos are shuffled with the settings of one.
+    var shufflePresetInUse: ShufflePreset? {
+        folderSortOrder == .random ? shufflePresets.preset(matching: shuffleSettings) : nil
+    }
+
+    func openShuffleSettings() async {
+        if let draft = await makeShuffleSettingsDraft() {
+            shuffleSettingsSheet = ShuffleSettingsSheet(draft: draft)
+        }
+    }
+}
+
+/// The items of the sort menu, for the grid's toolbar and the View menu.
+struct FolderSortMenuItems: View {
+    let model: AppModel
+
+    var body: some View {
+        // Several views without a container become several menu items.
+        Group {
             ForEach(FolderSortOrder.allCases, id: \.self) { order in
                 item(FolderSortText.name(for: order), isSelected: order == model.folderSortOrder) {
                     await model.setFolderSortOrder(order)
@@ -28,7 +60,7 @@ struct FolderSortMenu: View {
             }
             Section("Shuffle Presets") {
                 ForEach(model.shufflePresets.all) { preset in
-                    item(preset.name, isSelected: preset.id == self.preset?.id) {
+                    item(preset.name, isSelected: preset.id == model.shufflePresetInUse?.id) {
                         await model.applyShuffleSettings(
                             ShuffleSettingsChange(settings: preset.settings, seed: .kept))
                     }
@@ -37,42 +69,17 @@ struct FolderSortMenu: View {
             }
             Divider()
             Button("Shuffle Settings…") {
-                Task {
-                    if let draft = await model.makeShuffleSettingsDraft() {
-                        settingsSheet = ShuffleSettingsSheet(draft: draft)
-                    }
-                }
+                Task { await model.openShuffleSettings() }
             }
             .accessibilityHint("Chooses how photos are shuffled.")
             Button("Reshuffle") {
                 Task { await model.reshuffleCurrentFolder() }
             }
-            .disabled(!isRandom || model.isUpdatingSort)
+            .disabled(model.folderSortOrder != .random || model.isUpdatingSort)
             .accessibilityLabel("Reshuffle random order")
             .accessibilityHint("Shows this folder in a new random order.")
-        } label: {
-            Label("Sort: \(FolderSortText.name(for: model.folderSortOrder))", systemImage: "arrow.up.arrow.down")
         }
         .disabled(model.isUpdatingSort)
-        .accessibilityLabel("Sort order")
-        .accessibilityValue(
-            FolderSortText.value(
-                for: model.folderSortOrder, presetName: preset?.name,
-                includesSubfolders: model.shuffleSettings.includesSubfolders))
-        .accessibilityHint("Chooses how items in this folder are ordered.")
-        .sheet(item: $settingsSheet) { sheet in
-            ShuffleSettingsView(
-                draft: sheet.draft,
-                presets: model.shufflePresets,
-                makeSeed: { model.makeShuffleSeed() },
-                onPresetsChange: { model.saveShufflePresets($0) },
-                onApply: { change in
-                    settingsSheet = nil
-                    Task { await model.applyShuffleSettings(change) }
-                },
-                onCancel: { settingsSheet = nil }
-            )
-        }
     }
 
     private func item(
@@ -93,9 +100,29 @@ struct FolderSortMenu: View {
 
 /// What the shuffle settings start with. `Identifiable` lets a sheet show it, and
 /// a new ID each time makes SwiftUI start with the new draft.
-private struct ShuffleSettingsSheet: Identifiable {
+struct ShuffleSettingsSheet: Identifiable {
     let id = UUID()
     let draft: ShuffleSettingsDraft
+}
+
+extension View {
+    /// Shows the shuffle settings while `model` has a draft of them.
+    func showsShuffleSettings(model: AppModel) -> some View {
+        @Bindable var model = model
+        return sheet(item: $model.shuffleSettingsSheet) { sheet in
+            ShuffleSettingsView(
+                draft: sheet.draft,
+                presets: model.shufflePresets,
+                makeSeed: { model.makeShuffleSeed() },
+                onPresetsChange: { model.saveShufflePresets($0) },
+                onApply: { change in
+                    model.shuffleSettingsSheet = nil
+                    Task { await model.applyShuffleSettings(change) }
+                },
+                onCancel: { model.shuffleSettingsSheet = nil }
+            )
+        }
+    }
 }
 
 #if DEBUG

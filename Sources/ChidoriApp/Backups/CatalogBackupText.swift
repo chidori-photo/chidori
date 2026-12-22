@@ -18,7 +18,7 @@ enum CatalogBackupText {
         status.lastBackup.map(dateText) ?? "None yet"
     }
 
-    /// The line in the status bar, or nil if nothing needs attention.
+    /// The message above the photos, or nil if nothing needs attention.
     ///
     /// A NAS that is only away for a while is normal, so that alone says nothing
     /// until a backup is overdue.

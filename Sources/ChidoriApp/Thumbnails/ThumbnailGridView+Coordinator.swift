@@ -216,7 +216,7 @@ extension ThumbnailGridView {
             if revealsSelectionOnceSized, let collectionView {
                 // Stays at the top if the selection is in view there.
                 let cell = selectedIndexPath.flatMap(collectionView.layoutAttributesForItem(at:))
-                if let cell, collectionView.visibleRect.contains(cell.frame) {
+                if let cell, let scrollView, Self.uncoveredRect(of: scrollView).contains(cell.frame) {
                     revealsSelectionOnceSized = false
                 } else {
                     revealSelection(in: collectionView)
@@ -224,8 +224,24 @@ extension ThumbnailGridView {
             }
         }
 
-        /// Returns the first visible item and its offset from the clip view's
-        /// origin, which is stable across window resizes and item insertions.
+        /// The part of the content that is in view and not under a toolbar.
+        ///
+        /// The grid also scrolls under the toolbars. macOS says how much they
+        /// cover in `contentInsets`, and lets the content scroll that much further.
+        static func uncoveredRect(of scrollView: NSScrollView) -> NSRect {
+            let bounds = scrollView.contentView.bounds
+            let insets = scrollView.contentInsets
+            return NSRect(
+                x: bounds.minX + insets.left,
+                y: bounds.minY + insets.top,
+                width: max(0, bounds.width - insets.left - insets.right),
+                height: max(0, bounds.height - insets.top - insets.bottom)
+            )
+        }
+
+        /// Returns the first visible item and its offset from the uncovered part,
+        /// which is stable across window resizes and item insertions, and while
+        /// messages come and go above the grid.
         private func currentScrollAnchor() -> BrowserScrollAnchor? {
             guard let collectionView,
                   let scrollView = collectionView.enclosingScrollView ?? self.scrollView,
@@ -234,7 +250,7 @@ extension ThumbnailGridView {
                   let attributes = collectionView.layoutAttributesForItem(at: first) else {
                 return nil
             }
-            let origin = scrollView.contentView.bounds.origin
+            let origin = Self.uncoveredRect(of: scrollView).origin
             let itemID = itemIDs[first.item]
             let itemKey = loadedItems[itemID]?.path.canonicalKey
             let anchor = BrowserScrollAnchor(
@@ -288,9 +304,11 @@ extension ThumbnailGridView {
                 anchor: restore.anchor,
                 itemFrame: attributes.frame,
                 clipSize: clip.bounds.size,
-                documentSize: documentSize
+                documentSize: documentSize,
+                insets: scrollView.contentInsets
             )
             isApplyingScrollRestore = true
+            Self.growToContent(collectionView, in: clip)
             clip.scroll(to: origin)
             scrollView.reflectScrolledClipView(clip)
             isApplyingScrollRestore = false
@@ -312,17 +330,31 @@ extension ThumbnailGridView {
             anchor: BrowserScrollAnchor,
             itemFrame: CGRect,
             clipSize: CGSize,
-            documentSize: CGSize
+            documentSize: CGSize,
+            insets: NSEdgeInsets = NSEdgeInsets()
         ) -> CGPoint {
-            var origin = CGPoint(
-                x: itemFrame.minX - CGFloat(anchor.offsetX),
-                y: itemFrame.minY - CGFloat(anchor.offsetY)
+            clampedScrollOrigin(
+                CGPoint(
+                    x: itemFrame.minX - CGFloat(anchor.offsetX) - insets.left,
+                    y: itemFrame.minY - CGFloat(anchor.offsetY) - insets.top
+                ),
+                clipSize: clipSize,
+                documentSize: documentSize,
+                insets: insets
             )
-            let maxX = max(0, documentSize.width - clipSize.width)
-            let maxY = max(0, documentSize.height - clipSize.height)
-            origin.x = min(max(origin.x, 0), maxX)
-            origin.y = min(max(origin.y, 0), maxY)
-            return origin
+        }
+
+        /// The nearest origin that shows no space beyond the content, except
+        /// under the toolbars.
+        private static func clampedScrollOrigin(
+            _ origin: CGPoint, clipSize: CGSize, documentSize: CGSize, insets: NSEdgeInsets
+        ) -> CGPoint {
+            let maxX = max(-insets.left, documentSize.width - clipSize.width + insets.right)
+            let maxY = max(-insets.top, documentSize.height - clipSize.height + insets.bottom)
+            return CGPoint(
+                x: min(max(origin.x, -insets.left), maxX),
+                y: min(max(origin.y, -insets.top), maxY)
+            )
         }
 
         private func consumeRestoreInModel(token: Int) {
@@ -361,24 +393,47 @@ extension ThumbnailGridView {
             }
         }
 
-        private func revealSelection(in collectionView: NSCollectionView) {
-            let size = collectionView.enclosingScrollView?.contentView.bounds.size ?? .zero
-            revealsSelectionOnceSized = size.width <= 0 || size.height <= 0
-            guard !revealsSelectionOnceSized, let selectedIndexPath else {
+        /// In a view that just got its size, the collection view is still as small as
+        /// its scroll view. That has nothing to scroll then, and goes back to the
+        /// start as soon as macOS makes room for a toolbar.
+        private static func growToContent(_ collectionView: NSCollectionView, in clip: NSClipView) {
+            guard let content = collectionView.collectionViewLayout?.collectionViewContentSize else {
                 return
             }
-            // In a view that just got its size, the collection view is still as
-            // small as its scroll view, which would then have nothing to scroll.
-            if let content = collectionView.collectionViewLayout?.collectionViewContentSize {
-                collectionView.setFrameSize(NSSize(
-                    width: max(content.width, size.width),
-                    height: max(content.height, size.height)
-                ))
+            collectionView.setFrameSize(NSSize(
+                width: max(content.width, clip.bounds.width),
+                height: max(content.height, clip.bounds.height)
+            ))
+        }
+
+        /// Centers the selected item in the part that no toolbar covers.
+        private func revealSelection(in collectionView: NSCollectionView) {
+            guard let scrollView = collectionView.enclosingScrollView else {
+                return
             }
-            collectionView.scrollToItems(
-                at: [selectedIndexPath],
-                scrollPosition: isHorizontal ? .centeredHorizontally : .centeredVertically
-            )
+            let clip = scrollView.contentView
+            let size = clip.bounds.size
+            revealsSelectionOnceSized = size.width <= 0 || size.height <= 0
+            guard !revealsSelectionOnceSized, let selectedIndexPath,
+                  let layout = collectionView.collectionViewLayout,
+                  let cell = layout.layoutAttributesForItem(at: selectedIndexPath)?.frame else {
+                return
+            }
+            Self.growToContent(collectionView, in: clip)
+            let uncovered = Self.uncoveredRect(of: scrollView)
+            var origin = clip.bounds.origin
+            if isHorizontal {
+                origin.x += cell.midX - uncovered.midX
+            } else {
+                origin.y += cell.midY - uncovered.midY
+            }
+            clip.scroll(to: Self.clampedScrollOrigin(
+                origin,
+                clipSize: size,
+                documentSize: collectionView.frame.size,
+                insets: scrollView.contentInsets
+            ))
+            scrollView.reflectScrolledClipView(clip)
         }
 
         func collectionView(
@@ -528,7 +583,7 @@ extension ThumbnailGridView {
         }
 
         /// Builds the item context menu for the row or cell under the pointer.
-        /// Right-clicking selects the item so the menu and action bar agree.
+        /// Right-clicking selects the item, so the toolbar is about the same one.
         func makeContextMenu(for indexPath: IndexPath?) -> NSMenu? {
             guard let indexPath, indexPath.item < itemIDs.count else {
                 return nil

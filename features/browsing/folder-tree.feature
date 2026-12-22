@@ -176,8 +176,8 @@ Feature: Explore folders before they are indexed
     Then I learn what its mark means in words
 
   @ui
-  Scenario: Rows fit the folder pane
-    Given the folder pane is as wide as when chidori opens
+  Scenario: Rows fit the sidebar
+    Given the sidebar is as wide as when chidori opens
     And a folder six levels below the root folder has a mark, a long name and a color label
     When I look at its row
     Then I see its mark, enough of its name and the whole name of its color label
@@ -193,7 +193,7 @@ Feature: Explore folders before they are indexed
   Scenario: The open folder's state never lags behind
     Given indexing is running in a large library, where the tree follows a few seconds later
     When the folder I opened has been indexed
-    Then its header no longer says that it is being indexed
+    Then the window no longer says that the folder is being indexed
 
   @ui
   Scenario Outline: Index a folder from the tree
@@ -206,7 +206,7 @@ Feature: Explore folders before they are indexed
       | in the menu that a right-click on the row opens      |
       | in the Library menu                                  |
       | with the keyboard shortcut                           |
-      | in the status bar                                    |
+      | in the toolbar                                       |
 
   @ui
   Scenario: Index several folders at once

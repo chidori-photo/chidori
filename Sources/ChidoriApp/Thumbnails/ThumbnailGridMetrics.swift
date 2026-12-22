@@ -6,6 +6,7 @@ enum ThumbnailGridMetrics {
     static let minimumSide: Double = 96
     static let maximumSide: Double = 320
     static let defaultSide: Double = 160
+    static let sizeStep: Double = 16
     static let filmstripSide: Double = 152
 
     /// Space in a cell around the thumbnail.
@@ -19,12 +20,15 @@ enum ThumbnailGridMetrics {
     /// The filmstrip's cells with 4 points above and below.
     static let filmstripHeight: Double = 198
 
+    /// The toolbar that floats over the lower edge of the grid.
+    static let gridToolbarHeight: Double = 44
+
     /// Whether the grid still shows a full row of thumbnails when the filmstrip
     /// is below it. Counts with the default size: moving the size slider must not
     /// show or hide the filmstrip.
     static func fitsFilmstrip(inHeight height: Double) -> Bool {
         let row = cellSize(layout: .grid, requested: defaultSide).height
-        return height >= row + 2 * gridInset + filmstripHeight
+        return height >= row + 2 * gridInset + gridToolbarHeight + filmstripHeight
     }
 
     static func clampedSide(_ requested: Double) -> Double {
@@ -61,6 +65,19 @@ enum ThumbnailGridMetrics {
 }
 
 extension AppModel {
+    /// Makes the thumbnails larger or smaller by two steps of the slider for each
+    /// step given.
+    func stepThumbnailSize(_ steps: Int) {
+        setThumbnailSize(thumbnailSize + Double(steps) * 2 * ThumbnailGridMetrics.sizeStep)
+    }
+
+    /// Whether that would change anything.
+    func canStepThumbnailSize(_ steps: Int) -> Bool {
+        steps > 0
+            ? thumbnailSize < ThumbnailGridMetrics.maximumSide
+            : thumbnailSize > ThumbnailGridMetrics.minimumSide
+    }
+
     /// Updates the grid thumbnail side length, clamped to the slider range.
     func setThumbnailSize(_ requested: Double) {
         thumbnailSize = ThumbnailGridMetrics.clampedSide(requested)

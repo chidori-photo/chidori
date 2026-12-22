@@ -1,0 +1,199 @@
+import SwiftUI
+import ChidoriDomain
+import ChidoriServices
+
+/// The controls on the right side of the window's toolbar: what to do next with
+/// the index, and the details behind the short subtitle.
+///
+/// `ToolbarContent` is to a toolbar what `View` is to a window. macOS draws the
+/// glass behind the buttons and moves those that have no room into a menu.
+struct LibraryToolbar: ToolbarContent {
+    let model: AppModel
+    let snapshot: LibrarySnapshot
+
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            if snapshot.coverage != nil {
+                LibraryIndexButtons(model: model)
+            }
+        }
+        // Without it, both groups would share one piece of glass.
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) {
+            LibraryDetailsButton(model: model, snapshot: snapshot)
+        }
+    }
+}
+
+/// The suggested next step, and a menu with every other index action. The menu is
+/// always there, so all of it fits into the narrowest window and keeps its place.
+private struct LibraryIndexButtons: View {
+    let model: AppModel
+
+    var body: some View {
+        if let status = model.libraryStatus {
+            if let control = status.controls.first {
+                // The one tinted control of the window.
+                if control == status.highlightedControl {
+                    LibraryStatusButton(model: model, control: control)
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    LibraryStatusButton(model: model, control: control)
+                }
+            }
+            let others = status.controls.dropFirst()
+            Menu("More Index Actions", systemImage: "ellipsis") {
+                ForEach(status.more, id: \.self) { action in
+                    LibraryStatusButton(model: model, control: .start(action))
+                }
+                if !status.more.isEmpty, !others.isEmpty {
+                    Divider()
+                }
+                ForEach(others, id: \.self) { control in
+                    LibraryStatusButton(model: model, control: control)
+                }
+            }
+            .menuIndicator(.hidden)
+            .disabled(model.isBusyWithIndexing || (status.more.isEmpty && others.isEmpty))
+            .help("More index actions")
+        }
+    }
+}
+
+/// A button or menu item for one index action.
+struct LibraryStatusButton: View {
+    let model: AppModel
+    let control: LibraryStatusControl
+
+    var body: some View {
+        Button(control.title) {
+            model.perform(control)
+        }
+        .disabled(!model.canPerform(control))
+        .help(control.help ?? "")
+        .accessibilityHint(control.accessibilityHint)
+    }
+}
+
+/// Opens the details. While something runs, its symbol moves.
+private struct LibraryDetailsButton: View {
+    let model: AppModel
+    let snapshot: LibrarySnapshot
+
+    var body: some View {
+        // `@Bindable` makes bindings to the properties of an observable object.
+        @Bindable var model = model
+        Button {
+            model.isShowingDetails.toggle()
+        } label: {
+            // The symbol stays there without a color, so the button and the
+            // toolbar keep their width when work starts or ends.
+            Label("Index Details", systemImage: "info.circle")
+                .labelStyle(.iconOnly)
+                .foregroundStyle(isWorking ? AnyShapeStyle(.clear) : AnyShapeStyle(.primary))
+                .overlay {
+                    if isWorking {
+                        ProgressView()
+                            .controlSize(.small)
+                            // Otherwise the button would count as an indicator.
+                            .accessibilityHidden(true)
+                    }
+                }
+        }
+        .help(model.libraryStatus?.text ?? "Index details")
+        .accessibilityLabel("Index Details")
+        // The subtitle is short, so VoiceOver reads the whole status here.
+        .accessibilityValue(model.libraryStatus?.text ?? "")
+        .accessibilityHint("Shows the index status, the open folder, the selected photo and problems.")
+        .popover(isPresented: $model.isShowingDetails, arrowEdge: .bottom) {
+            LibraryDetails(model: model, snapshot: snapshot) { folderID in
+                model.isShowingDetails = false
+                Task { await model.selectFolder(folderID) }
+            }
+        }
+    }
+
+    private var isWorking: Bool { model.isIndexing || model.isRescanning }
+}
+
+/// The popover with everything that the toolbar has no room for: the whole
+/// status, where the open folder and the selected photo are, the folder counts
+/// and the lists of problems.
+struct LibraryDetails: View {
+    let model: AppModel
+    let snapshot: LibrarySnapshot
+    let onShowFolder: (Int64) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            section(snapshot.rootFolder?.path.displayPath ?? "Library") {
+                if let status = model.libraryStatus {
+                    Text(status.text)
+                }
+                if let coverage = snapshot.coverage {
+                    Text(LibrarySummaryText.coverageDetails(coverage))
+                        .foregroundStyle(.secondary)
+                }
+                if let volume = snapshot.volumeStatus {
+                    Text(LibrarySummaryText.volumeText(volume.availability))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let contents = model.openContents {
+                section("Open Folder") {
+                    Text(contents.folder.path.displayPath)
+                        .textSelection(.enabled)
+                    Text(LibrarySummaryText.folderDetails(
+                        mark: model.openFolderMark,
+                        label: contents.folder.colorLabel,
+                        includesSubfolders: contents.snapshot.population.includesSubfolders
+                    ))
+                    .foregroundStyle(.secondary)
+                }
+                section("Selected Photo or Video") {
+                    let item = model.selectedItem
+                    Text(item?.path.displayPath ?? LibrarySummaryText.itemName(
+                        nil,
+                        selectedID: model.selectedItemID,
+                        unavailableIDs: model.unavailableItemIDs
+                    ))
+                    .textSelection(.enabled)
+                }
+            }
+            if let coverage = snapshot.coverage {
+                if !coverage.failedFolders.isEmpty {
+                    FailedFoldersView(folders: coverage.failedFolders, onShow: onShowFolder)
+                }
+                if !coverage.nameConflicts.isEmpty {
+                    NameConflictsView(conflicts: coverage.nameConflicts)
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 560, alignment: .leading)
+    }
+
+    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.headline)
+            content()
+                .monospacedDigit()
+                // Wraps onto more lines instead of being cut off.
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.callout)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+#if DEBUG
+#Preview("Details with problems") {
+    let model = PreviewFixtures.makeFailedFoldersModel(
+        nameConflicts: PreviewFixtures.nameConflicts()
+    )
+    if let snapshot = model.currentSnapshot {
+        LibraryDetails(model: model, snapshot: snapshot) { _ in }
+    }
+}
+#endif
