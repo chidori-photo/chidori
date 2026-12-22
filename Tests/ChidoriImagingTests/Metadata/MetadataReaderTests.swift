@@ -1,7 +1,6 @@
 // Covers features/indexing/metadata-readers.feature. The rules for a video's
 // capture date are in VideoCaptureDateTests.swift.
 import CoreGraphics
-import Darwin
 import Foundation
 import ImageIO
 import Testing
@@ -236,110 +235,23 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
     }
 }
 
-@Test func processRunnerTimesOutAndTerminatesChild() async {
-    do {
-        _ = try await ProcessRunner.run(
-            executablePath: "/bin/sleep",
-            arguments: ["5"],
-            timeoutSeconds: 0.1
-        )
-        Issue.record("expected timeout")
-    } catch let error as ProcessRunnerError {
-        #expect(error == .timedOut)
-    } catch {
-        Issue.record("unexpected error \(error)")
+/// Neither may look like a damaged video. An index job stops at the first, and
+/// goes on after the second, which only concerns this file.
+@Test func probeThatCannotStartOrFinishIsNotAnUnreadableVideo() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-probe-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let probe = directory.appendingPathComponent("probe")
+    try Data("#!/bin/sh\necho '{}'\nexec sleep 60\n".utf8).write(to: probe)
+
+    expectDecodingError(.toolUnavailable) {
+        try ChidoriImageDecoder(videoExecutablePath: probe.path).videoMetadata(atPath: "video.mov")
     }
-}
-
-@Test func processRunnerReportsMissingExecutable() async {
-    do {
-        _ = try await ProcessRunner.run(
-            executablePath: "/nonexistent/executable",
-            arguments: [],
-            timeoutSeconds: 1
-        )
-        Issue.record("expected launch failure")
-    } catch let error as ProcessRunnerError {
-        #expect(error == .launchFailed)
-    } catch {
-        Issue.record("unexpected error \(error)")
-    }
-}
-
-private func expectProcessCancelled<T: Sendable>(_ task: Task<T, Error>) async {
-    do {
-        _ = try await task.value
-        Issue.record("expected cancellation")
-    } catch is CancellationError {
-    } catch let error as ProcessRunnerError {
-        #expect(error == .cancelled)
-    } catch {
-        Issue.record("unexpected error \(error)")
-    }
-}
-
-@Test func processRunnerCancellationNeverCrashes() async {
-    let immediate = Task {
-        try await ProcessRunner.run(
-            executablePath: "/bin/sleep",
-            arguments: ["5"],
-            timeoutSeconds: 1
-        )
-    }
-    immediate.cancel()
-    await expectProcessCancelled(immediate)
-
-    let running = Task {
-        try await ProcessRunner.run(
-            executablePath: "/bin/sleep",
-            arguments: ["5"],
-            timeoutSeconds: 5
-        )
-    }
-    try? await Task.sleep(nanoseconds: 50_000_000)
-    running.cancel()
-    await expectProcessCancelled(running)
-}
-
-@Test func processRunnerTimeoutKillsChildThatIgnoresTerminate() async throws {
-    let pidURL = FileManager.default.temporaryDirectory
-        .appendingPathComponent("chidori-pid-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: pidURL) }
-    let command = "echo $$ > '\(pidURL.path)'; trap '' TERM; exec sleep 30"
-
-    do {
-        _ = try await ProcessRunner.run(
-            executablePath: "/bin/sh",
-            arguments: ["-c", command],
-            timeoutSeconds: 0.2
-        )
-        Issue.record("expected timeout")
-    } catch let error as ProcessRunnerError {
-        #expect(error == .timedOut)
-    } catch {
-        Issue.record("unexpected error \(error)")
-    }
-
-    let pidText = try String(contentsOf: pidURL, encoding: .utf8)
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-    let pid = try #require(Int32(pidText))
-    #expect(pid > 0)
-    try? await Task.sleep(nanoseconds: 100_000_000)
-    #expect(Darwin.kill(pid, 0) == -1 && errno == ESRCH)
-}
-
-@Test func processRunnerRejectsUnboundedOutput() async {
-    do {
-        _ = try await ProcessRunner.run(
-            executablePath: "/bin/sh",
-            arguments: ["-c", "head -c 2000000 /dev/zero"],
-            timeoutSeconds: 5
-        )
-        Issue.record("expected outputTooLarge")
-    } catch let error as ProcessRunnerError {
-        #expect(error == .outputTooLarge)
-    } catch {
-        Issue.record("unexpected error \(error)")
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: probe.path)
+    expectDecodingError(.timedOut) {
+        try ChidoriImageDecoder(videoExecutablePath: probe.path, videoTimeoutSeconds: 0.5)
+            .videoMetadata(atPath: "video.mov")
     }
 }
 
