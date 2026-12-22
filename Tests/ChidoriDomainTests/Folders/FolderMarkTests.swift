@@ -144,9 +144,11 @@ private struct Tree {
     try tree.add("L/Partly/Sub", .stale, checked: true)
     try tree.add("L/New", .notIndexed)
     try tree.add("L/Bad", .stale, checked: true, failure: .timedOut)
+    // Left behind by a paused job.
+    try tree.add("L/Paused", .indexing)
     let marks = FolderTreeMarks(parentFirst: tree.folders)
     let left = tree.folders.filter { marks.hasUnfinished(in: $0) }.map(\.path.displayPath)
-    #expect(left == ["L", "L/Partly", "L/Partly/Sub", "L/New", "L/Bad"])
+    #expect(left == ["L", "L/Partly", "L/Partly/Sub", "L/New", "L/Bad", "L/Paused"])
     let indexed = tree.folders.filter { marks.hasIndexed(in: $0) }.map(\.path.displayPath)
     #expect(indexed == ["L", "L/Done", "L/Partly", "L/Partly/Sub", "L/Bad"])
 }

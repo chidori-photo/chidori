@@ -172,6 +172,31 @@ private struct TreeLibrary {
     #expect(library.listed.isEmpty)
 }
 
+@Test func rootFolderIsIndexedAsFarAsNeeded() throws {
+    func list(_ rootState: IndexState, _ insideState: IndexState) throws -> FolderList {
+        func folder(_ id: Int64, _ path: String, in parentID: Int64?, _ state: IndexState) throws -> Folder {
+            Folder(
+                id: id, volumeID: 1, parentID: parentID, path: try RelativePath(path),
+                indexState: state, lastCheckedAt: state == .indexed ? 1_000 : nil
+            )
+        }
+        return FolderList(rows: [
+            LibraryFolderRow(folder: try folder(1, "Library", in: nil, rootState), depth: 0),
+            LibraryFolderRow(folder: try folder(2, "Library/A", in: 1, insideState), depth: 1),
+        ])
+    }
+    // The folder inside it makes no difference if it is selected as well.
+    let fresh = try list(.notIndexed, .notIndexed).indexAction(for: [1, 2])
+    #expect(fresh == .indexEverything)
+    #expect(fresh?.folderTitle == "Index Folder…")
+    let partial = try list(.notIndexed, .indexed).indexAction(for: [1])
+    #expect(partial == .indexRemaining)
+    #expect(partial?.folderTitle == "Index Folder…")
+    let complete = try list(.indexed, .indexed).indexAction(for: [1])
+    #expect(complete == .reindexEverything)
+    #expect(complete?.folderTitle == "Reindex Folder…")
+}
+
 @MainActor
 @Test func missingFolderCannotBeIndexedFromTheTree() throws {
     let model = PreviewFixtures.makeModel(selection: .missingFolder)
@@ -208,6 +233,15 @@ private struct TreeLibrary {
     // Opening a folder in another way selects only that one.
     await model.selectFolder(c)
     #expect(model.selectedFolderIDs == [c])
+}
+
+/// Otherwise Index Folder would have nothing to act on after launch.
+@MainActor
+@Test func folderOpenedAtLaunchIsSelected() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    let open = try #require(library.model.selectedFolderID)
+    #expect(library.model.selectedFolderIDs == [open])
 }
 
 @MainActor
@@ -288,10 +322,33 @@ private struct TreeLibrary {
     model.isRescanning = false
     model.isChoosingIndexFolders = true
     #expect(!all.contains(where: model.canPerform))
+    model.isChoosingIndexFolders = false
+    model.isAddingRootFolder = true
+    #expect(!all.contains(where: model.canPerform))
 
     let empty = PreviewFixtures.makeNoRootModel()
     #expect(!empty.libraryMenu.isEmpty)
     #expect(!empty.libraryMenu.joined().compactMap(\.control).contains(where: empty.canPerform))
+}
+
+@MainActor
+@Test func failedFoldersCannotBeRetriedWhileBusyOrWithoutTheVolume() throws {
+    let model = PreviewFixtures.makeFailedFoldersModel()
+    #expect(model.canPerform(.retryFailed))
+    model.isRescanning = true
+    #expect(!model.canPerform(.retryFailed))
+    model.isRescanning = false
+
+    let snapshot = try #require(model.currentSnapshot)
+    let status = try #require(snapshot.volumeStatus)
+    model.currentSnapshot = LibrarySnapshot(
+        rootFolder: snapshot.rootFolder,
+        coverage: snapshot.coverage,
+        volumeStatus: VolumeStatus(
+            volumeID: status.volumeID, identity: status.identity, availability: .unavailable
+        )
+    )
+    #expect(!model.canPerform(.retryFailed))
 }
 
 /// Every button of the bar has a menu item that does the same.

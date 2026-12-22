@@ -93,6 +93,38 @@ private struct Tree {
 }
 
 @MainActor
+@Test func anotherFolderCanBeSelectedWhileTheOpenOneIsHidden() throws {
+    let tree = Tree()
+    tree.controller.syncSelectionFromBinding([3])
+    try tree.toggle(2)
+    try tree.click(5)
+    #expect(tree.log.selections == [[5]])
+}
+
+/// The app takes over a click a moment later. Until then the tree must not go
+/// back to the folder that was selected before.
+@MainActor
+@Test func newSelectionStaysWhenAFolderExpandsRightAfterwards() throws {
+    let tree = Tree()
+    try tree.toggle(2)
+    tree.controller.syncSelectionFromBinding([5])
+    try tree.click(6)
+    try tree.toggle(2)
+    #expect(tree.controller.selectedIDs == [6])
+}
+
+@MainActor
+@Test func selectedFolderIsRevealedOnceItIsKnown() {
+    let tree = Tree()
+    tree.controller.syncSelectionFromBinding([7])
+    #expect(tree.controller.selectedIDs.isEmpty)
+    tree.controller.setNodes([node(1, [node(2, [node(3), node(4)]), node(5, [node(7)]), node(6)])])
+    tree.controller.syncSelectionFromBinding([7])
+    #expect(tree.controller.isExpanded(5))
+    #expect(tree.controller.selectedIDs == [7])
+}
+
+@MainActor
 @Test func clickOnEmptySpaceKeepsTheSelection() {
     let tree = Tree()
     tree.controller.syncSelectionFromBinding([5])
@@ -118,5 +150,12 @@ private struct Tree {
     chosen.performActionForItem(at: 0)
     #expect(tree.log.actions == [[3]])
     #expect(tree.log.selections.isEmpty)
-    #expect(tree.controller.outlineView.menu != nil)
+
+    // AppKit asks the delegate right before a menu opens, and then updates which
+    // items are enabled. Without a clicked row it is about the selection.
+    let real = try #require(tree.controller.outlineView.menu)
+    real.delegate?.menuNeedsUpdate?(real)
+    real.update()
+    #expect(real.items.map(\.title) == ["Index [5, 6]", "Off"])
+    #expect(real.items.map(\.isEnabled) == [true, false])
 }
