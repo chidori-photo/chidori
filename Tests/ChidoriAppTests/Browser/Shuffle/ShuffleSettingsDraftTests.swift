@@ -250,3 +250,44 @@ func seedsThatCannotBeTyped(text: String) {
     draft.limitsRuns = true
     #expect(draft.runLimit == 3)
 }
+
+@Test func thereIsNothingToApplyWithoutChanges() throws {
+    var draft = makeDraft(.stratified(by: .kind))
+    #expect(draft.change == nil)
+    draft.strategy = .distributed
+    #expect(draft.change != nil)
+    // Going back by hand counts as unchanged too.
+    draft.strategy = .stratified
+    #expect(draft.change == nil)
+}
+
+@Test func aPresetWithoutSubfoldersTurnsThemOff() {
+    var draft = makeDraft(.hierarchical(), includesSubfolders: true)
+    draft.use(.builtIn(.uniform))
+    #expect(draft.settings == .uniform)
+}
+
+@Test func aPresetKeepsOptionsThatItDoesNotHaveForLater() throws {
+    var draft = makeDraft(.stratified(by: .kind, runLimit: try runLimit(3)))
+    draft.use(.builtIn(.uniform))
+    draft.strategy = .stratified
+    #expect(draft.settings.configuration == .stratified(by: .kind, runLimit: try runLimit(3)))
+}
+
+@Test func aSavedPresetIsTheChosenOne() throws {
+    // Has the settings of a built-in preset, which would be found first.
+    var draft = makeDraft(.uniform)
+    var presets = ShufflePresets()
+    try draft.savePreset(as: "Plain", in: &presets)
+    let saved = try #require(presets.named.first)
+    #expect(saved.settings == .uniform)
+    #expect(draft.preset(in: presets) == .named(saved))
+
+    // A name that is refused changes nothing.
+    let before = (draft, presets)
+    #expect(throws: ShufflePresetNameProblem.taken(by: "Plain")) {
+        try draft.savePreset(as: "plain", in: &presets)
+    }
+    #expect(draft == before.0)
+    #expect(presets == before.1)
+}

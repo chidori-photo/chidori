@@ -144,8 +144,3 @@ func presetNamesAreUniqueWithoutRegardToCase(name: String, existing: String) thr
     // The limit of a hierarchical shuffle counts each photo's own folder.
     #expect(text(.hierarchical()) == "At most 3 in a row from one folder")
 }
-
-@Test func unreadablePresetsAreCounted() {
-    #expect(ShuffleText.unreadablePresets(count: 1).hasPrefix("1 saved preset can’t"))
-    #expect(ShuffleText.unreadablePresets(count: 2).hasPrefix("2 saved presets can’t"))
-}

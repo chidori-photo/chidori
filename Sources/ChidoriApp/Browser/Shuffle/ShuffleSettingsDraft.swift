@@ -109,6 +109,10 @@ struct ShuffleSettingsDraft: Equatable, Sendable {
         chosenPreset = preset.id
     }
 
+    mutating func savePreset(
+        as name: String, in presets: inout ShufflePresets
+    ) throws(ShufflePresetNameProblem) {}
+
     mutating func use(_ seed: ShuffleSeed) {
         seedText = String(seed.rawValue)
     }
