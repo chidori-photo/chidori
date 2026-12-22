@@ -55,15 +55,19 @@ extension AppModel {
             let listBefore = folderList
             await changeFolderList { $0.showing(listing) }
             let foundNew = folderList !== listBefore
-            // Its own failure doesn't matter here: the listing worked, and
-            // expanding the folder again checks the others again.
-            let updatedKnown = try? await environment.indexer.updateKnownSubfolders(from: listing)
-            if foundNew || updatedKnown == true {
-                // Also updates the folder counts.
-                await loadLibrary(
-                    using: environment,
-                    refreshing: updatedKnown == true ? .folderList : []
-                )
+            // The row says "Loading…" until this method returns. The subfolders
+            // are shown now, so nobody waits for the rest, which can take long on
+            // a slow NAS.
+            Task {
+                if foundNew {
+                    // Updates the folder counts.
+                    await loadLibrary(using: environment)
+                }
+                // Its own failure doesn't matter here: the listing worked, and
+                // expanding the folder again checks the others again.
+                if (try? await environment.indexer.updateKnownSubfolders(from: listing)) == true {
+                    await loadLibrary(using: environment, refreshing: .folderList)
+                }
             }
             return true
         } catch is CancellationError {
