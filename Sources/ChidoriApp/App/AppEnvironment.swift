@@ -49,7 +49,7 @@ enum AppCatalogLocation {
 
     /// Resolves the current user's Application Support directory.
     static func defaultDatabaseURL(
-        build: AppBuild = .current,
+        build: AppBuild,
         fileManager: FileManager = .default
     ) throws -> URL {
         guard let applicationSupport = fileManager.urls(
@@ -78,7 +78,7 @@ enum AppCacheLocation {
     }
 
     static func defaultCacheDirectoryURL(
-        build: AppBuild = .current,
+        build: AppBuild,
         fileManager: FileManager = .default
     ) throws -> URL {
         guard let caches = fileManager.urls(

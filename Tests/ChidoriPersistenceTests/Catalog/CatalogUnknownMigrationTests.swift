@@ -126,6 +126,25 @@ func refusingACatalogWithUnknownMigrationsChangesNoFile(leftovers: LeftoverFiles
     #expect(try files(in: folder) == before)
 }
 
+@Test func checkingACatalogLeavesNoCopyBehind() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-catalog-copies-\(UUID().uuidString)", isDirectory: true)
+    let copies = directory.appendingPathComponent("copies", isDirectory: true)
+    try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let known = directory.appendingPathComponent("known.sqlite").path
+    _ = try CatalogDatabase(path: known)
+    try CatalogDatabase.refuseUnknownMigrations(inCatalogAt: known, temporaryDirectory: copies)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: copies.path).isEmpty)
+
+    let newer = try makeNewerCatalog(in: directory, leaving: .none)
+    #expect(throws: CatalogError.unknownMigrations) {
+        try CatalogDatabase.refuseUnknownMigrations(inCatalogAt: newer.path, temporaryDirectory: copies)
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: copies.path).isEmpty)
+}
+
 @Test func aCatalogWhoseUnknownMigrationNeverFinishedStillOpens() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-unfinished-migration-\(UUID().uuidString)", isDirectory: true)

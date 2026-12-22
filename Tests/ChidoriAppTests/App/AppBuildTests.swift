@@ -119,6 +119,21 @@ private func addUnknownMigration(toCatalogAt url: URL) {
     ])
 }
 
+/// `just run` starts the app without naming a build, as this test does.
+@Test func theAppOpensTheDevelopmentFoldersUnlessItIsTheRelease() throws {
+    // Never open anything without a build outside the temporary folder.
+    try #require(AppBuild.current == .development)
+    let library = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: library) }
+
+    _ = try AppEnvironment.openDefault(fileManager: TemporaryLibraryFileManager(library: library))
+
+    #expect(Set(try files(below: library).keys) == [
+        "Application Support/Chidori Dev/catalog.sqlite",
+        "Caches/Chidori Dev/thumbnail-cache.sqlite",
+    ])
+}
+
 @Test func onlyADevelopmentBuildSaysSoInItsWindowTitle() {
     #expect(AppBuild.release.windowTitle == "chidori")
     #expect(AppBuild.development.windowTitle == "chidori – Development build")

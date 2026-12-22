@@ -40,12 +40,16 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     /// changes left in the files next to it. The copy takes less than a
     /// millisecond whatever the catalog's size, because `copyItem` clones
     /// files on APFS: both share the same blocks on disk until one changes.
-    private static func refuseUnknownMigrations(inCatalogAt path: String) throws {
+    /// The copy goes into `temporaryDirectory` and is always removed again.
+    static func refuseUnknownMigrations(
+        inCatalogAt path: String,
+        temporaryDirectory: URL = FileManager.default.temporaryDirectory
+    ) throws {
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: path) else {
             return // A new or in-memory catalog.
         }
-        let directory = fileManager.temporaryDirectory
+        let directory = temporaryDirectory
             .appendingPathComponent("chidori-catalog-check-\(UUID().uuidString)", isDirectory: true)
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         // `defer` runs when the function ends, also when it throws.
