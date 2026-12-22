@@ -30,7 +30,7 @@ public enum OrderingRefresh: Hashable, Sendable {
 /// An ordering session as it was at one moment.
 public struct OrderingUpdate: Sendable {
     public let session: OrderingSession
-    /// Goes up whenever the order changes. Results that arrive one after the
+    /// Goes up whenever the order changes or the session is closed. Results that arrive one after the
     /// other on the main actor may have been overtaken on the way, so show one
     /// only if its revision is higher than the one shown.
     public let revision: Int
@@ -193,13 +193,18 @@ public actor OrderingSessions {
         }
     }
 
-    /// Ends the session, for example because the view now shows another sort
-    /// order. An unfinished request throws `CancellationError`.
+    /// Ends the session, because the view shows another sort order or folder. An
+    /// unfinished request throws `CancellationError`.
+    ///
+    /// - Returns: A revision higher than that of any earlier result. Remember it as
+    ///   the one shown, and a result that is still on its way is dropped by the same
+    ///   rule as any other late one.
     @discardableResult
     public func close() -> Int {
         cancel()
         running?.task.cancel()
         current = nil
+        lastRevision += 1
         return lastRevision
     }
 

@@ -70,7 +70,7 @@ In this order, because each step needs the ones before it:
 
 - [ ] Draw each placeholder symbol once
 - [ ] Keep loaded items in a store by ID with a limit, shared by the model and both views, in place of `itemPositionCache` and the sorting in `showReadItems` (#137). It must never drop the selected or a visible photo
-- [ ] Show the order of `OrderingSessions`: `start` for every new view, `refresh(.whileIndexing)` for polls, `refresh(.indexingEnded)` once when a run ends or is paused, `refresh(.afterChanges)` after a rescan, and `close` for another sort order. For another strategy or a reshuffle, cancel the old task and call `start`; the seed of an unfinished reshuffle is taken over. The Cancel button calls `cancel()`, because canceling only the task keeps that seed for the next `start`. Show an update only if its revision is higher than the one shown, and it is for the open folder
+- [ ] Show the order of `OrderingSessions`: `start` for every new view, `refresh(.whileIndexing)` for polls, `refresh(.indexingEnded)` once when a run ends or is paused, `refresh(.afterChanges)` after a rescan, and `close` before another sort order or folder is shown. For another strategy or a reshuffle, cancel the old task and call `start`; the seed of an unfinished reshuffle is taken over. The Cancel button calls `cancel()`, because canceling only the task keeps that seed for the next `start`. Show an update only if its revision is higher than the one shown. `close` returns a revision that counts as shown from then on, so this one rule drops every late result
 - [ ] Let `flushQueuedItemLoads` accept what `Population.includes` accepts
 - [ ] Shuffle the photos of all subfolders, as a shuffle setting
 - [ ] Progress and errors, with a way to cancel
