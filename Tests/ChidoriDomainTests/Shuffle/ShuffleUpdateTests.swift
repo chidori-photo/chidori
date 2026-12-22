@@ -92,3 +92,15 @@ private func pattern(_ batch: [Int64], in order: [Int64]) -> [Int?] {
         #expect(abs(counts[id, default: 0] - 1_000) < 140, "\(counts)")
     }
 }
+
+@Test func anUpdateCanBeCanceled() {
+    struct Stopped: Error {}
+    // Stops only after more items than one check covers.
+    var calls = 0
+    #expect(throws: Stopped.self) {
+        try Shuffle.updatedOrder(Array(1...20_000), removing: [1], adding: [], seed: seed) {
+            calls += 1
+            if calls == 3 { throw Stopped() }
+        }
+    }
+}

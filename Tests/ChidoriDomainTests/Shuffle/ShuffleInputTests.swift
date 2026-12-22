@@ -96,3 +96,12 @@ private func item(_ id: Int64, in group: Int64) -> ShuffleItem {
         }
     }
 }
+
+@Test func aTreeIsOnlyUsedForFolders() throws {
+    // The keys are years here, so they aren't looked up in the tree.
+    let tree = try ShuffleFolderTree([.init(folderID: 1, parentID: nil)])
+    let photo = ShuffleItem(id: 6, group: .captureYear(0))
+    let input = try ShuffleInput([photo], groupedBy: .captureYear, in: tree)
+    #expect(input.itemIDs == [6])
+    #expect(input.hierarchy == nil)
+}
