@@ -29,7 +29,7 @@ extension CatalogDatabase {
             try createIndexJobs(db)
         }
         migrator.registerMigration("v2_known_subfolders") { db in
-            // Releases 0.0.1 and 0.0.2 never set this. Indexing a folder finds
+            // Releases 0.0.1 to 0.0.3 never set this. Indexing a folder finds
             // all its subfolders, so they are known (#158). Without this, every
             // indexed folder would look as if it could be expanded.
             try db.execute(sql: """

@@ -16,7 +16,7 @@ private func contents(_ db: Database, without column: String) throws -> [String]
     }
 }
 
-/// Releases 0.0.1 and 0.0.2 have only the first migration. It is never edited,
+/// Releases 0.0.1 to 0.0.3 have only the first migration. It is never edited,
 /// so running it alone makes the same catalog as they do.
 @Test func aCatalogOfTheFirstReleasesKeepsEverything() throws {
     let directory = FileManager.default.temporaryDirectory
