@@ -1,19 +1,9 @@
+// Covers features/app/startup-shell.feature.
 import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
-
-@Test func catalogLocationPointsInsideApplicationSupport() throws {
-    let base = URL(
-        fileURLWithPath: "/Users/example/Library/Application Support",
-        isDirectory: true
-    )
-    let url = AppCatalogLocation.databaseURL(in: base)
-    #expect(url.path == "/Users/example/Library/Application Support/Chidori/catalog.sqlite")
-    let defaultURL = try AppCatalogLocation.defaultDatabaseURL()
-    #expect(defaultURL.path.hasSuffix("/Library/Application Support/Chidori/catalog.sqlite"))
-}
 
 @Test func openCreatesCatalogAndWiresServicesAdapters() async throws {
     let directory = try makeTemporaryDirectory()
@@ -83,13 +73,19 @@ import ChidoriServices
     try Data("x".utf8).write(to: blocker)
     let blockedDatabaseURL = blocker.appendingPathComponent("catalog.sqlite")
     #expect(throws: AppStartupError.catalogDirectoryUnavailable) {
-        _ = try AppEnvironment.open(databaseURL: blockedDatabaseURL)
+        _ = try AppEnvironment.open(
+            databaseURL: blockedDatabaseURL,
+            thumbnailCacheDirectoryURL: directory.appendingPathComponent("Cache")
+        )
     }
 
     let directoryAsDatabase = directory.appendingPathComponent("existing-directory", isDirectory: true)
     try FileManager.default.createDirectory(at: directoryAsDatabase, withIntermediateDirectories: true)
     #expect(throws: AppStartupError.catalogOpenFailed) {
-        _ = try AppEnvironment.open(databaseURL: directoryAsDatabase)
+        _ = try AppEnvironment.open(
+            databaseURL: directoryAsDatabase,
+            thumbnailCacheDirectoryURL: directory.appendingPathComponent("Cache")
+        )
     }
 }
 

@@ -220,6 +220,8 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Folder | A directory in the root-folder tree; subfolders can appear as tiles before media items in the grid. Unindexed folders are shown as Not indexed, not as empty folders. |
 | Folder location | A selected folder expressed as its containing volume identity plus a `RelativePath` from that volume's mount root; the display spelling is preserved. |
 | Catalog | The local SQLite database on the Mac's SSD; the source of truth for everything the user adds. Never stored on the NAS. |
+| Release | A version of chidori installed with `just release`. Only a release opens the real catalog, thumbnail cache and settings (decision [0018](decisions/0018-versions-and-releases.md)). |
+| Development build | Any build that isn't a release, such as `just run`, the tests or a preview. It has its own catalog, thumbnail cache and settings, and says "Development build" in the window title. |
 | Media item | One indexed regular non-junk file: a photo, video or unsupported file. |
 | Photo / still | A supported still image (JPEG, PNG, GIF, WebP, PSD, HEIC/HEIF) that can produce a thumbnail. |
 | Video | A supported video container (MKV observed; MP4, M4V, MOV, WebM recognized) shown with a thumbnail and opened in an external player such as IINA. |

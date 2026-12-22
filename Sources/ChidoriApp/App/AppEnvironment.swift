@@ -10,6 +10,7 @@ enum AppStartupError: Error, Equatable, Sendable {
     case applicationSupportUnavailable
     case catalogDirectoryUnavailable
     case catalogOpenFailed
+    case catalogHasUnknownChanges
     case catalogReadFailed
     case thumbnailCacheUnavailable
     case unexpected
@@ -23,6 +24,8 @@ enum AppStartupError: Error, Equatable, Sendable {
             return "Can't create the local catalog folder. Check that you can write to ~/Library/Application Support, then reopen chidori."
         case .catalogOpenFailed:
             return "Can't open the local catalog. Check disk space and folder permissions, then reopen chidori."
+        case .catalogHasUnknownChanges:
+            return "This catalog has changes that this version of chidori doesn't know. A newer version probably made them. The catalog wasn't changed. Open it with the newer version."
         case .catalogReadFailed:
             return "Can't read the local catalog. Reopen chidori; if it keeps failing, check the local catalog folder."
         case .thumbnailCacheUnavailable:
@@ -35,52 +38,56 @@ enum AppStartupError: Error, Equatable, Sendable {
 
 /// Location rules for the local catalog on the Mac's SSD.
 enum AppCatalogLocation {
-    static let directoryName = "Chidori"
     static let databaseFileName = "catalog.sqlite"
 
-    /// Places `catalog.sqlite` inside the Chidori folder under Application Support.
-    static func databaseURL(in applicationSupportDirectory: URL) -> URL {
+    /// Places `catalog.sqlite` inside the build's own folder under Application Support.
+    static func databaseURL(in applicationSupportDirectory: URL, build: AppBuild) -> URL {
         applicationSupportDirectory
-            .appendingPathComponent(directoryName, isDirectory: true)
+            .appendingPathComponent(build.directoryName, isDirectory: true)
             .appendingPathComponent(databaseFileName, isDirectory: false)
     }
 
-    /// Resolves the real Application Support directory for the current user.
-    static func defaultDatabaseURL(fileManager: FileManager = .default) throws -> URL {
+    /// Resolves the current user's Application Support directory.
+    static func defaultDatabaseURL(
+        build: AppBuild,
+        fileManager: FileManager = .default
+    ) throws -> URL {
         guard let applicationSupport = fileManager.urls(
             for: .applicationSupportDirectory,
             in: .userDomainMask
         ).first else {
             throw AppStartupError.applicationSupportUnavailable
         }
-        return databaseURL(in: applicationSupport)
+        return databaseURL(in: applicationSupport, build: build)
     }
 }
 
 /// Location and default budget rules for the disposable thumbnail cache.
 enum AppCacheLocation {
-    static let directoryName = "Chidori"
     static let cacheIndexFileName = "thumbnail-cache.sqlite"
     static let defaultHighWaterBytes: Int64 = ThumbnailCacheSettings.defaultCapBytes
     static let defaultLowWaterBytes: Int64 = ThumbnailCacheSettings.default.lowWaterBytes
     static let defaultThumbnailConcurrency = 8
 
-    static func cacheDirectoryURL(in cachesDirectory: URL) -> URL {
-        cachesDirectory.appendingPathComponent(directoryName, isDirectory: true)
+    static func cacheDirectoryURL(in cachesDirectory: URL, build: AppBuild) -> URL {
+        cachesDirectory.appendingPathComponent(build.directoryName, isDirectory: true)
     }
 
     static func cacheIndexURL(in cacheDirectory: URL) -> URL {
         cacheDirectory.appendingPathComponent(cacheIndexFileName, isDirectory: false)
     }
 
-    static func defaultCacheDirectoryURL(fileManager: FileManager = .default) throws -> URL {
+    static func defaultCacheDirectoryURL(
+        build: AppBuild,
+        fileManager: FileManager = .default
+    ) throws -> URL {
         guard let caches = fileManager.urls(
             for: .cachesDirectory,
             in: .userDomainMask
         ).first else {
             throw AppStartupError.thumbnailCacheUnavailable
         }
-        return cacheDirectoryURL(in: caches)
+        return cacheDirectoryURL(in: caches, build: build)
     }
 
     static func defaultThumbnailBudget() throws -> ThumbnailCacheBudget {
@@ -136,7 +143,7 @@ struct AppEnvironment: Sendable {
         folderLocationResolver: any FolderLocationResolver = SystemFolderLocationResolver(),
         randomSeed: UInt64 = UInt64.random(in: UInt64.min...UInt64.max),
         thumbnailGenerator: any ThumbnailGenerator = ChidoriImageDecoder(),
-        thumbnailCacheDirectoryURL: URL? = nil,
+        thumbnailCacheDirectoryURL cacheDirectory: URL,
         thumbnailBudget: ThumbnailCacheBudget? = nil,
         thumbnailSpec: ThumbnailSpec = .current,
         thumbnailMaxConcurrentGenerations: Int = AppCacheLocation.defaultThumbnailConcurrency,
@@ -159,6 +166,8 @@ struct AppEnvironment: Sendable {
         let database: CatalogDatabase
         do {
             database = try CatalogDatabase(path: databaseURL.path)
+        } catch CatalogError.unknownMigrations {
+            throw AppStartupError.catalogHasUnknownChanges
         } catch {
             throw AppStartupError.catalogOpenFailed
         }
@@ -173,11 +182,8 @@ struct AppEnvironment: Sendable {
             clock: clock,
             randomSeed: randomSeed
         )
-        let cacheDirectory: URL
         let budget: ThumbnailCacheBudget
         do {
-            cacheDirectory = try thumbnailCacheDirectoryURL
-                ?? AppCacheLocation.defaultCacheDirectoryURL(fileManager: fileManager)
             budget = try thumbnailBudget ?? AppCacheLocation.defaultThumbnailBudget()
             try fileManager.createDirectory(
                 at: cacheDirectory,
@@ -238,9 +244,18 @@ struct AppEnvironment: Sendable {
         )
     }
 
-    /// Opens the production catalog at the default Application Support path.
-    static func openDefault(fileManager: FileManager = .default) throws -> AppEnvironment {
-        let databaseURL = try AppCatalogLocation.defaultDatabaseURL(fileManager: fileManager)
-        return try open(databaseURL: databaseURL, fileManager: fileManager)
+    /// Opens the catalog and thumbnail cache that belong to this kind of build.
+    static func openDefault(
+        build: AppBuild = .current,
+        fileManager: FileManager = .default
+    ) throws -> AppEnvironment {
+        try open(
+            databaseURL: AppCatalogLocation.defaultDatabaseURL(build: build, fileManager: fileManager),
+            thumbnailCacheDirectoryURL: AppCacheLocation.defaultCacheDirectoryURL(
+                build: build,
+                fileManager: fileManager
+            ),
+            fileManager: fileManager
+        )
     }
 }
