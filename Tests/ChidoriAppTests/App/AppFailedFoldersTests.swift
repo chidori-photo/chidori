@@ -180,7 +180,7 @@ private func table(in view: NSView) -> NSTableView? {
 }
 
 @MainActor
-@Test func returnShowsTheSelectedFolder() throws {
+@Test func returnShowsTheSelectedFolder() async throws {
     let folders = PreviewFixtures.failedFolders()
     var shown: [Int64] = []
     let window = NSWindow(
@@ -215,8 +215,11 @@ private func table(in view: NSView) -> NSTableView? {
     try pressReturn()
     #expect(shown.isEmpty)
     list.selectRowIndexes([1], byExtendingSelection: false)
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-    try pressReturn()
+    // SwiftUI needs a moment to notice the selection. Until then, Return does nothing.
+    await waitUntil {
+        try? pressReturn()
+        return !shown.isEmpty
+    }
     #expect(shown == [folders[1].id])
 }
 #endif

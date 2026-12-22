@@ -340,15 +340,50 @@ func addLibraryRoot(to environment: AppEnvironment, path: String = "Library") th
 /// `.timeLimit` of a test is longer, so that a wait can say first what is missing.
 let hangLimit = Duration.seconds(180)
 
+/// The tests that reached the limit. Their other waits end at once, so that one
+/// hanging test doesn't use up the time limit of the whole run.
+@MainActor private var hangingTests: Set<Test.ID> = []
+
+/// Returns as soon as `condition` is true, however long a busy Mac takes.
+///
+/// Reaching the limit is a failure of the test, so don't use this to find out that
+/// something does not happen. Wait for what comes after it instead.
 @MainActor
 func waitUntil(
-    timeout: Duration = .seconds(5),
+    filePath: String = #filePath,
+    sourceLocation: SourceLocation = #_sourceLocation,
     _ condition: @MainActor @escaping () -> Bool
 ) async {
-    let deadline = ContinuousClock.now + timeout
-    while !condition() && ContinuousClock.now < deadline {
+    let isHanging = Test.current.map { hangingTests.contains($0.id) } ?? false
+    // This clock stops while the Mac sleeps.
+    let deadline = SuspendingClock.now + (isHanging ? .zero : hangLimit)
+    while !condition() {
+        // In a canceled task the sleep below would return at once.
+        guard SuspendingClock.now < deadline, !Task.isCancelled else {
+            if let test = Test.current {
+                hangingTests.insert(test.id)
+            }
+            let code = sourceCode(ofCallAt: sourceLocation.line, in: filePath)
+            Issue.record("Gave up waiting: \(code)", sourceLocation: sourceLocation)
+            return
+        }
         try? await Task.sleep(for: .milliseconds(5))
     }
+}
+
+/// The lines of a call from its first one to the end of its closure, as one line.
+private func sourceCode(ofCallAt line: Int, in filePath: String) -> String {
+    let source = (try? String(contentsOfFile: filePath, encoding: .utf8)) ?? ""
+    var code: [String] = []
+    var openBraces = 0
+    for text in source.components(separatedBy: "\n").dropFirst(line - 1) {
+        code.append(text.trimmingCharacters(in: .whitespaces))
+        openBraces += text.count(where: { $0 == "{" }) - text.count(where: { $0 == "}" })
+        if openBraces <= 0 {
+            break
+        }
+    }
+    return code.joined(separator: " ")
 }
 
 struct UnexpectedFailure: Error {}

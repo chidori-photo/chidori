@@ -77,6 +77,7 @@ final class GatedThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
         lock.unlock()
     }
 
+    /// Counts a cancellation at once, also while the gate is still closed.
     var cancelledCount: Int {
         lock.lock()
         defer { lock.unlock() }
@@ -90,12 +91,7 @@ final class GatedThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
     }
 
     func waitUntilStarted(_ path: String) async {
-        for _ in 0..<200 {
-            if hasStarted(path) {
-                return
-            }
-            try? await Task.sleep(nanoseconds: 5_000_000)
-        }
+        await waitUntil { self.hasStarted(path) }
     }
 
     var callCount: Int {
@@ -110,13 +106,12 @@ final class GatedThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
         spec: ThumbnailSpec
     ) async throws -> Data {
         record(path)
-        await gate.wait()
-        do {
+        return try await withTaskCancellationHandler {
+            await gate.wait()
             try Task.checkCancellation()
             return Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9])
-        } catch {
+        } onCancel: {
             recordCancellation()
-            throw error
         }
     }
 }
