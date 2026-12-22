@@ -45,7 +45,7 @@ public struct ShuffleRunLimit: Hashable, Sendable {
 /// The options are associated values of the cases, so a combination without a
 /// meaning, such as a strength for a uniform shuffle, can't even be written.
 public enum ShuffleConfiguration: Hashable, Sendable {
-    /// Every order is equally likely.
+    /// Fisher–Yates: no item, group or order is favored.
     case uniform
     /// Rounds with one item of every group that has any left.
     case stratified(by: ShuffleGrouping, runLimit: ShuffleRunLimit? = nil)

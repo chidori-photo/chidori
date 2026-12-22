@@ -26,6 +26,12 @@ Feature: Shuffle strategies
       Then I see them in another order
 
     @domain
+    Scenario: Missing photos come last
+      Given photos of which some are missing from the NAS
+      When I shuffle them with any strategy
+      Then the missing ones follow after all others, shuffled among themselves
+
+    @domain
     Scenario: A plain shuffle has no favorites
       Given a few photos
       When I shuffle them many times without balancing
@@ -117,17 +123,22 @@ Feature: Shuffle strategies
   Rule: The number of photos in a row from one group can be limited
 
     @domain
-    Scenario: No long runs while other photos are left
-      Given a shuffle with a limit of 2 photos in a row from one group
-      When it would show a third one in a row
-      Then a photo from another group comes first
-      And the postponed photo follows as soon as the limit allows
+    Scenario Outline: The limit holds to the end whenever it can
+      Given groups with <groups> photos
+      When I shuffle them with a limit of <limit> in a row from one group
+      Then I never see more than <limit> photos of one group in a row
+
+      Examples:
+        | groups        | limit |
+        | 500 and 500   | 2     |
+        | 600 and 400   | 2     |
+        | 40, 30 and 20 | 1     |
 
     @domain
-    Scenario: The limit gives way when only one group is left
-      Given a shuffle with a limit of 1 photo in a row from one group
-      When only photos of one group are left
-      Then they are all shown in a row
+    Scenario: A limit that can't be held is exceeded as little as possible
+      Given a folder with 800 photos and one with 200
+      When I shuffle them with a limit of 2 in a row from one folder
+      Then I never see more than 4 photos of one folder in a row
 
   Rule: An open shuffle stays calm while photos come and go
 
@@ -137,6 +148,12 @@ Feature: Shuffle strategies
       When new photos arrive while it is open
       Then the photos already there keep their places
       And the new ones follow at the end, shuffled among themselves
+
+    @domain
+    Scenario: A photo that becomes missing keeps its place
+      Given a shuffled view
+      When the file of one of its photos goes missing while it is open
+      Then the photo keeps its place
 
     @domain
     Scenario: Photos that are gone leave the others in order

@@ -28,8 +28,12 @@ extension SplitMix64 {
         return product.high
     }
 
-    /// Shuffles the elements of `range` so that every order is equally likely,
-    /// and leaves the others alone (Fisher–Yates).
+    /// Shuffles the elements of `range` without favoring any order, and leaves
+    /// the others alone (Fisher–Yates).
+    ///
+    /// With ideal random numbers every order would be equally likely. A 64-bit
+    /// seed starts only 2^64 different sequences, and 21 elements already have
+    /// more orders than that, so not each of them can come up.
     ///
     /// `inout` hands the caller's array over for changing in place, without a
     /// copy. A range of 0 or 1 elements uses no random number.

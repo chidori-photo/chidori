@@ -16,6 +16,8 @@ public struct ShuffleSeed: RawRepresentable, Hashable, Codable, Sendable {
         case arrivals = 1
         /// Choosing one of several groups for an item.
         case groupChoice = 2
+        /// Shuffling the missing items at the end of an order.
+        case missingItems = 3
     }
 
     /// The random numbers for the order itself.
@@ -23,9 +25,9 @@ public struct ShuffleSeed: RawRepresentable, Hashable, Codable, Sendable {
         SplitMix64(seed: rawValue)
     }
 
-    /// Random numbers for another purpose. `itemID` tells apart the many times
-    /// that a purpose needs its own numbers.
-    func generator(for purpose: Purpose, itemID: Int64) -> SplitMix64 {
+    /// Random numbers for another purpose. `itemID` tells apart the times that a
+    /// purpose needs numbers of its own, if there are several.
+    func generator(for purpose: Purpose, itemID: Int64 = 0) -> SplitMix64 {
         // Each step scrambles the seed together with one more value.
         var scrambled = SplitMix64(seed: rawValue).firstNumber
         scrambled = SplitMix64(seed: scrambled ^ purpose.rawValue).firstNumber
