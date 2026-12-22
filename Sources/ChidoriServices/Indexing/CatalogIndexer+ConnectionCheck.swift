@@ -130,7 +130,8 @@ extension CatalogIndexer {
     }
 
     /// Returns the deepest folder that contains both `path` and `folder`, or nil
-    /// if that is the root folder, which contains everything.
+    /// if that is the root folder. Everything is inside that one, so looking
+    /// outside it would go through the whole catalog and find nothing.
     ///
     /// Every folder above `folder` is in the catalog, so there always is an ID.
     private func idOfFolder(containing path: RelativePath, and folder: Folder) throws -> Int64? {
