@@ -38,11 +38,11 @@ The strategies are pure functions in `ChidoriDomain`. They receive item IDs and 
 | Distributed | Spreads each group over the whole order | O(N log N) |
 | Hierarchical | Stratified at every level of a folder tree | O(N · D) |
 
-All need O(N + G) memory. The times for stratified and hierarchical hold because an exhausted group leaves the list that is shuffled for each round.
+All need O(N + G) memory. The times for stratified and hierarchical hold because an exhausted group leaves the list that is shuffled for each round. Sorting the input first (section 5) adds O(N log N) and often takes longer than the shuffle.
 
 - **Equal early representation isn't equal probability.** Stratified guarantees one item per group and round. Weighted with strength 1 only gives every group the same chance at each pick. Distributed guarantees neither: a small group may first appear late.
 - **Weighted:** weights are integers, because sums of fractions drift after many changes: the remaining count at strength 0, 1 at strength 1, and otherwise the formula times 2²⁰, rounded, but at least 1. An exhausted group weighs 0. A Fenwick tree holds the weights, so a pick doesn't visit every group.
-- **Distributed:** item `k` of a group with `n` items, already shuffled, gets the position `(k + u) / n`, with `u` random in `0..<1` and drawn again for each item. Sorting by position gives the order; ties go by the group's place in canonical order, then by `k`. On this scale any two neighbors in a group are less than `2 / n` apart, and no stretch of length `1 / n` holds more than two. The place in the final order follows that scale only approximately.
+- **Distributed:** item `k` of a group with `n` items, already shuffled, gets the position `(k + u) / n`, with `u` random in `0..<1` and drawn again for each item. Sorting by position gives the order; ties go by the group's place in canonical order, then by `k`. On this scale any two neighbors in a group are less than `2 / n` apart, and no stretch of length `1 / n` holds more than two. The place in the final order differs from that scale by less than the number of groups, so gaps there can be longer than `2 / n`.
 - **Hierarchical:** the branches of a folder are its subfolders plus, if it has any, its own items as one more branch. Each level runs its own rounds over the branches that aren't exhausted. Branches without eligible items don't take part. The tree starts at the open folder.
 
 ### 3. Grouping criteria
@@ -64,10 +64,11 @@ Ratings, keywords, collections and camera data are added with the features that 
 
 An optional limit prefers no more than `L` consecutive items from the same group. For a hierarchical shuffle, that is the item's own folder.
 
-- It follows the strategy's order and takes the next item of another group when the limit is reached.
-- It also looks at what is left. With `m` items in the largest remaining group and `r` in all others, it takes from the largest group while `m > L · r`. Otherwise the others would be used up early and the order would end in one long run.
-- If the limit can't be held, it becomes `⌈m / (r + 1)⌉`.
-- It never drops or repeats an item, and takes O(log G) per item.
+- `m` is the number of items left in the largest remaining group, `r` the number in all others.
+- **While the limit can be held** (`m ≤ L · (r + 1)`), each pick takes the first item in the strategy's order whose group may continue, but one of the largest group if `m > L · r`. Otherwise the others would be used up early and the order would end in one long run. A limit that can be held at the start holds to the end.
+- **When it can't,** runs are only capped at `⌈m / (r + 1)⌉`, recalculated at every pick. Nothing is moved forward, because that would undo the strategy's balance from the first photo on.
+- So the limit has no effect where a strategy leaves one large group for the end, as stratified does with 1,000, 100, 10 and 2 items. In rare cases a run gets somewhat longer than without a limit.
+- It never drops or repeats an item, and takes constant time per item.
 
 It isn't offered for uniform shuffle, because the result would no longer be uniform, and it weakens the guarantees of the other strategies: a round may overlap the next one.
 
