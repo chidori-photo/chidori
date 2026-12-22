@@ -249,8 +249,17 @@ enum LibrarySummaryText {
         }
     }
 
+    /// Shown in a folder that couldn't be read.
     static func failureNotice(_ failure: FolderFailure, showsItems: Bool) -> String {
-        ""
+        let notice = switch failure {
+        case .permissionDenied:
+            "chidori has no permission to open this folder. Change its permissions on the NAS, then try again."
+        case .unreadable:
+            "This folder couldn't be read. It may be damaged. Check it on the NAS, then try again."
+        case .timedOut:
+            "This folder took too long to answer. Wait until the NAS is less busy, then try again."
+        }
+        return showsItems ? "\(notice) The photos below were indexed earlier." : notice
     }
 
     /// What VoiceOver reads for one folder in the list of failed folders.
@@ -296,7 +305,10 @@ enum LibrarySummaryText {
     }
 
     static func folderStateText(_ folder: Folder) -> String {
-        folder.isMissing ? "Missing" : folderStateText(folder.indexState)
+        if folder.isMissing {
+            return "Missing"
+        }
+        return folder.failure == nil ? folderStateText(folder.indexState) : "Couldn't be read"
     }
 
     static func folderStateText(_ state: IndexState) -> String {

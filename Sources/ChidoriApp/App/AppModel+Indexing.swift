@@ -34,7 +34,14 @@ extension AppModel {
         }
     }
 
-    func retryFolder(_ folderID: Int64) async {}
+    /// Queues and runs one folder that couldn't be read, and what was skipped
+    /// inside it.
+    func retryFolder(_ folderID: Int64) async {
+        await runIndexing { environment in
+            _ = try environment.chooseIndexScope.executeFailed(onlyFolderID: folderID)
+            return nil
+        }
+    }
 
     /// Deletes the queued or paused job, so that another one can be started.
     /// What it has already indexed stays.

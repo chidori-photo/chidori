@@ -355,10 +355,30 @@ enum PreviewFixtures {
     /// Indexing finished, but some folders couldn't be read. Some names may also
     /// exist in two spellings.
     @MainActor
-    static func makeFailedFoldersModel(nameConflicts: [NameConflict] = []) -> AppModel {
+    /// With a `failure`, the selected folder is one that couldn't be read.
+    static func makeFailedFoldersModel(
+        nameConflicts: [NameConflict] = [],
+        selection: FolderChoice = .photos,
+        failure: FolderFailure? = nil
+    ) -> AppModel {
         do {
             let environment = try makeEnvironment(includePartialFolders: true)
-            let model = try makeModel(using: environment, selection: .photos)
+            let model = try makeModel(using: environment, selection: selection)
+            if let failure, let contents = model.folderContents {
+                let folder = contents.folder
+                model.folderContents = OpenFolderContents(
+                    folder: Folder(
+                        id: folder.id,
+                        volumeID: folder.volumeID,
+                        parentID: folder.parentID,
+                        path: folder.path,
+                        indexState: folder.indexState,
+                        failure: failure
+                    ),
+                    snapshot: contents.snapshot,
+                    loadedItems: contents.loadedItems
+                )
+            }
             guard let snapshot = model.currentSnapshot, let root = snapshot.rootFolder else {
                 throw PreviewFixtureError.missingFolder("Photos")
             }
