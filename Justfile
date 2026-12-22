@@ -33,12 +33,13 @@ lint-workflows:
     actionlint
     zizmor --no-progress .github/workflows
 
-# Test the CI helper scripts.
+# Test the scripts in scripts/.
 test-scripts:
     @bash scripts/tests/red-first.test.sh
     @bash scripts/tests/changed-paths.test.sh
     @bash scripts/tests/test-summary.test.sh
     @bash scripts/tests/local-check.test.sh
+    @bash scripts/tests/release.test.sh
 
 # Check a pull request's commit in a clean worktree and post the required
 # `Local check` status to GitHub. Push and open the pull request first.

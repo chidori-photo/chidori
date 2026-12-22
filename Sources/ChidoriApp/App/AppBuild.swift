@@ -42,6 +42,14 @@ public enum AppBuild: Equatable, Sendable {
         }
     }
 
+    /// The version and catalog number the About window shows.
+    ///
+    /// - Parameter version: The version in the app's `Info.plist`, or nil if it
+    ///   has none, like the plain executable `swift run` starts.
+    func versionText(version: String?, catalogNumber: Int) -> String {
+        version ?? ""
+    }
+
     /// The main window's title, which tells the two apart when both are open.
     public var windowTitle: String {
         switch self {

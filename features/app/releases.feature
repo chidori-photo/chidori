@@ -1,0 +1,67 @@
+Feature: Releases
+  `just release` turns the latest main into the chidori I use every day. Going
+  back must always be possible, and my labels must never be at risk.
+
+  @ui
+  Scenario: I can see which version I use
+    Given version 0.1.3 is installed and its newest catalog change is number 8
+    When I open the About window
+    Then it says "0.1.3, catalog v8"
+
+  @ui
+  Scenario: A development build doesn't claim a version
+    When I open the About window of a development build
+    Then it says "Development build" and its catalog number
+
+  @scripts
+  Scenario: Releasing a new version
+    Given an installed version with a catalog
+    When I release a newer version
+    Then the new version is installed
+    And the version it replaced is kept with a backup of the catalog
+    And the commit is tagged and has a GitHub release
+
+  @scripts
+  Scenario: The first release
+    Given chidori isn't installed and there is no catalog
+    When I release version 0.0.1
+    Then it is installed without a backup
+
+  @scripts
+  Scenario: Something isn't ready for a release
+    When I release from a changed checkout, or from a commit that isn't the latest main
+    Or with a version that isn't newer than every earlier one
+    Or without the certificate that signs every release
+    Then it tells me what is wrong and changes nothing
+
+  @scripts
+  Scenario: A release fails before the new version is installed
+    Given an installed version with a catalog and kept versions
+    When checking, building, signing, backing up or installing fails
+    Then the installed version, its catalog and the kept versions are as before
+
+  @scripts
+  Scenario: chidori is open
+    Given my installed chidori is open
+    When I release a newer version
+    Then I am asked to quit it before the backup is made
+
+  @scripts
+  Scenario: Only publishing failed
+    Given a release was installed, but tagging it or creating the GitHub release failed
+    When I release the same version from the same commit again
+    Then only the missing part is done
+    And nothing is built, backed up or installed again
+
+  @scripts
+  Scenario: Only the three previous versions are kept
+    Given three kept versions
+    When I release a newer version
+    Then the version it replaced and the two newest others are kept
+    And only the app and the backups of the oldest one are removed
+
+  @scripts
+  Scenario: A release after going back
+    Given I went back to the oldest kept version
+    When I release a newer version
+    Then the version I went back to is kept with a new backup

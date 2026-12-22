@@ -5,6 +5,12 @@ import ChidoriServices
 
 /// Schema migrations for `CatalogDatabase`.
 extension CatalogDatabase {
+    /// The number of the newest migration, such as 7 for `v7_…`. A catalog has
+    /// this number once this build has opened it.
+    ///
+    /// Migrations are numbered from 1 without gaps, so it is how many there are.
+    public static var catalogNumber: Int { 0 }
+
     /// Schema migrations in order. GRDB records each migration identifier in
     /// its own table, so only new migrations run on an existing catalog.
     static var migrator: DatabaseMigrator {

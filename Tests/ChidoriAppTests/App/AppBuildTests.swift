@@ -1,4 +1,4 @@
-// Covers features/app/development-builds.feature.
+// Covers features/app/development-builds.feature and features/app/releases.feature.
 import Foundation
 import SQLite3
 import Testing
@@ -137,6 +137,15 @@ private func addUnknownMigration(toCatalogAt url: URL) {
 @Test func onlyADevelopmentBuildSaysSoInItsWindowTitle() {
     #expect(AppBuild.release.windowTitle == "chidori")
     #expect(AppBuild.development.windowTitle == "chidori – Development build")
+}
+
+@Test func theVersionTextNamesTheVersionAndTheCatalog() {
+    #expect(AppBuild.release.versionText(version: "0.1.3", catalogNumber: 8) == "0.1.3, catalog v8")
+    #expect(AppBuild.development.versionText(version: nil, catalogNumber: 9)
+        == "Development build, catalog v9")
+    // Only a release has a version, whatever an Info.plist says.
+    #expect(AppBuild.development.versionText(version: "0.1.3", catalogNumber: 9)
+        == "Development build, catalog v9")
 }
 
 @MainActor
