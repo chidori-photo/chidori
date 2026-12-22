@@ -41,21 +41,23 @@ extension FakeCatalog {
             storedFolders[existing.id] = existing
             return existing
         }
-        try requireParent(id: parentID, of: path, volumeID: volumeID)
+        let parent = try requireParent(id: parentID, of: path, volumeID: volumeID)
         let folder = Folder(
             id: nextFolderID,
             volumeID: volumeID,
             parentID: parentID,
             path: path,
             indexState: indexState,
-            otherName: otherName
+            otherName: otherName,
+            isChosen: parent.isChosen
         )
         nextFolderID += 1
         storedFolders[folder.id] = folder
         return folder
     }
 
-    private func requireParent(id: Int64?, of path: RelativePath, volumeID: Int64) throws {
+    @discardableResult
+    private func requireParent(id: Int64?, of path: RelativePath, volumeID: Int64) throws -> Folder {
         guard let id else {
             throw CatalogError.invalidFolder
         }
@@ -66,6 +68,7 @@ extension FakeCatalog {
               path.isDirectChild(of: parent.path) else {
             throw CatalogError.invalidFolder
         }
+        return parent
     }
 
     /// Rebuilds the paths of everything below `folder` from its own path.

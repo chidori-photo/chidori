@@ -105,7 +105,7 @@ enum PreviewFixtures {
         model.phase = .ready(environment)
         model.libraryState = .ready(snapshot)
         model.currentSnapshot = snapshot
-        model.folderRows = rows
+        model.folderList = FolderList(rows: rows)
         model.selectedFolderID = selectedID
         model.folderContents = OpenFolderContents(
             folder: contents.folder,
@@ -218,11 +218,11 @@ enum PreviewFixtures {
                 snapshot: contents.snapshot,
                 loadedItems: contents.loadedItems
             )
-            model.folderRows = model.folderRows.map { row in
+            model.folderList = FolderList(rows: model.folderRows.map { row in
                 row.folder.id == indexingFolder.id
                     ? LibraryFolderRow(folder: indexingFolder, depth: row.depth)
                     : row
-            }
+            })
             let coverage = try IndexCoverage(
                 rootID: root.id,
                 indexedFolderCount: 2,
@@ -294,7 +294,8 @@ enum PreviewFixtures {
     @MainActor
     static func makeNotIndexedModel(
         volume: VolumeAvailability = .available,
-        job: IndexJobStatus? = nil
+        job: IndexJobStatus? = nil,
+        isAutomatic: Bool = false
     ) -> AppModel {
         do {
             let environment = try makeEnvironment(includePartialFolders: false)
@@ -321,7 +322,10 @@ enum PreviewFixtures {
                     staleFolderCount: 0,
                     notIndexedFolderCount: 1,
                     activeJob: job.map {
-                        IndexJob(id: 1, rootID: root.id, scope: .everything, status: $0)
+                        IndexJob(
+                            id: 1, rootID: root.id, scope: .everything, status: $0,
+                            isAutomatic: isAutomatic
+                        )
                     }
                 ),
                 volumeStatus: VolumeStatus(
@@ -332,7 +336,7 @@ enum PreviewFixtures {
             )
             model.currentSnapshot = notIndexed
             model.libraryState = .ready(notIndexed)
-            model.folderRows = [LibraryFolderRow(folder: folder, depth: 0)]
+            model.folderList = FolderList(rows: [LibraryFolderRow(folder: folder, depth: 0)])
             model.selectedFolderID = root.id
             model.folderContents = OpenFolderContents(
                 folder: folder,

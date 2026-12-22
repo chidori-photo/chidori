@@ -31,15 +31,14 @@ struct ShuffleSettingsDraft: Equatable, Sendable {
     var limitsRuns = false
     private var limit = ShuffleRunLimit(2)!
     var includesSubfolders = false
-    /// As typed, so it can be anything.
-    var seedText: String
+    var seed: ShuffleSeed
     /// The preset chosen last. Tells apart presets with the same settings.
     private var chosenPreset: ShufflePreset.ID?
 
     init(settings: ShuffleSettings, seed: ShuffleSeed) {
         settingsInUse = settings
         seedInUse = seed
-        seedText = String(seed.rawValue)
+        self.seed = seed
         use(settings)
     }
 
@@ -78,14 +77,10 @@ struct ShuffleSettingsDraft: Equatable, Sendable {
             configuration: configuration, includesSubfolders: includesSubfolders)
     }
 
-    /// The seed that was typed, or nil if the text isn't one.
-    var seed: ShuffleSeed? {
-        ShuffleSeed(typed: seedText)
-    }
-
-    /// What to apply, or nil while the seed can't be used.
+    /// What to apply, or nil if nothing changed. The same settings again would
+    /// start a new ordering session, and photos added since would move.
     var change: ShuffleSettingsChange? {
-        guard let seed else { return nil }
+        guard hasChanges else { return nil }
         return ShuffleSettingsChange(
             settings: settings, seed: seed == seedInUse ? .kept : .given(seed))
     }
@@ -109,8 +104,12 @@ struct ShuffleSettingsDraft: Equatable, Sendable {
         chosenPreset = preset.id
     }
 
-    mutating func use(_ seed: ShuffleSeed) {
-        seedText = String(seed.rawValue)
+    /// Saves the settings as a new preset, which is then the chosen one, also if an
+    /// older preset has the same settings. `inout` changes the caller's presets.
+    mutating func savePreset(
+        as name: String, in presets: inout ShufflePresets
+    ) throws(ShufflePresetNameProblem) {
+        use(.named(try presets.save(settings, as: name)))
     }
 
     /// Goes back to the settings and the seed that are in use.

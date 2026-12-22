@@ -192,12 +192,22 @@ private struct OpenedLibrary {
 
     let gridReloads = await library.open(library.photos)
 
+    // Nothing else can run on the main actor until the next `await`, so this is
+    // still the state before chidori indexes the new folder.
     #expect(library.row("Library/Photos/New")?.indexState == .notIndexed)
     #expect(library.probe.folderListReads == 1)
     #expect(gridReloads == 1)
     // Coverage counts the new folder too.
     let notIndexedAfter = library.model.currentSnapshot?.coverage?.notIndexedFolderCount
     #expect(notIndexedAfter == notIndexedBefore.map { $0 + 1 })
+
+    // Indexing the new folder leaves the open one alone.
+    let revision = library.model.folderSnapshotRevision
+    await waitUntil {
+        library.row("Library/Photos/New")?.indexState == .indexed && !library.model.isIndexing
+    }
+    #expect(library.row("Library/Photos/New")?.indexState == .indexed)
+    #expect(library.model.folderSnapshotRevision == revision)
 }
 
 @MainActor

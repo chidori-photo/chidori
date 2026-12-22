@@ -53,7 +53,7 @@ private func runLimit(of configuration: ShuffleConfiguration) -> ShuffleRunLimit
                 #expect(draft.strategy == strategy)
                 #expect(draft.settings == ShuffleSettings(
                     configuration: configuration, includesSubfolders: includesSubfolders))
-                #expect(draft.seedText == "42")
+                #expect(draft.seed == seed)
                 #expect(!draft.hasChanges)
             }
         }
@@ -154,10 +154,7 @@ func anotherStrategyKeepsSharedOptions(from old: ShuffleStrategy, to new: Shuffl
     (" 7\n", 7), ("007", 7),
 ])
 func seedsThatCanBeTyped(text: String, number: UInt64) {
-    var draft = makeDraft()
-    draft.seedText = text
-    #expect(draft.seed == ShuffleSeed(rawValue: number))
-    #expect(draft.change?.seed == .given(ShuffleSeed(rawValue: number)))
+    #expect(ShuffleSeed(typed: text) == ShuffleSeed(rawValue: number))
 }
 
 @Test(arguments: [
@@ -165,12 +162,7 @@ func seedsThatCanBeTyped(text: String, number: UInt64) {
     "1 000", "1e3", "0x10", "twelve", "٣",
 ])
 func seedsThatCannotBeTyped(text: String) {
-    var draft = makeDraft()
-    draft.seedText = text
-    #expect(draft.seed == nil)
-    // Without a seed there is nothing to apply.
-    #expect(draft.change == nil)
-    #expect(draft.hasChanges)
+    #expect(ShuffleSeed(typed: text) == nil)
 }
 
 @Test func theMessageForSeedsNamesBothLimits() {
@@ -183,14 +175,20 @@ func seedsThatCannotBeTyped(text: String) {
     draft.strategy = .hierarchical
     #expect(draft.change == ShuffleSettingsChange(settings: draft.settings, seed: .kept))
 
-    draft.use(ShuffleSeed(rawValue: .max))
-    #expect(draft.seedText == "18446744073709551615")
+    draft.seed = ShuffleSeed(rawValue: .max)
     #expect(draft.change == ShuffleSettingsChange(
         settings: draft.settings, seed: .given(ShuffleSeed(rawValue: .max))))
 
     // The number it had is no change, however it got there.
-    draft.seedText = " 42"
+    draft.seed = seed
     #expect(draft.change?.seed == .kept)
+}
+
+@Test func anotherSeedAloneIsAChange() {
+    var draft = makeDraft()
+    draft.seed = ShuffleSeed(rawValue: 7)
+    #expect(draft.change == ShuffleSettingsChange(
+        settings: .uniform, seed: .given(ShuffleSeed(rawValue: 7))))
 }
 
 @Test func resettingGoesBackToTheSettingsInUse() throws {
@@ -199,11 +197,11 @@ func seedsThatCannotBeTyped(text: String) {
     draft.strategy = .uniform
     draft.grouping = .captureDay
     draft.includesSubfolders = false
-    draft.seedText = "nonsense"
+    draft.seed = ShuffleSeed(rawValue: 7)
     draft.reset()
     #expect(draft == ShuffleSettingsDraft(settings: inUse, seed: seed))
     #expect(draft.settings == inUse)
-    #expect(draft.seedText == "42")
+    #expect(draft.seed == seed)
     #expect(!draft.hasChanges)
 }
 
@@ -211,12 +209,12 @@ func seedsThatCannotBeTyped(text: String) {
     var presets = ShufflePresets()
     let trips = try presets.save(try weightedSettings(), as: "Trips")
     var draft = makeDraft(.distributed(by: .kind))
-    draft.seedText = "7"
+    draft.seed = ShuffleSeed(rawValue: 7)
     #expect(draft.preset(in: presets) == nil)
 
     draft.use(.named(trips))
     #expect(draft.settings == trips.settings)
-    #expect(draft.seedText == "7")
+    #expect(draft.seed == ShuffleSeed(rawValue: 7))
     #expect(draft.preset(in: presets) == .named(trips))
 
     // Changing the draft leaves the preset alone, and the draft isn't it anymore.
@@ -249,4 +247,45 @@ func seedsThatCannotBeTyped(text: String) {
     #expect(draft.settings.includesSubfolders)
     draft.limitsRuns = true
     #expect(draft.runLimit == 3)
+}
+
+@Test func thereIsNothingToApplyWithoutChanges() throws {
+    var draft = makeDraft(.stratified(by: .kind))
+    #expect(draft.change == nil)
+    draft.strategy = .distributed
+    #expect(draft.change != nil)
+    // Going back by hand counts as unchanged too.
+    draft.strategy = .stratified
+    #expect(draft.change == nil)
+}
+
+@Test func aPresetWithoutSubfoldersTurnsThemOff() {
+    var draft = makeDraft(.hierarchical(), includesSubfolders: true)
+    draft.use(.builtIn(.uniform))
+    #expect(draft.settings == .uniform)
+}
+
+@Test func aPresetKeepsOptionsThatItDoesNotHaveForLater() throws {
+    var draft = makeDraft(.stratified(by: .kind, runLimit: try runLimit(3)))
+    draft.use(.builtIn(.uniform))
+    draft.strategy = .stratified
+    #expect(draft.settings.configuration == .stratified(by: .kind, runLimit: try runLimit(3)))
+}
+
+@Test func aSavedPresetIsTheChosenOne() throws {
+    // Has the settings of a built-in preset, which would be found first.
+    var draft = makeDraft(.uniform)
+    var presets = ShufflePresets()
+    try draft.savePreset(as: "Plain", in: &presets)
+    let saved = try #require(presets.named.first)
+    #expect(saved.settings == .uniform)
+    #expect(draft.preset(in: presets) == .named(saved))
+
+    // A name that is refused changes nothing.
+    let before = (draft, presets)
+    #expect(throws: ShufflePresetNameProblem.taken(by: "Plain")) {
+        try draft.savePreset(as: "plain", in: &presets)
+    }
+    #expect(draft == before.0)
+    #expect(presets == before.1)
 }

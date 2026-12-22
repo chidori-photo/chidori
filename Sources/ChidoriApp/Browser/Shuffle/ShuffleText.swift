@@ -88,19 +88,13 @@ enum ShuffleText {
     }
 
     static let runLimitExplanation =
-        "Kept where possible, even if that shifts the balance a little. If one group is much larger than the others, the limit can have no effect."
+        "Kept where possible, even if that shifts the balance a little. If one group is much larger than the others, the limit can have no effect. In rare cases a run gets longer."
 
     static let onlyOneFolder =
         "Without subfolders there is only one folder, so there is nothing to balance. Turn this on to balance folders."
 
     static let seedExplanation =
-        "The same photos, settings and seed give the same order. Each folder has its own seed."
-
-    static func unreadablePresets(count: Int) -> String {
-        count == 1
-            ? "1 saved preset can’t be read by this version of chidori. It is kept."
-            : "\(count) saved presets can’t be read by this version of chidori. They are kept."
-    }
+        "The same seed and settings repeat this order while the photos stay the same. Each folder has its own seed."
 
     static func problem(_ problem: ShufflePresetNameProblem) -> String {
         switch problem {

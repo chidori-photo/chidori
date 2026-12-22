@@ -4,6 +4,7 @@ import ChidoriDomain
 extension CatalogIndexer {
     func indexFolderContents(
         folder: Folder,
+        job: IndexJob,
         entries: [FileEntry],
         connection: RunConnection,
         run: RunToken
@@ -15,13 +16,16 @@ extension CatalogIndexer {
         for listed in comparison.listedFolders {
             try Task.checkCancellation()
             // Newly discovered descendants are immediately part of this job's
-            // scope and must start as indexing so completion can succeed.
+            // scope and must start as indexing so completion can succeed. Only
+            // an automatic job leaves out known folders that aren't chosen.
+            let known = comparison.subfolders[listed.path.canonicalKey]
+            let isInScope = !job.isAutomatic || known?.isChosen ?? true
             let child = try currentWriter(for: run).upsertFolder(
                 volumeID: volume.id,
                 parentID: folder.id,
                 path: listed.path,
                 otherName: listed.otherName,
-                indexState: .indexing
+                indexState: isInScope ? .indexing : .notIndexed
             )
             discoveredFolders.append(child)
         }

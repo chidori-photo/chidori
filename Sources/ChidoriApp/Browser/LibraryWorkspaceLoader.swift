@@ -43,8 +43,9 @@ enum LibraryWorkspaceLoader {
 
     struct LoadedWorkspace: Sendable {
         let snapshot: LibrarySnapshot
-        /// Nil when the folder table was not reloaded.
-        let rows: [LibraryFolderRow]?
+        /// Nil when the folder table was not read. If its rows didn't change,
+        /// this is the list from before.
+        let folderList: FolderList?
         let selection: Int64?
         let contents: ContentsUpdate
         let browserError: AppModel.BrowserError?
@@ -58,9 +59,14 @@ enum LibraryWorkspaceLoader {
     ///
     /// Idle polls skip browser queries. While the selected folder is indexing,
     /// its contents refresh even when aggregate coverage has not changed yet,
-    /// so batches inserted mid-folder appear live. Snapshot changes reload the
-    /// folder table but skip contents for an already indexed selected folder.
-    /// Parts in `refresh` are always reloaded.
+    /// so batches inserted mid-folder appear live. The folder table is read again
+    /// when the snapshot differs from `folderListSnapshot`, the one that belongs
+    /// to `previousFolderList`, but contents are skipped for an already indexed
+    /// selected folder. Parts in `refresh` are always reloaded.
+    ///
+    /// Reading the whole folder table is slow in a large library. While a job
+    /// runs, `postponingFolderList` leaves it for a later load, which still finds
+    /// the difference between the snapshots.
     ///
     /// At launch, `savedState` is the state to restore. Its folder is looked up
     /// in the folder list this load reads anyway and, when found, is selected
@@ -69,7 +75,9 @@ enum LibraryWorkspaceLoader {
     static func load(
         using environment: AppEnvironment,
         preferredSelection: Int64?,
-        previousSnapshot: LibrarySnapshot?,
+        previousFolderList: FolderList,
+        folderListSnapshot: LibrarySnapshot?,
+        postponingFolderList: Bool,
         previousContents: OpenFolderContents?,
         sortOrder: FolderSortOrder,
         refreshing refresh: BrowserRefresh,
@@ -79,13 +87,14 @@ enum LibraryWorkspaceLoader {
         guard snapshot.rootFolder != nil else {
             return LoadedWorkspace(
                 snapshot: snapshot,
-                rows: [],
+                folderList: FolderList(),
                 selection: nil,
                 contents: .loaded(nil),
                 browserError: nil
             )
         }
-        if !refresh.contains(.folderList), snapshot == previousSnapshot {
+        if !refresh.contains(.folderList),
+           postponingFolderList || snapshot == folderListSnapshot {
             let selectedIsIndexing = preferredSelection != nil
                 && previousContents?.folder.id == preferredSelection
                 && previousContents?.folder.indexState == .indexing
@@ -93,7 +102,7 @@ enum LibraryWorkspaceLoader {
                   let preferredSelection else {
                 return LoadedWorkspace(
                     snapshot: snapshot,
-                    rows: nil,
+                    folderList: nil,
                     selection: nil,
                     contents: .unchanged,
                     browserError: nil
@@ -106,12 +115,12 @@ enum LibraryWorkspaceLoader {
                 )
                 if !refresh.contains(.contents),
                    let previousContents,
-                   previousContents.folder.id == contents.folder.id,
+                   previousContents.folder == contents.folder,
                    previousContents.snapshot.itemIDs.count
                        == contents.snapshot.itemIDs.count {
                     return LoadedWorkspace(
                         snapshot: snapshot,
-                        rows: nil,
+                        folderList: nil,
                         selection: preferredSelection,
                         contents: .unchanged,
                         browserError: nil
@@ -119,7 +128,7 @@ enum LibraryWorkspaceLoader {
                 }
                 return LoadedWorkspace(
                     snapshot: snapshot,
-                    rows: nil,
+                    folderList: nil,
                     selection: preferredSelection,
                     contents: .loaded(contents),
                     browserError: nil
@@ -127,7 +136,7 @@ enum LibraryWorkspaceLoader {
             } catch {
                 return LoadedWorkspace(
                     snapshot: snapshot,
-                    rows: nil,
+                    folderList: nil,
                     selection: preferredSelection,
                     contents: .unchanged,
                     browserError: mapBrowserError(error)
@@ -135,6 +144,9 @@ enum LibraryWorkspaceLoader {
             }
         }
         let rows = try environment.getLibraryFolders.execute()
+        let folderList = rows == previousFolderList.rows
+            ? previousFolderList
+            : FolderList(rows: rows, previous: previousFolderList)
         let savedFolder = savedState.map {
             match($0, in: snapshot, rows: rows)
         } ?? .unknown
@@ -170,7 +182,7 @@ enum LibraryWorkspaceLoader {
         guard shouldLoadContents else {
             return LoadedWorkspace(
                 snapshot: snapshot,
-                rows: rows,
+                folderList: folderList,
                 selection: selection,
                 contents: .unchanged,
                 browserError: nil,
@@ -189,7 +201,7 @@ enum LibraryWorkspaceLoader {
             }
             return LoadedWorkspace(
                 snapshot: snapshot,
-                rows: rows,
+                folderList: folderList,
                 selection: selection,
                 contents: .loaded(contents),
                 browserError: nil,
@@ -198,7 +210,7 @@ enum LibraryWorkspaceLoader {
         } catch {
             return LoadedWorkspace(
                 snapshot: snapshot,
-                rows: rows,
+                folderList: folderList,
                 selection: nil,
                 contents: .loaded(nil),
                 browserError: mapBrowserError(error),

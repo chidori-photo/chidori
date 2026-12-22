@@ -10,7 +10,9 @@ import ChidoriServices
 private func coverage(
     indexed: Int = 2,
     notIndexed: Int = 1,
-    job: IndexJobStatus? = nil
+    job: IndexJobStatus? = nil,
+    isAutomatic: Bool = false,
+    failedFolders: [Folder] = []
 ) throws -> IndexCoverage {
     try IndexCoverage(
         rootID: 1,
@@ -18,7 +20,10 @@ private func coverage(
         indexingFolderCount: 0,
         staleFolderCount: 0,
         notIndexedFolderCount: notIndexed,
-        activeJob: job.map { IndexJob(id: 1, rootID: 1, scope: .everything, status: $0) }
+        activeJob: job.map {
+            IndexJob(id: 1, rootID: 1, scope: .everything, status: $0, isAutomatic: isAutomatic)
+        },
+        failedFolders: failedFolders
     )
 }
 
@@ -54,6 +59,37 @@ private func status(
     #expect(paused.controls == [.resume, .abandon])
     #expect(paused.more.isEmpty)
     #expect(paused.text == "Partial coverage: 2 of 3 folders indexed, indexing paused")
+}
+
+/// Also after a crash, which leaves the job `running`.
+@Test(arguments: [IndexJobStatus.queued, .interrupted, .running])
+func automaticJobDoesNotKeepMeFromStartingMyOwn(job: IndexJobStatus) throws {
+    let idle = status(try coverage())
+    let waiting = status(try coverage(job: job, isAutomatic: true))
+    #expect(waiting.controls == [.resume, .abandon])
+    #expect(waiting.more == [.chooseFolders] + idle.more)
+    #expect(waiting.text == status(try coverage(job: job)).text)
+
+    #expect(status(try coverage(job: job)).more.isEmpty)
+    let running = status(try coverage(job: job, isAutomatic: true), isIndexing: true)
+    #expect(running.more.isEmpty)
+    let unavailable = status(try coverage(job: job, isAutomatic: true), volume: .unavailable)
+    #expect(unavailable.more.isEmpty)
+}
+
+@Test func failedFoldersCanBeRetriedUnlessMyOwnJobIsActive() throws {
+    let failed = Folder(
+        id: 2,
+        volumeID: 1,
+        parentID: 1,
+        path: try RelativePath("Library/A"),
+        indexState: .notIndexed,
+        failure: .timedOut
+    )
+    #expect(status(try coverage(failedFolders: [failed])).offersRetry)
+    #expect(status(try coverage(job: .interrupted, isAutomatic: true, failedFolders: [failed])).offersRetry)
+    #expect(!status(try coverage(job: .interrupted, failedFolders: [failed])).offersRetry)
+    #expect(!status(try coverage(job: .interrupted, isAutomatic: true)).offersRetry)
 }
 
 @Test func runningStatusCountsTheJobInsteadOfTheLibrary() throws {
@@ -154,6 +190,49 @@ private func report(_ folders: Int, _ media: Int, isResumed: Bool = false) -> In
     #expect(crashed.text.contains("didn't finish"))
 }
 
+/// Whether ⇧⌘⌫ reaches Abandon Indexing. A disabled button doesn't take its
+/// shortcut, so this also says whether the button can be clicked.
+@MainActor
+private func takesAbandonShortcut(_ model: AppModel) throws -> Bool {
+    let snapshot = try #require(model.currentSnapshot)
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 720, height: 200),
+        styleMask: [.titled],
+        backing: .buffered,
+        defer: false
+    )
+    // Otherwise closing it would release it a second time.
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let bar = LibraryStatusBar(model: model, snapshot: snapshot, error: nil)
+    window.contentView = NSHostingView(rootView: bar)
+    window.layoutIfNeeded()
+    // SwiftUI compares the characters with `KeyEquivalent.delete`, U+0008.
+    let event = try #require(NSEvent.keyEvent(
+        with: .keyDown,
+        location: .zero,
+        modifierFlags: [.command, .shift],
+        timestamp: 0,
+        windowNumber: window.windowNumber,
+        context: nil,
+        characters: "\u{8}",
+        charactersIgnoringModifiers: "\u{8}",
+        isARepeat: false,
+        keyCode: 51
+    ))
+    return window.performKeyEquivalent(with: event)
+}
+
+@MainActor
+@Test func pausedIndexingCantBeAbandonedDuringARescan() throws {
+    for volume in [VolumeAvailability.available, .unavailable] {
+        let model = PreviewFixtures.makeNotIndexedModel(volume: volume, job: .interrupted)
+        #expect(try takesAbandonShortcut(model))
+        model.isRescanning = true
+        #expect(try !takesAbandonShortcut(model))
+    }
+}
+
 /// The height the bar takes from the photos in the narrowest window.
 @MainActor
 private func barHeight(_ model: AppModel) throws -> CGFloat {
@@ -168,6 +247,10 @@ private func barHeight(_ model: AppModel) throws -> CGFloat {
     #expect(try barHeight(PreviewFixtures.makeNotIndexedModel(volume: .unavailable)) <= 64)
     #expect(try barHeight(PreviewFixtures.makeModel()) <= 64)
     #expect(try barHeight(PreviewFixtures.makeIndexingModel()) <= 64)
+    // My own indexing can be started next to a paused automatic job.
+    #expect(try barHeight(PreviewFixtures.makeNotIndexedModel(
+        job: .interrupted, isAutomatic: true
+    )) <= 64)
     // The longest text next to the widest buttons.
     #expect(try barHeight(PreviewFixtures.makeNotIndexedModel(
         volume: .unavailable, job: .running

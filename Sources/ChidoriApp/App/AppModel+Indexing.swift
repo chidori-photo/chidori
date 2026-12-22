@@ -120,19 +120,78 @@ extension AppModel {
         indexingError = nil
     }
 
-    /// Runs the next index job. `choose` queues it first and returns the folder
-    /// to open, or nil to stay in the current one.
-    private func runIndexing(
-        choose: (@Sendable (AppEnvironment) throws -> Int64?)?
-    ) async {
-        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning, let environment else {
+    /// Starts indexing new folders inside chosen ones, if there are any and
+    /// nothing else is going on. It doesn't wait for the job to finish.
+    ///
+    /// Call it after a rescan. If that failed because of the volume or a missing
+    /// tool, indexing would fail too and leave a paused job behind.
+    func indexNewChosenFolders(using environment: AppEnvironment) async {
+        guard !Task.isCancelled, rescanError == nil || rescanError == .failed else {
             return
         }
+        // Only a look, so that the window doesn't show indexing for a moment
+        // whenever a folder is opened. If it fails, the next rescan tries again.
+        let hasNewFolders = try? await environment.indexer.hasNewChosenFolders()
+        guard hasNewFolders == true else {
+            return
+        }
+        // `Task` starts the work and returns at once. The job is queued only when
+        // the work has begun, so if the user is faster, nothing is left behind.
+        Task {
+            await runJob(using: environment) { environment in
+                try await environment.indexer.queueAutomaticJob() == nil ? .nothing : .queued
+            }
+        }
+    }
+
+    /// Runs the next index job for the user. `choose` queues it first and
+    /// returns the folder to open, or nil to stay in the current one.
+    private func runIndexing(
+        choose: (@Sendable (AppEnvironment) async throws -> Int64?)?
+    ) async {
+        guard let environment else {
+            return
+        }
+        let hasFinished = await runJob(using: environment, isUsers: true) { environment in
+            guard let choose else {
+                return .queued
+            }
+            try await environment.indexer.interruptLeftoverAutomaticJob()
+            return .chosen(folderToOpen: try await choose(environment))
+        }
+        if hasFinished {
+            // New folders had to wait for this job.
+            await indexNewChosenFolders(using: environment)
+        }
+    }
+
+    /// What there is to do after queuing a job.
+    private enum QueuedWork {
+        case nothing
+        /// The active job continues what is known already.
+        case queued
+        /// The user chose folders, so the window shows them before the job starts.
+        case chosen(folderToOpen: Int64?)
+    }
+
+    /// Queues a job with `queue` and runs it, unless something else is going on.
+    /// Returns whether a job was completed.
+    @discardableResult
+    private func runJob(
+        using environment: AppEnvironment,
+        isUsers: Bool = false,
+        queue: @escaping @Sendable (AppEnvironment) async throws -> QueuedWork
+    ) async -> Bool {
+        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning else {
+            return false
+        }
         isIndexing = true
-        finishedIndexing = nil
         cancelRequested = false
         let wasDisconnected = indexingError == .volumeDisconnected
-        indexingError = nil
+        if isUsers {
+            indexingError = nil
+            finishedIndexing = nil
+        }
         defer {
             activeIndexTask = nil
             cancelRequested = false
@@ -141,11 +200,17 @@ extension AppModel {
         }
 
         do {
-            if let choose {
-                let selectionAtStart = selectionGeneration
-                let folderToOpen = try await Task.detached(priority: .userInitiated) {
-                    try choose(environment)
-                }.value
+            let selectionAtStart = selectionGeneration
+            let work = try await Task.detached(priority: .userInitiated) {
+                try await queue(environment)
+            }.value
+            switch work {
+            case .nothing:
+                return false
+            case .queued:
+                // An automatic job only turned out to exist now.
+                finishedIndexing = nil
+            case .chosen(let folderToOpen):
                 // Publish the queued scope before starting so the panel can
                 // already show queued coverage and job status.
                 await loadLibrary(using: environment)
@@ -172,9 +237,20 @@ extension AppModel {
             poller.cancel()
             let report = try result.get()
             await loadLibrary(using: environment)
-            finishedIndexing = report
+            // An earlier message can outlast an automatic job, and only one of
+            // the two is shown. One about a disconnect no longer applies,
+            // because the job couldn't have finished without the volume.
+            // `loadLibrary` clears the one about a volume that isn't mounted.
+            if report != nil, indexingError == .volumeDisconnected {
+                indexingError = nil
+            }
+            if indexingError == nil {
+                finishedIndexing = report
+            }
+            return report != nil
         } catch is CancellationError {
             await loadLibrary(using: environment)
+            return false
         } catch {
             let mapped = mapIndexingError(error)
             // Without a volume the job didn't resume, so the message about the
@@ -184,11 +260,13 @@ extension AppModel {
                 ? .volumeDisconnected
                 : mapped
             await loadLibrary(using: environment)
+            return false
         }
     }
 
     /// Polls the catalog off the main actor while a job runs so coverage and
-    /// folder counts update live without rewalking or blocking the window.
+    /// folder counts update live without rewalking or blocking the window. The
+    /// folder list follows less often; see `folderListInterval`.
     private func startProgressPolling(using environment: AppEnvironment) -> Task<Void, Never> {
         let interval = pollInterval
         return Task { @MainActor [weak self] in
@@ -202,7 +280,7 @@ extension AppModel {
                     break
                 }
                 self?.indexProgress = environment.indexer.progress
-                await self?.loadLibrary(using: environment)
+                await self?.loadLibrary(using: environment, isProgressPoll: true)
             }
         }
     }

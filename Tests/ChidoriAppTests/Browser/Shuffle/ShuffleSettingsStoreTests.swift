@@ -36,7 +36,7 @@ private let presetsKey = ShuffleSettingsStore.presetsKey
 
 /// The saved form is a contract with settings already on disk.
 @Test func settingsKeepTheirSavedForm() throws {
-    let text = #"{"configuration":{"algorithmVersion":1,"grouping":"colorLabel","runLimit":3,"strategy":"weighted","strength":0.3},"includesSubfolders":true,"version":1}"#
+    let text = #"{"configuration":{"algorithmVersion":1,"grouping":"colorLabel","runLimit":3,"strategy":"weighted","strength":0.3},"includesSubfolders":true}"#
     try withTemporaryDefaults { defaults in
         let store = ShuffleSettingsStore(defaults: defaults)
         store.save(try weightedSettings())
@@ -57,14 +57,12 @@ private let presetsKey = ShuffleSettingsStore.presetsKey
 private let unreadableSettings = [
     "not json",
     "{}",
-    // From a newer version of the settings, and of the shuffle.
-    #"{"configuration":{"algorithmVersion":1,"strategy":"hierarchical"},"includesSubfolders":true,"version":2}"#,
-    #"{"configuration":{"algorithmVersion":2,"strategy":"hierarchical"},"includesSubfolders":true,"version":1}"#,
-    #"{"configuration":{"algorithmVersion":1,"strategy":"new"},"includesSubfolders":true,"version":1}"#,
+    // From a newer version, or with a strategy that this one doesn't know.
+    #"{"configuration":{"algorithmVersion":2,"strategy":"hierarchical"},"includesSubfolders":true}"#,
+    #"{"configuration":{"algorithmVersion":1,"strategy":"new"},"includesSubfolders":true}"#,
     // Without one of the parts.
-    #"{"configuration":{"algorithmVersion":1,"strategy":"hierarchical"},"version":1}"#,
-    #"{"includesSubfolders":true,"version":1}"#,
-    #"{"configuration":{"algorithmVersion":1,"strategy":"hierarchical"},"includesSubfolders":true}"#,
+    #"{"configuration":{"algorithmVersion":1,"strategy":"hierarchical"}}"#,
+    #"{"includesSubfolders":true}"#,
 ]
 
 @Test(arguments: unreadableSettings)
@@ -98,7 +96,7 @@ func unreadableSettingsStayUntilOthersAreApplied(text: String) throws {
     }
 }
 
-@Test func aPresetThatCannotBeReadLeavesTheOthersAndIsKept() throws {
+@Test func aPresetThatCannotBeReadIsSkipped() throws {
     try withTemporaryDefaults { defaults in
         let store = ShuffleSettingsStore(defaults: defaults)
         var saved = ShufflePresets()
@@ -107,26 +105,15 @@ func unreadableSettingsStayUntilOthersAreApplied(text: String) throws {
         store.save(saved)
         let readable = try #require(defaults.array(forKey: presetsKey) as? [Data])
         try #require(readable.count == 2)
-        let newer = Data(
-            #"{"id":"6F1B7A3E-0000-4000-8000-000000000002","name":"New","settings":{"version":2}}"#
-                .utf8)
         let nameless = Data(
-            #"{"id":"6F1B7A3E-0000-4000-8000-000000000003","name":" ","settings":{"configuration":{"algorithmVersion":1,"strategy":"uniform"},"includesSubfolders":false,"version":1}}"#
+            #"{"id":"6F1B7A3E-0000-4000-8000-000000000003","name":" ","settings":{"configuration":{"algorithmVersion":1,"strategy":"uniform"},"includesSubfolders":false}}"#
                 .utf8)
-        let damaged = Data("{".utf8)
-        defaults.set(
-            [readable[0], newer, nameless, damaged, readable[1]], forKey: presetsKey)
+        let found = [readable[0], nameless, Data("{".utf8), readable[1]]
+        defaults.set(found, forKey: presetsKey)
 
-        var presets = store.loadPresets()
-        #expect(presets.named == saved.named)
-        #expect(presets.unreadable.count == 3)
-
-        // Changing another preset doesn't throw them away.
-        try presets.rename(try #require(presets.named.first).id, to: "Renamed")
-        store.save(presets)
-        #expect(store.loadPresets() == presets)
-        let after = Set(try #require(defaults.array(forKey: presetsKey) as? [Data]))
-        #expect(after.isSuperset(of: [newer, nameless, damaged]))
+        #expect(store.loadPresets() == saved)
+        // Reading alone writes nothing.
+        #expect(defaults.array(forKey: presetsKey) as? [Data] == found)
     }
 }
 

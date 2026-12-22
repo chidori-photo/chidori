@@ -89,13 +89,9 @@ enum ShufflePresetNameProblem: Error, Hashable {
 /// built-in ones can't be passed to `rename` or `delete`.
 struct ShufflePresets: Equatable, Sendable {
     private(set) var named: [NamedShufflePreset]
-    /// Saved presets that this version of chidori can't read, as they were found,
-    /// so that saving the others doesn't lose them.
-    let unreadable: [Data]
 
-    init(named: [NamedShufflePreset] = [], unreadable: [Data] = []) {
+    init(named: [NamedShufflePreset] = []) {
         self.named = named
-        self.unreadable = unreadable
     }
 
     var all: [ShufflePreset] {

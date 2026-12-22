@@ -52,7 +52,7 @@ Feature: Shuffle settings and presets
     @ui
     Scenario Outline: Typing a seed
       Given I opened the shuffle settings
-      When I type "<text>" as the seed
+      When I enter "<text>" as the seed
       Then the seed is <result>
 
       Examples:
@@ -67,9 +67,10 @@ Feature: Shuffle settings and presets
 
     @ui
     Scenario: A seed that can't be used
-      Given I typed something else than a whole number as the seed
+      Given I am entering a seed
+      When I type something else than a whole number
       Then I read which numbers are possible
-      And I can't apply the settings until I correct it
+      And I can't use it, but the seed from before is still there if I cancel
 
     @ui
     Scenario: Asking for a new seed
@@ -86,6 +87,12 @@ Feature: Shuffle settings and presets
       When I apply them
       Then photos are shuffled that way, also after a restart
       And the folder keeps its seed unless I changed that too
+
+    @ui
+    Scenario: Applying without a change
+      Given I opened the shuffle settings and changed nothing
+      When I apply them
+      Then the settings close, and the photos stay in place
 
     @ui
     Scenario: Going back to the settings in use
@@ -119,7 +126,7 @@ Feature: Shuffle settings and presets
     Scenario: Saving a preset
       Given shuffle settings I want to use again
       When I save them as "Trips"
-      Then "Trips" is in the list of presets, also after a restart
+      Then "Trips" is the chosen preset, and in the list also after a restart
       And changing the settings later doesn't change the preset
 
     @ui
@@ -160,5 +167,4 @@ Feature: Shuffle settings and presets
     Scenario: One preset can't be read
       Given several presets, of which this version of chidori can't read one
       When I open the list of presets
-      Then I see all others, and read that one can't be shown
-      And that one is still saved after I change another preset
+      Then I see all others

@@ -2,7 +2,10 @@ import ChidoriDomain
 
 /// How photos are shuffled, as the user chose it: one choice for the whole app
 /// (decision 0019).
-struct ShuffleSettings: Hashable, Sendable {
+///
+/// Swift writes `Codable` by itself, because both properties have it. The saved
+/// configuration includes a version, so the settings need none of their own.
+struct ShuffleSettings: Hashable, Codable, Sendable {
     var configuration: ShuffleConfiguration
     /// Whether the photos of all folders below the open one are shuffled in.
     var includesSubfolders: Bool
@@ -22,34 +25,5 @@ struct ShuffleSettings: Hashable, Sendable {
         case .folder, .topLevelFolder: true
         case nil, .captureYear, .captureMonth, .captureDay, .colorLabel, .kind: false
         }
-    }
-}
-
-/// Saved as JSON with a version, such as
-/// `{"version":1,"configuration":{...},"includesSubfolders":true}`.
-extension ShuffleSettings: Codable {
-    /// Goes up when an older chidori would misunderstand the saved form. The
-    /// configuration has a version of its own for the shuffle itself.
-    private static let version = 1
-
-    private enum CodingKeys: String, CodingKey {
-        case version, configuration, includesSubfolders
-    }
-
-    init(from decoder: any Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        guard try values.decode(Int.self, forKey: .version) == Self.version else {
-            throw DecodingError.dataCorruptedError(
-                forKey: .version, in: values, debugDescription: "unknown version")
-        }
-        configuration = try values.decode(ShuffleConfiguration.self, forKey: .configuration)
-        includesSubfolders = try values.decode(Bool.self, forKey: .includesSubfolders)
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var values = encoder.container(keyedBy: CodingKeys.self)
-        try values.encode(Self.version, forKey: .version)
-        try values.encode(configuration, forKey: .configuration)
-        try values.encode(includesSubfolders, forKey: .includesSubfolders)
     }
 }

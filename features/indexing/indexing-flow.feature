@@ -128,6 +128,12 @@ Feature: Start and control indexing
     And I can index another folder
 
   @ui
+  Scenario: Paused indexing can't be abandoned while folders are checked
+    Given indexing is paused
+    When chidori checks folders for changes
+    Then Resume Indexing and Abandon Indexing are disabled until it is done
+
+  @ui
   Scenario: An unavailable volume is reported instead of hanging
     Given the root volume is not mounted
     When the user starts indexing

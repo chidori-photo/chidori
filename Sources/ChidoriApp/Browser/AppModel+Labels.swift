@@ -36,11 +36,16 @@ extension AppModel {
                 try service.execute(folderID: folderID, label: label)
             }.value
             foldersLabeledDuringLoad[updated.id] = updated
-            folderRows = folderRows.map { row in
-                row.folder.id == updated.id
-                    ? LibraryFolderRow(folder: updated, depth: row.depth)
-                    : row
-            }
+            // Start over if a refresh replaced the list in the meantime.
+            var list: FolderList
+            var labeledList: FolderList
+            repeat {
+                list = folderList
+                labeledList = await Task.detached(priority: .userInitiated) { [list] in
+                    list.settingColorLabel(updated.colorLabel, of: updated.id)
+                }.value
+            } while list !== folderList
+            folderList = labeledList
             if let contents = folderContents, contents.folder.id == updated.id {
                 folderContents = OpenFolderContents(
                     folder: updated,
@@ -117,16 +122,6 @@ extension AppModel {
                 return item.withColorLabel(labeled.colorLabel)
             }
         )
-    }
-
-    /// The same for the rows of the folder tree.
-    func withLabelsSetDuringLoad(_ rows: [LibraryFolderRow]) -> [LibraryFolderRow] {
-        guard !foldersLabeledDuringLoad.isEmpty else {
-            return rows
-        }
-        return rows.map {
-            LibraryFolderRow(folder: withLabelSetDuringLoad($0.folder), depth: $0.depth)
-        }
     }
 
     private func withLabelSetDuringLoad(_ folder: Folder) -> Folder {

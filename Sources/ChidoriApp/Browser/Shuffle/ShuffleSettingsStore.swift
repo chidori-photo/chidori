@@ -5,8 +5,8 @@ import Foundation
 ///
 /// The two have a key each, so changing one never writes the other. Every preset
 /// is a JSON text of its own in a list, so one that can't be read leaves the
-/// others alone. Reading never writes: whatever an older chidori doesn't
-/// understand is still there when a newer one is opened again.
+/// others alone. Reading never writes, so what can't be read stays until the user
+/// changes something.
 struct ShuffleSettingsStore: Sendable {
     static let settingsKey = "shuffleSettings"
     static let presetsKey = "shufflePresets"
@@ -75,24 +75,17 @@ struct ShuffleSettingsStore: Sendable {
         write(Self.settingsKey, data)
     }
 
+    /// The saved presets, without any that can't be read.
     func loadPresets() -> ShufflePresets {
-        let saved = read(Self.presetsKey) as? [Any] ?? []
-        var named: [NamedShufflePreset] = []
-        var unreadable: [Data] = []
-        // `case let ... as Data` skips anything that isn't data. chidori saves nothing else.
-        for case let data as Data in saved {
-            if let preset = try? JSONDecoder().decode(NamedShufflePreset.self, from: data) {
-                named.append(preset)
-            } else {
-                unreadable.append(data)
-            }
-        }
-        return ShufflePresets(named: named, unreadable: unreadable)
+        let saved = read(Self.presetsKey) as? [Data] ?? []
+        // `compactMap` leaves out every nil.
+        return ShufflePresets(named: saved.compactMap {
+            try? JSONDecoder().decode(NamedShufflePreset.self, from: $0)
+        })
     }
 
-    /// Saves all presets. The ones that couldn't be read follow after the others.
     func save(_ presets: ShufflePresets) {
-        write(Self.presetsKey, presets.named.compactMap(Self.json) + presets.unreadable)
+        write(Self.presetsKey, presets.named.compactMap(Self.json))
     }
 
     /// Never nil for settings and presets, because JSON can hold all their values.

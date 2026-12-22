@@ -21,6 +21,7 @@ let package = Package(
         .executable(name: "M2Bench", targets: ["M2Bench"]),
         .executable(name: "IndexReadBench", targets: ["IndexReadBench"]),
         .executable(name: "ShuffleBench", targets: ["ShuffleBench"]),
+        .executable(name: "ProgressBench", targets: ["ProgressBench"]),
         .executable(name: "LoadedItemsBench", targets: ["LoadedItemsBench"]),
         .executable(name: "ShuffleSessionBench", targets: ["ShuffleSessionBench"]),
     ],
@@ -94,6 +95,17 @@ let package = Package(
             name: "ShuffleBench",
             dependencies: ["ChidoriDomain"],
             path: "Benchmarks/ShuffleBench"
+        ),
+        // Standalone benchmark of progress updates (#107, #123); not imported by production modules.
+        .executableTarget(
+            name: "ProgressBench",
+            dependencies: [
+                "ChidoriDomain",
+                "ChidoriServices",
+                "ChidoriPersistence",
+                "ChidoriApp",
+            ],
+            path: "Benchmarks/ProgressBench"
         ),
         // Standalone benchmark of scrolling and refreshing a huge folder (#137);
         // not imported by production modules.
