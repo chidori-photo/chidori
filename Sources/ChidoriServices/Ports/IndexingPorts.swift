@@ -4,7 +4,8 @@ import ChidoriDomain
 /// Resolves a tracked volume to its current filesystem mount path, if mounted.
 ///
 /// The catalog stores only the logical volume identity (decision 0013); the
-/// mount point is session data resolved when an index job runs.
+/// mount point is session data, looked up when it is needed. A lookup can block
+/// on a stalled NAS.
 public protocol VolumeMountResolver: Sendable {
     /// Returns the mount path for `volume`, or nil when it is not mounted.
     func mountPath(for volume: Volume) -> String?
@@ -63,6 +64,8 @@ extension FolderFailure {
         switch error {
         case IndexingError.fileSystemFailure(_, .permissionDenied):
             self = .permissionDenied
+        case IndexingError.fileSystemFailure(_, .timedOut):
+            self = .timedOut
         case IndexingError.fileSystemFailure, CatalogError.pathCollision:
             self = .unreadable
         default:

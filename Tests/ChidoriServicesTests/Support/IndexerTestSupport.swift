@@ -106,12 +106,12 @@ final class DisconnectingDecoder: ImageDecoder, @unchecked Sendable {
         self.resolver = resolver
     }
 
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         resolver.setPath(nil)
         throw ImageDecodingError.unreadable
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         resolver.setPath(nil)
         throw ImageDecodingError.unreadable
     }
@@ -224,7 +224,7 @@ final class TestDecoder: ImageDecoder, @unchecked Sendable {
         return videoError
     }
 
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         let (error, cancellationPath) = beginPhoto(path)
         if let cancellationPath, path.hasSuffix(cancellationPath) {
             throw CancellationError()
@@ -243,7 +243,7 @@ final class TestDecoder: ImageDecoder, @unchecked Sendable {
         )
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         let error = beginVideo(path)
         if let error {
             throw error
@@ -464,102 +464,6 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     }
 }
 
-final class PausingDecoder: ImageDecoder, @unchecked Sendable {
-    private let pauseOnCall: Int
-    private let lock = NSLock()
-    private var callCount = 0
-    private var started = false
-    private var startedContinuation: CheckedContinuation<Void, Never>?
-    private var resumed = false
-    private var resumeContinuation: CheckedContinuation<Void, Never>?
-
-    init(pauseOnCall: Int) {
-        self.pauseOnCall = pauseOnCall
-    }
-
-    func waitUntilStarted() async {
-        await withCheckedContinuation { continuation in
-            let alreadyStarted = storeStarted(continuation)
-            if alreadyStarted {
-                continuation.resume()
-            }
-        }
-    }
-
-    private func storeStarted(_ continuation: CheckedContinuation<Void, Never>) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if started {
-            return true
-        }
-        startedContinuation = continuation
-        return false
-    }
-
-    private func beginCall() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        callCount += 1
-        return callCount == pauseOnCall
-    }
-
-    private func signalStarted() {
-        lock.lock()
-        started = true
-        let continuation = startedContinuation
-        startedContinuation = nil
-        lock.unlock()
-        continuation?.resume()
-    }
-
-    private func waitForResume() async {
-        await withCheckedContinuation { continuation in
-            let alreadyResumed = storeResume(continuation)
-            if alreadyResumed {
-                continuation.resume()
-            }
-        }
-    }
-
-    private func storeResume(_ continuation: CheckedContinuation<Void, Never>) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if resumed {
-            return true
-        }
-        resumeContinuation = continuation
-        return false
-    }
-
-    func resume() {
-        lock.lock()
-        resumed = true
-        let continuation = resumeContinuation
-        resumeContinuation = nil
-        lock.unlock()
-        continuation?.resume()
-    }
-
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
-        let shouldPause = beginCall()
-        if shouldPause {
-            signalStarted()
-            await waitForResume()
-        }
-        return try PhotoMetadata(captureDate: 100, width: 100, height: 50, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
-        try VideoMetadata(
-            captureDate: 222,
-            width: 640,
-            height: 480,
-            durationMilliseconds: 3_000,
-            codec: "h264"
-        )
-    }
-}
-
 struct TestCatalog {
     let database: CatalogDatabase
     let root: RootFolder
@@ -604,7 +508,7 @@ func makeIndexer(
     connection: (any VolumeConnection)? = nil,
     mountPath: String? = nil,
     batchSize: Int = 200,
-    metadataConcurrency: Int = 1,
+    maxReads: Int = 1,
     contentHasher: any ContentHasher = NoopContentHasher(),
     reader: NASReader? = nil
 ) -> CatalogIndexer {
@@ -616,19 +520,17 @@ func makeIndexer(
         writer: catalog.writer,
         fileSystem: fileSystem,
         decoder: decoder,
-        mountResolver: resolvedMountResolver,
         connection: connection ?? FakeVolumeConnection(mountResolver: resolvedMountResolver),
         contentHasher: contentHasher,
         clock: FixedClock(value: 5_000),
         randomSeed: 7,
         batchSize: batchSize,
-        metadataConcurrency: reader == nil ? metadataConcurrency : 8,
-        reader: reader ?? NASReader()
+        reader: reader ?? NASReader(maxReads: maxReads)
     )
 }
 
 struct NoopContentHasher: ContentHasher {
-    func quickFingerprint(atPath path: String) async throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
         throw ContentHashingError.notFound
     }
 }
@@ -653,11 +555,11 @@ func directory(_ name: String) -> FileEntry {
 
 final class ConcurrencyProbeDecoder: ImageDecoder, @unchecked Sendable {
     private let lock = NSLock()
-    private let delayForIndex: @Sendable (Int) -> Duration
+    private let delayForIndex: @Sendable (Int) -> TimeInterval
     private var active = 0
     private var peak = 0
 
-    init(delayForIndex: @escaping @Sendable (Int) -> Duration) {
+    init(delayForIndex: @escaping @Sendable (Int) -> TimeInterval) {
         self.delayForIndex = delayForIndex
     }
 
@@ -685,11 +587,11 @@ final class ConcurrencyProbeDecoder: ImageDecoder, @unchecked Sendable {
         return peak
     }
 
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         _ = enter()
         defer { leave() }
         let index = index(of: path)
-        try await Task.sleep(for: delayForIndex(index))
+        Thread.sleep(forTimeInterval: delayForIndex(index))
         return try PhotoMetadata(
             captureDate: Int64(index),
             width: 100 + index,
@@ -698,49 +600,20 @@ final class ConcurrencyProbeDecoder: ImageDecoder, @unchecked Sendable {
         )
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
-    }
-}
-
-final class CancellationIgnoringDecoder: ImageDecoder, @unchecked Sendable {
-    private let lock = NSLock()
-    private var started = 0
-
-    var startedCount: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return started
-    }
-
-    private func markStarted() {
-        lock.lock()
-        started += 1
-        lock.unlock()
-    }
-
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
-        markStarted()
-        // Intentionally swallow cancellation to model a synchronous ImageIO
-        // read that is already in flight when the job is paused.
-        try? await Task.sleep(for: .seconds(10))
-        return try PhotoMetadata(captureDate: 100, width: 100, height: 50, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }
 
 struct FailingPathDecoder: ImageDecoder {
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         if path.hasSuffix("zfail.jpg") {
             throw ImageDecodingError.toolUnavailable
         }
         return try PhotoMetadata(captureDate: 100, width: 100, height: 50, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }

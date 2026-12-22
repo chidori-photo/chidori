@@ -3,15 +3,18 @@ import ChidoriDomain
 /// Runs queued or interrupted catalog index jobs against the mounted volume.
 ///
 /// The actor owns the only indexing loop, so folder listings and catalog writes
-/// are serialized. Photo/video metadata reads run concurrently up to
-/// `metadataConcurrency` within a folder, because SMB metadata latency is
-/// per-file and serial reads would take hours for a large library. Each folder
-/// is processed parent-first: its direct child folders are registered as
-/// `indexing`, its regular media files are decoded and upserted in bounded
+/// are serialized. Photo/video metadata reads run concurrently within a folder,
+/// because SMB metadata latency is per-file and serial reads would take hours
+/// for a large library. Each folder is processed parent-first: its direct child
+/// folders are registered as `indexing`, its regular media files are decoded and upserted in bounded
 /// batches in deterministic entry order, and then the folder is marked
 /// `indexed`. On cancellation or failure the running job is interrupted, and a
 /// later call resumes unfinished folders without re-walking already indexed
 /// ones.
+///
+/// Every call that can block on the NAS goes through `reader`. So a stalled NAS
+/// never blocks this actor, and a canceled run ends at once, even while its
+/// reads are still blocked.
 ///
 /// One bad folder doesn't stop a job (decision 0017). If the volume is still
 /// connected, the folder's failure is recorded and the job continues without
@@ -23,12 +26,12 @@ import ChidoriDomain
 /// So each index run and rescan holds a `RunToken`, and only the current one
 /// may write to the catalog. A token stops being current when:
 /// - its run ends;
-/// - an index run interrupts its `running` job, or starts a job of its own. It
-///   takes over from any earlier run or rescan, even one blocked in a read that
-///   ignores cancellation;
+/// - an index run begins, even before it can start its job. It takes over from
+///   any earlier run or rescan, even one that wasn't canceled and still waits
+///   for a read;
 /// - its job is abandoned;
 /// - a rescan starts. It takes over from an earlier rescan, and from an index
-///   run whose job is no longer `running` in the catalog. While the job is
+///   run whose job isn't `running` in the catalog. While the job is
 ///   `running`, the rescan is refused instead, so that checking a folder for
 ///   changes never stops indexing.
 ///
@@ -79,12 +82,13 @@ public actor CatalogIndexer {
     private let writer: any CatalogWriter
     let fileSystem: any FileSystem
     let decoder: any ImageDecoder
-    let mountResolver: any VolumeMountResolver
     let connection: any VolumeConnection
     let contentHasher: any ContentHasher
     let clock: any CatalogClock
+    /// Shared by index jobs and rescans. Its `maxReads` is also how many files
+    /// of a folder an index job reads at once.
+    let reader: NASReader
     let batchSize: Int
-    let metadataConcurrency: Int
     var randomGenerator: SplitMix64
     private var lastRunNumber: UInt64 = 0
     /// The only run or rescan that may write, or nil when none is active.
@@ -93,34 +97,29 @@ public actor CatalogIndexer {
     /// Creates an indexer with injected I/O, clock and deterministic random seed.
     ///
     /// `randomSeed` seeds SplitMix64 for new item random keys; existing items
-    /// keep their persisted keys on upsert. `batchSize` and
-    /// `metadataConcurrency` are clamped to at least 1. The production app uses
-    /// the default bounded concurrency of 8; tests inject 1 when they depend on
-    /// serial call order.
+    /// keep their persisted keys on upsert. `batchSize` is clamped to at least 1.
+    /// Tests that depend on the order of reads pass a reader with `maxReads: 1`.
     public init(
         store: any CatalogStore,
         writer: any CatalogWriter,
         fileSystem: any FileSystem,
         decoder: any ImageDecoder,
-        mountResolver: any VolumeMountResolver,
         connection: any VolumeConnection,
         contentHasher: any ContentHasher,
         clock: any CatalogClock,
         randomSeed: UInt64,
         batchSize: Int = 200,
-        metadataConcurrency: Int = 8,
         reader: NASReader = NASReader()
     ) {
         self.store = store
         self.writer = writer
         self.fileSystem = fileSystem
         self.decoder = decoder
-        self.mountResolver = mountResolver
         self.connection = connection
         self.contentHasher = contentHasher
         self.clock = clock
+        self.reader = reader
         self.batchSize = max(1, batchSize)
-        self.metadataConcurrency = max(1, metadataConcurrency)
         self.randomGenerator = SplitMix64(seed: randomSeed)
     }
 
@@ -174,8 +173,8 @@ public actor CatalogIndexer {
     /// Returns false when there is no active job. While an index run is
     /// working on the job, this throws `CatalogError.indexJobAlreadyActive`:
     /// pause it first. A job left `running` by a crash is interrupted first.
-    /// A run whose job was paused but that is still blocked in a read loses
-    /// its token, so it can't change a job started later.
+    /// A run that hasn't started its job yet, because it still looks up the
+    /// volume, loses its token and won't start it.
     public func abandonJob() throws -> Bool {
         guard let active = try store.activeIndexJob() else {
             return false
@@ -200,11 +199,12 @@ public actor CatalogIndexer {
     /// Returns nil when there is no active job. A job found already `running`
     /// is interrupted first: it is either an orphan of a crash or belongs to an
     /// earlier run that this one takes over from (see `CatalogIndexer`). Before
-    /// starting the job, the root volume's absolute mount path is resolved; an
-    /// unmounted volume throws `IndexingError.volumeUnavailable` and leaves a
-    /// queued or interrupted job unchanged (an orphan stays interrupted and
-    /// resumable). Errors that aren't about one folder, and cancellation,
-    /// interrupt the job before being rethrown.
+    /// starting the job, the root volume's mount is looked up; an unmounted
+    /// volume throws `IndexingError.volumeUnavailable`, and one that doesn't
+    /// answer throws `.volumeDisconnected`. Both leave a queued or interrupted
+    /// job unchanged (an orphan stays interrupted and resumable). Errors that
+    /// aren't about one folder, and cancellation, interrupt the job before being
+    /// rethrown.
     public func runNextJob() async throws -> IndexingReport? {
         try Task.checkCancellation()
         guard let active = try store.activeIndexJob() else {
@@ -212,9 +212,8 @@ public actor CatalogIndexer {
         }
         if active.status == .running {
             // With no current run, this job is an orphan left by a killed or
-            // crashed process. Otherwise an earlier run is still blocked in a
-            // read and can't interrupt its own job. That run must stop even if
-            // this one can't start below.
+            // crashed process. Otherwise an earlier run is still working on it.
+            // That run must stop even if this one can't start below.
             try interruptRunningJob(active)
             currentRun = nil
         } else if active.status != .queued && active.status != .interrupted {
@@ -229,16 +228,16 @@ public actor CatalogIndexer {
         guard let volume = try store.volume(id: root.volumeID) else {
             throw CatalogError.invalidStoredData
         }
-        guard let mountPath = VolumeMountPath.resolve(volume, using: mountResolver) else {
-            throw IndexingError.volumeUnavailable
-        }
-        guard let job = try writer.startNextIndexJob() else {
-            return nil
-        }
-        // There is no `await` above, so no other run can start in between.
+        // The run needs its token before the first `await`: another run could
+        // start, or the job be abandoned, while this one looks up the volume.
         let run = beginRun(.indexJob)
         // `defer` runs on every way out of the function, including `throw`.
         defer { endRun(run) }
+        var connection = try await connect(to: volume, rootID: root.id)
+        try Task.checkCancellation()
+        guard let job = try currentWriter(for: run).startNextIndexJob() else {
+            return nil
+        }
 
         var worklist: [Folder] = []
         var seenFolderIDs: Set<Int64> = []
@@ -247,12 +246,6 @@ public actor CatalogIndexer {
         var processedFolders = 0
         var mediaCount = 0
         do {
-            var connection = try await connect(
-                to: volume,
-                mountPath: mountPath,
-                rootID: root.id
-            )
-            try checkCanContinue(run)
             // Load and validate the folder tree once, not once per folder:
             // newly discovered children get increasing IDs and are appended
             // to the worklist as their parent is processed.
@@ -278,7 +271,7 @@ public actor CatalogIndexer {
                 do {
                     contents = try await indexFolderContents(
                         folder: folder,
-                        entries: try listEntries(of: folder, mountPath: mountPath),
+                        entries: try await listEntries(of: folder, mountPath: connection.mount.path),
                         connection: connection,
                         run: run
                     )

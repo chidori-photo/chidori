@@ -119,6 +119,7 @@ struct NASReaderTests {
         let first = Task { [stall] in try await reader.read { try stall.block() } }
         try await stall.waitForBlocked(1)
         let second = Task { [stall] in try await reader.read { try stall.block() } }
+        try await waitUntil { reader.waitingCount == 1 }
         second.cancel()
         await #expect(throws: CancellationError.self) { try await second.value }
 

@@ -67,29 +67,29 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
 
 final class DelayedDecoder: ImageDecoder, @unchecked Sendable {
     private let lock = NSLock()
-    private var delay: Duration?
+    private var delay: TimeInterval?
     private var shouldThrow = false
 
-    init(delay: Duration? = nil) {
+    init(delay: TimeInterval? = nil) {
         self.delay = delay
     }
 
-    func setDelay(_ delay: Duration?) {
+    func setDelay(_ delay: TimeInterval?) {
         lock.lock()
         self.delay = delay
         lock.unlock()
     }
 
-    private func snapshot() -> (Duration?, Bool) {
+    private func snapshot() -> (TimeInterval?, Bool) {
         lock.lock()
         defer { lock.unlock() }
         return (delay, shouldThrow)
     }
 
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         let (currentDelay, fail) = snapshot()
         if let currentDelay {
-            try await Task.sleep(for: currentDelay)
+            Thread.sleep(forTimeInterval: currentDelay)
         }
         if fail {
             throw ImageDecodingError.unreadable
@@ -97,17 +97,17 @@ final class DelayedDecoder: ImageDecoder, @unchecked Sendable {
         return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }
 
 struct FakeDecoder: ImageDecoder {
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }
@@ -124,11 +124,11 @@ struct FakeMountResolver: VolumeMountResolver {
 struct FakeVolumeConnection: VolumeConnection {
     let mountResolver: any VolumeMountResolver
 
-    func currentMount(of volume: Volume) async throws -> VolumeMount? {
+    func currentMount(of volume: Volume) -> VolumeMount? {
         mountResolver.mountPath(for: volume).map { VolumeMount(path: $0, sessionID: 1) }
     }
 
-    func readFirstBytes(atPath path: String) async throws -> UncachedReadResult {
+    func readFirstBytes(atPath path: String) -> UncachedReadResult {
         .succeeded
     }
 }
@@ -136,7 +136,7 @@ struct FakeVolumeConnection: VolumeConnection {
 struct FakeHasher: ContentHasher {
     let fingerprint: ContentFingerprint
 
-    func quickFingerprint(atPath path: String) async throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
         fingerprint
     }
 }
@@ -179,7 +179,7 @@ final class CountingHasher: ContentHasher, @unchecked Sendable {
         lock.unlock()
     }
 
-    func quickFingerprint(atPath path: String) async throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
         increment()
         return fingerprint
     }
@@ -400,36 +400,36 @@ final class FakeThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
 
 final class SlowPathDecoder: ImageDecoder, @unchecked Sendable {
     private let marker: String
-    private let delay: Duration
+    private let delay: TimeInterval
 
-    init(marker: String, delay: Duration = .seconds(10)) {
+    init(marker: String, delay: TimeInterval = 10) {
         self.marker = marker
         self.delay = delay
     }
 
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         if path.contains(marker) {
-            try await Task.sleep(for: delay)
+            Thread.sleep(forTimeInterval: delay)
         }
         return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }
 
 final class BatchedSlowDecoder: ImageDecoder, @unchecked Sendable {
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         if path.hasSuffix("slow.jpg") {
-            try await Task.sleep(for: .seconds(10))
+            Thread.sleep(forTimeInterval: 10)
         } else {
-            try await Task.sleep(for: .milliseconds(3))
+            Thread.sleep(forTimeInterval: 0.003)
         }
         return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }

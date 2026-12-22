@@ -62,8 +62,9 @@ extension CatalogIndexer {
         // Bound in-flight metadata reads and the number resolved before a batch
         // flush. Results are reassembled in entry order so drafts, random keys
         // and batch boundaries stay deterministic.
-        let chunkLimit = max(1, min(metadataConcurrency, batchSize))
+        let chunkLimit = max(1, min(reader.maxReads, batchSize))
         let decoder = self.decoder
+        let reader = self.reader
         var workIndex = 0
         while workIndex < mediaWork.count {
             try Task.checkCancellation()
@@ -82,7 +83,8 @@ extension CatalogIndexer {
                             let media = try await Self.readMedia(
                                 entryName: work.entry.name,
                                 absolutePath: work.absolutePath,
-                                decoder: decoder
+                                decoder: decoder,
+                                reader: reader
                             )
                             return (offset, .success(media))
                         } catch {
@@ -97,10 +99,7 @@ extension CatalogIndexer {
                 }
                 return results.sorted { $0.0 < $1.0 }
             }
-            // A decoder may ignore cancellation while a synchronous read is in
-            // flight; check before reassembling/flushing so a paused job never
-            // marks the current folder indexed afterwards. A newer run may also
-            // have taken over during the read.
+            // A newer run may have taken over during the reads.
             try checkCanContinue(run)
             // One check after the reads covers every undecodable file of the
             // chunk.

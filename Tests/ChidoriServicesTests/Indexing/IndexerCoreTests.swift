@@ -314,7 +314,8 @@ import ChidoriServices
 @Test func taskCancellationBetweenBatchesKeepsFlushedItemsAndResumes() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
-    let decoder = PausingDecoder(pauseOnCall: 3)
+    let decoder = StalledReads()
+    defer { decoder.open() }
     fileSystem.set(
         absolute("Library"),
         (1...5).map { file("photo\($0).jpg") }
@@ -328,9 +329,12 @@ import ChidoriServices
     )
 
     let task = Task { try await indexer.runNextJob() }
-    await decoder.waitUntilStarted()
+    for number in 1...2 {
+        try await decoder.waitForRead(number)
+        decoder.release(number)
+    }
+    try await decoder.waitForRead(3)
     task.cancel()
-    decoder.resume()
     await #expect(throws: CancellationError.self) {
         _ = try await task.value
     }
@@ -350,6 +354,7 @@ import ChidoriServices
         (item.path.lastComponent, (item.id, item.randomKey, item.dateAdded))
     })
 
+    decoder.open()
     let report = try #require(try await indexer.runNextJob())
     #expect(report.jobID == job.id)
     #expect(report.processedFolderCount == 1)

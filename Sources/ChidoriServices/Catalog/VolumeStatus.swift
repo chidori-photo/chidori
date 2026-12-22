@@ -16,11 +16,14 @@ enum VolumeMountPath {
         _ volume: Volume,
         using resolver: any VolumeMountResolver
     ) -> String? {
-        guard let raw = resolver.mountPath(for: volume),
-              raw.unicodeScalars.first == Unicode.Scalar("/") else {
+        guard let raw = resolver.mountPath(for: volume), isUsable(raw) else {
             return nil
         }
         return raw
+    }
+
+    static func isUsable(_ path: String) -> Bool {
+        path.unicodeScalars.first == Unicode.Scalar("/")
     }
 
     /// Joins a validated absolute mount path and a cataloged relative path

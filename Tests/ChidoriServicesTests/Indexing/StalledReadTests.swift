@@ -255,6 +255,24 @@ struct StalledReadTests {
         #expect(try catalog.database.activeIndexJob()?.status == .queued)
     }
 
+    /// The run hasn't started its job yet, so there is nothing to pause.
+    @Test func runStillLookingForTheVolumeDoesNotStartAJobQueuedSince() async throws {
+        let stall = StalledReads()
+        defer { stall.open() }
+        connection.setBeforeMountLookup { try? stall.block() }
+        let indexer = makeIndexer(decoder: stall)
+        _ = try queueEverything(catalog)
+        let run = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(1)
+
+        #expect(try await indexer.abandonJob())
+        let next = try queueEverything(catalog)
+        stall.open()
+
+        await #expect(throws: CancellationError.self) { try await run.value }
+        #expect(try catalog.database.activeIndexJob() == next)
+    }
+
     // MARK: - Rescans
 
     @Test(arguments: [UncachedReadResult.succeeded, .failed])

@@ -173,7 +173,7 @@ import ChidoriServices
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,
-        decoder: SlowPathDecoder(marker: "Library/Photos", delay: .milliseconds(300))
+        decoder: SlowPathDecoder(marker: "Library/Photos", delay: 0.3)
     )
     try addLibraryRoot(to: environment)
     let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
@@ -233,7 +233,7 @@ import ChidoriServices
     await model.selectFolder(photos.id)
     #expect(model.folderContents?.items.map(\.displayName) == ["photo.jpg"])
 
-    decoder.setDelay(.seconds(10))
+    decoder.setDelay(10)
     fileSystem.resetCalls()
     let task = Task { await model.indexFolder(photos.id) }
     await waitUntil { fileSystem.listedPaths.contains("/Volumes/Test/Library/Photos") }

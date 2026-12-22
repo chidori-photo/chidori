@@ -11,15 +11,18 @@ extension CatalogIndexer {
         var readFile: RelativePath?
     }
 
-    /// Notes how the volume is mounted now, for later checks in the same run.
-    func connect(
-        to volume: Volume,
-        mountPath: String,
-        rootID: Int64
-    ) async throws -> RunConnection {
-        guard let mount = try await connection.currentMount(of: volume),
-              mount.path == mountPath else {
+    /// Finds the volume and notes how it is mounted now, for later checks in the
+    /// same run.
+    func connect(to volume: Volume, rootID: Int64) async throws -> RunConnection {
+        let connection = self.connection
+        let mount: VolumeMount?
+        do {
+            mount = try await reader.read { connection.currentMount(of: volume) }
+        } catch NASReadError.timedOut {
             throw IndexingError.volumeDisconnected(folderID: rootID)
+        }
+        guard let mount, VolumeMountPath.isUsable(mount.path) else {
+            throw IndexingError.volumeUnavailable
         }
         return RunConnection(volume: volume, mount: mount)
     }
@@ -27,7 +30,11 @@ extension CatalogIndexer {
     /// Throws `IndexingError.volumeDisconnected` unless the volume is still
     /// connected, which means that an error belongs to `folder` or a file in it.
     func requireConnection(_ run: RunConnection, after folder: Folder) async throws {
-        guard try await isConnected(run, after: folder) else {
+        do {
+            guard try await isConnected(run, after: folder) else {
+                throw IndexingError.volumeDisconnected(folderID: folder.id)
+            }
+        } catch NASReadError.timedOut {
             throw IndexingError.volumeDisconnected(folderID: folder.id)
         }
     }
@@ -41,7 +48,9 @@ extension CatalogIndexer {
     /// Without any file to try, only the mount counts: nothing has been indexed
     /// yet.
     private func isConnected(_ run: RunConnection, after folder: Folder) async throws -> Bool {
-        guard try await connection.currentMount(of: run.volume) == run.mount else {
+        let connection = self.connection
+        let mount = try await reader.read { connection.currentMount(of: run.volume) }
+        guard mount == run.mount else {
             return false
         }
         // Nothing is outside the root folder. A file inside it does as well:
@@ -65,10 +74,8 @@ extension CatalogIndexer {
             ) else {
                 return attempt == 0
             }
-            let result = try await connection.readFirstBytes(
-                atPath: Self.absolutePath(mountPath: run.mount.path, relative: path)
-            )
-            switch result {
+            let absolutePath = Self.absolutePath(mountPath: run.mount.path, relative: path)
+            switch try await reader.read({ connection.readFirstBytes(atPath: absolutePath) }) {
             case .succeeded:
                 return true
             case .failed:

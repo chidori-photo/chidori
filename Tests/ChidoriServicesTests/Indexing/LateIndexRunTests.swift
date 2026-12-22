@@ -6,10 +6,10 @@ import ChidoriServices
 @testable import ChidoriPersistence
 
 /// How the older run's blocked read ends once a newer run has started.
+///
+/// A paused run ends at once, before its read does (see `StalledReadTests`).
+/// The runs here were never paused, so only their lost token can stop them.
 enum LateRead: CaseIterable, Sendable {
-    /// The run was paused, and its read then returns normally.
-    case returnsAfterPause
-    /// The run was never paused, so only its lost token can stop it.
     case returns
     case fails
 
@@ -37,8 +37,8 @@ struct CatalogState: Equatable {
 struct LateIndexRunTests {
     private let catalog: TestCatalog
     private let fileSystem = TestFileSystem()
-    private let decoder = BlockingReads()
-    private let hasher = BlockingReads()
+    private let decoder = StalledReads()
+    private let hasher = StalledReads()
     private let mountResolver = SwitchableMountResolver(path: testMountPath)
     private let indexer: CatalogIndexer
 
@@ -49,13 +49,11 @@ struct LateIndexRunTests {
             writer: catalog.writer,
             fileSystem: fileSystem,
             decoder: decoder,
-            mountResolver: mountResolver,
             connection: FakeVolumeConnection(mountResolver: mountResolver),
             contentHasher: hasher,
             clock: FixedClock(value: 5_000),
             randomSeed: 7,
-            batchSize: 1,
-            metadataConcurrency: 1
+            batchSize: 1
         )
     }
 
@@ -64,23 +62,20 @@ struct LateIndexRunTests {
         fileSystem.set(absolute("Library"), [file("old.jpg")])
         let job = try queueEverything(catalog)
         let first = Task { [indexer] in try await indexer.runNextJob() }
-        await decoder.waitForRead(1)
-        if lateRead == .returnsAfterPause {
-            first.cancel()
-        }
+        try await decoder.waitForRead(1)
 
         fileSystem.set(absolute("Library"), [file("new.jpg")])
         let resumed = Task { [indexer] in try await indexer.runNextJob() }
-        await decoder.waitForRead(2)
+        try await decoder.waitForRead(2)
         let before = try CatalogState(catalog.database)
         #expect(before.job?.id == job.id)
         #expect(before.job?.status == .running)
 
-        await decoder.release(1, throwing: lateRead.error)
+        decoder.release(1, throwing: lateRead.error)
         await #expect(throws: CancellationError.self) { try await first.value }
         #expect(try CatalogState(catalog.database) == before)
 
-        await decoder.open()
+        decoder.open()
         let report = try #require(try await resumed.value)
         #expect(report.jobID == job.id)
         #expect(report.processedFolderCount == 1)
@@ -94,12 +89,9 @@ struct LateIndexRunTests {
         fileSystem.set(absolute("Library/A"), [file("old.jpg")])
         let firstJob = try queueFolders(catalog, [folder.id])
         let first = Task { [indexer] in try await indexer.runNextJob() }
-        await decoder.waitForRead(1)
-        if lateRead == .returnsAfterPause {
-            first.cancel()
-        }
+        try await decoder.waitForRead(1)
 
-        // What Pause will do once it no longer waits for the blocked read (#106).
+        // The run doesn't notice that its job is interrupted.
         _ = try catalog.database.interruptActiveIndexJob()
         #expect(try await indexer.abandonJob())
         #expect(try jobStatus(catalog.database, id: firstJob.id) == nil)
@@ -107,16 +99,16 @@ struct LateIndexRunTests {
         fileSystem.set(absolute("Library/A"), [file("new.jpg")])
         let secondJob = try queueEverything(catalog)
         let second = Task { [indexer] in try await indexer.runNextJob() }
-        await decoder.waitForRead(2)
+        try await decoder.waitForRead(2)
         let before = try CatalogState(catalog.database)
         #expect(before.job?.id == secondJob.id)
         #expect(before.job?.status == .running)
 
-        await decoder.release(1, throwing: lateRead.error)
+        decoder.release(1, throwing: lateRead.error)
         await #expect(throws: CancellationError.self) { try await first.value }
         #expect(try CatalogState(catalog.database) == before)
 
-        await decoder.open()
+        decoder.open()
         let report = try #require(try await second.value)
         #expect(report.jobID == secondJob.id)
         #expect(report.processedFolderCount == 2)
@@ -132,19 +124,19 @@ struct LateIndexRunTests {
         let rescan = Task { [indexer] in
             try await indexer.rescanFolder(folder.id, policy: .scheduled)
         }
-        await hasher.waitForRead(1)
+        try await hasher.waitForRead(1)
 
         let job = try queueFolders(catalog, [folder.id])
         let run = Task { [indexer] in try await indexer.runNextJob() }
-        await decoder.waitForRead(1)
+        try await decoder.waitForRead(1)
         let before = try CatalogState(catalog.database)
         #expect(before.job?.status == .running)
 
-        await hasher.release(1, throwing: hashingError)
+        hasher.release(1, throwing: hashingError)
         await #expect(throws: CancellationError.self) { try await rescan.value }
         #expect(try CatalogState(catalog.database) == before)
 
-        await decoder.open()
+        decoder.open()
         let report = try #require(try await run.value)
         #expect(report.jobID == job.id)
         #expect(try catalog.database.folder(id: folder.id)?.indexState == .indexed)
@@ -158,13 +150,13 @@ struct LateIndexRunTests {
         let late = Task { [indexer] in
             try await indexer.rescanFolder(folder.id, policy: .scheduled)
         }
-        await hasher.waitForRead(1)
+        try await hasher.waitForRead(1)
 
         // A folder-open rescan never hashes, so this one isn't blocked.
         _ = try await indexer.rescanFolder(folder.id, policy: .folderOpen)
         let before = try CatalogState(catalog.database)
 
-        await hasher.release(1, throwing: ContentHashingError.unavailable)
+        hasher.release(1, throwing: ContentHashingError.unavailable)
         await #expect(throws: CancellationError.self) { try await late.value }
         #expect(try CatalogState(catalog.database) == before)
         #expect(try catalog.database.folder(id: folder.id)?.indexState == .indexed)
@@ -177,7 +169,7 @@ struct LateIndexRunTests {
         fileSystem.set(absolute("Library/B"), [file("b.jpg")])
         let job = try queueFolders(catalog, [indexing.id])
         let run = Task { [indexer] in try await indexer.runNextJob() }
-        await decoder.waitForRead(1)
+        try await decoder.waitForRead(1)
         let before = try CatalogState(catalog.database)
 
         await #expect(throws: CatalogError.indexJobAlreadyActive) {
@@ -185,7 +177,7 @@ struct LateIndexRunTests {
         }
         #expect(try CatalogState(catalog.database) == before)
 
-        await decoder.open()
+        decoder.open()
         #expect(try await run.value?.jobID == job.id)
         try expectOnlyItem("b.jpg", inFolder: indexing.id)
     }
@@ -194,7 +186,7 @@ struct LateIndexRunTests {
         fileSystem.set(absolute("Library"), [file("old.jpg")])
         _ = try queueEverything(catalog)
         let first = Task { [indexer] in try await indexer.runNextJob() }
-        await decoder.waitForRead(1)
+        try await decoder.waitForRead(1)
 
         mountResolver.setPath(nil)
         await #expect(throws: IndexingError.volumeUnavailable) {
@@ -204,7 +196,7 @@ struct LateIndexRunTests {
         let before = try CatalogState(catalog.database)
         #expect(before.job?.status == .interrupted)
 
-        await decoder.release(1)
+        decoder.release(1)
         await #expect(throws: CancellationError.self) { try await first.value }
         #expect(try CatalogState(catalog.database) == before)
     }
@@ -231,15 +223,15 @@ struct LateIndexRunTests {
         fileSystem.set(absolute("Library/B"), [file("b.jpg")])
         _ = try queueFolders(catalog, [indexing.id])
         let run = Task { [indexer] in try await indexer.runNextJob() }
-        await decoder.waitForRead(1)
-        // What Pause will do once it no longer waits for the blocked read (#106).
+        try await decoder.waitForRead(1)
+        // The run doesn't notice that its job is interrupted.
         _ = try catalog.database.interruptActiveIndexJob()
 
         _ = try await indexer.rescanFolder(rescanned.id)
         let before = try CatalogState(catalog.database)
         #expect(before.job?.status == .interrupted)
 
-        await decoder.release(1)
+        decoder.release(1)
         await #expect(throws: CancellationError.self) { try await run.value }
         #expect(try CatalogState(catalog.database) == before)
     }

@@ -171,7 +171,6 @@ struct AppEnvironment: Sendable {
             writer: database,
             fileSystem: fileSystem,
             decoder: decoder,
-            mountResolver: mountResolver,
             connection: connection ?? SystemVolumeConnection(mountResolver: mountResolver),
             contentHasher: contentHasher,
             clock: clock,

@@ -41,14 +41,7 @@ extension CatalogIndexer {
                   let volume = try store.volume(id: folder.volumeID) else {
                 throw CatalogError.invalidStoredData
             }
-            guard let mountPath = VolumeMountPath.resolve(volume, using: mountResolver) else {
-                throw IndexingError.volumeUnavailable
-            }
-            let connection = try await connect(
-                to: volume,
-                mountPath: mountPath,
-                rootID: root.id
-            )
+            let connection = try await connect(to: volume, rootID: root.id)
             let report = try await rescanFolderContents(
                 folder: folder,
                 connection: connection,
@@ -87,7 +80,7 @@ extension CatalogIndexer {
         let mountPath = connection.mount.path
         let listed: [FileEntry]
         do {
-            listed = try listEntries(of: folder, mountPath: mountPath)
+            listed = try await listEntries(of: folder, mountPath: mountPath)
         } catch let error as IndexingError {
             if case .fileSystemFailure = error {
                 try await requireConnection(connection, after: folder)
@@ -403,8 +396,11 @@ extension CatalogIndexer {
         folder: Folder,
         connection: RunConnection
     ) async throws -> ContentFingerprint? {
+        let contentHasher = self.contentHasher
         do {
-            let fingerprint = try await contentHasher.quickFingerprint(atPath: path)
+            let fingerprint = try await reader.read {
+                try contentHasher.quickFingerprint(atPath: path)
+            }
             guard fingerprint.fileSize == expectedSize else {
                 return nil
             }

@@ -13,8 +13,9 @@ public enum ContentHashingError: Error, Equatable, Sendable {
 /// Port for computing the lazy quick content fingerprint of a regular file.
 ///
 /// Implementations must not follow symlinks, must read at most three 64 KiB
-/// samples (or the whole file when smaller), and must run blocking reads off
-/// the main actor. The fingerprint is used only for rename/move matching.
+/// samples (or the whole file when smaller). The fingerprint is used only for
+/// rename/move matching. Reads can block on a stalled NAS, so call them through
+/// `NASReader`.
 public protocol ContentHasher: Sendable {
-    func quickFingerprint(atPath path: String) async throws -> ContentFingerprint
+    func quickFingerprint(atPath path: String) throws -> ContentFingerprint
 }

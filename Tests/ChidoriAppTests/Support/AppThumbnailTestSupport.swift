@@ -27,6 +27,13 @@ final class AppTestGate: @unchecked Sendable {
         await suspendUntilOpen()
     }
 
+    /// For fakes of ports that block their thread, such as `ImageDecoder`.
+    func blockUntilOpen() {
+        while !lock.withLock({ isOpen }) {
+            Thread.sleep(forTimeInterval: 0.002)
+        }
+    }
+
     func open() {
         lock.lock()
         isOpen = true
