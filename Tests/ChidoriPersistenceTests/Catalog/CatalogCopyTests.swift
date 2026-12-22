@@ -1,0 +1,135 @@
+// Covers features/catalog/catalog-backup.feature.
+import Foundation
+import GRDB
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriPersistence
+
+/// A folder with a real catalog that holds `itemCount` photos.
+private final class CatalogFolder {
+    let url: URL
+    let catalog: CatalogDatabase
+    var catalogURL: URL { url.appendingPathComponent("catalog.sqlite") }
+    var copyURL: URL { url.appendingPathComponent("copies/copy.sqlite") }
+
+    init(itemCount: Int = 10) throws {
+        url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chidori-catalog-copy-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: url.appendingPathComponent("copies"), withIntermediateDirectories: true
+        )
+        catalog = try CatalogDatabase(path: url.appendingPathComponent("catalog.sqlite").path)
+        try catalog.write { db in
+            try insertVolume(db)
+            try insertRootFolder(db)
+            for number in 1...itemCount {
+                try insertMediaItem(db, displayName: "\(number).jpg", canonicalName: "\(number).jpg")
+            }
+        }
+    }
+
+    deinit { try? FileManager.default.removeItem(at: url) }
+}
+
+@Test func theCopyIsOneCompleteFile() throws {
+    let folder = try CatalogFolder()
+
+    let number = try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path)
+
+    #expect(number == CatalogDatabase.catalogNumber)
+    #expect(try FileManager.default.contentsOfDirectory(
+        atPath: folder.copyURL.deletingLastPathComponent().path) == ["copy.sqlite"])
+    // Bytes 18 and 19 are 2 in a catalog with a write-ahead log. Reading such a
+    // copy would create files next to it.
+    #expect(try Data(contentsOf: folder.copyURL)[18...19] == Data([1, 1]))
+    let restored = try CatalogDatabase(path: folder.copyURL.path)
+    #expect(try restored.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM media_items") } == 10)
+}
+
+/// Each write gives all items the same label, so a copy with two labels would mix
+/// two moments.
+@Test(.timeLimit(.minutes(2)))
+func theCopyShowsOneMomentWhileTheCatalogIsWrittenTo() async throws {
+    let folder = try CatalogFolder(itemCount: 20_000)
+    let catalog = folder.catalog
+    let labels = ChidoriDomain.Label.allCases
+    // `Task.isCancelled` tells the writer to stop.
+    let (writes, written) = AsyncStream.makeStream(of: Int.self)
+    let writer = Task.detached {
+        var count = 0
+        while !Task.isCancelled {
+            try catalog.write { db in
+                try db.execute(
+                    sql: "UPDATE media_items SET color_label = ?",
+                    arguments: [labels[count % labels.count].rawValue]
+                )
+            }
+            count += 1
+            written.yield(count)
+        }
+        return count
+    }
+    defer { writer.cancel() }
+    var iterator = writes.makeAsyncIterator()
+    _ = await iterator.next()
+
+    for number in 1...5 {
+        let path = folder.url.appendingPathComponent("copies/\(number).sqlite").path
+        _ = try catalog.copyCatalog(toFileAtPath: path)
+        let copy = try DatabaseQueue(path: path)
+        let found = try await copy.read { db in
+            try String.fetchAll(db, sql: "SELECT DISTINCT color_label FROM media_items")
+        }
+        #expect(found.count == 1)
+    }
+
+    writer.cancel()
+    #expect(try await writer.value > 1)
+}
+
+@Test func aFullDiskOnTheMacIsReported() throws {
+    let folder = try CatalogFolder(itemCount: 5_000)
+
+    #expect(throws: CatalogBackupError.macFull) {
+        // SQLite then reports the same error as for a full disk.
+        try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path) { db in
+            try db.execute(sql: "PRAGMA max_page_count = 10")
+        }
+    }
+}
+
+@Test func aFolderThatCannotBeWrittenToIsReported() throws {
+    let folder = try CatalogFolder()
+
+    #expect(throws: CatalogBackupError.catalogNotCopied) {
+        _ = try folder.catalog.copyCatalog(toFileAtPath: folder.url.path + "/nowhere/copy.sqlite")
+    }
+}
+
+@Test func aDamagedCatalogIsReported() throws {
+    let folder = try CatalogFolder(itemCount: 5_000)
+    // Moves everything into the catalog file itself.
+    try folder.catalog.dbQueue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
+    let file = try FileHandle(forUpdating: folder.catalogURL)
+    let size = try file.seekToEnd()
+    // The second half of the file, so that opening the catalog still works.
+    try file.seek(toOffset: size / 2 / 4_096 * 4_096)
+    try file.write(contentsOf: Data(repeating: 0xAB, count: 20 * 4_096))
+    try file.close()
+    let damaged = try CatalogDatabase(path: folder.catalogURL.path)
+
+    #expect(throws: CatalogBackupError.catalogDamaged) {
+        _ = try damaged.copyCatalog(toFileAtPath: folder.copyURL.path)
+    }
+}
+
+/// An empty database passes SQLite's own check.
+@Test func aCopyWithoutTheExpectedMigrationsIsReported() throws {
+    let folder = try CatalogFolder()
+    try folder.catalog.write { try $0.execute(sql: "DELETE FROM grdb_migrations") }
+
+    #expect(throws: CatalogBackupError.catalogDamaged) {
+        _ = try folder.catalog.copyCatalog(toFileAtPath: folder.copyURL.path)
+    }
+}

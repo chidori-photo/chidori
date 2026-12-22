@@ -116,6 +116,9 @@ struct AppEnvironment: Sendable {
     let indexer: CatalogIndexer
     let thumbnailService: ThumbnailService
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
+    /// Nil in a development build, which never backs up its catalog. A `var`, so
+    /// that tests can replace it in a copy.
+    var catalogBackups: CatalogBackups?
 
     /// Opens the local catalog and wires live adapters; adapters are injectable
     /// so tests can prove the composition without touching real volumes.

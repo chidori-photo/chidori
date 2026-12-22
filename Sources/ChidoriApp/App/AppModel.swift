@@ -80,6 +80,9 @@ public final class AppModel {
     var folderSnapshotRevision: Int = 0
     var thumbnailCacheSettings: ThumbnailCacheSettings
     var thumbnailCacheSettingsError: ThumbnailCacheSettingsError?
+    /// Nil until it is known, and always in a development build.
+    var catalogBackupStatus: CatalogBackupStatus?
+    var isBackingUpCatalog = false
     var labelError: LabelActionError?
     var labelErrorSequence = 0
     var isUpdatingLabel = false
@@ -104,6 +107,8 @@ public final class AppModel {
     let scheduledRescanInterval: Duration
     let scheduledRescanRetryInterval: Duration
     let scheduledRescansEnabled: Bool
+    let catalogBackupLaunchDelay: Duration
+    let catalogBackupCheckInterval: Duration
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
     @ObservationIgnored let sortPreferenceStore: FolderSortPreferenceStore
     @ObservationIgnored let reshuffleSeedProvider: @Sendable () -> UInt64
@@ -198,7 +203,9 @@ public final class AppModel {
             UInt64.random(in: UInt64.min...UInt64.max)
         },
         browserStateStore: BrowserStateStore? = nil,
-        browserStateSaveDelay: Duration = .milliseconds(350)
+        browserStateSaveDelay: Duration = .milliseconds(350),
+        catalogBackupLaunchDelay: Duration = .seconds(60),
+        catalogBackupCheckInterval: Duration = .seconds(5 * 60)
     ) {
         self.openEnvironment = openEnvironment ?? {
             try AppEnvironment.openDefault(
@@ -211,6 +218,8 @@ public final class AppModel {
         self.scheduledRescanInterval = scheduledRescanInterval
         self.scheduledRescanRetryInterval = scheduledRescanRetryInterval
         self.scheduledRescansEnabled = scheduledRescansEnabled
+        self.catalogBackupLaunchDelay = catalogBackupLaunchDelay
+        self.catalogBackupCheckInterval = catalogBackupCheckInterval
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
         self.sortPreferenceStore = sortPreferenceStore
         self.reshuffleSeedProvider = reshuffleSeedProvider
