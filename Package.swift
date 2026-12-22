@@ -7,7 +7,7 @@ let package = Package(
     name: "Chidori",
     platforms: [.macOS(.v14)],
     products: [
-        // Libraries for the hexagonal modules; the executable is the app target.
+        // Libraries for the hexagonal modules and the app UI; Chidori is a thin executable.
         .library(name: "ChidoriDomain", targets: ["ChidoriDomain"]),
         .library(name: "ChidoriServices", targets: ["ChidoriServices"]),
         .library(name: "ChidoriPersistence", targets: ["ChidoriPersistence"]),
