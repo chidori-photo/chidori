@@ -110,9 +110,13 @@ struct ShuffleSettingsDraft: Equatable, Sendable {
         chosenPreset = preset.id
     }
 
+    /// Saves the settings as a new preset, which is then the chosen one, also if an
+    /// older preset has the same settings. `inout` changes the caller's presets.
     mutating func savePreset(
         as name: String, in presets: inout ShufflePresets
-    ) throws(ShufflePresetNameProblem) {}
+    ) throws(ShufflePresetNameProblem) {
+        use(.named(try presets.save(settings, as: name)))
+    }
 
     mutating func use(_ seed: ShuffleSeed) {
         seedText = String(seed.rawValue)

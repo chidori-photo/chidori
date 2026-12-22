@@ -161,7 +161,7 @@ struct ShuffleSettingsView: View {
         do {
             switch naming {
             case .save:
-                draft.use(.named(try changed.save(draft.settings, as: name)))
+                try draft.savePreset(as: name, in: &changed)
             case let .rename(preset):
                 try changed.rename(preset.id, to: name)
             }
