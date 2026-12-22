@@ -167,15 +167,12 @@ extension CatalogIndexer {
         }
 
         let existingItems = try store.mediaItems(inFolder: folder.id)
-        var existingByKey: [String: MediaItem] = [:]
+        let existingByKey = try Self.itemsByPath(existingItems)
         var existingByID: [Int64: MediaItem] = [:]
         for item in existingItems {
-            guard existingByKey[item.path.canonicalKey] == nil,
-                  existingByID[item.id] == nil else {
+            guard existingByID.updateValue(item, forKey: item.id) == nil else {
                 throw CatalogError.invalidStoredData
             }
-            existingByKey[item.path.canonicalKey] = item
-            existingByID[item.id] = item
         }
         for disk in diskItems {
             if let existing = existingByKey[disk.path.canonicalKey] {

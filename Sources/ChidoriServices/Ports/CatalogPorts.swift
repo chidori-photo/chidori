@@ -31,8 +31,8 @@ public protocol CatalogStore: Sendable {
     ) throws -> [Int64]
     /// Returns media items matching these catalog IDs.
     func mediaItems(ids: [Int64]) throws -> [MediaItem]
-    /// Returns the path of an item that isn't missing and whose file isn't
-    /// empty, or nil if there is none. A random key gives a random item.
+    /// Returns the path of a photo or video that isn't missing and whose file
+    /// isn't empty, or nil if there is none. A random key gives a random item.
     ///
     /// Items in `folder` or in any folder below it are never returned.
     func presentItemPath(
@@ -63,7 +63,7 @@ public extension CatalogStore {
         let items = try folders()
             .flatMap { try mediaItems(inFolder: $0.id) }
             .filter { item in
-                guard !item.isMissing, item.fileSize > 0 else {
+                guard !item.isMissing, item.fileSize > 0, item.kind != .unsupported else {
                     return false
                 }
                 return folder.map { !item.path.isInside($0) } ?? true

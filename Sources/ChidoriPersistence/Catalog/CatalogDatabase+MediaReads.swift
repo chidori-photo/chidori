@@ -63,7 +63,8 @@ extension CatalogDatabase {
     ///
     /// The random-key index gives the first item at or after the key, so this
     /// doesn't read the whole table. Empty files are left out because reading
-    /// one proves nothing.
+    /// one proves nothing, and unsupported ones because they may be unreadable:
+    /// one without permission would look like a disconnect every time.
     public func presentItemPath(
         near randomKey: RandomKey,
         outside folder: RelativePath?
@@ -74,6 +75,7 @@ extension CatalogDatabase {
         let sql = """
             SELECT display_path FROM media_items
             WHERE random_key >= ? AND is_missing = 0 AND file_size > 0
+              AND kind <> 'unsupported'
               AND (? IS NULL OR substr(canonical_key, 1, length(?)) <> ?)
             ORDER BY random_key, id LIMIT 1
             """

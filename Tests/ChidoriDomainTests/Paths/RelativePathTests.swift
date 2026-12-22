@@ -89,6 +89,18 @@ private func pathError(_ raw: String) -> PathError? {
     #expect(try !RelativePath("Library/Cafe\u{0301}/Photo.JPG").isDirectChild(of: nestedParent))
 }
 
+@Test func commonFolderIsTheDeepestOneThatContainsBoth() throws {
+    let file = try RelativePath("Library/Trips/A/1.jpg")
+    func common(_ other: String) throws -> String? {
+        file.commonFolder(with: try RelativePath(other))?.displayPath
+    }
+    #expect(try common("Library/Trips/B") == "Library/Trips")
+    #expect(try common("library/TRIPS/A/2.jpg") == "Library/Trips/A")
+    #expect(try common("Library/Tripsy/B") == "Library")
+    #expect(try common("Library/Trips") == "Library")
+    #expect(try common("Elsewhere/1.jpg") == nil)
+}
+
 @Test func caseFoldingIsLocaleIndependent() throws {
     let dotted = try RelativePath("İstanbul/I")
     let expected = try RelativePath("i\u{0307}stanbul/i")

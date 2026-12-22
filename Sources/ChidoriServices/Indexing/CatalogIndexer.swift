@@ -287,6 +287,13 @@ public actor CatalogIndexer {
                     }
                     try await requireConnection(connection, after: folder)
                     try Task.checkCancellation()
+                    // Every folder is inside the root. If it can't be listed,
+                    // that is a problem with the volume, not with one folder.
+                    // In a new catalog the check above can't notice it, because
+                    // there is no file to read yet.
+                    if folder.isRoot, case IndexingError.fileSystemFailure = error {
+                        throw IndexingError.volumeDisconnected(folderID: folder.id)
+                    }
                     skippedFolderIDs.formUnion(
                         try currentWriter(for: run).recordFolderFailure(
                             folderID: folder.id,

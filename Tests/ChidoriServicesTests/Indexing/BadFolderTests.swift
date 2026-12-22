@@ -312,6 +312,52 @@ struct BadFolderTests {
         #expect(try catalog.database.mediaItems(inFolder: bad.id).count == 1)
     }
 
+    /// A renamed folder takes the files the job has read along. Files in other
+    /// folders still show that the NAS answers.
+    @Test func checkLooksOutsideARenamedParentFolder() async throws {
+        fileSystem.set(absolute("Library"), [directory("Other"), directory("Trips")])
+        fileSystem.set(absolute("Library/Other"), [file("other.jpg")])
+        fileSystem.set(absolute("Library/Trips"), [directory("A"), directory("B")])
+        // So many files that random choices alone would hardly find other.jpg.
+        fileSystem.set(absolute("Library/Trips/A"), (1...500).map { file("\($0).jpg") })
+        connection.setResult(.gone)
+        connection.setResult(.succeeded, atPath: absolute("Library/Other/other.jpg"))
+        fileSystem.fail(absolute("Library/Trips/B"), .notFound)
+        _ = try queueEverything(catalog)
+
+        _ = try #require(try await indexer.runNextJob())
+
+        #expect(try failures() == ["B": .unreadable])
+        #expect(connection.readPaths.count == 2)
+        #expect(connection.readPaths.last == absolute("Library/Other/other.jpg"))
+    }
+
+    /// A file that could never be read says nothing about the connection.
+    @Test func unreadablePhotoInTheCatalogDoesNotLookLikeADisconnect() async throws {
+        try addFolders(["A", "B"])
+        fileSystem.set(absolute("Library/A"), [file("broken.jpg")])
+        _ = try queueEverything(catalog)
+        connection.setResult(.failed, atPath: absolute("Library/A/broken.jpg"))
+        fileSystem.fail(absolute("Library/B"), .permissionDenied)
+
+        _ = try #require(try await indexer.runNextJob())
+
+        #expect(try failures() == ["B": .permissionDenied])
+        #expect(try catalog.database.activeIndexJob() == nil)
+    }
+
+    @Test func unreadableRootFolderInANewCatalogIsAVolumeProblem() async throws {
+        fileSystem.fail(absolute("Library"), .permissionDenied)
+        let job = try queueEverything(catalog)
+
+        await #expect(throws: IndexingError.volumeDisconnected(folderID: catalog.root.id)) {
+            try await indexer.runNextJob()
+        }
+        #expect(try failures().isEmpty)
+        #expect(try catalog.database.activeIndexJob()?.id == job.id)
+        #expect(try catalog.database.activeIndexJob()?.status == .interrupted)
+    }
+
     @Test func rootFolderThatCannotBeReadDuringAnOutageIsADisconnect() async throws {
         try addFolders(["A"])
         _ = try queueEverything(catalog)
@@ -346,6 +392,31 @@ struct BadFolderTests {
     }
 
     // MARK: - Rescans
+
+    @Test func missingItemAndItsReplacementAtTheSamePathStayApart() async throws {
+        try addFolders(["A"])
+        fileSystem.set(absolute("Library/A"), [file("a.jpg"), file("old.jpg")])
+        _ = try queueEverything(catalog)
+        _ = try await indexer.runNextJob()
+        let folderA = try folder("A")
+        // Nothing in the app creates such a pair yet (#118).
+        try catalog.database.write { db in
+            try db.execute(sql: """
+                UPDATE media_items SET is_missing = 1, display_name = 'a.jpg',
+                    display_path = 'Library/A/a.jpg', canonical_key = 'library/a/a.jpg'
+                WHERE display_name = 'old.jpg'
+                """)
+        }
+        fileSystem.set(absolute("Library/A"), [file("a.jpg")])
+        let before = try catalog.database.mediaItems(inFolder: folderA.id)
+        #expect(before.map(\.isMissing) == [false, true])
+
+        _ = try await indexer.rescanFolder(folderA.id)
+        #expect(try catalog.database.mediaItems(inFolder: folderA.id) == before)
+        _ = try queueFolders(catalog, [folderA.id])
+        _ = try #require(try await indexer.runNextJob())
+        #expect(try catalog.database.mediaItems(inFolder: folderA.id) == before)
+    }
 
     @Test(arguments: [UncachedReadResult.succeeded, .failed])
     func rescanTellsABadFolderFromADisconnect(result: UncachedReadResult) async throws {

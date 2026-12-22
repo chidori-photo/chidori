@@ -35,8 +35,11 @@ extension CatalogIndexer {
     /// The volume counts as connected if it still has the same mount and a
     /// known file outside `folder` can be read.
     ///
-    /// A file that is gone proves nothing, so up to three are tried. Without
-    /// any file to try, only the mount counts: nothing has been indexed yet.
+    /// A file that is gone proves nothing, so up to three are tried. The gone
+    /// file and `folder` may both be in a folder that was renamed, so the next
+    /// one is taken from outside the folder they share, if there is one.
+    /// Without any file to try, only the mount counts: nothing has been indexed
+    /// yet.
     private func isConnected(_ run: RunConnection, after folder: Folder) async throws -> Bool {
         guard try await connection.currentMount(of: run.volume) == run.mount else {
             return false
@@ -48,7 +51,14 @@ extension CatalogIndexer {
         if let excluded, file?.isInside(excluded) == true {
             file = nil
         }
+        var sharedFolder: RelativePath?
         for attempt in 0..<3 {
+            if file == nil, let sharedFolder {
+                file = try store.presentItemPath(
+                    near: randomGenerator.nextRandomKey(),
+                    outside: sharedFolder
+                )
+            }
             guard let path = try file ?? store.presentItemPath(
                 near: randomGenerator.nextRandomKey(),
                 outside: excluded
@@ -65,6 +75,11 @@ extension CatalogIndexer {
                 return false
             case .gone:
                 file = nil
+                sharedFolder = path.commonFolder(with: folder.path)
+                // Everything is inside the root folder.
+                if try sharedFolder?.canonicalKey == store.rootFolder()?.path.canonicalKey {
+                    sharedFolder = nil
+                }
             }
         }
         return false

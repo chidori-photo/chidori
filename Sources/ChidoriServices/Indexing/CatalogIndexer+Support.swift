@@ -61,6 +61,29 @@ extension CatalogIndexer {
         return .unsupported
     }
 
+    /// Finds a folder's items by their canonical path.
+    ///
+    /// A missing item can share its path with the item that took its place
+    /// (decision 0017). The present one wins, or else the newest missing one.
+    static func itemsByPath(_ items: [MediaItem]) throws -> [String: MediaItem] {
+        var result: [String: MediaItem] = [:]
+        result.reserveCapacity(items.count)
+        for item in items {
+            let key = item.path.canonicalKey
+            guard let other = result[key] else {
+                result[key] = item
+                continue
+            }
+            guard item.isMissing || other.isMissing else {
+                throw CatalogError.invalidStoredData
+            }
+            if other.isMissing, !item.isMissing || item.id > other.id {
+                result[key] = item
+            }
+        }
+        return result
+    }
+
     /// Joins the volume mount path with a root-relative display path.
     static func absolutePath(mountPath: String, relative: RelativePath) -> String {
         VolumeMountPath.absolutePath(mountPath: mountPath, relative: relative)

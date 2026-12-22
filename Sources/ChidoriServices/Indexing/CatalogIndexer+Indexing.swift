@@ -16,13 +16,7 @@ extension CatalogIndexer {
         // Preserve provisional provenance across reindex jobs: an item created
         // by a folder-open rescans without a fingerprint must still be eligible
         // for scheduled rename/move reconciliation after its folder is reindexed.
-        var existingItemsByKey: [String: MediaItem] = [:]
-        for item in try store.mediaItems(inFolder: folder.id) {
-            guard existingItemsByKey[item.path.canonicalKey] == nil else {
-                throw CatalogError.invalidStoredData
-            }
-            existingItemsByKey[item.path.canonicalKey] = item
-        }
+        let existingItemsByKey = try Self.itemsByPath(store.mediaItems(inFolder: folder.id))
 
         var discoveredFolders: [Folder] = []
         for entry in sortedEntries {

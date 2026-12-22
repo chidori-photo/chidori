@@ -36,16 +36,24 @@ private struct Library {
         try catalog.seedFolder(parentID: parentID ?? root.id, path: path, indexState: state).id
     }
 
-    func addItem(_ name: String, in folderID: Int64, size: Int64 = 100, key: Int64 = 1) throws {
+    func addItem(
+        _ name: String,
+        in folderID: Int64,
+        size: Int64 = 100,
+        key: Int64 = 1,
+        isPhoto: Bool = true
+    ) throws {
         let folder = try #require(try catalog.folder(id: folderID))
         try catalog.upsertMediaItems([
             MediaItemDraft(
                 volumeID: root.volumeID,
                 folderID: folderID,
-                kind: .unsupported,
+                kind: isPhoto ? .photo : .unsupported,
                 path: try RelativePath(folder.path.displayPath + "/" + name),
                 randomKey: try #require(RandomKey(key)),
-                metadata: .unsupported,
+                metadata: isPhoto
+                    ? .photo(try PhotoMetadata(captureDate: 1, width: 10, height: 20, orientation: .up))
+                    : .unsupported,
                 fileSize: size,
                 modifiedAt: 1_000,
                 dateAdded: 5_000
@@ -214,6 +222,32 @@ func folderFoundByAJobIsIndexedEvenIfItWasOnlyListedBefore(kind: CatalogKind) th
 }
 
 @Test(arguments: CatalogKind.allCases)
+func missingFolderIsNeitherIndexedNorListedAsFailed(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    let gone = try library.add("Library/Gone")
+    let bad = try library.add("Library/Bad")
+    try library.queue(.everything)
+    _ = try catalog.startNextIndexJob()
+    _ = try catalog.recordFolderFailure(folderID: gone, failure: .unreadable)
+    _ = try catalog.recordFolderFailure(folderID: bad, failure: .unreadable)
+    #expect(try catalog.failedFolders().map(\.id) == [bad, gone])
+
+    try catalog.markFolderMissing(gone)
+    #expect(try catalog.failedFolders().map(\.id) == [bad])
+
+    let missing = try library.add("Library/Missing")
+    try catalog.markFolderMissing(missing)
+    _ = try catalog.upsertFolder(
+        volumeID: library.root.volumeID,
+        parentID: library.root.id,
+        path: try RelativePath("Library/Missing"),
+        indexState: .indexing
+    )
+    #expect(try library.state(missing) == .notIndexed)
+}
+
+@Test(arguments: CatalogKind.allCases)
 func fileForTheConnectionCheckIsPresentNotEmptyAndOutsideTheFolder(kind: CatalogKind) throws {
     let library = try Library(kind)
     let catalog = library.catalog
@@ -226,6 +260,7 @@ func fileForTheConnectionCheckIsPresentNotEmptyAndOutsideTheFolder(kind: Catalog
     #expect(try catalog.presentItemPath(near: low, outside: nil) == nil)
 
     try library.addItem("empty.jpg", in: similar, size: 0, key: 5)
+    try library.addItem("never-read.jpg", in: similar, key: 4, isPhoto: false)
     try library.addItem("gone.jpg", in: similar, key: 6)
     let gone = try #require(
         try catalog.mediaItems(inFolder: similar).first { $0.displayName == "gone.jpg" }
