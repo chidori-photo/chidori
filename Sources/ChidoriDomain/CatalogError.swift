@@ -21,7 +21,7 @@ public enum CatalogError: Error, Equatable, Sendable {
     case indexJobAlreadyActive
     /// A job status change violates the legal job transition table.
     case invalidIndexJobTransition(from: IndexJobStatus, to: IndexJobStatus)
-    /// A job cannot complete while folders in its scope are not yet indexed.
+    /// A job cannot complete while folders in its scope are still `indexing`.
     case indexScopeIncomplete
     /// The persistence adapter failed to read or write the catalog.
     case storageFailure

@@ -2,9 +2,10 @@
 ///
 /// Volume online/offline is separate. Legal transitions are:
 /// - `notIndexed` -> `indexing`
-/// - `indexing` -> `indexed` (completed) or `stale` (interrupted, partial results)
+/// - `indexing` -> `indexed` (completed), `stale` (stopped, but it has results)
+///   or `notIndexed` (stopped before it ever had any)
 /// - `indexed` -> `indexing` (rescan) or `stale` (external changes)
-/// - `stale` -> `indexing` (resume/reindex)
+/// - `stale` -> `indexing` (resume/reindex) or `indexed` (rescan succeeded)
 public enum IndexState: String, CaseIterable, Hashable, Sendable {
     case notIndexed
     case indexing
@@ -15,9 +16,9 @@ public enum IndexState: String, CaseIterable, Hashable, Sendable {
     public func canTransition(to next: IndexState) -> Bool {
         switch (self, next) {
         case (.notIndexed, .indexing),
-             (.indexing, .indexed), (.indexing, .stale),
+             (.indexing, .indexed), (.indexing, .stale), (.indexing, .notIndexed),
              (.indexed, .indexing), (.indexed, .stale),
-             (.stale, .indexing):
+             (.stale, .indexing), (.stale, .indexed):
             return true
         default:
             return false

@@ -1,8 +1,10 @@
 /// A directory in the root-folder tree with its coverage state (decision 0015).
 ///
 /// Index state changes go through `transitionIndexState(to:)`, which enforces
-/// the legal transition table in `IndexState` (domain invariant D19). Volume
-/// online/offline state is a separate concern.
+/// the legal transition table in `IndexState` (domain invariant D19). Why the
+/// folder failed, when it was last checked and whether it is missing are facts
+/// next to that state (decision 0017). Volume online/offline state is a
+/// separate concern.
 public struct Folder: Hashable, Sendable {
     public let id: Int64
     public let volumeID: Int64
@@ -55,7 +57,8 @@ public struct Folder: Hashable, Sendable {
         parentID == nil
     }
 
-    /// Applies a legal index-state transition.
+    /// Applies a legal index-state transition. Starting or finishing indexing
+    /// also clears an earlier failure.
     /// - Throws: `CatalogError.invalidIndexTransition` when the transition is
     ///   not allowed, leaving `indexState` unchanged.
     public mutating func transitionIndexState(to next: IndexState) throws {
@@ -63,18 +66,30 @@ public struct Folder: Hashable, Sendable {
             throw CatalogError.invalidIndexTransition(from: indexState, to: next)
         }
         indexState = next
+        if next == .indexing || next == .indexed {
+            failure = nil
+        }
     }
 
-    // Stubs with today's behavior.
+    /// Records that indexing finished the folder at `time`.
     public mutating func finishIndexing(at time: Int64) throws {
         try transitionIndexState(to: .indexed)
+        lastCheckedAt = time
     }
 
+    /// Applies the stop rule: indexing ended before it finished the folder.
+    ///
+    /// The folder becomes `stale` if there is something to show for it, or else
+    /// goes back to `notIndexed`, so a folder that was never indexed doesn't
+    /// look as if it had been.
+    /// - Parameter hasItems: Whether the catalog has any item in this folder.
     public mutating func stopIndexing(hasItems: Bool) throws {
-        try transitionIndexState(to: .stale)
+        try transitionIndexState(to: hasItems || lastCheckedAt != nil ? .stale : .notIndexed)
     }
 
+    /// Records why indexing couldn't read the folder and stops indexing it.
     public mutating func failIndexing(_ failure: FolderFailure, hasItems: Bool) throws {
-        try transitionIndexState(to: .stale)
+        try stopIndexing(hasItems: hasItems)
+        self.failure = failure
     }
 }

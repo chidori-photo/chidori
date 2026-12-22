@@ -58,6 +58,49 @@ extension CatalogDatabase {
         }
     }
 
+    /// Returns a present item's path, chosen by `randomKey`, for the connection
+    /// check to read.
+    ///
+    /// The random-key index gives the first item at or after the key, so this
+    /// doesn't read the whole table. Empty files are left out because reading
+    /// one proves nothing.
+    public func presentItemPath(
+        near randomKey: RandomKey,
+        outside folder: RelativePath?
+    ) throws -> RelativePath? {
+        // Compares the start of the key instead of using LIKE, in which `_`
+        // and `%` in a folder name would match other characters.
+        let excludedPrefix = folder.map { $0.canonicalKey + "/" }
+        let sql = """
+            SELECT display_path FROM media_items
+            WHERE random_key >= ? AND is_missing = 0 AND file_size > 0
+              AND (? IS NULL OR substr(canonical_key, 1, length(?)) <> ?)
+            ORDER BY random_key, id LIMIT 1
+            """
+        do {
+            return try dbQueue.read { db in
+                // Start again from the lowest key when there is none above.
+                for start in [randomKey.rawValue, 0] {
+                    if let stored = try String.fetchOne(
+                        db,
+                        sql: sql,
+                        arguments: [start, excludedPrefix, excludedPrefix, excludedPrefix]
+                    ) {
+                        guard let path = try? RelativePath(stored) else {
+                            throw CatalogError.invalidStoredData
+                        }
+                        return path
+                    }
+                }
+                return nil
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
     /// Reads media items by catalog ID in bounded chunks, validating each
     /// row and its containing folder as stored data.
     public func mediaItems(ids: [Int64]) throws -> [MediaItem] {

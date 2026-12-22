@@ -47,7 +47,30 @@ extension CatalogDatabase {
         }
     }
 
-    /// Groups persisted folder index states into counts without loading rows.
+    /// Reads the folders that couldn't be read, in path order.
+    public func failedFolders() throws -> [Folder] {
+        do {
+            return try dbQueue.read { db in
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT \(Self.folderColumns)
+                        FROM folders
+                        WHERE failure IS NOT NULL AND is_missing = 0
+                        ORDER BY canonical_key
+                        """
+                )
+                return try rows.map { try Self.decodeFolder($0) }
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Groups the index states of all folders that aren't missing into counts
+    /// without loading rows.
     public func folderIndexStateCounts() throws -> [IndexState: Int] {
         do {
             return try dbQueue.read { db in
@@ -56,6 +79,7 @@ extension CatalogDatabase {
                     sql: """
                         SELECT index_state, COUNT(*) AS folder_count
                         FROM folders
+                        WHERE is_missing = 0
                         GROUP BY index_state
                         """
                 )
@@ -84,7 +108,7 @@ extension CatalogDatabase {
     /// The columns `decodeFolder` needs, for the `SELECT` of every folder query.
     static let folderColumns = """
         id, volume_id, parent_id, display_name, display_path, canonical_key,
-        index_state, color_label
+        index_state, color_label, last_checked_at, failure, is_missing
         """
 
     /// Reads all folder rows inside an existing transaction.
@@ -99,12 +123,38 @@ extension CatalogDatabase {
         return try rows.map { try decodeFolder($0) }
     }
 
-    /// Persists a folder's already-validated index state inside a transaction.
+    /// Persists a folder's already-validated index state, last check and
+    /// failure inside a transaction. They change together, because a `CHECK`
+    /// allows a failure only with some states.
     static func saveFolderIndexState(_ db: Database, _ folder: Folder) throws {
         try db.execute(
-            sql: "UPDATE folders SET index_state = ? WHERE id = ?",
-            arguments: [folder.indexState.rawValue, folder.id]
+            sql: """
+                UPDATE folders SET index_state = ?, last_checked_at = ?, failure = ?
+                WHERE id = ?
+                """,
+            arguments: [
+                folder.indexState.rawValue,
+                folder.lastCheckedAt,
+                folder.failure?.rawValue,
+                folder.id,
+            ]
         )
+    }
+
+    /// Whether the catalog has any item directly in this folder.
+    static func hasItems(_ db: Database, inFolder folderID: Int64) throws -> Bool {
+        try Bool.fetchOne(
+            db,
+            sql: "SELECT EXISTS(SELECT 1 FROM media_items WHERE folder_id = ?)",
+            arguments: [folderID]
+        ) ?? false
+    }
+
+    /// Applies the stop rule to a folder that is still `indexing`.
+    static func stopIndexing(_ db: Database, _ folder: Folder) throws {
+        var stopped = folder
+        try stopped.stopIndexing(hasItems: try hasItems(db, inFolder: folder.id))
+        try saveFolderIndexState(db, stopped)
     }
 
     /// Validates and decodes one stored folder row.
@@ -117,6 +167,9 @@ extension CatalogDatabase {
         let canonicalKey: String = row["canonical_key"]
         let stateRaw: String = row["index_state"]
         let colorLabelRaw: String? = row["color_label"]
+        let lastCheckedAt: Int64? = row["last_checked_at"]
+        let failureRaw: String? = row["failure"]
+        let isMissing: Bool = row["is_missing"]
 
         let path: RelativePath
         do {
@@ -146,41 +199,97 @@ extension CatalogDatabase {
         } else {
             colorLabel = nil
         }
+        let failure: FolderFailure?
+        if let failureRaw {
+            guard let decoded = FolderFailure(rawValue: failureRaw) else {
+                throw CatalogError.invalidStoredData
+            }
+            failure = decoded
+        } else {
+            failure = nil
+        }
         return Folder(
             id: id,
             volumeID: volumeID,
             parentID: parentID,
             path: path,
             indexState: indexState,
-            colorLabel: colorLabel
+            colorLabel: colorLabel,
+            lastCheckedAt: lastCheckedAt,
+            failure: failure,
+            isMissing: isMissing
         )
     }
 
-    /// Marks a folder fully indexed through the legal `indexing -> indexed` move.
+    /// Marks a folder completely indexed at `checkedAt`.
     public func markFolderIndexed(folderID: Int64, checkedAt: Int64) throws -> Folder {
-        try transitionFolder(folderID: folderID, to: .indexed)
+        try changeFolder(folderID: folderID) { try $0.finishIndexing(at: checkedAt) }
     }
 
-    /// Stub: failures aren't recorded yet.
+    /// Records why a folder couldn't be read, and stops indexing it and
+    /// everything inside it.
     public func recordFolderFailure(
         folderID: Int64,
         failure: FolderFailure
     ) throws -> Set<Int64> {
-        []
-    }
+        do {
+            return try dbQueue.write { db in
+                guard let row = try Row.fetchOne(
+                    db,
+                    sql: "SELECT \(Self.folderColumns) FROM folders WHERE id = ?",
+                    arguments: [folderID]
+                ) else {
+                    throw CatalogError.folderNotFound(folderID)
+                }
+                var folder = try Self.decodeFolder(row)
+                try folder.failIndexing(
+                    failure,
+                    hasItems: try Self.hasItems(db, inFolder: folderID)
+                )
+                try Self.saveFolderIndexState(db, folder)
 
-    /// Stub: jobs can't be abandoned yet.
-    public func abandonActiveIndexJob() throws -> IndexJob? {
-        nil
+                // `WITH RECURSIVE` walks down the tree: it starts with the
+                // direct subfolders and adds theirs until none are left.
+                let inside = try Row.fetchAll(
+                    db,
+                    sql: """
+                        WITH RECURSIVE inside(folder_id) AS (
+                            SELECT id FROM folders WHERE parent_id = ?
+                            UNION
+                            SELECT folders.id FROM folders
+                            JOIN inside ON folders.parent_id = inside.folder_id
+                        )
+                        SELECT \(Self.folderColumns)
+                        FROM folders
+                        WHERE id IN (SELECT folder_id FROM inside) AND index_state = 'indexing'
+                        """,
+                    arguments: [folderID]
+                ).map { try Self.decodeFolder($0) }
+                for subfolder in inside {
+                    try Self.stopIndexing(db, subfolder)
+                }
+                return Set(inside.map(\.id))
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
     }
 
     /// Marks a folder stale through the legal state table (for example after
     /// a failed rescan or detected external change).
     public func markFolderStale(folderID: Int64) throws -> Folder {
-        try transitionFolder(folderID: folderID, to: .stale)
+        try changeFolder(folderID: folderID) { try $0.transitionIndexState(to: .stale) }
     }
 
-    private func transitionFolder(folderID: Int64, to state: IndexState) throws -> Folder {
+    /// Loads one folder, applies a change that the domain validates, and saves
+    /// its state, all in one transaction. `inout` lets the closure change the
+    /// folder in place.
+    private func changeFolder(
+        folderID: Int64,
+        _ change: (inout Folder) throws -> Void
+    ) throws -> Folder {
         do {
             return try dbQueue.write { db in
                 guard let row = try Row.fetchOne(
@@ -194,7 +303,7 @@ extension CatalogDatabase {
                     throw CatalogError.folderNotFound(folderID)
                 }
                 var folder = try Self.decodeFolder(row)
-                try folder.transitionIndexState(to: state)
+                try change(&folder)
                 try Self.saveFolderIndexState(db, folder)
                 return folder
             }
@@ -252,10 +361,12 @@ extension CatalogDatabase {
 
     /// Registers a discovered child folder idempotently.
     ///
-    /// If `(volume, canonical path)` already exists, returns it unchanged so
-    /// indexing never resets a folder's state; otherwise inserts a new child
-    /// with `indexState`. Parent existence, same-volume membership and direct
-    /// child path shape are validated before inserting.
+    /// If `(volume, canonical path)` already exists, it keeps its state, so
+    /// indexing never resets a folder. The only exception is a folder that is
+    /// `notIndexed`: an index job that finds it passes `.indexing` and indexes
+    /// it too, unless it failed or is missing. Otherwise this inserts a new
+    /// child with `indexState`. Parent existence, same-volume membership and
+    /// direct child path shape are validated before inserting.
     public func upsertFolder(
         volumeID: Int64,
         parentID: Int64?,
@@ -294,7 +405,7 @@ extension CatalogDatabase {
                 """,
             arguments: [volumeID, path.canonicalKey]
         ) {
-            let existing = try decodeFolder(row)
+            var existing = try decodeFolder(row)
             guard existing.path.hasSameDisplaySpelling(as: path) else {
                 throw CatalogError.pathCollision(
                     volumeID: volumeID,
@@ -303,6 +414,13 @@ extension CatalogDatabase {
             }
             guard existing.parentID == parentID else {
                 throw CatalogError.invalidFolder
+            }
+            if indexState == .indexing,
+               existing.indexState == .notIndexed,
+               existing.failure == nil,
+               !existing.isMissing {
+                try existing.transitionIndexState(to: .indexing)
+                try saveFolderIndexState(db, existing)
             }
             return existing
         }

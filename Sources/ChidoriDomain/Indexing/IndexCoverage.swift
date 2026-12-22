@@ -1,7 +1,8 @@
 /// Progress summary of catalog indexing coverage across all folders (D19).
 ///
 /// Counts come from persisted folder index states plus the catalog's active
-/// index job, if any. Coverage is partial while any folder is not indexed, and
+/// index job, if any. Missing folders aren't counted. `failedFolders` are the
+/// ones indexing couldn't read; they are also counted under their state. Coverage is partial while any folder is not indexed, and
 /// complete only when every folder is indexed and no queued, running or
 /// interrupted job remains. Invalid counts, an overflowing total, or a job
 /// belonging to another root cannot be represented.

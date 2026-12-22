@@ -87,9 +87,10 @@ public struct RelativePath: Hashable, Sendable {
             && childCanonical.last == Self.canonicalComponent(childName)
     }
 
-    /// Stub: nothing asks this yet.
+    /// Returns true when `self` is anywhere below `folder`, comparing canonical
+    /// keys, so differences in case or Unicode form don't matter.
     public func isInside(_ folder: RelativePath) -> Bool {
-        false
+        canonicalKey.utf8.starts(with: (folder.canonicalKey + "/").utf8)
     }
 
     /// Returns true when both paths have code-point-identical display spelling.

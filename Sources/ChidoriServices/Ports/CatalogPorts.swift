@@ -51,14 +51,25 @@ public extension CatalogStore {
     }
 
     func failedFolders() throws -> [Folder] {
-        []
+        try folders()
+            .filter { $0.failure != nil && !$0.isMissing }
+            .sorted { $0.path.canonicalKey < $1.path.canonicalKey }
     }
 
     func presentItemPath(
         near randomKey: RandomKey,
         outside folder: RelativePath?
     ) throws -> RelativePath? {
-        nil
+        let items = try folders()
+            .flatMap { try mediaItems(inFolder: $0.id) }
+            .filter { item in
+                guard !item.isMissing, item.fileSize > 0 else {
+                    return false
+                }
+                return folder.map { !item.path.isInside($0) } ?? true
+            }
+            .sorted { ($0.randomKey, $0.id) < ($1.randomKey, $1.id) }
+        return (items.first { $0.randomKey >= randomKey } ?? items.first)?.path
     }
 
     func mediaItemIDs(
