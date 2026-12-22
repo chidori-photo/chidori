@@ -126,6 +126,39 @@ Several agents may share the repository. Each agent:
 
 If a worktree directory is ever created with another name and shows up as untracked, stop and tell the maintainer rather than committing it.
 
+## Concurrency limits
+
+They are for this Mac (18 cores, 64 GB) and count everything on it: every session, every project and the maintainer's own builds. An agent that only thinks, reads or edits costs little; the commands it runs are what counts.
+
+|Class|Examples here|
+|---|---|
+|Light|Reading, searching, editing, docs, `git`, `gh`|
+|Medium|Build after a small change, `just test --filter …`, `just check` with a warm `.build`, linting|
+|Heavy|First build in a new worktree, `just local-check` for code, release builds, benchmarks, removing rules one after another, container builds, local models|
+
+**Never exceed:**
+
+- 6 running subagents per session, their own subagents included.
+- 2 heavy commands at once, and 4 heavy and medium ones together. Benchmarks whose times matter run without any other heavy command.
+- 8 GB for one command with all its children. Stop it when it uses more.
+- Time: 2 minutes for a filtered test run, 5 for other medium commands, 15 for heavy ones. Always set the limit.
+- 50 GB of free disk space. Remove your own finished worktrees first; each `.build` takes 1–3 GB.
+- Artificial load, such as `yes`: 18 processes for 5 minutes, and only while nothing else heavy runs.
+
+**Aim for:** 4 subagents and 1 heavy command. On battery: 2 subagents, 1 heavy command, no benchmarks.
+
+**Before each heavy command,** run `sysctl -n vm.loadavg; memory_pressure -Q | tail -1; pmset -g batt | head -1; pgrep -lx 'swift-build|swift-test|swift-package|cargo'`. Start only if the first load number is below 18, at least 30% of memory is free, and fewer than 2 builds of others are listed. Start medium commands below a load of 36 and with 20% free.
+
+**When a limit is reached:**
+
+1. Do light work first, or run something smaller: one test file instead of the suite, a warm worktree instead of a new one, 100,000 rows instead of 3,500,000.
+2. Otherwise wait and check again every minute, for at most 15 minutes. Then report what is blocked and by what. Never skip a required check or call it passed.
+3. Below 15% free memory, stop your own largest command. Never stop another agent's or the maintainer's.
+
+**After a timeout or a canceled command,** look for what it left behind: `timeout` can stop `swift test` and leave its test process running. List processes with your worktree's path, and stop them by PID before going on, and again before removing the worktree.
+
+Subagents get these limits in their task, together with how many heavy commands they may run. Measure again and change the numbers when the Mac changes, or when a clean `swift build --build-tests` that runs alone takes over 60 s (32 s on 2026-12-22).
+
 ## Conventions
 
 - **Commits:** commit your work as you go in atomic commits, grouped logically — each commit is one coherent change for one reason, builds, passes its tests and can be reverted alone. Split unrelated changes, formatting, refactors and dependency updates into their own commits instead of one large commit, and don't leave finished work uncommitted. Follow Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `refactor:`, `chore:`), with an imperative subject and a body saying why. Never stage secrets, local config, catalog data or generated artifacts.
