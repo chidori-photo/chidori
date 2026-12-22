@@ -35,11 +35,16 @@ extension AppModel {
             let updated = try await Task.detached(priority: .userInitiated) {
                 try service.execute(folderID: folderID, label: label)
             }.value
-            folderRows = folderRows.map { row in
-                row.folder.id == updated.id
-                    ? LibraryFolderRow(folder: updated, depth: row.depth)
-                    : row
-            }
+            // Start over if a refresh replaced the list in the meantime.
+            var list: FolderList
+            var labeledList: FolderList
+            repeat {
+                list = folderList
+                labeledList = await Task.detached(priority: .userInitiated) { [list] in
+                    list.settingColorLabel(updated.colorLabel, of: updated.id)
+                }.value
+            } while list !== folderList
+            folderList = labeledList
             if let contents = folderContents, contents.folder.id == updated.id {
                 folderContents = OpenFolderContents(
                     folder: updated,

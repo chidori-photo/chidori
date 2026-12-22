@@ -52,3 +52,19 @@ Feature: Browse partial indexed results
     When the user selects "Photos"
     Then "Photos" is selected and the rest of the tree stays as it is
     And a changed color label, index state or new folder appears in the tree
+
+  @ui
+  Scenario: Folder tree stays where I left it while indexing finds more
+    Given indexing is running and I expanded some folders, selected one and scrolled
+    When folders change their index state or new folders are found
+    Then the tree shows them
+    And the folders I expanded stay expanded, also inside a folder I collapsed since
+    And my selection stays, and the folders I was looking at don't move
+
+  @ui
+  Scenario: Progress stays current while the folder tree catches up
+    Given indexing is running in a large library
+    When more folders are indexed or found
+    Then the folder counts follow right away
+    And the folder I opened shows its own state right away
+    And the folder tree follows a few seconds later, at the latest when indexing ends

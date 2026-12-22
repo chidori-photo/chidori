@@ -99,6 +99,12 @@ bench-index-read:
 bench-shuffle:
     swift run -c release --force-resolved-versions ShuffleBench
 
+# It measures internal parts of the app, so it needs a build of its own.
+# Measure how much progress updates slow down the window and indexing (release; synthetic).
+bench-progress:
+    swift run -c release --force-resolved-versions --scratch-path .build/bench-progress \
+        -Xswiftc -enable-testing -Xswiftc -DPROGRESS_BENCH ProgressBench
+
 # Its own build directory, because the flags would rebuild everything for the
 # next normal release build.
 # Time scrolling and refreshing a folder of up to 3,500,000 photos (release; synthetic).
