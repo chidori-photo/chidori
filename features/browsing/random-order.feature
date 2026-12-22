@@ -26,6 +26,13 @@ Feature: Browsing in random order
       And the menu shows random order and the preset as chosen
 
     @ui
+    Scenario: Applying the settings as they are
+      Given a folder sorted by filename
+      When I open the shuffle settings and apply them without a change
+      Then I see the folder in random order
+      But if it already was in random order, all photos stay in place
+
+    @ui
     Scenario: My order is still there after a restart
       Given a folder I reshuffled with a shuffle preset
       When I quit chidori and open it again
@@ -116,6 +123,14 @@ Feature: Browsing in random order
       Then I see the order from before, also after a restart
 
     @ui
+    Scenario: Canceling with the Escape key while a message is shown
+      Given a folder that is being reshuffled
+      And a message that indexing is done
+      When I press Escape
+      Then the reshuffle is canceled, and the message stays
+      And pressing Escape again dismisses the message
+
+    @ui
     Scenario: Canceling while a folder opens
       Given I opened another folder that takes a while to shuffle
       When I cancel that
@@ -126,7 +141,8 @@ Feature: Browsing in random order
       Given I left chidori in a large folder in random order
       When I open chidori again
       Then I can already open another folder instead
-      And if I cancel, I see the folder sorted by filename for now
+      And if I cancel, I see the folder sorted by filename until I quit
+      But if I then choose to sort by filename, that is remembered
 
     @ui
     Scenario: Choosing something else in the meantime

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -84,6 +85,39 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
         ShuffleSettingsChange(settings: .uniform, seed: .given(seed)), folderID: browser.trip.id)
     #expect(try browser.environment.shuffle.seed(ofFolder: browser.other.id) != seed)
     #expect(try browser.shown == browser.freshOrder(of: browser.other, .uniform))
+}
+
+@MainActor
+@Test func applyingUnchangedSettingsSwitchesToRandomOrder() async throws {
+    let browser = try await ShuffledBrowser(order: .filename, settings: balanced)
+    defer { browser.remove() }
+    let model = browser.model
+
+    // Presses Return in the form, as the user sees it when it opens.
+    func applyUnchanged() async throws -> Bool {
+        let (folderID, draft) = try #require(await model.makeShuffleSettingsDraft())
+        var applied: ShuffleSettingsChange?
+        let form = OffscreenWindow(ShuffleSettingsView(
+            draft: draft, presets: ShufflePresets(), makeSeed: { ShuffleSeed(rawValue: 1) },
+            onPresetsChange: { _ in }, onApply: { applied = $0 }, onCancel: {}))
+        defer { form.close() }
+        #expect(form.press(.returnKey))
+        guard let applied else { return false }
+        await model.applyShuffleSettings(applied, folderID: folderID)
+        return true
+    }
+    #expect(try await applyUnchanged())
+    #expect(model.folderSortOrder == .random)
+    #expect(try browser.shown == browser.freshOrder(of: browser.trip, balanced))
+
+    // In random order, photos that arrived since then stay at the end.
+    addPhotosToTrip(browser)
+    _ = try await browser.environment.indexer.rescanFolder(browser.trip.id, policy: .folderOpen)
+    await model.refreshLibrary()
+    let (shown, reads) = (browser.shown, browser.catalog.orderReads)
+    #expect(try await applyUnchanged())
+    #expect(browser.shown == shown)
+    #expect(browser.catalog.orderReads == reads)
 }
 
 @MainActor
@@ -223,6 +257,8 @@ func otherSortOrdersShowOnlyTheFolderItself(_ order: FolderSortOrder) async thro
     #expect(try ShuffleText.subfolder(of: item("Library/Trip/a.jpg"), in: trip) == nil)
     #expect(try ShuffleText.subfolder(of: item("Library/Trip/Day/a.jpg"), in: trip) == "Day")
     #expect(try ShuffleText.subfolder(of: item("Library/Trip/Day/Late/a.jpg"), in: trip) == "Day/Late")
+    // An accent at the start of a name looks as if it belonged to the "/".
+    #expect(try ShuffleText.subfolder(of: item("Library/Trip/\u{301}Day/a.jpg"), in: trip) == "\u{301}Day")
 }
 
 @Test func theSortMenuSaysHowPhotosAreShuffled() {
@@ -570,6 +606,45 @@ private func startHeld(
 }
 
 @MainActor
+@Test func escapeCancelsTheShuffleBeforeItDismissesAMessage() async throws {
+    let browser = try await ShuffledBrowser(progressDelay: .milliseconds(1))
+    defer { browser.remove() }
+    let model = browser.model
+    let before = browser.shown
+    model.finishedIndexing = IndexingReport(
+        jobID: 1, processedFolderCount: 1, indexedMediaCount: 1, photoAndVideoCount: 1)
+    let reshuffle = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    await waitUntil { model.showsShuffleProgress }
+    let window = OffscreenWindow(AppShellView(model: model))
+    defer { window.close() }
+
+    #expect(window.press(.escape))
+    await waitUntil { model.pendingOrder == nil }
+    #expect(model.pendingOrder == nil)
+    #expect(model.finishedIndexing != nil)
+    browser.catalog.release()
+    await reshuffle.value
+    #expect(browser.shown == before)
+
+    // Now it belongs to the message again. SwiftUI needs a moment to notice.
+    await waitUntil { window.press(.escape) && model.finishedIndexing == nil }
+    #expect(model.finishedIndexing == nil)
+
+    // The same for the message about an error.
+    model.indexingError = .failed
+    let again = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    await waitUntil { model.showsShuffleProgress }
+    let second = OffscreenWindow(AppShellView(model: model))
+    defer { second.close() }
+    #expect(second.press(.escape))
+    await waitUntil { model.pendingOrder == nil }
+    #expect(model.pendingOrder == nil)
+    #expect(model.indexingError == .failed)
+    browser.catalog.release()
+    await again.value
+}
+
+@MainActor
 @Test func cancelingRandomOrderKeepsTheOtherSortOrder() async throws {
     let browser = try await ShuffledBrowser(order: .filename)
     defer { browser.remove() }
@@ -672,6 +747,16 @@ private func startHeld(
     #expect(browser.model.sortError == nil)
     // The next launch tries again.
     #expect(browser.sortStore.load() == .random)
+
+    // Unless I choose what I see, also after another try at random order.
+    await browser.model.setFolderSortOrder(.filename)
+    #expect(browser.sortStore.load() == .filename)
+    browser.sortStore.save(.random)
+    let random = await startHeld(browser) { await $0.setFolderSortOrder(.random) }
+    await browser.model.setFolderSortOrder(.filename)
+    browser.catalog.release()
+    await random.value
+    #expect(browser.sortStore.load() == .filename)
 }
 
 @MainActor
