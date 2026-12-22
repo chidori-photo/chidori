@@ -59,10 +59,11 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
         defer { lock.withLock { held -= 1 } }
         // A forgotten release makes the test fail instead of hanging it. It also
         // ends the hold, so that an app that tries again without end gets its order.
-        let deadline = ContinuousClock.now + .seconds(20)
+        let deadline = SuspendingClock.now + hangLimit
         while isHeld() {
             try checkCancellation()
-            guard ContinuousClock.now < deadline else {
+            guard SuspendingClock.now < deadline else {
+                Issue.record("Gave up waiting for a test to release the shuffle catalog")
                 release()
                 throw UnexpectedFailure()
             }
@@ -146,7 +147,7 @@ final class ShuffledBrowser {
 
     init(
         order: FolderSortOrder = .random, settings: ShuffleSettings = .uniform,
-        progressDelay: Duration = .seconds(60), pollInterval: Duration = .milliseconds(5)
+        progressDelay: Duration = .seconds(3_600), pollInterval: Duration = .milliseconds(5)
     ) async throws {
         directory = try makeTemporaryDirectory()
         let library = Self.library
@@ -227,7 +228,7 @@ final class ShuffledBrowser {
 
     /// Quits, and opens the catalog again as after a launch. The new model hasn't
     /// started yet.
-    func quit(progressDelay: Duration = .seconds(60)) throws {
+    func quit(progressDelay: Duration = .seconds(3_600)) throws {
         model.flushBrowserStateSave()
         (environment, catalog, store, pages, items) = try Self.open(
             directory, fileSystem, lateGate, mount)

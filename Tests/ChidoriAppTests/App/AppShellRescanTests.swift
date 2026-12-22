@@ -365,7 +365,8 @@ func appModelScheduledRescanRetriesAfterVolumeReturns() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let decoder = DelayedDecoder()
+    let decoder = HoldableDecoder()
+    defer { decoder.release() }
     let fileSystem = FakeFileSystem([
         "/Volumes/Test/Library/A": [rescanEntry("a0.jpg")],
         "/Volumes/Test/Library/B": [rescanEntry("b0.jpg")],
@@ -393,7 +394,7 @@ func appModelScheduledRescanRetriesAfterVolumeReturns() async throws {
         [rescanEntry("b0.jpg"), rescanEntry("bNew.jpg")],
         at: "/Volumes/Test/Library/B"
     )
-    decoder.setDelay(0.25)
+    decoder.hold()
 
     let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
     await model.start()
@@ -403,6 +404,8 @@ func appModelScheduledRescanRetriesAfterVolumeReturns() async throws {
     #expect(try environment.catalogStore.activeIndexJob() == nil)
     await model.selectFolder(folderB.id)
     #expect(model.selectedFolderID == folderB.id)
+    #expect(model.isRescanning)
+    decoder.release()
     await selectingA.value
     await waitUntil {
         model.folderContents?.items.map(\.displayName) == ["b0.jpg", "bNew.jpg"]

@@ -73,10 +73,12 @@ import ChidoriServices
             FileEntry(name: "slow.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
         ],
     ])
+    let decoder = SlowPathDecoder(marker: "Library/Photos")
+    defer { decoder.gate.open() }
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,
-        decoder: SlowPathDecoder(marker: "Library/Photos")
+        decoder: decoder
     )
     try addLibraryRoot(to: environment)
     let model = AppModel(
@@ -87,8 +89,10 @@ import ChidoriServices
     await model.start()
 
     let task = Task { await model.indexEverything() }
+    // The photo is in the catalog a moment before its folder is done.
     await waitUntil {
-        model.folderContents?.items.map(\.displayName) == ["root.jpg"]
+        model.folderContents?.folder.indexState == .indexed
+            && model.folderContents?.items.map(\.displayName) == ["root.jpg"]
             && model.folderRows.contains { $0.folder.path.displayPath == "Library/Photos" }
     }
     #expect(model.isIndexing)
@@ -174,10 +178,12 @@ import ChidoriServices
             FileEntry(name: "slow.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
         ],
     ])
+    let decoder = SlowPathDecoder(marker: "Library/Photos")
+    defer { decoder.gate.open() }
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,
-        decoder: SlowPathDecoder(marker: "Library/Photos", delay: 0.3)
+        decoder: decoder
     )
     try addLibraryRoot(to: environment)
     let model = AppModel(
@@ -197,7 +203,9 @@ import ChidoriServices
     )
     await model.selectFolder(childID)
     #expect(model.selectedFolderID == childID)
+    #expect(model.isIndexing)
 
+    decoder.gate.open()
     await indexingTask.value
     #expect(model.selectedFolderID == childID)
     #expect(model.folderContents?.folder.id == childID)
@@ -216,7 +224,8 @@ import ChidoriServices
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let decoder = DelayedDecoder()
+    let decoder = HoldableDecoder()
+    defer { decoder.release() }
     let fileSystem = FakeFileSystem([
         "/Volumes/Test/Library/Photos": [
             FileEntry(name: "photo.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
@@ -241,7 +250,7 @@ import ChidoriServices
     await model.selectFolder(photos.id)
     #expect(model.folderContents?.items.map(\.displayName) == ["photo.jpg"])
 
-    decoder.setDelay(10)
+    decoder.hold()
     fileSystem.resetCalls()
     let task = Task { await model.indexFolders([photos.id], again: true) }
     await waitUntil { fileSystem.listedPaths.contains("/Volumes/Test/Library/Photos") }
@@ -283,6 +292,7 @@ import ChidoriServices
     entries.append(FileEntry(name: "slow.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000))
     let fileSystem = FakeFileSystem(["/Volumes/Test/Library": entries])
     let decoder = BatchedSlowDecoder()
+    defer { decoder.releaseAll() }
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,

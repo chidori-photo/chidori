@@ -88,35 +88,26 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
     }
 }
 
-final class DelayedDecoder: ImageDecoder, @unchecked Sendable {
+/// Reads photos at once, except between `hold()` and `release()`: then every read
+/// waits for the release. Those of a job that the test canceled wait too, so
+/// release them at the end of the test.
+final class HoldableDecoder: ImageDecoder, @unchecked Sendable {
     private let lock = NSLock()
-    private var delay: TimeInterval?
-    private var shouldThrow = false
+    private var gate: AppTestGate?
 
-    init(delay: TimeInterval? = nil) {
-        self.delay = delay
+    func hold() {
+        lock.withLock { gate = AppTestGate() }
     }
 
-    func setDelay(_ delay: TimeInterval?) {
-        lock.lock()
-        self.delay = delay
-        lock.unlock()
-    }
-
-    private func snapshot() -> (TimeInterval?, Bool) {
-        lock.lock()
-        defer { lock.unlock() }
-        return (delay, shouldThrow)
+    func release() {
+        lock.withLock {
+            gate?.open()
+            gate = nil
+        }
     }
 
     func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        let (currentDelay, fail) = snapshot()
-        if let currentDelay {
-            Thread.sleep(forTimeInterval: currentDelay)
-        }
-        if fail {
-            throw ImageDecodingError.unreadable
-        }
+        lock.withLock { gate }?.blockUntilOpen()
         return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
 
@@ -321,6 +312,9 @@ func makeTestEnvironment(
         mountResolver: mountResolver,
         connection: FakeVolumeConnection(mountResolver: mountResolver),
         contentHasher: hasher ?? FakeHasher(fingerprint: fingerprint),
+        // A read that a test holds must not fail after a minute.
+        indexingReader: NASReader(timeLimit: .never),
+        folderTreeReader: NASReader(maxReads: 4, maxThreads: 16, timeLimit: .never),
         clock: FakeClock(value: 1_234),
         folderLocationResolver: folderLocationResolver,
         randomSeed: 7,
@@ -340,6 +334,11 @@ func addLibraryRoot(to environment: AppEnvironment, path: String = "Library") th
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath(path))
     )
 }
+
+/// Ends a test that hangs. It says nothing about how fast something should be: a
+/// busy Mac can take 30 seconds for what normally takes a few milliseconds. A
+/// `.timeLimit` of a test is longer, so that a wait can say first what is missing.
+let hangLimit = Duration.seconds(180)
 
 @MainActor
 func waitUntil(
@@ -427,18 +426,14 @@ final class FakeThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
     }
 }
 
-final class SlowPathDecoder: ImageDecoder, @unchecked Sendable {
-    private let marker: String
-    private let delay: TimeInterval
-
-    init(marker: String, delay: TimeInterval = 10) {
-        self.marker = marker
-        self.delay = delay
-    }
+/// Reads files whose path contains `marker` only after the test opens the gate.
+struct SlowPathDecoder: ImageDecoder {
+    let marker: String
+    let gate = AppTestGate()
 
     func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         if path.contains(marker) {
-            Thread.sleep(forTimeInterval: delay)
+            gate.blockUntilOpen()
         }
         return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
@@ -448,23 +443,27 @@ final class SlowPathDecoder: ImageDecoder, @unchecked Sendable {
     }
 }
 
-final class BatchedSlowDecoder: ImageDecoder, @unchecked Sendable {
-    private let secondBatch = DispatchSemaphore(value: 0)
+struct BatchedSlowDecoder: ImageDecoder {
+    private let secondBatch = AppTestGate()
+    private let slowFile = AppTestGate()
 
     /// Lets the files whose names start with "b" be read. Until then the folder
     /// stays half indexed, however slow this Mac is.
     func releaseSecondBatch() {
-        secondBatch.signal()
+        secondBatch.open()
+    }
+
+    /// Also lets slow.jpg be read, which keeps the folder from being finished.
+    func releaseAll() {
+        secondBatch.open()
+        slowFile.open()
     }
 
     func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         if path.hasSuffix("slow.jpg") {
-            Thread.sleep(forTimeInterval: 10)
+            slowFile.blockUntilOpen()
         } else if path.contains("/b") {
-            // Passes the signal on to the next waiting read. A forgotten
-            // release ends by itself.
-            _ = secondBatch.wait(timeout: .now() + 20)
-            secondBatch.signal()
+            secondBatch.blockUntilOpen()
         }
         return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
