@@ -124,7 +124,7 @@ These are part of the catalog's first migration. #103 added them as migration v8
 
 Tested on synthetic catalogs: SQLite accepts the changes and refuses the forbidden combinations. With 1 million items, finding 20,000 moved files among 50,000 provisional ones took 0.9 s.
 
-The columns for #109 are added by that issue. #170 has added its own, with an index on chosen folders, and renamed the migration to `v1_chosen_folders`. Until the first real group is indexed, the migration may still be edited, as #102 describes. It then gets a new name that starts with `v1_`, so that catalogs made before the change are refused.
+The columns for #109 are added by that issue. #170 has added its own, with an index on chosen folders, and renamed the migration to `v1_chosen_folders`. Version 0.0.1 was released with it, so it stays as it is, and later changes are migrations of their own ([decision 0018](0018-versions-and-releases.md)).
 
 ## What this gives up
 
