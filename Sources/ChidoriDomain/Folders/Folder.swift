@@ -17,7 +17,8 @@ public struct Folder: Hashable, Sendable {
     public private(set) var lastCheckedAt: Int64?
     /// Why the last attempt to read the folder failed, or nil if it didn't.
     public private(set) var failure: FolderFailure?
-    /// Whether the folder is gone from the NAS.
+    /// Whether the folder is gone from the NAS. Then everything inside it is
+    /// missing too.
     public private(set) var isMissing: Bool
     /// A second name for this folder in its parent's last listing, which differs
     /// only by case or Unicode form. Nil if there was just one.
@@ -109,11 +110,32 @@ public struct Folder: Hashable, Sendable {
         try transitionIndexState(to: hasItems || lastCheckedAt != nil ? .stale : .notIndexed)
     }
 
-    /// Records that the folder is gone from the NAS. Not done yet (#108).
-    public mutating func markMissing(hasItems: Bool) throws {}
+    /// Records that the folder is gone from the NAS. It is no longer `indexed`,
+    /// because its items need another look when it comes back, and indexing it
+    /// stops.
+    /// - Parameter hasItems: Whether the catalog has any item in this folder.
+    /// - Throws: `CatalogError.invalidFolder` for the root folder. If that can't
+    ///   be found, something is wrong with the volume.
+    public mutating func markMissing(hasItems: Bool) throws {
+        guard !isRoot else {
+            throw CatalogError.invalidFolder
+        }
+        switch indexState {
+        case .indexed:
+            try transitionIndexState(to: .stale)
+        case .indexing:
+            try stopIndexing(hasItems: hasItems)
+        case .notIndexed, .stale:
+            break
+        }
+        isMissing = true
+        otherName = nil
+    }
 
-    /// Records that the folder is on the NAS again. Not done yet (#108).
-    public mutating func markFound() {}
+    /// Records that the folder is on the NAS again.
+    public mutating func markFound() {
+        isMissing = false
+    }
 
     /// Records why indexing couldn't read the folder and stops indexing it.
     public mutating func failIndexing(_ failure: FolderFailure, hasItems: Bool) throws {

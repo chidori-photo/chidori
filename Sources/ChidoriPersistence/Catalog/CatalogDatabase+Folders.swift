@@ -161,19 +161,21 @@ extension CatalogDatabase {
         return try rows.map { try decodeFolder($0) }
     }
 
-    /// Persists a folder's already-validated index state, last check and
-    /// failure inside a transaction. They change together, because a `CHECK`
-    /// allows a failure only with some states.
+    /// Persists a folder's already-validated index state, last check, failure and
+    /// whether it is missing inside a transaction. They change together, because
+    /// `CHECK`s allow the last two only with some states.
     static func saveFolderIndexState(_ db: Database, _ folder: Folder) throws {
         try db.execute(
             sql: """
-                UPDATE folders SET index_state = ?, last_checked_at = ?, failure = ?
+                UPDATE folders
+                SET index_state = ?, last_checked_at = ?, failure = ?, is_missing = ?
                 WHERE id = ?
                 """,
             arguments: [
                 folder.indexState.rawValue,
                 folder.lastCheckedAt,
                 folder.failure?.rawValue,
+                folder.isMissing,
                 folder.id,
             ]
         )
@@ -204,7 +206,7 @@ extension CatalogDatabase {
     ///
     /// It finds them by their parent instead of by the start of the path, which
     /// could also match other folders. `WITH RECURSIVE` walks down the tree as in
-    /// `recordFolderFailure`.
+    /// `foldersInside`.
     static let pathsBelowSQL = """
         WITH RECURSIVE below(folder_id, path) AS (
             SELECT id, display_path FROM folders WHERE id = ?
@@ -324,23 +326,7 @@ extension CatalogDatabase {
                 )
                 try Self.saveFolderIndexState(db, folder)
 
-                // `WITH RECURSIVE` walks down the tree: it starts with the
-                // direct subfolders and adds theirs until none are left.
-                let inside = try Row.fetchAll(
-                    db,
-                    sql: """
-                        WITH RECURSIVE inside(folder_id) AS (
-                            SELECT id FROM folders WHERE parent_id = ?
-                            UNION
-                            SELECT folders.id FROM folders
-                            JOIN inside ON folders.parent_id = inside.folder_id
-                        )
-                        SELECT \(Self.folderColumns)
-                        FROM folders
-                        WHERE id IN (SELECT folder_id FROM inside) AND index_state = 'indexing'
-                        """,
-                    arguments: [folderID]
-                ).map { try Self.decodeFolder($0) }
+                let inside = try Self.foldersInside(db, folderID).filter { $0.indexState == .indexing }
                 for subfolder in inside {
                     try Self.stopIndexing(db, subfolder)
                 }
@@ -353,9 +339,80 @@ extension CatalogDatabase {
         }
     }
 
-    /// Marks a folder and everything inside it missing. Not done yet (#108).
+    /// Marks a folder and everything inside it missing.
     public func markFolderMissing(folderID: Int64) throws -> Set<Int64> {
-        []
+        do {
+            return try dbQueue.write { db in
+                guard let row = try Row.fetchOne(
+                    db,
+                    sql: "SELECT \(Self.folderColumns) FROM folders WHERE id = ?",
+                    arguments: [folderID]
+                ) else {
+                    throw CatalogError.folderNotFound(folderID)
+                }
+                let folders = [try Self.decodeFolder(row)] + (try Self.foldersInside(db, folderID))
+                for var folder in folders {
+                    try folder.markMissing(hasItems: try Self.hasItems(db, inFolder: folder.id))
+                    try Self.saveFolderIndexState(db, folder)
+                    try db.execute(
+                        sql: "UPDATE folders SET other_name = NULL, subfolders_known = 0 WHERE id = ?",
+                        arguments: [folder.id]
+                    )
+                    try db.execute(
+                        sql: """
+                            UPDATE media_items SET is_missing = 1, other_name = NULL
+                            WHERE folder_id = ? AND is_missing = 0
+                            """,
+                        arguments: [folder.id]
+                    )
+                }
+                return Set(folders.map(\.id))
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Reads all folders inside a folder, at any depth.
+    ///
+    /// `WITH RECURSIVE` walks down the tree: it starts with the direct
+    /// subfolders and adds theirs until none are left.
+    private static func foldersInside(_ db: Database, _ folderID: Int64) throws -> [Folder] {
+        try Row.fetchAll(
+            db,
+            sql: """
+                WITH RECURSIVE inside(folder_id) AS (
+                    SELECT id FROM folders WHERE parent_id = ?
+                    UNION
+                    SELECT folders.id FROM folders
+                    JOIN inside ON folders.parent_id = inside.folder_id
+                )
+                SELECT \(folderColumns)
+                FROM folders
+                WHERE id IN (SELECT folder_id FROM inside)
+                """,
+            arguments: [folderID]
+        ).map { try decodeFolder($0) }
+    }
+
+    /// Reads which missing folders have items directly inside them.
+    public func missingFolderIDsWithItems() throws -> Set<Int64> {
+        do {
+            return try dbQueue.read { db in
+                Set(try Int64.fetchAll(
+                    db,
+                    sql: """
+                        SELECT id FROM folders
+                        WHERE is_missing = 1
+                          AND EXISTS (SELECT 1 FROM media_items WHERE folder_id = folders.id)
+                        """
+                ))
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
     }
 
     /// Marks a folder stale through the legal state table (for example after
@@ -443,9 +500,9 @@ extension CatalogDatabase {
     /// Registers a discovered child folder idempotently.
     ///
     /// If `(volume, canonical path)` already exists, it keeps its state, so
-    /// indexing never resets a folder. The only exception is a folder that is
-    /// `notIndexed`: an index job that finds it passes `.indexing` and indexes
-    /// it too, unless it failed or is missing. Otherwise this inserts a new
+    /// indexing never resets a folder. If it was missing, it no longer is. An
+    /// index job passes `.indexing`, and then also indexes a folder that came
+    /// back or is `notIndexed`, unless it failed. Otherwise this inserts a new
     /// child with `indexState`. Parent existence, same-volume membership and
     /// direct child path shape are validated before inserting or before giving
     /// an existing folder and everything below it a new spelling.
@@ -502,11 +559,15 @@ extension CatalogDatabase {
                 try existing.updateNames(path: path, otherName: otherName)
                 try saveFolderNames(db, existing, isRespelled: isRespelled)
             }
-            if indexState == .indexing,
-               existing.indexState == .notIndexed,
-               existing.failure == nil,
-               !existing.isMissing {
+            let cameBack = existing.isMissing
+            existing.markFound()
+            let isIndexedNow = indexState == .indexing
+                && (cameBack || existing.indexState == .notIndexed)
+                && existing.failure == nil
+            if isIndexedNow {
                 try existing.transitionIndexState(to: .indexing)
+            }
+            if cameBack || isIndexedNow {
                 try saveFolderIndexState(db, existing)
             }
             return existing
