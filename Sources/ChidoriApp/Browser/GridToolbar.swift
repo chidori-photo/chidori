@@ -33,7 +33,7 @@ struct GridToolbar: View {
             .frame(width: labelWidth)
             .help(item.map { "Color label for \($0.displayName)" } ?? "Select a photo or video to label it")
             thumbnailSizeSlider
-                .frame(minWidth: 90, idealWidth: 160, maxWidth: 160)
+                .frame(minWidth: 60, idealWidth: 160, maxWidth: 160)
         }
         .menuStyle(.button)
         .buttonStyle(.borderless)

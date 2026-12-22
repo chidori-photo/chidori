@@ -32,6 +32,9 @@ extension ThumbnailGridView {
         private var isApplyingScrollRestore = false
         private var lastScrollRestoreToken: Int?
         private var pendingScrollRestore: BrowserScrollRestore?
+        /// How wide the photos' area was when the last scroll anchor was noted or
+        /// applied. With another width, the photos are in other rows.
+        private var anchoredWidth: CGFloat = 0
         /// A new view has no size yet and can't scroll to the selection.
         private var revealsSelectionOnceSized = false
 
@@ -115,9 +118,7 @@ extension ThumbnailGridView {
                 pendingScrollRestore = nil
                 lastScrollRestoreToken = nil
             }
-            let hasPendingRestore = pendingScrollRestore.map {
-                $0.token != lastScrollRestoreToken
-            } ?? false
+            let hasPendingRestore = hasPendingScrollRestore
             if reloads {
                 if folderChanged {
                     prefetchedItemIDs.removeAll()
@@ -136,6 +137,8 @@ extension ThumbnailGridView {
                         && (folderChanged || selectionChanged || sortChanged)
                 )
                 attemptPendingScrollRestore()
+                // The photos on screen can be others now, without any scrolling.
+                noteScrollAnchor()
                 return
             }
             if selectionChanged {
@@ -146,6 +149,9 @@ extension ThumbnailGridView {
                 )
             }
             attemptPendingScrollRestore()
+            if sideChanged {
+                noteScrollAnchor()
+            }
             var missingIDs: [Int64] = []
             for indexPath in collectionView.indexPathsForVisibleItems() {
                 guard indexPath.item < itemIDs.count,
@@ -190,6 +196,14 @@ extension ThumbnailGridView {
                 name: NSView.boundsDidChangeNotification,
                 object: scrollView.contentView
             )
+            // Its width also changes without the scroll view's, for a scroll bar.
+            scrollView.contentView.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(clipViewFrameDidChange(_:)),
+                name: NSView.frameDidChangeNotification,
+                object: scrollView.contentView
+            )
             NotificationCenter.default.addObserver(
                 self,
                 selector: #selector(scrollViewFrameDidChange(_:)),
@@ -199,16 +213,67 @@ extension ThumbnailGridView {
         }
 
         @objc private func clipViewBoundsDidChange(_ notification: Notification) {
-            if pendingScrollRestore.map({ $0.token != lastScrollRestoreToken }) ?? false {
+            if hasPendingScrollRestore {
                 attemptPendingScrollRestore()
+            } else if !isApplyingScrollRestore {
+                noteScrollAnchor()
+            }
+        }
+
+        @objc private func clipViewFrameDidChange(_ notification: Notification) {
+            keepPhotosInView()
+        }
+
+        private var hasPendingScrollRestore: Bool {
+            pendingScrollRestore.map { $0.token != lastScrollRestoreToken } ?? false
+        }
+
+        /// Remembers which photo is at the top, unless the width just changed. Then
+        /// `keepPhotosInView` still needs the photo from before.
+        private func noteScrollAnchor() {
+            guard !hasPendingScrollRestore, !itemIDs.isEmpty, let scrollView else {
                 return
             }
-            guard !isApplyingScrollRestore,
-                  !itemIDs.isEmpty,
+            let width = scrollView.contentView.bounds.width
+            guard layout == .filmstrip || anchoredWidth == 0 || anchoredWidth == width,
                   let anchor = currentScrollAnchor() else {
                 return
             }
+            anchoredWidth = width
             model.recordScrollAnchor(anchor, for: layout)
+        }
+
+        /// With another width, the grid has more or fewer photos in a row, but macOS
+        /// keeps the scroll position. Far down in a large folder, that would show
+        /// photos hundreds away. This scrolls to the last noted photo instead.
+        ///
+        /// The noted photo stays the same until the user scrolls. So hiding the
+        /// sidebar and showing it again ends where it began, and scrolling while it
+        /// slides isn't undone by its next step.
+        private func keepPhotosInView() {
+            guard layout == .grid, !hasPendingScrollRestore, let scrollView, let collectionView else {
+                return
+            }
+            let width = scrollView.contentView.bounds.width
+            guard width > 0, width != anchoredWidth else {
+                return
+            }
+            let isFirstWidth = anchoredWidth == 0
+            // Set first, because scrolling can show or hide a scroll bar. That
+            // changes the width once more and comes back here.
+            anchoredWidth = width
+            // The first width of a new view moves nothing.
+            guard !isFirstWidth, let anchor = model.browserScrollAnchors[layout],
+                  let index = itemIDs.firstIndex(of: anchor.itemID) else {
+                return
+            }
+            // What AppKit scrolls on the way isn't the user's doing.
+            isApplyingScrollRestore = true
+            // Its layout goes by its own width, which AppKit changes only later.
+            collectionView.setFrameSize(NSSize(width: width, height: collectionView.frame.height))
+            collectionView.collectionViewLayout?.invalidateLayout()
+            _ = scroll(to: anchor, ofItem: index, in: collectionView, scrollView)
+            isApplyingScrollRestore = false
         }
 
         @objc private func scrollViewFrameDidChange(_ notification: Notification) {
@@ -239,25 +304,33 @@ extension ThumbnailGridView {
             )
         }
 
-        /// Returns the first visible item and its offset from the uncovered part,
-        /// which is stable across window resizes and item insertions, and while
-        /// messages come and go above the grid.
+        /// Returns the first item that no toolbar covers and its offset from the
+        /// uncovered part, which is stable across window resizes and item
+        /// insertions, and while messages come and go above the grid.
         private func currentScrollAnchor() -> BrowserScrollAnchor? {
             guard let collectionView,
-                  let scrollView = collectionView.enclosingScrollView ?? self.scrollView,
-                  let first = collectionView.indexPathsForVisibleItems().min(),
-                  first.item < itemIDs.count,
-                  let attributes = collectionView.layoutAttributesForItem(at: first) else {
+                  let scrollView = collectionView.enclosingScrollView ?? self.scrollView else {
                 return nil
             }
-            let origin = Self.uncoveredRect(of: scrollView).origin
-            let itemID = itemIDs[first.item]
+            // Asks the layout, because right after `reloadData` there are no cells.
+            let uncovered = Self.uncoveredRect(of: scrollView)
+            let cells = (collectionView.collectionViewLayout?.layoutAttributesForElements(in: uncovered) ?? [])
+                .compactMap { cell in cell.indexPath.map { (index: $0.item, frame: cell.frame) } }
+                .filter { $0.index < itemIDs.count && $0.frame.intersects(uncovered) }
+                .sorted { $0.index < $1.index }
+            // Of a row that is mostly covered, the user rather sees the next one.
+            guard let first = cells.first(where: {
+                uncovered.contains(NSPoint(x: $0.frame.midX, y: $0.frame.midY))
+            }) ?? cells.first else {
+                return nil
+            }
+            let itemID = itemIDs[first.index]
             let itemKey = loadedItems[itemID]?.path.canonicalKey
             let anchor = BrowserScrollAnchor(
                 itemID: itemID,
                 itemCanonicalKey: itemKey,
-                offsetX: Double(attributes.frame.minX - origin.x),
-                offsetY: Double(attributes.frame.minY - origin.y)
+                offsetX: Double(first.frame.minX - uncovered.minX),
+                offsetY: Double(first.frame.minY - uncovered.minY)
             )
             return anchor.isValid ? anchor : nil
         }
@@ -286,10 +359,25 @@ extension ThumbnailGridView {
                 consumeRestoreInModel(token: restore.token)
                 return
             }
+            guard scroll(to: restore.anchor, ofItem: index, in: collectionView, scrollView) else {
+                return
+            }
+            anchoredWidth = scrollView.contentView.bounds.width
+            lastScrollRestoreToken = restore.token
+            pendingScrollRestore = nil
+            consumeRestoreInModel(token: restore.token)
+        }
+
+        /// Puts an item where the anchor has it, or as near as the content allows.
+        /// Returns whether the scroll landed there.
+        private func scroll(
+            to anchor: BrowserScrollAnchor, ofItem index: Int,
+            in collectionView: NSCollectionView, _ scrollView: NSScrollView
+        ) -> Bool {
             collectionView.layoutSubtreeIfNeeded()
             let indexPath = IndexPath(item: index, section: 0)
             guard let attributes = collectionView.layoutAttributesForItem(at: indexPath) else {
-                return
+                return false
             }
             let clip = scrollView.contentView
             let layoutContentSize = collectionView.collectionViewLayout?.collectionViewContentSize
@@ -301,7 +389,7 @@ extension ThumbnailGridView {
                 documentSize = collectionView.frame.size
             }
             let origin = Self.clampedScrollOrigin(
-                anchor: restore.anchor,
+                anchor: anchor,
                 itemFrame: attributes.frame,
                 clipSize: clip.bounds.size,
                 documentSize: documentSize,
@@ -313,16 +401,11 @@ extension ThumbnailGridView {
             scrollView.reflectScrolledClipView(clip)
             isApplyingScrollRestore = false
             // The clip view can clamp against a document view whose frame has
-            // not caught up with the collection layout yet. Only consume the
-            // token once the scroll actually landed; otherwise retry when the
-            // frame or bounds change again.
-            guard abs(clip.bounds.origin.x - origin.x) < 0.5,
-                  abs(clip.bounds.origin.y - origin.y) < 0.5 else {
-                return
-            }
-            lastScrollRestoreToken = restore.token
-            pendingScrollRestore = nil
-            consumeRestoreInModel(token: restore.token)
+            // not caught up with the collection layout yet. A restore only consumes
+            // its token once the scroll actually landed; otherwise it retries when
+            // the frame or bounds change again.
+            return abs(clip.bounds.origin.x - origin.x) < 0.5
+                && abs(clip.bounds.origin.y - origin.y) < 0.5
         }
 
         /// Pure clamping used by scroll restore and its unit tests.

@@ -47,8 +47,12 @@ extension AppModel {
     }
 
     /// Opens the details. If they are open, they stay so.
+    ///
+    /// The popover belongs to a button in the toolbar. While that isn't there, as in
+    /// full screen, macOS can't open it and doesn't say so. The next request is a
+    /// new one, so SwiftUI sees a change and tries again.
     func showDetails() {
-        detailsRequest = DetailsRequest(id: 1)
+        detailsRequest = DetailsRequest(id: (detailsRequest?.id ?? 0) + 1)
     }
 
     /// Whether something runs that only one of can run at a time.

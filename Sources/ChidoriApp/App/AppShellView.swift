@@ -191,10 +191,12 @@ enum LibrarySummaryText {
             guard let progress else {
                 return "Starting to index"
             }
-            // The items keep growing inside a large folder too.
-            return "\(progress.isResumed ? "Indexing the rest:" : "Indexing") "
-                + "\(progress.finishedFolderCount.formatted()) of "
-                + "\(foldersText(progress.foundFolderCount)) · \(progress.mediaCount.formatted()) items"
+            // Has to fit beside the buttons in the smallest window. The details
+            // also count the items.
+            let finished = progress.finishedFolderCount.formatted()
+            return progress.isResumed
+                ? "Indexing rest: \(finished) of \(progress.foundFolderCount.formatted())"
+                : "Indexing \(finished) of \(foldersText(progress.foundFolderCount))"
         }
         if volume == .unavailable {
             return "Volume unavailable"
@@ -478,11 +480,13 @@ private struct LibraryWorkspaceView: View {
         // hides it. The edge between the columns can be dragged.
         NavigationSplitView {
             LibraryFolderListView(model: model)
-                .navigationSplitViewColumnWidth(min: 210, ideal: 260, max: 340)
+                .navigationSplitViewColumnWidth(min: 210, ideal: 260, max: 300)
         } detail: {
             FolderContentsView(model: model, snapshot: snapshot)
-                // Room for the widest titles of its controls.
-                .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                // Together with the widest sidebar, this and what the grid's toolbar
+                // needs have to be less than the smallest window has. Otherwise the
+                // photos would end outside of it.
+                .frame(minWidth: 410, maxWidth: .infinity, maxHeight: .infinity)
                 // macOS shows both in the toolbar.
                 .navigationTitle(AppBuild.current.windowTitle(folder: model.openFolder?.displayName))
                 .navigationSubtitle(model.librarySubtitle)

@@ -31,7 +31,9 @@ struct GridMenuItems: View {
         Button("Larger Thumbnails") {
             model.stepThumbnailSize(1)
         }
-        .keyboardShortcut("+", modifiers: .command)
+        // The key with the plus sign, without Shift. With "+", macOS would only
+        // react to Shift as well.
+        .keyboardShortcut("=", modifiers: .command)
         .disabled(!model.canStepThumbnailSize(1))
         Button("Smaller Thumbnails") {
             model.stepThumbnailSize(-1)

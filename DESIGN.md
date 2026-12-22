@@ -55,14 +55,14 @@ Neutral graphite chrome with a single system-blue live state; photographs, the f
 - **Counts and index numbers**: tabular numerals for counts, dates, dimensions, ratings and frame numbers so columns align and live updates never jitter. **[to be resolved during implementation]**
 
 ### Named Rules
-**The Tabular Count Rule.** Every count, date, dimension, rating value and frame number is set in tabular numerals; a live-updating number never changes width.
+**The Tabular Count Rule.** Every count, date, dimension, rating value and frame number is set in tabular numerals; a live-updating number never changes width. The window's subtitle is the one exception: macOS draws it in its own font, whatever digits the app asks for. Nothing beside it moves, and the details have the same numbers in tabular numerals.
 
 ## Layout
 One macOS window, one Library workspace. Structure follows Lightroom Classic's Library module, from top to bottom and left to right:
 
 - **Window toolbar:** the open folder's name as title and one short line of status as subtitle: what goes on in the library, or else how much of the folder is indexed. On the right the suggested index action, a menu with the others, and the details: whole status, folder counts, paths, problems. Search and filter controls join it in v0.2.
-- **Sidebar:** the folder tree in a system sidebar that can be hidden, 260 points wide until the user drags its edge. One neutral mark stands before each name (empty, half or filled circle, a moving indicator, or a triangle); the words are in the tooltip, in VoiceOver and, for the open folder, in the subtitle. The keyword tree joins it (folder and keyword counts arrive in v0.2).
-- **Messages:** problems, errors, notices about the open folder and shuffle progress share one matte area between the window's toolbar and the photos. Each has a line of its own with its buttons. Without any, the area is gone. Selecting a photo never adds or removes one.
+- **Sidebar:** the folder tree in a system sidebar that can be hidden, 260 points wide until the user drags its edge, and at most 300, so that the grid's toolbar still fits beside it in the smallest window. One neutral mark stands before each name (empty, half or filled circle, a moving indicator, or a triangle); the words are in the tooltip, in VoiceOver and, for the open folder, in the subtitle. The keyword tree joins it (folder and keyword counts arrive in v0.2).
+- **Messages:** problems, errors, notices about the open folder and shuffle progress share one matte area between the window's toolbar and the photos. Each has a line of its own with its buttons. Together they take at most 40 percent of the height and scroll beyond that, so a full row of photos stays in view. Without any, the area is gone. Selecting a photo never adds or removes one.
 - **Photos:** a dense uniform thumbnail grid, subfolder tiles before media items, or one large photo in Loupe view (M4).
 - **Grid toolbar:** one piece of glass over the lower edge of the grid with sort order, the selected photo's color label and thumbnail size. All of it stays in place without a selection. When photos of subfolders are shown, it also says where the selected one is.
 - **Filmstrip:** along the bottom, matte, mirroring the grid's selection. It gives way when there would be no room for a full row of photos.
@@ -78,7 +78,7 @@ The window has two layers:
 - **Content, always matte:** photos, thumbnail cells, captions, the filmstrip, and notices about the open folder.
 
 Directional invariants:
-- Panes dock side by side and resize or collapse. The grid scrolls under both toolbars, but at either end nothing covers a photo, and a photo that is selected or returned to is shown whole.
+- Panes dock side by side and resize or collapse. The grid scrolls under both toolbars, but at either end nothing covers a photo, and a photo that is selected or returned to is shown whole. When the grid gets wider or narrower, the same photos stay in view.
 - Thumbnails are dense and uniform; the grid is built for 3.5M items with fixed cell footprints, recycled cells and ID snapshots, and selection never reflows the layout.
 - Chrome stays as thin as the task allows: every control and status must earn its space; the photos, folder title and coverage read first.
 - The workspace remembers the last folder, selection and scroll position; keyboard focus is always visible and every action is reachable from the keyboard.

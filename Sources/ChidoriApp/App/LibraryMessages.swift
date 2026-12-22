@@ -4,22 +4,57 @@ import ChidoriServices
 
 /// Everything the window has to say about problems, errors, the open folder and
 /// a running shuffle, in one matte area below the toolbar. Each message has a
-/// line of its own. Without messages, the area takes no space.
+/// line of its own. Without messages, the area takes no space, and many of them
+/// scroll inside it.
 struct LibraryMessages: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
+    /// The photos keep the rest of the window.
+    var maxHeight: CGFloat = .infinity
+
+    /// How much of the height beside the sidebar messages may take. In the smallest
+    /// window, it leaves a full row of thumbnails.
+    static let maxShare: CGFloat = 0.4
+
+    /// The message whose button has the keyboard focus. `Subview` is what
+    /// `Group(subviews:)` makes of a view.
+    @FocusState private var focusedMessage: Subview.ID?
 
     var body: some View {
         // `Group(subviews:)` resolves the messages first, so that it can tell
         // whether there are any.
         Group(subviews: messages) { messages in
             if !messages.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(messages) { $0 }
+                ScrollViewReader { scrolling in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(messages) { message in
+                                message.focused($focusedMessage, equals: message.id)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                    }
+                    // SwiftUI moves the focus to a button that is out of view, but
+                    // doesn't scroll to it.
+                    .onChange(of: focusedMessage) { _, id in
+                        if let id {
+                            scrolling.scrollTo(id)
+                        }
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .scrollBounceBehavior(.basedOnSize)
+                // Shows for a moment that there is more, also for a new message.
+                .scrollIndicatorsFlash(onAppear: true)
+                .scrollIndicatorsFlash(trigger: messages.count)
+                // A scroll view takes all the height it is offered. `fixedSize`
+                // offers none in particular, so it asks for that of its content.
+                .frame(maxHeight: maxHeight)
+                .fixedSize(horizontal: false, vertical: true)
+                // A scroll view that touches the toolbar goes on under it. Then the
+                // messages would shine through the title.
+                .padding(.top, 1)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Messages")
                 Divider()
@@ -221,31 +256,75 @@ private struct LibraryMessage<Actions: View>: View {
                 .accessibilityHidden(true)
                 // The texts start at the same place, whatever the symbol.
                 .frame(width: 18)
-            // The buttons are beside the text, or below it where they would leave
-            // it too little width.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    message
-                        // Only counts for the choice between the two.
-                        .frame(idealWidth: 240)
-                    actions
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    message
-                    HStack(spacing: 8) { actions }
-                }
+            MessageLayout {
+                Text(text)
+                    .monospacedDigit()
+                HStack(spacing: 8) { actions }
             }
             .controlSize(.small)
         }
         .font(.callout)
         .accessibilityElement(children: .contain)
     }
+}
 
-    private var message: some View {
-        Text(text)
-            .monospacedDigit()
-            // Wraps onto more lines instead of being cut off.
-            .fixedSize(horizontal: false, vertical: true)
+/// Places the buttons of a message beside its text, or below it where they would
+/// leave it too little width.
+///
+/// `ViewThatFits` would do so with two versions of the buttons. When it changes to
+/// the other one, the keyboard no longer finds them. A `Layout` moves the same views.
+private struct MessageLayout: Layout {
+    private let minimumTextWidth: CGFloat = 240
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = frames(width: proposal.width, subviews).reduce(CGRect.zero) { $0.union($1) }.size
+        // Takes the whole width it is offered, because it is placed in the size
+        // from here. In a smaller one, the buttons could change their place.
+        return CGSize(width: proposal.width ?? size.width, height: size.height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        for (subview, frame) in zip(subviews, frames(width: bounds.width, subviews)) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(frame.size)
+            )
+        }
+    }
+
+    /// The symbol before the message stands on its first line.
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+        subviews: Subviews, cache: inout ()
+    ) -> CGFloat? {
+        guard guide == .firstTextBaseline, let text = subviews.first,
+              let frame = frames(width: bounds.width, subviews).first else {
+            return nil
+        }
+        return frame.minY + text.dimensions(in: ProposedViewSize(frame.size))[.firstTextBaseline]
+    }
+
+    /// Where the text and the buttons go in this width.
+    private func frames(width: CGFloat?, _ subviews: Subviews) -> [CGRect] {
+        let (text, buttons) = (subviews[0], subviews[1])
+        let buttonSize = buttons.sizeThatFits(.unspecified)
+        let textWidth = width.map { $0 - buttonSize.width - 8 }
+        let isBeside = buttonSize.width > 0 && (textWidth ?? .infinity) >= minimumTextWidth
+        let textProposal = ProposedViewSize(width: isBeside ? textWidth : width, height: nil)
+        let textSize = text.sizeThatFits(textProposal)
+        guard isBeside else {
+            let y = buttonSize.width > 0 ? textSize.height + 6 : textSize.height
+            return [CGRect(origin: .zero, size: textSize), CGRect(origin: CGPoint(x: 0, y: y), size: buttonSize)]
+        }
+        // Both stand on the same line.
+        let difference = text.dimensions(in: textProposal)[.firstTextBaseline]
+            - buttons.dimensions(in: .unspecified)[.firstTextBaseline]
+        return [
+            CGRect(origin: CGPoint(x: 0, y: max(0, -difference)), size: textSize),
+            CGRect(origin: CGPoint(x: textSize.width + 8, y: max(0, difference)), size: buttonSize),
+        ]
     }
 }
 

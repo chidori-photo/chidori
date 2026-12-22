@@ -10,8 +10,15 @@ struct FolderContentsView: View {
     let snapshot: LibrarySnapshot
 
     var body: some View {
+        // Measures the height for the messages and the photos together.
+        GeometryReader { space in
+            content(messagesHeight: space.size.height * LibraryMessages.maxShare)
+        }
+    }
+
+    private func content(messagesHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
-            LibraryMessages(model: model, snapshot: snapshot)
+            LibraryMessages(model: model, snapshot: snapshot, maxHeight: messagesHeight)
             if let contents = model.openContents {
                 photos(contents)
             } else if let error = model.browserError, model.selectedFolderID == nil {

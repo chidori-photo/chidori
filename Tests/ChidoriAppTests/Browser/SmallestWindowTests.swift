@@ -58,6 +58,8 @@ extension WindowTests {
 
         // VoiceOver finds all of them, also those further down.
         let area = try #require(app.messageArea)
+        // They don't shine through the window's title when they scroll.
+        #expect(area.convert(area.bounds, to: nil).maxY <= app.window.contentLayoutRect.maxY)
         let names = [
             "Retry Failed Folders", "Dismiss Indexing Message", "Back Up Now", "Dismiss Folder Message",
             "Dismiss Photo Message", "Try Again to Read Photos",
@@ -96,9 +98,9 @@ extension WindowTests {
         }
         #expect(reached.isSuperset(of: names), "\(reached)")
 
-        // In a higher window, there is room for all.
+        // In a higher window, there is room for all, and the photos get the rest.
         await app.resize(to: NSSize(width: 720, height: 1_200))
-        #expect(area.contentView.bounds.height >= (try #require(area.documentView).frame.height))
+        #expect(area.contentView.bounds.height == area.documentView?.frame.height)
     }
 
     /// As when the NAS is having a bad day.
