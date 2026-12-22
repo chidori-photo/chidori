@@ -135,6 +135,17 @@ Feature: New folders inside chosen folders
       | I open the folder above one that is there again  |
 
   @ui
+  Scenario Outline: Automatic indexing only ends messages about the NAS
+    Given a message from earlier says that <problem>
+    When chidori has indexed a new folder by itself
+    Then the message is <result>
+
+    Examples:
+      | problem                                       | result      |
+      | the volume disconnected                       | gone        |
+      | the folder I chose isn't in the root folder   | still there |
+
+  @ui
   Scenario: Nothing starts without the NAS
     Given a new folder inside a chosen one is waiting to be indexed
     When I open a folder while the NAS is disconnected

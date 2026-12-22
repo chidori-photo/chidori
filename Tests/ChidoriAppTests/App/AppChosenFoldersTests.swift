@@ -256,6 +256,23 @@ func usersFolderIsIndexedBeforeTheAutomaticOnes(afterCrash: Bool) async throws {
     #expect(try library.environment.catalogStore.activeIndexJob() == nil)
 }
 
+/// The job could only finish because the volume is there again.
+@MainActor
+@Test(arguments: [AppModel.IndexingActionError.volumeUnavailable, .volumeDisconnected])
+func finishedAutomaticIndexingEndsTheMessageAboutTheVolume(
+    message: AppModel.IndexingActionError
+) async throws {
+    let library = try await OpenedLibrary()
+    defer { library.remove() }
+    library.model.indexingError = message
+
+    try await library.openPhotos()
+    await waitUntil { library.state("Library/Photos/New") == .indexed && !library.model.isIndexing }
+
+    #expect(library.model.indexingError == nil)
+    #expect(library.model.finishedIndexing?.processedFolderCount == 1)
+}
+
 @MainActor
 @Test func automaticIndexingKeepsAnEarlierMessage() async throws {
     let library = try await OpenedLibrary()
