@@ -15,9 +15,17 @@ enum FolderSortText {
         }
     }
 
+    /// What VoiceOver reads as the value of the sort menu. Random order also says
+    /// how, because the menu shows that only once it is open.
     static func value(
         for order: FolderSortOrder, presetName: String?, includesSubfolders: Bool
     ) -> String {
-        name(for: order)
+        guard order == .random else {
+            return name(for: order)
+        }
+        return [
+            name(for: order), presetName ?? "custom settings",
+            includesSubfolders ? "with subfolders" : nil,
+        ].compactMap { $0 }.joined(separator: ", ")
     }
 }
