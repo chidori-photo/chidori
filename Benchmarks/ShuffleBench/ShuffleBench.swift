@@ -105,16 +105,17 @@ func measure(strategy: Int, shape: Shape, count: Int) throws {
     let itemIDs = items.map(\.id)
     let memoryBefore = peakMemory()
     var prepared: ShuffleInput?
+    let pause = LongestPause()
     let preparing = try clock.measure {
         prepared = configuration.grouping == nil
-            ? try ShuffleInput(ungrouped: itemIDs)
-            : try ShuffleInput(items, groupedBy: .folder, in: tree)
+            ? try ShuffleInput(ungrouped: itemIDs, checkCancellation: pause.check)
+            : try ShuffleInput(
+                items, groupedBy: .folder, in: tree, checkCancellation: pause.check)
     }
     guard let input = prepared else { return }
 
     var times: [Double] = []
     var memory = 0.0
-    let pause = LongestPause()
     for run in 0..<5 {
         var order: [Int64] = []
         pause.check()

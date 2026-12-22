@@ -5,7 +5,9 @@
 /// is one that fits as it is.
 struct CancellationCheck {
     /// How many steps pass between two calls. A step takes well under a
-    /// microsecond, so work stops within milliseconds, but doesn't slow down.
+    /// microsecond, so a loop stops within a millisecond or so. Copying and
+    /// allocating arrays isn't interrupted, which can take several milliseconds
+    /// for millions of items.
     static let interval = 4_096
 
     private let check: () throws -> Void
@@ -23,5 +25,14 @@ struct CancellationCheck {
             stepsLeft = Self.interval
         }
         stepsLeft -= 1
+    }
+
+    /// Sorts IDs from low to high, and can be stopped while doing so.
+    mutating func sorted(_ ids: [Int64]) throws -> [Int64] {
+        // `sorted` passes on the errors of its closure.
+        try ids.sorted { first, second in
+            try step()
+            return first < second
+        }
     }
 }
