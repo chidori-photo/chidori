@@ -19,7 +19,6 @@ import ChidoriServices
         folderID: root.id,
         kind: .photo,
         path: path,
-        randomKey: try #require(RandomKey(10)),
         metadata: .photo(try PhotoMetadata(width: 10, height: 10)),
         fileSize: 100,
         modifiedAt: 1_000,
@@ -36,7 +35,6 @@ import ChidoriServices
         folderID: root.id,
         kind: .photo,
         path: path,
-        randomKey: try #require(RandomKey(99)),
         metadata: .photo(try PhotoMetadata(width: 20, height: 10)),
         fileSize: 100,
         modifiedAt: 1_000,
@@ -46,7 +44,6 @@ import ChidoriServices
     let restored = try #require(try database.mediaItems(inFolder: root.id).first)
     #expect(!restored.isMissing)
     #expect(restored.id == original.id)
-    #expect(restored.randomKey == original.randomKey)
     #expect(restored.dateAdded == original.dateAdded)
     #expect(restored.metadata == .photo(try PhotoMetadata(width: 20, height: 10)))
     #expect(restored.fileSize == 100)
@@ -223,15 +220,13 @@ import ChidoriServices
         width: Int,
         fileSize: Int64,
         modifiedAt: Int64,
-        dateAdded: Int64 = 2_000,
-        randomKey: Int64 = 10
+        dateAdded: Int64 = 2_000
     ) throws -> MediaItemDraft {
         try MediaItemDraft(
             volumeID: root.volumeID,
             folderID: folder.id,
             kind: .photo,
             path: path,
-            randomKey: try #require(RandomKey(randomKey)),
             metadata: .photo(try PhotoMetadata(width: width, height: 10)),
             fileSize: fileSize,
             modifiedAt: modifiedAt,
@@ -251,13 +246,12 @@ import ChidoriServices
 
     // Same size and modification time keeps the cached fingerprint.
     try database.upsertMediaItems([
-        try draft(width: 20, fileSize: 100, modifiedAt: 1_000, dateAdded: 9_999, randomKey: 99),
+        try draft(width: 20, fileSize: 100, modifiedAt: 1_000, dateAdded: 9_999),
     ])
     let preserved = try #require(try database.mediaItems(inFolder: folder.id).first)
     #expect(preserved.contentFingerprint == fingerprint)
     #expect(preserved.metadata == .photo(try PhotoMetadata(width: 20, height: 10)))
     #expect(preserved.dateAdded == 2_000)
-    #expect(preserved.randomKey.rawValue == 10)
 
     // A changed modification time alone clears the stale fingerprint.
     try database.upsertMediaItems([try draft(width: 20, fileSize: 100, modifiedAt: 1_001)])

@@ -107,7 +107,6 @@ private func draft(size: Int64) throws -> MediaItemDraft {
         folderID: 1,
         kind: .unsupported,
         path: try RelativePath("Library/IMG_0001.JPG"),
-        randomKey: try #require(RandomKey(9)),
         metadata: .unsupported,
         fileSize: size,
         modifiedAt: 2_000,

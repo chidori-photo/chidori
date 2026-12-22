@@ -21,15 +21,13 @@ private func makeMissingDraft(
     width: Int = 100,
     fileSize: Int64 = 100,
     modifiedAt: Int64 = 1_000,
-    dateAdded: Int64 = 5_000,
-    randomKey: Int64 = 10
+    dateAdded: Int64 = 5_000
 ) throws -> MediaItemDraft {
     try MediaItemDraft(
         volumeID: volumeID,
         folderID: folderID,
         kind: .photo,
         path: try RelativePath(path),
-        randomKey: try #require(RandomKey(randomKey)),
         metadata: .photo(try PhotoMetadata(width: width, height: 50)),
         fileSize: fileSize,
         modifiedAt: modifiedAt,
@@ -58,8 +56,7 @@ private func assertMissingStateContract(
         try makeMissingDraft(
             volumeID: root.volumeID,
             folderID: child.id,
-            path: "Library/2024/b.jpg",
-            randomKey: 11
+            path: "Library/2024/b.jpg"
         ),
     ])
     let initial = try catalog.mediaItems(inFolder: child.id)
@@ -106,7 +103,6 @@ private func assertMissingStateContract(
         folderID: beforeAdopt.folderID,
         kind: beforeAdopt.kind,
         path: try RelativePath("Library/2024/still-missing.jpg"),
-        randomKey: beforeAdopt.randomKey,
         metadata: beforeAdopt.metadata,
         fileSize: beforeAdopt.fileSize,
         modifiedAt: beforeAdopt.modifiedAt,
@@ -123,7 +119,6 @@ private func assertMissingStateContract(
         folderID: child.id,
         kind: .photo,
         path: try RelativePath("Library/2024/unknown.jpg"),
-        randomKey: try #require(RandomKey(99)),
         metadata: .photo(try PhotoMetadata(width: 10, height: 10)),
         fileSize: 10,
         modifiedAt: 1_000,
@@ -141,7 +136,6 @@ private func assertMissingStateContract(
         folderID: beforeAdopt.folderID,
         kind: .photo,
         path: try RelativePath("Elsewhere/moved.jpg"),
-        randomKey: beforeAdopt.randomKey,
         metadata: beforeAdopt.metadata,
         fileSize: beforeAdopt.fileSize,
         modifiedAt: beforeAdopt.modifiedAt,
@@ -151,29 +145,12 @@ private func assertMissingStateContract(
     #expect(throws: CatalogError.invalidMediaItem) {
         _ = try catalog.adoptMissingMediaItem(misplaced)
     }
-    let changedRandomKey = try MediaItem(
-        id: beforeAdopt.id,
-        volumeID: beforeAdopt.volumeID,
-        folderID: beforeAdopt.folderID,
-        kind: .photo,
-        path: try RelativePath("Library/2024/moved.jpg"),
-        randomKey: try #require(RandomKey(77)),
-        metadata: beforeAdopt.metadata,
-        fileSize: beforeAdopt.fileSize,
-        modifiedAt: beforeAdopt.modifiedAt,
-        dateAdded: beforeAdopt.dateAdded,
-        contentFingerprint: nil
-    )
-    #expect(throws: CatalogError.invalidMediaItem) {
-        _ = try catalog.adoptMissingMediaItem(changedRandomKey)
-    }
     let changedVolume = try MediaItem(
         id: beforeAdopt.id,
         volumeID: beforeAdopt.volumeID + 100,
         folderID: beforeAdopt.folderID,
         kind: .photo,
         path: try RelativePath("Library/2024/moved.jpg"),
-        randomKey: beforeAdopt.randomKey,
         metadata: beforeAdopt.metadata,
         fileSize: beforeAdopt.fileSize,
         modifiedAt: beforeAdopt.modifiedAt,
@@ -189,7 +166,6 @@ private func assertMissingStateContract(
         folderID: beforeAdopt.folderID,
         kind: .photo,
         path: try RelativePath("Library/2024/moved.jpg"),
-        randomKey: beforeAdopt.randomKey,
         metadata: beforeAdopt.metadata,
         fileSize: beforeAdopt.fileSize,
         modifiedAt: beforeAdopt.modifiedAt,
@@ -205,7 +181,6 @@ private func assertMissingStateContract(
         folderID: 999_999,
         kind: .photo,
         path: try RelativePath("Library/2024/moved.jpg"),
-        randomKey: beforeAdopt.randomKey,
         metadata: beforeAdopt.metadata,
         fileSize: beforeAdopt.fileSize,
         modifiedAt: beforeAdopt.modifiedAt,
@@ -221,7 +196,6 @@ private func assertMissingStateContract(
         folderID: beforeAdopt.folderID,
         kind: .photo,
         path: try RelativePath("library/2024/moved.jpg"),
-        randomKey: beforeAdopt.randomKey,
         metadata: beforeAdopt.metadata,
         fileSize: beforeAdopt.fileSize,
         modifiedAt: beforeAdopt.modifiedAt,
@@ -243,7 +217,6 @@ private func assertMissingStateContract(
         folderID: beforeAdopt.folderID,
         kind: .photo,
         path: try RelativePath("Library/2024/B.JPG"),
-        randomKey: beforeAdopt.randomKey,
         metadata: beforeAdopt.metadata,
         fileSize: beforeAdopt.fileSize,
         modifiedAt: beforeAdopt.modifiedAt,
@@ -266,7 +239,6 @@ private func assertMissingStateContract(
         folderID: otherFolder.id,
         kind: .video,
         path: try RelativePath("Library/Other/moved.mkv"),
-        randomKey: beforeAdopt.randomKey,
         metadata: .video(try VideoMetadata(
             captureDate: 1_500,
             width: 640,
@@ -289,7 +261,6 @@ private func assertMissingStateContract(
     let storedAdopted = try #require(otherAfterAdopt.first)
     #expect(storedAdopted == adoptedCandidate)
     #expect(storedAdopted.folderID == otherFolder.id)
-    #expect(storedAdopted.randomKey == itemA.randomKey)
     #expect(storedAdopted.dateAdded == itemA.dateAdded)
     #expect(!storedAdopted.isMissing)
     #expect(storedAdopted.contentFingerprint == fingerprint)
@@ -319,8 +290,7 @@ private func assertMissingStateContract(
             width: 222,
             fileSize: itemB.fileSize,
             modifiedAt: itemB.modifiedAt,
-            dateAdded: 9_999,
-            randomKey: 88
+            dateAdded: 9_999
         ),
     ])
     let restoredUnchangedIdentity = try #require(
@@ -337,8 +307,7 @@ private func assertMissingStateContract(
             width: 222,
             fileSize: 150,
             modifiedAt: 1_500,
-            dateAdded: 9_999,
-            randomKey: 88
+            dateAdded: 9_999
         ),
     ])
     let sameName = try catalog.mediaItems(inFolder: child.id)
@@ -347,7 +316,6 @@ private func assertMissingStateContract(
     #expect(sameName.first?.fileSize == itemB.fileSize)
     #expect(sameName.first?.contentFingerprint == itemBFingerprint)
     #expect(sameName.last?.fileSize == 150)
-    #expect(sameName.last?.randomKey == RandomKey(88))
     #expect(sameName.last?.dateAdded == 9_999)
     #expect(sameName.last?.contentFingerprint == nil)
 

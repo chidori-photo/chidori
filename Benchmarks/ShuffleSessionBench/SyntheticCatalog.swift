@@ -78,10 +78,10 @@ struct SyntheticCatalog {
         prefix: String = "img"
     ) throws {
         let statement = try db.cachedStatement(sql: """
-            INSERT INTO media_items (folder_id, kind, display_name, canonical_name, random_key,
+            INSERT INTO media_items (folder_id, kind, display_name, canonical_name,
                 capture_date, width, height, file_size, modified_at, date_added, quick_hash,
                 is_missing, color_label)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """)
         // The photos of a folder are from the same three weeks in twenty years.
         let start = 1_100_000_000_000 + Int64(random.next() % 630_000_000_000)
@@ -97,7 +97,7 @@ struct SyntheticCatalog {
             let label = (dice >> 32) % 20 == 0 ? Label.allCases[Int((dice >> 40) % 5)] : nil
             let name = "\(prefix)_20190304_\(100_000 + number).jpg"
             try statement.execute(arguments: [
-                folderID, kind.rawValue, name, name, random.nextRandomKey().rawValue, date,
+                folderID, kind.rawValue, name, name, date,
                 hasDetails ? 4_032 : nil, hasDetails ? 3_024 : nil, Int64(1_000_000 + dice % 9_000_000),
                 start, start, Data(repeating: UInt8(dice % 256), count: 32), (dice >> 24) % 200 == 0,
                 label?.rawValue,

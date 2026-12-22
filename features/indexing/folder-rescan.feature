@@ -42,7 +42,7 @@ Feature: Folder rescan for external changes
     Then present and new items receive quick fingerprints
     Given a missing item with a cached fingerprint and a new path with matching content
     When I rescan the folder for scheduled work
-    Then the missing item is adopted at the new path with its ID, random key and date added preserved
+    Then the missing item is adopted at the new path with its ID and date added preserved
     And the new path stores the matched fingerprint
 
   @services

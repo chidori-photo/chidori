@@ -91,7 +91,7 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
 
     func mediaItemIDs(
         inFolder folderID: Int64,
-        sortedBy order: FolderSortOrder
+        sortedBy order: StoredSortOrder
     ) throws -> [Int64] {
         let result = try base.mediaItemIDs(inFolder: folderID, sortedBy: order)
         let hook = lock.withLock {

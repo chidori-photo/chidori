@@ -1,10 +1,9 @@
 /// A validated media item about to be inserted or updated in the catalog.
 ///
-/// Drafts carry the indexer's already-generated random key and `dateAdded`
-/// timestamp; persistence preserves the stored ID, random key and date added
-/// when an item with the same canonical path already exists, updating only the
-/// technical file state and the spelling of the name. A supplied fingerprint replaces the cached one; a nil
-/// fingerprint preserves it only when file size and modification time are
+/// Drafts carry the indexer's `dateAdded` timestamp; persistence preserves the
+/// stored ID and date added when an item with the same canonical path already
+/// exists, updating only the technical file state and the spelling of the name.
+/// A supplied fingerprint replaces the cached one; a nil fingerprint preserves it only when file size and modification time are
 /// unchanged and clears it otherwise. `isProvisional` marks a new item whose
 /// content has not been hashed yet. Like `MediaItem`, invalid ID, size or
 /// kind/metadata combinations cannot be represented.
@@ -13,7 +12,6 @@ public struct MediaItemDraft: Hashable, Sendable {
     public let folderID: Int64
     public let kind: MediaKind
     public let path: RelativePath
-    public let randomKey: RandomKey
     public let metadata: TechnicalMetadata
     public let fileSize: Int64
     public let modifiedAt: Int64
@@ -28,7 +26,6 @@ public struct MediaItemDraft: Hashable, Sendable {
         folderID: Int64,
         kind: MediaKind,
         path: RelativePath,
-        randomKey: RandomKey,
         metadata: TechnicalMetadata,
         fileSize: Int64,
         modifiedAt: Int64,
@@ -54,7 +51,6 @@ public struct MediaItemDraft: Hashable, Sendable {
         self.folderID = folderID
         self.kind = kind
         self.path = path
-        self.randomKey = randomKey
         self.metadata = metadata
         self.fileSize = fileSize
         self.modifiedAt = modifiedAt
@@ -77,7 +73,6 @@ public struct MediaItemDraft: Hashable, Sendable {
             folderID: item.folderID,
             kind: item.kind,
             path: path,
-            randomKey: item.randomKey,
             metadata: item.metadata,
             fileSize: item.fileSize,
             modifiedAt: item.modifiedAt,

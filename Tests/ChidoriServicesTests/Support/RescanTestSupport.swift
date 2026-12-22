@@ -198,7 +198,6 @@ func makeRescanCatalog() throws -> RescanCatalog {
             folderID: other.id,
             kind: .photo,
             path: try RelativePath("Library/Other/known.jpg"),
-            randomKey: try #require(RandomKey(1)),
             metadata: .photo(try PhotoMetadata(width: 100, height: 50)),
             fileSize: 100,
             modifiedAt: 1_000,
@@ -227,7 +226,6 @@ func makeRescanDraft(
     fileSize: Int64 = 100,
     modifiedAt: Int64 = 1_000,
     dateAdded: Int64 = 5_000,
-    randomKey: Int64,
     contentFingerprint: ContentFingerprint? = nil
 ) throws -> MediaItemDraft {
     try MediaItemDraft(
@@ -235,7 +233,6 @@ func makeRescanDraft(
         folderID: catalog.folder.id,
         kind: .photo,
         path: try RelativePath(path),
-        randomKey: try #require(RandomKey(randomKey)),
         metadata: .photo(try PhotoMetadata(width: width, height: 50)),
         fileSize: fileSize,
         modifiedAt: modifiedAt,

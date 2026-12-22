@@ -15,13 +15,12 @@ private func pagedRoot<C: CatalogStore & CatalogWriter>(_ catalog: C) throws -> 
     )
 }
 
-private func pagedDraft(folder: Folder, name: String, key: Int64) throws -> MediaItemDraft {
+private func pagedDraft(folder: Folder, name: String) throws -> MediaItemDraft {
     try MediaItemDraft(
         volumeID: folder.volumeID,
         folderID: folder.id,
         kind: .photo,
         path: try RelativePath(folder.path.displayPath + "/\(name)"),
-        randomKey: try #require(RandomKey(key)),
         metadata: .photo(try PhotoMetadata(captureDate: 100, width: 10, height: 10)),
         fileSize: 100,
         modifiedAt: 1_000,
@@ -41,11 +40,11 @@ private func seedPagedItems<C: CatalogStore & CatalogWriter>(
         indexState: root.indexState
     )
     try catalog.upsertMediaItems([
-        try pagedDraft(folder: folder, name: "z.jpg", key: 1),
-        try pagedDraft(folder: folder, name: "a.jpg", key: 2),
-        try pagedDraft(folder: folder, name: "c.jpg", key: 3),
-        try pagedDraft(folder: folder, name: "b.jpg", key: 4),
-        try pagedDraft(folder: folder, name: "e.jpg", key: 5),
+        try pagedDraft(folder: folder, name: "z.jpg"),
+        try pagedDraft(folder: folder, name: "a.jpg"),
+        try pagedDraft(folder: folder, name: "c.jpg"),
+        try pagedDraft(folder: folder, name: "b.jpg"),
+        try pagedDraft(folder: folder, name: "e.jpg"),
     ])
     return folder
 }
@@ -159,9 +158,9 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
         indexState: .indexed
     )
     try fake.upsertMediaItems([
-        try pagedDraft(folder: rootFolder, name: "a.jpg", key: 1),
-        try pagedDraft(folder: rootFolder, name: "b.jpg", key: 2),
-        try pagedDraft(folder: child, name: "child.jpg", key: 3),
+        try pagedDraft(folder: rootFolder, name: "a.jpg"),
+        try pagedDraft(folder: rootFolder, name: "b.jpg"),
+        try pagedDraft(folder: child, name: "child.jpg"),
     ])
     let rootItems = try fake.mediaItems(inFolder: root.id)
     let childID = try #require(try fake.mediaItems(inFolder: child.id).first?.id)
@@ -184,7 +183,7 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
         path: try RelativePath("Library/Trip"),
         indexState: .indexed
     )
-    try fake.upsertMediaItems([try pagedDraft(folder: trip, name: "a.jpg", key: 1)])
+    try fake.upsertMediaItems([try pagedDraft(folder: trip, name: "a.jpg")])
     let itemID = try #require(try fake.mediaItems(inFolder: trip.id).first?.id)
     let store = MutatedPageStore(base: fake, foreignID: itemID, dropID: 0)
     store.staleFolder = trip
@@ -213,10 +212,10 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
     let day = try add("Library/Trip/Day", in: trip.id)
     let similar = try add("Library/Trip 2", in: root.id)
     try fake.upsertMediaItems([
-        try pagedDraft(folder: trip, name: "own.jpg", key: 1),
-        try pagedDraft(folder: day, name: "below.jpg", key: 2),
-        try pagedDraft(folder: similar, name: "elsewhere.jpg", key: 3),
-        try pagedDraft(folder: trip, name: "next page.jpg", key: 4),
+        try pagedDraft(folder: trip, name: "own.jpg"),
+        try pagedDraft(folder: day, name: "below.jpg"),
+        try pagedDraft(folder: similar, name: "elsewhere.jpg"),
+        try pagedDraft(folder: trip, name: "next page.jpg"),
     ])
     let ids = try [trip, day, similar].flatMap { try fake.mediaItems(inFolder: $0.id).map(\.id) }
     #expect(ids == [1, 4, 2, 3])

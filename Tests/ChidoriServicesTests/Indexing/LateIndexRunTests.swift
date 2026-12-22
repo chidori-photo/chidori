@@ -253,7 +253,6 @@ struct LateIndexRunTests {
                 folderID: folder.id,
                 kind: .photo,
                 path: try RelativePath(folder.path.displayPath + "/" + name),
-                randomKey: try #require(RandomKey(1)),
                 metadata: .photo(try PhotoMetadata(width: 100, height: 50)),
                 fileSize: 100,
                 modifiedAt: 1_000,

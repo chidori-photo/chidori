@@ -28,14 +28,12 @@ struct MadeUpCatalog: CatalogStore {
     }
 
     static func item(_ id: Int64, label: ChidoriDomain.Label? = nil) throws -> MediaItem {
-        guard let randomKey = RandomKey(id) else { throw CatalogError.invalidMediaItem }
-        return try MediaItem(
+        try MediaItem(
             id: id,
             volumeID: 1,
             folderID: 1,
             kind: .photo,
             path: try RelativePath("Library/IMG_\(id).jpg"),
-            randomKey: randomKey,
             metadata: .photo(try PhotoMetadata(captureDate: id, width: 6_000, height: 4_000, orientation: .up)),
             fileSize: 5_000_000 + id,
             modifiedAt: 1_000,
@@ -97,7 +95,7 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
         Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed)
     }
     func mediaItems(ids: [Int64]) throws -> [MediaItem] { try MadeUpCatalog().mediaItems(ids: ids) }
-    func mediaItemIDs(inFolder folderID: Int64, sortedBy order: FolderSortOrder) throws -> [Int64] {
+    func mediaItemIDs(inFolder folderID: Int64, sortedBy order: StoredSortOrder) throws -> [Int64] {
         Array(1...last)
     }
     func rootFolder() throws -> RootFolder? { nil }

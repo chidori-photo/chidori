@@ -54,7 +54,7 @@ Requested by the maintainer on 2026-12-22, ahead of the roadmap's order. The des
 - [x] Balance again when indexing ends
 - [x] Seeds per folder in the catalog
 - [x] Cancellation
-- [ ] Remove the ordering by stored random keys: its index, the reshuffle writes and their contract tests; D12, decision 0008, the decision log and `sort-order.feature` follow (second pull request, after the browser uses the new order in phase 6)
+- [x] Remove the stored random keys, their indexes and the ordering by them. The connection check, which still used them, finds its file by ID now (decision 0019, section 7)
 
 ### What the measurement found
 
@@ -86,14 +86,6 @@ How it works in the app is in `AppModel+RandomOrder.swift`. What it settles beyo
 - **A folder that takes long to shuffle** shows the progress in place of its photos. Canceling returns to the folder from before. After launch there is none, so the folder is then sorted by filename until the next launch or choice.
 - **Balancing after indexing has no progress and can't be canceled,** because the photos stay usable meanwhile.
 - **Not checked by hand yet:** the menu, the settings sheet, Escape and VoiceOver in the real window.
-
-The app no longer reads or writes stored random keys to order photos. What the second pull request of phase 5 can remove:
-
-- `ReshuffleFolderOrder` and `RandomKeyAssignment`
-- `CatalogWriter.applyRandomKeys`, in the catalog and the test fakes, and `CatalogError.invalidRandomKeyAssignment`
-- Ordering by `.random` in `FolderSort.sorted`, `mediaItemIDs(inFolder:sortedBy:)`, `GetFolderContents`, `GetFolderIDSnapshot` and `GetFolderContentsPage`. `FolderSortOrder.random` itself stays as the user's choice
-- The index `idx_media_items_folder_random_key`. The library-wide one stays for the connection check
-- Their tests, the scenarios about random keys in `sort-order.feature`, and the text of D12 and decision 0008
 
 Decoding thumbnails while scrolling fast ([#140](https://github.com/chidori-photo/chidori/issues/140)) still blocks the main thread for more than 50 ms now and then. It isn't part of this plan, but scrolling isn't smooth before it is done.
 

@@ -252,11 +252,10 @@ final class BackupLab: Sendable {
         let root = try catalog.addRootFolder(
             AddRootFolderCommand(volumeIdentity: libraryShare, rootPath: try RelativePath("Library"))
         )
-        var random = SplitMix64(seed: 1)
         try catalog.upsertMediaItems((1...200).map { number in
             try MediaItemDraft(
                 volumeID: root.volumeID, folderID: root.id, kind: .photo,
-                path: try RelativePath("Library/\(number).jpg"), randomKey: random.nextRandomKey(),
+                path: try RelativePath("Library/\(number).jpg"),
                 metadata: .photo(try PhotoMetadata(width: 10, height: 20)),
                 fileSize: 10, modifiedAt: 1_000, dateAdded: 2_000
             )

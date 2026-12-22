@@ -16,7 +16,6 @@ private func makeDraft(
         folderID: folderID,
         kind: .photo,
         path: try RelativePath(path),
-        randomKey: try #require(RandomKey(42)),
         metadata: .photo(try PhotoMetadata(width: 10, height: 10)),
         fileSize: fileSize,
         modifiedAt: modifiedAt,
@@ -105,7 +104,6 @@ private func assertDraftFingerprintContract(_ catalog: any CatalogStore & Catalo
     let replaced = try #require(try catalog.mediaItems(inFolder: root.id).first)
     #expect(replaced.contentFingerprint == third)
     #expect(replaced.id == created.id)
-    #expect(replaced.randomKey == created.randomKey)
     #expect(replaced.dateAdded == created.dateAdded)
 }
 

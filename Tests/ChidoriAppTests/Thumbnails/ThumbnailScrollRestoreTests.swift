@@ -12,7 +12,6 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
         folderID: 1,
         kind: .photo,
         path: try RelativePath("Library/\(id).jpg"),
-        randomKey: try #require(RandomKey(id)),
         metadata: .photo(try PhotoMetadata(captureDate: 1)),
         fileSize: 100,
         modifiedAt: 1_000,

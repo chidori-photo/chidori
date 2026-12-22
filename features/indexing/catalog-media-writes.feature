@@ -22,7 +22,7 @@ Feature: Catalog folder and media item writes for indexing
   Scenario: Re-indexing a known path preserves stable identity
     Given a catalog with an indexed media item
     When I upsert the same canonical path with updated metadata
-    Then the item keeps its ID, random key and date added
+    Then the item keeps its ID and date added
     And its metadata, size and modification time are updated
     And a cached quick fingerprint is kept only while size and modification time are unchanged
 

@@ -57,7 +57,7 @@ extension AppModel {
             sortError = nil
             return
         }
-        guard order != .random else {
+        guard let storedOrder = order.stored else {
             await showRandomOrder(of: folderID, settings: shuffleSettings)
             return
         }
@@ -85,7 +85,7 @@ extension AppModel {
             let contents = try await Task.detached(priority: .userInitiated) {
                 try environment.getFolderContentsPage.execute(
                     folderID: folderID,
-                    sortOrder: order
+                    sortOrder: storedOrder
                 )
             }.value
             guard generation == selectionGeneration,

@@ -237,9 +237,8 @@ final class ScratchCatalog {
     private let database: CatalogDatabase
     private let root: RootFolder
     private var folderCount = 0
-    private var random: SplitMix64
 
-    init(directory: URL, seed: UInt64) throws {
+    init(directory: URL) throws {
         database = try CatalogDatabase(path: directory.appendingPathComponent("catalog.sqlite").path)
         guard let identity = VolumeIdentity(networkServer: "bench.invalid", share: "bench") else {
             throw BenchError("could not create the scratch volume")
@@ -247,7 +246,6 @@ final class ScratchCatalog {
         root = try database.addRootFolder(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Bench"))
         )
-        random = SplitMix64(seed: seed)
     }
 
     func store(_ outcomes: [ReadOutcome]) throws {
@@ -267,7 +265,6 @@ final class ScratchCatalog {
                 folderID: folder.id,
                 kind: outcome.metadata == nil ? .unsupported : .photo,
                 path: try RelativePath("\(path)/item-\(index).jpg"),
-                randomKey: random.nextRandomKey(),
                 metadata: outcome.metadata.map { .photo($0) } ?? .unsupported,
                 fileSize: 1,
                 modifiedAt: 1,
@@ -301,7 +298,7 @@ func sampleFolders(
     using random: inout SplitMix64
 ) -> [SourceFolder] {
     func pick(_ candidates: [SourceFolder], photos: Int, perFolder: Int) -> [SourceFolder] {
-        // Sorting by a random key shuffles with the seeded generator, so the
+        // Sorting by random numbers shuffles with the seeded generator, so the
         // same seed always picks the same folders.
         let shuffled = candidates.map { ($0, random.next()) }.sorted { $0.1 < $1.1 }.map(\.0)
         var picked: [SourceFolder] = []
@@ -434,7 +431,7 @@ struct IndexReadBench {
         var random = SplitMix64(seed: options.seed)
         let sample = sampleFolders(library, photos: wanted, using: &random)
         guard !sample.isEmpty else { throw BenchError("the folder list has no photos") }
-        let catalog = try ScratchCatalog(directory: scratch, seed: options.seed)
+        let catalog = try ScratchCatalog(directory: scratch)
         let decoder = ChidoriImageDecoder()
         let fileSystem = LocalFileSystem()
 

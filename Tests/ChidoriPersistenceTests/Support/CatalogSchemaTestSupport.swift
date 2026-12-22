@@ -42,17 +42,16 @@ func insertMediaItem(
     kind: String = "photo",
     displayName: String = "IMG_0001.JPG",
     canonicalName: String = "img_0001.jpg",
-    randomKey: Int64 = 42,
     quickHash: Data? = nil
 ) throws {
     try db.execute(
         sql: """
             INSERT INTO media_items
-                (folder_id, kind, display_name, canonical_name, random_key,
+                (folder_id, kind, display_name, canonical_name,
                  file_size, modified_at, date_added, quick_hash)
-            VALUES (?, ?, ?, ?, ?, 1234, 1000, 1000, ?)
+            VALUES (?, ?, ?, ?, 1234, 1000, 1000, ?)
             """,
-        arguments: [folderID, kind, displayName, canonicalName, randomKey, quickHash]
+        arguments: [folderID, kind, displayName, canonicalName, quickHash]
     )
 }
 

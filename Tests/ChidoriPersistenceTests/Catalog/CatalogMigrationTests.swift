@@ -172,20 +172,25 @@ private func expectUpgrade(of old: OldCatalog, keeping before: [String]) throws 
     try expectUpgrade(of: old, keeping: before)
 }
 
-/// The view makes SQLite refuse to drop the column, after the indexes are gone.
+/// The job covers a folder that doesn't exist. GRDB notices that at the end of
+/// the upgrade, when the indexes and the column are already gone.
 @Test func anErrorDuringTheUpgradeLeavesTheOldCatalogUsable() throws {
     let old = try OldCatalog(catalogNumber: 2, content: contentOfRelease4)
     defer { old.remove() }
     let before = try old.read { try contents($0) }
-    let queue = try DatabaseQueue(path: old.path)
-    try queue.write { try $0.execute(sql: "CREATE VIEW obstacle AS SELECT random_key FROM media_items") }
-    try queue.close()
+    var withoutForeignKeys = Configuration()
+    withoutForeignKeys.foreignKeysEnabled = false
+    func change(_ sql: String) throws {
+        let queue = try DatabaseQueue(path: old.path, configuration: withoutForeignKeys)
+        try queue.write { try $0.execute(sql: sql) }
+        try queue.close()
+    }
+    try change("INSERT INTO index_job_folders (job_id, folder_id) VALUES (2, 99)")
 
-    #expect(throws: DatabaseError.self) { _ = try CatalogDatabase(path: old.path) }
+    let error = #expect(throws: DatabaseError.self) { _ = try CatalogDatabase(path: old.path) }
+    #expect(error?.resultCode == .SQLITE_CONSTRAINT)
 
-    let queueAfter = try DatabaseQueue(path: old.path)
-    try queueAfter.write { try $0.execute(sql: "DROP VIEW obstacle") }
-    try queueAfter.close()
+    try change("DELETE FROM index_job_folders WHERE folder_id = 99")
     #expect(try old.read(RecordedCatalogs.record) == RecordedCatalogs.sql(catalogNumber: 2))
     #expect(try old.read { try contents($0) } == before)
     try expectUpgrade(of: old, keeping: old.read { try contents($0, without: ["random_key"]) })

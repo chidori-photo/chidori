@@ -8,7 +8,7 @@ import ChidoriServices
 @Test func scheduledRescanBackfillsFingerprintsForPresentAndNewItems() async throws {
     let catalog = try makeRescanCatalog()
     try catalog.database.upsertMediaItems([
-        try makeRescanDraft(catalog: catalog, path: "Library/2024/existing.jpg", randomKey: 1),
+        try makeRescanDraft(catalog: catalog, path: "Library/2024/existing.jpg"),
     ])
     let existingBefore = try #require(
         try catalog.database.mediaItems(inFolder: catalog.folder.id).first
@@ -45,7 +45,6 @@ import ChidoriServices
     let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.path.displayPath, $0) })
     let existingAfter = try #require(byPath["Library/2024/existing.jpg"])
     #expect(existingAfter.id == existingBefore.id)
-    #expect(existingAfter.randomKey == existingBefore.randomKey)
     #expect(existingAfter.dateAdded == existingBefore.dateAdded)
     #expect(existingAfter.contentFingerprint == existingFP)
     let newAfter = try #require(byPath["Library/2024/new.jpg"])
@@ -60,7 +59,6 @@ import ChidoriServices
         try makeRescanDraft(
             catalog: catalog,
             path: "Library/2024/old.jpg",
-            randomKey: 1,
             contentFingerprint: cachedFP
         ),
     ])
@@ -96,7 +94,6 @@ import ChidoriServices
     #expect(byPath["Library/2024/old.jpg"] == nil)
     let adopted = try #require(byPath["Library/2024/renamed.jpg"])
     #expect(adopted.id == original.id)
-    #expect(adopted.randomKey == original.randomKey)
     #expect(adopted.dateAdded == original.dateAdded)
     #expect(!adopted.isMissing)
     #expect(adopted.contentFingerprint == cachedFP)
@@ -149,7 +146,6 @@ import ChidoriServices
         try catalog.database.mediaItems(inFolder: catalog.folder.id).first
     )
     #expect(afterScheduled.id == created.id)
-    #expect(afterScheduled.randomKey == created.randomKey)
     #expect(afterScheduled.dateAdded == created.dateAdded)
     #expect(!afterScheduled.isProvisional)
     #expect(afterScheduled.contentFingerprint == newFP)
@@ -162,13 +158,11 @@ import ChidoriServices
         try makeRescanDraft(
             catalog: catalog,
             path: "Library/2024/oldA.jpg",
-            randomKey: 1,
             contentFingerprint: sharedFP
         ),
         try makeRescanDraft(
             catalog: catalog,
             path: "Library/2024/oldB.jpg",
-            randomKey: 2,
             contentFingerprint: sharedFP
         ),
     ])
@@ -216,7 +210,6 @@ import ChidoriServices
         try makeRescanDraft(
             catalog: catalog,
             path: "Library/2024/old.jpg",
-            randomKey: 1,
             contentFingerprint: cachedFP
         ),
     ])
@@ -255,7 +248,6 @@ import ChidoriServices
     #expect(items.count == 1)
     let adopted = try #require(items.first)
     #expect(adopted.id == original.id)
-    #expect(adopted.randomKey == original.randomKey)
     #expect(adopted.dateAdded == original.dateAdded)
     #expect(adopted.path.displayPath == "Library/2024/renamed.jpg")
     #expect(!adopted.isMissing)
@@ -269,7 +261,6 @@ import ChidoriServices
         try makeRescanDraft(
             catalog: catalog,
             path: "Library/2024/old.jpg",
-            randomKey: 1,
             contentFingerprint: cachedFP
         ),
     ])
@@ -314,7 +305,6 @@ import ChidoriServices
     #expect(items.count == 1)
     let adopted = try #require(items.first)
     #expect(adopted.id == original.id)
-    #expect(adopted.randomKey == original.randomKey)
     #expect(adopted.dateAdded == original.dateAdded)
     #expect(adopted.path.displayPath == "Library/2024/renamed.jpg")
     #expect(!adopted.isMissing)
@@ -328,7 +318,6 @@ import ChidoriServices
         try makeRescanDraft(
             catalog: catalog,
             path: "Library/2024/old.jpg",
-            randomKey: 1,
             contentFingerprint: cachedFP
         ),
     ])
@@ -380,7 +369,6 @@ import ChidoriServices
     #expect(items.count == 1)
     let adopted = try #require(items.first)
     #expect(adopted.id == original.id)
-    #expect(adopted.randomKey == original.randomKey)
     #expect(adopted.dateAdded == original.dateAdded)
     #expect(adopted.path.displayPath == "Library/2024/renamed.jpg")
     #expect(!adopted.isMissing)
@@ -395,7 +383,6 @@ import ChidoriServices
         try makeRescanDraft(
             catalog: catalog,
             path: "Library/2024/old.jpg",
-            randomKey: 1,
             contentFingerprint: cachedFP
         ),
     ])
@@ -448,7 +435,6 @@ import ChidoriServices
     #expect(items.count == 1)
     let adopted = try #require(items.first)
     #expect(adopted.id == original.id)
-    #expect(adopted.randomKey == original.randomKey)
     #expect(adopted.dateAdded == original.dateAdded)
     #expect(adopted.path.displayPath == "Library/2024/renamed.jpg")
     #expect(!adopted.isMissing)

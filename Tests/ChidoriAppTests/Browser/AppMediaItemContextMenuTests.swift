@@ -25,7 +25,6 @@ private func contextMenuItem(
         folderID: 1,
         kind: kind,
         path: try RelativePath("Library/\(name)"),
-        randomKey: try #require(RandomKey(id)),
         metadata: metadata,
         fileSize: 100,
         modifiedAt: 1_000,

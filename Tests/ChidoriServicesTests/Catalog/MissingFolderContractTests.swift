@@ -51,7 +51,7 @@ private struct Library {
         in folderID: Int64,
         size: Int64 = 100,
         modifiedAt: Int64 = 1_000,
-        key: Int64 = 1,
+        number: Int64 = 1,
         otherName: String? = nil
     ) throws -> MediaItemDraft {
         try MediaItemDraft(
@@ -59,11 +59,10 @@ private struct Library {
             folderID: folderID,
             kind: .photo,
             path: try RelativePath(folder(folderID).path.displayPath + "/" + name),
-            randomKey: try #require(RandomKey(key)),
             metadata: .photo(try PhotoMetadata(width: 10, height: 20)),
             fileSize: size,
             modifiedAt: modifiedAt,
-            dateAdded: 5_000 + key,
+            dateAdded: 5_000 + number,
             otherName: otherName
         )
     }
@@ -85,9 +84,9 @@ func missingFolderTakesEverythingInsideAlong(kind: CatalogKind) throws {
     let similar = try library.add("Library/Trip 2", .indexing)
     _ = try catalog.recordFolderFailure(folderID: failed, failure: .timedOut)
     try catalog.upsertMediaItems([
-        library.draft("a.jpg", in: trip, key: 1, otherName: "A.jpg"),
-        library.draft("b.jpg", in: partial, key: 2),
-        library.draft("c.jpg", in: similar, key: 3),
+        library.draft("a.jpg", in: trip, number: 1, otherName: "A.jpg"),
+        library.draft("b.jpg", in: partial, number: 2),
+        library.draft("c.jpg", in: similar, number: 3),
     ])
     let before = try library.items(in: trip) + library.items(in: partial)
     _ = try catalog.setFolderColorLabel(folderID: indexed, label: .green)
@@ -121,7 +120,6 @@ func missingFolderTakesEverythingInsideAlong(kind: CatalogKind) throws {
     #expect(after.allSatisfy { $0.isMissing && $0.colorLabel == .red })
     #expect(after.map(\.id) == before.map(\.id))
     #expect(after.map(\.dateAdded) == before.map(\.dateAdded))
-    #expect(after.map(\.randomKey) == before.map(\.randomKey))
     #expect(try !library.folder(similar).isMissing)
     #expect(try library.folder(similar).indexState == .indexing)
     #expect(try library.items(in: similar).allSatisfy { !$0.isMissing })
@@ -196,7 +194,7 @@ func missingItemComesBackOnlyForTheSameFile(kind: CatalogKind) throws {
     let library = try Library(kind)
     let catalog = library.catalog
     let rootID = library.root.id
-    try catalog.upsertMediaItems([library.draft("a.jpg", in: rootID, key: 1)])
+    try catalog.upsertMediaItems([library.draft("a.jpg", in: rootID, number: 1)])
     let old = try #require(try library.items(in: rootID).first)
     let hash = try ContentFingerprint(fileSize: 100, sha256: String(repeating: "a", count: 64))
     try catalog.setContentFingerprint(folderID: rootID, canonicalKey: "library/a.jpg", fingerprint: hash)
@@ -205,27 +203,27 @@ func missingItemComesBackOnlyForTheSameFile(kind: CatalogKind) throws {
 
     // Another file took the name.
     try catalog.upsertMediaItems([
-        library.draft("a.jpg", in: rootID, size: 200, key: 2, otherName: "A.jpg"),
+        library.draft("a.jpg", in: rootID, size: 200, number: 2, otherName: "A.jpg"),
     ])
     var items = try library.items(in: rootID)
     #expect(items.map(\.isMissing) == [true, false])
     #expect(items.map(\.colorLabel) == [.red, nil])
-    #expect(items.map(\.randomKey.rawValue) == [1, 2])
+    #expect(items.map(\.dateAdded) == [5_001, 5_002])
 
     // An edit of that file doesn't make it a third one.
     try catalog.upsertMediaItems([
-        library.draft("a.jpg", in: rootID, size: 300, key: 3, otherName: "A.jpg"),
+        library.draft("a.jpg", in: rootID, size: 300, number: 3, otherName: "A.jpg"),
     ])
     items = try library.items(in: rootID)
     #expect(items.map(\.isMissing) == [true, false])
     #expect(items.map(\.fileSize) == [100, 300])
 
     // The old file is back. Its time lost the milliseconds.
-    try catalog.upsertMediaItems([library.draft("a.jpg", in: rootID, modifiedAt: 1_999, key: 4)])
+    try catalog.upsertMediaItems([library.draft("a.jpg", in: rootID, modifiedAt: 1_999, number: 4)])
     items = try library.items(in: rootID)
     #expect(items.map(\.isMissing) == [false, true])
     #expect(items.map(\.colorLabel) == [.red, nil])
-    #expect(items.map(\.randomKey.rawValue) == [1, 2])
+    #expect(items.map(\.dateAdded) == [5_001, 5_002])
     #expect(items.first?.modifiedAt == 1_999)
     #expect(items.first?.contentFingerprint == hash)
     #expect(items.last?.otherName == nil)
@@ -238,8 +236,8 @@ func renamedItemCanTakeTheNameOfAMissingOne(kind: CatalogKind) throws {
     let catalog = library.catalog
     let rootID = library.root.id
     try catalog.upsertMediaItems([
-        library.draft("old.jpg", in: rootID, key: 1),
-        library.draft("taken.jpg", in: rootID, key: 2),
+        library.draft("old.jpg", in: rootID, number: 1),
+        library.draft("taken.jpg", in: rootID, number: 2),
     ])
     let items = try library.items(in: rootID)
     let old = try #require(items.first)

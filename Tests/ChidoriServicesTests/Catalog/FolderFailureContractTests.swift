@@ -40,7 +40,6 @@ private struct Library {
         _ name: String,
         in folderID: Int64,
         size: Int64 = 100,
-        key: Int64 = 1,
         isPhoto: Bool = true
     ) throws {
         let folder = try #require(try catalog.folder(id: folderID))
@@ -50,7 +49,6 @@ private struct Library {
                 folderID: folderID,
                 kind: isPhoto ? .photo : .unsupported,
                 path: try RelativePath(folder.path.displayPath + "/" + name),
-                randomKey: try #require(RandomKey(key)),
                 metadata: isPhoto
                     ? .photo(try PhotoMetadata(captureDate: 1, width: 10, height: 20, orientation: .up))
                     : .unsupported,

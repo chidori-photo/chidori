@@ -1,14 +1,34 @@
 import Foundation
 
-/// Ordering applied to media items inside one folder (decision 0008 / M3).
+/// The order of a folder's photos that the user can choose.
 ///
-/// Every order is total and deterministic: ties fall back to canonical
-/// filename then item ID, except random order which uses random key then ID.
+/// The raw values are kept in the settings, so they must not change.
 public enum FolderSortOrder: String, CaseIterable, Hashable, Sendable {
     case filename
     case captureDate
     case dateAdded
     case random
+
+    /// The same order as one that the catalog can read, or nil for random order,
+    /// which comes from an ordering session instead (decision 0019).
+    public var stored: StoredSortOrder? {
+        switch self {
+        case .filename: .filename
+        case .captureDate: .captureDate
+        case .dateAdded: .dateAdded
+        case .random: nil
+        }
+    }
+}
+
+/// An order that follows from what the catalog knows about each item.
+///
+/// Every order is total and deterministic: ties fall back to canonical
+/// filename then item ID.
+public enum StoredSortOrder: CaseIterable, Hashable, Sendable {
+    case filename
+    case captureDate
+    case dateAdded
 }
 
 /// Pure ordering rules shared by adapters, services and tests.
@@ -16,12 +36,10 @@ public enum FolderSort {
     /// Returns items in the requested deterministic order.
     ///
     /// Filename orders by canonical key then ID. Capture date and date added
-    /// are newest first, with items missing that date placed last. Random
-    /// orders by persisted random key then ID so it stays stable across
-    /// sessions until a folder is explicitly reshuffled.
+    /// are newest first, with items missing that date placed last.
     public static func sorted(
         _ items: [MediaItem],
-        by order: FolderSortOrder
+        by order: StoredSortOrder
     ) -> [MediaItem] {
         switch order {
         case .filename:
@@ -48,13 +66,6 @@ public enum FolderSort {
                     return lhs.dateAdded > rhs.dateAdded
                 }
                 return filenameBefore(lhs, rhs)
-            }
-        case .random:
-            return items.sorted { lhs, rhs in
-                if lhs.randomKey != rhs.randomKey {
-                    return lhs.randomKey < rhs.randomKey
-                }
-                return lhs.id < rhs.id
             }
         }
     }

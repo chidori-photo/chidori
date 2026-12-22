@@ -15,7 +15,7 @@ extension CatalogDatabase {
     /// folder index and no temporary sort.
     public func mediaItemIDs(
         inFolder folderID: Int64,
-        sortedBy order: FolderSortOrder
+        sortedBy order: StoredSortOrder
     ) throws -> [Int64] {
         do {
             return try dbQueue.read { db in
@@ -45,12 +45,11 @@ extension CatalogDatabase {
 
     /// Finds a folder's item IDs in one sort order. All paths in a folder start
     /// the same, so sorting by name is the same as sorting by path.
-    static func mediaItemIDsSQL(sortedBy order: FolderSortOrder) -> String {
+    static func mediaItemIDsSQL(sortedBy order: StoredSortOrder) -> String {
         let columns = switch order {
         case .filename: "canonical_name, id"
         case .captureDate: "capture_date DESC, canonical_name, id"
         case .dateAdded: "date_added DESC, canonical_name, id"
-        case .random: "random_key, id"
         }
         return "SELECT id FROM media_items WHERE folder_id = ? ORDER BY \(columns)"
     }

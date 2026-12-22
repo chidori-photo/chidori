@@ -26,7 +26,6 @@ private func makeLibraryWithPhoto() throws -> (catalog: CatalogDatabase, trip: F
             folderID: trip.id,
             kind: .photo,
             path: try RelativePath("Library/Trip/a.jpg"),
-            randomKey: try #require(RandomKey(1)),
             metadata: .photo(try PhotoMetadata(captureDate: 5, width: 10, height: 20)),
             fileSize: 100,
             modifiedAt: 1_000,
