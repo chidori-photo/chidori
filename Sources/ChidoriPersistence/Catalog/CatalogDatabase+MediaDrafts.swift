@@ -44,7 +44,7 @@ extension CatalogDatabase {
     /// `KnownFile.owner` decides which item a draft's file belongs to; without
     /// one, it gets a new item with a fresh ID. A missing item that comes back
     /// takes the place of the present one, which becomes missing. Updating an
-    /// item preserves its ID, random key, date added and (while size and
+    /// item preserves its ID, date added and (while size and
     /// modification time are unchanged) the cached quick fingerprint. It takes
     /// over the draft's spelling of the path, because it is still the same path
     /// (D4). Two spellings of one path in the same batch are rejected instead of
@@ -100,11 +100,11 @@ extension CatalogDatabase {
                         sql: """
                             INSERT INTO media_items (
                                 folder_id, kind, display_name, canonical_name,
-                                random_key, capture_date,
+                                capture_date,
                                 width, height, orientation, duration_ms, codec,
                                 file_size, modified_at, date_added, is_provisional, quick_hash,
                                 other_name
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             ON CONFLICT (folder_id, canonical_name) WHERE is_missing = 0
                             DO UPDATE SET
                                 quick_hash = CASE
@@ -133,7 +133,6 @@ extension CatalogDatabase {
                             draft.kind.rawValue,
                             draft.displayName,
                             Self.canonicalName(of: draft.path),
-                            draft.randomKey.rawValue,
                             columns.captureDate,
                             columns.width,
                             columns.height,

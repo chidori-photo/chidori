@@ -625,13 +625,6 @@ enum PreviewFixtures {
         return identity
     }
 
-    private static func makeRandomKey(_ value: Int64) throws -> RandomKey {
-        guard let key = RandomKey(value) else {
-            throw PreviewFixtureError.invalidConstant("random key \(value)")
-        }
-        return key
-    }
-
     private static func seed(_ database: CatalogDatabase, includePartialFolders: Bool) throws {
         let identity = try makeVolumeIdentity()
         let root = try database.addRootFolder(
@@ -698,7 +691,6 @@ enum PreviewFixtures {
         )
         func photoDraft(
             name: String,
-            randomKey: Int64,
             fileSize: Int64,
             modifiedAt: Int64,
             dateAdded: Int64
@@ -708,7 +700,6 @@ enum PreviewFixtures {
                 folderID: photos.id,
                 kind: .photo,
                 path: RelativePath("Library/Photos/\(name)"),
-                randomKey: makeRandomKey(randomKey),
                 metadata: .photo(photoMetadata),
                 fileSize: fileSize,
                 modifiedAt: modifiedAt,
@@ -718,28 +709,24 @@ enum PreviewFixtures {
         let drafts: [MediaItemDraft] = [
             try photoDraft(
                 name: "beach.jpg",
-                randomKey: 11,
                 fileSize: 420_000,
                 modifiedAt: 1_700_000_000_000,
                 dateAdded: 1_700_000_001_000
             ),
             try photoDraft(
                 name: "sunset.jpg",
-                randomKey: 12,
                 fileSize: 380_000,
                 modifiedAt: 1_700_000_100_000,
                 dateAdded: 1_700_000_002_000
             ),
             try photoDraft(
                 name: "harbor.jpg",
-                randomKey: 13,
                 fileSize: 410_000,
                 modifiedAt: 1_700_000_200_000,
                 dateAdded: 1_700_000_003_000
             ),
             try photoDraft(
                 name: "forest.jpg",
-                randomKey: 14,
                 fileSize: 450_000,
                 modifiedAt: 1_700_000_300_000,
                 dateAdded: 1_700_000_004_000
@@ -749,7 +736,6 @@ enum PreviewFixtures {
                 folderID: photos.id,
                 kind: .video,
                 path: try RelativePath("Library/Photos/clip.mkv"),
-                randomKey: try makeRandomKey(15),
                 metadata: .video(videoMetadata),
                 fileSize: 8_400_000,
                 modifiedAt: 1_700_100_000_000,
@@ -757,7 +743,6 @@ enum PreviewFixtures {
             ),
             try photoDraft(
                 name: "missing.jpg",
-                randomKey: 16,
                 fileSize: 300_000,
                 modifiedAt: 1_700_000_400_000,
                 dateAdded: 1_700_000_005_000
@@ -767,7 +752,6 @@ enum PreviewFixtures {
                 folderID: photos.id,
                 kind: .unsupported,
                 path: try RelativePath("Library/Photos/notes.xyz"),
-                randomKey: try makeRandomKey(17),
                 metadata: .unsupported,
                 fileSize: 1_200,
                 modifiedAt: 1_700_000_500_000,

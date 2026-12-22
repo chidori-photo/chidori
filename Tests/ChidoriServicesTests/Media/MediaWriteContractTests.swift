@@ -134,15 +134,13 @@ private func makePhotoDraft(
     width: Int = 100,
     fileSize: Int64 = 100,
     modifiedAt: Int64 = 1_000,
-    dateAdded: Int64 = 5_000,
-    randomKey: Int64 = 10
+    dateAdded: Int64 = 5_000
 ) throws -> MediaItemDraft {
     try MediaItemDraft(
         volumeID: volumeID,
         folderID: folderID,
         kind: .photo,
         path: try RelativePath(path),
-        randomKey: try #require(RandomKey(randomKey)),
         metadata: .photo(try PhotoMetadata(
             captureDate: 1234,
             width: width,
@@ -172,7 +170,6 @@ private func assertMediaUpsertContract(
         folderID: child.id,
         kind: .video,
         path: try RelativePath("Library/2024/clip.mkv"),
-        randomKey: try #require(RandomKey(20)),
         metadata: .video(try VideoMetadata(
             captureDate: 4321,
             width: 640,
@@ -189,7 +186,6 @@ private func assertMediaUpsertContract(
         folderID: child.id,
         kind: .unsupported,
         path: try RelativePath("Library/2024/file.raw"),
-        randomKey: try #require(RandomKey(30)),
         metadata: .unsupported,
         fileSize: 300,
         modifiedAt: 3_000,
@@ -206,7 +202,6 @@ private func assertMediaUpsertContract(
         "Library/2024/clip.mkv",
         "Library/2024/file.raw",
     ])
-    #expect(items.map(\.randomKey.rawValue) == [10, 20, 30])
     #expect(items.map(\.fileSize) == [100, 200, 300])
     #expect(items.map(\.modifiedAt) == [1_000, 2_000, 3_000])
     #expect(items.map(\.dateAdded) == [5_000, 5_001, 5_002])
@@ -227,7 +222,7 @@ private func assertMediaUpsertContract(
     #expect(items.allSatisfy { $0.contentFingerprint == nil })
     #expect(try catalog.mediaItems(inFolder: 999_999).isEmpty)
 
-    // Updating the same canonical path keeps ID, random key and date added.
+    // Updating the same canonical path keeps ID and date added.
     let originalPhoto = items[0]
     let updatedPhoto = try makePhotoDraft(
         volumeID: root.volumeID,
@@ -235,15 +230,13 @@ private func assertMediaUpsertContract(
         width: 200,
         fileSize: 150,
         modifiedAt: 1_500,
-        dateAdded: 9_999,
-        randomKey: 99
+        dateAdded: 9_999
     )
     try catalog.upsertMediaItems([updatedPhoto])
     let afterUpdate = try catalog.mediaItems(inFolder: child.id)
     #expect(afterUpdate.count == 3)
     let updated = try #require(afterUpdate.first(where: { $0.path.canonicalKey == "library/2024/photo.jpg" }))
     #expect(updated.id == originalPhoto.id)
-    #expect(updated.randomKey.rawValue == 10)
     #expect(updated.dateAdded == 5_000)
     #expect(updated.fileSize == 150)
     #expect(updated.modifiedAt == 1_500)
@@ -272,8 +265,7 @@ private func assertMediaUpsertContract(
         width: 250,
         fileSize: 150,
         modifiedAt: 1_500,
-        dateAdded: 7_777,
-        randomKey: 98
+        dateAdded: 7_777
     )
     try catalog.upsertMediaItems([sameIdentity])
     let preserved = try #require(
@@ -286,7 +278,6 @@ private func assertMediaUpsertContract(
         height: 50,
         orientation: .right
     )))
-    #expect(preserved.randomKey.rawValue == 10)
     #expect(preserved.dateAdded == 5_000)
 
     let changedModified = try makePhotoDraft(
@@ -295,8 +286,7 @@ private func assertMediaUpsertContract(
         width: 250,
         fileSize: 150,
         modifiedAt: 1_600,
-        dateAdded: 7_778,
-        randomKey: 97
+        dateAdded: 7_778
     )
     try catalog.upsertMediaItems([changedModified])
     let clearedByModified = try #require(
@@ -316,8 +306,7 @@ private func assertMediaUpsertContract(
         width: 250,
         fileSize: 160,
         modifiedAt: 1_600,
-        dateAdded: 7_779,
-        randomKey: 96
+        dateAdded: 7_779
     )
     try catalog.upsertMediaItems([changedSize])
     let clearedBySize = try #require(
@@ -366,14 +355,12 @@ private func assertMediaUpsertContract(
     let validNew = try makePhotoDraft(
         volumeID: root.volumeID,
         folderID: child.id,
-        path: "Library/2024/new.jpg",
-        randomKey: 500
+        path: "Library/2024/new.jpg"
     )
     let failing = try makePhotoDraft(
         volumeID: root.volumeID,
         folderID: 999_999,
-        path: "Library/2024/failing.jpg",
-        randomKey: 501
+        path: "Library/2024/failing.jpg"
     )
     #expect(throws: CatalogError.folderNotFound(999_999)) {
         try catalog.upsertMediaItems([validNew, failing])
@@ -387,14 +374,12 @@ private func assertMediaUpsertContract(
     let firstCase = try makePhotoDraft(
         volumeID: root.volumeID,
         folderID: child.id,
-        path: "Library/2024/same.jpg",
-        randomKey: 600
+        path: "Library/2024/same.jpg"
     )
     let secondCase = try makePhotoDraft(
         volumeID: root.volumeID,
         folderID: child.id,
-        path: "Library/2024/SAME.JPG",
-        randomKey: 601
+        path: "Library/2024/SAME.JPG"
     )
     #expect(throws: CatalogError.pathCollision(
         volumeID: root.volumeID,

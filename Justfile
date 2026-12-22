@@ -1,7 +1,5 @@
 # Common chidori recipes for humans and coding agents.
 # Run `just --list` (or just `just`) to see everything.
-# Production recipes wrap the root SwiftPM package; `spikes-*` recipes wrap
-# the throwaway M0 measurement workspace in spikes/m0.
 #
 # Recipes that build or test run in one of three slots for the whole Mac, with a
 # time limit in seconds; benchmarks take all three (scripts/slot.sh). In a
@@ -73,30 +71,6 @@ run: build
 # Build, sign, install, tag and publish a release on this Mac; without a version, the next one.
 release version="":
     @bash scripts/release.sh {{quote(version)}}
-
-# Build the M0 measurement workspace (debug).
-spikes-build:
-    swift build --package-path spikes/m0
-
-# Run the M0 measurement workspace tests.
-spikes-test:
-    swift test --package-path spikes/m0
-
-# Run the M0 workspace toolchain probe.
-spikes-probe:
-    swift run --package-path spikes/m0 M0Spikes
-
-# Run the 3.5M-row GRDB insert/index/query benchmark (release).
-spikes-grdb:
-    swift run -c release --package-path spikes/m0 GRDBSpike
-
-# Run the 3.5M-item NSCollectionView grid benchmark (release; opens a window).
-spikes-grid:
-    swift run -c release --package-path spikes/m0 GridSpike
-
-# Run the thumbnail benchmark against a local manifest TSV.
-spikes-thumbnail manifest:
-    swift run -c release --package-path spikes/m0 ThumbnailSpike --manifest {{quote(manifest)}}
 
 # Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default).
 bench-m2:

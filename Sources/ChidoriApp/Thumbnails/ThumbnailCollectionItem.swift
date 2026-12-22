@@ -3,14 +3,42 @@ import Foundation
 import ChidoriDomain
 import ChidoriServices
 
+/// The square with the thumbnail or symbol.
+///
+/// A layer keeps plain colors that were worked out once, while an `NSColor` such
+/// as `quaternaryLabelColor` differs between light and dark mode. So the view
+/// sets them again when AppKit reports a new appearance, which it doesn't do for
+/// cells that only scroll.
+private final class ThumbnailSquareView: NSImageView {
+    var isOutlined = false {
+        didSet {
+            if isOutlined != oldValue {
+                updateLayerColors()
+            }
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateLayerColors()
+    }
+
+    func updateLayerColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+            layer?.borderColor = NSColor.controlAccentColor.cgColor
+            layer?.borderWidth = isOutlined ? 2 : 0
+        }
+    }
+}
+
 /// Recycled grid cell showing one media item's thumbnail or generic tile.
 final class ThumbnailCollectionItem: NSCollectionViewItem {
     static let identifier = NSUserInterfaceItemIdentifier("ThumbnailCollectionItem")
 
-    private let thumbnailView = NSImageView()
+    private let thumbnailView = ThumbnailSquareView()
     private let nameLabel = NSTextField(labelWithString: "")
     private let stateLabel = NSTextField(labelWithString: "")
-    private let labelSwatchView = NSImageView()
     private var configuredItem: MediaItem?
     private var configuredState: ThumbnailState?
     private var configuredSide: Double?
@@ -27,8 +55,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     }
 
     private func updateSelectionAppearance() {
-        thumbnailView.layer?.borderWidth = isSelected ? 2 : 0
-        thumbnailView.layer?.borderColor = isSelected ? NSColor.controlAccentColor.cgColor : nil
+        thumbnailView.isOutlined = isSelected
         view.setAccessibilitySelected(isSelected)
     }
 
@@ -37,9 +64,9 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         thumbnailView.imageScaling = .scaleProportionallyUpOrDown
         thumbnailView.translatesAutoresizingMaskIntoConstraints = false
         thumbnailView.wantsLayer = true
-        thumbnailView.layer?.cornerRadius = 6
-        thumbnailView.layer?.masksToBounds = true
-        thumbnailView.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+        thumbnailView.updateLayerColors()
+        // Fills symbols, which are template images. Photos keep their colors.
+        thumbnailView.contentTintColor = .secondaryLabelColor
         thumbnailView.setAccessibilityElement(false)
 
         nameLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -48,20 +75,9 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         nameLabel.setAccessibilityElement(false)
 
         stateLabel.translatesAutoresizingMaskIntoConstraints = false
-        stateLabel.font = NSFont.preferredFont(forTextStyle: .caption1)
-        stateLabel.textColor = .secondaryLabelColor
-        stateLabel.alignment = .center
         stateLabel.setAccessibilityElement(false)
 
-        labelSwatchView.translatesAutoresizingMaskIntoConstraints = false
-        labelSwatchView.isHidden = true
-        labelSwatchView.setAccessibilityElement(false)
-        labelSwatchView.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
-        labelSwatchView.image?.isTemplate = true
-        labelSwatchView.contentTintColor = .secondaryLabelColor
-
         root.addSubview(thumbnailView)
-        root.addSubview(labelSwatchView)
         root.addSubview(nameLabel)
         root.addSubview(stateLabel)
         let widthConstraint = thumbnailView.widthAnchor.constraint(
@@ -73,20 +89,21 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         thumbnailWidthConstraint = widthConstraint
         thumbnailHeightConstraint = heightConstraint
         NSLayoutConstraint.activate([
-            thumbnailView.topAnchor.constraint(equalTo: root.topAnchor, constant: 4),
+            thumbnailView.topAnchor.constraint(
+                equalTo: root.topAnchor, constant: ThumbnailGridMetrics.margin),
             thumbnailView.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             widthConstraint,
             heightConstraint,
-            nameLabel.topAnchor.constraint(equalTo: thumbnailView.bottomAnchor, constant: 6),
-            nameLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 4),
-            nameLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -4),
-            stateLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: 2),
-            stateLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 4),
-            stateLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -4),
-            labelSwatchView.topAnchor.constraint(equalTo: thumbnailView.topAnchor, constant: 6),
-            labelSwatchView.leadingAnchor.constraint(equalTo: thumbnailView.leadingAnchor, constant: 6),
-            labelSwatchView.widthAnchor.constraint(equalToConstant: 10),
-            labelSwatchView.heightAnchor.constraint(equalToConstant: 10),
+            nameLabel.topAnchor.constraint(
+                equalTo: thumbnailView.bottomAnchor, constant: ThumbnailGridMetrics.margin),
+            nameLabel.leadingAnchor.constraint(equalTo: thumbnailView.leadingAnchor),
+            nameLabel.trailingAnchor.constraint(equalTo: thumbnailView.trailingAnchor),
+            // Fixed heights, because some scripts and emoji make a line taller.
+            nameLabel.heightAnchor.constraint(equalToConstant: ThumbnailGridMetrics.nameHeight),
+            stateLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor),
+            stateLabel.leadingAnchor.constraint(equalTo: thumbnailView.leadingAnchor),
+            stateLabel.trailingAnchor.constraint(equalTo: thumbnailView.trailingAnchor),
+            stateLabel.heightAnchor.constraint(equalToConstant: ThumbnailGridMetrics.captionHeight),
         ])
         self.view = root
     }
@@ -113,13 +130,12 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredItem = nil
         configuredState = nil
         configuredSide = thumbnailSide
-        labelSwatchView.isHidden = true
         thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
         thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)
         representedItemID = itemID
-        thumbnailView.image = PlaceholderSymbol.photo.image
+        show(PlaceholderSymbol.photo)
         nameLabel.stringValue = "Loading…"
-        stateLabel.stringValue = ""
+        setCaption(detail: "", label: nil)
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.group)
         updateSelectionAppearance()
@@ -142,13 +158,12 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredItem = nil
         configuredState = nil
         configuredSide = thumbnailSide
-        labelSwatchView.isHidden = true
         thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
         thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)
         representedItemID = itemID
-        thumbnailView.image = PlaceholderSymbol.warning.image
+        show(PlaceholderSymbol.warning)
         nameLabel.stringValue = "Unavailable"
-        stateLabel.stringValue = ""
+        setCaption(detail: "", label: nil)
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.group)
         updateSelectionAppearance()
@@ -191,7 +206,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         updateSelectionAppearance()
 
         if item.isMissing {
-            thumbnailView.image = PlaceholderSymbol.warning.image
+            show(PlaceholderSymbol.warning)
             setCaption(detail: "Missing", label: item.colorLabel)
             view.setAccessibilityLabel(
                 ColorLabelText.accessibilityLabel(
@@ -203,7 +218,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         }
         switch item.kind {
         case .unsupported:
-            thumbnailView.image = PlaceholderSymbol.document.image
+            show(PlaceholderSymbol.document)
             setCaption(detail: "Unsupported", label: item.colorLabel)
             view.setAccessibilityLabel(
                 ColorLabelText.accessibilityLabel(
@@ -217,21 +232,21 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
             case .loaded(let data):
                 let cacheKey = Self.imageCacheKey(item: item, data: data)
                 if let cached = imageCache?.object(forKey: cacheKey) {
-                    thumbnailView.image = cached
+                    show(photo: cached)
                     detail = ""
                 } else if let image = NSImage(data: data) {
                     imageCache?.setObject(image, forKey: cacheKey, cost: data.count)
-                    thumbnailView.image = image
+                    show(photo: image)
                     detail = ""
                 } else {
-                    thumbnailView.image = PlaceholderSymbol.photo.image
+                    show(PlaceholderSymbol.photo)
                     detail = "Unavailable"
                 }
             case .unavailable:
-                thumbnailView.image = PlaceholderSymbol.photo.image
+                show(PlaceholderSymbol.photo)
                 detail = "Unavailable"
             case .loading, .none:
-                thumbnailView.image = PlaceholderSymbol.photo.image
+                show(PlaceholderSymbol.photo)
                 detail = state == .loading ? "Loading" : ""
             }
             setCaption(detail: detail, label: item.colorLabel)
@@ -245,19 +260,18 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         }
     }
 
-    /// Caption line shows a grid state/detail plus the label name; the label
-    /// color is a separate swatch and the name carries the meaning.
+    private func show(photo: NSImage) {
+        thumbnailView.imageScaling = .scaleProportionallyUpOrDown
+        thumbnailView.image = photo
+    }
+
+    /// Symbols keep their own small size in the middle of the square.
+    private func show(_ symbol: PlaceholderSymbol) {
+        thumbnailView.imageScaling = .scaleNone
+        thumbnailView.image = symbol.image
+    }
+
     private func setCaption(detail: String, label: Label?) {
-        stateLabel.stringValue = ColorLabelText.caption(detail: detail, label: label)
-        // Keep caption text at the system secondary label color so small text
-        // meets WCAG AA contrast in both appearances; the color label's tint
-        // is shown by a separate swatch while the name carries the meaning.
-        stateLabel.textColor = .secondaryLabelColor
-        if let label {
-            labelSwatchView.contentTintColor = label.nsColor
-            labelSwatchView.isHidden = false
-        } else {
-            labelSwatchView.isHidden = true
-        }
+        stateLabel.attributedStringValue = CellCaption.text(detail: detail, label: label)
     }
 }

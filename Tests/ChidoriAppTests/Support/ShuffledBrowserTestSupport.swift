@@ -292,7 +292,7 @@ final class ShuffledBrowser {
             RenameMoveAdoption(item: try MediaItem(
                 id: id, volumeID: item.volumeID, folderID: folder.id, kind: item.kind,
                 path: try RelativePath("\(folder.path.displayPath)/\(name)"),
-                randomKey: item.randomKey, metadata: item.metadata, fileSize: item.fileSize,
+                metadata: item.metadata, fileSize: item.fileSize,
                 modifiedAt: item.modifiedAt, dateAdded: item.dateAdded, contentFingerprint: nil)),
         ])
     }

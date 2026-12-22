@@ -40,7 +40,6 @@ private struct Library {
         _ name: String,
         in folderID: Int64,
         size: Int64 = 100,
-        key: Int64 = 1,
         isPhoto: Bool = true
     ) throws {
         let folder = try #require(try catalog.folder(id: folderID))
@@ -50,7 +49,6 @@ private struct Library {
                 folderID: folderID,
                 kind: isPhoto ? .photo : .unsupported,
                 path: try RelativePath(folder.path.displayPath + "/" + name),
-                randomKey: try #require(RandomKey(key)),
                 metadata: isPhoto
                     ? .photo(try PhotoMetadata(captureDate: 1, width: 10, height: 20, orientation: .up))
                     : .unsupported,
@@ -277,6 +275,17 @@ func missingFolderIsNeitherIndexedNorListedAsFailed(kind: CatalogKind) throws {
 
 }
 
+/// Every name that a random choice finds, in so many tries that it finds all.
+private func namesForTheConnectionCheck(
+    _ catalog: any CatalogStore, outside: [Int64] = [], notDirectlyIn: Int64? = nil
+) throws -> Set<String> {
+    var random = SplitMix64(seed: 1)
+    return Set(try (0..<200).compactMap { _ in
+        try catalog.randomPresentItemPath(using: &random, outside: outside, notDirectlyIn: notDirectlyIn)?
+            .lastComponent
+    })
+}
+
 @Test(arguments: CatalogKind.allCases)
 func fileForTheConnectionCheckIsPresentNotEmptyAndOutsideTheFolder(kind: CatalogKind) throws {
     let library = try Library(kind)
@@ -287,41 +296,27 @@ func fileForTheConnectionCheckIsPresentNotEmptyAndOutsideTheFolder(kind: Catalog
     let deep = try library.add("Library/Bad/A", in: bad)
     let deeper = try library.add("Library/Bad/A/B", in: deep)
     let similar = try library.add("Library/Bad 2")
-    let low = try #require(RandomKey(0))
-    let high = try #require(RandomKey(50))
-    #expect(try catalog.presentItemPath(near: low, outside: [], notDirectlyIn: nil) == nil)
+    #expect(try namesForTheConnectionCheck(catalog) == [])
 
-    try library.addItem("empty.jpg", in: similar, size: 0, key: 5)
-    try library.addItem("never-read.jpg", in: similar, key: 4, isPhoto: false)
-    try library.addItem("gone.jpg", in: similar, key: 6)
+    try library.addItem("empty.jpg", in: similar, size: 0)
+    try library.addItem("never-read.jpg", in: similar, isPhoto: false)
+    try library.addItem("gone.jpg", in: similar)
     let gone = try #require(
         try catalog.mediaItems(inFolder: similar).first { $0.displayName == "gone.jpg" }
     )
     try catalog.markMediaItemsMissing(ids: [gone.id])
-    try library.addItem("inside.jpg", in: bad, key: 7)
-    try library.addItem("deep.jpg", in: deep, key: 8)
-    try library.addItem("deeper.jpg", in: deeper, key: 9)
-    #expect(try catalog.presentItemPath(near: low, outside: [bad], notDirectlyIn: nil) == nil)
-    #expect(try catalog.presentItemPath(near: low, outside: [], notDirectlyIn: nil)?.lastComponent == "inside.jpg")
+    try library.addItem("inside.jpg", in: bad)
+    try library.addItem("deep.jpg", in: deep)
+    try library.addItem("deeper.jpg", in: deeper)
+    #expect(try namesForTheConnectionCheck(catalog, outside: [bad]) == [])
+    #expect(try namesForTheConnectionCheck(catalog) == ["inside.jpg", "deep.jpg", "deeper.jpg"])
 
-    try library.addItem("first.jpg", in: similar, key: 10)
-    try library.addItem("second.jpg", in: similar, key: 60)
-    #expect(try catalog.presentItemPath(near: low, outside: [bad], notDirectlyIn: nil)?.lastComponent == "first.jpg")
-    #expect(try catalog.presentItemPath(near: high, outside: [bad], notDirectlyIn: nil)?.lastComponent == "second.jpg")
-    #expect(try catalog.presentItemPath(near: low, outside: [], notDirectlyIn: similar)?
-        .lastComponent == "inside.jpg")
-    #expect(try catalog.presentItemPath(near: low, outside: [bad], notDirectlyIn: similar) == nil)
+    try library.addItem("first.jpg", in: similar)
+    try library.addItem("second.jpg", in: similar)
+    #expect(try namesForTheConnectionCheck(catalog, outside: [bad]) == ["first.jpg", "second.jpg"])
+    #expect(try namesForTheConnectionCheck(catalog, outside: [deep], notDirectlyIn: similar) == ["inside.jpg"])
+    #expect(try namesForTheConnectionCheck(catalog, outside: [bad], notDirectlyIn: similar) == [])
     // Leaving out several folders, one of them inside another.
-    #expect(try catalog.presentItemPath(near: low, outside: [deeper, bad], notDirectlyIn: nil)?
-        .lastComponent == "first.jpg")
-    #expect(try catalog.presentItemPath(near: low, outside: [bad, similar], notDirectlyIn: nil) == nil)
-    // Above the highest key, the search starts again from the lowest.
-    let highest = try #require(RandomKey(.max))
-    #expect(try catalog.presentItemPath(near: highest, outside: [bad], notDirectlyIn: nil)?.lastComponent == "first.jpg")
-    // It also finds an item right below the key it started at.
-    let above = try #require(RandomKey(61))
-    #expect(try catalog.presentItemPath(near: above, outside: [bad, deep], notDirectlyIn: nil)?
-        .lastComponent == "first.jpg")
-    #expect(try catalog.presentItemPath(near: #require(RandomKey(8)), outside: [similar, deep], notDirectlyIn: nil)?
-        .lastComponent == "inside.jpg")
+    #expect(try namesForTheConnectionCheck(catalog, outside: [deeper, bad]) == ["first.jpg", "second.jpg"])
+    #expect(try namesForTheConnectionCheck(catalog, outside: [bad, similar]) == [])
 }

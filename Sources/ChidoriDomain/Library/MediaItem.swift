@@ -1,4 +1,4 @@
-/// One indexed regular non-junk file in the catalog (domain invariants D5, D7, D12, D17).
+/// One indexed regular non-junk file in the catalog (domain invariants D5, D7, D17).
 ///
 /// `id` is the stable catalog identifier; `path` is relative to the owning
 /// volume and carries display spelling plus a canonical key. `modifiedAt` and
@@ -19,7 +19,6 @@ public struct MediaItem: Hashable, Sendable {
     public let folderID: Int64
     public let kind: MediaKind
     public let path: RelativePath
-    public let randomKey: RandomKey
     public let metadata: TechnicalMetadata
     public let fileSize: Int64
     public let modifiedAt: Int64
@@ -38,7 +37,6 @@ public struct MediaItem: Hashable, Sendable {
         folderID: Int64,
         kind: MediaKind,
         path: RelativePath,
-        randomKey: RandomKey,
         metadata: TechnicalMetadata,
         fileSize: Int64,
         modifiedAt: Int64,
@@ -67,7 +65,6 @@ public struct MediaItem: Hashable, Sendable {
         self.folderID = folderID
         self.kind = kind
         self.path = path
-        self.randomKey = randomKey
         self.metadata = metadata
         self.fileSize = fileSize
         self.modifiedAt = modifiedAt

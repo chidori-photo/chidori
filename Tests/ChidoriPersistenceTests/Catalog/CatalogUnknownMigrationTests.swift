@@ -72,8 +72,10 @@ private func makeNewerCatalog(in directory: URL, leaving leftovers: LeftoverFile
     if leftovers == .noneInWALMode || leftovers == .writeAheadLog {
         try queue.writeWithoutTransaction { db in
             _ = try String.fetchOne(db, sql: "PRAGMA journal_mode = WAL")
-            // Moves everything so far into catalog.sqlite itself.
-            _ = try Row.fetchOne(db, sql: "PRAGMA wal_checkpoint(TRUNCATE)")
+            // Moves everything so far into catalog.sqlite itself. Only `main`,
+            // because a migration that drops a column also opens SQLite's
+            // database for temporary tables, which has no log to move.
+            _ = try Row.fetchOne(db, sql: "PRAGMA main.wal_checkpoint(TRUNCATE)")
         }
     }
     try queue.write { db in
@@ -88,7 +90,7 @@ private func makeNewerCatalog(in directory: URL, leaving leftovers: LeftoverFile
         // Moves the unknown migration into catalog.sqlite, so that the copy
         // needs no other file.
         try queue.writeWithoutTransaction { db in
-            _ = try Row.fetchOne(db, sql: "PRAGMA wal_checkpoint(TRUNCATE)")
+            _ = try Row.fetchOne(db, sql: "PRAGMA main.wal_checkpoint(TRUNCATE)")
         }
         try FileManager.default.createDirectory(at: copied, withIntermediateDirectories: true)
         try FileManager.default.copyItem(

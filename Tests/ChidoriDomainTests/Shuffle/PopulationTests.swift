@@ -9,7 +9,7 @@ private func folder(_ id: Int64, _ path: String) throws -> Folder {
 private func item(in folderID: Int64, _ path: String, volumeID: Int64 = 1) throws -> MediaItem {
     try MediaItem(
         id: 1, volumeID: volumeID, folderID: folderID, kind: .unsupported, path: try RelativePath(path),
-        randomKey: try #require(RandomKey(1)), metadata: .unsupported, fileSize: 1, modifiedAt: 1,
+        metadata: .unsupported, fileSize: 1, modifiedAt: 1,
         dateAdded: 1, contentFingerprint: nil)
 }
 

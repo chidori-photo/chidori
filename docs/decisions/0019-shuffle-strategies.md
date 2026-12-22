@@ -2,14 +2,14 @@
 
 - **Status:** Accepted — 2026-12-22. The browser uses it; what is left is in the [plan](../plans/shuffle.md).
 - **Date:** 2026-12-22
-- **Decides:** how random order can balance groups of photos, how an order is reproduced, and when it changes. Replaces the stored random order of [decision 0008](0008-random-order.md); the stored keys stay for the connection check only.
+- **Decides:** how random order can balance groups of photos, how an order is reproduced, and when it changes. Replaces the stored random order of [decision 0008](0008-random-order.md).
 
 ## Context
 
 - The browser shows the items directly in one folder. Grouping by folder needs a population that spans folders.
 - The catalog knows each item's folder, capture date, color label and kind. It has no keywords, ratings, collections or camera data.
 - An open folder is read again every 400 ms while it is being indexed.
-- Every item has a stored random key. Reshuffling rewrites the key of every item in the folder, which doesn't scale to a view of the whole library.
+- Every item had a stored random key. Reshuffling rewrote the key of every item in the folder, which doesn't scale to a view of the whole library.
 
 ## Decision
 
@@ -109,11 +109,13 @@ A view that includes subfolders is balanced when the whole job ends. The job fin
 - **Replaced just after it was complete:** a reshuffle whose seed is already stored keeps it, even if a newer request or Cancel comes before its order is shown. The folder has the new order the next time it is opened.
 - **Configuration:** one for the app, like the sort order today, with named presets. Both are kept in the settings as versioned JSON. An unreadable one falls back to uniform.
 
-### 7. Stored random keys no longer order anything
+### 7. No stored random keys
 
-Uniform shuffle replaces `random_key` for ordering, so a reshuffle stores one seed instead of rewriting every item, and the index for random order in a folder goes away. Another index takes its place, with everything a shuffle needs to know about an item: folder, missing state, capture date, color label and kind. It makes reading a population two to three times as fast.
+Uniform shuffle replaces the stored key of each item (`random_key`), so a reshuffle stores one seed instead of rewriting every item. Another index takes the place of the one for random order in a folder, with everything a shuffle needs to know about an item: folder, missing state, capture date, color label and kind. It makes reading a population two to three times as fast.
 
-The key and its library-wide index stay for the connection check (decision 0016), which has to pick a random known file. A random ID wouldn't do: the items of one folder have neighboring IDs, so several tries could all lead to the same file.
+**Finding a random file.** The connection check ([decision 0016](0016-nas-connection-checks.md)) has to pick a random known file, and at first used the keys for that. Now it draws 1,000 random IDs between the lowest and the highest one and takes the first that belongs to a suitable file. Each file is equally likely, whatever gaps the IDs have. Only if none fits, because hardly any file is suitable, it takes the next suitable one after a random ID, and starts again from the lowest ID if there is none. Doing only that would be simpler, but it favors the file after a gap or after many missing ones: files of one folder have neighboring IDs, so after a folder was renamed, all three tries could lead to files that are gone.
+
+**Catalog 3** removes both indexes and the column (`v3_no_random_keys`). `DROP COLUMN` does it without a new table, so IDs, checks, triggers and foreign keys stay as they are. It runs in one transaction: after a crash or an error the old catalog is still there. How long it takes is in [the measurement](../benchmarks/catalog-3.md). The settings are unchanged: a saved choice of random order still means random order.
 
 ### 8. Subfolders belong to the shuffle settings
 

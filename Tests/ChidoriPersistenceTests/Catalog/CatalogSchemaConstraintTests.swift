@@ -171,19 +171,18 @@ import ChidoriServices
     }
 }
 
-@Test func mediaItemsEnforceKindRandomKeyMetadataAndNullability() throws {
+@Test func mediaItemsEnforceKindMetadataAndNullability() throws {
     let sameHash = Data(repeating: 7, count: 32)
     let database = try makeDatabase()
     try database.write { db in
         try insertVolume(db)
         try insertRootFolder(db)
-        try insertMediaItem(db, kind: "photo", randomKey: 42, quickHash: nil)
+        try insertMediaItem(db, kind: "photo", quickHash: nil)
         try insertMediaItem(
             db,
             kind: "video",
             displayName: "clip.mkv",
             canonicalName: "clip.mkv",
-            randomKey: 0,
             quickHash: sameHash
         )
         try insertMediaItem(
@@ -191,7 +190,6 @@ import ChidoriServices
             kind: "unsupported",
             displayName: "notes.txt",
             canonicalName: "notes.txt",
-            randomKey: Int64.max,
             quickHash: sameHash
         )
     }
@@ -199,16 +197,6 @@ import ChidoriServices
     #expect(throws: DatabaseError.self) {
         try database.write { db in
             try insertMediaItem(db, kind: "audio", canonicalName: "audio.wav")
-        }
-    }
-    #expect(throws: DatabaseError.self) {
-        try database.write { db in
-            try insertMediaItem(
-                db,
-                displayName: "negative.jpg",
-                canonicalName: "negative.jpg",
-                randomKey: -1
-            )
         }
     }
     #expect(throws: DatabaseError.self) {
@@ -244,7 +232,7 @@ import ChidoriServices
     for literal in ["'abc'", "1.5", "9223372036854775808"] {
         #expect(throws: DatabaseError.self) {
             try database.write { db in
-                try db.execute(sql: "UPDATE media_items SET random_key = \(literal) WHERE id = 1")
+                try db.execute(sql: "UPDATE media_items SET file_size = \(literal) WHERE id = 1")
             }
         }
     }
@@ -512,12 +500,4 @@ func mediaItemsReadRejectsCorruptStoredRows(corruption: String) throws {
     #expect(throws: CatalogError.invalidStoredData) {
         _ = try database.volume(matching: identity)
     }
-}
-
-@Test func libraryWideRandomOrderReadsOnlyItsIndex() throws {
-    let database = try makeDatabase()
-    let plan = try database.read { db in
-        try queryPlan(db, "SELECT id FROM media_items ORDER BY random_key, id LIMIT 5000")
-    }
-    #expect(plan == ["SCAN media_items USING COVERING INDEX idx_media_items_random_key"])
 }

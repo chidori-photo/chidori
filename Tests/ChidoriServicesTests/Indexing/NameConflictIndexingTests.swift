@@ -22,7 +22,6 @@ private struct Entry: Equatable {
     let label: Label?
     var size: Int64 = 0
     var dateAdded: Int64 = 0
-    var randomKey: RandomKey?
 }
 
 private struct Library {
@@ -73,7 +72,7 @@ private struct Library {
         } + items().map {
             Entry(
                 id: $0.id, path: $0.path.displayPath, otherName: $0.otherName, label: $0.colorLabel,
-                size: $0.fileSize, dateAdded: $0.dateAdded, randomKey: $0.randomKey
+                size: $0.fileSize, dateAdded: $0.dateAdded
             )
         }
     }
@@ -226,7 +225,6 @@ struct NameConflictIndexingTests {
         #expect(after.map(\.id) == before.map(\.id))
         #expect(after.map(\.label) == before.map(\.label))
         #expect(after.map(\.dateAdded) == before.map(\.dateAdded))
-        #expect(after.map(\.randomKey) == before.map(\.randomKey))
         #expect(after.first { $0.path.hasSuffix("B.jpg") }?.size == 777)
         let cafe = try #require(after.first { $0.path.hasSuffix("Caf\u{00E9}.jpg") })
         #expect(bytes(cafe.path) == bytes("Library/TRIPS/DAY/Cafe\u{0301}.jpg"))
@@ -297,7 +295,7 @@ struct NameConflictIndexingTests {
         let fingerprint = try fingerprint("e")
         try catalog.database.upsertMediaItems([
             makeRescanDraft(
-                catalog: catalog, path: "Library/2024/old.jpg", randomKey: 1,
+                catalog: catalog, path: "Library/2024/old.jpg",
                 contentFingerprint: fingerprint
             ),
         ])

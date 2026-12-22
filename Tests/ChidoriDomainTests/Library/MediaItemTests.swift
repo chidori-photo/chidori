@@ -22,7 +22,6 @@ private func validPhotoItem(
         folderID: folderID,
         kind: kind,
         path: try RelativePath(path),
-        randomKey: try #require(RandomKey(42)),
         metadata: resolvedMetadata,
         fileSize: fileSize,
         modifiedAt: 1_700_000_000_000,

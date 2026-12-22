@@ -49,7 +49,7 @@ extension CatalogIndexer {
         let reader = self.reader
         // Reads end in any order. `finished` keeps those that ended before an
         // earlier file, so that files are stored in entry order: batches and
-        // random keys don't depend on which read was fastest.
+        // IDs don't depend on which read was fastest.
         var finished: [Int: Result<ResolvedMedia?, any Error>] = [:]
         var nextToRead = 0
         var nextToStore = 0
@@ -120,7 +120,6 @@ extension CatalogIndexer {
                         folderID: folder.id,
                         kind: media.kind,
                         path: work.listed.path,
-                        randomKey: randomGenerator.nextRandomKey(),
                         metadata: media.metadata,
                         fileSize: work.listed.fileSize,
                         modifiedAt: work.listed.modifiedAt,

@@ -30,7 +30,6 @@ import ChidoriDomain
         folderID: 1,
         kind: .photo,
         path: try RelativePath("Library/photo.jpg"),
-        randomKey: try #require(RandomKey(42)),
         metadata: .photo(metadata),
         fileSize: 100,
         modifiedAt: 1_000,
@@ -42,7 +41,6 @@ import ChidoriDomain
     let labeled = item.withColorLabel(.blue)
     #expect(labeled.colorLabel == .blue)
     #expect(labeled.id == item.id)
-    #expect(labeled.randomKey == item.randomKey)
     #expect(labeled.path == item.path)
     #expect(item.colorLabel == nil)
 

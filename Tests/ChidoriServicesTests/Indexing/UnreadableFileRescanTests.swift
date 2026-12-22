@@ -37,7 +37,6 @@ struct UnreadableFileRescanTests {
         ))
         #expect(after.contentFingerprint == (try fingerprint("a")))
         #expect(after.id == before.id)
-        #expect(after.randomKey == before.randomKey)
         #expect(after.dateAdded == before.dateAdded)
         #expect(!after.isProvisional)
 
@@ -162,7 +161,6 @@ struct UnreadableFileRescanTests {
             folderID: folderID,
             kind: kind,
             path: try RelativePath(path),
-            randomKey: try #require(RandomKey(9)),
             metadata: kind == .photo ? .photo(PhotoMetadata(width: 100, height: 50)) : .unsupported,
             fileSize: 100,
             modifiedAt: 1_000,

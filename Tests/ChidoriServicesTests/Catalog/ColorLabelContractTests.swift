@@ -7,15 +7,13 @@ import ChidoriServices
 private func makeDraft(
     volumeID: Int64,
     folderID: Int64,
-    name: String,
-    randomKey: Int64
+    name: String
 ) throws -> MediaItemDraft {
     try MediaItemDraft(
         volumeID: volumeID,
         folderID: folderID,
         kind: .photo,
         path: try RelativePath("Library/\(name)"),
-        randomKey: try #require(RandomKey(randomKey)),
         metadata: .photo(try PhotoMetadata(width: 10, height: 20)),
         fileSize: 100,
         modifiedAt: 1_000,
@@ -57,8 +55,8 @@ private func assertColorLabelContract(_ catalog: any CatalogStore & CatalogWrite
     }
 
     try catalog.upsertMediaItems([
-        try makeDraft(volumeID: root.volumeID, folderID: root.id, name: "a.jpg", randomKey: 1),
-        try makeDraft(volumeID: root.volumeID, folderID: root.id, name: "b.jpg", randomKey: 2),
+        try makeDraft(volumeID: root.volumeID, folderID: root.id, name: "a.jpg"),
+        try makeDraft(volumeID: root.volumeID, folderID: root.id, name: "b.jpg"),
     ])
     let items = try catalog.mediaItems(inFolder: root.id)
         .sorted { $0.path.displayPath < $1.path.displayPath }
@@ -94,7 +92,7 @@ private func assertColorLabelContract(_ catalog: any CatalogStore & CatalogWrite
     // Upserting an existing item keeps its label.
     _ = try catalog.setMediaItemColorLabel(itemID: first.id, label: .blue)
     try catalog.upsertMediaItems([
-        try makeDraft(volumeID: root.volumeID, folderID: root.id, name: "a.jpg", randomKey: 9)
+        try makeDraft(volumeID: root.volumeID, folderID: root.id, name: "a.jpg")
     ])
     #expect(try catalog.mediaItems(ids: [first.id]).first?.colorLabel == .blue)
     #expect(throws: CatalogError.mediaItemNotFound(88_888)) {
@@ -111,7 +109,6 @@ private func assertColorLabelContract(_ catalog: any CatalogStore & CatalogWrite
         folderID: missing.folderID,
         kind: missing.kind,
         path: try RelativePath("Library/a-renamed.jpg"),
-        randomKey: missing.randomKey,
         metadata: missing.metadata,
         fileSize: missing.fileSize,
         modifiedAt: missing.modifiedAt,

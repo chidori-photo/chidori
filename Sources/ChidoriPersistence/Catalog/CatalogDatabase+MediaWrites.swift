@@ -40,7 +40,7 @@ extension CatalogDatabase {
     }
 
     /// Replaces a missing item's path, metadata and fingerprint while keeping
-    /// its ID, random key, date added and volume.
+    /// its ID, date added and volume.
     public func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
         do {
             return try dbQueue.write { db in
@@ -123,7 +123,6 @@ extension CatalogDatabase {
             throw CatalogError.mediaItemNotMissing(item.id)
         }
         guard item.volumeID == existing.volumeID,
-              item.randomKey == existing.randomKey,
               item.dateAdded == existing.dateAdded else {
             throw CatalogError.invalidMediaItem
         }

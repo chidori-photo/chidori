@@ -65,7 +65,6 @@ private func makeActionFixture(
             folderID: root.id,
             kind: kind,
             path: try RelativePath("Library/\(name)"),
-            randomKey: try #require(RandomKey(1)),
             metadata: metadata,
             fileSize: 100,
             modifiedAt: 1_000,

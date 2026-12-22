@@ -112,7 +112,7 @@ enum LibraryWorkspaceLoader {
                 )
             }
             do {
-                if sortOrder == .random {
+                guard let storedOrder = sortOrder.stored else {
                     guard let folder = try environment.catalogStore.folder(id: preferredSelection) else {
                         throw CatalogError.folderNotFound(preferredSelection)
                     }
@@ -127,7 +127,7 @@ enum LibraryWorkspaceLoader {
                 }
                 let contents = try environment.getFolderContentsPage.execute(
                     folderID: preferredSelection,
-                    sortOrder: sortOrder
+                    sortOrder: storedOrder
                 )
                 if !refresh.contains(.contents),
                    let previousContents,
@@ -205,7 +205,7 @@ enum LibraryWorkspaceLoader {
                 savedFolder: savedFolder
             )
         }
-        if sortOrder == .random, let selectedFolder {
+        if sortOrder.stored == nil, let selectedFolder {
             return LoadedWorkspace(
                 snapshot: snapshot,
                 folderList: folderList,
@@ -217,10 +217,10 @@ enum LibraryWorkspaceLoader {
         }
         do {
             let contents: FolderContents?
-            if let selection {
+            if let selection, let storedOrder = sortOrder.stored {
                 contents = try environment.getFolderContentsPage.execute(
                     folderID: selection,
-                    sortOrder: sortOrder
+                    sortOrder: storedOrder
                 )
             } else {
                 contents = nil

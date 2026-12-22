@@ -154,9 +154,8 @@ struct StalledReadTests {
         #expect(stall.maxBlockedCount == 16)
     }
 
-    /// Also covers files that can't be decoded: the connection check they need
-    /// must not change the random keys.
-    @Test func orderAndRandomKeysDoNotDependOnWhichReadEndsFirst() async throws {
+    /// Also covers files that can't be decoded, which need a connection check.
+    @Test func orderDoesNotDependOnWhichReadEndsFirst() async throws {
         let names = (0..<40).map { $0 % 7 == 3 ? "\($0)-broken.jpg" : "\($0).jpg" }
 
         func run(maxReads: Int) async throws -> ([MediaItem], [Int]) {

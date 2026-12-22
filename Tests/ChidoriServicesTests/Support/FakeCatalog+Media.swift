@@ -53,7 +53,6 @@ extension FakeCatalog {
                     folderID: draft.folderID,
                     kind: draft.kind,
                     path: draft.path,
-                    randomKey: existing.randomKey,
                     metadata: draft.metadata,
                     fileSize: draft.fileSize,
                     modifiedAt: draft.modifiedAt,
@@ -70,7 +69,6 @@ extension FakeCatalog {
                     folderID: draft.folderID,
                     kind: draft.kind,
                     path: draft.path,
-                    randomKey: draft.randomKey,
                     metadata: draft.metadata,
                     fileSize: draft.fileSize,
                     modifiedAt: draft.modifiedAt,
@@ -147,7 +145,6 @@ extension FakeCatalog {
             throw CatalogError.mediaItemNotMissing(item.id)
         }
         guard item.volumeID == existing.volumeID,
-              item.randomKey == existing.randomKey,
               item.dateAdded == existing.dateAdded else {
             throw CatalogError.invalidMediaItem
         }
@@ -210,7 +207,6 @@ extension FakeCatalog: MediaTestSeeding {
             folderID: existing.folderID,
             kind: existing.kind,
             path: existing.path,
-            randomKey: existing.randomKey,
             metadata: existing.metadata,
             fileSize: existing.fileSize,
             modifiedAt: existing.modifiedAt,
@@ -233,7 +229,6 @@ extension MediaItem {
             folderID: folderID,
             kind: kind,
             path: path,
-            randomKey: randomKey,
             metadata: metadata,
             fileSize: fileSize,
             modifiedAt: modifiedAt,
@@ -252,7 +247,6 @@ extension MediaItem {
             folderID: folderID,
             kind: kind,
             path: path,
-            randomKey: randomKey,
             metadata: metadata,
             fileSize: fileSize,
             modifiedAt: modifiedAt,

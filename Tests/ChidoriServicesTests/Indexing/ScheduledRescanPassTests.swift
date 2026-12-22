@@ -52,8 +52,7 @@ func scheduledRescanHashesAtMostOnePassAndSavesWhenItRan() async throws {
         entries.append(regularEntry(name))
         drafts.append(try makeRescanDraft(
             catalog: catalog,
-            path: "Library/2024/\(name)",
-            randomKey: Int64(index + 1)
+            path: "Library/2024/\(name)"
         ))
     }
     try catalog.database.upsertMediaItems(drafts)
@@ -81,8 +80,8 @@ func scheduledRescanHashesAtMostOnePassAndSavesWhenItRan() async throws {
 func scheduledRescanCompletesFolderWhoseLastHashExactLimit() async throws {
     let catalog = try makeRescanCatalog()
     try catalog.database.upsertMediaItems([
-        try makeRescanDraft(catalog: catalog, path: "Library/2024/a.jpg", randomKey: 1),
-        try makeRescanDraft(catalog: catalog, path: "Library/2024/b.jpg", randomKey: 2),
+        try makeRescanDraft(catalog: catalog, path: "Library/2024/a.jpg"),
+        try makeRescanDraft(catalog: catalog, path: "Library/2024/b.jpg"),
     ])
     let fileSystem = RescanFileSystem()
     fileSystem.set(rescanAbsolute("Library/2024"), [
@@ -149,7 +148,7 @@ func stoppedScheduledRescanKeepsNewFileHashAndContinuesNextPass() async throws {
 func stoppedScheduledRescanSavesNoTime() async throws {
     let catalog = try makeRescanCatalog()
     try catalog.database.upsertMediaItems([
-        try makeRescanDraft(catalog: catalog, path: "Library/2024/a.jpg", randomKey: 1),
+        try makeRescanDraft(catalog: catalog, path: "Library/2024/a.jpg"),
     ])
     let fileSystem = RescanFileSystem()
     fileSystem.set(rescanAbsolute("Library/2024"), [regularEntry("a.jpg")])

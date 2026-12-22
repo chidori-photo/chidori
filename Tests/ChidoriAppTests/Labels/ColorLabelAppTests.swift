@@ -42,7 +42,6 @@ import ChidoriServices
         folderID: 1,
         kind: .photo,
         path: try RelativePath("Library/a.jpg"),
-        randomKey: try #require(RandomKey(1)),
         metadata: .photo(metadata),
         fileSize: 100,
         modifiedAt: 1_000,
@@ -58,7 +57,7 @@ import ChidoriServices
     let texts = cell.view.subviews
         .compactMap { $0 as? NSTextField }
         .map(\.stringValue)
-    #expect(texts.contains("Blue label"))
+    #expect(texts.contains("● Blue label"))
 
     let missing = try MediaItem(
         id: 2,
@@ -66,7 +65,6 @@ import ChidoriServices
         folderID: 1,
         kind: .photo,
         path: try RelativePath("Library/missing.jpg"),
-        randomKey: try #require(RandomKey(2)),
         metadata: .photo(metadata),
         fileSize: 100,
         modifiedAt: 1_000,

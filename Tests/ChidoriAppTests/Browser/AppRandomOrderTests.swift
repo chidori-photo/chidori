@@ -28,19 +28,12 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
     let browser = try await ShuffledBrowser()
     defer { browser.remove() }
     let own = try browser.ids(in: browser.trip)
-    let keys = try browser.environment.catalogStore.mediaItems(ids: own).map(\.randomKey)
 
     #expect(browser.model.folderSortOrder == .random)
     #expect(browser.model.shuffleSettings == .uniform)
     #expect(try browser.shown == browser.freshOrder(of: browser.trip, .uniform))
     #expect(Set(browser.shown) == Set(own))
     #expect(browser.shown != own)
-
-    // The stored keys, which ordered photos before, no longer matter.
-    await browser.model.reshuffleCurrentFolder()
-    #expect(try browser.shown != browser.environment.catalogStore.mediaItemIDs(
-        inFolder: browser.trip.id, sortedBy: .random))
-    #expect(try browser.environment.catalogStore.mediaItems(ids: own).map(\.randomKey) == keys)
 }
 
 @MainActor
@@ -164,8 +157,9 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
 func otherSortOrdersShowOnlyTheFolderItself(_ order: FolderSortOrder) async throws {
     let browser = try await ShuffledBrowser(settings: withSubfolders)
     defer { browser.remove() }
+    let stored = try #require(order.stored)
     let expected = try browser.environment.catalogStore.mediaItemIDs(
-        inFolder: browser.trip.id, sortedBy: order)
+        inFolder: browser.trip.id, sortedBy: stored)
     // This refresh is still reading when the other order is there.
     browser.catalog.hold(refreshes: true)
     addPhotosToTrip(browser)
@@ -186,7 +180,7 @@ func otherSortOrdersShowOnlyTheFolderItself(_ order: FolderSortOrder) async thro
     #expect(browser.model.folderContents?.snapshot.population == Population(folderID: browser.trip.id))
     await browser.model.selectFolder(browser.other.id)
     #expect(try browser.shown == browser.environment.catalogStore.mediaItemIDs(
-        inFolder: browser.other.id, sortedBy: order))
+        inFolder: browser.other.id, sortedBy: stored))
 }
 
 @MainActor
@@ -240,7 +234,7 @@ func otherSortOrdersShowOnlyTheFolderItself(_ order: FolderSortOrder) async thro
     func item(_ path: String) throws -> MediaItem {
         try MediaItem(
             id: 1, volumeID: 1, folderID: 2, kind: .photo, path: try RelativePath(path),
-            randomKey: try #require(RandomKey(1)), metadata: .photo(try PhotoMetadata()),
+            metadata: .photo(try PhotoMetadata()),
             fileSize: 1, modifiedAt: 1, dateAdded: 1, contentFingerprint: nil)
     }
     let trip = Folder(

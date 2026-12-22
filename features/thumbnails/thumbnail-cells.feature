@@ -1,0 +1,49 @@
+Feature: Thumbnail cells
+  The grid and the filmstrip show photos as plain rectangles. Everything that
+  chidori says about a photo is below it, and stands back behind the photos.
+
+  @ui
+  Scenario: Photos are plain rectangles
+    Given a folder with a square photo
+    When I look at it in the grid or in the filmstrip
+    Then I see it up to its corners
+
+  @ui
+  Scenario: A color label never covers the photo
+    Given landscape, portrait and square photos with a color label
+    When I look at them at the smallest and the largest size, and in the filmstrip
+    Then nothing of the label is on the photo
+    And the label's colored dot is below the photo, next to the label's name
+
+  @ui
+  Scenario: The label's name can be read at the smallest size
+    Given a labeled photo that is missing, and a labeled file that is unsupported
+    When I make the thumbnails as small as possible
+    Then I can read the whole name of each label
+    And the state follows the name, and is cut off first if it is too long
+
+  @ui
+  Scenario: Cells never change their size
+    Given photos with short and long names, in several scripts, with and without a label
+    When they load, or turn out to be missing, unsupported or unavailable
+    Then every cell keeps its size, and its name and label stay in the same place
+
+  @ui
+  Scenario: Symbols are quieter than photos
+    Given items that are loading, missing, unsupported or unavailable
+    When I look at them in light or dark mode, with or without increased contrast
+    Then each shows a small symbol in the middle of a neutral square
+    And I can still make out the symbol
+
+  @ui
+  Scenario: Cells follow a change between light and dark
+    Given the grid shows photos and symbols
+    When macOS changes between light and dark
+    Then the squares behind them change too
+
+  @ui
+  Scenario: The selected photo doesn't look like one with the blue label
+    Given a photo with the blue label and a photo without a label
+    When I select the photo without a label
+    Then only the selected photo has a blue outline
+    And only the photo with the blue label has a blue dot

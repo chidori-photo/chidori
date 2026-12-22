@@ -46,7 +46,7 @@ private struct Library {
         _ path: String,
         in folderID: Int64,
         size: Int64 = 100,
-        key: Int64 = 1,
+        number: Int64 = 1,
         otherName: String? = nil
     ) throws -> MediaItemDraft {
         try MediaItemDraft(
@@ -54,11 +54,10 @@ private struct Library {
             folderID: folderID,
             kind: .photo,
             path: try RelativePath(path),
-            randomKey: try #require(RandomKey(key)),
             metadata: .photo(try PhotoMetadata(width: 10, height: 20)),
             fileSize: size,
             modifiedAt: 1_000,
-            dateAdded: 5_000 + key,
+            dateAdded: 5_000 + number,
             otherName: otherName
         )
     }
@@ -88,7 +87,7 @@ func newFolderSpellingReachesEverythingBelowIt(kind: CatalogKind) throws {
             try library.draft(
                 "\(folder.path.displayPath)/\($0).jpg",
                 in: folder.id,
-                key: Int64(number * 250 + $0)
+                number: Int64(number * 250 + $0)
             )
         })
     }
@@ -121,7 +120,6 @@ func newFolderSpellingReachesEverythingBelowIt(kind: CatalogKind) throws {
         item.id == before.id
             && item.path.displayPath == "\(names[item.folderID] ?? "")/\(before.displayName)"
             && item.path.canonicalKey == before.path.canonicalKey
-            && item.randomKey == before.randomKey
             && item.dateAdded == before.dateAdded
             && item.colorLabel == before.colorLabel
             && item.isMissing == before.isMissing
@@ -166,9 +164,9 @@ func secondNamesAreListedUntilTheyAreGone(kind: CatalogKind) throws {
     let catalog = library.catalog
     let trip = try library.folder("Library/Trip", in: library.root.id, otherName: "trip")
     try catalog.upsertMediaItems([
-        library.draft("Library/b.jpg", in: library.root.id, key: 1, otherName: "B.jpg"),
-        library.draft("Library/a.jpg", in: library.root.id, key: 2, otherName: "A.jpg"),
-        library.draft("Library/c.jpg", in: library.root.id, key: 3),
+        library.draft("Library/b.jpg", in: library.root.id, number: 1, otherName: "B.jpg"),
+        library.draft("Library/a.jpg", in: library.root.id, number: 2, otherName: "A.jpg"),
+        library.draft("Library/c.jpg", in: library.root.id, number: 3),
     ])
     #expect(trip.otherName == "trip")
     #expect(try catalog.folder(id: trip.id)?.otherName == "trip")
@@ -204,7 +202,7 @@ func fileInANewSpellingKeepsItsIdentity(kind: CatalogKind, newSize: Int64) throw
     let library = try Library(kind)
     let catalog = library.catalog
     let rootID = library.root.id
-    try catalog.upsertMediaItems([library.draft("Library/IMG.JPG", in: rootID, key: 7)])
+    try catalog.upsertMediaItems([library.draft("Library/IMG.JPG", in: rootID, number: 7)])
     let hash = try ContentFingerprint(fileSize: 100, sha256: String(repeating: "a", count: 64))
     try catalog.setContentFingerprint(
         folderID: rootID, canonicalKey: "library/img.jpg", fingerprint: hash
@@ -213,7 +211,7 @@ func fileInANewSpellingKeepsItsIdentity(kind: CatalogKind, newSize: Int64) throw
     _ = try catalog.setMediaItemColorLabels(ids: [id], label: .green)
 
     try catalog.upsertMediaItems([
-        library.draft("Library/img.jpg", in: rootID, size: newSize, key: 99, otherName: "Img.jpg"),
+        library.draft("Library/img.jpg", in: rootID, size: newSize, number: 99, otherName: "Img.jpg"),
     ])
 
     let items = try catalog.mediaItems(inFolder: rootID)
@@ -221,7 +219,6 @@ func fileInANewSpellingKeepsItsIdentity(kind: CatalogKind, newSize: Int64) throw
     let item = try #require(items.first)
     #expect(item.path.displayPath == "Library/img.jpg")
     #expect(item.otherName == "Img.jpg")
-    #expect(item.randomKey == RandomKey(7))
     #expect(item.dateAdded == 5_007)
     #expect(item.colorLabel == .green)
     #expect(item.fileSize == newSize)
@@ -261,7 +258,6 @@ func adoptedItemTakesOverTheSecondName(kind: CatalogKind) throws {
         folderID: old.folderID,
         kind: old.kind,
         path: try RelativePath("Library/new.jpg"),
-        randomKey: old.randomKey,
         metadata: old.metadata,
         fileSize: old.fileSize,
         modifiedAt: old.modifiedAt,

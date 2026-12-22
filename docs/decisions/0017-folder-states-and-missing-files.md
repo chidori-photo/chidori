@@ -63,12 +63,12 @@ Matching covers the whole library instead of one folder. It runs at the start of
 - **Every newly created item is provisional**, whether an index job or a rescan created it. It stays provisional until it has a fingerprint and was compared. Empty files are never provisional and never matched.
 - A provisional item is compared with all other items that have the same size and fingerprint. The **candidates** are those that are missing, not counting missing items that are provisional themselves and have no color label.
 - An item that still counts as present is looked up on the NAS first. This way it doesn't matter which of the two folders was rescanned first. If its file is gone, it is marked missing and is a candidate. If it is there with the same size and modification time, it is just a copy and doesn't count. If it changed, the change is handled first, because the item may be a replaced photo (below).
-- **It is a move** when there is exactly one candidate, and exactly one provisional item that isn't missing has the fingerprint. The candidate takes over the new path and technical details, keeps its ID, color label, date added and random key, and the provisional item is removed, all in one transaction.
+- **It is a move** when there is exactly one candidate, and exactly one provisional item that isn't missing has the fingerprint. The candidate takes over the new path and technical details, keeps its ID, color label and date added, and the provisional item is removed, all in one transaction.
 - If only the new item has a color label, the kept item takes it over. If both have different labels, they aren't matched and both stay.
 - Without exactly one match, the new items become ordinary ones.
 - **A labeled photo that was replaced can be followed too.** If the file of a present item with a color label changed and its capture date is now a different one, it may be another photo with a repeated camera name. The item then remembers its earlier fingerprint. Unless both files have a capture date, it counts as an edit.
   - The item is a candidate for that fingerprint only if no missing item is one, and only for a provisional item with the same file name, ignoring case and Unicode form. The name keeps labels away from backups such as `IMG_0001.JPG_original`, which exiftool leaves when it corrects dates.
-  - The two items then swap places in one transaction. The old item follows its photo with its ID, label, date added and random key. The provisional one takes over the new photo with its size, modification time, fingerprint and technical details, and stays provisional.
+  - The two items then swap places in one transaction. The old item follows its photo with its ID, label and date added. The provisional one takes over the new photo with its size, modification time, fingerprint and technical details, and stays provisional.
   - After several replacements, the first fingerprint stays, because the label belongs to that photo.
   - It is forgotten after the swap, when the item's own file has that fingerprint again, and when the user changes the item's color label, because they have then labeled the photo they see now.
   - If the item goes missing, it takes the earlier fingerprint back as its own.
@@ -84,7 +84,7 @@ Matching covers the whole library instead of one folder. It runs at the start of
 
 - **Two such names in one listing:** use one, and store the other spelling with it so the user can see the pair. Keep the spelling the catalog has, or else take the first in byte order. The job continues. The stored spelling is cleared once a listing no longer shows both.
 - **Only one name, but spelled differently than in the catalog:** it is the same path, because the share ignores case. Update the spelling, and treat the file or folder like one whose name didn't change. For a folder, also update the spelling of everything below it.
-- A rename keeps IDs, labels, dates added and random keys.
+- A rename keeps IDs, labels and dates added.
 
 ### 6. New folders and folders that aren't indexed
 

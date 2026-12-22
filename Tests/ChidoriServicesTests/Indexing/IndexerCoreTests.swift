@@ -354,7 +354,7 @@ import ChidoriServices
     let persisted = try catalog.database.mediaItems(inFolder: catalog.root.id)
     #expect(persisted.count == 2)
     let beforeResume = Dictionary(uniqueKeysWithValues: persisted.map { item in
-        (item.path.lastComponent, (item.id, item.randomKey, item.dateAdded))
+        (item.path.lastComponent, (item.id, item.dateAdded))
     })
 
     decoder.open()
@@ -367,8 +367,7 @@ import ChidoriServices
     for item in all {
         if let previous = beforeResume[item.path.lastComponent] {
             #expect(item.id == previous.0)
-            #expect(item.randomKey == previous.1)
-            #expect(item.dateAdded == previous.2)
+            #expect(item.dateAdded == previous.1)
         }
     }
     #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })

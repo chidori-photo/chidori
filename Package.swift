@@ -1,6 +1,5 @@
 // swift-tools-version: 6.2
-// Production package manifest for chidori. The M0 measurement package lives
-// separately in spikes/m0 and is never imported by these modules.
+// Package manifest for chidori.
 import PackageDescription
 
 let package = Package(

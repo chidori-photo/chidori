@@ -8,6 +8,12 @@ enum ThumbnailGridMetrics {
     static let defaultSide: Double = 160
     static let filmstripSide: Double = 152
 
+    /// Space in a cell around the thumbnail.
+    static let margin: Double = 4
+    /// The line with the name, and the one below it with label and state.
+    static let nameHeight: Double = 16
+    static let captionHeight: Double = 14
+
     /// Space around the grid's cells.
     static let gridInset: Double = 16
     /// The filmstrip's cells with 4 points above and below.
@@ -40,14 +46,17 @@ enum ThumbnailGridMetrics {
         }
     }
 
-    /// Cell footprint: an 8 pt horizontal margin and enough vertical room
-    /// for the thumbnail plus its two caption lines.
+    /// The size of a cell, whatever it shows: the thumbnail with a margin on
+    /// each side, and its two lines of text.
     static func cellSize(
         layout: ThumbnailGridViewLayout,
         requested: Double
     ) -> CGSize {
         let side = thumbnailSide(layout: layout, requested: requested)
-        return CGSize(width: side + 8, height: side + 38)
+        return CGSize(
+            width: side + 2 * margin,
+            height: side + 2 * margin + nameHeight + captionHeight
+        )
     }
 }
 

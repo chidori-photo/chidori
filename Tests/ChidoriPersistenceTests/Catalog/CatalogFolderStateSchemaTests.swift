@@ -107,7 +107,6 @@ private func draft(size: Int64) throws -> MediaItemDraft {
         folderID: 1,
         kind: .unsupported,
         path: try RelativePath("Library/IMG_0001.JPG"),
-        randomKey: try #require(RandomKey(9)),
         metadata: .unsupported,
         fileSize: size,
         modifiedAt: 2_000,
@@ -169,13 +168,16 @@ private func draft(size: Int64) throws -> MediaItemDraft {
 
 /// The connection check reads one file while the NAS may be failing, so finding
 /// one mustn't read the whole library.
-@Test func connectionCheckFindsAFileThroughTheRandomOrder() throws {
+@Test(arguments: [
+    (true, ["[2]", "[5, 9]", 1, 1], "SEARCH media_items USING INTEGER PRIMARY KEY (rowid=?)"),
+    (false, ["[2]", 5, 9, 1, 1], "SEARCH media_items USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)"),
+] as [(Bool, StatementArguments, String)])
+func connectionCheckFindsAFileByItsID(amongIDs: Bool, arguments: StatementArguments, search: String) throws {
     let database = try makeLibrary()
     let plan = try database.read { db in
-        try queryPlan(db, CatalogDatabase.presentItemPathSQL, arguments: ["[2]", 5, 9, 1, 1])
+        try queryPlan(db, CatalogDatabase.presentItemPathSQL(amongIDs: amongIDs), arguments: arguments)
     }
-    #expect(plan.first
-        == "SEARCH media_items USING INDEX idx_media_items_random_key (random_key>? AND random_key<?)")
+    #expect(plan.filter { $0.contains("media_items") } == [search])
     // SQLite runs a "correlated" subquery again for every item. The one for the
     // folders to leave out must run once, and only read those folders.
     #expect(!plan.contains { $0.contains("CORRELATED") }, "\(plan)")
@@ -184,15 +186,57 @@ private func draft(size: Int64) throws -> MediaItemDraft {
         "SEARCH folders USING INTEGER PRIMARY KEY (rowid=?)",
     ])
     #expect(plan.filter { $0.hasPrefix("SCAN") }.allSatisfy {
-        $0 == "SCAN excluded" || $0.hasPrefix("SCAN json_each")
+        $0 == "SCAN excluded" || $0.hasPrefix("SCAN json_each") || $0.hasPrefix("SCAN tried")
     }, "\(plan)")
+    #expect(!plan.contains { $0.contains("TEMP B-TREE") }, "\(plan)")
 }
 
-/// Items below the start are only read if there is none above it, and no item
-/// is read twice.
-@Test func connectionCheckSearchesEveryRandomKeyOnce() {
-    #expect(CatalogDatabase.randomKeyRanges(startingAt: 5) == [5...Int64.max, 0...4])
-    #expect(CatalogDatabase.randomKeyRanges(startingAt: 0) == [0...Int64.max])
+/// Adds items with these IDs to the folder A.
+private func addItems(_ ids: some Sequence<Int64>, to database: CatalogDatabase, isMissing: Bool = false) throws {
+    try database.write { db in
+        for id in ids {
+            try insertMediaItem(db, folderID: 2, displayName: "\(id).jpg", canonicalName: "\(id).jpg")
+            try db.execute(
+                sql: "UPDATE media_items SET id = ?, is_missing = ? WHERE id = ?",
+                arguments: [id, isMissing, db.lastInsertedRowID]
+            )
+        }
+    }
+}
+
+/// Files in a renamed folder are gone together and have neighboring IDs. If one
+/// of them came up most of the time, the three tries of a connection check could
+/// all fail although the NAS answers.
+@Test func connectionCheckDoesNotFavorTheFileAfterManyUnusableIDs() throws {
+    let database = try makeLibrary()
+    try addItems(1...50, to: database)
+    try addItems(4_001...5_000, to: database, isMissing: true)
+    try addItems(9_951...10_000, to: database)
+
+    var random = SplitMix64(seed: 1)
+    var counts: [String: Int] = [:]
+    for _ in 0..<500 {
+        let path = try #require(
+            try database.randomPresentItemPath(using: &random, outside: [], notDirectlyIn: nil))
+        counts[path.lastComponent, default: 0] += 1
+    }
+
+    // Each of the 100 files is due 5 times.
+    #expect(counts.count > 80)
+    #expect(counts.values.allSatisfy { $0 < 20 }, "\(counts)")
+}
+
+@Test(arguments: [1, 500_000, 1_000_000] as [Int64])
+func connectionCheckFindsTheOnlyFileAmongAMillionIDs(id: Int64) throws {
+    let database = try makeLibrary()
+    try addItems([1, 500_000, 1_000_000].filter { $0 != id }, to: database, isMissing: true)
+    try addItems([id], to: database)
+
+    var random = SplitMix64(seed: 1)
+    for _ in 0..<10 {
+        #expect(try database.randomPresentItemPath(using: &random, outside: [], notDirectlyIn: nil)?
+            .lastComponent == "\(id).jpg")
+    }
 }
 
 /// The window reads the pairs whenever it refreshes, so this mustn't read every

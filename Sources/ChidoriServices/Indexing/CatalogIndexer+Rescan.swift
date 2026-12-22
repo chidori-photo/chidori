@@ -23,7 +23,6 @@ private struct RescanHashingLimitReached: Error {}
 /// compared it; on a stop it is still saved with its fingerprint.
 private struct PreparedRescanItem {
     let resolved: CatalogIndexer.ResolvedMedia
-    let randomKey: RandomKey
     let dateAdded: Int64
     let draft: MediaItemDraft
 }
@@ -570,7 +569,6 @@ extension CatalogIndexer {
                                 folderID: folder.id,
                                 kind: resolved.kind,
                                 path: disk.path,
-                                randomKey: existing.randomKey,
                                 metadata: resolved.metadata,
                                 fileSize: disk.fileSize,
                                 modifiedAt: disk.modifiedAt,
@@ -587,7 +585,6 @@ extension CatalogIndexer {
                                 folderID: existing.folderID,
                                 kind: existing.kind,
                                 path: disk.path,
-                                randomKey: existing.randomKey,
                                 metadata: existing.metadata,
                                 fileSize: existing.fileSize,
                                 modifiedAt: existing.modifiedAt,
@@ -613,14 +610,12 @@ extension CatalogIndexer {
                             folder: folder,
                             connection: connection
                         )
-                        let randomKey = randomGenerator.nextRandomKey()
                         let dateAdded = clock.nowMilliseconds()
                         let draft = try MediaItemDraft(
                             volumeID: volume.id,
                             folderID: folder.id,
                             kind: resolved.kind,
                             path: disk.path,
-                            randomKey: randomKey,
                             metadata: resolved.metadata,
                             fileSize: disk.fileSize,
                             modifiedAt: disk.modifiedAt,
@@ -631,7 +626,6 @@ extension CatalogIndexer {
                         )
                         preparedNewByKey[key] = PreparedRescanItem(
                             resolved: resolved,
-                            randomKey: randomKey,
                             dateAdded: dateAdded,
                             draft: draft
                         )
@@ -746,7 +740,6 @@ extension CatalogIndexer {
                     folderID: folder.id,
                     kind: resolved.kind,
                     path: disk.path,
-                    randomKey: matched.randomKey,
                     metadata: resolved.metadata,
                     fileSize: disk.fileSize,
                     modifiedAt: disk.modifiedAt,
@@ -790,7 +783,6 @@ extension CatalogIndexer {
                         folderID: folder.id,
                         kind: resolved.kind,
                         path: disk.path,
-                        randomKey: existing.randomKey,
                         metadata: resolved.metadata,
                         fileSize: disk.fileSize,
                         modifiedAt: disk.modifiedAt,
@@ -831,11 +823,9 @@ extension CatalogIndexer {
                 }
             } else {
                 let resolved: ResolvedMedia
-                let randomKey: RandomKey
                 let dateAdded: Int64
                 if let prepared = preparedNewByKey[key] {
                     resolved = prepared.resolved
-                    randomKey = prepared.randomKey
                     dateAdded = prepared.dateAdded
                 } else {
                     resolved = try await resolveMedia(
@@ -844,7 +834,6 @@ extension CatalogIndexer {
                         folder: folder,
                         connection: connection
                     )
-                    randomKey = randomGenerator.nextRandomKey()
                     dateAdded = clock.nowMilliseconds()
                 }
                 drafts.append(try MediaItemDraft(
@@ -852,7 +841,6 @@ extension CatalogIndexer {
                     folderID: folder.id,
                     kind: resolved.kind,
                     path: disk.path,
-                    randomKey: randomKey,
                     metadata: resolved.metadata,
                     fileSize: disk.fileSize,
                     modifiedAt: disk.modifiedAt,

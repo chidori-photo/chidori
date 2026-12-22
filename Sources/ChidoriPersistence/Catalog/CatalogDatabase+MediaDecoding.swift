@@ -7,7 +7,7 @@ import ChidoriServices
 extension CatalogDatabase {
     /// The columns `decodeMediaItem` needs, for the `SELECT` of every item query.
     static let mediaItemColumns = """
-        id, folder_id, kind, display_name, canonical_name, random_key,
+        id, folder_id, kind, display_name, canonical_name,
         capture_date, width, height,
         orientation, duration_ms, codec, file_size, modified_at,
         date_added, quick_hash, is_missing, is_provisional, color_label, other_name
@@ -44,7 +44,6 @@ extension CatalogDatabase {
         let kindRaw: String = row["kind"]
         let displayName: String = row["display_name"]
         let canonicalName: String = row["canonical_name"]
-        let randomRaw: Int64 = row["random_key"]
         let captureDate: Int64? = row["capture_date"]
         let width: Int? = row["width"]
         let height: Int? = row["height"]
@@ -88,8 +87,7 @@ extension CatalogDatabase {
               path.displayPath == displayPath,
               path.canonicalKey == folder.path.canonicalKey + "/" + canonicalName,
               displayName == path.lastComponent,
-              let kind = MediaKind(rawValue: kindRaw),
-              let randomKey = RandomKey(randomRaw) else {
+              let kind = MediaKind(rawValue: kindRaw) else {
             throw CatalogError.invalidStoredData
         }
 
@@ -163,7 +161,6 @@ extension CatalogDatabase {
                 folderID: folder.id,
                 kind: kind,
                 path: path,
-                randomKey: randomKey,
                 metadata: metadata,
                 fileSize: fileSize,
                 modifiedAt: modifiedAt,

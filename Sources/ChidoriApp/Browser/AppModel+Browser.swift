@@ -48,7 +48,7 @@ extension AppModel {
         let sortRevisionAtStart = sortRevision
         selectedFolderIDs = selection ?? [folderID]
         selectedFolderID = folderID
-        if sortOrder == .random {
+        guard let storedOrder = sortOrder.stored else {
             // If this fails, it goes back to the folder from before by itself.
             if await showRandomOrder(of: folderID, settings: requestedShuffleSettings) {
                 await finishOpening(using: environment)
@@ -68,7 +68,7 @@ extension AppModel {
                 contents = try await Task.detached(priority: .userInitiated) {
                     try environment.getFolderContentsPage.execute(
                         folderID: folderID,
-                        sortOrder: sortOrder
+                        sortOrder: storedOrder
                     )
                 }.value
                 guard generation == selectionGeneration,
