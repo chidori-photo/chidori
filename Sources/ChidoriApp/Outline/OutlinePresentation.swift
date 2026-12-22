@@ -337,6 +337,28 @@ struct OutlineMenuItem {
     let action: @MainActor () -> Void
 }
 
+/// An `NSMenuItem` normally sends a message to a target object. This one is its
+/// own target and runs a closure.
+@MainActor
+private final class ClosureMenuItem: NSMenuItem {
+    private let run: @MainActor () -> Void
+
+    init(_ item: OutlineMenuItem) {
+        run = item.action
+        super.init(title: item.title, action: #selector(choose), keyEquivalent: "")
+        target = self
+        isEnabled = item.isEnabled
+    }
+
+    required init(coder: NSCoder) {
+        fatalError("Menu items are only made in code")
+    }
+
+    @objc private func choose() {
+        run()
+    }
+}
+
 /// Scroll view that reports layout changes so the outline column can fill the
 /// pane or widen for deep trees while horizontal scrolling stays available.
 @MainActor
@@ -354,7 +376,7 @@ final class OutlineScrollView: NSScrollView {
 /// Keeping this controller outside the SwiftUI wrapper makes expansion,
 /// selection and cell behavior testable without rendering a window.
 @MainActor
-final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
+final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate {
     private let outlineScrollView = OutlineScrollView()
     let outlineView = NSOutlineView()
 
@@ -394,8 +416,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// doesn't lower it before the next reload.
     private var maxDepth = 0
     private var hasAppliedInitialNodes = false
-    private var hasSyncedBindingSelection = false
-    private var lastSyncedBindingSelection: ID?
+    /// The selection of the SwiftUI binding, or nil if the tree doesn't show any of
+    /// it yet.
+    private var syncedSelection: [ID]?
     private var isApplyingState = false
     private var requiredColumnWidth: CGFloat {
         max(260, 220 + CGFloat(maxDepth) * OutlinePresentationMetrics.indentationPerLevel)
@@ -417,11 +440,15 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         outlineView.indentationPerLevel = OutlinePresentationMetrics.indentationPerLevel
         outlineView.columnAutoresizingStyle = .noColumnAutoresizing
         outlineView.selectionHighlightStyle = .regular
-        outlineView.allowsMultipleSelection = false
+        outlineView.allowsMultipleSelection = true
         outlineView.allowsEmptySelection = true
         outlineView.autosaveExpandedItems = false
         outlineView.backgroundColor = .clear
         outlineView.usesAlternatingRowBackgroundColors = false
+        let menu = NSMenu()
+        // Asks `menuNeedsUpdate` for its items right before it opens.
+        menu.delegate = self
+        outlineView.menu = menu
         outlineView.dataSource = self
         outlineView.delegate = self
 
@@ -460,17 +487,12 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         box.children.map { maxDepth(of: $0) + 1 }.max() ?? 0
     }
 
-    var selectedID: ID? {
-        let row = outlineView.selectedRow
-        guard row >= 0,
-              let box = outlineView.item(atRow: row) as? OutlineNodeBox<ID> else {
-            return nil
-        }
-        return box.id
-    }
-
     /// The selected nodes from top to bottom.
-    var selectedIDs: [ID] { [selectedID].compactMap { $0 } }
+    var selectedIDs: [ID] {
+        outlineView.selectedRowIndexes.compactMap {
+            (outlineView.item(atRow: $0) as? OutlineNodeBox<ID>)?.id
+        }
+    }
 
     var visibleRowCount: Int {
         outlineView.numberOfRows
@@ -516,7 +538,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
 
     /// Replaces all boxes, then expands and selects the same nodes as before.
     private func reload(_ nodes: [OutlineNodeSnapshot<ID>]) {
-        let previousSelection = selectedID
+        let previousSelection = selectedIDs
         rootBoxes = nodes.map { OutlineNodeBox(node: $0) }
         boxesByID.removeAll(keepingCapacity: true)
         rootBoxes.forEach(register)
@@ -528,18 +550,14 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         expandAwaiting(rootBoxes)
         fitColumnWidth()
 
-        guard let previousSelection, let box = boxesByID[previousSelection] else {
-            outlineView.deselectAll(nil)
-            return
-        }
         // Reloading keeps the highlight without forcing a scroll: a user who
         // scrolled the tree away stays where they were.
-        let row = outlineView.row(forItem: box)
-        if row >= 0 {
-            outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-        } else {
-            outlineView.deselectAll(nil)
-        }
+        outlineView.selectRowIndexes(rows(of: previousSelection), byExtendingSelection: false)
+    }
+
+    /// The rows of those nodes that have one.
+    private func rows(of ids: [ID]) -> IndexSet {
+        IndexSet(ids.compactMap { row(for: $0) })
     }
 
     /// Changes only the rows that differ, so AppKit keeps the expansion and
@@ -779,58 +797,59 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     ///
     /// This lets a user collapse the branch containing the selected folder
     /// (AppKit deselects the hidden row) without the next layout pass reopening
-    /// the branch or scrolling back to the selection. An ID that is not in the
-    /// current snapshot is not cached, so it can apply when the node appears.
-    func syncSelectionFromBinding(_ id: ID?) {
-        if hasSyncedBindingSelection && lastSyncedBindingSelection == id {
-            return
-        }
-        if let id, boxesByID[id] == nil {
-            hasSyncedBindingSelection = false
-            lastSyncedBindingSelection = nil
-            setSelection(nil)
-            return
-        }
-        hasSyncedBindingSelection = true
-        lastSyncedBindingSelection = id
-        setSelection(id)
-    }
-
-    /// Takes over the selection of the SwiftUI binding.
+    /// the branch or scrolling back to the selection. If none of the IDs is in the
+    /// current snapshot, they aren't remembered, so they can apply when the nodes
+    /// appear.
     func syncSelectionFromBinding(_ ids: [ID]) {
-        syncSelectionFromBinding(ids.first)
-    }
-
-    func setSelection(_ ids: [ID]) {
-        setSelection(ids.first)
-    }
-
-    /// The menu for a right-click on a row, or an empty one.
-    func menu(forClickedRow row: Int) -> NSMenu {
-        NSMenu()
+        guard syncedSelection != ids else {
+            return
+        }
+        syncedSelection = ids.isEmpty || ids.contains { boxesByID[$0] != nil } ? ids : nil
+        setSelection(ids)
     }
 
     /// Updates selection in the outline without invoking the user callback.
-    func setSelection(_ id: ID?) {
+    func setSelection(_ ids: [ID]) {
         let previousState = isApplyingState
         isApplyingState = true
         defer { isApplyingState = previousState }
-        guard let id, let box = boxesByID[id] else {
-            if outlineView.selectedRow >= 0 {
-                outlineView.deselectAll(nil)
-            }
+        for id in ids {
+            boxesByID[id].map(expandAncestors)
+        }
+        let rows = rows(of: ids)
+        guard outlineView.selectedRowIndexes != rows else {
             return
         }
-        expandAncestors(of: box)
-        let row = outlineView.row(forItem: box)
-        guard row >= 0 else {
-            return
+        outlineView.selectRowIndexes(rows, byExtendingSelection: false)
+        if let first = rows.first {
+            outlineView.scrollRowToVisible(first)
         }
-        if outlineView.selectedRow == row {
-            return
+    }
+
+    /// The menu for a right-click on a row. As everywhere on the Mac, it is about
+    /// the whole selection if the row is part of it, and else only about the row.
+    /// Without a row, for example from the keyboard, it is about the selection.
+    func menu(forClickedRow row: Int) -> NSMenu {
+        let menu = NSMenu()
+        fill(menu, forClickedRow: row)
+        return menu
+    }
+
+    private func fill(_ menu: NSMenu, forClickedRow row: Int) {
+        menu.removeAllItems()
+        // Otherwise AppKit decides by itself which items are enabled.
+        menu.autoenablesItems = false
+        var ids = selectedIDs
+        if let clicked = (outlineView.item(atRow: row) as? OutlineNodeBox<ID>)?.id, !ids.contains(clicked) {
+            ids = [clicked]
         }
-        outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-        outlineView.scrollRowToVisible(row)
+        for item in ids.isEmpty ? [] : menuItems?(ids) ?? [] {
+            menu.addItem(ClosureMenuItem(item))
+        }
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        fill(menu, forClickedRow: outlineView.clickedRow)
     }
 
     func setExpanded(_ expanded: Bool, for id: ID) {
@@ -852,22 +871,20 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
     }
 
-    /// If the cached binding selection is present and visible but AppKit has
-    /// no selected row (for example after an ancestor was collapsed), select
-    /// it again without emitting a user callback or scrolling.
+    /// Selects nodes of the binding's selection again that lost their highlight
+    /// while they were hidden, without a user callback or scrolling.
     private func restoreBindingSelectionIfNeeded() {
-        guard hasSyncedBindingSelection,
-              let id = lastSyncedBindingSelection,
-              outlineView.selectedRow < 0,
-              let box = boxesByID[id] else {
+        guard let syncedSelection else {
             return
         }
-        let row = outlineView.row(forItem: box)
-        guard row >= 0 else {
+        let rows = rows(of: syncedSelection)
+        // If something else is selected, SwiftUI is about to pass it on.
+        guard rows != outlineView.selectedRowIndexes,
+              outlineView.selectedRowIndexes.isSubset(of: rows) else {
             return
         }
         isApplyingState = true
-        outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        outlineView.selectRowIndexes(rows, byExtendingSelection: false)
         isApplyingState = false
     }
 
@@ -961,10 +978,30 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
-        guard !isApplyingState else {
+        guard !isApplyingState, !hasOnlyHiddenSelection() else {
             return
         }
-        onSelectionChange?(selectedIDs)
+        let ids = selectedIDs
+        guard !ids.isEmpty else {
+            // A click on empty space. The grid still shows a folder, so the tree
+            // keeps showing which one.
+            restoreBindingSelectionIfNeeded()
+            return
+        }
+        onSelectionChange?(ids)
+    }
+
+    /// Whether the selection only lost nodes that a collapsed one hides. AppKit
+    /// deselects those by itself, so that isn't the user's choice.
+    private func hasOnlyHiddenSelection() -> Bool {
+        guard let syncedSelection else {
+            return false
+        }
+        let selected = Set(selectedIDs)
+        let lost = syncedSelection.filter { !selected.contains($0) }
+        return !lost.isEmpty
+            && selected.isSubset(of: syncedSelection)
+            && lost.allSatisfy { row(for: $0) == nil }
     }
 
     /// AppKit calls this for every expanded item, whether the user clicked its
@@ -1024,7 +1061,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         let controller = context.coordinator.controller
         wireCallbacks(controller)
         controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
-        controller.syncSelectionFromBinding(selection.wrappedValue.first)
+        controller.syncSelectionFromBinding(selection.wrappedValue)
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)
         return controller.scrollView
     }
@@ -1033,7 +1070,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         let controller = context.coordinator.controller
         wireCallbacks(controller)
         controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
-        controller.syncSelectionFromBinding(selection.wrappedValue.first)
+        controller.syncSelectionFromBinding(selection.wrappedValue)
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)
     }
 
