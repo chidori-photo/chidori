@@ -6,6 +6,16 @@ Guidance for coding agents working on chidori, a macOS app for browsing, labelin
 
 Current milestone status, completed work and open exit criteria live in [docs/ROADMAP.md](docs/ROADMAP.md); do not duplicate a status snapshot here. [PRODUCT.md](PRODUCT.md) owns what chidori is and isn't. Work follows the roadmap in order unless the maintainer redirects it. New ideas go to "Later" in the roadmap unless they replace something.
 
+## One user
+
+chidori has one user, the maintainer, on one Mac with one NAS and one catalog ([PRODUCT.md](PRODUCT.md) owns the boundary). Build, review and plan for that setup only:
+
+- **Choose the simplest thing that works there.** Don't add compatibility, upgrade paths, settings or error handling for other people, machines, NAS setups or old versions. Check how the real setup behaves instead of handling every case it might have.
+- **Resetting is a valid fix.** The thumbnail cache can always be deleted and rebuilt. Until the full library index that closes M1, the catalog can be too, so schema changes may rebuild tables or start over instead of migrating.
+- **Never lose the maintainer's work.** Ask before resetting a catalog that holds labels or other data added by hand, or an index that took hours to build. From the full index on, add migrations and back up the catalog before running a new one.
+
+This never relaxes the invariants, the protection of originals, or the accessibility floor.
+
 ## Read first
 
 | File | Owns |
