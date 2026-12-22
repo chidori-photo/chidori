@@ -4,6 +4,9 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
+// Steps for "Folder tree follows changes while the user browses" in
+// features/browsing/library-browser.feature.
+
 /// Where the array keeps its elements in memory. Two arrays share an address
 /// only while one is an unmodified copy of the other, so this tells a reused
 /// tree from an equal one that was built again.
