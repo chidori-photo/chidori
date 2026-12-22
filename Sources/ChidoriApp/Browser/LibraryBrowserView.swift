@@ -45,14 +45,14 @@ struct LibraryFolderListView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             Divider()
-            if model.folderRows.isEmpty {
+            if model.folderNodes.isEmpty {
                 Text("No folders yet")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 OutlineTreeView(
-                    nodes: LibraryFolderOutline.nodes(from: model.folderRows),
+                    nodes: model.folderNodes,
                     selection: selection,
                     accessibilityLabel: "Folders"
                 )

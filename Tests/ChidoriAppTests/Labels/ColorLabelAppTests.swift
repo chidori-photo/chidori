@@ -117,8 +117,7 @@ private func indexedLibraryWithPhoto() async throws -> (
     #expect(model.folderRows.first?.folder.colorLabel == .red)
     #expect(model.folderContents?.folder.colorLabel == .red)
     #expect(try environment.catalogStore.folder(id: rootID)?.colorLabel == .red)
-    let folderNodes = LibraryFolderOutline.nodes(from: model.folderRows)
-    #expect(folderNodes.first?.detail == "Indexed · Red label")
+    #expect(model.folderNodes.first?.detail == "Indexed · Red label")
 
     await model.setSelectedItemLabel(.blue)
     #expect(model.labelError == nil)

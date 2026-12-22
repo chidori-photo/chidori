@@ -200,6 +200,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// when requested, and a root that was marked expanded while still a leaf
     /// stays expanded once children are discovered.
     func setNodes(_ nodes: [OutlineNodeSnapshot<ID>], initiallyExpandsRoot: Bool = true) {
+        // Cheap when the caller passes the array it passed before: Swift
+        // first checks whether both arrays share their storage, and only
+        // compares the nodes if they don't.
         if lastNodes == nodes {
             return
         }
