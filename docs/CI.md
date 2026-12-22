@@ -60,12 +60,10 @@ The checks run `changed-paths.sh`, `check-pr-title.sh` and `red-first.sh` from `
 
 ## Local commands
 
+[AGENTS.md](../AGENTS.md#commands) lists the everyday recipes. These check single parts of the merge gate:
+
 | Command | Does |
 |---|---|
-| `just check` | Build and test the production package |
-| `just local-check [rev]` | Check a pull request's commit and post the required `Local check` status |
-| `just check-pr-title "<title>"` | Validate a Conventional Commit PR title |
-| `just lint-workflows` | Lint GitHub Actions workflows with actionlint and zizmor |
-| `just test-scripts` | Test the scripts in `scripts/` |
-| `just red-first [base]` | Verify the branch's first commit is a runtime-failing `test:` commit |
+| `just check-pr-title "<title>"` | Validate a pull request title |
+| `just red-first [base]` | Verify that the branch's first commit is a `test:` commit that fails at run time |
 | `just changed-paths [base] [head]` | Print `true` for a docs-only commit range, else `false` |
