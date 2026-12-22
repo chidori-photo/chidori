@@ -6,7 +6,7 @@ Feature: Add root folder
     Given a new local catalog
     When the startup shell finishes loading
     Then it shows a quiet empty state asking for the root folder
-    And the primary action is Choose Folder...
+    And the primary action is Choose Folder…
 
   @ui
   Scenario: Choosing a folder on a mounted volume adds the root

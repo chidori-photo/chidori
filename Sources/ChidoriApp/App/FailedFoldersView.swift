@@ -1,13 +1,10 @@
 import SwiftUI
 import ChidoriDomain
 
-/// The folders that couldn't be read, why, and a way to try them again.
+/// The folders that couldn't be read, and why. The status bar offers to try
+/// them again.
 struct FailedFoldersView: View {
     let folders: [Folder]
-    /// Tries the folders again, or nil while an index job is active: only one
-    /// job can be, and resuming it leaves these folders out.
-    let retry: (() -> Void)?
-    let isRetryDisabled: Bool
 
     // A `List` with a selection can be reached with Tab and read with the arrow
     // keys. The selection does nothing else.
@@ -40,15 +37,6 @@ struct FailedFoldersView: View {
             // A list has no height of its own, so show up to four rows.
             .frame(height: rowHeight * CGFloat(min(folders.count, 4)) + 8)
             .accessibilityLabel("Folders that couldn't be read")
-            if let retry {
-                Button("Retry Failed Folders", action: retry)
-                    .controlSize(.large)
-                    .disabled(isRetryDisabled)
-                    .keyboardShortcut("r", modifiers: .command)
-                    .help("Try to index these folders again (⌘R)")
-                    .accessibilityLabel("Retry Failed Folders")
-                    .accessibilityHint("Indexes the folders that couldn't be read, and their subfolders.")
-            }
         }
         .frame(maxWidth: 560, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -56,21 +44,8 @@ struct FailedFoldersView: View {
 }
 
 #if DEBUG
-#Preview("Failed folders, retry offered") {
-    FailedFoldersView(
-        folders: PreviewFixtures.failedFolders(),
-        retry: {},
-        isRetryDisabled: false
-    )
-    .padding(24)
-}
-
-#Preview("Failed folders while a job is active") {
-    FailedFoldersView(
-        folders: PreviewFixtures.failedFolders(),
-        retry: nil,
-        isRetryDisabled: false
-    )
-    .padding(24)
+#Preview("Failed folders") {
+    FailedFoldersView(folders: PreviewFixtures.failedFolders())
+        .padding(24)
 }
 #endif

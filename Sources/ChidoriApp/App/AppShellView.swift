@@ -138,7 +138,7 @@ enum LibrarySummaryText {
             case .queued:
                 return "\(summary), indexing queued"
             case .interrupted:
-                return "\(summary), indexing interrupted"
+                return "\(summary), indexing paused"
             case .completed:
                 break
             }
@@ -160,17 +160,17 @@ enum LibrarySummaryText {
             : "Not indexed yet. Index this folder to see its photos."
     }
 
-    static func jobStatusText(_ job: IndexJob) -> String {
-        switch job.status {
-        case .queued:
-            return "Indexing is queued."
-        case .running:
-            return "Indexing is running."
-        case .interrupted:
-            return "Indexing is paused. Resume to continue where it stopped."
-        case .completed:
-            return "Indexing is complete."
+    /// One line for the folders and names that need attention, or nil when there
+    /// are none. The details list them.
+    static func problemsText(_ coverage: IndexCoverage) -> String? {
+        var problems: [String] = []
+        if !coverage.failedFolders.isEmpty {
+            problems.append(failedFoldersText(count: coverage.failedFolders.count))
         }
+        if !coverage.nameConflicts.isEmpty {
+            problems.append(nameConflictsText(count: coverage.nameConflicts.count))
+        }
+        return problems.isEmpty ? nil : problems.joined(separator: " · ")
     }
 
     static func failedFoldersText(count: Int) -> String {
@@ -221,8 +221,8 @@ enum LibrarySummaryText {
             + "Its other spelling is \(conflict.otherName)\(identicalLookText(conflict))."
     }
 
-    static func volumeText(_ status: VolumeStatus) -> String {
-        switch status.availability {
+    static func volumeText(_ availability: VolumeAvailability) -> String {
+        switch availability {
         case .available:
             return "Volume available"
         case .unavailable:
@@ -288,7 +288,7 @@ private struct AddRootFolderView: View {
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: 420)
-            Button("Choose Folder...") {
+            Button("Choose Folder…") {
                 Task { await model.addRootFolder() }
             }
             .buttonStyle(.borderedProminent)
@@ -320,7 +320,7 @@ private struct LibraryWorkspaceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            LibrarySummaryPane(model: model, snapshot: snapshot, error: error)
+            LibraryStatusBar(model: model, snapshot: snapshot, error: error)
             Divider()
             HSplitView {
                 LibraryFolderListView(model: model)
@@ -333,227 +333,15 @@ private struct LibraryWorkspaceView: View {
     }
 }
 
-private struct LibrarySummaryPane: View {
-    let model: AppModel
-    let snapshot: LibrarySnapshot
-    let error: AppModel.RootFolderActionError?
-    @State private var isConfirmingAbandon = false
-    @State private var actionToConfirm: LibraryIndexAction?
-
-    private var volumeAvailable: Bool {
-        snapshot.volumeStatus?.availability != .unavailable
-    }
-
-    private var actionsDisabled: Bool {
-        model.isIndexing
-            || model.isRescanning
-            || model.isChoosingIndexFolders
-            || model.isAddingRootFolder
-            || !volumeAvailable
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(snapshot.rootFolder?.path.displayPath ?? "Library")
-                    .font(.title2.weight(.semibold))
-                if let status = snapshot.volumeStatus {
-                    Text(LibrarySummaryText.volumeText(status))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if let coverage = snapshot.coverage {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Index Coverage")
-                        .font(.headline)
-                    Text(LibrarySummaryText.coverageText(coverage))
-                        .font(.callout)
-                        .monospacedDigit()
-                    Text(LibrarySummaryText.coverageDetails(coverage))
-                        .font(.callout)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel(LibrarySummaryText.coverageDetails(coverage))
-                    if let job = coverage.activeJob {
-                        if model.isIndexing {
-                            HStack(spacing: 8) {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .accessibilityLabel("Indexing in progress")
-                                Text("Indexing is running.")
-                                    .font(.callout)
-                                    .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            Text(LibrarySummaryText.jobStatusText(job))
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .padding(16)
-                .frame(maxWidth: 560, alignment: .leading)
-                .background(.quaternary.opacity(0.35), in: Rectangle())
-                .overlay(Rectangle().strokeBorder(.separator, lineWidth: 1))
-                .accessibilityElement(children: .contain)
-
-                if !coverage.failedFolders.isEmpty || !coverage.nameConflicts.isEmpty {
-                    // Side by side, because the pane doesn't scroll and must
-                    // leave room for the browser below it.
-                    HStack(alignment: .top, spacing: 24) {
-                        if !coverage.failedFolders.isEmpty {
-                            FailedFoldersView(
-                                folders: coverage.failedFolders,
-                                retry: coverage.activeJob == nil
-                                    ? { Task { await model.retryFailedFolders() } }
-                                    : nil,
-                                isRetryDisabled: actionsDisabled
-                            )
-                        }
-                        if !coverage.nameConflicts.isEmpty {
-                            NameConflictsView(conflicts: coverage.nameConflicts)
-                        }
-                    }
-                }
-
-                controls(for: coverage)
-            }
-
-            if let error {
-                Text(error.userMessage)
-                    .font(.callout)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: 560, alignment: .leading)
-                    .accessibilityLabel(error.userMessage)
-            }
-            if let indexingError = model.indexingError {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(indexingError.userMessage)
-                        .font(.callout)
-                        .multilineTextAlignment(.leading)
-                        .accessibilityLabel(indexingError.userMessage)
-                    Button("Dismiss") {
-                        model.dismissIndexingError()
-                    }
-                    // `.cancelAction` is the Escape key. Tab reaches buttons
-                    // only when Keyboard Navigation is on in System Settings.
-                    .keyboardShortcut(.cancelAction)
-                    .help("Dismiss this message (Esc)")
-                    .accessibilityLabel("Dismiss Indexing Message")
-                }
-                .frame(maxWidth: 560, alignment: .leading)
-            }
-            if let rescanError = model.rescanError {
-                Text(rescanError.userMessage)
-                    .font(.callout)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: 560, alignment: .leading)
-                    .accessibilityLabel(rescanError.userMessage)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .padding(24)
-        .accessibilityElement(children: .contain)
-    }
-
-    @ViewBuilder
-    private func controls(for coverage: IndexCoverage) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if model.isIndexing {
-                Button("Pause Indexing") {
-                    model.cancelIndexing()
-                }
-                .controlSize(.large)
-                .accessibilityLabel("Pause Indexing")
-                .accessibilityHint("Stops indexing so that you can resume it later.")
-            } else if model.isRescanning {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityLabel("Checking folders for changes")
-                    Text("Checking folders for changes.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-            } else if let job = coverage.activeJob {
-                Button("Resume Indexing") {
-                    Task { await model.resumeIndexing() }
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(actionsDisabled)
-                .accessibilityLabel("Resume Indexing")
-                .accessibilityHint("Continues the queued or paused index job without changing its scope.")
-                // Works without the volume too, because it only changes the
-                // catalog.
-                Button("Abandon Indexing…") {
-                    isConfirmingAbandon = true
-                }
-                .confirmationDialog("Abandon indexing?", isPresented: $isConfirmingAbandon) {
-                    Button("Abandon Indexing", role: .destructive) {
-                        Task { await model.abandonIndexing() }
-                    }
-                } message: {
-                    Text("You can't resume this job afterwards. What is already indexed stays.")
-                }
-                .controlSize(.large)
-                .keyboardShortcut(.delete, modifiers: [.command, .shift])
-                .help("Stop for good and keep what is already indexed (⇧⌘⌫)")
-                .accessibilityLabel("Abandon Indexing")
-                .accessibilityHint("Removes the queued or paused index job so that you can index other folders. What is already indexed stays.")
-                if job.status == .running {
-                    Text("A previous indexing run did not finish cleanly. Resume recovers it safely.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                let actions = LibraryIndexActions(coverage: coverage)
-                HStack(spacing: 8) {
-                    button(for: actions.primary)
-                        .buttonStyle(.borderedProminent)
-                    Menu("More") {
-                        ForEach(actions.more, id: \.self) { action in
-                            button(for: action)
-                        }
-                    }
-                    .fixedSize()
-                    .accessibilityLabel("More Index Actions")
-                }
-                .controlSize(.large)
-                .disabled(actionsDisabled)
-                .confirmsWholeLibrary($actionToConfirm, model: model)
-            }
-            if !volumeAvailable && !model.isIndexing {
-                Text("Mount the volume in Finder before indexing.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Button("Check Volume Again") {
-                    Task { await model.refreshLibrary() }
-                }
-                .controlSize(.large)
-                .accessibilityLabel("Check Volume Again")
-                .accessibilityHint("Reloads whether the root volume is mounted.")
-            }
-        }
-    }
-}
-
-extension LibrarySummaryPane {
-    private func button(for action: LibraryIndexAction) -> some View {
-        Button(action.title) {
-            if action.needsConfirmation {
-                actionToConfirm = action
-            } else {
-                Task { await action.perform(on: model) }
-            }
-        }
-        .accessibilityHint(action.accessibilityHint)
-    }
-}
-
 #if DEBUG
+#Preview("Nothing indexed") {
+    AppShellView(model: PreviewFixtures.makeNotIndexedModel())
+}
+
+#Preview("Volume not mounted") {
+    AppShellView(model: PreviewFixtures.makeNotIndexedModel(volume: .unavailable))
+}
+
 #Preview("Library workspace") {
     AppShellView(model: PreviewFixtures.makeModel())
 }
