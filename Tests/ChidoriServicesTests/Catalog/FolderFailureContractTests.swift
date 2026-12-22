@@ -146,6 +146,45 @@ func failedFolderIsLeftOutUntilTheNextJob(kind: CatalogKind) throws {
 }
 
 @Test(arguments: CatalogKind.allCases)
+func oneFailedFolderCanBeRetriedAlone(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    let first = try library.add("Library/First", .notIndexed)
+    let inner = try library.add("Library/First/Inner", in: first)
+    let second = try library.add("Library/Second", .notIndexed)
+    try library.queue(.everything)
+    _ = try catalog.startNextIndexJob()
+    _ = try catalog.markFolderIndexed(folderID: library.root.id, checkedAt: 1)
+    for id in [first, second] {
+        _ = try catalog.recordFolderFailure(folderID: id, failure: .timedOut)
+    }
+    _ = try catalog.completeActiveIndexJob()
+
+    let choose = ChooseIndexScope(store: catalog, writer: catalog)
+    let retried = try #require(try choose.executeFailed(onlyFolderID: first))
+    #expect(retried.changes.map(\.folderID) == [first, inner])
+    #expect(try library.failure(first) == nil)
+    #expect(try library.failure(second) == .timedOut)
+}
+
+@Test(arguments: CatalogKind.allCases)
+func aFolderThatDidNotFailIsNotRetried(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    let bad = try library.add("Library/Bad")
+    let fine = try library.add("Library/Fine")
+    try library.queue(.folders([bad]))
+    _ = try catalog.startNextIndexJob()
+    _ = try catalog.recordFolderFailure(folderID: bad, failure: .timedOut)
+    _ = try catalog.completeActiveIndexJob()
+
+    let choose = ChooseIndexScope(store: catalog, writer: catalog)
+    #expect(try choose.executeFailed(onlyFolderID: fine) == nil)
+    #expect(try catalog.activeIndexJob() == nil)
+    #expect(try library.failure(bad) == .timedOut)
+}
+
+@Test(arguments: CatalogKind.allCases)
 func retryingWithoutFailedFoldersQueuesNothing(kind: CatalogKind) throws {
     let library = try Library(kind)
     let choose = ChooseIndexScope(store: library.catalog, writer: library.catalog)

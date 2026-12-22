@@ -39,8 +39,10 @@ public struct ChooseIndexScope: Sendable {
 
     /// Queues the folders that couldn't be read, and what was skipped inside
     /// them. Returns nil without queueing when no folder failed.
-    public func executeFailed() throws -> IndexScopePlan? {
+    /// With `onlyFolderID`, the other failed folders keep waiting.
+    public func executeFailed(onlyFolderID: Int64? = nil) throws -> IndexScopePlan? {
         let failed = try store.failedFolders()
+            .filter { onlyFolderID == nil || $0.id == onlyFolderID }
         guard !failed.isEmpty else {
             return nil
         }

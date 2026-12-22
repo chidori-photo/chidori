@@ -249,6 +249,29 @@ enum LibrarySummaryText {
         }
     }
 
+    /// Why a folder's button is disabled while a job is active.
+    static func waitForJobText(isIndexing: Bool, hasFailed: Bool) -> String {
+        if isIndexing {
+            let action = hasFailed ? "Try this folder again" : "Index this folder"
+            return "Indexing is in progress. \(action) after the active job finishes."
+        }
+        let action = hasFailed ? "trying this folder again" : "indexing this folder"
+        return "Finish or abandon the active index job before \(action)."
+    }
+
+    /// Shown in a folder that couldn't be read.
+    static func failureNotice(_ failure: FolderFailure, showsItems: Bool) -> String {
+        let notice = switch failure {
+        case .permissionDenied:
+            "chidori has no permission to open this folder. Change its permissions on the NAS, then try again."
+        case .unreadable:
+            "This folder couldn't be read. It may have been moved, renamed or damaged. Check it on the NAS, then try again."
+        case .timedOut:
+            "This folder took too long to answer. Wait until the NAS is less busy, then try again."
+        }
+        return showsItems ? "\(notice) The photos below were indexed earlier." : notice
+    }
+
     /// What VoiceOver reads for one folder in the list of failed folders.
     static func failedFolderLabel(_ folder: Folder) -> String {
         guard let failure = folder.failure else {
@@ -292,7 +315,10 @@ enum LibrarySummaryText {
     }
 
     static func folderStateText(_ folder: Folder) -> String {
-        folder.isMissing ? "Missing" : folderStateText(folder.indexState)
+        if folder.isMissing {
+            return "Missing"
+        }
+        return folder.failure == nil ? folderStateText(folder.indexState) : "Couldn't be read"
     }
 
     static func folderStateText(_ state: IndexState) -> String {
