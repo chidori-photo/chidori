@@ -1,4 +1,4 @@
-# 0017: Folder states, missing files and schema v8
+# 0017: Folder states, missing files and the catalog schema
 
 - **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7).
 - **Date:** 2026-12-22

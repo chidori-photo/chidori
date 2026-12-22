@@ -6,7 +6,7 @@
 ## Decision
 
 - **Paths keep two forms.** Preserve the original spelling of every path and file name for display and disk operations; never silently rewrite names on disk. Store a canonical comparison key built from Unicode NFC plus locale-independent case folding, with normalized path separators.
-- **Identity uses the canonical key.** Uniqueness is enforced on `(volume_id, canonical_key)`, so identity is consistent whether a share is case-sensitive or not. Case-only or normalization-only collisions are explicit conflicts, never silently merged or overwritten.
+- **Identity uses the canonical key.** Uniqueness is enforced on `(volume_id, canonical_key)` for folders and on the folder and the item's canonical name for media items (#177), so identity is consistent whether a share is case-sensitive or not. Case-only or normalization-only collisions are explicit conflicts, never silently merged or overwritten.
 - **Case-only renames** are planned explicitly by the v0.3 move/rename planner rather than handled as an ordinary overwrite.
 - **Keywords** use the same NFC plus case-fold normalization for lookup and autocomplete, but names are never identity: duplicate sibling names are allowed and every keyword operation targets its ID.
 - **Tests:** NFD versus NFC names, CJK, emoji, and case-only names; normalization is idempotent.
