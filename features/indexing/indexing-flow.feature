@@ -47,6 +47,12 @@ Feature: Start and control indexing
     Then I see that indexing paused because of them
     And I can resume to continue with the other folders
 
+  @persistence
+  Scenario: Browsing doesn't wait for indexing
+    Given chidori is saving photos it has just indexed
+    When I open a folder
+    Then I see its contents at once, as they were last saved
+
   @ui
   Scenario: Abandoning a paused job
     Given indexing is paused
