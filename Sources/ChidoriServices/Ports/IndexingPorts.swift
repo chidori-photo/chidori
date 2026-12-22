@@ -63,7 +63,7 @@ extension FolderFailure {
         switch error {
         case IndexingError.fileSystemFailure(_, .permissionDenied):
             self = .permissionDenied
-        case IndexingError.fileSystemFailure, CatalogError.pathCollision:
+        case IndexingError.fileSystemFailure:
             self = .unreadable
         default:
             return nil

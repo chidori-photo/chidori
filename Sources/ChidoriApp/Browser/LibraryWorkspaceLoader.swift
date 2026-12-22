@@ -148,8 +148,8 @@ enum LibraryWorkspaceLoader {
             selection = rows.first(where: { $0.depth == 0 })?.folder.id
                 ?? rows.first?.folder.id
         }
-        let selectedState = selection.flatMap { id in
-            rows.first(where: { $0.folder.id == id })?.folder.indexState
+        let selectedFolder = selection.flatMap { id in
+            rows.first(where: { $0.folder.id == id })?.folder
         }
         let shouldLoadContents: Bool
         if refresh.contains(.contents) {
@@ -157,9 +157,12 @@ enum LibraryWorkspaceLoader {
         } else if let previousContents, let selection,
                   previousContents.folder.id == selection,
                   previousContents.folder.indexState == .indexed,
-                  selectedState == .indexed {
+                  let selectedFolder,
+                  selectedFolder.indexState == .indexed,
+                  selectedFolder.path.hasSameDisplaySpelling(as: previousContents.folder.path) {
             // Another folder finished: this indexed folder's contents are
             // unchanged, so avoid re-decoding a potentially large item list.
+            // With a new spelling of its path, its items have new paths too.
             shouldLoadContents = false
         } else {
             shouldLoadContents = true

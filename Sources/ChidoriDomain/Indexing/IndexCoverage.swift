@@ -2,10 +2,12 @@
 ///
 /// Counts come from persisted folder index states plus the catalog's active
 /// index job, if any. Missing folders aren't counted. `failedFolders` are the
-/// ones indexing couldn't read; they are also counted under their state. Coverage is partial while any folder is not indexed, and
-/// complete only when every folder is indexed and no queued, running or
-/// interrupted job remains. Invalid counts, an overflowing total, or a job
-/// belonging to another root cannot be represented.
+/// ones indexing couldn't read; they are also counted under their state.
+/// `nameConflicts` are the names that exist in two spellings. Coverage is
+/// partial while any folder is not indexed, and complete only when every folder
+/// is indexed and no queued, running or interrupted job remains. Invalid counts,
+/// an overflowing total, or a job belonging to another root cannot be
+/// represented.
 public struct IndexCoverage: Equatable, Sendable {
     public let rootID: Int64
     public let indexedFolderCount: Int
@@ -14,6 +16,7 @@ public struct IndexCoverage: Equatable, Sendable {
     public let notIndexedFolderCount: Int
     public let activeJob: IndexJob?
     public let failedFolders: [Folder]
+    public let nameConflicts: [NameConflict]
 
     public init(
         rootID: Int64,
@@ -22,7 +25,8 @@ public struct IndexCoverage: Equatable, Sendable {
         staleFolderCount: Int,
         notIndexedFolderCount: Int,
         activeJob: IndexJob?,
-        failedFolders: [Folder] = []
+        failedFolders: [Folder] = [],
+        nameConflicts: [NameConflict] = []
     ) throws {
         guard rootID > 0,
               indexedFolderCount >= 0,
@@ -52,6 +56,7 @@ public struct IndexCoverage: Equatable, Sendable {
         self.notIndexedFolderCount = notIndexedFolderCount
         self.activeJob = activeJob
         self.failedFolders = failedFolders
+        self.nameConflicts = nameConflicts
     }
 
     /// Total known folders across all index states.

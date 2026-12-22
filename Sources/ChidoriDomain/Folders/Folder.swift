@@ -9,7 +9,7 @@ public struct Folder: Hashable, Sendable {
     public let id: Int64
     public let volumeID: Int64
     public let parentID: Int64?
-    public let path: RelativePath
+    public private(set) var path: RelativePath
     public private(set) var indexState: IndexState
     public private(set) var colorLabel: Label?
     /// When indexing last finished the folder, in milliseconds since the Unix
@@ -19,6 +19,9 @@ public struct Folder: Hashable, Sendable {
     public private(set) var failure: FolderFailure?
     /// Whether the folder is gone from the NAS.
     public let isMissing: Bool
+    /// A second name for this folder in its parent's last listing, which differs
+    /// only by case or Unicode form. Nil if there was just one.
+    public private(set) var otherName: String?
 
     public init(
         id: Int64,
@@ -29,7 +32,8 @@ public struct Folder: Hashable, Sendable {
         colorLabel: Label? = nil,
         lastCheckedAt: Int64? = nil,
         failure: FolderFailure? = nil,
-        isMissing: Bool = false
+        isMissing: Bool = false,
+        otherName: String? = nil
     ) {
         self.id = id
         self.volumeID = volumeID
@@ -40,11 +44,29 @@ public struct Folder: Hashable, Sendable {
         self.lastCheckedAt = lastCheckedAt
         self.failure = failure
         self.isMissing = isMissing
+        self.otherName = otherName
     }
 
     /// Applies a color label change; nil clears the label.
     public mutating func setColorLabel(_ label: Label?) {
         colorLabel = label
+    }
+
+    /// Whether a listing that shows `path` and `otherName` would change nothing
+    /// about this folder's names. Unlike `==`, it tells Unicode forms apart.
+    public func isListed(as path: RelativePath, otherName: String?) -> Bool {
+        self.path.hasSameDisplaySpelling(as: path)
+            && RelativePath.isSameSpelling(self.otherName, otherName)
+    }
+
+    /// Takes over the folder's names from a listing of its parent. The path may
+    /// only be spelled differently; another path would be another folder.
+    public mutating func updateNames(path: RelativePath, otherName: String?) throws {
+        guard path.canonicalKey == self.path.canonicalKey else {
+            throw CatalogError.invalidFolder
+        }
+        self.path = path
+        self.otherName = otherName
     }
 
     /// The folder name shown in the UI: the last component of its path.

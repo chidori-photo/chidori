@@ -107,9 +107,17 @@ public struct RelativePath: Hashable, Sendable {
     ///
     /// Swift's `String ==` uses Unicode canonical equivalence, so NFC and NFD
     /// spellings compare equal even though they are distinct file names on a
-    /// case-sensitive volume. Identity collision checks need exact scalars.
+    /// case-sensitive volume. Noticing a new spelling needs exact scalars.
     public func hasSameDisplaySpelling(as other: RelativePath) -> Bool {
         Self.scalarEqual(displayPath, other.displayPath)
+    }
+
+    /// Compares two optional names by code points, like `hasSameDisplaySpelling`.
+    static func isSameSpelling(_ lhs: String?, _ rhs: String?) -> Bool {
+        guard let lhs, let rhs else {
+            return lhs == nil && rhs == nil
+        }
+        return scalarEqual(lhs, rhs)
     }
 
     private static func scalarEqual(_ lhs: String, _ rhs: String) -> Bool {

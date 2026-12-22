@@ -11,19 +11,22 @@ extension FakeCatalog {
         volumeID: Int64,
         parentID: Int64?,
         path: RelativePath,
+        otherName: String?,
         indexState: IndexState
     ) throws -> Folder {
         if var existing = storedFolders.values.first(where: {
             $0.volumeID == volumeID && $0.path.canonicalKey == path.canonicalKey
         }) {
-            guard existing.path.hasSameDisplaySpelling(as: path) else {
-                throw CatalogError.pathCollision(
-                    volumeID: volumeID,
-                    canonicalKey: path.canonicalKey
-                )
-            }
             guard existing.parentID == parentID else {
                 throw CatalogError.invalidFolder
+            }
+            if !existing.isListed(as: path, otherName: otherName) {
+                if !existing.path.hasSameDisplaySpelling(as: path) {
+                    try requireParent(id: parentID, of: path, volumeID: volumeID)
+                }
+                try existing.updateNames(path: path, otherName: otherName)
+                storedFolders[existing.id] = existing
+                try respellEverything(below: existing)
             }
             // Existing discovery is idempotent and never resets index state,
             // but an index job also indexes a folder that was only listed.
@@ -36,26 +39,48 @@ extension FakeCatalog {
             }
             return existing
         }
-        guard let parentID else {
-            throw CatalogError.invalidFolder
-        }
-        guard let parent = storedFolders[parentID] else {
-            throw CatalogError.folderNotFound(parentID)
-        }
-        guard parent.volumeID == volumeID,
-              path.isDirectChild(of: parent.path) else {
-            throw CatalogError.invalidFolder
-        }
+        try requireParent(id: parentID, of: path, volumeID: volumeID)
         let folder = Folder(
             id: nextFolderID,
             volumeID: volumeID,
             parentID: parentID,
             path: path,
-            indexState: indexState
+            indexState: indexState,
+            otherName: otherName
         )
         nextFolderID += 1
         storedFolders[folder.id] = folder
         return folder
+    }
+
+    private func requireParent(id: Int64?, of path: RelativePath, volumeID: Int64) throws {
+        guard let id else {
+            throw CatalogError.invalidFolder
+        }
+        guard let parent = storedFolders[id] else {
+            throw CatalogError.folderNotFound(id)
+        }
+        guard parent.volumeID == volumeID,
+              path.isDirectChild(of: parent.path) else {
+            throw CatalogError.invalidFolder
+        }
+    }
+
+    /// Rebuilds the paths of everything below `folder` from its own path.
+    private func respellEverything(below folder: Folder) throws {
+        for item in storedMediaItems.values where item.folderID == folder.id {
+            storedMediaItems[item.id] = try item.copy(
+                path: RelativePath(folder.path.displayPath + "/" + item.displayName)
+            )
+        }
+        for var child in storedFolders.values where child.parentID == folder.id {
+            try child.updateNames(
+                path: RelativePath(folder.path.displayPath + "/" + child.displayName),
+                otherName: child.otherName
+            )
+            storedFolders[child.id] = child
+            try respellEverything(below: child)
+        }
     }
 
     func markFolderStale(folderID: Int64) throws -> Folder {
@@ -110,7 +135,8 @@ extension FakeCatalog: FolderTestSeeding {
             colorLabel: folder.colorLabel,
             lastCheckedAt: folder.lastCheckedAt,
             failure: folder.failure,
-            isMissing: true
+            isMissing: true,
+            otherName: folder.otherName
         )
     }
 

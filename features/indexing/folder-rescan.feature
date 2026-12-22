@@ -75,4 +75,3 @@ Feature: Folder rescan for external changes
     Given an indexed folder whose volume is not mounted
     When I rescan it
     Then it fails as volume unavailable and the folder is marked stale without losing items
-    And case-only path collisions fail as path collisions and mark the folder stale

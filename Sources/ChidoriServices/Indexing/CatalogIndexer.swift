@@ -57,9 +57,16 @@ public actor CatalogIndexer {
     /// So many folders failing in a row interrupt the job.
     static let maxFailuresInARow = 5
 
-    struct MediaIndexWork: Sendable {
+    /// One folder or file of a listing, with the name to use for it.
+    struct ListedEntry: Sendable {
         let entry: FileEntry
-        let relativePath: RelativePath
+        let path: RelativePath
+        /// The second of two names that differ only by case or Unicode form.
+        let otherName: String?
+    }
+
+    struct MediaIndexWork: Sendable {
+        let listed: ListedEntry
         let absolutePath: String
     }
 
@@ -268,10 +275,15 @@ public actor CatalogIndexer {
             var nextFolderIndex = 0
             while nextFolderIndex < worklist.count {
                 try Task.checkCancellation()
-                let folder = worklist[nextFolderIndex]
+                let folderID = worklist[nextFolderIndex].id
                 nextFolderIndex += 1
-                guard !skippedFolderIDs.contains(folder.id) else {
+                guard !skippedFolderIDs.contains(folderID) else {
                     continue
+                }
+                // Read the folder again: listing one above it may have changed
+                // how its path is spelled since the list was made.
+                guard let folder = try store.folder(id: folderID) else {
+                    throw CatalogError.folderNotFound(folderID)
                 }
                 let contents: FolderIndexResult
                 do {

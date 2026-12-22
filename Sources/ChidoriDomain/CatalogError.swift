@@ -40,7 +40,7 @@ public enum CatalogError: Error, Equatable, Sendable {
     case invalidFolder
     /// A media item ID snapshot has an invalid folder or duplicate/non-positive IDs.
     case invalidIDSnapshot
-    /// Two paths in one volume share a canonical key but differ in display spelling.
+    /// Two items would have the same path, or one batch spells a path in two ways.
     case pathCollision(volumeID: Int64, canonicalKey: String)
     /// Index coverage counts or the active job are inconsistent with the root.
     case invalidIndexCoverage
