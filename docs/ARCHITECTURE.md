@@ -41,7 +41,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
 | `OrderingSessions` | The random order of the open view: starting, reshuffling, refreshing and canceling (decision [0019](decisions/0019-shuffle-strategies.md)). Not used by the app yet | M3 |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
-| `Editing` | Crop, rotate, flip and Quick Develop–style adjustments stored non-destructively | v0.4 |
+| `Editing` | Crop, rotate and flip stored non-destructively | v0.4 |
 
 ### Domain — pure, no I/O
 
@@ -182,7 +182,7 @@ Each invariant names its owner and how it is proven. When a value domain is stil
 | D7 | A media item's kind, current path, missing state and technical metadata change only through indexing/rescan, validated adoption of a missing item, or a journaled file operation. | `MediaItem` | `CatalogWriter` commands are the only mutation path; adoption preserves ID, volume, random key and date added; no direct mutation from views. |
 | D8 | A folder or media item has at most one color label, from the default named set of five — red, yellow, green, blue, purple. Folders and media items share the same set. Labels are user data: rescans, upserts and missing-item adoption preserve them; clearing removes the label. Labels are always shown by name as well as color, never by color alone. | Item/folder annotations | Optional `Label` enum over the five named colors; nullable `color_label` columns with CHECK constraints and read-time validation; `CatalogWriter` label writes with fake/GRDB contract tests; app menu, tree, header and grid accessibility tests; decision [0004](decisions/0004-labels-ratings-keywords.md). |
 | D9 | A rating is an integer from 0 to 5 stars, where 0 means unrated; values outside 0...5 cannot be constructed. | Item annotations | `Rating` value type guards construction; decision [0004](decisions/0004-labels-ratings-keywords.md). |
-| D10 | The keyword hierarchy is a forest: no cycles, no keyword can be moved under itself or a descendant. Duplicate sibling names are allowed; keywords are identified by ID, never by name alone. Lookup and autocomplete compare NFC plus case-fold names. | `KeywordTree` | Tree/closure-table operations with cycle checks; ID-keyed operations; decisions [0004](decisions/0004-labels-ratings-keywords.md) and [0007](decisions/0007-path-and-keyword-normalization.md). |
+| D10 | The keyword hierarchy is a forest: no cycles, no keyword can be moved under itself or a descendant. Keywords under the same parent have different names, compared as NFC plus case-fold; the same name may appear under different parents. Keywords are identified by ID, never by name alone. | `KeywordTree` | Tree/closure-table operations with cycle checks; ID-keyed operations; decisions [0004](decisions/0004-labels-ratings-keywords.md) and [0007](decisions/0007-path-and-keyword-normalization.md). |
 | D11 | Item–keyword and folder–keyword links are unique; deleting a keyword removes its links and merging rewires them to the target without duplicates in one transaction. | `KeywordTree` / catalog | `CatalogWriter` transaction; invariant tests. |
 | D12 | Every media item has one current 63-bit non-negative SplitMix64 random key (`0...Int64.max`). Random order is `ORDER BY random_key, id`; keys persist across restarts; reshuffle regenerates keys for the current result set only, atomically in one transaction. | `RandomKey` | `RandomKey` value type and stable-sort tests; decision [0008](decisions/0008-random-order.md). |
 | D13 | Every move or rename is described by one operation plan on one volume and preflights collisions; undo is planning the inverse. | Move/rename planner | Pure planner and property tests; the filesystem adapter rejects cross-volume operations. |
@@ -205,7 +205,7 @@ System invariants span layers and are enforced by services, adapters and tests t
 | S4 | The catalog is the source of truth for everything the user adds; the live catalog lives on the Mac's local SSD, never on the NAS; `CatalogWriter` is the single SQL writer. | Single write path, local-only storage rule and architecture tests. |
 | S5 | The UI never freezes on the NAS: no NAS or slow file I/O on the main thread; stalls and disconnects are detected and shown. | Main-actor/thread tests and fake slow/stalled filesystem tests. |
 | S6 | No cloud, account or network beyond the NAS; no offline browsing; catalog backups go to the NAS (which is itself backed up with rustic, decision [0005](decisions/0005-backup-destination.md)), run once a day, keep the five most recent versions (decision [0014](decisions/0014-backup-schedule-and-retention.md)), and a missed backup runs when the NAS is reachable again. | No cloud clients; network/storage boundary tests; backup/restore and retention tests. |
-| S7 | No rendered output files; plain catalog export as JSON or CSV (v0.2) is allowed. | No image-rendering export path; export tests. |
+| S7 | No rendered output files. | No image-rendering export path. |
 | S8 | Scope is fixed: macOS only, one user and one Mac, no camera tethering, no Lightroom Develop-style workspace or separate editing module. | Architecture/scope review; no feature outside the roadmap. |
 
 Accessibility rules (VoiceOver labels, keyboard reach, contrast, Reduce Motion and color labels never shown by color alone) live in [PRODUCT.md](../PRODUCT.md) and `AGENTS.md` and are enforced by UI review and accessibility tests, not by the domain model.
@@ -241,11 +241,11 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Date added | When the catalog first indexed an item. |
 | Label | One of the five named color labels (red, yellow, green, blue, purple), shared by folders and media items; each is always shown with its name and never by color alone. |
 | Rating | The user's rating: an integer from 0 to 5 stars, where 0 means unrated. |
-| Keyword | A nested user term stored in a closure table, identified by ID; duplicate sibling names are allowed, lookup/autocomplete use NFC + case-fold names, and cycle checks guard moves and merges. |
+| Keyword | A nested user term stored in a closure table, identified by ID; names are unique under the same parent, lookup/autocomplete use NFC + case-fold names, and cycle checks guard moves and merges. |
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree, validated in the domain and compiled to SQL in persistence. |
-| Loupe view | (M4) Shows one photo large in the center of the window, in place of the grid. |
-| Edit | (v0.4) Non-destructive crop, rotate, flip or Quick Develop–style adjustment stored in the catalog; originals never change. |
+| Loupe view | (M4b) Shows one photo large in the center of the window, in place of the grid. |
+| Edit | (v0.4) Non-destructive crop, rotate or flip stored in the catalog; originals never change. |
 | Population | (Being built) The items a view can show: those the catalog has in a folder, or in the folder and everything below it. |
 | Shuffle strategy | (Being built) How a population is put in random order: uniform, stratified, weighted, distributed or hierarchical (decision [0019](decisions/0019-shuffle-strategies.md)). |
 | Grouping criterion | (Being built) What a shuffle balances, such as folder, capture year, color label or kind. |

@@ -22,7 +22,7 @@ Three numbers as in Semantic Versioning, but measured by the roadmap, because th
 | `0.1.0` | The MVP: M1 to M5 and the integration allowance |
 | `0.2.0`, `0.3.0`, `0.4.0` | The roadmap releases v0.2 to v0.4 |
 | `0.x.1`, `0.x.2`, … | Everything between two roadmap releases |
-| `1.0.0` | After v0.4 and the final hardening |
+| `1.0.0` | After v0.4 |
 
 - `just release` takes the next number, or the one it is given, writes the version into the app, and the Git tag `v<version>` records it. It must be newer than the latest tag. A build made any other way calls itself a development build.
 - A pushed version tag is never moved or deleted. A bad release is replaced by the next number. The GitHub ruleset "Protect version tags" blocks both for `v*`, without exceptions.
@@ -43,7 +43,7 @@ Release when something merged is worth using, not after every merge. `just relea
 
 1. Check that the checkout is clean, that its commit is the latest `origin/main` after a fetch, whatever the branch is called, and that `just check` passes.
 2. Build `Chidori.app` in the release configuration and sign it with the same local certificate each time, so that macOS keeps its permissions, such as access to the NAS.
-3. Ask the user to quit chidori if it is running, and back up the catalog to a local folder with SQLite's backup function, never by copying the file. The backup is named after the installed version and its catalog number. This happens for every release, because daily backups only arrive with M5.
+3. Ask the user to quit chidori if it is running, and back up the catalog to a local folder with SQLite's backup function, never by copying the file. The backup is named after the installed version and its catalog number. This happens for every release, because the daily backup to the NAS may be up to a day old, and doesn't exist yet.
 4. Install the app in Applications. Keep the three previous versions and their backups.
 5. Tag the commit and create a GitHub release with the catalog number and notes generated from the pull request titles. No app is attached.
 

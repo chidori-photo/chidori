@@ -11,7 +11,7 @@ Current milestone status, completed work and open exit criteria live in [docs/RO
 chidori has one user, the maintainer, on one Mac with one NAS and one catalog ([PRODUCT.md](PRODUCT.md) owns the boundary). Build, review and plan for that setup only:
 
 - **Choose the simplest thing that works there.** Don't add compatibility, upgrade paths, settings or error handling for other people, machines, NAS setups or old versions. Check how the real setup behaves instead of handling every case it might have.
-- **Resetting is a valid fix.** The thumbnail cache can always be deleted and rebuilt. Until the full library index that closes M1, the catalog can be too, so schema changes may rebuild tables or start over instead of migrating.
+- **Resetting is a valid fix** for the thumbnail cache and the development catalog, never for the real one.
 - **Never lose the maintainer's work.** Ask before resetting a catalog that holds labels or other data added by hand, or an index that took hours to build. A catalog change keeps the data: add a migration or, if that is too awkward, a one-off script ([decision 0018](docs/decisions/0018-versions-and-releases.md)). Never edit a migration that a release contains.
 
 This never relaxes the invariants, the protection of originals, or the accessibility floor.
@@ -100,7 +100,7 @@ Follow all three whenever possible. Deviating needs a stated reason in the pull 
 - Test behavior, boundaries, invariants and errors, not wiring, mock echoes or incidental defaults. There is no coverage gate.
 - Fakes replace ports only. Domain behavior is never mocked. A new port gets a contract suite that runs against both its fake and its real adapter.
 - Prove the hard parts with the roadmap's tools: stateful property tests with crash injection on a fake filesystem for the move journal (v0.3), golden-file tests for the smart-collection query compiler (v0.2), and performance regression tests against the synthetic 3.5M-photo catalog (M5, using M0 benchmarks as targets).
-- Mutation testing gates changed code once the test stack supports it; a surviving mutant means a behavior no test asserts. Exclusions name the single mutant and its reason.
+- Remove each new rule once by hand: a test must fail. If none does, a behavior is untested. There is no mutation testing tool.
 - A test that can't run in this environment (for example, no real SMB share is mounted) is reported as skipped with its reason, never a silent early return or a pass. A test that fails here is not skipped.
 - **Never make a check pass by weakening it.** Don't widen a threshold or timeout to fit slow code, don't re-record a golden file without saying why the output changed, and don't drop a scenario or test to go green. If you think a check is wrong, name it, say why, and stop for the maintainer.
 

@@ -102,6 +102,6 @@ Standard macOS control geometry with small corner radii on inputs, buttons and p
 - **Don't** use color alone to carry a label, rating, selection or state, and never tint, overlay or draw chrome over a photo.
 - **Don't** add ambient motion, scroll effects, bouncy easing or decorative transitions beyond native macOS behavior.
 - **Don't** use modals for inline labeling tasks that need no interruption or protected focus.
-- **Don't** introduce Lightroom's Develop module, an editing workspace or any advanced editing UI; crop stays a mode and Quick Develop stays a simple panel.
+- **Don't** introduce Lightroom's Develop module, an editing workspace or any advanced editing UI; crop stays a mode.
 - **Don't** let chrome outshine the photos or use chrome colors that compete with the five label hues.
 - **Don't** show exact tokens, colors or fonts as final until they are resolved in implementation and captured by a re-run of `/impeccable document`.
