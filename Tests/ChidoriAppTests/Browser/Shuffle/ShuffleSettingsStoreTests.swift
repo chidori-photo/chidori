@@ -119,7 +119,7 @@ func unreadableSettingsStayUntilOthersAreApplied(text: String) throws {
 
         var presets = store.loadPresets()
         #expect(presets.named == saved.named)
-        #expect(presets.unreadableCount == 3)
+        #expect(presets.unreadable.count == 3)
 
         // Changing another preset doesn't throw them away.
         try presets.rename(try #require(presets.named.first).id, to: "Renamed")
