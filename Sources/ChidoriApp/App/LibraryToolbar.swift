@@ -84,7 +84,11 @@ private struct LibraryDetailsButton: View {
         // `@Bindable` makes bindings to the properties of an observable object.
         @Bindable var model = model
         Button {
-            model.isShowingDetails.toggle()
+            if model.detailsRequest == nil {
+                model.showDetails()
+            } else {
+                model.detailsRequest = nil
+            }
         } label: {
             // The symbol stays there without a color, so the button and the
             // toolbar keep their width when work starts or ends.
@@ -105,9 +109,9 @@ private struct LibraryDetailsButton: View {
         // The subtitle is short, so VoiceOver reads the whole status here.
         .accessibilityValue(model.libraryStatus?.text ?? "")
         .accessibilityHint("Shows the index status, the open folder, the selected photo and problems.")
-        .popover(isPresented: $model.isShowingDetails, arrowEdge: .bottom) {
+        .popover(item: $model.detailsRequest, arrowEdge: .bottom) { _ in
             LibraryDetails(model: model, snapshot: snapshot) { folderID in
-                model.isShowingDetails = false
+                model.detailsRequest = nil
                 Task { await model.selectFolder(folderID) }
             }
         }

@@ -4,6 +4,7 @@ import AppKit
 import SwiftUI
 import Testing
 import ChidoriDomain
+import ChidoriServices
 @testable import ChidoriApp
 
 extension WindowTests {
@@ -49,6 +50,122 @@ extension WindowTests {
         }
     }
 
+    @Test func aFullRowStaysHoweverManyMessagesThereAre() async throws {
+        let app = await HostedApp(manyMessages())
+        defer { app.close() }
+        #expect(try app.showsFullRow())
+        #expect(try app.uncoveredGridFrame().height > app.window.contentLayoutRect.height / 2)
+
+        // VoiceOver finds all of them, also those further down.
+        let area = try #require(app.messageArea)
+        let names = [
+            "Retry Failed Folders", "Dismiss Indexing Message", "Back Up Now", "Dismiss Folder Message",
+            "Dismiss Photo Message", "Try Again to Read Photos",
+        ]
+        let buttons = try app.buttons()
+        for name in names {
+            #expect(buttons.keys.contains(name), "\(name)")
+        }
+
+        // No message covers another one or its own buttons.
+        let texts = try app.controls(["AXStaticText"]) { element in
+            element.value(forKey: "accessibilityValue") as? String ?? ""
+        }
+        #expect(texts.count >= names.count)
+        let frames = Array(texts.merging(buttons) { text, _ in text })
+        for (index, one) in frames.enumerated() {
+            for other in frames[..<index] {
+                #expect(!one.value.insetBy(dx: 1, dy: 1).intersects(other.value), "\(one.key) and \(other.key)")
+            }
+        }
+
+        // SwiftUI has a view for each control that Tab goes to with Keyboard
+        // Navigation on. That is a setting of the whole Mac, so this goes there itself.
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let stops = all(area).filter { "\(type(of: $0))".contains("KeyViewProxy") }
+        var reached: Set<String> = []
+        for stop in stops + stops.reversed() {
+            app.window.makeFirstResponder(stop)
+            await app.settle()
+            for (name, frame) in try app.focusedButtons() {
+                reached.insert(name)
+                let button = app.window.convertFromScreen(frame)
+                #expect(button.minY >= (try app.gridFrame().maxY), "\(name)")
+                #expect(button.maxY <= app.window.contentLayoutRect.maxY, "\(name)")
+            }
+        }
+        #expect(reached.isSuperset(of: names), "\(reached)")
+
+        // In a higher window, there is room for all.
+        await app.resize(to: NSSize(width: 720, height: 1_200))
+        #expect(area.contentView.bounds.height >= (try #require(area.documentView).frame.height))
+    }
+
+    /// As when the NAS is having a bad day.
+    private func manyMessages() -> AppModel {
+        let model = PreviewFixtures.makeFailedFoldersModel(failure: .timedOut)
+        model.catalogBackupStatus = PreviewFixtures.overdueCatalogBackupStatus
+        model.indexingError = .failed
+        model.folderListingError = .init(folderName: "Trips", reason: .timedOut)
+        model.mediaActionError = .fileNotFound
+        model.mediaActionErrorItemName = "beach.jpg"
+        return model
+    }
+
+    @Test func nothingEndsOutsideTheSmallestWindow() async throws {
+        let model = PreviewFixtures.makeModel()
+        // The widest title below the photos.
+        model.folderSortOrder = .captureDate
+        let app = await HostedApp(model, size: NSSize(width: 1_440, height: 850))
+        defer { app.close() }
+        func check(_ moment: String) throws {
+            let grid = try app.gridFrame()
+            #expect(grid.minX == (try app.folderPaneWidth()), "\(moment)")
+            #expect(grid.maxX == HostedApp.smallest.width, "\(moment)")
+            let slider = try app.controls(["AXSlider"])
+            for (name, frame) in try app.buttons().merging(slider, uniquingKeysWith: { a, _ in a }) {
+                #expect(app.window.convertFromScreen(frame).maxX <= HostedApp.smallest.width, "\(name) \(moment)")
+            }
+        }
+        // As wide as the sidebar gets.
+        try app.splitView().setPosition(1_000, ofDividerAt: 0)
+        await app.settle()
+        await app.resize(to: HostedApp.smallest)
+        try check("after making the window smaller")
+        try app.splitView().setPosition(260, ofDividerAt: 0)
+        await app.settle()
+        try app.splitView().setPosition(1_000, ofDividerAt: 0)
+        await app.settle()
+        try check("after dragging the sidebar's edge")
+    }
+
+    @Test func theProgressBelowTheTitleIsNotCutOff() async throws {
+        let app = await HostedApp(PreviewFixtures.makeIndexingModel())
+        defer { app.close() }
+        func texts(_ view: NSView) -> [NSTextField] {
+            ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(texts)
+        }
+        // The widest digits. Next to the widest sidebar, they are enough for every
+        // photo of the library in groups of 40.
+        for (sidebar, finished, found) in [(260.0, 444_444, 888_888), (1_000, 44_444, 88_888)] {
+            try app.splitView().setPosition(sidebar, ofDividerAt: 0)
+            for isResumed in [false, true] {
+                app.model.indexProgress = IndexProgress(
+                    finishedFolderCount: finished, foundFolderCount: found, mediaCount: 3_500_000,
+                    isResumed: isResumed
+                )
+                await app.settle()
+                // The title and subtitle are in a view of the window beside its content.
+                let window = try #require(app.window.contentView?.superview)
+                let subtitle = try #require(texts(window).first { $0.stringValue == app.window.subtitle })
+                #expect(subtitle.stringValue.contains(finished.formatted()))
+                #expect(subtitle.stringValue.contains(found.formatted()))
+                let needed = try #require(subtitle.cell).cellSize.width
+                #expect(subtitle.frame.width >= needed, "“\(subtitle.stringValue)” beside \(sidebar) points")
+            }
+        }
+    }
+
     @Test func filmstripMakesRoomForThePhotosInAShortWindow() async throws {
         // The smallest window has room for both, unless a message takes some of it.
         let app = await HostedApp(
@@ -79,7 +196,7 @@ extension WindowTests {
         try await app.select("clip.mkv")
         let narrow = try app.buttons()
         // Also with the widest sidebar.
-        try app.splitView().setPosition(340, ofDividerAt: 0)
+        try app.splitView().setPosition(1_000, ofDividerAt: 0)
         await app.settle()
         let narrowest = try app.buttons()
         let sidebarEnd = app.window.frame.minX + (try app.folderPaneWidth())
@@ -164,9 +281,9 @@ extension WindowTests {
             await app.settle()
             #expect(try app.folderPaneWidth() == 230)
 
-            try app.splitView().setPosition(320, ofDividerAt: 0)
+            try app.splitView().setPosition(290, ofDividerAt: 0)
             await app.settle()
-            #expect(try app.folderPaneWidth() == 320)
+            #expect(try app.folderPaneWidth() == 290)
         }
     }
 }

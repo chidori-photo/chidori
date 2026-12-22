@@ -12,6 +12,15 @@ import ChidoriDomain
 @Suite(.serialized)
 struct WindowTests {}
 
+/// SwiftUI describes what is in a `ScrollView` only once an assistive app has set this
+/// attribute, as VoiceOver does. It counts for this test process alone.
+@MainActor
+func describeScrolledContent() {
+    NSApplication.shared.accessibilitySetValue(
+        true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+    )
+}
+
 /// The whole app in a window that is never shown. The tests measure what SwiftUI
 /// and AppKit really lay out in it.
 @MainActor
@@ -36,6 +45,7 @@ final class HostedApp {
         window.isReleasedWhenClosed = false
         // SwiftUI describes its controls to assistive apps only while one is
         // running. This makes it do so here too.
+        describeScrolledContent()
         let host = NSHostingView(
             rootView: AppShellView(model: model).environment(\.accessibilityEnabled, true)
         )
@@ -189,12 +199,40 @@ final class HostedApp {
         await settle()
     }
 
+    /// Scrolls the grid as the user does, and lets it note the topmost photo.
+    func scrollGrid(to y: CGFloat) throws {
+        let scrollView = try #require(try grid().enclosingScrollView)
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    /// The photos that are at least half in view, and how far below the window's
+    /// toolbar or the messages the first one is.
+    func photosInView() throws -> (range: ClosedRange<Int>, distance: CGFloat) {
+        let uncovered = try uncoveredGridFrame()
+        let photos = try grid().indexPathsForVisibleItems().map(\.item).sorted().filter { index in
+            let cell = try cellFrame(ofItem: index)
+            return uncovered.contains(NSPoint(x: cell.midX, y: cell.midY))
+        }
+        let first = try #require(photos.first)
+        let last = try #require(photos.last)
+        return (first...last, uncovered.maxY - (try cellFrame(ofItem: first).maxY))
+    }
+
+    /// The area with the messages, if there are any.
+    var messageArea: NSScrollView? {
+        views(NSScrollView.self).first {
+            !($0.documentView is NSCollectionView) && !($0.documentView is NSOutlineView)
+        }
+    }
+
     // MARK: - Controls
 
     /// The controls beside the sidebar as VoiceOver finds them: name and frame on
     /// the screen.
     func controls(
-        _ roles: Set<String>, named name: @MainActor (NSObject) -> String = HostedApp.name
+        _ roles: Set<String>, in views: [NSView]? = nil,
+        onlyFocused: Bool = false, named name: @MainActor (NSObject) -> String = HostedApp.name
     ) throws -> [String: NSRect] {
         var found: [String: NSRect] = [:]
         // SwiftUI's accessibility elements only answer Objective-C messages, so
@@ -203,19 +241,29 @@ final class HostedApp {
             // The scroll bars of AppKit have parts that don't answer.
             guard element.responds(to: Selector(("accessibilityRole"))),
                   let role = element.value(forKey: "accessibilityRole") as? String,
-                  !["AXList", "AXScrollArea", "AXOutline"].contains(role) else {
+                  !["AXList", "AXScrollBar", "AXOutline"].contains(role) else {
                 return
             }
-            if roles.contains(role), let frame = element.value(forKey: "accessibilityFrame") as? NSRect {
+            if roles.contains(role),
+               !onlyFocused || element.value(forKey: "accessibilityFocused") as? Bool == true,
+               let frame = element.value(forKey: "accessibilityFrame") as? NSRect {
                 found[name(element)] = frame
             }
             let children = element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []
             children.forEach(collect)
         }
-        collect(try #require(window.contentView))
-        let toolbar = window.toolbar?.items.filter(\.isVisible).compactMap(\.view) ?? []
-        toolbar.forEach(collect)
+        (try views ?? [#require(window.contentView)] + toolbarViews).forEach(collect)
         return found
+    }
+
+    private var toolbarViews: [NSView] {
+        window.toolbar?.items.filter(\.isVisible).compactMap(\.view) ?? []
+    }
+
+    /// The buttons that macOS fills with the accent color in the window's toolbar.
+    func tintedToolbarButtons() throws -> [String] {
+        let tinted = try #require(window.toolbar).items.filter { $0.style == .prominent }
+        return try Array(controls(Self.buttonRoles, in: tinted.compactMap(\.view)).keys)
     }
 
     private static func name(of element: NSObject) -> String {
@@ -243,6 +291,11 @@ final class HostedApp {
 
     func buttons() throws -> [String: NSRect] {
         try controls(Self.buttonRoles)
+    }
+
+    /// The button that has the keyboard focus, if any.
+    func focusedButtons() throws -> [String: NSRect] {
+        try controls(Self.buttonRoles, onlyFocused: true)
     }
 }
 #endif

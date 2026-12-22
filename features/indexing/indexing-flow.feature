@@ -16,7 +16,7 @@ Feature: Start and control indexing
     Given I chose a group of folders to index
     When indexing runs
     Then the toolbar shows how many of this job's folders are done
-    And the number of photos and videos keeps growing, also inside a large folder
+    And in the details the number of photos and videos keeps growing, also inside a large folder
     And folders outside the group aren't counted
     But after I resume a job, it says that it counts only the rest
 

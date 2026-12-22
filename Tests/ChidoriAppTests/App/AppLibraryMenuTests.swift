@@ -2,6 +2,7 @@
 // features/browsing/folder-tree.feature and
 // features/indexing/indexing-flow.feature.
 #if DEBUG
+import AppKit
 import Foundation
 import SwiftUI
 import Testing
@@ -470,8 +471,65 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(library.count >= 6)
     shortcuts += library
     shortcuts.append(LibraryCommands.detailsShortcut)
+    // macOS has these in the View menu: Hide Sidebar and Enter Full Screen.
+    shortcuts += ["s", "f"].map { KeyboardShortcut($0, modifiers: [.command, .control]) }
+    let view = viewMenuShortcuts(model)
+    #expect(view.count >= 2)
+    shortcuts += view
     for (index, shortcut) in shortcuts.enumerated() {
-        #expect(!shortcuts[..<index].contains(shortcut))
+        #expect(!shortcuts[..<index].contains(shortcut), "\(shortcut)")
     }
+}
+
+/// The shortcuts of what chidori adds to the View menu, from the menu that macOS shows.
+@MainActor
+private func viewMenuShortcuts(_ model: AppModel) -> [KeyboardShortcut] {
+    func shortcuts(_ menu: NSMenu) -> [KeyboardShortcut] {
+        menu.update()
+        return menu.items.flatMap { item -> [KeyboardShortcut] in
+            let inside = item.submenu.map(shortcuts) ?? []
+            guard item.submenu == nil, let key = item.keyEquivalent.first else {
+                return inside
+            }
+            let names: [(NSEvent.ModifierFlags, EventModifiers)] = [
+                (.command, .command), (.shift, .shift), (.option, .option), (.control, .control),
+            ]
+            let modifiers = names.filter { item.keyEquivalentModifierMask.contains($0.0) }.map(\.1)
+            return inside + [KeyboardShortcut(KeyEquivalent(key), modifiers: EventModifiers(modifiers))]
+        }
+    }
+    return shortcuts(NSHostingMenu(rootView: GridMenuItems(model: model)))
+}
+
+/// Without Shift, as in other Mac apps.
+@MainActor
+@Test func theKeysWithPlusAndMinusChangeTheThumbnailSize() throws {
+    let model = PreviewFixtures.makeModel()
+    let menu = NSHostingMenu(rootView: GridMenuItems(model: model))
+    menu.update()
+    func press(_ key: String, _ code: UInt16) throws -> Bool {
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
+            context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code
+        ))
+        return menu.performKeyEquivalent(with: event)
+    }
+    #expect(try press("=", 24))
+    #expect(try press("-", 27))
+    let titles = menu.items.filter { !$0.keyEquivalent.isEmpty }.map { "\($0.title) ⌘\($0.keyEquivalent)" }
+    #expect(titles == ["Larger Thumbnails ⌘=", "Smaller Thumbnails ⌘-"])
+}
+
+/// The popover needs the button in the toolbar, which can be hidden in full screen.
+/// Then nothing says that it didn't open.
+@MainActor
+@Test func theDetailsCanBeAskedForAgainWhenTheyDidNotOpen() throws {
+    let model = PreviewFixtures.makeModel()
+    model.showDetails()
+    let first = try #require(model.detailsRequest)
+    model.showDetails()
+    let second = try #require(model.detailsRequest)
+    // SwiftUI only acts on a change.
+    #expect(second != first)
 }
 #endif

@@ -42,7 +42,7 @@ public struct LibraryCommands: Commands {
             }
             .disabled(!model.canLabelFolders(labels))
             Button("Index Details") {
-                model.isShowingDetails = true
+                model.showDetails()
             }
             .keyboardShortcut(Self.detailsShortcut)
             .disabled(!model.hasLibrary)

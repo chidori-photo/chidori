@@ -17,6 +17,20 @@ Feature: The library window
       When I open chidori, hide and show the sidebar, or resize the window
       Then the topmost folder of the tree isn't covered by anything
 
+    @ui
+    Scenario Outline: The photos stay in view when their area changes
+      Given I scrolled far down in a folder with 10,000 photos
+      When I <change>
+      Then I still see the photo that was at the top
+      And when I undo that, I see the same photos as before
+      But if I scroll meanwhile, I stay where I scrolled to
+
+      Examples:
+        | change                    |
+        | hide the sidebar          |
+        | drag the sidebar's edge   |
+        | resize the window         |
+
   Rule: The toolbar says where I am
 
     @ui
@@ -39,6 +53,12 @@ Feature: The library window
       When it moves on
       Then the subtitle and a moving symbol show it
       And no button of the toolbar moves
+
+    @ui
+    Scenario: The details open again
+      Given I asked for the details while the toolbar was hidden, so they didn't open
+      When I ask for them again with the toolbar in view
+      Then they open
 
   Rule: Photos scroll under the toolbars
 
@@ -88,6 +108,13 @@ Feature: The library window
     Scenario: Everything works with the keyboard
       Given I don't use the mouse
       Then the menu bar has everything that the toolbars offer
+      And each shortcut does only one thing
+
+    @ui
+    Scenario: Larger and smaller thumbnails
+      When I press Command and the key with the plus sign, without Shift
+      Then the thumbnails get larger
+      And Command and the minus key make them smaller
 
   Rule: Messages have one place
 
@@ -97,6 +124,12 @@ Feature: The library window
       Then I read it between the window's toolbar and the photos
       And several messages stand below each other, each with its buttons
       And without any, they take no space
+
+    @ui
+    Scenario: Many messages
+      When there are more messages than fit into less than half of the height
+      Then I scroll through them, and the photos keep the rest
+      And I reach each of their buttons with the keyboard and with VoiceOver
 
     @ui
     Scenario: A message doesn't move the photos under my pointer

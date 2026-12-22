@@ -7,7 +7,7 @@ Feature: Browse photos in a small window
     Given the window is as small as it gets and thumbnails have their default size
     When I open a folder with photos
     Then I see at least one full row of thumbnails
-    And I still do while a message tells me about a problem
+    And I still do while one or many messages tell me about problems
     And I still do when the folder is stale or couldn't be read this time
 
   @ui
@@ -23,6 +23,7 @@ Feature: Browse photos in a small window
     Given the window is as small as it gets
     When I look at the buttons of the toolbars
     Then no title is cut off, also with the longest color label and sort order
+    And neither is the progress of indexing below the window's title
     And I can still do everything that I can do in a wide window
 
   @ui
@@ -38,3 +39,4 @@ Feature: Browse photos in a small window
     Then the sidebar leaves most of the window to the photos
     When I drag its edge and then resize the window
     Then the sidebar keeps the width I gave it
+    And nothing lies outside the window, also with the widest sidebar

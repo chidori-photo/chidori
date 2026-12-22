@@ -159,6 +159,109 @@ extension WindowTests {
         #expect(try again.showsWholeCell(ofItem: 0))
     }
 
+    /// Hiding the sidebar puts more photos into a row, so all of them are in others.
+    @Test func thePhotosStayInViewWhenTheirAreaGetsWiderOrNarrower() async throws {
+        let size = NSSize(width: 1_440, height: 850)
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: size)
+        defer { app.close() }
+        try await app.showPhotos(10_000)
+        try app.scrollGrid(to: 200_000)
+        await app.settle()
+        let before = try app.photosInView()
+        let first = before.range.lowerBound
+        #expect(first > 5_000)
+        func check(_ moment: String) throws {
+            let now = try app.photosInView()
+            #expect(now.range.contains(first), "photo \(first) is in \(now.range) \(moment)")
+            #expect(abs(now.distance - before.distance) < 1, "\(moment)")
+        }
+        try await app.toggleSidebar(photosStartAt: 0)
+        try check("without the sidebar")
+        try await app.toggleSidebar(photosStartAt: 260)
+        try check("with the sidebar")
+        #expect(try app.photosInView().range == before.range, "ends where it began")
+        await app.resize(to: HostedApp.smallest)
+        try check("in the smallest window")
+        await app.resize(to: size)
+        try app.splitView().setPosition(210, ofDividerAt: 0)
+        await app.settle()
+        try check("with a narrower sidebar")
+        #expect(app.model.browserScrollAnchors[.grid]?.itemID == Int64(10_001 + first), "and is remembered")
+
+        // At either end, it stays at that end.
+        for toEnd in [true, false] {
+            try await app.scrollGrid(toEnd: toEnd)
+            try await app.toggleSidebar(photosStartAt: 0)
+            #expect(try app.showsWholeCell(ofItem: toEnd ? 9_999 : 0))
+            try await app.toggleSidebar(photosStartAt: 210)
+            #expect(try app.showsWholeCell(ofItem: toEnd ? 9_999 : 0))
+        }
+    }
+
+    @Test func scrollingWhileTheSidebarSlidesIsKept() async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 1_440, height: 850))
+        defer { app.close() }
+        try await app.showPhotos(10_000)
+        try app.scrollGrid(to: 200_000)
+        await app.settle()
+        let controller = try #require(try app.splitView().delegate as? NSSplitViewController)
+        controller.toggleSidebar(nil)
+        await waitUntil { (try? app.gridFrame().minX).map { $0 < 260 } == true }
+        try app.scrollGrid(to: 30_000)
+        app.window.layoutIfNeeded()
+        let first = try app.photosInView().range.lowerBound
+        #expect(first < 2_000)
+        await waitUntil { (try? app.gridFrame().minX) == 0 }
+        await app.settle()
+        #expect(try app.photosInView().range.contains(first))
+    }
+
+    /// Another order or size puts other photos on screen without any scrolling.
+    /// Those are the ones to keep then.
+    @Test func thePhotosThatStayAreTheOnesOnScreen() async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 1_440, height: 850))
+        defer { app.close() }
+        try await app.showPhotos(10_000)
+        try app.scrollGrid(to: 100_000)
+        await app.settle()
+
+        let contents = try #require(app.model.folderContents)
+        app.model.folderContents = OpenFolderContents(
+            folder: contents.folder,
+            snapshot: try MediaIDSnapshot(
+                folderID: contents.folder.id, itemIDs: contents.snapshot.itemIDs.reversed()
+            ),
+            loadedItems: contents.loadedItems
+        )
+        app.model.folderSnapshotRevision += 1
+        await app.settle()
+        let reversed = try app.photosInView().range.lowerBound
+        try await app.toggleSidebar(photosStartAt: 0)
+        #expect(try app.photosInView().range.contains(reversed), "after sorting")
+
+        app.model.setThumbnailSize(ThumbnailGridMetrics.minimumSide)
+        await app.settle()
+        let small = try app.photosInView().range.lowerBound
+        try await app.toggleSidebar(photosStartAt: 260)
+        #expect(try app.photosInView().range.contains(small), "after changing the size")
+    }
+
+    @Test func onlyTheButtonThatStartsOrResumesIndexingIsBlue() async throws {
+        let cases: [(AppModel, button: String, isTinted: Bool)] = [
+            (PreviewFixtures.makeNotIndexedModel(), "Choose Folders…", true),
+            (PreviewFixtures.makeNotIndexedModel(job: .interrupted), "Resume Indexing", true),
+            (PreviewFixtures.makeModel(), "Check for Changes", false),
+            (PreviewFixtures.makeIndexingModel(), "Pause Indexing", false),
+            (PreviewFixtures.makeNotIndexedModel(volume: .unavailable), "Check Volume Again", false),
+        ]
+        for (model, button, isTinted) in cases {
+            let app = await HostedApp(model)
+            defer { app.close() }
+            #expect(try app.buttons().keys.contains(button))
+            #expect(try app.tintedToolbarButtons() == (isTinted ? [button] : []), "\(button)")
+        }
+    }
+
     @Test func theWindowHasOneLabelMenuAndItIsAboutThePhoto() async throws {
         let app = await HostedApp(PreviewFixtures.makeModel())
         defer { app.close() }
@@ -184,6 +287,7 @@ extension WindowTests {
             ("nothing indexed", PreviewFixtures.makeNotIndexedModel()),
             ("indexing", PreviewFixtures.makeIndexingModel()),
             ("paused", PreviewFixtures.makeNotIndexedModel(job: .interrupted)),
+            ("automatic job paused", PreviewFixtures.makeNotIndexedModel(job: .interrupted, isAutomatic: true)),
             ("no volume", PreviewFixtures.makeNotIndexedModel(volume: .unavailable, job: .interrupted)),
         ]
         var details: Set<CGFloat> = []

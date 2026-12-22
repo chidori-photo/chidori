@@ -256,10 +256,10 @@ private func report(_ folders: Int, _ media: Int, isResumed: Bool = false) -> In
     #expect(try subtitle(job: .running, isIndexing: true) == "Starting to index")
     let progress = IndexProgress(finishedFolderCount: 1, foundFolderCount: 1_200, mediaCount: 3_400)
     #expect(try subtitle(job: .running, isIndexing: true, progress: progress)
-        == "Indexing 1 of \(1_200.formatted()) folders · \(3_400.formatted()) items")
+        == "Indexing 1 of \(1_200.formatted()) folders")
     let rest = IndexProgress(finishedFolderCount: 1, foundFolderCount: 2, mediaCount: 3, isResumed: true)
     #expect(try subtitle(job: .running, isIndexing: true, progress: rest)
-        == "Indexing the rest: 1 of 2 folders · 3 items")
+        == "Indexing rest: 1 of 2")
 }
 
 /// The height that messages take from the photos next to the opened sidebar in

@@ -50,9 +50,9 @@ public final class AppModel {
     /// whole library.
     var actionToConfirm: LibraryIndexAction?
     var isConfirmingAbandon = false
-    /// Whether the popover with the details is open. The toolbar and the Library
-    /// menu open it.
-    var isShowingDetails = false
+    /// The popover with the details, or nil when it is closed. The toolbar and the
+    /// Library menu open it with `showDetails`.
+    var detailsRequest: DetailsRequest?
     /// All known folders. Kept as built, because SwiftUI can update the sidebar
     /// at any time, for example on every folder click.
     var folderList = FolderList() {

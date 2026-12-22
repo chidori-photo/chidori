@@ -21,6 +21,7 @@ final class OffscreenWindow {
         window.isReleasedWhenClosed = false
         // SwiftUI describes its controls to assistive apps only while one is
         // running. This makes it do so here too.
+        describeScrolledContent()
         window.contentView = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
         window.layoutIfNeeded()
     }

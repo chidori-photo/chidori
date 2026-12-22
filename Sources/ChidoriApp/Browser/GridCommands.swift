@@ -13,22 +13,31 @@ public struct GridCommands: Commands {
         // Hide Sidebar, with the system's shortcut.
         SidebarCommands()
         CommandGroup(after: .sidebar) {
-            Divider()
-            Menu("Sort By") {
-                FolderSortMenuItems(model: model)
-            }
-            .disabled(model.openContents == nil)
-            Button("Larger Thumbnails") {
-                model.stepThumbnailSize(1)
-            }
-            .keyboardShortcut("+", modifiers: .command)
-            .disabled(!model.canStepThumbnailSize(1))
-            Button("Smaller Thumbnails") {
-                model.stepThumbnailSize(-1)
-            }
-            .keyboardShortcut("-", modifiers: .command)
-            .disabled(!model.canStepThumbnailSize(-1))
-            Divider()
+            GridMenuItems(model: model)
         }
+    }
+}
+
+/// What chidori adds to the View menu, as a view so that tests can make a menu of it.
+struct GridMenuItems: View {
+    let model: AppModel
+
+    var body: some View {
+        Divider()
+        Menu("Sort By") {
+            FolderSortMenuItems(model: model)
+        }
+        .disabled(model.openContents == nil)
+        Button("Larger Thumbnails") {
+            model.stepThumbnailSize(1)
+        }
+        .keyboardShortcut("+", modifiers: .command)
+        .disabled(!model.canStepThumbnailSize(1))
+        Button("Smaller Thumbnails") {
+            model.stepThumbnailSize(-1)
+        }
+        .keyboardShortcut("-", modifiers: .command)
+        .disabled(!model.canStepThumbnailSize(-1))
+        Divider()
     }
 }
