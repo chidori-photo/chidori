@@ -17,10 +17,13 @@ public enum OrderingRefresh: Hashable, Sendable {
     /// and is quick enough to run several times per second.
     case whileIndexing
     /// Something may have changed, for example in a rescan. Finds all items that
-    /// came or left. The others keep their places.
+    /// came or left. The others keep their places, also when indexing ends later.
+    /// Not for use while photos are being indexed: those it finds count as found by
+    /// a rescan.
     case afterChanges
     /// No folder of the population is being indexed anymore. Finds everything,
-    /// and balances the whole order again if items were added since it was made.
+    /// and balances the whole order again if indexing added items: those found by
+    /// `whileIndexing`, and those that only this comparison finds.
     case indexingEnded
 }
 
@@ -277,10 +280,12 @@ public actor OrderingSessions {
         }
         var isChanged = false
         // If the order is made again anyway, there is nothing to compare.
-        if reason == .afterChanges || !session.hasArrivals {
-            isChanged = try session.match(read(), checkCancellation: Task.checkCancellation)
+        if reason == .afterChanges || !session.needsBalancing {
+            isChanged = try session.match(
+                read(), afterIndexing: reason == .indexingEnded,
+                checkCancellation: Task.checkCancellation)
         }
-        if reason == .indexingEnded, session.hasArrivals {
+        if reason == .indexingEnded, session.needsBalancing {
             session = try newSession(
                 session.population, session.configuration, session.seed, catalog)
             isChanged = true

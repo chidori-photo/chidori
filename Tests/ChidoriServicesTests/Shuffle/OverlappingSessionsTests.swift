@@ -137,7 +137,7 @@ struct OverlappingSessionsTests {
         // refresh doesn't read the catalog again.
         let update = try await reshuffled.value
         #expect(Set(added).isSubset(of: update.itemIDs))
-        #expect(!update.session.hasArrivals)
+        #expect(!update.session.needsBalancing)
         let refresh = try #require(try await refreshed.value)
         #expect(refresh.revision == update.revision)
         #expect(refresh.itemIDs == update.itemIDs)
@@ -160,7 +160,7 @@ struct OverlappingSessionsTests {
         let update = try #require(try await refreshed.value)
         #expect(Set(update.itemIDs) == Set(before.itemIDs + added))
         #expect(update.session.seed == before.session.seed)
-        #expect(!update.session.hasArrivals)
+        #expect(!update.session.needsBalancing)
         #expect(try storedSeed() == nil)
     }
 

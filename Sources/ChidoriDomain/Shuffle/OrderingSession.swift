@@ -12,9 +12,10 @@ public struct OrderingSession: Sendable {
     /// The highest item ID in the catalog when it was last read. Reading only
     /// what is above it finds the items added since.
     public private(set) var lastItemID: Int64
-    /// Whether items were added after the population was balanced. They follow at
-    /// the end, so the order is no longer balanced as a whole.
-    public private(set) var hasArrivals = false
+    /// Whether indexing added items since the population was balanced. They follow
+    /// at the end, and may be most of the order, so it is worth balancing again.
+    /// The few that a rescan finds aren't: they would make all others move.
+    public private(set) var needsBalancing = false
 
     public var population: Population { snapshot.population }
 
@@ -44,7 +45,7 @@ public struct OrderingSession: Sendable {
     /// This doesn't look at the items already there, so it is quick enough to run
     /// several times per second while photos are being indexed. It can't notice
     /// items that left, or came in from another folder with an older ID;
-    /// `match(_:)` does.
+    /// `match(_:afterIndexing:)` does.
     ///
     /// - Returns: Whether the order changed.
     public mutating func append(
@@ -55,7 +56,7 @@ public struct OrderingSession: Sendable {
             let arrivals = try Shuffle.arrivals(
                 newer.itemIDs, seed: seed, checkCancellation: checkCancellation)
             snapshot = try snapshot.appending(arrivals)
-            hasArrivals = true
+            needsBalancing = true
         }
         lastItemID = max(lastItemID, newer.lastItemID)
         return !newer.itemIDs.isEmpty
@@ -64,9 +65,11 @@ public struct OrderingSession: Sendable {
     /// Compares the order with everything the population has now: items that left
     /// disappear, new ones follow at the end, and all others stay in order.
     ///
+    /// - Parameter afterIndexing: Whether new items were added by indexing.
     /// - Returns: Whether the order changed.
     public mutating func match(
         _ all: PopulationItemIDs,
+        afterIndexing: Bool,
         checkCancellation: @escaping () throws -> Void = {}
     ) throws -> Bool {
         var cancellation = CancellationCheck(checkCancellation)
@@ -88,7 +91,7 @@ public struct OrderingSession: Sendable {
             snapshot.itemIDs, removing: gone, adding: Array(notShown), seed: seed,
             checkCancellation: checkCancellation)
         snapshot = try MediaIDSnapshot(population: population, itemIDs: order)
-        hasArrivals = hasArrivals || !notShown.isEmpty
+        if afterIndexing, !notShown.isEmpty { needsBalancing = true }
         return true
     }
 }

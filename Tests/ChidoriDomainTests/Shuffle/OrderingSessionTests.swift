@@ -27,7 +27,7 @@ private func makeSession(lastItemID: Int64 = 110) throws -> OrderingSession {
     #expect(session.snapshot.itemIDs.last == 90)
     // Two folders take turns until the smaller one runs out after four rounds.
     #expect(Set(session.snapshot.itemIDs.prefix(8)).isSuperset(of: [101, 102, 103, 104]))
-    #expect(!session.hasArrivals)
+    #expect(!session.needsBalancing)
     #expect(try makeSession().snapshot == session.snapshot)
 }
 
@@ -41,7 +41,7 @@ private func makeSession(lastItemID: Int64 = 110) throws -> OrderingSession {
     let tail = session.snapshot.itemIDs.dropFirst(104)
     #expect(tail.sorted() == Array(120...150))
     #expect(Array(tail) != Array(120...150))
-    #expect(session.hasArrivals)
+    #expect(session.needsBalancing)
     #expect(session.lastItemID == 160)
 }
 
@@ -51,12 +51,12 @@ private func makeSession(lastItemID: Int64 = 110) throws -> OrderingSession {
 
     #expect(try !session.append(PopulationItemIDs(itemIDs: [], lastItemID: 130)))
     #expect(session.snapshot == before)
-    #expect(!session.hasArrivals)
+    #expect(!session.needsBalancing)
     #expect(session.lastItemID == 130)
 
     // The newest item of the catalog was deleted. Its ID is never used again.
     #expect(try !session.append(PopulationItemIDs(itemIDs: [], lastItemID: 120)))
-    #expect(try !session.match(PopulationItemIDs(itemIDs: Array(1...104), lastItemID: 120)))
+    #expect(try !session.match(PopulationItemIDs(itemIDs: Array(1...104), lastItemID: 120), afterIndexing: true))
     #expect(session.snapshot == before)
     #expect(session.lastItemID == 130)
 }
@@ -67,29 +67,44 @@ private func makeSession(lastItemID: Int64 = 110) throws -> OrderingSession {
     // As many came as left, so counting them would show no difference.
     let now: [Int64] = (1...104).filter { ![3, 50].contains($0) } + [105, 200]
 
-    #expect(try session.match(PopulationItemIDs(itemIDs: now.reversed(), lastItemID: 200)))
+    #expect(try session.match(PopulationItemIDs(itemIDs: now.reversed(), lastItemID: 200), afterIndexing: true))
 
     #expect(Array(session.snapshot.itemIDs.prefix(102)) == before.filter { ![3, 50].contains($0) })
     #expect(session.snapshot.itemIDs.suffix(2).sorted() == [105, 200])
-    #expect(session.hasArrivals)
+    #expect(session.needsBalancing)
     #expect(session.lastItemID == 200)
 }
 
 @Test func itemsThatOnlyLeaveKeepTheOrderBalanced() throws {
     var session = try makeSession()
 
-    #expect(try session.match(PopulationItemIDs(itemIDs: Array(2...104), lastItemID: 110)))
-    #expect(!session.hasArrivals)
+    #expect(try session.match(PopulationItemIDs(itemIDs: Array(2...104), lastItemID: 110), afterIndexing: true))
+    #expect(!session.needsBalancing)
     #expect(session.snapshot.population == population)
 
     // One that comes back is new to this order.
-    #expect(try session.match(PopulationItemIDs(itemIDs: Array(1...104), lastItemID: 110)))
+    #expect(try session.match(PopulationItemIDs(itemIDs: Array(1...104), lastItemID: 110), afterIndexing: true))
     #expect(session.snapshot.itemIDs.last == 1)
-    #expect(session.hasArrivals)
+    #expect(session.needsBalancing)
 
     // It stays unbalanced when others leave.
-    #expect(try session.match(PopulationItemIDs(itemIDs: Array(1...103), lastItemID: 110)))
-    #expect(session.hasArrivals)
+    #expect(try session.match(PopulationItemIDs(itemIDs: Array(1...103), lastItemID: 110), afterIndexing: true))
+    #expect(session.needsBalancing)
+}
+
+@Test func itemsFromARescanDontMakeBalancingNecessary() throws {
+    var session = try makeSession()
+
+    #expect(try session.match(
+        PopulationItemIDs(itemIDs: Array(1...105), lastItemID: 110), afterIndexing: false))
+    #expect(session.snapshot.itemIDs.last == 105)
+    #expect(!session.needsBalancing)
+
+    // It still is if indexing had added others before.
+    _ = try session.append(PopulationItemIDs(itemIDs: [120], lastItemID: 120))
+    _ = try session.match(
+        PopulationItemIDs(itemIDs: Array(1...106) + [120], lastItemID: 120), afterIndexing: false)
+    #expect(session.needsBalancing)
 }
 
 @Test func workingOutASessionCanBeCanceled() throws {
@@ -110,7 +125,8 @@ private func makeSession(lastItemID: Int64 = 110) throws -> OrderingSession {
     #expect(throws: CancellationError.self) {
         var copy = session
         _ = try copy.match(
-            PopulationItemIDs(itemIDs: [1], lastItemID: 201), checkCancellation: cancel)
+            PopulationItemIDs(itemIDs: [1], lastItemID: 201), afterIndexing: true,
+            checkCancellation: cancel)
     }
 }
 
