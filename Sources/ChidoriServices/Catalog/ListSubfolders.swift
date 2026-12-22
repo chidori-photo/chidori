@@ -117,6 +117,9 @@ public struct ListSubfolders: Sendable {
             ))
         } catch let error as CancellationError {
             throw error
+        } catch IndexingError.fileSystemFailure(let folderID, .timedOut) {
+            // Checking the connection could take just as long again.
+            throw IndexingError.fileSystemFailure(folderID: folderID, error: .timedOut)
         } catch {
             result = .failure(error)
         }
