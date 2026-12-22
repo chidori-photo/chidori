@@ -14,9 +14,9 @@ extension CatalogDatabase {
     /// Schema migrations in order. GRDB records each migration identifier in
     /// its own table, so only new migrations run on an existing catalog.
     ///
-    /// Until the first real group is indexed, change the first migration and
-    /// give it a new name that starts with `v1_`, so that an older catalog is
-    /// refused instead of silently differing. Afterwards, add new ones.
+    /// Never change a migration that a release contains, such as the first one:
+    /// catalogs that already ran it would silently differ. Add a new one that
+    /// keeps the data (decision 0018).
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("v1_chosen_folders") { db in

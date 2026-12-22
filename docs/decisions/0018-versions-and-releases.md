@@ -34,6 +34,8 @@ Three numbers as in Semantic Versioning, but measured by the roadmap, because th
 - **Only an installed release opens the real catalog**, thumbnail cache and settings. Every other build, including `just run`, uses its own ("Chidori Dev"). The release build has to identify itself, so a build that doesn't can't open the real catalog by mistake. It does so with the bundle identifier `io.github.chidori-photo.chidori`, which only `just release` sets (`AppBuild.releaseBundleIdentifier`).
 - **The app refuses to open a catalog with changes it doesn't know**, usually because a newer version made them, and says so. It leaves the file unchanged. Every release has this check, so it comes before the first one ([#163](https://github.com/chidori-photo/chidori/issues/163)).
 - **The first release starts with a new catalog.** The existing one was changed by development builds. Check it for color labels, then delete it.
+- **After that, a catalog change keeps the data** (since 0.0.1). It is a new migration, which runs when the new version first opens the catalog, after `just release` has backed it up. A migration that a release contains is never edited. Each new one gets a test that opens a catalog made with the release before it, with labels, missing items and an unfinished job.
+- **If a migration would be too awkward,** a script written for that one change may move the data into a new catalog instead. It works on a copy, checks that every label and chosen folder arrived, leaves the old catalog in place, and is deleted once it has been used. Only what chidori can read again from the NAS may be left out, and only if that doesn't take hours.
 
 ### Releasing
 
