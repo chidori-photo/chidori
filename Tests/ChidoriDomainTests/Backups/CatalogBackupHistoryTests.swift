@@ -14,14 +14,14 @@ private let hour: TimeInterval = 60 * 60
 }
 
 @Test func backupsAreOverdueAfterThreeDays() {
-    #expect(!CatalogBackupHistory(lastBackup: now - 71 * hour, firstUse: now - 900 * hour).isOverdue(at: now))
+    #expect(!CatalogBackupHistory(lastBackup: now - 71 * hour, folderChosen: now - 900 * hour).isOverdue(at: now))
     #expect(CatalogBackupHistory(lastBackup: now - 73 * hour).isOverdue(at: now))
 }
 
 @Test func theFirstBackupIsOverdueAfterADay() {
     #expect(!CatalogBackupHistory().isOverdue(at: now))
-    #expect(!CatalogBackupHistory(firstUse: now - 23 * hour).isOverdue(at: now))
-    #expect(CatalogBackupHistory(firstUse: now - 25 * hour).isOverdue(at: now))
+    #expect(!CatalogBackupHistory(folderChosen: now - 23 * hour).isOverdue(at: now))
+    #expect(CatalogBackupHistory(folderChosen: now - 25 * hour).isOverdue(at: now))
 }
 
 /// After the clock was set back, a time in the future says nothing about the
@@ -29,5 +29,5 @@ private let hour: TimeInterval = 60 * 60
 @Test func aTimeInTheFutureCountsAsTooOld() {
     #expect(CatalogBackupHistory(lastBackup: now + hour).isDue(at: now))
     #expect(CatalogBackupHistory(lastBackup: now + hour).isOverdue(at: now))
-    #expect(CatalogBackupHistory(firstUse: now + hour).isOverdue(at: now))
+    #expect(CatalogBackupHistory(folderChosen: now + hour).isOverdue(at: now))
 }

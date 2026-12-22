@@ -22,13 +22,19 @@ public struct SettingsView: View {
 #if DEBUG
 #Preview("Settings") {
     let model = PreviewFixtures.makeModel()
-    model.catalogBackupStatus = CatalogBackupStatus(lastBackup: .now)
+    model.catalogBackupStatus = CatalogBackupStatus(folder: PreviewFixtures.backupFolder, lastBackup: .now)
     return SettingsView(model: model)
 }
 
 #Preview("Settings: the backup failed") {
     let model = PreviewFixtures.makeModel()
     model.catalogBackupStatus = PreviewFixtures.overdueCatalogBackupStatus
+    return SettingsView(model: model)
+}
+
+#Preview("Settings: no backup folder") {
+    let model = PreviewFixtures.makeModel()
+    model.catalogBackupStatus = CatalogBackupStatus(folder: nil)
     return SettingsView(model: model)
 }
 

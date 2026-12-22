@@ -1,6 +1,40 @@
 import Foundation
 import ChidoriServices
 
+/// Why the chosen folder can't be the backup folder.
+enum BackupFolderActionError: Equatable, Sendable {
+    case notOnNAS
+    case insideLibrary
+    case wholeShare
+    case notMounted
+    case failed
+
+    init(_ error: any Error) {
+        self = switch error {
+        case BackupFolderError.onThisMac, FolderLocationError.unsupportedVolume: .notOnNAS
+        case BackupFolderError.insideLibrary: .insideLibrary
+        case FolderLocationError.volumeRootSelected: .wholeShare
+        case FolderLocationError.volumeNotMounted: .notMounted
+        default: .failed
+        }
+    }
+
+    var userMessage: String {
+        switch self {
+        case .notOnNAS:
+            "That folder isn't on the NAS. A backup on this Mac's own disk would be lost together with the catalog. Choose a folder on an SMB share."
+        case .insideLibrary:
+            "That folder is inside your photo library, so backups would be indexed. Choose a folder outside it."
+        case .wholeShare:
+            "Choose a folder inside the share, not the share itself."
+        case .notMounted:
+            "The share with that folder isn't connected. Connect it in Finder, then choose the folder again."
+        case .failed:
+            "That folder can't be used for backups. Choose it again or choose another one."
+        }
+    }
+}
+
 /// Daily and manual catalog backups.
 extension AppModel {
     /// Whether this is a build that backs up its catalog. Also true while the
@@ -13,8 +47,19 @@ extension AppModel {
     }
 
     /// What the status bar says about backups, or nil if nothing needs attention.
+    /// Without a library there is nothing to back up.
     var catalogBackupNotice: String? {
-        catalogBackupStatus.flatMap(CatalogBackupText.notice)
+        return backupFolderError?.userMessage ?? catalogBackupStatus.flatMap(CatalogBackupText.notice)
+    }
+
+    var hasLibrary: Bool {
+        if case .ready = libraryState { true } else { false }
+    }
+
+    /// Asks for the backup folder and makes the first backup there. A folder that
+    /// can't be used changes nothing, and neither does canceling.
+    func chooseBackupFolder() async {
+        // Not implemented yet.
     }
 
     /// Makes a backup whenever one is due, while the library window is open. It

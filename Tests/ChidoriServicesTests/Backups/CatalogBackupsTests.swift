@@ -33,7 +33,7 @@ private func fail(_ call: BackupCall, number: Int = 1, with error: CatalogBackup
 }
 
 private let faults: [BackupFault] = [
-    BackupFault(testDescription: "no volume", reason: .notConnected) { $0.connection.setMount(nil) },
+    BackupFault(testDescription: "no volume", reason: .notConnected) { $0.connection.setMount(nil, of: $0.share) },
     BackupFault(testDescription: "only the volume's folder is left", reason: .notConnected) {
         $0.files.disconnect()
     },
@@ -50,12 +50,12 @@ private let faults: [BackupFault] = [
     BackupFault(testDescription: "an outage that looks like missing permission", reason: .notConnected) { lab in
         lab.files.intercept { [connection = lab.connection] call, count in
             if call == .write, count == 2 {
-                connection.setAnswers(false)
+                connection.setReadResult(.failed)
                 throw CatalogBackupError.noPermission
             }
         }
     },
-    BackupFault(testDescription: "no permission", reason: .noPermission, begin: fail(.openBackupFolder, with: .noPermission)),
+    BackupFault(testDescription: "no permission", reason: .noPermission, begin: fail(.listFiles, with: .noPermission)),
     BackupFault(testDescription: "NAS full", reason: .nasFull, begin: fail(.write, number: 3, with: .nasFull)),
     BackupFault(testDescription: "no room for a folder on the Mac", reason: .macFull, begin: fail(.makeTemporaryFolder, with: .macFull)),
     BackupFault(testDescription: "Mac full", reason: .macFull) {
@@ -87,7 +87,7 @@ struct CatalogBackupsTests {
 
         await backups.backUp()
 
-        #expect(await backups.status() == CatalogBackupStatus(lastBackup: lab.clock.date))
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date))
         let name = CatalogBackupName(time: lab.clock.date, catalogNumber: CatalogDatabase.catalogNumber)
         #expect(try lab.fileNames() == [name.fileName])
         let work = try UserWork(in: lab.catalog)
@@ -134,11 +134,11 @@ struct CatalogBackupsTests {
         lab.files.intercept(nil)
         lab.files.disconnect(false)
         lab.copier.intercept(nil)
-        lab.connection.setMount(lab.mount)
-        lab.connection.setAnswers(true)
+        lab.connection.setMount(lab.mount, of: lab.share)
+        lab.connection.setReadResult(.succeeded)
         await backups.backUp()
 
-        #expect(await backups.status() == CatalogBackupStatus(lastBackup: lab.clock.date))
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date))
         #expect(try lab.fileNames().count == 5)
         #expect(try lab.backupNames().count == 5)
         try lab.requireNoHarm(to: earlier, "\(fault.testDescription)")
@@ -177,7 +177,7 @@ struct CatalogBackupsTests {
     }
 
     /// The blocked call can still go through later, even after the next backup.
-    @Test(arguments: [BackupCall.openBackupFolder, .write, .read, .rename])
+    @Test(arguments: [BackupCall.listFiles, .write, .read, .rename])
     func aStuckCallEndsTheBackupAndDoesNoHarmLater(stuck: BackupCall) async throws {
         let lab = try BackupLab()
         let earlier = try lab.addEarlierBackups()
@@ -208,9 +208,10 @@ struct CatalogBackupsTests {
 
     @Test func aStalledNASIsReportedAsDisconnected() async throws {
         let lab = try BackupLab()
+        _ = try lab.addEarlierBackups()
         let gate = StalledReads()
         defer { gate.open() }
-        lab.connection.setAnswers(false)
+        lab.connection.setReadResult(.failed)
         lab.files.intercept { call, _ in if call == .write { try gate.block() } }
         let timeLimit = ManualTimeLimit()
         let backups = lab.makeBackups(reader: NASReader(
@@ -235,7 +236,7 @@ struct CatalogBackupsTests {
         let first = Task { await backups.backUp() }
         try await gate.waitForBlocked(1)
         await backups.backUp()
-        #expect(lab.files.count(of: .openBackupFolder) == 1)
+        #expect(lab.files.count(of: .listFiles) == 1)
         gate.open()
         await first.value
 
@@ -282,7 +283,7 @@ struct CatalogBackupsTests {
         let backups = lab.makeBackups()
 
         await backups.backUp()
-        #expect(await backups.status() == CatalogBackupStatus(lastBackup: lab.clock.date))
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date))
         #expect(try lab.fileNames().count == 6)
 
         lab.files.intercept(nil)
@@ -314,7 +315,7 @@ struct CatalogBackupsTests {
 
         await backups.backUp()
 
-        #expect(await backups.status() == CatalogBackupStatus(lastBackup: lab.clock.date))
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date))
         #expect(await !backups.isBackupDue())
         let new = CatalogBackupName(time: lab.clock.date, catalogNumber: CatalogDatabase.catalogNumber)
         #expect(try lab.backupNames().contains(new.fileName))
@@ -342,17 +343,17 @@ struct CatalogBackupsTests {
     @Test func aMissedBackupIsMadeAsSoonAsTheNASIsBack() async throws {
         let lab = try BackupLab()
         let backups = lab.makeBackups()
-        lab.connection.setMount(nil)
+        lab.connection.setMount(nil, of: lab.share)
         #expect(await backups.isBackupDue())
         await backups.backUp()
         #expect(await backups.status().failure == .notConnected)
 
         lab.clock.advance(by: 5 * 60)
-        lab.connection.setMount(lab.mount)
+        lab.connection.setMount(lab.mount, of: lab.share)
         #expect(await backups.isBackupDue())
         await backups.backUp()
 
-        #expect(await backups.status() == CatalogBackupStatus(lastBackup: lab.clock.date))
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location, lastBackup: lab.clock.date))
     }
 
     /// Each attempt copies the whole catalog.
@@ -372,13 +373,12 @@ struct CatalogBackupsTests {
     @Test func missingBackupsAreReportedAfterADayAndAfterThree() async throws {
         let lab = try BackupLab()
         let backups = lab.makeBackups()
-        lab.connection.setMount(nil)
-        _ = await backups.isBackupDue()
+        lab.connection.setMount(nil, of: lab.share)
         #expect(await !backups.status().isOverdue)
         lab.clock.advance(by: BackupLab.day)
         #expect(await backups.status().isOverdue)
 
-        lab.connection.setMount(lab.mount)
+        lab.connection.setMount(lab.mount, of: lab.share)
         await backups.backUp()
         #expect(await !backups.status().isOverdue)
         lab.clock.advance(by: 3 * BackupLab.day - 1)
@@ -407,15 +407,214 @@ struct CatalogBackupsTests {
         let empty = try CatalogDatabase(path: ":memory:")
         let backups = CatalogBackups(
             store: empty, copier: empty, files: lab.files, connection: lab.connection,
-            history: lab.history, clock: lab.clock
+            settings: lab.settings, clock: lab.clock
         )
+
+        #expect(await !backups.isBackupDue())
+        await backups.backUp()
+
+        #expect(await backups.status().failure == nil)
+        #expect(try lab.fileNames().isEmpty)
+    }
+
+    @Test func withoutABackupFolderNoneIsMadeAndNothingFailed() async throws {
+        let lab = try BackupLab(choosesFolder: false)
+        let backups = lab.makeBackups()
 
         #expect(await !backups.isBackupDue())
         await backups.backUp()
         lab.clock.advance(by: 9 * BackupLab.day)
 
-        #expect(await backups.status() == CatalogBackupStatus())
-        #expect(try lab.fileNames().isEmpty)
+        #expect(await backups.status() == CatalogBackupStatus(folder: nil))
+        #expect(lab.files.count(of: .listFiles) == 0)
+    }
+
+    @Test func choosingAFolderMakesABackupDueThere() async throws {
+        let lab = try BackupLab(choosesFolder: false)
+        let backups = lab.makeBackups()
+
+        try await backups.setFolder(lab.location)
+
+        #expect(await backups.status() == CatalogBackupStatus(folder: lab.location))
+        #expect(await backups.isBackupDue())
+        await backups.backUp()
+        #expect(try lab.backupNames().count == 1)
+        // Also after chidori was opened again.
+        #expect(await lab.makeBackups().status().folder == lab.location)
+        // A day without a backup is long enough to say so.
+        try await backups.setFolder(lab.makeFolder("another"))
+        lab.clock.advance(by: BackupLab.day)
+        #expect(await backups.status().isOverdue)
+    }
+
+    @Test func aFolderOnThisMacIsRefused() async throws {
+        let lab = try BackupLab()
+        let disk = try #require(VolumeIdentity(localUUID: UUID().uuidString))
+
+        await #expect(throws: BackupFolderError.onThisMac) {
+            try await lab.makeBackups().setFolder(
+                FolderLocation(volumeIdentity: disk, relativePath: RelativePath("backups"))
+            )
+        }
+        #expect(lab.settings.loadFolder() == lab.location)
+    }
+
+    @Test func aFolderInsideTheLibraryIsRefused() async throws {
+        let lab = try BackupLab()
+        let backups = lab.makeBackups()
+        for path in ["Library", "library", "Library/2024", "LIBRARY/a/b"] {
+            await #expect(throws: BackupFolderError.insideLibrary, "\(path)") {
+                try await backups.setFolder(
+                    FolderLocation(volumeIdentity: lab.libraryShare, relativePath: RelativePath(path))
+                )
+            }
+        }
+        #expect(lab.settings.loadFolder() == lab.location)
+
+        // Next to the library, or with the same path on another share.
+        for (share, path) in [(lab.libraryShare, "Library backups"), (lab.share, "Library/a")] {
+            let folder = FolderLocation(volumeIdentity: share, relativePath: try RelativePath(path))
+            try await backups.setFolder(folder)
+            #expect(lab.settings.loadFolder() == folder)
+        }
+    }
+
+    /// The folder was chosen first, and then the library was added again with a
+    /// folder above it.
+    @Test func aBackupFolderThatIsInTheLibraryNowIsNotUsed() async throws {
+        let lab = try BackupLab()
+        lab.settings.saveFolder(
+            FolderLocation(volumeIdentity: lab.libraryShare, relativePath: try RelativePath("Library/a"))
+        )
+        lab.connection.setMount(lab.mount, of: lab.libraryShare)
+        let backups = lab.makeBackups()
+
+        await backups.backUp()
+
+        #expect(await backups.status().failure == .folderInsideLibrary)
+        #expect(lab.files.count(of: .listFiles) == 0)
+    }
+
+    /// The default lab never connects the library's share.
+    @Test func onlyTheShareWithTheBackupFolderMatters() async throws {
+        let lab = try BackupLab()
+        let backups = lab.makeBackups()
+        await backups.backUp()
+        #expect(await backups.status().failure == nil)
+
+        lab.connection.setMount(nil, of: lab.share)
+        lab.connection.setMount(lab.mount, of: lab.libraryShare)
+        await backups.backUp()
+        #expect(await backups.status().failure == .notConnected)
+    }
+
+    @Test func aMissingFolderIsReportedAndFoundAgain() async throws {
+        let lab = try BackupLab()
+        let earlier = try lab.addEarlierBackups()
+        let moved = lab.url.appendingPathComponent("nas/moved")
+        try FileManager.default.moveItem(at: lab.folder, to: moved)
+        let backups = lab.makeBackups()
+
+        await backups.backUp()
+
+        #expect(await backups.status().failure == .folderMissing)
+        #expect(!FileManager.default.fileExists(atPath: lab.folder.path))
+        // Looking for it costs nothing, so there is no need to wait an hour.
+        try FileManager.default.moveItem(at: moved, to: lab.folder)
+        #expect(await backups.isBackupDue())
+        await backups.backUp()
+        #expect(await backups.status().failure == nil)
+        try lab.requireNoHarm(to: earlier, "after the folder was back")
+    }
+
+    /// A share without the library has no photo to read. The newest backup shows
+    /// as well whether the NAS answers.
+    @Test func theNewestBackupShowsWhetherAShareWithoutTheLibraryAnswers() async throws {
+        let lab = try BackupLab()
+        let newest = try #require(try lab.addEarlierBackups().max())
+        lab.files.intercept { call, _ in if call == .write { throw CatalogBackupError.noPermission } }
+        let backups = lab.makeBackups()
+
+        await backups.backUp()
+        #expect(await backups.status().failure == .noPermission)
+        #expect(lab.connection.readPaths == [lab.folder.appendingPathComponent(newest).path])
+
+        lab.connection.setReadResult(.failed)
+        await backups.backUp()
+        #expect(await backups.status().failure == .notConnected)
+
+        // Gone together with a renamed folder, it proves nothing either way.
+        lab.connection.setReadResult(.gone)
+        await backups.backUp()
+        #expect(await backups.status().failure == .noPermission)
+    }
+
+    @Test func withoutAnyKnownFileTheMountDecides() async throws {
+        let lab = try BackupLab()
+        lab.connection.setReadResult(.failed)
+        lab.files.intercept { call, _ in if call == .write { throw CatalogBackupError.noPermission } }
+        let backups = lab.makeBackups()
+
+        await backups.backUp()
+
+        #expect(await backups.status().failure == .noPermission)
+        #expect(lab.connection.readPaths.isEmpty)
+    }
+
+    @Test func aPhotoShowsWhetherTheLibrarysShareAnswers() async throws {
+        let lab = try BackupLab()
+        lab.settings.saveFolder(FolderLocation(
+            volumeIdentity: lab.libraryShare, relativePath: lab.location.relativePath
+        ))
+        lab.connection.setMount(lab.mount, of: lab.libraryShare)
+        lab.connection.setReadResult(.failed)
+        lab.files.intercept { call, _ in if call == .write { throw CatalogBackupError.noPermission } }
+        let backups = lab.makeBackups()
+
+        await backups.backUp()
+
+        #expect(await backups.status().failure == .notConnected)
+        #expect(lab.connection.readPaths.allSatisfy { $0.contains("/nas/Library/") })
+        #expect(!lab.connection.readPaths.isEmpty)
+    }
+
+    @Test func anotherFolderGetsABackupAtOnceAndTheFirstOneKeepsItsFiles() async throws {
+        let lab = try BackupLab()
+        let backups = lab.makeBackups()
+        await backups.backUp()
+        let first = try lab.fileNames()
+        let other = try lab.makeFolder("another/place")
+
+        try await backups.setFolder(other)
+        #expect(await backups.status() == CatalogBackupStatus(folder: other))
+        #expect(await backups.isBackupDue())
+        await backups.backUp()
+
+        #expect(try lab.fileNames() == first)
+        #expect(try FileManager.default.contentsOfDirectory(
+            atPath: lab.url.appendingPathComponent("nas/another/place").path).count == 1)
+        // Choosing the same folder again changes nothing.
+        try await backups.setFolder(other)
+        #expect(await !backups.isBackupDue())
+    }
+
+    @Test func aBackupThatWasRunningDoesNotCountForAFolderChosenMeanwhile() async throws {
+        let lab = try BackupLab()
+        let gate = StalledReads()
+        defer { gate.open() }
+        lab.files.intercept { call, _ in if call == .write { try gate.block() } }
+        let backups = lab.makeBackups()
+        let other = try lab.makeFolder("another")
+
+        let running = Task { await backups.backUp() }
+        try await gate.waitForBlocked(1)
+        try await backups.setFolder(other)
+        gate.open()
+        await running.value
+
+        #expect(try lab.backupNames().count == 1)
+        #expect(await backups.status() == CatalogBackupStatus(folder: other))
+        #expect(await backups.isBackupDue())
     }
 }
 

@@ -5,9 +5,9 @@ import ChidoriServices
 
 /// The temporary copy on the Mac and the backup folder on the NAS.
 ///
-/// Each call on the NAS opens the top folder of the volume first and asks macOS
-/// which mount that folder really belongs to. Everything after that is relative
-/// to the opened folder (`openat`, `renameat`, ...) instead of a path, so it
+/// Each call on the NAS opens the top folder of the volume first and then the
+/// backup folder inside it, and asks macOS which mount they really belong to.
+/// Everything after that is relative to the opened folder (`openat`, `renameat`, ...) instead of a path, so it
 /// can't land on the Mac even if the volume disappears in between.
 public struct SystemBackupFileStore: BackupFileStore {
     private static let temporaryPrefix = "chidori-catalog-backup-"
@@ -61,13 +61,8 @@ public struct SystemBackupFileStore: BackupFileStore {
 
     // MARK: - On the NAS
 
-    public func openBackupFolder(on mount: VolumeMount) throws -> [String] {
-        try withTopFolder(of: mount) { top in
-            guard mkdirat(top, backupFolderName, 0o755) == 0 || errno == EEXIST else {
-                throw Self.error(errno)
-            }
-        }
-        return try withBackupFolder(on: mount) { folder in
+    public func fileNames(in folder: MountedBackupFolder) throws -> [String] {
+        try withBackupFolder(folder) { folder in
             // `fdopendir` takes over the descriptor, so give it one of its own.
             let descriptor = openat(folder, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
             guard descriptor >= 0 else {
@@ -100,8 +95,8 @@ public struct SystemBackupFileStore: BackupFileStore {
         }
     }
 
-    public func write(_ data: Data, to name: String, at offset: Int64, on mount: VolumeMount) throws {
-        try withBackupFolder(on: mount) { folder in
+    public func write(_ data: Data, to name: String, at offset: Int64, in folder: MountedBackupFolder) throws {
+        try withBackupFolder(folder) { folder in
             // `O_EXCL` fails if the file exists already.
             let creating = offset == 0 ? O_CREAT | O_EXCL : 0
             let file = openat(folder, name, O_WRONLY | O_NOFOLLOW | O_CLOEXEC | creating, 0o644)
@@ -134,8 +129,8 @@ public struct SystemBackupFileStore: BackupFileStore {
         }
     }
 
-    public func read(_ name: String, from offset: Int64, count: Int, on mount: VolumeMount) throws -> Data {
-        try withBackupFolder(on: mount) { folder in
+    public func read(_ name: String, from offset: Int64, count: Int, in folder: MountedBackupFolder) throws -> Data {
+        try withBackupFolder(folder) { folder in
             let file = openat(folder, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
             guard file >= 0 else {
                 throw Self.error(errno)
@@ -150,8 +145,8 @@ public struct SystemBackupFileStore: BackupFileStore {
         }
     }
 
-    public func rename(_ name: String, to newName: String, on mount: VolumeMount) throws {
-        try withBackupFolder(on: mount) { folder in
+    public func rename(_ name: String, to newName: String, in folder: MountedBackupFolder) throws {
+        try withBackupFolder(folder) { folder in
             // `renameat` would replace an existing file.
             var found = stat()
             guard fstatat(folder, newName, &found, AT_SYMLINK_NOFOLLOW) != 0 else {
@@ -163,8 +158,8 @@ public struct SystemBackupFileStore: BackupFileStore {
         }
     }
 
-    public func remove(_ name: String, on mount: VolumeMount) throws {
-        try withBackupFolder(on: mount) { folder in
+    public func remove(_ name: String, in folder: MountedBackupFolder) throws {
+        try withBackupFolder(folder) { folder in
             // Without `AT_REMOVEDIR` this never removes a folder.
             guard unlinkat(folder, name, 0) == 0 else {
                 throw Self.error(errno)
@@ -174,34 +169,36 @@ public struct SystemBackupFileStore: BackupFileStore {
 
     // MARK: - Helpers
 
-    /// Opens the top folder of the volume and makes sure that it belongs to
-    /// `mount`.
-    private func withTopFolder<Value>(of mount: VolumeMount, _ body: (Int32) throws -> Value) throws -> Value {
-        let top = open(mount.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    /// Opens the backup folder and makes sure that it belongs to its mount.
+    private func withBackupFolder<Value>(
+        _ folder: MountedBackupFolder, _ body: (Int32) throws -> Value
+    ) throws -> Value {
+        let top = open(folder.mount.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard top >= 0 else {
             // macOS answers `EPERM` when the user didn't allow access to the
             // volume. Anything else means that the volume is gone.
             throw errno == EPERM ? CatalogBackupError.noPermission : .notConnected
         }
         defer { close(top) }
-        var info = statfs()
-        guard fstatfs(top, &info) == 0,
-              SystemVolumeConnection.sessionID(of: info) == mount.sessionID else {
+        guard Self.sessionID(of: top) == folder.mount.sessionID else {
             throw CatalogBackupError.notConnected
         }
-        return try body(top)
+        // `O_NOFOLLOW_ANY` refuses a symlink anywhere in the path, which could
+        // lead into the library or to the Mac.
+        let descriptor = openat(
+            top, folder.path.displayPath, O_RDONLY | O_DIRECTORY | O_CLOEXEC
+        )
+        guard descriptor >= 0 else {
+            throw Self.error(errno) // Not implemented yet: a missing folder.
+        }
+        defer { close(descriptor) }
+        return try body(descriptor)
     }
 
-    private func withBackupFolder<Value>(on mount: VolumeMount, _ body: (Int32) throws -> Value) throws -> Value {
-        try withTopFolder(of: mount) { top in
-            // `O_NOFOLLOW` refuses a symlink, which could lead into the library.
-            let folder = openat(top, backupFolderName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-            guard folder >= 0 else {
-                throw Self.error(errno)
-            }
-            defer { close(folder) }
-            return try body(folder)
-        }
+    /// The mount an open folder belongs to.
+    private static func sessionID(of folder: Int32) -> UInt64? {
+        var info = statfs()
+        return fstatfs(folder, &info) == 0 ? SystemVolumeConnection.sessionID(of: info) : nil
     }
 
     /// Reads until `count` bytes or the end of the file, or returns nil on error.

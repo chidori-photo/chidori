@@ -47,20 +47,20 @@ private final class ObservedBackupFiles: BackupFileStore, @unchecked Sendable {
     func readTemporaryFile(atPath path: String, from offset: Int64, count: Int) throws -> Data {
         try observed().readTemporaryFile(atPath: path, from: offset, count: count)
     }
-    func openBackupFolder(on mount: VolumeMount) throws -> [String] {
-        try observed(failing: true).openBackupFolder(on: mount)
+    func fileNames(in folder: MountedBackupFolder) throws -> [String] {
+        try observed(failing: true).fileNames(in: folder)
     }
-    func write(_ data: Data, to name: String, at offset: Int64, on mount: VolumeMount) throws {
-        try observed().write(data, to: name, at: offset, on: mount)
+    func write(_ data: Data, to name: String, at offset: Int64, in folder: MountedBackupFolder) throws {
+        try observed().write(data, to: name, at: offset, in: folder)
     }
-    func read(_ name: String, from offset: Int64, count: Int, on mount: VolumeMount) throws -> Data {
-        try observed().read(name, from: offset, count: count, on: mount)
+    func read(_ name: String, from offset: Int64, count: Int, in folder: MountedBackupFolder) throws -> Data {
+        try observed().read(name, from: offset, count: count, in: folder)
     }
-    func rename(_ name: String, to newName: String, on mount: VolumeMount) throws {
-        try observed().rename(name, to: newName, on: mount)
+    func rename(_ name: String, to newName: String, in folder: MountedBackupFolder) throws {
+        try observed().rename(name, to: newName, in: folder)
     }
-    func remove(_ name: String, on mount: VolumeMount) throws {
-        try observed().remove(name, on: mount)
+    func remove(_ name: String, in folder: MountedBackupFolder) throws {
+        try observed().remove(name, in: folder)
     }
 }
 
@@ -84,13 +84,39 @@ private struct BackupApp {
     let directory: URL
     let model: AppModel
     let files: ObservedBackupFiles
+    let picker: FakeFolderPicker
+    let settings = EphemeralCatalogBackupSettingsStore()
     let clock = FakeClock(value: 1_800_000_000_000)
 
-    init(checkInterval: Duration = .milliseconds(2)) throws {
+    /// The picker returns `picking` when a backup folder is chosen.
+    init(hasFolder: Bool = true, picking path: String? = nil) throws {
         directory = try makeTemporaryDirectory()
         files = ObservedBackupFiles(temporaryDirectory: directory)
+        picker = FakeFolderPicker()
+        picker.backupFolder = path.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        for name in ["backups/nested", "other"] {
+            try FileManager.default.createDirectory(
+                at: directory.appendingPathComponent(name), withIntermediateDirectories: true
+            )
+        }
+        let share = try #require(VolumeIdentity(networkServer: "server", share: "share"))
+        let library = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+        let disk = try #require(VolumeIdentity(localUUID: UUID().uuidString))
+        func at(_ volume: VolumeIdentity, _ path: String) throws -> Result<FolderLocation, FolderLocationError> {
+            .success(FolderLocation(volumeIdentity: volume, relativePath: try RelativePath(path)))
+        }
+        if hasFolder {
+            settings.saveFolder(try at(share, "backups/nested").get())
+        }
         var environment = try makeTestEnvironment(
-            databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite")
+            databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+            folderLocationResolver: FakeFolderLocationResolver(outcomes: [
+                "/nas/backups": try at(share, "backups/nested"),
+                "/nas/other": try at(share, "other"),
+                "/nas/Library/a": try at(library, "Library/a"),
+                "/mac": try at(disk, "backups"),
+                "/nas": .failure(.volumeRootSelected),
+            ])
         )
         try addLibraryRoot(to: environment)
         environment.catalogBackups = CatalogBackups(
@@ -98,20 +124,21 @@ private struct BackupApp {
             copier: try #require(environment.catalogStore as? any CatalogCopier),
             files: files,
             connection: TemporaryVolume(url: directory),
-            history: EphemeralCatalogBackupHistoryStore(),
+            settings: settings,
             clock: clock
         )
         let opened = environment
         model = AppModel(
             openEnvironment: { opened },
+            folderPicker: picker,
             scheduledRescansEnabled: false,
-            catalogBackupLaunchDelay: checkInterval,
-            catalogBackupCheckInterval: checkInterval
+            catalogBackupLaunchDelay: .milliseconds(2),
+            catalogBackupCheckInterval: .milliseconds(2)
         )
     }
 
-    func backupCount() -> Int {
-        let folder = directory.appendingPathComponent("chidori backups").path
+    func backupCount(in folder: String = "backups/nested") -> Int {
+        let folder = directory.appendingPathComponent(folder).path
         return (try? FileManager.default.contentsOfDirectory(atPath: folder))?.count ?? 0
     }
 
@@ -186,6 +213,7 @@ func theDailyBackupIsMadeSoonAfterLaunchAndOffTheMainThread() async throws {
     await waitUntil { model.catalogBackupStatus?.lastBackup != nil }
 
     #expect(model.catalogBackupStatus == CatalogBackupStatus(
+        folder: app.settings.loadFolder(),
         lastBackup: Date(timeIntervalSince1970: 1_800_000_000)
     ))
     #expect(app.backupCount() == 1)
@@ -200,7 +228,7 @@ func theDailyBackupIsMadeSoonAfterLaunchAndOffTheMainThread() async throws {
     defer { app.remove() }
     await app.model.start()
     await app.model.refreshCatalogBackupStatus()
-    #expect(app.model.catalogBackupStatus == CatalogBackupStatus())
+    #expect(app.model.catalogBackupStatus == CatalogBackupStatus(folder: app.settings.loadFolder()))
 
     await app.model.backUpCatalog()
     #expect(app.backupCount() == 1)
@@ -219,7 +247,7 @@ func theDailyBackupIsMadeSoonAfterLaunchAndOffTheMainThread() async throws {
     app.files.setFailure(.noPermission)
 
     await app.model.backUpCatalog()
-    #expect(app.model.catalogBackupNotice?.contains("no permission to write to “chidori backups”") == true)
+    #expect(app.model.catalogBackupNotice?.contains("no permission to use “server/share/backups/nested”") == true)
 
     app.files.setFailure(nil)
     await app.model.backUpCatalog()
@@ -243,36 +271,128 @@ func closingTheWindowLetsARunningBackupFinish() async throws {
     #expect(app.backupCount() == 1)
 }
 
-@Test func aNASThatIsOnlyAwayForAWhileIsNotReported() {
+@MainActor
+@Test func withoutABackupFolderTheStatusBarAsksForOne() async throws {
+    let app = try BackupApp(hasFolder: false)
+    defer { app.remove() }
+    #expect(app.model.catalogBackupNotice == nil)
+    await app.model.start()
+    await app.model.refreshCatalogBackupStatus()
+
+    #expect(app.model.catalogBackupNotice
+        == "Your labels aren't backed up yet. Choose a folder on the NAS for the backups.")
+    // Canceling the picker changes nothing.
+    await app.model.chooseBackupFolder()
+    #expect(app.model.backupFolderError == nil)
+    #expect(app.files.callCount == 0)
+}
+
+/// There is nothing to back up yet.
+@MainActor
+@Test func withoutALibraryNothingIsSaidAboutBackups() async throws {
+    let app = try BackupApp(hasFolder: false)
+    defer { app.remove() }
+    app.model.catalogBackupStatus = CatalogBackupStatus(folder: nil)
+    app.model.libraryState = .noRootFolder
+
+    #expect(app.model.catalogBackupNotice == nil)
+    #expect(!app.model.hasLibrary)
+}
+
+@MainActor
+@Test func choosingABackupFolderMakesABackupThere() async throws {
+    let app = try BackupApp(hasFolder: false, picking: "/nas/backups")
+    defer { app.remove() }
+    await app.model.start()
+
+    await app.model.chooseBackupFolder()
+
+    #expect(app.backupCount() == 1)
+    #expect(app.model.catalogBackupNotice == nil)
+    let folder = try #require(app.model.catalogBackupStatus?.folder)
+    #expect(CatalogBackupText.folder(folder) == "server/share/backups/nested")
+
+    app.picker.backupFolder = URL(fileURLWithPath: "/nas/other", isDirectory: true)
+    await app.model.chooseBackupFolder()
+    #expect(app.backupCount(in: "other") == 1)
+    #expect(app.backupCount() == 1)
+}
+
+@MainActor
+@Test(arguments: [
+    ("/mac", "That folder isn't on the NAS."),
+    ("/nas/Library/a", "That folder is inside your photo library"),
+    ("/nas", "Choose a folder inside the share"),
+    ("/elsewhere", "The share with that folder isn't connected."),
+])
+func aFolderThatCannotBeUsedIsExplained(path: String, reason: String) async throws {
+    let app = try BackupApp(picking: path)
+    defer { app.remove() }
+    await app.model.start()
+
+    await app.model.chooseBackupFolder()
+
+    #expect(app.model.catalogBackupNotice?.hasPrefix(reason) == true)
+    #expect(app.model.backupFolderError != nil)
+    #expect(app.settings.loadFolder()?.relativePath.displayPath == "backups/nested")
+    #expect(app.files.callCount == 0)
+
+    app.picker.backupFolder = URL(fileURLWithPath: "/nas/backups", isDirectory: true)
+    await app.model.chooseBackupFolder()
+    #expect(app.model.catalogBackupNotice == nil)
+}
+
+private func backupFolder() throws -> FolderLocation {
+    FolderLocation(
+        volumeIdentity: try #require(VolumeIdentity(networkServer: "server", share: "share")),
+        relativePath: try RelativePath("some/Folder")
+    )
+}
+
+@Test func aNASThatIsOnlyAwayForAWhileIsNotReported() throws {
+    let folder = try backupFolder()
     let now = Date(timeIntervalSince1970: 1_800_000_000)
-    #expect(CatalogBackupText.notice(CatalogBackupStatus(lastBackup: now)) == nil)
-    #expect(CatalogBackupText.notice(CatalogBackupStatus(lastBackup: now, failure: .notConnected)) == nil)
-    #expect(CatalogBackupText.notice(CatalogBackupStatus(lastBackup: now, failure: .nasFull))
+    #expect(CatalogBackupText.notice(CatalogBackupStatus(folder: folder, lastBackup: now)) == nil)
+    #expect(CatalogBackupText.notice(CatalogBackupStatus(folder: folder, lastBackup: now, failure: .notConnected)) == nil)
+    #expect(CatalogBackupText.notice(CatalogBackupStatus(folder: folder, lastBackup: now, failure: .nasFull))
         == "The catalog couldn't be backed up. There isn't enough space on the NAS. Free some space, then try again.")
 }
 
+/// A share that isn't connected and a folder that was moved need different steps.
+@Test func aMissingFolderIsNotMistakenForAMissingShare() throws {
+    let folder = try backupFolder()
+    #expect(CatalogBackupText.notice(CatalogBackupStatus(folder: folder, failure: .folderMissing))
+        == "The catalog couldn't be backed up. The NAS share “server/share” is connected, but “server/share/some/Folder” isn't there. It may have been renamed, moved or deleted. Put it back or choose another folder.")
+}
+
 @Test func missingBackupsAreReportedWithTheReason() throws {
+    let folder = try backupFolder()
     let last = Date(timeIntervalSince1970: 1_800_000_000)
     let overdue = try #require(CatalogBackupText.notice(
-        CatalogBackupStatus(lastBackup: last, isOverdue: true, failure: .notConnected)
+        CatalogBackupStatus(folder: folder, lastBackup: last, isOverdue: true, failure: .notConnected)
     ))
     #expect(overdue.hasPrefix("The last backup of your catalog is from "))
     #expect(overdue.contains("2027"))
-    #expect(overdue.contains("The NAS isn't connected. Connect it in Finder"))
-    #expect(CatalogBackupText.notice(CatalogBackupStatus(isOverdue: true))
-        == "Your catalog has never been backed up.")
+    #expect(overdue.contains("The NAS share “server/share” isn't connected. Connect it in Finder"))
+    #expect(CatalogBackupText.notice(CatalogBackupStatus(folder: folder, isOverdue: true))
+        == "Your catalog has not been backed up to the chosen folder yet.")
 }
 
-@Test func theLastBackupIsRememberedInTheSettings() throws {
+@Test func theFolderAndTheLastBackupAreRememberedInTheSettings() throws {
     let defaults = try #require(MemoryDefaults(suiteName: nil))
-    let store = UserDefaultsCatalogBackupHistoryStore(defaults: defaults)
-    #expect(store.load() == CatalogBackupHistory())
+    let store = UserDefaultsCatalogBackupSettingsStore(defaults: defaults)
+    #expect(store.loadFolder() == nil)
+    #expect(store.loadHistory() == CatalogBackupHistory())
     let history = CatalogBackupHistory(
         lastBackup: Date(timeIntervalSince1970: 1_800_000_000),
-        firstUse: Date(timeIntervalSince1970: 1_700_000_000)
+        folderChosen: Date(timeIntervalSince1970: 1_700_000_000)
     )
 
-    store.save(history)
+    store.saveFolder(try backupFolder())
+    store.saveHistory(history)
 
-    #expect(UserDefaultsCatalogBackupHistoryStore(defaults: defaults).load() == history)
+    let reopened = UserDefaultsCatalogBackupSettingsStore(defaults: defaults)
+    #expect(try reopened.loadFolder() == backupFolder())
+    #expect(reopened.loadFolder()?.relativePath.displayPath == "some/Folder")
+    #expect(reopened.loadHistory() == history)
 }

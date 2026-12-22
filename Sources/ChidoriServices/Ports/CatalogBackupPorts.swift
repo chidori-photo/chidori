@@ -3,8 +3,13 @@ import ChidoriDomain
 
 /// Why a catalog backup failed. Older backups are never affected.
 public enum CatalogBackupError: Error, Equatable, Sendable {
-    /// The volume isn't mounted, or was disconnected during the backup.
+    /// The volume with the backup folder isn't mounted, or was disconnected during
+    /// the backup.
     case notConnected
+    /// The volume is connected, but the backup folder isn't where it was.
+    case folderMissing
+    /// The library now includes the backup folder, so backups would be indexed.
+    case folderInsideLibrary
     /// The NAS is connected but didn't answer in time.
     case tookTooLong
     /// chidori may not write to the backup folder.
@@ -33,20 +38,27 @@ public protocol CatalogCopier: Sendable {
     func copyCatalog(toFileAtPath path: String) throws -> Int
 }
 
-/// The name of the backup folder on the NAS.
-public let backupFolderName = "chidori backups"
+/// The backup folder and the mount through which it is reached now.
+public struct MountedBackupFolder: Equatable, Sendable {
+    public let mount: VolumeMount
+    /// Relative to the top of the volume.
+    public let path: RelativePath
+
+    public init(mount: VolumeMount, path: RelativePath) {
+        self.mount = mount
+        self.path = path
+    }
+}
 
 /// Port for the files of a backup: a temporary copy on the Mac and the backup
-/// folder on the NAS.
+/// folder on the NAS, which the user chose.
 ///
-/// The backup folder is called `backupFolderName` and is at the top of the volume
-/// with the library. The library is always a folder inside that volume, so
-/// backups are never indexed.
-///
-/// Every call can block, so call those with a `mount` through `NASReader`. Each
+/// Every call can block, so call those with a `folder` through `NASReader`. Each
 /// makes sure that it reaches exactly that mount: a folder under `/Volumes` can
 /// exist without the NAS behind it (decision 0016), and a backup in there would
-/// be on the Mac. All throw `CatalogBackupError`.
+/// be on the Mac. None ever creates the backup folder: if it is missing, it was
+/// renamed or moved, and a new one would hide that. All throw
+/// `CatalogBackupError`.
 public protocol BackupFileStore: Sendable {
     /// Makes a new folder on the Mac and returns its path. Removes those that
     /// chidori left behind when it quit during a backup.
@@ -55,24 +67,27 @@ public protocol BackupFileStore: Sendable {
     /// Reads up to `count` bytes; fewer only at the end of the file.
     func readTemporaryFile(atPath path: String, from offset: Int64, count: Int) throws -> Data
 
-    /// Returns the names of the files in the backup folder, and makes the folder
-    /// if it isn't there.
-    func openBackupFolder(on mount: VolumeMount) throws -> [String]
+    /// Returns the names of the files in the backup folder.
+    func fileNames(in folder: MountedBackupFolder) throws -> [String]
     /// Writes one part of a file and waits until the NAS has stored it. The part
     /// at the start creates the file, which must not exist yet.
-    func write(_ data: Data, to name: String, at offset: Int64, on mount: VolumeMount) throws
+    func write(_ data: Data, to name: String, at offset: Int64, in folder: MountedBackupFolder) throws
     /// Reads up to `count` bytes back from the NAS, never from the Mac's memory;
     /// fewer only at the end of the file.
-    func read(_ name: String, from offset: Int64, count: Int, on mount: VolumeMount) throws -> Data
+    func read(_ name: String, from offset: Int64, count: Int, in folder: MountedBackupFolder) throws -> Data
     /// Renames a file. Fails if there already is something with the new name.
-    func rename(_ name: String, to newName: String, on mount: VolumeMount) throws
+    func rename(_ name: String, to newName: String, in folder: MountedBackupFolder) throws
     /// Removes a file. A folder with that name stays.
-    func remove(_ name: String, on mount: VolumeMount) throws
+    func remove(_ name: String, in folder: MountedBackupFolder) throws
 }
 
-/// Port that remembers the backup history on the Mac, so that it is known while
-/// the NAS is away.
-public protocol CatalogBackupHistoryStore: Sendable {
-    func load() -> CatalogBackupHistory
-    func save(_ history: CatalogBackupHistory)
+/// Port for what chidori remembers about backups on the Mac: the folder the user
+/// chose, and when the last backup was made. That must be known while the NAS is
+/// away too.
+public protocol CatalogBackupSettingsStore: Sendable {
+    /// Nil until the user has chosen a folder.
+    func loadFolder() -> FolderLocation?
+    func saveFolder(_ folder: FolderLocation)
+    func loadHistory() -> CatalogBackupHistory
+    func saveHistory(_ history: CatalogBackupHistory)
 }

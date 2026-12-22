@@ -2,11 +2,51 @@ Feature: Catalog backups
   My labels are only in the catalog on this Mac. chidori copies it to the NAS
   every day, so that a broken disk doesn't lose them.
 
+  @services @ui
+  Scenario: I choose the backup folder
+    Given a library on the NAS
+    When I choose a folder on the NAS in the Settings window
+    Then a backup is made there at once
+    And the Settings window shows the folder, also after I open chidori again
+
+  @services @ui
+  Scenario: I haven't chosen a backup folder yet
+    When I use chidori without choosing a backup folder
+    Then no backup is made
+    And the status bar says that my labels aren't backed up and lets me choose a folder
+
+  @services @ui
+  Scenario: I choose a folder that can't hold backups
+    When I choose a folder on this Mac, a whole share, or a folder inside my library
+    Then I am told why it can't be used
+    And the backup folder stays the one it was
+
+  @services
+  Scenario: The backup folder is on another share than my library
+    Given the share with my library isn't connected
+    But the share with the backup folder is
+    When a backup is due
+    Then it is made
+
+  @services @filesystem @ui
+  Scenario: The backup folder is gone
+    Given I renamed or moved the backup folder on the NAS
+    When a backup is due
+    Then I am told that the share is connected but the folder isn't there
+    And no folder is created in its place
+
+  @services
+  Scenario: I choose another backup folder
+    Given backups in one folder
+    When I choose another folder
+    Then a backup is made there at once
+    And everything in the first folder stays
+
   @domain @services
   Scenario: chidori backs up the catalog every day
-    Given a library on the NAS
+    Given a library on the NAS and a backup folder
     When I use chidori for several days without quitting it
-    Then there is a new backup for each day in "chidori backups" at the top of the NAS volume
+    Then there is a new backup for each day in the backup folder
     And only the five newest backups are kept
 
   @services
@@ -46,7 +86,7 @@ Feature: Catalog backups
 
   @domain @services
   Scenario: I keep files of my own next to the backups
-    Given files and folders in "chidori backups" that chidori didn't make
+    Given files and folders in the backup folder that chidori didn't make
     When old backups are removed
     Then my files and folders are still there
 
@@ -72,7 +112,7 @@ Feature: Catalog backups
 
   @domain @ui
   Scenario: There has been no backup for days
-    Given the last backup is older than three days, or there is none after a day
+    Given the last backup is older than three days, or there is none a day after I chose the folder
     Then the status bar says so
     And I can go on using chidori
 

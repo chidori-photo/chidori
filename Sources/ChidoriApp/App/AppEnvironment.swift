@@ -150,7 +150,7 @@ struct AppEnvironment: Sendable {
         mediaItemFileProbe: any MediaItemFileProbing = LocalMediaItemFileProbe(),
         mediaItemActionPerformer: any MediaItemActionPerforming = SystemMediaItemActionPerformer(),
         backsUpCatalog: Bool = false,
-        catalogBackupHistory: any CatalogBackupHistoryStore = EphemeralCatalogBackupHistoryStore(),
+        catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
         fileManager: FileManager = .default
     ) throws -> AppEnvironment {
         let directory = databaseURL.deletingLastPathComponent()
@@ -251,7 +251,7 @@ struct AppEnvironment: Sendable {
                     copier: database,
                     files: SystemBackupFileStore(),
                     connection: connection,
-                    history: catalogBackupHistory,
+                    settings: catalogBackupSettings,
                     clock: clock
                 )
                 : nil
@@ -267,7 +267,7 @@ struct AppEnvironment: Sendable {
     static func openDefault(
         build: AppBuild = .current,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
-        catalogBackupHistory: any CatalogBackupHistoryStore = EphemeralCatalogBackupHistoryStore(),
+        catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
         fileManager: FileManager = .default
     ) throws -> AppEnvironment {
         try open(
@@ -278,7 +278,7 @@ struct AppEnvironment: Sendable {
             ),
             thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
             backsUpCatalog: build.backsUpCatalog,
-            catalogBackupHistory: catalogBackupHistory,
+            catalogBackupSettings: catalogBackupSettings,
             fileManager: fileManager
         )
     }

@@ -2,15 +2,18 @@
 import Darwin
 import Foundation
 import Testing
+import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriFileSystem
 
-/// A temporary folder that stands for the top of the NAS volume.
+/// A temporary folder that stands for the top of the NAS volume, with a backup
+/// folder a few levels down.
 private final class BackupVolume {
     let url: URL
     let mount: VolumeMount
+    let backups: MountedBackupFolder
     let store: SystemBackupFileStore
-    var folder: URL { url.appendingPathComponent("chidori backups", isDirectory: true) }
+    var folder: URL { url.appendingPathComponent("some/nested/folder", isDirectory: true) }
 
     init() throws {
         url = FileManager.default.temporaryDirectory
@@ -20,14 +23,18 @@ private final class BackupVolume {
         var info = statfs()
         #expect(statfs(url.path, &info) == 0)
         mount = VolumeMount(path: url.path, sessionID: SystemVolumeConnection.sessionID(of: info))
+        backups = MountedBackupFolder(mount: mount, path: try RelativePath("some/nested/folder"))
         store = SystemBackupFileStore(temporaryDirectory: mac)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
     deinit { try? FileManager.default.removeItem(at: url) }
 
     /// The same folder, but the NAS that used to be there is gone.
-    var staleMount: VolumeMount {
-        VolumeMount(path: mount.path, sessionID: mount.sessionID &+ 1)
+    var staleBackups: MountedBackupFolder {
+        MountedBackupFolder(
+            mount: VolumeMount(path: mount.path, sessionID: mount.sessionID &+ 1), path: backups.path
+        )
     }
 }
 
@@ -44,10 +51,10 @@ private func cachedPageCount(ofFileAt url: URL, size: Int) throws -> Int {
     return pages.count { $0 & CChar(MINCORE_INCORE) != 0 }
 }
 
-@Test func theBackupFolderIsCreatedAtTheTopOfTheVolume() throws {
+@Test func onlyFilesInTheBackupFolderAreListed() throws {
     let volume = try BackupVolume()
 
-    #expect(try volume.store.openBackupFolder(on: volume.mount).isEmpty)
+    #expect(try volume.store.fileNames(in: volume.backups).isEmpty)
     try Data("mine".utf8).write(to: volume.folder.appendingPathComponent("notes.txt"))
     try FileManager.default.createDirectory(
         at: volume.folder.appendingPathComponent("a folder"), withIntermediateDirectories: false
@@ -56,60 +63,93 @@ private func cachedPageCount(ofFileAt url: URL, size: Int) throws -> Int {
         atPath: volume.folder.appendingPathComponent("a link").path, withDestinationPath: "notes.txt"
     )
 
-    #expect(try volume.store.openBackupFolder(on: volume.mount) == ["notes.txt"])
+    #expect(try volume.store.fileNames(in: volume.backups) == ["notes.txt"])
 }
 
 @Test func nothingIsWrittenIntoAFolderWithoutTheNASBehindIt() throws {
     let volume = try BackupVolume()
-    #expect(throws: CatalogBackupError.notConnected) {
-        _ = try volume.store.openBackupFolder(on: volume.staleMount)
-    }
-    #expect(!FileManager.default.fileExists(atPath: volume.folder.path))
 
-    _ = try volume.store.openBackupFolder(on: volume.mount)
     #expect(throws: CatalogBackupError.notConnected) {
-        try volume.store.write(Data("a".utf8), to: "a", at: 0, on: volume.staleMount)
+        _ = try volume.store.fileNames(in: volume.staleBackups)
     }
-    #expect(try volume.store.openBackupFolder(on: volume.mount).isEmpty)
-
-    let nowhere = VolumeMount(path: volume.url.path + "/gone", sessionID: volume.mount.sessionID)
     #expect(throws: CatalogBackupError.notConnected) {
-        _ = try volume.store.openBackupFolder(on: nowhere)
+        try volume.store.write(Data("a".utf8), to: "a", at: 0, in: volume.staleBackups)
+    }
+    #expect(try volume.store.fileNames(in: volume.backups).isEmpty)
+
+    let nowhere = MountedBackupFolder(
+        mount: VolumeMount(path: volume.url.path + "/gone", sessionID: volume.mount.sessionID),
+        path: volume.backups.path
+    )
+    #expect(throws: CatalogBackupError.notConnected) {
+        _ = try volume.store.fileNames(in: nowhere)
+    }
+}
+
+@Test func aMissingBackupFolderIsReportedAndNeverCreated() throws {
+    let volume = try BackupVolume()
+    let renamed = volume.url.appendingPathComponent("some/other")
+    try FileManager.default.moveItem(at: volume.folder.deletingLastPathComponent(), to: renamed)
+
+    #expect(throws: CatalogBackupError.folderMissing) {
+        _ = try volume.store.fileNames(in: volume.backups)
+    }
+    #expect(throws: CatalogBackupError.folderMissing) {
+        try volume.store.write(Data("a".utf8), to: "a", at: 0, in: volume.backups)
+    }
+    #expect(try FileManager.default.contentsOfDirectory(
+        atPath: volume.url.appendingPathComponent("some").path) == ["other"])
+
+    // A file in its place isn't the folder either.
+    try Data().write(to: volume.url.appendingPathComponent("some/nested"))
+    #expect(throws: CatalogBackupError.folderMissing) {
+        _ = try volume.store.fileNames(in: volume.backups)
+    }
+}
+
+/// `/dev` is a volume of its own on every Mac. This only lists its files.
+@Test func aFolderOnAVolumeInsideThisOneIsNotTheBackupFolder() throws {
+    var info = statfs()
+    try #require(statfs("/", &info) == 0)
+    let root = VolumeMount(path: "/", sessionID: SystemVolumeConnection.sessionID(of: info))
+
+    #expect(throws: CatalogBackupError.folderMissing) {
+        _ = try SystemBackupFileStore().fileNames(
+            in: MountedBackupFolder(mount: root, path: RelativePath("dev"))
+        )
     }
 }
 
 @Test func aFileIsWrittenAndReadInParts() throws {
     let volume = try BackupVolume()
-    _ = try volume.store.openBackupFolder(on: volume.mount)
     let first = Data(repeating: 1, count: 20_000)
     let second = Data(repeating: 2, count: 100)
 
-    try volume.store.write(first, to: "a", at: 0, on: volume.mount)
-    try volume.store.write(second, to: "a", at: 20_000, on: volume.mount)
+    try volume.store.write(first, to: "a", at: 0, in: volume.backups)
+    try volume.store.write(second, to: "a", at: 20_000, in: volume.backups)
 
-    #expect(try volume.store.read("a", from: 0, count: 20_000, on: volume.mount) == first)
-    #expect(try volume.store.read("a", from: 20_000, count: 20_000, on: volume.mount) == second)
-    #expect(try volume.store.read("a", from: 20_100, count: 20_000, on: volume.mount).isEmpty)
+    #expect(try volume.store.read("a", from: 0, count: 20_000, in: volume.backups) == first)
+    #expect(try volume.store.read("a", from: 20_000, count: 20_000, in: volume.backups) == second)
+    #expect(try volume.store.read("a", from: 20_100, count: 20_000, in: volume.backups).isEmpty)
     // A new file never continues or replaces an existing one.
     #expect(throws: CatalogBackupError.self) {
-        try volume.store.write(second, to: "a", at: 0, on: volume.mount)
+        try volume.store.write(second, to: "a", at: 0, in: volume.backups)
     }
     #expect(throws: CatalogBackupError.self) {
-        try volume.store.write(second, to: "b", at: 100, on: volume.mount)
+        try volume.store.write(second, to: "b", at: 100, in: volume.backups)
     }
-    #expect(try volume.store.read("a", from: 0, count: 20_000, on: volume.mount) == first)
+    #expect(try volume.store.read("a", from: 0, count: 20_000, in: volume.backups) == first)
 }
 
 /// The cache could say that a file arrived although the NAS never stored it.
 @Test func readingBackDoesNotUseTheMacsCache() throws {
     let volume = try BackupVolume()
-    _ = try volume.store.openBackupFolder(on: volume.mount)
     let size = 64 * Int(getpagesize())
     let url = volume.folder.appendingPathComponent("a")
     try Data(repeating: 7, count: size).write(to: url)
     #expect(try cachedPageCount(ofFileAt: url, size: size) > 0)
 
-    let data = try volume.store.read("a", from: 0, count: size, on: volume.mount)
+    let data = try volume.store.read("a", from: 0, count: size, in: volume.backups)
 
     #expect(data == Data(repeating: 7, count: size))
     #expect(try cachedPageCount(ofFileAt: url, size: size) == 0)
@@ -117,49 +157,48 @@ private func cachedPageCount(ofFileAt url: URL, size: Int) throws -> Int {
 
 @Test func renamingNeverReplacesAnything() throws {
     let volume = try BackupVolume()
-    _ = try volume.store.openBackupFolder(on: volume.mount)
-    try volume.store.write(Data("new".utf8), to: "new", at: 0, on: volume.mount)
-    try volume.store.write(Data("old".utf8), to: "old", at: 0, on: volume.mount)
+    try volume.store.write(Data("new".utf8), to: "new", at: 0, in: volume.backups)
+    try volume.store.write(Data("old".utf8), to: "old", at: 0, in: volume.backups)
 
     #expect(throws: CatalogBackupError.nasFailed) {
-        try volume.store.rename("new", to: "old", on: volume.mount)
+        try volume.store.rename("new", to: "old", in: volume.backups)
     }
     #expect(try Data(contentsOf: volume.folder.appendingPathComponent("old")) == Data("old".utf8))
 
-    try volume.store.rename("new", to: "newer", on: volume.mount)
-    #expect(try Set(volume.store.openBackupFolder(on: volume.mount)) == ["old", "newer"])
+    try volume.store.rename("new", to: "newer", in: volume.backups)
+    #expect(try Set(volume.store.fileNames(in: volume.backups)) == ["old", "newer"])
 }
 
 @Test func removingNeverRemovesAFolder() throws {
     let volume = try BackupVolume()
-    _ = try volume.store.openBackupFolder(on: volume.mount)
     let folder = volume.folder.appendingPathComponent("a", isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
 
-    #expect(throws: CatalogBackupError.self) { try volume.store.remove("a", on: volume.mount) }
+    #expect(throws: CatalogBackupError.self) { try volume.store.remove("a", in: volume.backups) }
     #expect(FileManager.default.fileExists(atPath: folder.path))
 }
 
 @Test func aBackupFolderWithoutPermissionSaysSo() throws {
     let volume = try BackupVolume()
-    _ = try volume.store.openBackupFolder(on: volume.mount)
     chmod(volume.folder.path, 0o500)
     defer { chmod(volume.folder.path, 0o700) }
 
     #expect(throws: CatalogBackupError.noPermission) {
-        try volume.store.write(Data("a".utf8), to: "a", at: 0, on: volume.mount)
+        try volume.store.write(Data("a".utf8), to: "a", at: 0, in: volume.backups)
     }
 }
 
 /// A symlink could lead into the library.
-@Test func aSymlinkInPlaceOfTheBackupFolderIsRefused() throws {
+@Test func aSymlinkOnTheWayToTheBackupFolderIsRefused() throws {
     let volume = try BackupVolume()
     let library = volume.url.appendingPathComponent("library", isDirectory: true)
-    try FileManager.default.createDirectory(at: library, withIntermediateDirectories: false)
-    try FileManager.default.createSymbolicLink(at: volume.folder, withDestinationURL: library)
+    try FileManager.default.moveItem(at: volume.folder.deletingLastPathComponent(), to: library)
+    try FileManager.default.createSymbolicLink(
+        at: volume.folder.deletingLastPathComponent(), withDestinationURL: library
+    )
 
     #expect(throws: CatalogBackupError.nasFailed) {
-        _ = try volume.store.openBackupFolder(on: volume.mount)
+        _ = try volume.store.fileNames(in: volume.backups)
     }
 }
 

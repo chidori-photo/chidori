@@ -1,21 +1,21 @@
 import Foundation
 
-/// What chidori remembers about its catalog backups, and what follows from it
-/// (decision 0014).
+/// What chidori remembers about the backups in the chosen backup folder, and what
+/// follows from it (decision 0014). Another folder starts a new history.
 ///
 /// A time later than now can only come from a clock that was set back since. It
 /// says nothing about how long ago the backup was made, so it counts as too old.
 public struct CatalogBackupHistory: Equatable, Sendable {
     /// When the newest complete backup was made, or nil if there is none.
     public var lastBackup: Date?
-    /// When chidori first could have made one.
-    public var firstUse: Date?
+    /// When the folder was chosen.
+    public var folderChosen: Date?
 
     static let day: TimeInterval = 24 * 60 * 60
 
-    public init(lastBackup: Date? = nil, firstUse: Date? = nil) {
+    public init(lastBackup: Date? = nil, folderChosen: Date? = nil) {
         self.lastBackup = lastBackup
-        self.firstUse = firstUse
+        self.folderChosen = folderChosen
     }
 
     /// Whether it is time for the daily backup.
@@ -32,7 +32,7 @@ public struct CatalogBackupHistory: Equatable, Sendable {
         if let lastBackup {
             return !Self.isWithin(3 * Self.day, since: lastBackup, at: now)
         }
-        return firstUse.map { !Self.isWithin(Self.day, since: $0, at: now) } ?? false
+        return folderChosen.map { !Self.isWithin(Self.day, since: $0, at: now) } ?? false
     }
 
     private static func isWithin(_ limit: TimeInterval, since start: Date, at now: Date) -> Bool {

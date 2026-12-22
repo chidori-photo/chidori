@@ -4,20 +4,37 @@ import ChidoriDomain
 
 /// What the window shows about catalog backups.
 public struct CatalogBackupStatus: Equatable, Sendable {
+    /// Where backups go. Without a folder, none are made.
+    public var folder: FolderLocation?
     public var lastBackup: Date?
     /// Whether there has been no backup for several days.
     public var isOverdue: Bool
     /// Why the newest attempt failed, or nil if it worked or there was none.
     public var failure: CatalogBackupError?
 
-    public init(lastBackup: Date? = nil, isOverdue: Bool = false, failure: CatalogBackupError? = nil) {
+    public init(
+        folder: FolderLocation?,
+        lastBackup: Date? = nil,
+        isOverdue: Bool = false,
+        failure: CatalogBackupError? = nil
+    ) {
+        self.folder = folder
         self.lastBackup = lastBackup
         self.isOverdue = isOverdue
         self.failure = failure
     }
 }
 
-/// Backs up the catalog to the NAS (decisions 0005 and 0014).
+/// Why a folder can't be the backup folder.
+public enum BackupFolderError: Error, Equatable, Sendable {
+    /// It is on a disk of this Mac, which a backup must survive.
+    case onThisMac
+    /// Backups in there would be indexed.
+    case insideLibrary
+}
+
+/// Backs up the catalog to a folder on the NAS that the user chose (decisions 0005
+/// and 0014).
 ///
 /// A backup takes these steps, so that a file with the name of a backup is always
 /// a complete one, whatever goes wrong or whenever chidori quits:
@@ -32,16 +49,15 @@ public struct CatalogBackupStatus: Equatable, Sendable {
 /// longer than `NASReader` allows. The file is sent in parts, so that this time
 /// limit applies to each part and not to the whole catalog.
 public actor CatalogBackups {
-    /// How long the daily backup waits after a failure, because each attempt
-    /// copies the whole catalog. Without the NAS there is no such wait: nothing
-    /// is copied before the backup folder could be opened.
+    /// How long the daily backup waits after most failures, because each attempt
+    /// copies the whole catalog.
     static let retryDelay: TimeInterval = 60 * 60
 
     private let store: any CatalogStore
     private let copier: any CatalogCopier
     private let files: any BackupFileStore
     private let connection: any VolumeConnection
-    private let history: any CatalogBackupHistoryStore
+    private let settings: any CatalogBackupSettingsStore
     private let clock: any CatalogClock
     private let reader: NASReader
     private let partSize: Int
@@ -53,6 +69,8 @@ public actor CatalogBackups {
 
     private var isRunning = false
     private var failure: (error: CatalogBackupError, at: Date)?
+    /// The newest backup seen in the folder since launch, for the connection check.
+    private var knownBackup: CatalogBackupName?
 
     /// - Parameter reader: One of its own, so that a blocked backup can't take the
     ///   turns of indexing. Its low priority lets browsing and indexing go first.
@@ -61,7 +79,7 @@ public actor CatalogBackups {
         copier: any CatalogCopier,
         files: any BackupFileStore,
         connection: any VolumeConnection,
-        history: any CatalogBackupHistoryStore,
+        settings: any CatalogBackupSettingsStore,
         clock: any CatalogClock,
         reader: NASReader = NASReader(maxReads: 1, maxThreads: 4, qualityOfService: .utility),
         partSize: Int = 8 * 1_048_576
@@ -70,7 +88,7 @@ public actor CatalogBackups {
         self.copier = copier
         self.files = files
         self.connection = connection
-        self.history = history
+        self.settings = settings
         self.clock = clock
         self.reader = reader
         self.partSize = partSize
@@ -81,63 +99,93 @@ public actor CatalogBackups {
     }
 
     public func status() -> CatalogBackupStatus {
-        let known = history.load()
+        let known = settings.loadHistory()
         return CatalogBackupStatus(
+            folder: settings.loadFolder(),
             lastBackup: known.lastBackup,
             isOverdue: known.isOverdue(at: now),
             failure: failure?.error
         )
     }
 
+    /// Uses another backup folder from now on. A new backup is then due at once,
+    /// and the files in the earlier folder stay.
+    /// - Throws: `BackupFolderError`, or what the catalog throws.
+    public func setFolder(_ folder: FolderLocation) throws {
+        // Not implemented yet.
+    }
+
     /// Whether it is time for the daily backup. Ask every few minutes: that way a
     /// missed one is made soon after the NAS is back.
     public func isBackupDue() -> Bool {
-        let now = self.now
-        guard !isWaitingToRetry(at: now), libraryVolume() != nil else {
-            return false
-        }
-        var known = history.load()
-        if known.firstUse == nil {
-            known.firstUse = now
-            history.save(known)
-        }
-        return known.isDue(at: now)
+        settings.loadFolder() != nil
+            && !isWaitingToRetry(at: now)
+            && readLibrary() != nil
+            && settings.loadHistory().isDue(at: now)
     }
 
-    /// Makes a backup, unless one is already being made or there is no library
-    /// yet. `status()` tells how it went.
+    /// Makes a backup, unless one is already being made, or there is no library or
+    /// backup folder yet. `status()` tells how it went.
     public func backUp() async {
         // Set before the first `await`. An actor runs other calls while one of
         // them is suspended, so a second backup could start there.
-        guard !isRunning, let volume = libraryVolume() else {
+        guard !isRunning, let folder = settings.loadFolder(), let library = readLibrary() else {
             return
         }
         isRunning = true
         defer { isRunning = false }
+        let result: Result<Date, CatalogBackupError>
         do {
-            let time = try await makeBackup(of: volume)
-            var known = history.load()
-            known.lastBackup = time
-            history.save(known)
-            failure = nil
+            result = .success(try await makeBackup(of: library, in: folder))
         } catch {
-            failure = (error as? CatalogBackupError ?? .nasFailed, now)
+            result = .failure(error as? CatalogBackupError ?? .nasFailed)
+        }
+        switch result {
+        case .success(let time):
+            var history = settings.loadHistory()
+            history.lastBackup = time
+            settings.saveHistory(history)
+            failure = nil
+        case .failure(let error):
+            failure = (error, now)
         }
     }
 
     private func isWaitingToRetry(at now: Date) -> Bool {
-        guard let failure, failure.error != .notConnected else {
+        // Trying again after these costs little: while they last, a backup ends
+        // before anything is copied.
+        let isCheap: Set<CatalogBackupError> = [.notConnected, .folderMissing, .folderInsideLibrary]
+        guard let failure, !isCheap.contains(failure.error) else {
             return false
         }
         // A clock that was set back must not make this wait longer.
         return (0..<Self.retryDelay).contains(now.timeIntervalSince(failure.at))
     }
 
-    /// The volume that holds the library, or nil if there is nothing to back up
-    /// yet. Also nil if the catalog can't be read, which counts as a failure.
-    private func libraryVolume() -> Volume? {
+    /// Where the library is on the NAS.
+    private struct Library {
+        let volume: Volume
+        let root: RelativePath
+
+        func contains(_ folder: FolderLocation) -> Bool {
+            folder.volumeIdentity == volume.identity
+                && (folder.relativePath.canonicalKey == root.canonicalKey
+                    || folder.relativePath.isInside(root))
+        }
+    }
+
+    /// Returns nil if there is no library yet, and so nothing to back up.
+    private func library() throws -> Library? {
+        guard let root = try store.rootFolder(), let volume = try store.volume(id: root.volumeID) else {
+            return nil
+        }
+        return Library(volume: volume, root: root.path)
+    }
+
+    /// Also returns nil if the catalog can't be read, which counts as a failure.
+    private func readLibrary() -> Library? {
         do {
-            return try store.rootFolder().flatMap { try store.volume(id: $0.volumeID) }
+            return try library()
         } catch {
             failure = (.catalogNotCopied, now)
             return nil
@@ -145,43 +193,47 @@ public actor CatalogBackups {
     }
 
     /// Returns when the backup was made.
-    private func makeBackup(of volume: Volume) async throws -> Date {
+    private func makeBackup(of library: Library, in location: FolderLocation) async throws -> Date {
+        // Not implemented yet: the backup folder's own volume.
+        let volume = library.volume
         let connection = self.connection
         // Without an answer to this, the volume can't be reached either.
         guard let mount = try? await reader.read({ connection.currentMount(of: volume) }),
               VolumeMountPath.isUsable(mount.path) else {
             throw CatalogBackupError.notConnected
         }
+        let target = MountedBackupFolder(mount: mount, path: location.relativePath)
         do {
-            let existing = try await nas { try $0.openBackupFolder(on: mount) }
+            let existing = try await nas { try $0.fileNames(in: target) }
             for name in existing where CatalogBackupName.isUnfinished(fileName: name) {
                 // One that can't be removed only takes up space.
-                try? await nas { try $0.remove(name, on: mount) }
+                try? await nas { try $0.remove(name, in: target) }
             }
             let backups = existing.compactMap(CatalogBackupName.init(fileName:))
+            knownBackup = backups.max { $0.time < $1.time }
 
             let folder = try await onMac { try $0.makeTemporaryFolder() }
             // `Result` has no initializer for async work, so this keeps the
             // outcome until the temporary folder is gone.
             let outcome: Result<Date, any Error>
             do {
-                outcome = .success(try await send(from: folder, to: mount, besides: backups))
+                outcome = .success(try await send(from: folder, to: target, besides: backups))
             } catch {
                 outcome = .failure(error)
             }
             try? await onMac { try $0.removeTemporaryFolder(atPath: folder) }
             return try outcome.get()
         } catch {
-            throw await reason(for: error, volume: volume, mount: mount)
+            throw await reason(for: error, volume: volume, folder: target, library: library)
         }
     }
 
     private func send(
-        from folder: String,
-        to mount: VolumeMount,
+        from temporaryFolder: String,
+        to folder: MountedBackupFolder,
         besides backups: [CatalogBackupName]
     ) async throws -> Date {
-        let copy = folder + "/catalog.sqlite"
+        let copy = temporaryFolder + "/catalog.sqlite"
         let copier = self.copier
         let time = now
         let number = try await mac.read { try copier.copyCatalog(toFileAtPath: copy) }
@@ -193,26 +245,26 @@ public actor CatalogBackups {
                     try $0.readTemporaryFile(atPath: copy, from: offset, count: count)
                 }
                 if !part.isEmpty {
-                    try await self.nas { try $0.write(part, to: unfinished, at: offset, on: mount) }
+                    try await self.nas { try $0.write(part, to: unfinished, at: offset, in: folder) }
                 }
                 return part
             }
             let arrived = try await checksum { offset, count in
-                try await self.nas { try $0.read(unfinished, from: offset, count: count, on: mount) }
+                try await self.nas { try $0.read(unfinished, from: offset, count: count, in: folder) }
             }
             guard arrived == sent else {
                 throw CatalogBackupError.copyDamaged
             }
-            try await nas { try $0.rename(unfinished, to: name.fileName, on: mount) }
+            try await nas { try $0.rename(unfinished, to: name.fileName, in: folder) }
         } catch let error as CatalogBackupError where error != .notConnected {
             // Otherwise the next backup removes it. A NAS that doesn't answer
             // would only make this one wait longer.
-            try? await nas { try $0.remove(unfinished, on: mount) }
+            try? await nas { try $0.remove(unfinished, in: folder) }
             throw error
         }
         for old in CatalogBackupName.outdated(among: backups, after: name) {
             // The new backup is complete either way, and the next one tries again.
-            try? await nas { try $0.remove(old.fileName, on: mount) }
+            try? await nas { try $0.remove(old.fileName, in: folder) }
         }
         return time
     }
@@ -236,41 +288,54 @@ public actor CatalogBackups {
     /// Tells a disconnected NAS from other errors, because an outage can look
     /// like almost anything (decision 0016).
     private func reason(
-        for error: any Error, volume: Volume, mount: VolumeMount
+        for error: any Error, volume: Volume, folder: MountedBackupFolder, library: Library
     ) async -> CatalogBackupError {
         let known = error is NASReadError ? .tookTooLong : error as? CatalogBackupError ?? .nasFailed
         switch known {
-        case .tookTooLong, .noPermission, .nasFailed, .copyDamaged:
-            return await isConnected(volume, mount: mount) ? known : .notConnected
-        case .notConnected, .nasFull, .macFull, .catalogNotCopied, .catalogDamaged:
+        case .tookTooLong, .noPermission, .folderMissing, .nasFailed, .copyDamaged:
+            return await isConnected(volume, folder: folder, library: library) ? known : .notConnected
+        case .notConnected, .folderInsideLibrary, .nasFull, .macFull, .catalogNotCopied, .catalogDamaged:
             return known
         }
     }
 
     /// The connection check of decision 0016: the volume still has the same mount,
-    /// and a photo or video can be read. If none is indexed yet, the mount has to
-    /// do. A file may be gone, so it tries up to three.
-    private func isConnected(_ volume: Volume, mount: VolumeMount) async -> Bool {
+    /// and a file known to be on it can be read.
+    ///
+    /// On the library's volume that is a photo or video. A volume without the
+    /// library has none, so there it is the newest backup. Any other file would do
+    /// as well, but this is the only one chidori knows. Without either, the mount
+    /// has to do, as for a new library. Then the worst that can happen is a wrong
+    /// reason until the next attempt.
+    private func isConnected(
+        _ volume: Volume, folder: MountedBackupFolder, library: Library
+    ) async -> Bool {
         let connection = self.connection
         guard let current = try? await reader.read({ connection.currentMount(of: volume) }),
-              current == mount else {
+              current == folder.mount else {
             return false
         }
         var generator = SplitMix64(seed: UInt64.random(in: .min ... .max))
+        // A file may be gone, so try up to three.
         for _ in 0..<3 {
             guard let file = try? store.presentItemPath(
                 near: generator.nextRandomKey(), outside: [], notDirectlyIn: nil
             ) else {
                 return true
             }
-            let path = VolumeMountPath.absolutePath(mountPath: mount.path, relative: file)
-            switch try? await reader.read({ connection.readFirstBytes(atPath: path) }) {
+            switch await read(file, on: folder.mount) {
             case .succeeded: return true
             case .gone: continue
-            case .failed, nil: return false
+            case .failed: return false
             }
         }
         return false
+    }
+
+    private func read(_ file: RelativePath, on mount: VolumeMount) async -> UncachedReadResult {
+        let connection = self.connection
+        let path = VolumeMountPath.absolutePath(mountPath: mount.path, relative: file)
+        return (try? await reader.read { connection.readFirstBytes(atPath: path) }) ?? .failed
     }
 
     private func nas<Value: Sendable>(

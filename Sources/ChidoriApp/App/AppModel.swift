@@ -83,6 +83,8 @@ public final class AppModel {
     /// Nil until it is known, and always in a development build.
     var catalogBackupStatus: CatalogBackupStatus?
     var isBackingUpCatalog = false
+    /// Why the folder that was just chosen can't be the backup folder.
+    var backupFolderError: BackupFolderActionError?
     var labelError: LabelActionError?
     var labelErrorSequence = 0
     var isUpdatingLabel = false
@@ -199,7 +201,7 @@ public final class AppModel {
             sortPreferenceStore: FolderSortPreferenceStore(),
             shuffleSettingsStore: ShuffleSettingsStore(defaults: .standard),
             browserStateStore: BrowserStateStore(),
-            catalogBackupHistory: UserDefaultsCatalogBackupHistoryStore()
+            catalogBackupSettings: UserDefaultsCatalogBackupSettingsStore()
         )
     }
 
@@ -226,14 +228,14 @@ public final class AppModel {
         shuffleProgressDelay: Duration = .milliseconds(500),
         browserStateStore: BrowserStateStore? = nil,
         browserStateSaveDelay: Duration = .milliseconds(350),
-        catalogBackupHistory: any CatalogBackupHistoryStore = EphemeralCatalogBackupHistoryStore(),
+        catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
         catalogBackupLaunchDelay: Duration = .seconds(60),
         catalogBackupCheckInterval: Duration = .seconds(5 * 60)
     ) {
         self.openEnvironment = openEnvironment ?? {
             try AppEnvironment.openDefault(
                 thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
-                catalogBackupHistory: catalogBackupHistory
+                catalogBackupSettings: catalogBackupSettings
             )
         }
         self.folderPicker = folderPicker

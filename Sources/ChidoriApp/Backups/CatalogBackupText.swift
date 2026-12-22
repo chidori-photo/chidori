@@ -3,6 +3,13 @@ import ChidoriServices
 
 /// Everything the window says about catalog backups.
 enum CatalogBackupText {
+    static let noFolder = "Your labels aren't backed up yet. Choose a folder on the NAS for the backups."
+
+    /// The folder as `server/share/folder`.
+    static func folder(_ folder: FolderLocation) -> String {
+        "\(folder.volumeIdentity.canonicalKey)/\(folder.relativePath.displayPath)"
+    }
+
     static func lastBackup(_ status: CatalogBackupStatus) -> String {
         status.lastBackup.map(dateText) ?? "None yet"
     }
@@ -12,35 +19,40 @@ enum CatalogBackupText {
     /// A NAS that is only away for a while is normal, so that alone says nothing
     /// until a backup is overdue.
     static func notice(_ status: CatalogBackupStatus) -> String? {
-        let advice = status.failure.map { " " + self.advice(for: $0) } ?? ""
         if status.isOverdue {
             let age = status.lastBackup.map { "The last backup of your catalog is from \(dateText($0))." }
-                ?? "Your catalog has never been backed up."
-            return age + advice
+                ?? "Your catalog has not been backed up to the chosen folder yet."
+            return status.failure.map { "\(age) \(advice(for: $0, status))" } ?? age
         }
         guard let failure = status.failure, failure != .notConnected else {
             return nil
         }
-        return failureText(failure)
+        return failureText(failure, status)
     }
 
-    static func failureText(_ failure: CatalogBackupError) -> String {
-        "The catalog couldn't be backed up. " + advice(for: failure)
+    static func failureText(_ failure: CatalogBackupError, _ status: CatalogBackupStatus) -> String {
+        "The catalog couldn't be backed up. " + advice(for: failure, status)
     }
 
     /// What went wrong, and what to do about it.
-    static func advice(for failure: CatalogBackupError) -> String {
-        switch failure {
+    private static func advice(for failure: CatalogBackupError, _ status: CatalogBackupStatus) -> String {
+        let folder = status.folder.map { "“\(self.folder($0))”" } ?? "the backup folder"
+        let share = status.folder.map { "“\($0.volumeIdentity.canonicalKey)”" } ?? "with the backup folder"
+        return switch failure {
         case .notConnected:
-            "The NAS isn't connected. Connect it in Finder, then back up again. The daily backup is made on its own once the NAS is back."
+            "The NAS share \(share) isn't connected. Connect it in Finder, then back up again. The daily backup is made on its own once the share is back."
+        case .folderMissing:
+            "" // Not implemented yet.
+        case .folderInsideLibrary:
+            "\(folder) is inside your photo library now, so backups would be indexed. Choose another folder."
         case .tookTooLong:
             "The NAS took too long to answer. Wait until it is less busy, then try again."
         case .noPermission:
-            "chidori has no permission to write to “\(backupFolderName)” at the top of the NAS volume. Change its permissions on the NAS, then try again."
+            "chidori has no permission to use \(folder). Change its permissions on the NAS, then try again."
         case .nasFull:
             "There isn't enough space on the NAS. Free some space, then try again."
         case .nasFailed:
-            "“\(backupFolderName)” at the top of the NAS volume can't be used. Check it in Finder, then try again."
+            "\(folder) can't be used. Check it in Finder, then try again."
         case .copyDamaged:
             "The copy on the NAS was damaged, so it wasn't kept. Try again. If this happens again, check the network and the disks of the NAS."
         case .macFull:

@@ -9,7 +9,7 @@ import ChidoriFileSystem
 /// One use of the files of a backup.
 enum BackupCall: Hashable, Sendable {
     case makeTemporaryFolder, removeTemporaryFolder, readTemporaryFile
-    case openBackupFolder, write, read, rename, remove
+    case listFiles, write, read, rename, remove
 }
 
 /// The real files, with a chance to interfere before each call.
@@ -52,10 +52,10 @@ final class InterceptedBackupFiles: BackupFileStore, @unchecked Sendable {
         try interception?(call, count)
     }
 
-    private func current(_ mount: VolumeMount) -> VolumeMount {
-        lock.withLock { isGone }
-            ? VolumeMount(path: mount.path, sessionID: mount.sessionID &+ 1)
-            : mount
+    private func current(_ folder: MountedBackupFolder) -> MountedBackupFolder {
+        guard lock.withLock({ isGone }) else { return folder }
+        let mount = VolumeMount(path: folder.mount.path, sessionID: folder.mount.sessionID &+ 1)
+        return MountedBackupFolder(mount: mount, path: folder.path)
     }
 
     func makeTemporaryFolder() throws -> String {
@@ -73,29 +73,29 @@ final class InterceptedBackupFiles: BackupFileStore, @unchecked Sendable {
         return try files.readTemporaryFile(atPath: path, from: offset, count: count)
     }
 
-    func openBackupFolder(on mount: VolumeMount) throws -> [String] {
-        try start(.openBackupFolder)
-        return try files.openBackupFolder(on: current(mount))
+    func fileNames(in folder: MountedBackupFolder) throws -> [String] {
+        try start(.listFiles)
+        return try files.fileNames(in: current(folder))
     }
 
-    func write(_ data: Data, to name: String, at offset: Int64, on mount: VolumeMount) throws {
+    func write(_ data: Data, to name: String, at offset: Int64, in folder: MountedBackupFolder) throws {
         try start(.write)
-        try files.write(data, to: name, at: offset, on: current(mount))
+        try files.write(data, to: name, at: offset, in: current(folder))
     }
 
-    func read(_ name: String, from offset: Int64, count: Int, on mount: VolumeMount) throws -> Data {
+    func read(_ name: String, from offset: Int64, count: Int, in folder: MountedBackupFolder) throws -> Data {
         try start(.read)
-        return try files.read(name, from: offset, count: count, on: current(mount))
+        return try files.read(name, from: offset, count: count, in: current(folder))
     }
 
-    func rename(_ name: String, to newName: String, on mount: VolumeMount) throws {
+    func rename(_ name: String, to newName: String, in folder: MountedBackupFolder) throws {
         try start(.rename)
-        try files.rename(name, to: newName, on: current(mount))
+        try files.rename(name, to: newName, in: current(folder))
     }
 
-    func remove(_ name: String, on mount: VolumeMount) throws {
+    func remove(_ name: String, in folder: MountedBackupFolder) throws {
         try start(.remove)
-        try files.remove(name, on: current(mount))
+        try files.remove(name, in: current(folder))
     }
 }
 
@@ -119,40 +119,46 @@ final class InterceptedCopier: CatalogCopier, @unchecked Sendable {
     }
 }
 
-/// A volume whose mount a test can take away.
+/// Volumes whose mounts a test can take away.
 final class SwitchableConnection: VolumeConnection, @unchecked Sendable {
     private let lock = NSLock()
-    private var mount: VolumeMount?
-    private var answers = true
+    private var mounts: [VolumeIdentity: VolumeMount] = [:]
+    private var result = UncachedReadResult.succeeded
+    private var paths: [String] = []
 
-    init(mount: VolumeMount?) {
-        self.mount = mount
+    func setMount(_ mount: VolumeMount?, of identity: VolumeIdentity) {
+        lock.withLock { mounts[identity] = mount }
     }
 
-    func setMount(_ mount: VolumeMount?) {
-        lock.withLock { self.mount = mount }
+    /// How reading a file ends. In an outage the mount can stay for a while.
+    func setReadResult(_ result: UncachedReadResult) {
+        lock.withLock { self.result = result }
     }
 
-    /// Whether files can be read. In an outage the mount can stay for a while.
-    func setAnswers(_ answers: Bool) {
-        lock.withLock { self.answers = answers }
-    }
+    /// The files read so far.
+    var readPaths: [String] { lock.withLock { paths } }
 
     func currentMount(of volume: Volume) -> VolumeMount? {
-        lock.withLock { mount }
+        lock.withLock { mounts[volume.identity] }
     }
 
     func readFirstBytes(atPath path: String) -> UncachedReadResult {
-        lock.withLock { answers } ? .succeeded : .failed
+        lock.withLock {
+            paths.append(path)
+            return result
+        }
     }
 }
 
-final class MemoryBackupHistory: CatalogBackupHistoryStore, @unchecked Sendable {
+final class MemoryBackupSettings: CatalogBackupSettingsStore, @unchecked Sendable {
     private let lock = NSLock()
+    private var folder: FolderLocation?
     private var history = CatalogBackupHistory()
 
-    func load() -> CatalogBackupHistory { lock.withLock { history } }
-    func save(_ history: CatalogBackupHistory) { lock.withLock { self.history = history } }
+    func loadFolder() -> FolderLocation? { lock.withLock { folder } }
+    func saveFolder(_ folder: FolderLocation) { lock.withLock { self.folder = folder } }
+    func loadHistory() -> CatalogBackupHistory { lock.withLock { history } }
+    func saveHistory(_ history: CatalogBackupHistory) { lock.withLock { self.history = history } }
 }
 
 final class WallClock: CatalogClock, @unchecked Sendable {
@@ -188,26 +194,35 @@ struct UserWork: Equatable {
 }
 
 /// A real catalog with labels, missing items and a queued job, and a temporary
-/// folder that stands for the NAS.
+/// folder that stands for a share on the NAS. The library is on another share.
 final class BackupLab: Sendable {
     static let day: TimeInterval = 24 * 60 * 60
 
     let url: URL
     let catalog: CatalogDatabase
+    let share: VolumeIdentity
+    let libraryShare: VolumeIdentity
     let mount: VolumeMount
+    /// Where backups go, unless a test chooses another folder.
+    let location: FolderLocation
     let files: InterceptedBackupFiles
     let copier: InterceptedCopier
-    let connection: SwitchableConnection
-    let history = MemoryBackupHistory()
+    let connection = SwitchableConnection()
+    let settings = MemoryBackupSettings()
     let clock = WallClock()
-    var folder: URL { url.appendingPathComponent("nas/chidori backups", isDirectory: true) }
+    var folder: URL { url.appendingPathComponent("nas/some/nested/folder", isDirectory: true) }
     var temporaryDirectory: URL { url.appendingPathComponent("mac", isDirectory: true) }
 
-    init() throws {
+    init(choosesFolder: Bool = true) throws {
+        share = try #require(VolumeIdentity(networkServer: "server", share: "share"))
+        libraryShare = try #require(VolumeIdentity(networkServer: "server", share: "photos"))
+        location = FolderLocation(
+            volumeIdentity: share, relativePath: try RelativePath("some/nested/folder")
+        )
         url = FileManager.default.temporaryDirectory
             .appendingPathComponent("chidori-backup-lab-\(UUID().uuidString)", isDirectory: true)
         let nas = url.appendingPathComponent("nas", isDirectory: true)
-        for name in ["nas", "mac", "catalog"] {
+        for name in ["nas/some/nested/folder", "mac", "catalog"] {
             try FileManager.default.createDirectory(
                 at: url.appendingPathComponent(name), withIntermediateDirectories: true
             )
@@ -223,16 +238,19 @@ final class BackupLab: Sendable {
             files: SystemBackupFileStore(temporaryDirectory: url.appendingPathComponent("mac"))
         )
         copier = InterceptedCopier(catalog: catalog)
-        connection = SwitchableConnection(mount: mount)
+        connection.setMount(mount, of: share)
         try fillCatalog()
+        if choosesFolder {
+            settings.saveFolder(location)
+            settings.saveHistory(CatalogBackupHistory(folderChosen: clock.date))
+        }
     }
 
     deinit { try? FileManager.default.removeItem(at: url) }
 
     private func fillCatalog() throws {
-        let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
         let root = try catalog.addRootFolder(
-            AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+            AddRootFolderCommand(volumeIdentity: libraryShare, rootPath: try RelativePath("Library"))
         )
         var random = SplitMix64(seed: 1)
         try catalog.upsertMediaItems((1...200).map { number in
@@ -251,6 +269,13 @@ final class BackupLab: Sendable {
         _ = try ChooseIndexScope(store: catalog, writer: catalog).execute(.everything)
     }
 
+    func makeFolder(_ path: String) throws -> FolderLocation {
+        try FileManager.default.createDirectory(
+            at: url.appendingPathComponent("nas/\(path)"), withIntermediateDirectories: true
+        )
+        return FolderLocation(volumeIdentity: share, relativePath: try RelativePath(path))
+    }
+
     /// Makes reading the root folder fail.
     func breakRootFolder() throws {
         try catalog.write { try $0.execute(sql: "UPDATE folders SET display_path = '../x' WHERE id = 1") }
@@ -260,14 +285,13 @@ final class BackupLab: Sendable {
     func makeBackups(reader: NASReader = NASReader(maxReads: 1, maxThreads: 4)) -> CatalogBackups {
         CatalogBackups(
             store: catalog, copier: copier, files: files, connection: connection,
-            history: history, clock: clock, reader: reader, partSize: 16 * 1_024
+            settings: settings, clock: clock, reader: reader, partSize: 16 * 1_024
         )
     }
 
     /// Puts five earlier backups on the NAS. Their contents only show whether
     /// they are still the same.
     func addEarlierBackups() throws -> Set<String> {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let names = (1...5).map {
             CatalogBackupName(time: clock.date - Double($0) * Self.day, catalogNumber: 1).fileName
         }
@@ -278,10 +302,7 @@ final class BackupLab: Sendable {
     }
 
     func fileNames() throws -> Set<String> {
-        guard FileManager.default.fileExists(atPath: folder.path) else {
-            return []
-        }
-        return Set(try FileManager.default.contentsOfDirectory(atPath: folder.path))
+        Set(try FileManager.default.contentsOfDirectory(atPath: folder.path))
     }
 
     /// Everything that looks like a complete backup.
