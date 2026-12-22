@@ -117,7 +117,8 @@ extension CatalogDatabase {
         ) else {
             throw CatalogError.mediaItemNotFound(item.id)
         }
-        let existing = try Self.decodeMediaItem(existingRow)
+        var folders: [Int64: Folder] = [:]
+        let existing = try Self.decodeMediaItem(existingRow, db, folders: &folders)
         guard existing.isMissing else {
             throw CatalogError.mediaItemNotMissing(item.id)
         }
@@ -155,7 +156,7 @@ extension CatalogDatabase {
             ) else {
                 throw CatalogError.mediaItemNotFound(removingProvisionalID)
             }
-            let provisional = try Self.decodeMediaItem(row)
+            let provisional = try Self.decodeMediaItem(row, db, folders: &folders)
             // A provisional row may itself have been marked missing when a
             // later folder-open rescan found the path absent; reappearance and
             // scheduled adoption may still remove it. Its path may be spelled
@@ -167,18 +168,16 @@ extension CatalogDatabase {
             }
         }
         let excludedProvisionalID = removingProvisionalID ?? -1
-        // Looked up by folder, because the index on the whole path leaves out
-        // missing items. All items at one path are in the same folder.
         if try Bool.fetchOne(
             db,
             sql: """
                 SELECT EXISTS(
                     SELECT 1 FROM media_items
-                    WHERE folder_id = ? AND canonical_key = ?
+                    WHERE folder_id = ? AND canonical_name = ?
                       AND id <> ? AND id <> ?
                 )
                 """,
-            arguments: [item.folderID, item.path.canonicalKey, item.id, excludedProvisionalID]
+            arguments: [item.folderID, canonicalName(of: item.path), item.id, excludedProvisionalID]
         ) ?? false {
             throw CatalogError.pathCollision(
                 volumeID: item.volumeID,
@@ -199,8 +198,7 @@ extension CatalogDatabase {
                     folder_id = ?,
                     kind = ?,
                     display_name = ?,
-                    display_path = ?,
-                    canonical_key = ?,
+                    canonical_name = ?,
                     capture_date = ?,
                     width = ?,
                     height = ?,
@@ -219,8 +217,7 @@ extension CatalogDatabase {
                 item.folderID,
                 item.kind.rawValue,
                 item.displayName,
-                item.path.displayPath,
-                item.path.canonicalKey,
+                canonicalName(of: item.path),
                 columns.captureDate,
                 columns.width,
                 columns.height,
@@ -229,7 +226,7 @@ extension CatalogDatabase {
                 columns.codec,
                 item.fileSize,
                 item.modifiedAt,
-                item.contentFingerprint?.sha256,
+                quickHash(of: item.contentFingerprint),
                 item.otherName,
                 item.id,
             ]

@@ -83,66 +83,51 @@ extension CatalogDatabase {
                     }
                 }
 
-                // Find the missing items at the paths in this batch, unless a
+                // Find the missing items with the names in this batch, unless a
                 // present item has taken their place.
-                //
-                // Looked up by folder, because the index on the whole path
-                // leaves out missing items. All items at one path are in the
-                // same folder.
-                var missingIDs: [CanonicalPathKey: Int64] = [:]
-                var keysByFolder: [Int64: Set<String>] = [:]
+                var missingIDs: [Int64] = []
+                var namesByFolder: [Int64: Set<String>] = [:]
                 for draft in drafts {
-                    keysByFolder[draft.folderID, default: []].insert(draft.path.canonicalKey)
+                    namesByFolder[draft.folderID, default: []].insert(Self.canonicalName(of: draft.path))
                 }
-                for (folderID, keys) in keysByFolder {
-                    let sortedKeys = keys.sorted()
+                for (folderID, names) in namesByFolder {
+                    let sortedNames = names.sorted()
                     var offset = 0
-                    while offset < sortedKeys.count {
-                        let chunk = Array(sortedKeys[offset..<min(offset + 400, sortedKeys.count)])
-                        let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+                    while offset < sortedNames.count {
+                        let chunk = Array(sortedNames[offset..<min(offset + 400, sortedNames.count)])
                         var arguments: [(any DatabaseValueConvertible)?] = [folderID]
                         arguments.append(contentsOf: chunk)
                         let rows = try Row.fetchAll(
                             db,
-                            sql: """
-                                SELECT id, volume_id, canonical_key, is_missing
-                                FROM media_items
-                                WHERE folder_id = ? AND canonical_key IN (\(placeholders))
-                                ORDER BY is_missing DESC, id
-                                """,
+                            sql: Self.itemsByNameSQL(nameCount: chunk.count),
                             arguments: StatementArguments(arguments)
                         )
+                        var missingByName: [String: Int64] = [:]
                         for row in rows {
-                            let key = CanonicalPathKey(
-                                volumeID: row["volume_id"],
-                                canonicalKey: row["canonical_key"]
-                            )
                             // Present items come last, so they win over a
-                            // missing one at the same path. Assigning nil
-                            // removes the key from the dictionary.
-                            missingIDs[key] = row["is_missing"] ? row["id"] : nil
+                            // missing one with the same name. Assigning nil
+                            // removes the name from the dictionary.
+                            missingByName[row["canonical_name"]] = row["is_missing"] ? row["id"] : nil
                         }
+                        missingIDs.append(contentsOf: missingByName.values)
                         offset += chunk.count
                     }
                 }
 
-                // The unique path index covers only items that aren't missing,
+                // The unique name index covers only items that aren't missing,
                 // so an item that comes back must be present again before the
                 // upsert below can find it.
-                for id in missingIDs.values {
+                for id in missingIDs {
                     try db.execute(
                         sql: "UPDATE media_items SET is_missing = 0 WHERE id = ?",
                         arguments: [id]
                     )
                 }
 
-                var batchPaths: [CanonicalPathKey: RelativePath] = [:]
+                // All folders are on the root's volume, so the path is enough.
+                var batchPaths: [String: RelativePath] = [:]
                 for draft in drafts {
-                    let key = CanonicalPathKey(
-                        volumeID: draft.volumeID,
-                        canonicalKey: draft.path.canonicalKey
-                    )
-                    if let earlier = batchPaths.updateValue(draft.path, forKey: key),
+                    if let earlier = batchPaths.updateValue(draft.path, forKey: draft.path.canonicalKey),
                        !earlier.hasSameDisplaySpelling(as: draft.path) {
                         throw CatalogError.pathCollision(
                             volumeID: draft.volumeID,
@@ -153,13 +138,13 @@ extension CatalogDatabase {
                     try db.execute(
                         sql: """
                             INSERT INTO media_items (
-                                root_id, volume_id, folder_id, kind, display_name,
-                                display_path, canonical_key, random_key, capture_date,
+                                folder_id, kind, display_name, canonical_name,
+                                random_key, capture_date,
                                 width, height, orientation, duration_ms, codec,
                                 file_size, modified_at, date_added, is_provisional, quick_hash,
                                 other_name
-                            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            ON CONFLICT (volume_id, canonical_key) WHERE is_missing = 0
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT (folder_id, canonical_name) WHERE is_missing = 0
                             DO UPDATE SET
                                 quick_hash = CASE
                                     WHEN media_items.file_size <> excluded.file_size
@@ -169,9 +154,7 @@ extension CatalogDatabase {
                                     THEN excluded.quick_hash
                                     ELSE media_items.quick_hash
                                 END,
-                                folder_id = excluded.folder_id,
                                 display_name = excluded.display_name,
-                                display_path = excluded.display_path,
                                 other_name = excluded.other_name,
                                 kind = excluded.kind,
                                 capture_date = excluded.capture_date,
@@ -185,12 +168,10 @@ extension CatalogDatabase {
                                 is_provisional = excluded.is_provisional
                             """,
                         arguments: [
-                            draft.volumeID,
                             draft.folderID,
                             draft.kind.rawValue,
                             draft.displayName,
-                            draft.path.displayPath,
-                            draft.path.canonicalKey,
+                            Self.canonicalName(of: draft.path),
                             draft.randomKey.rawValue,
                             columns.captureDate,
                             columns.width,
@@ -202,7 +183,7 @@ extension CatalogDatabase {
                             draft.modifiedAt,
                             draft.dateAdded,
                             draft.isProvisional,
-                            draft.contentFingerprint?.sha256,
+                            Self.quickHash(of: draft.contentFingerprint),
                             draft.otherName,
                         ]
                     )
@@ -215,8 +196,15 @@ extension CatalogDatabase {
         }
     }
 
-    private struct CanonicalPathKey: Hashable {
-        let volumeID: Int64
-        let canonicalKey: String
+    /// Finds a folder's items by name, with missing ones first. Those aren't in
+    /// the unique name index, so this uses the one for sorting by name.
+    static func itemsByNameSQL(nameCount: Int) -> String {
+        let placeholders = Array(repeating: "?", count: nameCount).joined(separator: ",")
+        return """
+            SELECT id, canonical_name, is_missing
+            FROM media_items
+            WHERE folder_id = ? AND canonical_name IN (\(placeholders))
+            ORDER BY is_missing DESC, id
+            """
     }
 }

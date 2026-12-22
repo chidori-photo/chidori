@@ -1,3 +1,4 @@
+// Covers features/labeling/color-labels.feature.
 import Foundation
 import GRDB
 import Testing
@@ -5,36 +6,28 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-@Test func migratingVersionFiveCatalogAddsColorLabelsWithoutLosingRows() throws {
+@Test func colorLabelsStartEmptyAndSurviveReopeningTheCatalog() throws {
     let url = FileManager.default.temporaryDirectory
-        .appendingPathComponent("chidori-color-label-migration-\(UUID().uuidString).sqlite")
+        .appendingPathComponent("chidori-color-labels-\(UUID().uuidString).sqlite")
     defer {
         for suffix in ["", "-wal", "-shm"] {
             try? FileManager.default.removeItem(atPath: url.path + suffix)
         }
     }
-    do {
-        var configuration = Configuration()
-        configuration.foreignKeysEnabled = true
-        let queue = try DatabaseQueue(path: url.path, configuration: configuration)
-        try CatalogDatabase.migrator.migrate(queue, upTo: "v5_media_item_folder_canonical_index")
-        try queue.write { db in
-            try insertVolume(db)
-            try insertRootFolder(db)
-            try insertMediaItem(db)
-        }
-        try queue.close()
+    let catalog = try CatalogDatabase(path: url.path)
+    try catalog.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try insertMediaItem(db)
     }
-
-    let migrated = try CatalogDatabase(path: url.path)
-    let rootBefore = try #require(try migrated.folder(id: 1))
-    let itemBefore = try #require(try migrated.mediaItems(inFolder: 1).first)
+    let rootBefore = try #require(try catalog.folder(id: 1))
+    let itemBefore = try #require(try catalog.mediaItems(inFolder: 1).first)
     #expect(rootBefore.colorLabel == nil)
     #expect(itemBefore.colorLabel == nil)
 
-    let labeledFolder = try migrated.setFolderColorLabel(folderID: 1, label: .red)
+    let labeledFolder = try catalog.setFolderColorLabel(folderID: 1, label: .red)
     #expect(labeledFolder.colorLabel == .red)
-    let labeledItem = try migrated.setMediaItemColorLabel(itemID: itemBefore.id, label: .blue)
+    let labeledItem = try catalog.setMediaItemColorLabel(itemID: itemBefore.id, label: .blue)
     #expect(labeledItem.colorLabel == .blue)
 
     let reopened = try CatalogDatabase(path: url.path)

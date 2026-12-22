@@ -13,11 +13,9 @@ Feature: Folder sort orders and reshuffle
     And ties fall back to canonical filename then item ID
 
   @persistence
-  Scenario: Sort queries use covering indexes and survive migration
-    Given a catalog upgraded from schema v6
+  Scenario: Sort queries use covering indexes
     When folder IDs are queried in each sort order
     Then the query plan uses the matching folder index without a temporary sort
-    And existing items and labels are preserved
 
   @services
   Scenario: Fake and GRDB adapters return the same order for every sort

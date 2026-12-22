@@ -47,6 +47,7 @@ extension CatalogDatabase {
             return try dbQueue.write { db in
                 var updated: [MediaItem] = []
                 updated.reserveCapacity(uniqueIDs.count)
+                var folders: [Int64: Folder] = [:]
                 for id in uniqueIDs {
                     guard let row = try Row.fetchOne(
                         db,
@@ -58,7 +59,7 @@ extension CatalogDatabase {
                     ) else {
                         throw CatalogError.mediaItemNotFound(id)
                     }
-                    updated.append(try Self.decodeMediaItem(row).withColorLabel(label))
+                    updated.append(try Self.decodeMediaItem(row, db, folders: &folders).withColorLabel(label))
                 }
                 for item in updated {
                     try db.execute(

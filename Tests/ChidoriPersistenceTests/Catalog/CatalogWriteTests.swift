@@ -6,78 +6,6 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-@Test func migratingVersionThreeCatalogAddsNonProvisionalFlag() throws {
-    let url = FileManager.default.temporaryDirectory
-        .appendingPathComponent("chidori-provisional-migration-\(UUID().uuidString).sqlite")
-    defer {
-        for suffix in ["", "-wal", "-shm"] {
-            try? FileManager.default.removeItem(atPath: url.path + suffix)
-        }
-    }
-    do {
-        var configuration = Configuration()
-        configuration.foreignKeysEnabled = true
-        let queue = try DatabaseQueue(path: url.path, configuration: configuration)
-        try CatalogDatabase.migrator.migrate(queue, upTo: "v3_media_item_missing")
-        try queue.write { db in
-            try insertVolume(db)
-            try insertRootFolder(db)
-            try insertMediaItem(db)
-        }
-        try queue.close()
-    }
-
-    let migrated = try CatalogDatabase(path: url.path)
-    let items = try migrated.mediaItems(inFolder: 1)
-    #expect(items.count == 1)
-    #expect(!items[0].isProvisional)
-    #expect(throws: DatabaseError.self) {
-        try migrated.write { db in
-            try db.execute(sql: "UPDATE media_items SET is_provisional = 7 WHERE id = 1")
-        }
-    }
-    try migrated.write { db in
-        try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
-        try db.execute(sql: "UPDATE media_items SET is_provisional = 7 WHERE id = 1")
-        try db.execute(sql: "PRAGMA ignore_check_constraints = OFF")
-    }
-    #expect(throws: CatalogError.invalidStoredData) {
-        _ = try migrated.mediaItems(inFolder: 1)
-    }
-}
-
-@Test func migratingVersionTwoCatalogAddsPresentMissingFlag() throws {
-    let url = FileManager.default.temporaryDirectory
-        .appendingPathComponent("chidori-missing-migration-\(UUID().uuidString).sqlite")
-    defer {
-        for suffix in ["", "-wal", "-shm"] {
-            try? FileManager.default.removeItem(atPath: url.path + suffix)
-        }
-    }
-    do {
-        var configuration = Configuration()
-        configuration.foreignKeysEnabled = true
-        let queue = try DatabaseQueue(path: url.path, configuration: configuration)
-        try CatalogDatabase.migrator.migrate(queue, upTo: "v2_index_jobs")
-        try queue.write { db in
-            try insertVolume(db)
-            try insertRootFolder(db)
-            try insertMediaItem(db)
-        }
-        try queue.close()
-    }
-
-    let migrated = try CatalogDatabase(path: url.path)
-    let items = try migrated.mediaItems(inFolder: 1)
-    #expect(items.count == 1)
-    #expect(!items[0].isMissing)
-    #expect(throws: DatabaseError.self) {
-        try migrated.write { db in
-            try db.execute(sql: "UPDATE media_items SET is_missing = 7 WHERE id = 1")
-        }
-    }
-}
-
 @Test func upsertMediaItemsRestoresMissingItemAndPreservesIdentity() throws {
     let database = try makeDatabase()
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
@@ -122,44 +50,6 @@ import ChidoriServices
     #expect(restored.metadata == .photo(try PhotoMetadata(width: 20, height: 10)))
     #expect(restored.fileSize == 150)
     #expect(restored.modifiedAt == 1_500)
-}
-
-@Test func migratingVersionOneCatalogAddsIndexJobsWithoutLosingData() throws {
-    let url = FileManager.default.temporaryDirectory
-        .appendingPathComponent("chidori-upgrade-\(UUID().uuidString).sqlite")
-    defer {
-        for suffix in ["", "-wal", "-shm"] {
-            try? FileManager.default.removeItem(atPath: url.path + suffix)
-        }
-    }
-
-    do {
-        var configuration = Configuration()
-        configuration.foreignKeysEnabled = true
-        let queue = try DatabaseQueue(path: url.path, configuration: configuration)
-        try CatalogDatabase.migrator.migrate(queue, upTo: "v1_catalog_schema")
-        try queue.write { db in
-            try insertVolume(db)
-            try insertRootFolder(db)
-            try insertMediaItem(db)
-        }
-        try queue.close()
-    }
-
-    let catalog = try CatalogDatabase(path: url.path)
-    #expect(try catalog.folders().count == 1)
-    #expect(try catalog.rootFolder()?.indexState == .notIndexed)
-    let folders = try catalog.folders()
-    let plan = try IndexScope.everything.plan(rootID: 1, folders: folders)
-    let job = try catalog.applyIndexScopePlan(plan, scope: .everything)
-    #expect(job.status == .queued)
-    let mediaCount = try catalog.read { db in
-        try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM media_items")
-    }
-    #expect(mediaCount == 1)
-    let migratedItems = try catalog.mediaItems(inFolder: 1)
-    #expect(migratedItems.count == 1)
-    #expect(migratedItems.first?.isMissing == false)
 }
 
 @Test func reopeningCatalogPreservesFolderScopeAndInterruptedState() throws {
@@ -323,8 +213,8 @@ import ChidoriServices
     try database.upsertMediaItems([try draft(width: 10, fileSize: 100, modifiedAt: 1_000)])
     try database.write { db in
         try db.execute(
-            sql: "UPDATE media_items SET quick_hash = ? WHERE canonical_key = ?",
-            arguments: [hash, path.canonicalKey]
+            sql: "UPDATE media_items SET quick_hash = ? WHERE canonical_name = 'photo.jpg'",
+            arguments: [Data(repeating: 0xaa, count: 32)]
         )
     }
     let fingerprint = try ContentFingerprint(fileSize: 100, sha256: hash)
@@ -347,8 +237,8 @@ import ChidoriServices
     // A changed size alone also clears the fingerprint.
     try database.write { db in
         try db.execute(
-            sql: "UPDATE media_items SET quick_hash = ? WHERE canonical_key = ?",
-            arguments: [hash, path.canonicalKey]
+            sql: "UPDATE media_items SET quick_hash = ? WHERE canonical_name = 'photo.jpg'",
+            arguments: [Data(repeating: 0xaa, count: 32)]
         )
     }
     try database.upsertMediaItems([try draft(width: 20, fileSize: 101, modifiedAt: 1_001)])
@@ -417,48 +307,4 @@ import ChidoriServices
         try String.fetchOne(db, sql: "SELECT display_name FROM folders WHERE id = 1")
     }
     #expect(storedName == "\u{0301}album")
-}
-
-@Test func migratingVersionFourCatalogAddsFolderCanonicalIndexAndKeepsItems() throws {
-    let url = FileManager.default.temporaryDirectory
-        .appendingPathComponent("chidori-id-snapshot-migration-\(UUID().uuidString).sqlite")
-    defer {
-        for suffix in ["", "-wal", "-shm"] {
-            try? FileManager.default.removeItem(atPath: url.path + suffix)
-        }
-    }
-    do {
-        var configuration = Configuration()
-        configuration.foreignKeysEnabled = true
-        let queue = try DatabaseQueue(path: url.path, configuration: configuration)
-        try CatalogDatabase.migrator.migrate(queue, upTo: "v4_media_item_provisional")
-        try queue.write { db in
-            try insertVolume(db)
-            try insertRootFolder(db)
-            try insertMediaItem(db, displayName: "z.jpg", displayPath: "Library/z.jpg", canonicalKey: "library/z.jpg")
-            try insertMediaItem(db, displayName: "a.jpg", displayPath: "Library/a.jpg", canonicalKey: "library/a.jpg")
-        }
-        try queue.close()
-    }
-
-    let migrated = try CatalogDatabase(path: url.path)
-    #expect(try migrated.mediaItemIDs(inFolder: 1) == [2, 1])
-}
-
-@Test func folderIDSnapshotQueryUsesCoveringCanonicalIndex() throws {
-    let catalog = try CatalogDatabase(path: ":memory:")
-    let details: [String] = try catalog.write { db in
-        let rows = try Row.fetchAll(
-            db,
-            sql: """
-                EXPLAIN QUERY PLAN
-                SELECT id FROM media_items
-                WHERE folder_id = ? ORDER BY canonical_key, id
-                """,
-            arguments: [1]
-        )
-        return rows.map { $0["detail"] as String }
-    }
-    #expect(details.contains { $0.contains("idx_media_items_folder_canonical_key_id") })
-    #expect(!details.contains { $0.contains("TEMP B-TREE") })
 }

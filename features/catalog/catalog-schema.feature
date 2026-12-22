@@ -20,7 +20,8 @@ Feature: Catalog schema
   Scenario: Folders and media items belong to the root folder's volume
     Given a catalog whose root folder is on one volume
     When I add a folder or media item claiming another volume
-    Then the cross-volume row is rejected
+    Then it is rejected
+    And a media item without a known folder is rejected too
 
   @persistence
   Scenario: Folder paths are unique per volume and carry an index state
@@ -39,6 +40,19 @@ Feature: Catalog schema
     And duplicate content fingerprints are allowed while duplicate canonical paths are rejected
 
   @persistence
+  Scenario Outline: A file only has details that fit its kind
+    Given a folder with a <kind>
+    When <details> would be recorded for it
+    Then the change is rejected
+    And I can still open the folder
+
+    Examples:
+      | kind             | details                                            |
+      | photo            | a duration or codec                                |
+      | video            | an orientation                                     |
+      | unsupported file | a date, size, orientation, duration or codec       |
+
+  @persistence
   Scenario: Random-order queries use the catalog indexes
     Given a catalog with media items
     When I ask SQLite for the plan of a catalog-wide random page
@@ -47,11 +61,10 @@ Feature: Catalog schema
     Then the plan uses the covering folder-random-key index
 
   @persistence
-  Scenario: Schema v3 adds a present-by-default missing flag
-    Given a version 2 catalog with an existing media item
-    When the catalog is opened and migrated
-    Then the existing media item is present
-    And stored rows with a missing flag other than present or missing fail validation
+  Scenario: A new media item is neither missing nor provisional
+    When I add a media item
+    Then it is neither missing nor provisional
+    And any other value for the two marks is rejected
 
   @persistence
   Scenario: A new photo can take the place of a missing one
@@ -68,16 +81,22 @@ Feature: Catalog schema
     And the root folder can never be missing
 
   @persistence
-  Scenario: Schema v8 keeps every item
-    Given a version 7 catalog with items and color labels
-    When the catalog is opened and migrated
-    Then the items keep their IDs, details and labels
-    And the ID of a deleted item is never used again
+  Scenario: The ID of a deleted media item is never used again
+    Given a catalog with a media item
+    When it is deleted and another one is added
+    Then the new one has an ID that was never used
 
   @persistence
   Scenario: A catalog with unknown changes is refused and left alone
     Given a catalog that a newer version of chidori changed
     And that version was closed normally or stopped by a crash
+    When I open the catalog with this version
+    Then it is refused because of the unknown changes
+    And the catalog and the files next to it stay exactly as they were
+
+  @persistence
+  Scenario: A catalog from before the first release is refused and left alone
+    Given a catalog that an early development version of chidori made
     When I open the catalog with this version
     Then it is refused because of the unknown changes
     And the catalog and the files next to it stay exactly as they were

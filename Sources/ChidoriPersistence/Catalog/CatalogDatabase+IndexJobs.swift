@@ -12,7 +12,7 @@ extension CatalogDatabase {
                 let rows = try Row.fetchAll(
                     db,
                     sql: """
-                        SELECT id, root_id, scope_kind, status
+                        SELECT id, scope_kind, status
                         FROM index_jobs
                         WHERE status IN ('queued', 'running', 'interrupted')
                         ORDER BY id
@@ -36,10 +36,9 @@ extension CatalogDatabase {
     /// Decodes one `index_jobs` row and reconstructs its explicit scope.
     private static func decodeIndexJob(_ db: Database, row: Row) throws -> IndexJob {
         let id: Int64 = row["id"]
-        let rootID: Int64 = row["root_id"]
         let scopeKind: String = row["scope_kind"]
         let statusRaw: String = row["status"]
-        guard id > 0, rootID > 0, let status = IndexJobStatus(rawValue: statusRaw) else {
+        guard id > 0, let status = IndexJobStatus(rawValue: statusRaw) else {
             throw CatalogError.invalidStoredData
         }
         let scope: IndexScope
@@ -74,6 +73,10 @@ extension CatalogDatabase {
         // Stored job folder references must resolve within the validated root
         // tree; corruption is reported as invalid stored data, not caller input.
         let folders = try Self.fetchFolders(db)
+        // Every job belongs to the catalog's only root folder.
+        guard let rootID = folders.first(where: { $0.parentID == nil })?.id else {
+            throw CatalogError.invalidStoredData
+        }
         do {
             _ = try scope.coveredFolderIDs(rootID: rootID, folders: folders)
         } catch {
@@ -156,7 +159,7 @@ extension CatalogDatabase {
         let activeRows = try Row.fetchAll(
             db,
             sql: """
-                SELECT id, root_id, scope_kind, status
+                SELECT id, scope_kind, status
                 FROM index_jobs
                 WHERE status IN ('queued', 'running', 'interrupted')
                 LIMIT 2
@@ -187,9 +190,8 @@ extension CatalogDatabase {
         try plan.validate(for: scope, rootID: rootID, folders: folders)
 
         try db.execute(
-            sql: "INSERT INTO index_jobs (root_id, scope_kind, status) VALUES (?, ?, ?)",
+            sql: "INSERT INTO index_jobs (scope_kind, status) VALUES (?, ?)",
             arguments: [
-                rootID,
                 scope.isEverything ? "everything" : "folders",
                 IndexJobStatus.queued.rawValue,
             ]
@@ -254,7 +256,7 @@ extension CatalogDatabase {
                 let rows = try Row.fetchAll(
                     db,
                     sql: """
-                        SELECT id, root_id, scope_kind, status
+                        SELECT id, scope_kind, status
                         FROM index_jobs
                         WHERE status IN ('queued', 'interrupted')
                         ORDER BY id
@@ -294,7 +296,7 @@ extension CatalogDatabase {
                 let rows = try Row.fetchAll(
                     db,
                     sql: """
-                        SELECT id, root_id, scope_kind, status
+                        SELECT id, scope_kind, status
                         FROM index_jobs
                         WHERE status = 'running'
                         ORDER BY id
@@ -332,7 +334,7 @@ extension CatalogDatabase {
                 guard let row = try Row.fetchOne(
                     db,
                     sql: """
-                        SELECT id, root_id, scope_kind, status
+                        SELECT id, scope_kind, status
                         FROM index_jobs
                         WHERE status IN ('queued', 'running', 'interrupted')
                         """
@@ -371,7 +373,7 @@ extension CatalogDatabase {
                 let rows = try Row.fetchAll(
                     db,
                     sql: """
-                        SELECT id, root_id, scope_kind, status
+                        SELECT id, scope_kind, status
                         FROM index_jobs
                         WHERE status = 'running'
                         ORDER BY id

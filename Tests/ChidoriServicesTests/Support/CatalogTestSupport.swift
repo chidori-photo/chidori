@@ -33,9 +33,13 @@ extension CatalogDatabase: MediaTestSeeding {
             try db.execute(
                 sql: """
                     UPDATE media_items SET quick_hash = ?
-                    WHERE folder_id = ? AND canonical_key = ?
+                    WHERE folder_id = ? AND canonical_name = ?
                     """,
-                arguments: [fingerprint.sha256, folderID, canonicalKey]
+                arguments: [
+                    CatalogDatabase.quickHash(of: fingerprint),
+                    folderID,
+                    CatalogDatabase.canonicalName(of: try RelativePath(canonicalKey)),
+                ]
             )
         }
     }

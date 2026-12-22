@@ -35,7 +35,7 @@ It runs `just check`, builds and signs the app, asks you to quit chidori if it i
 - **It stops after "Installed chidori":** the new version is installed and only the tag or the GitHub release is missing. Run the same command again from the same commit, even if `main` has moved on.
 - **macOS says that your terminal was prevented from modifying apps:** allow it under System Settings > Privacy & Security > App Management, then run it again.
 
-The three previous versions are in `~/Library/Application Support/Chidori Releases`, one folder each. A folder holds the app and the backup of its catalog from when it was replaced, for example `chidori-0.0.2-catalog-v7-20270105T190000Z.sqlite`. Older ones are removed.
+The three previous versions are in `~/Library/Application Support/Chidori Releases`, one folder each. A folder holds the app and the backup of its catalog from when it was replaced, for example `chidori-0.0.2-catalog-v1-20270105T190000Z.sqlite`. Older ones are removed.
 
 ## Go back
 
@@ -52,7 +52,7 @@ Open chidori. If it shows your library, you are done, and no labels are lost.
 
 If it says that the catalog has changes it doesn't know, it needs a backup too. Labels added since that backup are then only in the folder set aside here, so if it isn't urgent, fixing the problem in a new release is better.
 
-1. Choose the newest backup with a catalog number this version knows. The number is the `v7` in its name. The About window shows the version's own number, and so does this command:
+1. Choose the newest backup with a catalog number this version knows. The number is the `v1` in its name. The About window shows the version's own number, and so does this command:
 
    ```sh
    plutil -extract ChidoriCatalogNumber raw /Applications/Chidori.app/Contents/Info.plist
@@ -69,7 +69,7 @@ If it says that the catalog has changes it doesn't know, it needs a backup too. 
 
    ```sh
    mkdir ../Chidori
-   cp 0.0.2/chidori-0.0.2-catalog-v7-20270105T190000Z.sqlite ../Chidori/catalog.sqlite
+   cp 0.0.2/chidori-0.0.2-catalog-v1-20270105T190000Z.sqlite ../Chidori/catalog.sqlite
    ```
 
 The next release needs a number that was never used, here 0.0.4. It keeps the version you went back to.
