@@ -7,7 +7,8 @@ extension CatalogIndexer {
     ///
     /// Folder-open rescans never call the content hasher, so browsing does not
     /// block on sampled NAS reads; scheduled rescans backfill quick fingerprints
-    /// and auto-adopt unambiguous one-to-one renames or moves. Any failure after
+    /// and auto-adopt unambiguous one-to-one renames or moves. They also read
+    /// photos and videos again that are stored as unsupported. Any failure after
     /// the folder is validated marks it `stale` without deleting catalog items,
     /// unless a newer run has taken over (see `CatalogIndexer`). While an index
     /// job runs, it throws `CatalogError.indexJobAlreadyActive` and changes
@@ -41,14 +42,7 @@ extension CatalogIndexer {
                   let volume = try store.volume(id: folder.volumeID) else {
                 throw CatalogError.invalidStoredData
             }
-            guard let mountPath = VolumeMountPath.resolve(volume, using: mountResolver) else {
-                throw IndexingError.volumeUnavailable
-            }
-            let connection = try await connect(
-                to: volume,
-                mountPath: mountPath,
-                rootID: root.id
-            )
+            let connection = try await connect(to: volume, rootID: root.id)
             let report = try await rescanFolderContents(
                 folder: folder,
                 connection: connection,
@@ -88,7 +82,7 @@ extension CatalogIndexer {
         let mountPath = connection.mount.path
         let listed: [FileEntry]
         do {
-            listed = try listEntries(of: folder, mountPath: mountPath)
+            listed = try await listEntries(of: folder, mountPath: mountPath)
         } catch let error as IndexingError {
             if case .fileSystemFailure = error {
                 try await requireConnection(connection, after: folder)
@@ -273,13 +267,22 @@ extension CatalogIndexer {
                 let changed = existing.isMissing
                     || existing.fileSize != disk.fileSize
                     || existing.modifiedAt != disk.modifiedAt
-                if changed {
-                    let resolved = try await resolveMedia(
+                // A photo or video stored as unsupported may only have failed to
+                // read once, for example during a NAS stall. Temporary failures
+                // look the same as damaged files, so each scheduled rescan
+                // tries all of them once more. `resolveMedia` doesn't read files
+                // of other types.
+                let failedBefore = policy == .scheduled && existing.kind == .unsupported
+                var resolved: ResolvedMedia?
+                if changed || failedBefore {
+                    resolved = try await resolveMedia(
                         entryName: disk.listed.entry.name,
                         absolutePath: absolutePath,
                         folder: folder,
                         connection: connection
                     )
+                }
+                if let resolved, changed || resolved.kind != .unsupported {
                     drafts.append(try MediaItemDraft(
                         volumeID: volume.id,
                         folderID: folder.id,
@@ -373,8 +376,11 @@ extension CatalogIndexer {
         folder: Folder,
         connection: RunConnection
     ) async throws -> ContentFingerprint? {
+        let contentHasher = self.contentHasher
         do {
-            let fingerprint = try await contentHasher.quickFingerprint(atPath: path)
+            let fingerprint = try await reader.read {
+                try contentHasher.quickFingerprint(atPath: path)
+            }
             guard fingerprint.fileSize == expectedSize else {
                 return nil
             }

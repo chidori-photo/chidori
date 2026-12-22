@@ -1,3 +1,4 @@
+import Dispatch
 import ChidoriDomain
 
 /// Whether the catalog's root volume currently resolves to an absolute mount path.
@@ -16,11 +17,14 @@ enum VolumeMountPath {
         _ volume: Volume,
         using resolver: any VolumeMountResolver
     ) -> String? {
-        guard let raw = resolver.mountPath(for: volume),
-              raw.unicodeScalars.first == Unicode.Scalar("/") else {
+        guard let raw = resolver.mountPath(for: volume), isUsable(raw) else {
             return nil
         }
         return raw
+    }
+
+    static func isUsable(_ path: String) -> Bool {
+        path.unicodeScalars.first == Unicode.Scalar("/")
     }
 
     /// Joins a validated absolute mount path and a cataloged relative path
@@ -55,32 +59,114 @@ public struct VolumeStatus: Equatable, Sendable {
     }
 }
 
+/// Looks up the mount path of the catalog's root volume for the app's status
+/// display, which must stay usable while the NAS is stalled.
+///
+/// The library is refreshed several times a second while indexing, and pausing
+/// or opening folders waits for such a refresh. So a refresh doesn't wait long
+/// for a slow lookup and uses the last known path instead. That is safe,
+/// because only the connection check decides that a volume is disconnected
+/// (decision 0016).
+///
+/// The lookup itself goes on. Later refreshes wait for the same one, and its
+/// answer counts however late it comes.
+///
+/// An `actor` so that overlapping refreshes can share the lookup.
+actor MountPathLookup {
+    /// How long a refresh waits if there is a last known path.
+    static let shortWait = DispatchTimeInterval.milliseconds(500)
+    /// How long it waits otherwise, because a slow volume would be shown as
+    /// unavailable.
+    static let longWait = DispatchTimeInterval.seconds(5)
+
+    /// Gives the lookup a thread of its own, without a time limit. Indexing has
+    /// another reader, so its blocked reads don't hold up this one.
+    private let reader = NASReader(maxReads: 1, maxThreads: 1, afterTimeLimit: { _ in })
+    private let after: @Sendable (DispatchTimeInterval, @escaping @Sendable () -> Void) -> Void
+    private var lastPath: String?
+    private(set) var isLookingUp = false
+    private var lastWaiterID = 0
+    // Suspended callers. Each is resumed once: whoever removes it resumes it.
+    private var waiters: [Int: CheckedContinuation<String?, Never>] = [:]
+
+    /// `after` runs a closure once a wait is over; tests decide when that is.
+    init(
+        after: @escaping @Sendable (DispatchTimeInterval, @escaping @Sendable () -> Void) -> Void = {
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + $0, execute: $1)
+        }
+    ) {
+        self.after = after
+    }
+
+    func mountPath(for volume: Volume, using resolver: any VolumeMountResolver) async -> String? {
+        if !isLookingUp {
+            isLookingUp = true
+            // A task of its own, so that no caller can cancel the lookup.
+            Task {
+                let path = try? await reader.read {
+                    VolumeMountPath.resolve(volume, using: resolver)
+                }
+                finishLookup(path)
+            }
+        }
+        lastWaiterID += 1
+        let id = lastWaiterID
+        return await withCheckedContinuation { continuation in
+            waiters[id] = continuation
+            after(lastPath == nil ? Self.longWait : Self.shortWait) {
+                Task { await self.stopWaiting(id) }
+            }
+        }
+    }
+
+    private func finishLookup(_ path: String?) {
+        isLookingUp = false
+        lastPath = path
+        for waiter in waiters.values {
+            waiter.resume(returning: path)
+        }
+        waiters.removeAll()
+    }
+
+    private func stopWaiting(_ id: Int) {
+        waiters.removeValue(forKey: id)?.resume(returning: lastPath)
+    }
+}
+
 /// Use case: report whether the catalog's root volume currently resolves to
 /// an absolute mount path.
 public struct GetVolumeStatus: Sendable {
     private let store: any CatalogStore
     private let mountResolver: any VolumeMountResolver
+    private let lookup: MountPathLookup
 
     public init(store: any CatalogStore, mountResolver: any VolumeMountResolver) {
+        self.init(store: store, mountResolver: mountResolver, lookup: MountPathLookup())
+    }
+
+    init(
+        store: any CatalogStore,
+        mountResolver: any VolumeMountResolver,
+        lookup: MountPathLookup
+    ) {
         self.store = store
         self.mountResolver = mountResolver
+        self.lookup = lookup
     }
 
     /// Returns the root volume's normalized identity and current availability.
     /// - Throws: `CatalogError.rootFolderNotFound` without a root,
     ///   `CatalogError.invalidStoredData` when the root's volume row is missing,
     ///   or a storage error from the adapter.
-    public func execute() throws -> VolumeStatus {
+    public func execute() async throws -> VolumeStatus {
         guard let root = try store.rootFolder() else {
             throw CatalogError.rootFolderNotFound
         }
         guard let volume = try store.volume(id: root.volumeID) else {
             throw CatalogError.invalidStoredData
         }
-        let availability: VolumeAvailability = VolumeMountPath.resolve(
-            volume,
-            using: mountResolver
-        ) == nil ? .unavailable : .available
+        let mountPath = await lookup.mountPath(for: volume, using: mountResolver)
+        let availability: VolumeAvailability = mountPath == nil ? .unavailable : .available
         return VolumeStatus(
             volumeID: volume.id,
             identity: volume.identity,

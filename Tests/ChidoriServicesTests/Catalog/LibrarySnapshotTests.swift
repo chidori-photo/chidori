@@ -11,23 +11,23 @@ private struct SnapshotMountResolver: VolumeMountResolver {
     }
 }
 
-@Test func librarySnapshotWithoutRootHasNoCoverageOrVolumeStatus() throws {
+@Test func librarySnapshotWithoutRootHasNoCoverageOrVolumeStatus() async throws {
     let catalog = try CatalogDatabase(path: ":memory:")
-    let snapshot = try GetLibrarySnapshot(
+    let snapshot = try await GetLibrarySnapshot(
         store: catalog,
         mountResolver: SnapshotMountResolver(path: "/Volumes/Test")
     ).execute()
     #expect(snapshot == LibrarySnapshot(rootFolder: nil, coverage: nil, volumeStatus: nil))
 }
 
-@Test func librarySnapshotReportsRootCoverageAndVolumeAvailability() throws {
+@Test func librarySnapshotReportsRootCoverageAndVolumeAvailability() async throws {
     let catalog = try CatalogDatabase(path: ":memory:")
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
     let root = try AddRootFolder(store: catalog, writer: catalog).execute(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
     )
 
-    let mounted = try GetLibrarySnapshot(
+    let mounted = try await GetLibrarySnapshot(
         store: catalog,
         mountResolver: SnapshotMountResolver(path: "/Volumes/Test")
     ).execute()
@@ -40,7 +40,7 @@ private struct SnapshotMountResolver: VolumeMountResolver {
     #expect(mounted.volumeStatus?.identity == identity)
     #expect(mounted.volumeStatus?.availability == .available)
 
-    let unmounted = try GetLibrarySnapshot(
+    let unmounted = try await GetLibrarySnapshot(
         store: catalog,
         mountResolver: SnapshotMountResolver(path: nil)
     ).execute()

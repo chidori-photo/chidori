@@ -121,7 +121,7 @@ extension AppModel {
         let sortRevisionAtStart = sortRevision
         do {
             let workspace = try await Task.detached(priority: .userInitiated) {
-                try LibraryWorkspaceLoader.load(
+                try await LibraryWorkspaceLoader.load(
                     using: environment,
                     preferredSelection: preferredSelection,
                     previousSnapshot: previousSnapshot,

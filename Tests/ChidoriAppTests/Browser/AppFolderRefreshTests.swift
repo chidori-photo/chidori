@@ -28,7 +28,7 @@ private enum Refresh: CaseIterable {
 /// Gives every file its own fingerprint, except that z.jpg has the content of
 /// e.jpg, so z.jpg can stand for e.jpg after a rename.
 private struct NameHasher: ContentHasher {
-    func quickFingerprint(atPath path: String) async throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
         let fileName = path.split(separator: "/").last.map(String.init) ?? path
         let name = fileName == "z.jpg" ? "e.jpg" : fileName
         let hex = name.utf8.map { String(format: "%02x", $0) }.joined()
@@ -60,14 +60,14 @@ private final class NumberedThumbnailGenerator: ThumbnailGenerator, @unchecked S
 private struct GatedDecoder: ImageDecoder {
     let gate: AppTestGate
 
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         if path.hasSuffix("new.jpg") {
-            await gate.wait()
+            gate.blockUntilOpen()
         }
         return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }

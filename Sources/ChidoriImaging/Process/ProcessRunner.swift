@@ -19,6 +19,18 @@ struct ProcessOutput: Equatable, Sendable {
 enum ProcessRunner {
     static let maxOutputBytes = 1_048_576
 
+    /// Runs the process and blocks the calling thread until it ends. Only for
+    /// threads that may block, such as those of `NASReader`.
+    static func runBlocking(
+        executablePath: String,
+        arguments: [String],
+        timeoutSeconds: Double
+    ) throws -> ProcessOutput {
+        try ProcessJob(executablePath: executablePath, arguments: arguments)
+            .run(timeoutSeconds: timeoutSeconds)
+            .get()
+    }
+
     static func run(
         executablePath: String,
         arguments: [String],

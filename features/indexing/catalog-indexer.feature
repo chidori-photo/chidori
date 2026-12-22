@@ -34,6 +34,13 @@ Feature: Resumable catalog indexing
     And resuming the job processes only unfinished folders and completes it
 
   @services
+  Scenario: Photos keep their order however fast each one is read
+    Given a folder with many photos, some of them damaged
+    When 16 of them are read at a time and later ones are ready first
+    Then the next photo is read as soon as one is ready
+    And the photos have the same order and the same random order as when read one by one
+
+  @services
   Scenario: Missing volume or decoder tool fails with a typed error
     Given a queued job whose volume is not mounted
     When the indexer runs the next job

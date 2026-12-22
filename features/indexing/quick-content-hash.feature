@@ -23,7 +23,6 @@ Feature: Quick content fingerprint and rename/move matching
     Given a missing path, a directory, a symlink or a non-regular entry
     When I compute its quick fingerprint
     Then it fails with a typed error
-    And a cancelled task fails as cancelled
 
   @domain
   Scenario: Rename and move matching only adopts unambiguous one-to-one matches

@@ -4,9 +4,8 @@ import ChidoriServices
 /// Read-only filesystem adapter backed by `FileManager`.
 ///
 /// This type exposes only directory listing and metadata reads. It has no
-/// APIs that write, move or modify originals (system invariant S1). Methods are
-/// synchronous and blocking; callers run them from a service actor, never the
-/// main actor.
+/// APIs that write, move or modify originals (system invariant S1). Listings can
+/// block, so they must go through `NASReader`.
 public struct LocalFileSystem: FileSystem, Sendable {
     public init() {}
 

@@ -14,7 +14,7 @@ public struct ChidoriImageDecoder: ImageDecoder, ThumbnailGenerator, Sendable {
     /// passes a fixed one.
     public init(
         videoExecutablePath: String = "/opt/homebrew/bin/ffprobe",
-        videoTimeoutSeconds: Double = 10,
+        videoTimeoutSeconds: Double = 60,
         videoTimeZone: TimeZone = .current,
         videoPosterExecutablePath: String = "/opt/homebrew/bin/ffmpeg",
         thumbnailTimeoutSeconds: Double = 10
@@ -32,7 +32,7 @@ public struct ChidoriImageDecoder: ImageDecoder, ThumbnailGenerator, Sendable {
     /// Internal seam for deterministic cancellation tests; production uses ImageIO.
     init(
         videoExecutablePath: String = "/opt/homebrew/bin/ffprobe",
-        videoTimeoutSeconds: Double = 10,
+        videoTimeoutSeconds: Double = 60,
         videoPosterExecutablePath: String = "/opt/homebrew/bin/ffmpeg",
         thumbnailTimeoutSeconds: Double = 10,
         stillThumbnailRender: @escaping @Sendable (String, ThumbnailSpec) throws -> Data
@@ -67,13 +67,12 @@ public struct ChidoriImageDecoder: ImageDecoder, ThumbnailGenerator, Sendable {
         )
     }
 
-    public func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
-        try Task.checkCancellation()
-        return try photoReader.photoMetadata(atPath: path)
+    public func photoMetadata(atPath path: String) throws -> PhotoMetadata {
+        try photoReader.photoMetadata(atPath: path)
     }
 
-    public func videoMetadata(atPath path: String) async throws -> VideoMetadata {
-        try await videoReader.videoMetadata(atPath: path)
+    public func videoMetadata(atPath path: String) throws -> VideoMetadata {
+        try videoReader.videoMetadata(atPath: path)
     }
 
     public func thumbnailJPEG(

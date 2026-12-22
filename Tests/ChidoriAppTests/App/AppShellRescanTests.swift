@@ -13,7 +13,7 @@ private func rescanFingerprint() throws -> ContentFingerprint {
 }
 
 private struct UnavailableHasher: ContentHasher {
-    func quickFingerprint(atPath path: String) async throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
         throw ContentHashingError.unavailable
     }
 }
@@ -367,7 +367,7 @@ private func makeIndexedFolderEnvironment(
         [rescanEntry("b0.jpg"), rescanEntry("bNew.jpg")],
         at: "/Volumes/Test/Library/B"
     )
-    decoder.setDelay(.milliseconds(250))
+    decoder.setDelay(0.25)
 
     let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
     await model.start()

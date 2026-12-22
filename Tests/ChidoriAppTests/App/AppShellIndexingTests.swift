@@ -144,7 +144,7 @@ import ChidoriServices
 @Test func appModelPausesIndexingAndResumesInterruptedJob() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let decoder = DelayedDecoder(delay: .seconds(10))
+    let decoder = DelayedDecoder(delay: 10)
     let fileSystem = FakeFileSystem([
         "/Volumes/Test/Library": [
             FileEntry(name: "photo.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
