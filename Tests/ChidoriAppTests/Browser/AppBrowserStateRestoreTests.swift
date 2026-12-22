@@ -130,7 +130,7 @@ private func savedState(
     model.recordScrollAnchor(gridAnchor, for: .grid)
     model.recordScrollAnchor(filmstripAnchor, for: .filmstrip)
 
-    await waitUntil(timeout: .seconds(3)) {
+    await waitUntil {
         guard let saved = store.load() else { return false }
         return saved.folderID == library.photos.id
             && saved.selectedItemID == b.id
@@ -242,13 +242,16 @@ private final class StateSaveRecorder: @unchecked Sendable {
         model.recordScrollAnchor(anchor, for: .grid)
     }
     let last = try #require(anchors.last)
-    await waitUntil(timeout: .seconds(2)) { recorder.states.count == 1 }
-    #expect(recorder.states.count == 1)
-    #expect(recorder.states.first?.gridScroll == last)
-    #expect(recorder.mainFlags == [false])
+    await waitUntil { recorder.states.contains { $0.gridScroll == last } }
 
-    try? await Task.sleep(for: .milliseconds(120))
-    #expect(recorder.states.count == 1)
+    // A save for an earlier anchor would be due before the one for this anchor.
+    let next = BrowserScrollAnchor(
+        itemID: a.id, itemCanonicalKey: a.path.canonicalKey, offsetX: 0, offsetY: 99
+    )
+    model.recordScrollAnchor(next, for: .grid)
+    await waitUntil { recorder.states.contains { $0.gridScroll == next } }
+    #expect(recorder.states.map(\.gridScroll) == [last, next])
+    #expect(recorder.mainFlags == [false, false])
 }
 
 @MainActor
@@ -704,7 +707,7 @@ private func copyStateEnvironment(
     let model = makeBrowserStateModel(
         environment: library.environment,
         store: store,
-        delay: .seconds(10)
+        delay: .seconds(3_600)
     )
     await model.start()
     let anchor = BrowserScrollAnchor(

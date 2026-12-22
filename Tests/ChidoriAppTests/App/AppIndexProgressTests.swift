@@ -28,7 +28,8 @@ private func openLibrary(in directory: URL, decoder: any ImageDecoder) async thr
 @Test func finishedJobIsReportedUntilDismissedOrAnotherStarts() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let decoder = DelayedDecoder()
+    let decoder = HoldableDecoder()
+    defer { decoder.release() }
     let model = try await openLibrary(in: directory, decoder: decoder)
     #expect(model.finishedIndexing == nil)
 
@@ -43,7 +44,7 @@ private func openLibrary(in directory: URL, decoder: any ImageDecoder) async thr
 
     await model.indexEverything()
     #expect(model.finishedIndexing != nil)
-    decoder.setDelay(10)
+    decoder.hold()
     let run = Task { await model.indexEverything() }
     // Progress shows up while the photo is still being read.
     await waitUntil { model.indexProgress != nil }
@@ -56,7 +57,7 @@ private func openLibrary(in directory: URL, decoder: any ImageDecoder) async thr
     #expect(model.indexProgress == nil)
     #expect(model.currentSnapshot?.coverage?.activeJob?.status == .interrupted)
 
-    decoder.setDelay(nil)
+    decoder.release()
     await model.resumeIndexing()
     #expect(model.finishedIndexing?.isResumed == true)
     // Both messages close with Escape, so an error replaces this one.

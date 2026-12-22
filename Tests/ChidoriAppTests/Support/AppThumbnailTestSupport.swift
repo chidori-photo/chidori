@@ -5,8 +5,12 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
+/// Holds whatever waits for it until the test opens it.
 final class AppTestGate: @unchecked Sendable {
-    private let lock = NSLock()
+    /// A lock that can also wake the threads in `blockUntilOpen`.
+    private let lock = NSCondition()
+    /// The threads that wait don't belong to a test, so a report has to name it.
+    private let testName = Test.current?.name ?? "a test"
     private var isOpen = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
@@ -27,10 +31,18 @@ final class AppTestGate: @unchecked Sendable {
         await suspendUntilOpen()
     }
 
-    /// For fakes of ports that block their thread, such as `ImageDecoder`.
+    /// For fakes of ports that block their thread, such as `ImageDecoder`. A gate
+    /// that a test never opens is reported, and then lets the thread go on.
     func blockUntilOpen() {
-        while !lock.withLock({ isOpen }) {
-            Thread.sleep(forTimeInterval: 0.002)
+        let deadline = SuspendingClock.now + hangLimit
+        let opened = lock.withLock {
+            while !isOpen, SuspendingClock.now < deadline {
+                _ = lock.wait(until: Date(timeIntervalSinceNow: 1))
+            }
+            return isOpen
+        }
+        if !opened {
+            Issue.record("Gave up waiting for \(testName) to open a gate")
         }
     }
 
@@ -39,6 +51,7 @@ final class AppTestGate: @unchecked Sendable {
         isOpen = true
         let pending = waiters
         waiters.removeAll()
+        lock.broadcast()
         lock.unlock()
         for waiter in pending {
             waiter.resume()
@@ -64,6 +77,7 @@ final class GatedThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
         lock.unlock()
     }
 
+    /// Counts a cancellation at once, also while the gate is still closed.
     var cancelledCount: Int {
         lock.lock()
         defer { lock.unlock() }
@@ -77,12 +91,7 @@ final class GatedThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
     }
 
     func waitUntilStarted(_ path: String) async {
-        for _ in 0..<200 {
-            if hasStarted(path) {
-                return
-            }
-            try? await Task.sleep(nanoseconds: 5_000_000)
-        }
+        await waitUntil { self.hasStarted(path) }
     }
 
     var callCount: Int {
@@ -97,13 +106,12 @@ final class GatedThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
         spec: ThumbnailSpec
     ) async throws -> Data {
         record(path)
-        await gate.wait()
-        do {
+        return try await withTaskCancellationHandler {
+            await gate.wait()
             try Task.checkCancellation()
             return Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9])
-        } catch {
+        } onCancel: {
             recordCancellation()
-            throw error
         }
     }
 }
