@@ -242,9 +242,23 @@ import ChidoriServices
     model.requestThumbnail(for: item, priority: .prefetch, owner: gridOwner)
     model.cancelThumbnailRequest(for: item.id, priority: .visible, owner: gridOwner)
     #expect(model.thumbnailStates[item.id] == nil)
+    await waitUntil { generator.cancelledCount == 1 }
     generator.gate.open()
-    try await Task.sleep(for: .milliseconds(50))
     #expect(generator.callCount == 1)
+}
+
+/// Asks for a visible thumbnail while a prefetch of it is running, and returns
+/// once the thumbnail service has got the new request.
+@MainActor
+private func upgradeToVisible(
+    _ item: MediaItem, in model: AppModel, _ environment: AppEnvironment
+) async {
+    model.thumbnailRequests[item.id] = nil
+    model.requestThumbnail(for: item, priority: .visible)
+    // The model notes the request right before it calls the service. The service
+    // is an actor, so it answers this question after that call.
+    await waitUntil { model.thumbnailRequests[item.id] != nil }
+    _ = await environment.thumbnailService.currentBudget
 }
 
 @MainActor
@@ -336,16 +350,13 @@ import ChidoriServices
 
     model.requestThumbnail(for: item, priority: .prefetch)
     await generator.waitUntilStarted("/Volumes/Test/Library/Photos/a.jpg")
-    model.requestThumbnail(for: item, priority: .visible)
-    try await Task.sleep(for: .milliseconds(100))
+    await upgradeToVisible(item, in: model, environment)
+    #expect(generator.cancelledCount == 0)
     model.cancelThumbnailRequest(for: item.id, priority: .visible)
     #expect(model.thumbnailStates[item.id] == nil)
-    // Service cancellation handlers hop back onto the actor; let them settle
-    // before releasing the gated generator.
-    try await Task.sleep(for: .milliseconds(100))
+    // The service cancels the generator once neither request is left.
+    await waitUntil { generator.cancelledCount == 1 }
     generator.gate.open()
-    await waitUntil { generator.cancelledCount >= 1 }
-    #expect(generator.cancelledCount >= 1)
     #expect(generator.callCount == 1)
 }
 
@@ -380,8 +391,7 @@ import ChidoriServices
 
     model.requestThumbnail(for: item, priority: .prefetch)
     await generator.waitUntilStarted("/Volumes/Test/Library/Photos/a.jpg")
-    model.requestThumbnail(for: item, priority: .visible)
-    try await Task.sleep(for: .milliseconds(100))
+    await upgradeToVisible(item, in: model, environment)
     #expect(generator.callCount == 1)
     generator.gate.open()
     await waitUntil {

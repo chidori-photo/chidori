@@ -111,7 +111,9 @@ private func changedSelectedFileStaysSelectedWithNewDetailsAndThumbnail(
     folder.model.selectItem(selected.id)
 
     try await folder.refresh(.scheduled)
-    await waitUntil { folder.item(renamed.id)?.displayName != "e.jpg" }
+    // Its cell reads the renamed photo again.
+    folder.model.loadItemsIfNeeded(ids: [renamed.id])
+    await waitUntil { folder.item(renamed.id)?.displayName == "z.jpg" }
 
     #expect(folder.model.folderContents?.snapshot.itemIDs.contains(selected.id) == false)
     #expect(folder.model.selectedItemID == nil)
