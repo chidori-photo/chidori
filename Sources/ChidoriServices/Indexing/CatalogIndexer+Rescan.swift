@@ -18,6 +18,16 @@ private struct RescanPass {
 /// error, caught before a folder is marked checked or saved as a failure.
 private struct RescanHashingLimitReached: Error {}
 
+/// A new file whose metadata was read and whose fingerprint was taken while a
+/// scheduled rescan was hashing. Its draft stays provisional until matching has
+/// compared it; on a stop it is still saved with its fingerprint.
+private struct PreparedRescanItem {
+    let resolved: CatalogIndexer.ResolvedMedia
+    let randomKey: RandomKey
+    let dateAdded: Int64
+    let draft: MediaItemDraft
+}
+
 /// Folder rescanning and external-change reconciliation for `CatalogIndexer`.
 extension CatalogIndexer {
     /// Rescans one indexed folder for external additions, changes, restores,
@@ -54,40 +64,18 @@ extension CatalogIndexer {
         let run = try beginRescan()
         defer { endRun(run) }
         var pass = RescanPass(limit: rescanHashingLimit)
+        let connection: RunConnection
+        let result: FolderRescan
         do {
-            let connection = try await connectToRoot()
+            connection = try await connectToRoot()
             do {
-                let result = try await rescanFolderContents(
+                result = try await rescanFolderContents(
                     folder: folder,
                     connection: connection,
                     policy: policy,
                     run: run,
                     pass: &pass
                 )
-                try checkCanContinue(run)
-                // This folder is done, so a failure in one below doesn't
-                // concern it.
-                try await bringUpToDate(
-                    result.returnedFolders,
-                    connection: connection,
-                    policy: policy,
-                    run: run,
-                    pass: &pass
-                )
-                try checkCanContinue(run)
-                if policy == .scheduled {
-                    if !result.report.isFolderMissing {
-                        _ = try currentWriter(for: run).recordFolderCheck(
-                            folderID: folder.id,
-                            checkedAt: clock.nowMilliseconds()
-                        )
-                    }
-                    try currentWriter(for: run).recordScheduledRescan(
-                        volumeID: connection.volume.id,
-                        at: clock.nowMilliseconds()
-                    )
-                }
-                return result.report
             } catch is RescanHashingLimitReached {
                 try checkCanContinue(run)
                 if policy == .scheduled {
@@ -105,6 +93,13 @@ extension CatalogIndexer {
                     addedSubfolderCount: 0,
                     updatedSubfolderCount: 0,
                     missingSubfolderCount: 0
+                )
+            }
+            try checkCanContinue(run)
+            if policy == .scheduled, !result.report.isFolderMissing {
+                _ = try currentWriter(for: run).recordFolderCheck(
+                    folderID: folder.id,
+                    checkedAt: clock.nowMilliseconds()
                 )
             }
         } catch is CancellationError {
@@ -126,6 +121,34 @@ extension CatalogIndexer {
             }
             throw error
         }
+        // This folder is done, so a failure in one below doesn't concern it.
+        do {
+            try await bringUpToDate(
+                result.returnedFolders,
+                connection: connection,
+                policy: policy,
+                run: run,
+                pass: &pass
+            )
+            try checkCanContinue(run)
+            if policy == .scheduled {
+                try currentWriter(for: run).recordScheduledRescan(
+                    volumeID: connection.volume.id,
+                    at: clock.nowMilliseconds()
+                )
+            }
+        } catch is RescanHashingLimitReached {
+            try checkCanContinue(run)
+            if policy == .scheduled {
+                try currentWriter(for: run).recordScheduledRescan(
+                    volumeID: connection.volume.id,
+                    at: clock.nowMilliseconds()
+                )
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        }
+        return result.report
     }
 
     /// Looks for the missing folders on the NAS again, and rescans folders that
@@ -496,58 +519,150 @@ extension CatalogIndexer {
         // existing item still lacking a fingerprint.
         var diskFingerprints: [String: ContentFingerprint] = [:]
         var savedFingerprintKeys: Set<String> = []
+        var resolvedMediaByKey: [String: ResolvedMedia] = [:]
+        var preparedNewByKey: [String: PreparedRescanItem] = [:]
         if isHashing {
-            var incrementalDrafts: [MediaItemDraft] = []
-            incrementalDrafts.reserveCapacity(min(batchSize, 1024))
+            var pendingDrafts: [MediaItemDraft] = []
+            pendingDrafts.reserveCapacity(min(batchSize, 1024))
             do {
                 for disk in comparison.listedFiles {
                     try checkCanContinue(run)
                     let key = disk.path.canonicalKey
                     let existing = existingByKey[key]
-                    let needsHash = existing == nil
-                        || existing?.contentFingerprint == nil
-                        || existing?.isProvisional == true
+                    let needsHash = existing == nil || existing?.contentFingerprint == nil
                     guard needsHash else {
                         continue
                     }
+                    // The allowance is checked before another attempt, so a
+                    // folder whose last needed file is the 50,000th completes.
+                    if pass.reachedLimit {
+                        try savePreparedDrafts(
+                            &pendingDrafts,
+                            newItems: &preparedNewByKey,
+                            run: run
+                        )
+                        throw RescanHashingLimitReached()
+                    }
                     pass.countHashAttempt()
                     let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
-                    if let fingerprint = try await rescanFingerprint(
+                    guard let fingerprint = try await rescanFingerprint(
                         atPath: absolutePath,
                         expectedSize: disk.fileSize,
                         folder: folder,
                         connection: connection
-                    ) {
-                        diskFingerprints[key] = fingerprint
-                        if let existing, !existing.isMissing,
-                           existing.fileSize == disk.fileSize,
-                           existing.modifiedAt == disk.modifiedAt,
-                           !existing.isProvisional {
-                            incrementalDrafts.append(try MediaItemDraft(
+                    ) else {
+                        continue
+                    }
+                    diskFingerprints[key] = fingerprint
+                    if let existing {
+                        if existing.isMissing
+                            || existing.fileSize != disk.fileSize
+                            || existing.modifiedAt != disk.modifiedAt {
+                            let resolved = try await resolveMedia(
+                                entryName: disk.entry.name,
+                                absolutePath: absolutePath,
+                                folder: folder,
+                                connection: connection
+                            )
+                            resolvedMediaByKey[key] = resolved
+                            pendingDrafts.append(try MediaItemDraft(
+                                volumeID: volume.id,
+                                folderID: folder.id,
+                                kind: resolved.kind,
+                                path: disk.path,
+                                randomKey: existing.randomKey,
+                                metadata: resolved.metadata,
+                                fileSize: disk.fileSize,
+                                modifiedAt: disk.modifiedAt,
+                                dateAdded: existing.dateAdded,
+                                contentFingerprint: fingerprint,
+                                isProvisional: existing.isProvisional,
+                                otherName: disk.otherName
+                            ))
+                        } else if existing.isProvisional {
+                            // Keep it provisional until matching has compared
+                            // it; adoption removes that provisional item.
+                            pendingDrafts.append(try MediaItemDraft(
+                                volumeID: existing.volumeID,
+                                folderID: existing.folderID,
+                                kind: existing.kind,
+                                path: disk.path,
+                                randomKey: existing.randomKey,
+                                metadata: existing.metadata,
+                                fileSize: existing.fileSize,
+                                modifiedAt: existing.modifiedAt,
+                                dateAdded: existing.dateAdded,
+                                contentFingerprint: fingerprint,
+                                isProvisional: true,
+                                otherName: disk.otherName
+                            ))
+                            savedFingerprintKeys.insert(key)
+                        } else {
+                            pendingDrafts.append(try MediaItemDraft(
                                 unchanged: existing,
                                 path: disk.path,
                                 otherName: disk.otherName,
                                 contentFingerprint: fingerprint
                             ))
                             savedFingerprintKeys.insert(key)
-                            if incrementalDrafts.count >= batchSize {
-                                try flushIncrementalFingerprints(&incrementalDrafts, run: run)
-                            }
                         }
+                    } else {
+                        let resolved = try await resolveMedia(
+                            entryName: disk.entry.name,
+                            absolutePath: absolutePath,
+                            folder: folder,
+                            connection: connection
+                        )
+                        let randomKey = randomGenerator.nextRandomKey()
+                        let dateAdded = clock.nowMilliseconds()
+                        let draft = try MediaItemDraft(
+                            volumeID: volume.id,
+                            folderID: folder.id,
+                            kind: resolved.kind,
+                            path: disk.path,
+                            randomKey: randomKey,
+                            metadata: resolved.metadata,
+                            fileSize: disk.fileSize,
+                            modifiedAt: disk.modifiedAt,
+                            dateAdded: dateAdded,
+                            contentFingerprint: fingerprint,
+                            isProvisional: true,
+                            otherName: disk.otherName
+                        )
+                        preparedNewByKey[key] = PreparedRescanItem(
+                            resolved: resolved,
+                            randomKey: randomKey,
+                            dateAdded: dateAdded,
+                            draft: draft
+                        )
                     }
-                    if pass.reachedLimit {
-                        try flushIncrementalFingerprints(&incrementalDrafts, run: run)
-                        throw RescanHashingLimitReached()
+                    if pendingDrafts.count >= batchSize {
+                        try flushIncrementalFingerprints(&pendingDrafts, run: run)
                     }
                 }
-                try flushIncrementalFingerprints(&incrementalDrafts, run: run)
+                try flushIncrementalFingerprints(&pendingDrafts, run: run)
+            } catch is RescanHashingLimitReached {
+                throw RescanHashingLimitReached()
             } catch is CancellationError {
                 // A stop keeps the hashes that were already made while the run
                 // still owns the catalog.
-                if currentRun == run, !incrementalDrafts.isEmpty {
-                    try? currentWriter(for: run).upsertMediaItems(incrementalDrafts)
+                if currentRun == run {
+                    try? savePreparedDrafts(
+                        &pendingDrafts,
+                        newItems: &preparedNewByKey,
+                        run: run
+                    )
                 }
                 throw CancellationError()
+            } catch {
+                if currentRun == run {
+                    try? savePreparedDrafts(
+                        &pendingDrafts,
+                        newItems: &preparedNewByKey,
+                        run: run
+                    )
+                }
+                throw error
             }
         }
 
@@ -555,14 +670,27 @@ extension CatalogIndexer {
         if isHashing, !missingItems.isEmpty {
             var newPathCandidates: [NewPathCandidate] = []
             for disk in comparison.listedFiles {
-                let existing = existingByKey[disk.path.canonicalKey]
+                let key = disk.path.canonicalKey
+                let existing = existingByKey[key]
                 guard existing == nil || existing?.isProvisional == true else {
                     continue
+                }
+                let fingerprint: ContentFingerprint?
+                if let computed = diskFingerprints[key] {
+                    fingerprint = computed
+                } else if let existing, existing.isProvisional,
+                          existing.fileSize == disk.fileSize,
+                          existing.modifiedAt == disk.modifiedAt {
+                    // A stopped pass saved this provisional item with its
+                    // fingerprint; compare it without hashing it again.
+                    fingerprint = existing.contentFingerprint
+                } else {
+                    fingerprint = nil
                 }
                 newPathCandidates.append(try NewPathCandidate(
                     path: disk.path,
                     fileSize: disk.fileSize,
-                    fingerprint: diskFingerprints[disk.path.canonicalKey]
+                    fingerprint: fingerprint
                 ))
             }
             matches = try RenameMoveMatcher.match(
@@ -645,12 +773,16 @@ extension CatalogIndexer {
                 let failedBefore = policy == .scheduled && existing.kind == .unsupported
                 var resolved: ResolvedMedia?
                 if changed || failedBefore {
-                    resolved = try await resolveMedia(
-                        entryName: disk.entry.name,
-                        absolutePath: absolutePath,
-                        folder: folder,
-                        connection: connection
-                    )
+                    if let cached = resolvedMediaByKey[key] {
+                        resolved = cached
+                    } else {
+                        resolved = try await resolveMedia(
+                            entryName: disk.entry.name,
+                            absolutePath: absolutePath,
+                            folder: folder,
+                            connection: connection
+                        )
+                    }
                 }
                 if let resolved, changed || resolved.kind != .unsupported {
                     drafts.append(try MediaItemDraft(
@@ -673,12 +805,24 @@ extension CatalogIndexer {
                     // Hashed above only if the item still needed it. An item
                     // with a fingerprint is no longer provisional.
                     let fingerprint = diskFingerprints[key]
-                    if isRenamed || (fingerprint != nil && !savedFingerprintKeys.contains(key)) {
+                    let clearsProvisional = policy == .scheduled
+                        && existing.isProvisional
+                        && (fingerprint != nil || existing.contentFingerprint != nil)
+                    let savedFingerprint: ContentFingerprint?
+                    if let fingerprint {
+                        savedFingerprint = fingerprint
+                    } else if clearsProvisional {
+                        savedFingerprint = existing.contentFingerprint
+                    } else {
+                        savedFingerprint = nil
+                    }
+                    if isRenamed || clearsProvisional
+                        || (fingerprint != nil && !savedFingerprintKeys.contains(key)) {
                         drafts.append(try MediaItemDraft(
                             unchanged: existing,
                             path: disk.path,
                             otherName: disk.otherName,
-                            contentFingerprint: fingerprint
+                            contentFingerprint: savedFingerprint
                         ))
                     }
                     if isRenamed {
@@ -686,22 +830,33 @@ extension CatalogIndexer {
                     }
                 }
             } else {
-                let resolved = try await resolveMedia(
-                    entryName: disk.entry.name,
-                    absolutePath: absolutePath,
-                    folder: folder,
-                    connection: connection
-                )
+                let resolved: ResolvedMedia
+                let randomKey: RandomKey
+                let dateAdded: Int64
+                if let prepared = preparedNewByKey[key] {
+                    resolved = prepared.resolved
+                    randomKey = prepared.randomKey
+                    dateAdded = prepared.dateAdded
+                } else {
+                    resolved = try await resolveMedia(
+                        entryName: disk.entry.name,
+                        absolutePath: absolutePath,
+                        folder: folder,
+                        connection: connection
+                    )
+                    randomKey = randomGenerator.nextRandomKey()
+                    dateAdded = clock.nowMilliseconds()
+                }
                 drafts.append(try MediaItemDraft(
                     volumeID: volume.id,
                     folderID: folder.id,
                     kind: resolved.kind,
                     path: disk.path,
-                    randomKey: randomGenerator.nextRandomKey(),
+                    randomKey: randomKey,
                     metadata: resolved.metadata,
                     fileSize: disk.fileSize,
                     modifiedAt: disk.modifiedAt,
-                    dateAdded: clock.nowMilliseconds(),
+                    dateAdded: dateAdded,
                     contentFingerprint: diskFingerprints[key],
                     isProvisional: policy == .folderOpen || diskFingerprints[key] == nil,
                     otherName: disk.otherName
@@ -748,6 +903,25 @@ extension CatalogIndexer {
         }
         try currentWriter(for: run).upsertMediaItems(drafts)
         drafts.removeAll(keepingCapacity: true)
+    }
+
+    /// Saves pending hashes and new provisional items before a pass stops,
+    /// reaches its limit or loses the volume.
+    private func savePreparedDrafts(
+        _ drafts: inout [MediaItemDraft],
+        newItems: inout [String: PreparedRescanItem],
+        run: RunToken
+    ) throws {
+        var all = drafts
+        all.append(contentsOf: newItems.values
+            .sorted { $0.draft.path.canonicalKey < $1.draft.path.canonicalKey }
+            .map(\.draft))
+        guard !all.isEmpty else {
+            return
+        }
+        try currentWriter(for: run).upsertMediaItems(all)
+        drafts.removeAll(keepingCapacity: true)
+        newItems.removeAll(keepingCapacity: true)
     }
 
     /// Hashes one present path for a scheduled rescan. Cancellation and a

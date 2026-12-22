@@ -78,6 +78,74 @@ func scheduledRescanHashesAtMostOnePassAndSavesWhenItRan() async throws {
 }
 
 @Test(.timeLimit(.minutes(1)))
+func scheduledRescanCompletesFolderWhoseLastHashExactLimit() async throws {
+    let catalog = try makeRescanCatalog()
+    try catalog.database.upsertMediaItems([
+        try makeRescanDraft(catalog: catalog, path: "Library/2024/a.jpg", randomKey: 1),
+        try makeRescanDraft(catalog: catalog, path: "Library/2024/b.jpg", randomKey: 2),
+    ])
+    let fileSystem = RescanFileSystem()
+    fileSystem.set(rescanAbsolute("Library/2024"), [
+        regularEntry("a.jpg"),
+        regularEntry("b.jpg"),
+    ])
+    let hasher = RescanPassHasher(fingerprint: try fingerprint("a"))
+    let indexer = makeRescanIndexer(
+        catalog: catalog,
+        fileSystem: fileSystem,
+        decoder: RescanDecoder(),
+        hasher: hasher,
+        rescanHashingLimit: 2
+    )
+
+    _ = try await indexer.rescanFolder(catalog.folder.id, policy: .scheduled)
+
+    #expect(hasher.calledPaths.count == 2)
+    let items = try catalog.database.mediaItems(inFolder: catalog.folder.id)
+    #expect(items.allSatisfy { $0.contentFingerprint != nil })
+    #expect(try catalog.database.folder(id: catalog.folder.id)?.lastCheckedAt == 5_000)
+    #expect(try lastRescanAt(catalog) == 5_000)
+}
+
+@Test(.timeLimit(.minutes(1)))
+func stoppedScheduledRescanKeepsNewFileHashAndContinuesNextPass() async throws {
+    let catalog = try makeRescanCatalog()
+    let fileSystem = RescanFileSystem()
+    fileSystem.set(rescanAbsolute("Library/2024"), [
+        regularEntry("new.jpg"),
+        regularEntry("slow.jpg"),
+    ])
+    let hasher = StalledReads(blocks: { $0.hasSuffix("slow.jpg") })
+    let indexer = makeRescanIndexer(
+        catalog: catalog,
+        fileSystem: fileSystem,
+        decoder: RescanDecoder(),
+        hasher: hasher
+    )
+
+    let rescan = Task {
+        try await indexer.rescanFolder(catalog.folder.id, policy: .scheduled)
+    }
+    try await hasher.waitForBlocked(1)
+    rescan.cancel()
+    hasher.open()
+    _ = try? await rescan.value
+
+    let afterStop = try catalog.database.mediaItems(inFolder: catalog.folder.id)
+    #expect(afterStop.map(\.path.displayPath) == ["Library/2024/new.jpg"])
+    #expect(afterStop.first?.contentFingerprint != nil)
+    #expect(try catalog.database.folder(id: catalog.folder.id)?.indexState == .indexed)
+
+    hasher.letNewReadsPass()
+    _ = try await indexer.rescanFolder(catalog.folder.id, policy: .scheduled)
+
+    #expect(hasher.readPaths.filter { $0.hasSuffix("new.jpg") }.count == 1)
+    let afterSecondPass = try catalog.database.mediaItems(inFolder: catalog.folder.id)
+    #expect(afterSecondPass.count == 2)
+    #expect(afterSecondPass.allSatisfy { $0.contentFingerprint != nil && !$0.isProvisional })
+}
+
+@Test(.timeLimit(.minutes(1)))
 func stoppedScheduledRescanSavesNoTime() async throws {
     let catalog = try makeRescanCatalog()
     try catalog.database.upsertMediaItems([

@@ -251,7 +251,8 @@ func makeRescanIndexer(
     hasher: any ContentHasher = RescanHasher(),
     mountResolver: any VolumeMountResolver = RescanMountResolver(path: rescanMount),
     connection: (any VolumeConnection)? = nil,
-    batchSize: Int = 2
+    batchSize: Int = 2,
+    rescanHashingLimit: Int = 50_000
 ) -> CatalogIndexer {
     CatalogIndexer(
         store: catalog.database,
@@ -262,7 +263,8 @@ func makeRescanIndexer(
         contentHasher: hasher,
         clock: RescanClock(value: 5_000),
         randomSeed: 7,
-        batchSize: batchSize
+        batchSize: batchSize,
+        rescanHashingLimit: rescanHashingLimit
     )
 }
 

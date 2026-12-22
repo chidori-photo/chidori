@@ -732,6 +732,30 @@ struct MissingFilesTests {
         #expect(try library.missingPaths().isEmpty)
     }
 
+    @Test func returnedChildFailureDoesNotMarkTheCheckedParentStale() async throws {
+        let library = try Library()
+        let nas = library.nas
+        nas.addFolders("Library/Parent", "Library/Parent/Child")
+        nas.addFile("Library/Parent/Child/a.jpg")
+        try await library.indexEverything()
+        let child = try library.folder("Library/Parent/Child")
+        _ = try library.database.markFolderMissing(folderID: child.id)
+        nas.setAfterListing { path in
+            if path == "Library/Parent" {
+                nas.setConnected(false)
+            }
+        }
+
+        await #expect(throws: IndexingError.self) {
+            _ = try await library.indexer.rescanFolder(
+                try library.folder("Library/Parent").id,
+                policy: .scheduled
+            )
+        }
+
+        #expect(try library.folder("Library/Parent").indexState == .indexed)
+    }
+
     enum Finder: CaseIterable, Sendable {
         case scheduledRescan
         case openingTheParent
