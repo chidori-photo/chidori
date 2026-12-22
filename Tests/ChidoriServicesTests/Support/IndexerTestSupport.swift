@@ -378,6 +378,14 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.markFolderIndexed(folderID: folderID, checkedAt: checkedAt)
     }
 
+    func recordFolderCheck(folderID: Int64, checkedAt: Int64) throws -> Folder {
+        try base.recordFolderCheck(folderID: folderID, checkedAt: checkedAt)
+    }
+
+    func recordScheduledRescan(volumeID: Int64, at time: Int64) throws {
+        try base.recordScheduledRescan(volumeID: volumeID, at: time)
+    }
+
     func recordFolderFailure(folderID: Int64, failure: FolderFailure) throws -> Set<Int64> {
         try base.recordFolderFailure(folderID: folderID, failure: failure)
     }

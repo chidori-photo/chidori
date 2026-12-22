@@ -190,6 +190,24 @@ private func report(_ folders: Int, _ media: Int, isResumed: Bool = false) -> In
     #expect(rescanning.more == idle.more)
 }
 
+@Test func aScheduledRescanCanBeStoppedAndDoesNotReplaceTheSuggestion() throws {
+    func status(_ coverage: IndexCoverage, selection: LibraryIndexAction?) -> LibraryStatus {
+        LibraryStatus(
+            coverage: coverage, volume: .available, isIndexing: false, isRescanning: true,
+            selection: selection, canStopRescan: true
+        )
+    }
+    let left = status(try coverage(), selection: selection)
+    #expect(left.controls == [.start(selection), .stopRescan])
+    #expect(left.highlightedControl == .start(selection))
+    // With nothing left to index, it takes the place of Check for Changes.
+    let complete = status(try coverage(notIndexed: 0), selection: nil)
+    #expect(complete.controls == [.stopRescan])
+    #expect(complete.highlightedControl == nil)
+    #expect(status(try coverage(job: .interrupted), selection: selection).controls
+        == [.resume, .abandon, .stopRescan])
+}
+
 @Test func statusWithoutTheVolumeOffersToCheckAgain() throws {
     let idle = status(try coverage(), volume: .unavailable)
     #expect(idle.controls == [.checkVolume])

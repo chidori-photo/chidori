@@ -112,6 +112,24 @@ public struct Folder: Hashable, Sendable {
         subfoldersKnown = true
     }
 
+    /// Records that a scheduled rescan finished the folder at `time`.
+    ///
+    /// An indexed folder stays indexed and only its check time moves forward.
+    /// A stale folder becomes indexed again. Other states haven't been
+    /// completely indexed before and can only be changed by an index job.
+    public mutating func recordRescan(at time: Int64) throws {
+        switch indexState {
+        case .indexed:
+            lastCheckedAt = time
+            failure = nil
+            subfoldersKnown = true
+        case .stale:
+            try finishIndexing(at: time)
+        case .notIndexed, .indexing:
+            throw CatalogError.invalidIndexTransition(from: indexState, to: .indexed)
+        }
+    }
+
     /// Applies the stop rule: indexing ended before it finished the folder.
     ///
     /// The folder becomes `stale` if there is something to show for it, or else

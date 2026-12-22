@@ -34,6 +34,8 @@ public final class AppModel {
     var finishedIndexing: IndexingReport?
     var isChoosingIndexFolders = false
     var isRescanning = false
+    /// Whether a scheduled rescan is the one running, rather than a folder-open rescan.
+    var isScheduledRescanning = false
     /// Why indexing stopped or couldn't start. It stays until the user dismisses
     /// it or starts or resumes indexing. Only `.volumeUnavailable` also goes
     /// away once the volume is back, because it says no more than that.
@@ -188,6 +190,7 @@ public final class AppModel {
     @ObservationIgnored var folderListSnapshot: LibrarySnapshot?
     @ObservationIgnored var folderListReadAt = ContinuousClock.now
     @ObservationIgnored var pendingFolderOpenRescanID: Int64?
+    @ObservationIgnored var scheduledRescanTask: Task<Bool, Never>?
     @ObservationIgnored var scheduledRescanAttempts = 0
     @ObservationIgnored var thumbnailTasks: [Int64: Task<Void, Never>] = [:]
     @ObservationIgnored var thumbnailRetiredTasks: [Int64: [Task<Void, Never>]] = [:]

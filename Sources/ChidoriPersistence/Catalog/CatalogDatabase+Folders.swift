@@ -325,6 +325,11 @@ extension CatalogDatabase {
         try changeFolder(folderID: folderID) { try $0.finishIndexing(at: checkedAt) }
     }
 
+    /// Records that a scheduled rescan finished a folder at `checkedAt`.
+    public func recordFolderCheck(folderID: Int64, checkedAt: Int64) throws -> Folder {
+        try changeFolder(folderID: folderID) { try $0.recordRescan(at: checkedAt) }
+    }
+
     /// Records why a folder couldn't be read, and stops indexing it and
     /// everything inside it.
     public func recordFolderFailure(

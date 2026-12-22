@@ -225,6 +225,23 @@ extension FakeCatalog {
         return folder
     }
 
+    func recordFolderCheck(folderID: Int64, checkedAt: Int64) throws -> Folder {
+        guard var folder = storedFolders[folderID] else {
+            throw CatalogError.folderNotFound(folderID)
+        }
+        try folder.recordRescan(at: checkedAt)
+        storedFolders[folderID] = folder
+        return folder
+    }
+
+    func recordScheduledRescan(volumeID: Int64, at time: Int64) throws {
+        lastRescanAt[volumeID] = time
+    }
+
+    func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
+        lastRescanAt[volumeID]
+    }
+
     func recordFolderFailure(folderID: Int64, failure: FolderFailure) throws -> Set<Int64> {
         guard var folder = storedFolders[folderID] else {
             throw CatalogError.folderNotFound(folderID)
