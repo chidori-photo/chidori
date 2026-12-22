@@ -106,11 +106,12 @@ struct AppEnvironment: Sendable {
     let getLibrarySnapshot: GetLibrarySnapshot
     let getLibraryFolders: GetLibraryFolders
     let getFolderContents: GetFolderContents
-    let getFolderContentsPage: GetFolderContentsPage
-    let getMediaItems: GetMediaItems
+    var getFolderContentsPage: GetFolderContentsPage
+    var getMediaItems: GetMediaItems
     let setFolderColorLabel: SetFolderColorLabel
     let setMediaItemColorLabels: SetMediaItemColorLabels
-    let reshuffleFolderOrder: ReshuffleFolderOrder
+    /// This and the other `var`s can be replaced in a copy, for tests.
+    var shuffle: ShuffleServices
     let resolveMediaItemAction: ResolveMediaItemAction
     let mediaItemActionPerformer: any MediaItemActionPerforming
     let indexer: CatalogIndexer
@@ -225,7 +226,7 @@ struct AppEnvironment: Sendable {
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
             setMediaItemColorLabels: SetMediaItemColorLabels(writer: database),
-            reshuffleFolderOrder: ReshuffleFolderOrder(store: database, writer: database),
+            shuffle: ShuffleServices(catalog: database, writer: database),
             resolveMediaItemAction: ResolveMediaItemAction(
                 store: database,
                 mountResolver: mountResolver,
@@ -260,5 +261,14 @@ struct AppEnvironment: Sendable {
             thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
             fileManager: fileManager
         )
+    }
+}
+
+extension AppEnvironment {
+    /// Until the browser uses the ordering sessions.
+    var reshuffleFolderOrder: ReshuffleFolderOrder? {
+        (catalogStore as? any CatalogStore & CatalogWriter).map {
+            ReshuffleFolderOrder(store: $0, writer: $0)
+        }
     }
 }

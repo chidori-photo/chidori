@@ -8,12 +8,16 @@ extension AppModel {
     enum SortActionError: Error, Equatable, Sendable {
         case folderNotFound
         case failed
+        case notShuffled
+        case folderNotShuffled
+        case shownByFilename
+        case settingsNotOpened
 
         var userMessage: String {
             switch self {
             case .folderNotFound:
                 return "This folder is no longer in the catalog. Refresh the library."
-            case .failed:
+            case .failed, .notShuffled, .folderNotShuffled, .shownByFilename, .settingsNotOpened:
                 return "Couldn't change the folder order. Try again."
             }
         }
@@ -92,10 +96,10 @@ extension AppModel {
         sortRevision += 1
         let generation = selectionGeneration
         let revision = sortRevision
-        let seed = reshuffleSeedProvider()
+        let seed = environment.shuffle.makeSeed().rawValue
         do {
             let contents = try await Task.detached(priority: .userInitiated) {
-                _ = try environment.reshuffleFolderOrder.execute(
+                _ = try environment.reshuffleFolderOrder?.execute(
                     folderID: folderID,
                     seed: seed
                 )

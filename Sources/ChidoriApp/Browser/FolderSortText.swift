@@ -14,4 +14,10 @@ enum FolderSortText {
             return "Random"
         }
     }
+
+    static func value(
+        for order: FolderSortOrder, presetName: String?, includesSubfolders: Bool
+    ) -> String {
+        name(for: order)
+    }
 }

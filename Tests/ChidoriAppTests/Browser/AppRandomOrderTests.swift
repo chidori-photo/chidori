@@ -1,0 +1,945 @@
+import Foundation
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+// Steps for features/browsing/random-order.feature.
+
+private let withSubfolders = ShuffledBrowser.withSubfolders
+private let balanced = ShuffledBrowser.balanced
+
+/// Trip, with two more photos and a new subfolder whose photos can't be read yet.
+@MainActor
+private func addPhotosToTrip(_ browser: ShuffledBrowser) {
+    browser.fileSystem.setListing(
+        [ShuffledBrowser.folder("Day"), ShuffledBrowser.folder("Late")]
+            + ShuffledBrowser.photos("t", 14),
+        at: "\(ShuffledBrowser.library)/Trip")
+    browser.fileSystem.setListing(
+        ShuffledBrowser.photos("l", 4), at: "\(ShuffledBrowser.library)/Trip/Late")
+}
+
+// MARK: - Random order uses my shuffle settings
+
+@MainActor
+@Test func randomOrderWithoutSettingsIsAUniformShuffleOfTheFolder() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let own = try browser.ids(in: browser.trip)
+    let keys = try browser.environment.catalogStore.mediaItems(ids: own).map(\.randomKey)
+
+    #expect(browser.model.folderSortOrder == .random)
+    #expect(browser.model.shuffleSettings == .uniform)
+    #expect(try browser.shown == browser.freshOrder(of: browser.trip, .uniform))
+    #expect(Set(browser.shown) == Set(own))
+    #expect(browser.shown != own)
+
+    // The stored keys, which ordered photos before, no longer matter.
+    await browser.model.reshuffleCurrentFolder()
+    #expect(try browser.shown != browser.environment.catalogStore.mediaItemIDs(
+        inFolder: browser.trip.id, sortedBy: .random))
+    #expect(try browser.environment.catalogStore.mediaItems(ids: own).map(\.randomKey) == keys)
+}
+
+@MainActor
+@Test func settingsCountForEveryFolderAndTheSeedForOne() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    await browser.model.applyShuffleSettings(ShuffleSettingsChange(settings: balanced, seed: .kept))
+    let trip = browser.shown
+    #expect(try trip == browser.freshOrder(of: browser.trip, balanced))
+
+    await browser.model.selectFolder(browser.other.id)
+    #expect(browser.model.folderContents?.snapshot.population.includesSubfolders == true)
+    let other = browser.shown
+    await browser.model.reshuffleCurrentFolder()
+    #expect(browser.shown != other)
+    #expect(Set(browser.shown) == Set(other))
+
+    await browser.model.selectFolder(browser.trip.id)
+    #expect(browser.shown == trip)
+}
+
+@MainActor
+@Test func applyingSettingsSwitchesToRandomOrder() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    #expect(try browser.shown == browser.ids(in: browser.trip))
+
+    let seed = ShuffleSeed(rawValue: 5)
+    await browser.model.applyShuffleSettings(
+        ShuffleSettingsChange(settings: balanced, seed: .given(seed)), folderID: browser.trip.id)
+
+    #expect(browser.model.folderSortOrder == .random)
+    #expect(browser.sortStore.load() == .random)
+    #expect(browser.model.shuffleSettings == balanced)
+    #expect(browser.settingsStore.loadSettings() == balanced)
+    #expect(try browser.environment.shuffle.seed(ofFolder: browser.trip.id) == seed)
+    #expect(try browser.shown == browser.freshOrder(of: browser.trip, balanced))
+
+    // The form that was open for Trip doesn't give its seed to another folder.
+    await browser.model.selectFolder(browser.other.id)
+    await browser.model.applyShuffleSettings(
+        ShuffleSettingsChange(settings: .uniform, seed: .given(seed)), folderID: browser.trip.id)
+    #expect(try browser.environment.shuffle.seed(ofFolder: browser.other.id) != seed)
+    #expect(try browser.shown == browser.freshOrder(of: browser.other, .uniform))
+}
+
+@MainActor
+@Test func theSettingsFormStartsWithTheSeedOfTheOpenFolder() async throws {
+    let browser = try await ShuffledBrowser(order: .filename, settings: balanced)
+    defer { browser.remove() }
+    let derived = try #require(await browser.model.makeShuffleSettingsDraft())
+    #expect(derived.folderID == browser.trip.id)
+    #expect(derived.draft.settings == balanced)
+    #expect(derived.draft.seed == ShuffleSeed(derivedFromFolder: browser.trip.id))
+
+    await browser.model.reshuffleCurrentFolder()
+    let shown = try #require(await browser.model.makeShuffleSettingsDraft())
+    #expect(shown.draft.seed == ShuffleSeed(rawValue: 1_000))
+    #expect(!shown.draft.hasChanges)
+
+    await browser.model.setFolderSortOrder(.filename)
+    let stored = try #require(await browser.model.makeShuffleSettingsDraft())
+    #expect(stored.draft.seed == ShuffleSeed(rawValue: 1_000))
+}
+
+@MainActor
+@Test func savedPresetsAreInTheMenuAtOnceAndAfterARelaunch() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    var presets = browser.model.shufflePresets
+    try presets.save(balanced, as: "Trips")
+    browser.model.saveShufflePresets(presets)
+    #expect(browser.model.shufflePresets == presets)
+    try await browser.relaunch()
+    #expect(browser.model.shufflePresets == presets)
+}
+
+@MainActor
+@Test func theOrderIsTheSameAfterARelaunch() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    await browser.model.applyShuffleSettings(ShuffleSettingsChange(settings: balanced, seed: .kept))
+    let before = browser.shown
+    await browser.model.reshuffleCurrentFolder()
+    let reshuffled = browser.shown
+    #expect(reshuffled != before)
+
+    try await browser.relaunch()
+
+    #expect(browser.model.selectedFolderID == browser.trip.id)
+    #expect(browser.shown == reshuffled)
+}
+
+@MainActor
+@Test(arguments: [FolderSortOrder.filename, .captureDate, .dateAdded])
+func otherSortOrdersShowOnlyTheFolderItself(_ order: FolderSortOrder) async throws {
+    let browser = try await ShuffledBrowser(settings: withSubfolders)
+    defer { browser.remove() }
+    let expected = try browser.environment.catalogStore.mediaItemIDs(
+        inFolder: browser.trip.id, sortedBy: order)
+    // This refresh is still reading when the other order is there.
+    browser.catalog.hold(refreshes: true)
+    addPhotosToTrip(browser)
+    _ = try await browser.environment.indexer.rescanFolder(browser.trip.id, policy: .folderOpen)
+    let refresh = Task { await browser.model.refreshLibrary() }
+    await waitUntil { browser.catalog.isHolding }
+    #expect(browser.catalog.isHolding)
+
+    await browser.model.setFolderSortOrder(order)
+    #expect(browser.shown.filter(Set(expected).contains) == expected)
+    #expect(browser.shown.count == 14)
+    browser.catalog.release()
+    await refresh.value
+
+    #expect(browser.model.folderSortOrder == order)
+    #expect(browser.sortStore.load() == order)
+    #expect(browser.shown.count == 14)
+    #expect(browser.model.folderContents?.snapshot.population == Population(folderID: browser.trip.id))
+    await browser.model.selectFolder(browser.other.id)
+    #expect(try browser.shown == browser.environment.catalogStore.mediaItemIDs(
+        inFolder: browser.other.id, sortedBy: order))
+}
+
+@MainActor
+@Test func anotherSortOrderStaysWhenPhotosChange() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    await browser.model.setFolderSortOrder(.filename)
+    addPhotosToTrip(browser)
+    _ = try await browser.environment.indexer.rescanFolder(browser.trip.id, policy: .folderOpen)
+    await browser.model.refreshLibrary()
+    await browser.model.orderRefreshTask?.value
+    #expect(browser.shown.count == 14)
+    #expect(try browser.shown == browser.ids(in: browser.trip))
+}
+
+// MARK: - Photos of subfolders
+
+@MainActor
+@Test func photosOfSubfoldersCanBeLoadedSelectedAndLabeled() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    await browser.model.applyShuffleSettings(
+        ShuffleSettingsChange(settings: withSubfolders, seed: .kept))
+    let model = browser.model
+    let own = try browser.ids(in: browser.trip)
+    let below = try browser.ids(in: browser.day)
+    #expect(browser.shown.sorted() == (own + below).sorted())
+
+    let foreign = try browser.ids(in: browser.other)
+    model.loadItemsIfNeeded(ids: browser.shown + foreign)
+    await waitUntil { model.folderContents?.items.count == browser.shown.count }
+    #expect(model.folderContents?.items.map(\.id) == browser.shown)
+    #expect(foreign.allSatisfy { model.folderContents?.loadedItems[$0] == nil })
+
+    let photo = try #require(below.first)
+    model.selectItem(photo)
+    await model.setSelectedItemLabel(.green)
+    #expect(model.folderContents?.loadedItems[photo]?.colorLabel == .green)
+    model.requestThumbnail(forItemID: photo, priority: .visible, owner: UUID())
+    await waitUntil { model.thumbnailStates[photo] != nil && model.thumbnailStates[photo] != .loading }
+    guard case .loaded = model.thumbnailStates[photo] else {
+        Issue.record("no thumbnail for a photo of a subfolder")
+        return
+    }
+    #expect(model.canPerformMediaItemAction(.quickLook))
+    await model.performMediaItemAction(.revealInFinder)
+    #expect(model.mediaActionError == nil)
+}
+
+@Test func aPhotoInASubfolderSaysWhereItIs() throws {
+    func item(_ path: String) throws -> MediaItem {
+        try MediaItem(
+            id: 1, volumeID: 1, folderID: 2, kind: .photo, path: try RelativePath(path),
+            randomKey: try #require(RandomKey(1)), metadata: .photo(try PhotoMetadata()),
+            fileSize: 1, modifiedAt: 1, dateAdded: 1, contentFingerprint: nil)
+    }
+    let trip = Folder(
+        id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library/Trip"),
+        indexState: .indexed)
+    #expect(try ShuffleText.subfolder(of: item("Library/Trip/a.jpg"), in: trip) == nil)
+    #expect(try ShuffleText.subfolder(of: item("Library/Trip/Day/a.jpg"), in: trip) == "Day")
+    #expect(try ShuffleText.subfolder(of: item("Library/Trip/Day/Late/a.jpg"), in: trip) == "Day/Late")
+}
+
+@Test func theSortMenuSaysHowPhotosAreShuffled() {
+    #expect(FolderSortText.value(
+        for: .filename, presetName: nil, includesSubfolders: true) == "Filename")
+    #expect(FolderSortText.value(
+        for: .random, presetName: "Trips", includesSubfolders: true) == "Random, Trips, with subfolders")
+    #expect(FolderSortText.value(
+        for: .random, presetName: nil, includesSubfolders: false) == "Random, custom settings")
+}
+
+@MainActor
+@Test func aFolderThatIsNotIndexedShowsItsIndexedSubfolders() throws {
+    let folder = Folder(
+        id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .notIndexed)
+    func contents(_ itemIDs: [Int64], includesSubfolders: Bool) throws -> OpenFolderContents {
+        OpenFolderContents(
+            folder: folder,
+            snapshot: try MediaIDSnapshot(
+                population: Population(folderID: 1, includesSubfolders: includesSubfolders),
+                itemIDs: itemIDs),
+            loadedItems: LoadedMediaItems())
+    }
+    #expect(try FolderContentsView.showsItems(of: contents([5], includesSubfolders: true)))
+    // Never an empty grid that looks as if there were no photos.
+    #expect(try !FolderContentsView.showsItems(of: contents([], includesSubfolders: true)))
+    #expect(try !FolderContentsView.showsItems(of: contents([], includesSubfolders: false)))
+    #expect(LibrarySummaryText.notIndexedText(isRoot: true, showsSubfolders: true)
+        != LibrarySummaryText.notIndexedText(isRoot: true))
+}
+
+@MainActor
+@Test func aPhotoInASubfolderIsSelectedAndScrolledToAfterARelaunch() async throws {
+    let browser = try await ShuffledBrowser(settings: withSubfolders)
+    defer { browser.remove() }
+    let photo = try #require(browser.ids(in: browser.day).last)
+    browser.model.selectItem(photo)
+    browser.model.recordScrollAnchor(
+        BrowserScrollAnchor(
+            itemID: photo, itemCanonicalKey: try browser.item(photo).path.canonicalKey,
+            offsetX: 0, offsetY: 3),
+        for: .grid)
+
+    try await browser.relaunch()
+
+    #expect(browser.model.selectedItemID == photo)
+    #expect(browser.model.gridScrollRestore?.anchor.itemID == photo)
+    #expect(browser.model.folderContents?.loadedItems[photo] != nil)
+}
+
+// MARK: - The order only changes when I ask for it
+
+@MainActor
+@Test func lookingAroundNeverChangesTheOrder() async throws {
+    let browser = try await ShuffledBrowser(settings: balanced)
+    defer { browser.remove() }
+    let model = browser.model
+    let order = browser.shown
+    let reads = browser.catalog.orderReads
+    let selected = try #require(order.last)
+    let grid = SmallGrid(model: model)
+    defer { grid.coordinator.tearDown() }
+    grid.update()
+    grid.scrollToEnd()
+    model.loadItemsIfNeeded(ids: order)
+    await waitUntil { model.folderContents?.items.count == order.count }
+    for item in model.folderContents?.items ?? [] { model.requestThumbnail(for: item) }
+    await waitUntil { model.thumbnailStates.count == order.count }
+    model.selectItem(selected)
+    await model.setSelectedItemLabel(.red)
+    await model.setFolderLabel(.blue, for: browser.trip.id)
+    #expect(browser.shown == order)
+
+    // Balancing by label would give another order now, but nobody asked for one.
+    await model.refreshLibrary()
+    grid.update()
+    #expect(browser.shown == order)
+    #expect(model.selectedItemID == selected)
+    #expect(browser.catalog.orderReads == reads)
+}
+
+@MainActor
+@Test func onlyReshufflingAndOtherSettingsChangeTheOrder() async throws {
+    let browser = try await ShuffledBrowser(settings: withSubfolders)
+    defer { browser.remove() }
+    let model = browser.model
+    let selected = try #require(browser.ids(in: browser.trip).first)
+    model.selectItem(selected)
+    var orders = [browser.shown]
+
+    await model.reshuffleCurrentFolder()
+    orders.append(browser.shown)
+    await model.applyShuffleSettings(ShuffleSettingsChange(settings: balanced, seed: .kept))
+    orders.append(browser.shown)
+    #expect(Set(orders).count == 3)
+    #expect(model.selectedItemID == selected)
+
+    // Going back to the settings from before also brings back their order.
+    await model.applyShuffleSettings(ShuffleSettingsChange(settings: withSubfolders, seed: .kept))
+    #expect(browser.shown == orders[1])
+
+    // The same settings again aren't another order.
+    let reads = browser.catalog.orderReads
+    await model.applyShuffleSettings(ShuffleSettingsChange(settings: withSubfolders, seed: .kept))
+    await model.setFolderSortOrder(.random)
+    #expect(browser.catalog.orderReads == reads)
+}
+
+@MainActor
+@Test func aPhotoOfASubfolderIsDeselectedWhenSubfoldersAreHidden() async throws {
+    let browser = try await ShuffledBrowser(settings: withSubfolders)
+    defer { browser.remove() }
+    browser.model.selectItem(try browser.ids(in: browser.day).first)
+    await browser.model.applyShuffleSettings(ShuffleSettingsChange(settings: .uniform, seed: .kept))
+    #expect(browser.model.selectedItemID == nil)
+    #expect(try Set(browser.shown) == Set(browser.ids(in: browser.trip)))
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) async throws {
+    let browser = try await ShuffledBrowser(settings: balanced)
+    defer { browser.remove() }
+    let model = browser.model
+    let before = browser.shown
+    let selected = try #require(before.last)
+    model.selectItem(selected)
+    let reads = browser.catalog.orderReads
+    addPhotosToTrip(browser)
+
+    let job = Task { await model.indexFolder(browser.trip.id) }
+    await waitUntil { browser.shown.count == before.count + 2 }
+    #expect(browser.shown.count == before.count + 2)
+    #expect(Array(browser.shown.prefix(before.count)) == before)
+    #expect(model.isIndexing)
+    #expect(browser.catalog.orderReads == reads)
+    // Polls that find nothing new leave the grid alone.
+    let (revision, polls) = (model.folderSnapshotRevision, model.loadGeneration)
+    await waitUntil { model.loadGeneration > polls + 5 }
+    #expect(model.folderSnapshotRevision == revision)
+
+    if isPaused { model.cancelIndexing() }
+    browser.lateGate.open()
+    await job.value
+    let expected = try browser.freshOrder(of: browser.trip, balanced)
+    await waitUntil { browser.shown == expected }
+    #expect(browser.shown == expected)
+    #expect(expected.count >= before.count + 2)
+    #expect(model.selectedItemID == selected)
+}
+
+@MainActor
+@Test func aSingleFolderIsBalancedOnceItIsDoneWhileOthersAreIndexed() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    addPhotosToTrip(browser)
+    let job = Task { await browser.model.indexFolder(browser.trip.id) }
+    let count = browser.shown.count
+    await waitUntil {
+        browser.shown.count == count + 2
+            && browser.shown == (try? browser.freshOrder(of: browser.trip, .uniform))
+    }
+    #expect(browser.model.isIndexing)
+    #expect(try browser.shown == browser.freshOrder(of: browser.trip, .uniform))
+    #expect(browser.shown.count == count + 2)
+    browser.lateGate.open()
+    await job.value
+}
+
+@MainActor
+@Test func theEndOfIndexingIsNoticedDuringASlowRefresh() async throws {
+    let browser = try await ShuffledBrowser(settings: balanced)
+    defer { browser.remove() }
+    let model = browser.model
+    addPhotosToTrip(browser)
+    let job = Task { await model.indexFolder(browser.trip.id) }
+    await waitUntil { browser.shown.count == 19 }
+    browser.catalog.hold(refreshes: true)
+    // One refresh is reading and the next one waits.
+    await waitUntil { browser.catalog.isHolding && !model.queuedOrderRefreshes.isEmpty }
+    #expect(!model.queuedOrderRefreshes.isEmpty)
+    browser.lateGate.open()
+    await job.value
+    browser.catalog.release()
+    await model.orderRefreshTask?.value
+    #expect(browser.shown.count == 23)
+    #expect(try browser.shown == browser.freshOrder(of: browser.trip, balanced))
+}
+
+@MainActor
+@Test func photosThatARefreshFindsWhileIndexingAreBalancedToo() async throws {
+    // Only the refresh finds them, because the first poll comes too late.
+    let browser = try await ShuffledBrowser(pollInterval: .seconds(60))
+    defer { browser.remove() }
+    let before = browser.shown
+    addPhotosToTrip(browser)
+    let job = Task { await browser.model.indexFolder(browser.trip.id) }
+    await waitUntil { (try? browser.ids(in: browser.trip).count) == 14 }
+    await browser.model.refreshLibrary()
+    #expect(Array(browser.shown.prefix(before.count)) == before)
+    #expect(browser.shown.count == before.count + 2)
+    browser.lateGate.open()
+    await job.value
+    await browser.model.orderRefreshTask?.value
+    #expect(try browser.shown == browser.freshOrder(of: browser.trip, .uniform))
+}
+
+@MainActor
+@Test func balancingThatFailedAfterIndexingIsMadeUpFor() async throws {
+    let browser = try await ShuffledBrowser(settings: balanced)
+    defer { browser.remove() }
+    let before = browser.shown
+    addPhotosToTrip(browser)
+    let job = Task { await browser.model.indexFolder(browser.trip.id) }
+    await waitUntil { browser.shown.count == before.count + 2 }
+    browser.catalog.setOrderFailure(CatalogError.storageFailure)
+    browser.lateGate.open()
+    await job.value
+    await browser.model.orderRefreshTask?.value
+    #expect(browser.model.browserError == .loadFailed)
+    #expect(Array(browser.shown.prefix(before.count)) == before)
+
+    browser.catalog.setOrderFailure(nil)
+    await browser.model.refreshLibrary()
+    #expect(browser.model.browserError == nil)
+    #expect(try browser.shown == browser.freshOrder(of: browser.trip, balanced))
+}
+
+@MainActor
+@Test func aRescanOfASubfolderThatWasOpenBeforeIsShown() async throws {
+    let browser = try await ShuffledBrowser(settings: withSubfolders)
+    defer { browser.remove() }
+    let before = browser.shown
+    let gate = AppTestGate()
+    let dayPath = "\(ShuffledBrowser.library)/Trip/Day"
+    browser.fileSystem.resetCalls()
+    browser.fileSystem.setListing(ShuffledBrowser.photos("d", 6), at: dayPath)
+    browser.fileSystem.setBeforeListing { if $0 == dayPath { gate.blockUntilOpen() } }
+    let day = Task { await browser.model.selectFolder(browser.day.id) }
+    await waitUntil { browser.model.isRescanning }
+    // Day is still being rescanned when Trip is open again.
+    await browser.model.selectFolder(browser.trip.id)
+    #expect(browser.shown == before)
+    gate.open()
+    await day.value
+    let new = try #require(browser.ids(in: browser.day).max())
+    #expect(browser.shown == before + [new])
+}
+
+@MainActor
+@Test func aRescanAddsAtTheEndAndRemovesWhatIsGone() async throws {
+    let browser = try await ShuffledBrowser(settings: balanced)
+    defer { browser.remove() }
+    let before = browser.shown
+    let gone = before[2]
+    browser.model.selectItem(before[4])
+    try browser.move(gone, to: browser.other)
+    // The new photo is in a subfolder.
+    browser.fileSystem.setListing(
+        ShuffledBrowser.photos("d", 6), at: "\(ShuffledBrowser.library)/Trip/Day")
+
+    await browser.model.rescanIndexedFolders(policy: .scheduled)
+
+    let new = try #require(browser.ids(in: browser.day).max())
+    #expect(browser.shown == before.filter { $0 != gone } + [new])
+    #expect(browser.model.selectedItemID == before[4])
+}
+
+@MainActor
+@Test func anOrderStaysWhenTheVolumeIsDisconnected() async throws {
+    let browser = try await ShuffledBrowser(settings: balanced)
+    defer { browser.remove() }
+    let before = browser.shown
+    browser.mount.setPath(nil)
+    await browser.model.refreshLibrary()
+    await browser.model.rescanIndexedFolders(policy: .scheduled)
+    #expect(browser.shown == before)
+    #expect(browser.model.currentSnapshot?.volumeStatus?.availability == .unavailable)
+    await browser.model.reshuffleCurrentFolder()
+    #expect(browser.shown != before)
+    #expect(browser.shown.sorted() == before.sorted())
+}
+
+// MARK: - I don't have to wait for a large folder
+
+/// Starts something that needs a new order, and returns once the order is being
+/// worked out. It goes on when the test releases the catalog.
+@MainActor
+private func startHeld(
+    _ browser: ShuffledBrowser, _ action: @escaping @MainActor (AppModel) async -> Void
+) async -> Task<Void, Never> {
+    browser.catalog.hold(orders: true)
+    let model = browser.model
+    let task = Task { await action(model) }
+    await waitUntil { browser.catalog.isHolding }
+    #expect(browser.catalog.isHolding)
+    return task
+}
+
+@MainActor
+@Test func progressAppearsOnlyAfterAMomentAndTheOldOrderStays() async throws {
+    let browser = try await ShuffledBrowser(progressDelay: .milliseconds(1))
+    defer { browser.remove() }
+    let before = browser.shown
+    let reshuffle = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    await waitUntil { browser.model.showsShuffleProgress }
+    #expect(browser.model.showsShuffleProgress)
+    #expect(browser.shown == before)
+    browser.catalog.release()
+    await reshuffle.value
+    #expect(!browser.model.showsShuffleProgress)
+    #expect(browser.shown != before)
+
+    let patient = try await ShuffledBrowser()
+    defer { patient.remove() }
+    let quick = await startHeld(patient) { await $0.reshuffleCurrentFolder() }
+    #expect(!patient.model.showsShuffleProgress)
+    patient.catalog.release()
+    await quick.value
+}
+
+@MainActor
+@Test func cancelingKeepsTheOrderTheSettingsAndTheSeed() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let before = browser.shown
+    let seed = try browser.environment.shuffle.seed(ofFolder: browser.trip.id)
+    let changes: [@MainActor (AppModel) async -> Void] = [
+        { await $0.reshuffleCurrentFolder() },
+        { await $0.applyShuffleSettings(
+            ShuffleSettingsChange(settings: balanced, seed: .given(ShuffleSeed(rawValue: 7)))) },
+    ]
+    for change in changes {
+        let running = await startHeld(browser, change)
+        await browser.model.cancelShuffle()
+        await running.value
+        browser.catalog.release()
+        #expect(browser.shown == before)
+        #expect(browser.model.shuffleSettings == .uniform)
+        #expect(browser.model.sortError == nil)
+        #expect(try browser.environment.shuffle.seed(ofFolder: browser.trip.id) == seed)
+    }
+    try await browser.relaunch()
+    #expect(browser.shown == before)
+}
+
+@MainActor
+@Test func cancelingRandomOrderKeepsTheOtherSortOrder() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let random = await startHeld(browser) { await $0.setFolderSortOrder(.random) }
+    await browser.model.cancelShuffle()
+    await random.value
+    #expect(browser.model.folderSortOrder == .filename)
+    #expect(browser.sortStore.load() == .filename)
+    #expect(try browser.shown == browser.ids(in: browser.trip))
+}
+
+@MainActor
+@Test func cancelingWhileAFolderOpensGoesBackAndCatchesUp() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let before = browser.shown
+    let opening = await startHeld(browser) { await $0.selectFolder(browser.other.id) }
+    #expect(browser.model.selectedFolderID == browser.other.id)
+    // Trip gets a photo while Other opens.
+    addPhotosToTrip(browser)
+    _ = try await browser.environment.indexer.rescanFolder(browser.trip.id, policy: .folderOpen)
+
+    await browser.model.cancelShuffle()
+    await opening.value
+
+    #expect(browser.model.selectedFolderID == browser.trip.id)
+    #expect(Array(browser.shown.prefix(before.count)) == before)
+    #expect(browser.shown.count == before.count + 2)
+    #expect(browser.model.sortError == nil && browser.model.browserError == nil)
+}
+
+@MainActor
+@Test func theWindowOpensWhileTheFirstFolderIsShuffled() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    try browser.quit(progressDelay: .milliseconds(1))
+    let launch = await startHeld(browser) { await $0.start() }
+    let model = browser.model
+    await waitUntil { model.showsShuffleProgress }
+    guard case .ready = model.phase else {
+        Issue.record("the window waits for the order")
+        return
+    }
+    #expect(!model.folderRows.isEmpty)
+    #expect(model.selectedFolderID == browser.trip.id)
+
+    // Opening another folder counts, and isn't undone once the launch goes on.
+    browser.catalog.release()
+    browser.catalog.hold(orders: true)
+    let other = Task { await model.selectFolder(browser.other.id) }
+    await launch.value
+    browser.catalog.release()
+    await other.value
+    #expect(model.selectedFolderID == browser.other.id)
+    #expect(model.folderContents?.folder.id == browser.other.id)
+    #expect(try browser.shown == browser.freshOrder(of: browser.other, .uniform))
+    await waitUntil { browser.stateStore.load()?.folderID == browser.other.id }
+    #expect(browser.stateStore.load()?.folderID == browser.other.id)
+}
+
+@MainActor
+@Test func aFolderOpenedRightAfterASlowLaunchHasNothingSelected() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    browser.model.selectItem(browser.shown.first)
+    try browser.quit(progressDelay: .milliseconds(1))
+    let model = browser.model
+    let launch = await startHeld(browser) { await $0.start() }
+    await waitUntil { model.showsShuffleProgress }
+    // The saved photo is being read, to check that it is still the same.
+    let gate = ReadGate()
+    browser.items.afterNextItemsRead { gate.pass() }
+    browser.catalog.release()
+    await waitUntil { gate.didEnter }
+    #expect(gate.didEnter)
+    await model.selectFolder(browser.other.id)
+    gate.release()
+    await launch.value
+    #expect(model.selectedFolderID == browser.other.id)
+    #expect(model.selectedItemID == nil)
+    #expect(model.gridScrollRestore == nil)
+    // It opens the next time, although it was opened before places are saved.
+    await waitUntil { browser.stateStore.load()?.folderID == browser.other.id }
+    #expect(browser.stateStore.load()?.folderID == browser.other.id)
+}
+
+@MainActor
+@Test func cancelingTheFirstOrderShowsTheFolderByFilenameForNow() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let selected = try #require(browser.shown.first)
+    browser.model.selectItem(selected)
+    try browser.quit(progressDelay: .milliseconds(1))
+    let launch = await startHeld(browser) { await $0.start() }
+    await browser.model.cancelShuffle()
+    await launch.value
+    #expect(browser.model.folderSortOrder == .filename)
+    #expect(try browser.shown == browser.ids(in: browser.trip))
+    #expect(browser.model.selectedItemID == selected)
+    #expect(browser.model.sortError == nil)
+    // The next launch tries again.
+    #expect(browser.sortStore.load() == .random)
+}
+
+@MainActor
+@Test func onlyTheLastChoiceIsShown() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let model = browser.model
+
+    // Another folder
+    let first = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    let second = Task { await model.selectFolder(browser.other.id) }
+    await first.value
+    browser.catalog.release()
+    await second.value
+    #expect(model.folderContents?.folder.id == browser.other.id)
+    #expect(try browser.shown == browser.freshOrder(of: browser.other, .uniform))
+
+    // Other settings, which take over the new seed
+    let reshuffle = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    let settings = Task {
+        await model.applyShuffleSettings(ShuffleSettingsChange(settings: balanced, seed: .kept))
+    }
+    await reshuffle.value
+    #expect(model.shuffleSettings == .uniform)
+    browser.catalog.release()
+    await settings.value
+    #expect(model.shuffleSettings == balanced)
+    #expect(try browser.environment.shuffle.seed(ofFolder: browser.other.id).rawValue >= 1_000)
+    #expect(try browser.shown == browser.freshOrder(of: browser.other, balanced))
+
+    // Other settings, while only the first page of the order before is missing
+    let gate = ReadGate()
+    browser.pages.afterNextItemsRead { gate.pass() }
+    let complete = Task { await model.reshuffleCurrentFolder() }
+    await waitUntil { gate.didEnter }
+    let next = await startHeld(browser) {
+        await $0.applyShuffleSettings(ShuffleSettingsChange(settings: .uniform, seed: .kept))
+    }
+    gate.release()
+    await complete.value
+    #expect(model.shuffleSettings == balanced)
+    browser.catalog.release()
+    await next.value
+    #expect(model.shuffleSettings == .uniform)
+    #expect(try browser.shown == browser.freshOrder(of: browser.other, .uniform))
+
+    // Another sort order
+    let late = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    await model.setFolderSortOrder(.captureDate)
+    browser.catalog.release()
+    await late.value
+    #expect(model.folderSortOrder == .captureDate)
+    #expect(try browser.shown == browser.environment.catalogStore.mediaItemIDs(
+        inFolder: browser.other.id, sortedBy: .captureDate))
+
+    // Back to the order that is still shown
+    let again = await startHeld(browser) { await $0.setFolderSortOrder(.random) }
+    await model.setFolderSortOrder(.captureDate)
+    browser.catalog.release()
+    await again.value
+    #expect(model.folderSortOrder == .captureDate)
+    #expect(model.pendingOrder == nil)
+}
+
+@MainActor
+@Test func aSortOrderThatFailsGivesUpAReshuffleButKeepsTheOrder() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let before = browser.shown
+    let seed = try browser.environment.shuffle.seed(ofFolder: browser.trip.id)
+    let reshuffle = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    browser.pages.setItemReadsFail(true)
+    await browser.model.setFolderSortOrder(.captureDate)
+    browser.catalog.release()
+    await reshuffle.value
+    #expect(browser.model.sortError == .failed)
+    #expect(browser.model.folderSortOrder == .random)
+    #expect(browser.shown == before)
+    #expect(try browser.environment.shuffle.seed(ofFolder: browser.trip.id) == seed)
+}
+
+@MainActor
+@Test func onlyTheUserCancelsAnOrder() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let random = await startHeld(browser) { await $0.setFolderSortOrder(.random) }
+    // Photos arrive after the order was read, and whoever asked for it is gone.
+    addPhotosToTrip(browser)
+    _ = try await browser.environment.indexer.rescanFolder(browser.trip.id, policy: .folderOpen)
+    await browser.model.refreshLibrary()
+    #expect(try browser.shown == browser.ids(in: browser.trip))
+    random.cancel()
+    browser.catalog.release()
+    await random.value
+    await browser.model.orderRefreshTask?.value
+    #expect(browser.model.folderSortOrder == .random)
+    #expect(browser.shown.count == 14)
+}
+
+@MainActor
+@Test func aFolderOpenedDuringASwitchToRandomOrderOpensInRandomOrder() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let random = await startHeld(browser) { await $0.setFolderSortOrder(.random) }
+    let other = Task { await model.selectFolder(browser.other.id) }
+    await random.value
+    await model.loadLibrary(using: browser.environment, refreshing: .folderList)
+    #expect(model.folderContents?.folder.id == browser.trip.id)
+    browser.catalog.release()
+    await other.value
+    #expect(model.folderSortOrder == .random)
+    #expect(try browser.shown == browser.freshOrder(of: browser.other, .uniform))
+
+    // And the other way round
+    let trip = await startHeld(browser) { await $0.selectFolder(browser.trip.id) }
+    await model.setFolderSortOrder(.filename)
+    browser.catalog.release()
+    await trip.value
+    #expect(model.folderContents?.folder.id == browser.trip.id)
+    #expect(try browser.shown == browser.ids(in: browser.trip))
+}
+
+@MainActor
+@Test func pollingDuringIndexingNeverKeepsAFirstOrderFromAppearing() async throws {
+    let browser = try await ShuffledBrowser(settings: withSubfolders)
+    defer { browser.remove() }
+    let model = browser.model
+    await model.selectFolder(browser.other.id)
+    let read = try browser.ids(in: browser.trip) + browser.ids(in: browser.day)
+    let opening = await startHeld(browser) { await $0.selectFolder(browser.trip.id) }
+    let reads = browser.catalog.orderReads
+    addPhotosToTrip(browser)
+    let job = Task { await model.indexFolder(browser.trip.id) }
+    // Many polls later, the new photos are in the catalog.
+    let polls = model.loadGeneration
+    await waitUntil { model.loadGeneration > polls + 10 && (try? browser.ids(in: browser.trip).count) == 14 }
+    #expect(try browser.ids(in: browser.trip).count == 14)
+    #expect(browser.catalog.orderReads == reads)
+    #expect(model.indexProgress != nil)
+
+    browser.catalog.release()
+    await opening.value
+    await waitUntil { browser.shown.count == read.count + 2 }
+    #expect(browser.shown.count == read.count + 2)
+    #expect(Set(browser.shown.prefix(read.count)) == Set(read))
+    #expect(model.isIndexing)
+    browser.lateGate.open()
+    await job.value
+}
+
+@MainActor
+@Test func colorLabelsSetWhileAnOrderIsMadeStay() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let model = browser.model
+    let changes: [@MainActor (AppModel) async -> Void] = [
+        { await $0.reshuffleCurrentFolder() },
+        { await $0.setFolderSortOrder(.filename) },
+        { await $0.setFolderSortOrder(.random) },
+    ]
+    for (change, label) in zip(changes, [Label.red, .green, .blue]) {
+        model.loadItemsIfNeeded(ids: browser.shown)
+        await waitUntil { model.folderContents?.items.count == browser.shown.count }
+        // While the first page was read, but isn't shown yet.
+        let gate = ReadGate()
+        browser.pages.afterNextItemsRead { gate.pass() }
+        let running = Task { await change(model) }
+        await waitUntil { gate.didEnter }
+        #expect(gate.didEnter)
+        for id in browser.shown {
+            model.selectItem(id)
+            await model.setSelectedItemLabel(label)
+        }
+        await model.setFolderLabel(label, for: browser.trip.id)
+        // A refresh starts and ends in between.
+        await model.loadLibrary(using: browser.environment)
+        gate.release()
+        await running.value
+        #expect(model.folderContents?.folder.colorLabel == label)
+        #expect(browser.model.folderContents?.items.allSatisfy { $0.colorLabel == label } == true)
+    }
+
+    // While the order itself is worked out
+    let reshuffle = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    await model.setSelectedItemLabel(.purple)
+    let labeled = try #require(model.selectedItemID)
+    browser.catalog.release()
+    await reshuffle.value
+    #expect(model.folderContents?.loadedItems[labeled]?.colorLabel == .purple)
+}
+
+@MainActor
+@Test func changesFoundWhileThePageIsReadAreShown() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let model = browser.model
+    let gate = ReadGate()
+    browser.pages.afterNextItemsRead { gate.pass() }
+    let reshuffle = Task { await model.reshuffleCurrentFolder() }
+    await waitUntil { gate.didEnter }
+    // All files were changed on the NAS, and one is new.
+    let changed = ShuffledBrowser.photos("t", 13).map {
+        FileEntry(name: $0.name, kind: $0.kind, fileSize: 200, modifiedAt: 2_000)
+    }
+    browser.fileSystem.setListing(
+        [ShuffledBrowser.folder("Day")] + changed, at: "\(ShuffledBrowser.library)/Trip")
+    #expect(await model.rescanIndexedFolders(policy: .scheduled))
+    gate.release()
+    await reshuffle.value
+
+    #expect(browser.shown.count == 13)
+    model.loadItemsIfNeeded(ids: browser.shown)
+    await waitUntil { model.folderContents?.items.filter { $0.fileSize == 200 }.count == 13 }
+    #expect(model.folderContents?.items.allSatisfy { $0.fileSize == 200 } == true)
+}
+
+@MainActor
+@Test func aFailureSaysSoAndKeepsTheOrder() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let model = browser.model
+    let before = browser.shown
+    browser.catalog.setOrderFailure(ShuffleError.folderCycle(1))
+
+    await model.applyShuffleSettings(ShuffleSettingsChange(settings: balanced, seed: .kept))
+    #expect(model.sortError == .notShuffled)
+    #expect(browser.shown == before)
+    #expect(model.shuffleSettings == .uniform)
+
+    await model.selectFolder(browser.other.id)
+    #expect(model.sortError == .folderNotShuffled)
+    #expect(model.selectedFolderID == browser.trip.id)
+    #expect(browser.shown == before)
+
+    browser.catalog.setOrderFailure(nil)
+    await model.reshuffleCurrentFolder()
+    #expect(model.sortError == nil)
+    #expect(browser.shown != before)
+
+    // After a launch there is nothing to go back to.
+    try browser.quit()
+    browser.catalog.setOrderFailure(CatalogError.storageFailure)
+    await browser.model.start()
+    #expect(browser.model.sortError == .shownByFilename)
+    #expect(try browser.shown == browser.ids(in: browser.trip))
+    #expect(browser.sortStore.load() == .random)
+}
+
+@MainActor
+@Test func aFirstPageThatCannotBeReadDoesNotLoseTheOrder() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let model = browser.model
+    let before = browser.shown
+    browser.pages.setItemReadsFail(true)
+
+    // The new seed is stored already, so the new order counts. Cells load photos.
+    await model.reshuffleCurrentFolder()
+    #expect(browser.shown != before)
+    #expect(try browser.shown == browser.freshOrder(of: browser.trip, .uniform))
+
+    // Trip stays, and still follows changes.
+    await model.selectFolder(browser.other.id)
+    #expect(model.selectedFolderID == browser.trip.id)
+    #expect(model.sortError == .folderNotShuffled)
+    let gone = try #require(browser.shown.first)
+    try browser.move(gone, to: browser.other)
+    await model.refreshLibrary()
+    #expect(!browser.shown.contains(gone))
+}

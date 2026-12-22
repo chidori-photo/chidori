@@ -212,7 +212,7 @@ enum LibrarySummaryText {
     }
 
     /// Shown instead of the contents of a folder that isn't indexed.
-    static func notIndexedText(isRoot: Bool) -> String {
+    static func notIndexedText(isRoot: Bool, showsSubfolders: Bool = false) -> String {
         isRoot
             ? "Not indexed yet. Choose folders to index. The first one opens here, and its photos appear as they are indexed."
             : "Not indexed yet. Index this folder to see its photos."

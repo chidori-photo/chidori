@@ -68,6 +68,8 @@ enum ShuffleText {
         }
     }
 
+    static func subfolder(of item: MediaItem, in folder: Folder) -> String? { nil }
+
     static let strengthExplanation =
         "0% treats all photos alike. 100% gives every group the same chance each time."
 

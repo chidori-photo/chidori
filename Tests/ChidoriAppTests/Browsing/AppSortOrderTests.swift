@@ -28,6 +28,15 @@ private func makeSortStore() throws -> (FolderSortPreferenceStore, UserDefaults,
     #expect(store.load() == .filename)
 }
 
+/// The uniform random order of folder 1 with the seed it has now.
+private func shuffledOrder(_ environment: AppEnvironment) throws -> [Int64] {
+    let read = try environment.shuffle.catalog.shuffleInput(
+        of: Population(folderID: 1), for: .uniform, checkCancellation: {})
+    return try OrderingSession(
+        of: Population(folderID: 1), read: read, configuration: .uniform,
+        seed: environment.shuffle.seed(ofFolder: 1)).snapshot.itemIDs
+}
+
 @MainActor
 private func indexedSortLibrary(
     sortStore: FolderSortPreferenceStore,
@@ -56,8 +65,7 @@ private func indexedSortLibrary(
     _ = try await environment.indexer.runNextJob()
     let model = AppModel(
         openEnvironment: { environment },
-        sortPreferenceStore: sortStore,
-        reshuffleSeedProvider: { 42 }
+        sortPreferenceStore: sortStore
     )
     await model.start()
     await model.selectFolder(1)
@@ -83,7 +91,7 @@ private func indexedSortLibrary(
     #expect(model.sortError == nil)
     #expect(model.folderSortOrder == .random)
     #expect(store.load() == .random)
-    let expectedRandom = try environment.catalogStore.mediaItemIDs(inFolder: 1, sortedBy: .random)
+    let expectedRandom = try shuffledOrder(environment)
     #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
     #expect(model.folderContents?.items.map(\.id) == expectedRandom)
     #expect(model.selectedItemID == selectedID)
@@ -94,35 +102,6 @@ private func indexedSortLibrary(
     #expect(reopened.folderSortOrder == .random)
     #expect(reopened.folderContents?.snapshot.itemIDs == expectedRandom)
 }
-
-@MainActor
-@Test func appModelReshuffleAssignsNewKeysWithoutChangingIdentity() async throws {
-    let (store, defaults, suite) = try makeSortStore()
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let (environment, model, itemIDs, directory) = try await indexedSortLibrary(sortStore: store)
-    defer { try? FileManager.default.removeItem(at: directory) }
-
-    let before = Dictionary(
-        uniqueKeysWithValues: try environment.catalogStore.mediaItems(ids: itemIDs)
-            .map { ($0.id, $0.randomKey) }
-    )
-    let selectedID = try #require(itemIDs.first)
-    model.selectItem(selectedID)
-
-    await model.reshuffleCurrentFolder()
-    #expect(model.sortError == nil)
-    #expect(model.folderSortOrder == .random)
-    #expect(store.load() == .random)
-    #expect(model.selectedItemID == selectedID)
-
-    let after = try environment.catalogStore.mediaItems(ids: itemIDs)
-    #expect(Set(after.map(\.id)) == Set(itemIDs))
-    #expect(after.allSatisfy { $0.randomKey != before[$0.id] })
-    let expectedOrder = try environment.catalogStore.mediaItemIDs(inFolder: 1, sortedBy: .random)
-    #expect(model.folderContents?.snapshot.itemIDs == expectedOrder)
-    #expect(model.folderContents?.items.map(\.id) == expectedOrder)
-}
-
 
 /// Wraps a catalog store and holds the first `mediaItemIDs(inFolder:)` call
 /// until the test releases it, to force a deterministic load/sort race.
@@ -212,7 +191,7 @@ private func withGatedFolderPage(
         getMediaItems: environment.getMediaItems,
         setFolderColorLabel: environment.setFolderColorLabel,
         setMediaItemColorLabels: environment.setMediaItemColorLabels,
-        reshuffleFolderOrder: environment.reshuffleFolderOrder,
+        shuffle: environment.shuffle,
         resolveMediaItemAction: environment.resolveMediaItemAction,
         mediaItemActionPerformer: environment.mediaItemActionPerformer,
         indexer: environment.indexer,
@@ -232,8 +211,7 @@ private func withGatedFolderPage(
     let appEnvironment = withGatedFolderPage(environment, store: gated)
     let model = AppModel(
         openEnvironment: { appEnvironment },
-        sortPreferenceStore: store,
-        reshuffleSeedProvider: { 42 }
+        sortPreferenceStore: store
     )
     await model.start()
     await model.selectFolder(1)
@@ -245,7 +223,7 @@ private func withGatedFolderPage(
     }
     await waitUntil { gated.didEnter }
     await model.setFolderSortOrder(.random)
-    let expectedRandom = try environment.catalogStore.mediaItemIDs(inFolder: 1, sortedBy: .random)
+    let expectedRandom = try shuffledOrder(environment)
     #expect(model.folderSortOrder == .random)
     #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
 
@@ -270,8 +248,7 @@ private func withGatedFolderPage(
     let appEnvironment = withGatedFolderPage(environment, store: gated)
     let model = AppModel(
         openEnvironment: { appEnvironment },
-        sortPreferenceStore: store,
-        reshuffleSeedProvider: { 42 }
+        sortPreferenceStore: store
     )
     await model.start()
     await model.selectFolder(1)
@@ -283,7 +260,7 @@ private func withGatedFolderPage(
     }
     await waitUntil { gated.didEnter }
     await model.reshuffleCurrentFolder()
-    let expectedRandom = try environment.catalogStore.mediaItemIDs(inFolder: 1, sortedBy: .random)
+    let expectedRandom = try shuffledOrder(environment)
     #expect(model.folderSortOrder == .random)
     #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
 
@@ -303,8 +280,12 @@ private func withGatedFolderPage(
     )
     defer { try? FileManager.default.removeItem(at: directory) }
 
-    await model.setFolderSortOrder(.random)
-    let expected = try environment.catalogStore.mediaItemIDs(inFolder: 1, sortedBy: .random)
+    // With the first of these seeds, a photo that isn't loaded yet comes first.
+    for seed in UInt64(0)..<20 where model.folderContents?.snapshot.itemIDs.first == itemIDs.first {
+        await model.applyShuffleSettings(
+            ShuffleSettingsChange(settings: .uniform, seed: .given(ShuffleSeed(rawValue: seed))))
+    }
+    let expected = try shuffledOrder(environment)
     #expect(model.folderContents?.snapshot.itemIDs == expected)
     // The item loaded before the change stays loaded, in its new position.
     let loaded = Set(expected.prefix(1) + itemIDs.prefix(1))
