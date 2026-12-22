@@ -29,6 +29,9 @@ public final class AppModel {
     var isIndexing = false
     var isChoosingIndexFolders = false
     var isRescanning = false
+    /// Why indexing stopped or couldn't start. It stays until the user dismisses
+    /// it or starts or resumes indexing. Only `.volumeUnavailable` also goes
+    /// away once the volume is back, because it says no more than that.
     var indexingError: IndexingActionError?
     var rescanError: RescanActionError?
     /// All known folders, parent first.
