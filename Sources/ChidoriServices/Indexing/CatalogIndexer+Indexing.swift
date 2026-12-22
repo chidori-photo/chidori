@@ -9,48 +9,50 @@ extension CatalogIndexer {
         run: RunToken
     ) async throws -> FolderIndexResult {
         let volume = connection.volume
-        // Sort by entry name so folder discovery and media batches are
-        // deterministic even if a filesystem adapter returns unsorted results.
-        let sortedEntries = entries.sorted { $0.name < $1.name }
-
         // Preserve provisional provenance across reindex jobs: an item created
         // by a folder-open rescans without a fingerprint must still be eligible
         // for scheduled rename/move reconciliation after its folder is reindexed.
         let existingItemsByKey = try Self.itemsByPath(store.mediaItems(inFolder: folder.id))
 
+        let existingSubfoldersByKey = try subfoldersByPath(of: folder)
+
+        // Both lists are sorted by name, so folder discovery and media batches
+        // are deterministic even if a filesystem adapter returns unsorted
+        // results.
+        let listedFolders = Self.listedEntries(entries, of: .directory, in: folder) {
+            existingSubfoldersByKey[$0]?.path
+        }
+        let listedFiles = Self.listedEntries(entries, of: .regularFile, in: folder) {
+            existingItemsByKey[$0]?.path
+        }
+
         var discoveredFolders: [Folder] = []
-        for entry in sortedEntries {
+        for listed in listedFolders {
             try Task.checkCancellation()
-            guard entry.kind == .directory, !EntryClassifier.isJunk(name: entry.name) else {
-                continue
-            }
-            guard let childPath = Self.childPath(of: folder.path, component: entry.name) else {
-                continue
-            }
             // Newly discovered descendants are immediately part of this job's
             // scope and must start as indexing so completion can succeed.
             let child = try currentWriter(for: run).upsertFolder(
                 volumeID: volume.id,
                 parentID: folder.id,
-                path: childPath,
+                path: listed.path,
+                otherName: listed.otherName,
                 indexState: .indexing
             )
             discoveredFolders.append(child)
         }
+        _ = try forgetSecondNames(
+            ofSubfolders: existingSubfoldersByKey,
+            items: existingItemsByKey,
+            notIn: listedFolders + listedFiles,
+            run: run
+        )
 
-        let mediaWork: [MediaIndexWork] = sortedEntries.compactMap { entry in
-            guard entry.kind == .regularFile, !EntryClassifier.isJunk(name: entry.name) else {
-                return nil
-            }
-            guard let relativePath = Self.childPath(of: folder.path, component: entry.name) else {
-                return nil
-            }
-            return MediaIndexWork(
-                entry: entry,
-                relativePath: relativePath,
+        let mediaWork = listedFiles.map { listed in
+            MediaIndexWork(
+                listed: listed,
                 absolutePath: Self.absolutePath(
                     mountPath: connection.mount.path,
-                    relative: relativePath
+                    relative: listed.path
                 )
             )
         }
@@ -80,7 +82,7 @@ extension CatalogIndexer {
                         do {
                             try Task.checkCancellation()
                             let media = try await Self.readMedia(
-                                entryName: work.entry.name,
+                                entryName: work.listed.entry.name,
                                 absolutePath: work.absolutePath,
                                 decoder: decoder
                             )
@@ -113,8 +115,8 @@ extension CatalogIndexer {
                     media = resolved
                     // Only a file that was read and isn't empty can later show
                     // whether the NAS still answers.
-                    if resolved.kind != .unsupported, (work.entry.fileSize ?? 0) > 0 {
-                        readFile = work.relativePath
+                    if resolved.kind != .unsupported, (work.listed.entry.fileSize ?? 0) > 0 {
+                        readFile = work.listed.path
                     }
                 } else {
                     if !isConnectionChecked {
@@ -128,13 +130,14 @@ extension CatalogIndexer {
                     volumeID: volume.id,
                     folderID: folder.id,
                     kind: media.kind,
-                    path: work.relativePath,
+                    path: work.listed.path,
                     randomKey: randomGenerator.nextRandomKey(),
                     metadata: media.metadata,
-                    fileSize: max(0, work.entry.fileSize ?? 0),
-                    modifiedAt: work.entry.modifiedAt ?? 0,
+                    fileSize: max(0, work.listed.entry.fileSize ?? 0),
+                    modifiedAt: work.listed.entry.modifiedAt ?? 0,
                     dateAdded: clock.nowMilliseconds(),
-                    isProvisional: existingItemsByKey[work.relativePath.canonicalKey]?.isProvisional ?? false
+                    isProvisional: existingItemsByKey[work.listed.path.canonicalKey]?.isProvisional ?? false,
+                    otherName: work.listed.otherName
                 )
                 drafts.append(draft)
                 if drafts.count >= batchSize {

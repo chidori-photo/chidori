@@ -13,7 +13,7 @@ public enum RescanPolicy: Equatable, Sendable {
 /// Summary of one folder rescan.
 ///
 /// `addedItemCount` counts newly created items, `updatedItemCount` counts
-/// existing items whose file identity or metadata changed (including a
+/// existing items whose file identity, metadata or spelling changed (including a
 /// restored missing item), `newlyMissingItemCount` counts items that became
 /// missing and were not adopted as a rename/move, and `adoptedRenameMoveCount`
 /// counts missing items whose identity moved to a new path. Fingerprint-only

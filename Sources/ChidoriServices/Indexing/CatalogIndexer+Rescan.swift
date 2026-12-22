@@ -71,10 +71,11 @@ extension CatalogIndexer {
     }
 
     private struct RescanDiskItem {
-        let entry: FileEntry
-        let path: RelativePath
+        let listed: ListedEntry
         let fileSize: Int64
         let modifiedAt: Int64
+
+        var path: RelativePath { listed.path }
     }
 
     private func rescanFolderContents(
@@ -95,93 +96,60 @@ extension CatalogIndexer {
             throw error
         }
         try Task.checkCancellation()
-        let sortedEntries = listed.sorted { $0.name < $1.name }
+        let existingItems = try store.mediaItems(inFolder: folder.id)
+        let existingByKey = try Self.itemsByPath(existingItems)
+        let existingChildrenByKey = try subfoldersByPath(of: folder)
+        let listedFolders = Self.listedEntries(listed, of: .directory, in: folder) {
+            existingChildrenByKey[$0]?.path
+        }
+        let listedFiles = Self.listedEntries(listed, of: .regularFile, in: folder) {
+            existingByKey[$0]?.path
+        }
 
         // Register newly discovered direct child folders as notIndexed so they
         // stay honestly unindexed until a later explicit scope includes them.
-        var existingChildrenByKey: [String: Folder] = [:]
-        for child in try store.childFolders(parentID: folder.id) {
-            guard existingChildrenByKey[child.path.canonicalKey] == nil else {
-                throw CatalogError.invalidStoredData
-            }
-            existingChildrenByKey[child.path.canonicalKey] = child
-        }
-        var seenDirectoryKeys: Set<String> = []
+        // Known ones keep their state and take over a new spelling.
         var addedSubfolders = 0
-        for entry in sortedEntries {
+        var updatedSubfolders = 0
+        for entry in listedFolders {
             try Task.checkCancellation()
-            guard entry.kind == .directory,
-                  !EntryClassifier.isJunk(name: entry.name) else {
+            let existing = existingChildrenByKey[entry.path.canonicalKey]
+            if let existing, existing.isListed(as: entry.path, otherName: entry.otherName) {
                 continue
             }
-            guard let childPath = Self.childPath(of: folder.path, component: entry.name) else {
-                continue
-            }
-            guard seenDirectoryKeys.insert(childPath.canonicalKey).inserted else {
-                throw CatalogError.pathCollision(
-                    volumeID: volume.id,
-                    canonicalKey: childPath.canonicalKey
-                )
-            }
-            if let existing = existingChildrenByKey[childPath.canonicalKey] {
-                guard existing.path.hasSameDisplaySpelling(as: childPath) else {
-                    throw CatalogError.pathCollision(
-                        volumeID: volume.id,
-                        canonicalKey: childPath.canonicalKey
-                    )
-                }
-            } else {
-                _ = try currentWriter(for: run).upsertFolder(
-                    volumeID: volume.id,
-                    parentID: folder.id,
-                    path: childPath,
-                    indexState: .notIndexed
-                )
+            _ = try currentWriter(for: run).upsertFolder(
+                volumeID: volume.id,
+                parentID: folder.id,
+                path: entry.path,
+                otherName: entry.otherName,
+                indexState: .notIndexed
+            )
+            if existing == nil {
                 addedSubfolders += 1
+            } else {
+                updatedSubfolders += 1
             }
         }
+        updatedSubfolders += try forgetSecondNames(
+            ofSubfolders: existingChildrenByKey,
+            items: existingByKey,
+            notIn: listedFolders + listedFiles,
+            run: run
+        )
 
-        var diskItems: [RescanDiskItem] = []
-        var diskKeys: Set<String> = []
-        for entry in sortedEntries {
-            try Task.checkCancellation()
-            guard entry.kind == .regularFile,
-                  !EntryClassifier.isJunk(name: entry.name) else {
-                continue
-            }
-            guard let relativePath = Self.childPath(of: folder.path, component: entry.name) else {
-                continue
-            }
-            guard diskKeys.insert(relativePath.canonicalKey).inserted else {
-                throw CatalogError.pathCollision(
-                    volumeID: volume.id,
-                    canonicalKey: relativePath.canonicalKey
-                )
-            }
-            diskItems.append(RescanDiskItem(
-                entry: entry,
-                path: relativePath,
-                fileSize: max(0, entry.fileSize ?? 0),
-                modifiedAt: entry.modifiedAt ?? 0
-            ))
+        let diskItems = listedFiles.map { file in
+            RescanDiskItem(
+                listed: file,
+                fileSize: max(0, file.entry.fileSize ?? 0),
+                modifiedAt: file.entry.modifiedAt ?? 0
+            )
         }
+        let diskKeys = Set(diskItems.map(\.path.canonicalKey))
 
-        let existingItems = try store.mediaItems(inFolder: folder.id)
-        let existingByKey = try Self.itemsByPath(existingItems)
         var existingByID: [Int64: MediaItem] = [:]
         for item in existingItems {
             guard existingByID.updateValue(item, forKey: item.id) == nil else {
                 throw CatalogError.invalidStoredData
-            }
-        }
-        for disk in diskItems {
-            if let existing = existingByKey[disk.path.canonicalKey] {
-                guard existing.path.hasSameDisplaySpelling(as: disk.path) else {
-                    throw CatalogError.pathCollision(
-                        volumeID: volume.id,
-                        canonicalKey: disk.path.canonicalKey
-                    )
-                }
             }
         }
 
@@ -275,7 +243,7 @@ extension CatalogIndexer {
             let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
             if let matched = matchedItemByNewKey[key] {
                 let resolved = try await resolveMedia(
-                    entryName: disk.entry.name,
+                    entryName: disk.listed.entry.name,
                     absolutePath: absolutePath,
                     folder: folder,
                     connection: connection
@@ -291,7 +259,8 @@ extension CatalogIndexer {
                     fileSize: disk.fileSize,
                     modifiedAt: disk.modifiedAt,
                     dateAdded: matched.dateAdded,
-                    contentFingerprint: matched.contentFingerprint
+                    contentFingerprint: matched.contentFingerprint,
+                    otherName: disk.listed.otherName
                 )
                 adoptions.append(RenameMoveAdoption(
                     item: candidate,
@@ -306,7 +275,7 @@ extension CatalogIndexer {
                     || existing.modifiedAt != disk.modifiedAt
                 if changed {
                     let resolved = try await resolveMedia(
-                        entryName: disk.entry.name,
+                        entryName: disk.listed.entry.name,
                         absolutePath: absolutePath,
                         folder: folder,
                         connection: connection
@@ -322,31 +291,30 @@ extension CatalogIndexer {
                         modifiedAt: disk.modifiedAt,
                         dateAdded: existing.dateAdded,
                         contentFingerprint: diskFingerprints[key],
-                        isProvisional: existing.isProvisional && diskFingerprints[key] == nil
+                        isProvisional: existing.isProvisional && diskFingerprints[key] == nil,
+                        otherName: disk.listed.otherName
                     ))
                     updated += 1
-                } else if policy == .scheduled,
-                          let fingerprint = diskFingerprints[key],
-                          existing.contentFingerprint == nil || existing.isProvisional {
-                    // Backfill fingerprint without changing identity or counts;
-                    // a provisional item is now a regular hashed item.
-                    drafts.append(try MediaItemDraft(
-                        volumeID: volume.id,
-                        folderID: folder.id,
-                        kind: existing.kind,
-                        path: existing.path,
-                        randomKey: existing.randomKey,
-                        metadata: existing.metadata,
-                        fileSize: existing.fileSize,
-                        modifiedAt: existing.modifiedAt,
-                        dateAdded: existing.dateAdded,
-                        contentFingerprint: fingerprint,
-                        isProvisional: false
-                    ))
+                } else {
+                    let isRenamed = !existing.isListed(as: disk.path, otherName: disk.listed.otherName)
+                    // Hashed above only if the item still needed it. An item
+                    // with a fingerprint is no longer provisional.
+                    let fingerprint = diskFingerprints[key]
+                    if isRenamed || fingerprint != nil {
+                        drafts.append(try MediaItemDraft(
+                            unchanged: existing,
+                            path: disk.path,
+                            otherName: disk.listed.otherName,
+                            contentFingerprint: fingerprint
+                        ))
+                    }
+                    if isRenamed {
+                        updated += 1
+                    }
                 }
             } else {
                 let resolved = try await resolveMedia(
-                    entryName: disk.entry.name,
+                    entryName: disk.listed.entry.name,
                     absolutePath: absolutePath,
                     folder: folder,
                     connection: connection
@@ -362,7 +330,8 @@ extension CatalogIndexer {
                     modifiedAt: disk.modifiedAt,
                     dateAdded: clock.nowMilliseconds(),
                     contentFingerprint: diskFingerprints[key],
-                    isProvisional: policy == .folderOpen || diskFingerprints[key] == nil
+                    isProvisional: policy == .folderOpen || diskFingerprints[key] == nil,
+                    otherName: disk.listed.otherName
                 ))
                 added += 1
             }
@@ -390,7 +359,7 @@ extension CatalogIndexer {
             newlyMissingItemCount: newlyMissingIDs.count - adoptedNewlyMissing,
             adoptedRenameMoveCount: adopted,
             addedSubfolderCount: addedSubfolders,
-            updatedSubfolderCount: 0
+            updatedSubfolderCount: updatedSubfolders
         )
     }
 
