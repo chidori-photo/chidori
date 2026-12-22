@@ -32,7 +32,24 @@ public protocol ThumbnailCacheIndex: Sendable {
   func upsert(_ entry: ThumbnailCacheEntry) throws
   /// Updates last-access timestamps for several keys in one batched write.
   func touch(keys: [ThumbnailKey], at timestamp: Int64) throws
-  func entries() throws -> [ThumbnailCacheEntry]
+  /// Returns at most `limit` entries, least recently used first; entries with
+  /// the same access time are ordered by key. Entries that can't be read are
+  /// removed and the next ones returned instead, so they never block cleanup.
+  func oldestEntries(limit: Int) throws -> [ThumbnailCacheEntry]
+  /// The summed file size of every entry, including changes made by another
+  /// copy of the app that shares this cache.
   func totalBytes() throws -> Int64
-  func remove(keys: [ThumbnailKey]) throws
+  /// Removes entries together with their files: calls `deleteFile` for each key
+  /// while no other user of the index can write to it. If `deleteFile` throws,
+  /// every entry stays.
+  func remove(keys: [ThumbnailKey], deletingFile deleteFile: (ThumbnailKey) throws -> Void) throws
+}
+
+// A protocol requirement can't have a default argument, so this extension gives
+// every conforming type the short form.
+extension ThumbnailCacheIndex {
+  /// Removes entries whose files are already gone.
+  public func remove(keys: [ThumbnailKey]) throws {
+    try remove(keys: keys, deletingFile: { _ in })
+  }
 }

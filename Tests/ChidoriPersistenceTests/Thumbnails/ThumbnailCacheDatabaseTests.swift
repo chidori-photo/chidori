@@ -1,3 +1,4 @@
+// Covers features/thumbnails/thumbnail-cache-adapters.feature.
 import Foundation
 import GRDB
 import Testing
@@ -69,19 +70,26 @@ private final class FakeThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked Sen
         }
     }
 
-    func entries() throws -> [ThumbnailCacheEntry] {
+    func oldestEntries(limit: Int) throws -> [ThumbnailCacheEntry] {
         lock.lock()
         defer { lock.unlock() }
-        return rows.values.sorted {
+        let sorted = rows.values.sorted {
             ($0.lastAccess, $0.key.hex) < ($1.lastAccess, $1.key.hex)
         }
+        return Array(sorted.prefix(limit))
     }
 
     func totalBytes() throws -> Int64 {
-        try entries().reduce(0) { $0 + $1.fileSize }
+        try oldestEntries(limit: .max).reduce(0) { $0 + $1.fileSize }
     }
 
-    func remove(keys: [ThumbnailKey]) throws {
+    func remove(
+        keys: [ThumbnailKey],
+        deletingFile deleteFile: (ThumbnailKey) throws -> Void
+    ) throws {
+        for key in keys {
+            try deleteFile(key)
+        }
         lock.lock()
         for key in keys {
             rows.removeValue(forKey: key)
@@ -140,7 +148,7 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
     let entryB = try cacheEntry(key: keyB, itemID: 22, fileSize: 300, lastAccess: 50)
 
     #expect(try index.entry(for: keyA) == nil)
-    #expect(try index.entries().isEmpty)
+    #expect(try index.oldestEntries(limit: .max).isEmpty)
     #expect(try index.totalBytes() == 0)
 
     try index.upsert(entryA)
@@ -148,7 +156,8 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
     #expect(try index.entry(for: keyA) == entryA)
     #expect(try index.entry(for: keyB) == entryB)
     #expect(try index.entry(for: keyMissing) == nil)
-    #expect(try index.entries() == [entryB, entryA])
+    #expect(try index.oldestEntries(limit: .max) == [entryB, entryA])
+    #expect(try index.oldestEntries(limit: 1) == [entryB])
     #expect(try index.totalBytes() == 500)
 
     // Upserting the same key updates the row rather than duplicating it.
@@ -157,12 +166,13 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
         itemID: 11,
         spec: spec,
         editVersion: 4,
-        fileSize: 200,
+        fileSize: 260,
         lastAccess: 150
     )
     try index.upsert(entryA2)
+    #expect(try index.totalBytes() == 560)
     #expect(try index.entry(for: keyA) == entryA2)
-    #expect(try index.entries().count == 2)
+    #expect(try index.oldestEntries(limit: .max).count == 2)
 
     try index.touch(keys: [keyA, keyB, keyMissing], at: 250)
     let touchedA = try #require(try index.entry(for: keyA))
@@ -177,9 +187,19 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
         try index.touch(keys: [keyA], at: -1)
     }
 
-    try index.remove(keys: [keyA, keyMissing])
+    // A file that can't be deleted keeps every entry of the batch.
+    #expect(throws: (any Error).self) {
+        try index.remove(keys: [keyB, keyA]) { key in
+            if key == keyA { throw ThumbnailCacheError.storageFailure }
+        }
+    }
+    #expect(try index.totalBytes() == 560)
+
+    var deletedFiles: [ThumbnailKey] = []
+    try index.remove(keys: [keyA, keyMissing]) { deletedFiles.append($0) }
+    #expect(deletedFiles == [keyA, keyMissing])
     #expect(try index.entry(for: keyA) == nil)
-    #expect(try index.entries() == [touchedB])
+    #expect(try index.oldestEntries(limit: .max) == [touchedB])
     #expect(try index.totalBytes() == 300)
 }
 
@@ -214,15 +234,9 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
     #expect(throws: ThumbnailCacheError.invalidStoredData) {
         _ = try database.entry(for: key)
     }
-    #expect(throws: ThumbnailCacheError.invalidStoredData) {
-        _ = try database.entries()
-    }
-    #expect(throws: ThumbnailCacheError.invalidStoredData) {
-        _ = try database.totalBytes()
-    }
 }
 
-@Test func thumbnailCacheDatabaseRejectsEachMalformedFieldVariant() throws {
+@Test func thumbnailCacheDatabaseHandlesEachMalformedFieldVariant() throws {
     enum Mutation {
         case key(String)
         case column(String, any DatabaseValueConvertible)
@@ -254,7 +268,14 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
         let database = try ThumbnailCacheDatabase(path: url.path)
         let queue = try DatabaseQueue(path: url.path)
         let key = try cacheKey(label)
-        try database.upsert(try cacheEntry(key: key, itemID: 1))
+        try database.upsert(try cacheEntry(key: key, itemID: 1, lastAccess: 10))
+        let good = try cacheEntry(
+            key: try cacheKey("good"),
+            itemID: 2,
+            fileSize: 200,
+            lastAccess: 20
+        )
+        try database.upsert(good)
 
         switch mutation {
         case .key(let badKey):
@@ -274,18 +295,75 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
                 )
             }
         }
-        #expect(throws: ThumbnailCacheError.invalidStoredData, "entries \(label)") {
-            _ = try database.entries()
-        }
-        #expect(throws: ThumbnailCacheError.invalidStoredData, "totalBytes \(label)") {
-            _ = try database.totalBytes()
-        }
         if case .column = mutation {
             #expect(throws: ThumbnailCacheError.invalidStoredData, "entry \(label)") {
                 _ = try database.entry(for: key)
             }
         }
+        // The malformed row is the oldest. It is removed and doesn't take the
+        // place of the next one.
+        #expect(try database.oldestEntries(limit: 1) == [good], "entries \(label)")
+        #expect(try database.totalBytes() == 200, "total \(label)")
     }
+}
+
+private struct StubThumbnailGenerator: ThumbnailGenerator {
+    func thumbnailJPEG(
+        atPath path: String,
+        kind: MediaKind,
+        spec: ThumbnailSpec
+    ) async throws -> Data {
+        throw ThumbnailCacheError.storageFailure
+    }
+}
+
+private struct EmptyThumbnailFileStore: ThumbnailFileStore {
+    func readThumbnail(for key: ThumbnailKey) throws -> Data? { nil }
+    func writeThumbnail(_ data: Data, for key: ThumbnailKey) throws {}
+    func removeThumbnail(for key: ThumbnailKey) throws {}
+}
+
+private struct StubClock: CatalogClock {
+    func nowMilliseconds() -> Int64 { 1_000 }
+}
+
+@Test func unreadableOldestEntryDoesNotStopTheCleanup() async throws {
+    let fixture = try DatabaseIndexFixture()
+    defer { fixture.tearDown() }
+    let database = try ThumbnailCacheDatabase(path: fixture.url.path)
+    let unreadable = try cacheKey("unreadable")
+    try database.upsert(try cacheEntry(key: unreadable, itemID: 1, fileSize: 1_000, lastAccess: 0))
+    for number in 1...5 {
+        try database.upsert(
+            try cacheEntry(
+                key: try cacheKey("\(number)"),
+                itemID: Int64(number),
+                fileSize: 100,
+                lastAccess: Int64(number)
+            )
+        )
+    }
+    // 64 characters pass the table's own check, but aren't a hash.
+    try await DatabaseQueue(path: fixture.url.path).write { db in
+        try db.execute(
+            sql: "UPDATE thumbnail_cache SET key = ? WHERE key = ?",
+            arguments: [String(repeating: "z", count: 64), unreadable.hex]
+        )
+    }
+    let service = ThumbnailService(
+        generator: StubThumbnailGenerator(),
+        fileStore: EmptyThumbnailFileStore(),
+        cacheIndex: database,
+        clock: StubClock(),
+        budget: try ThumbnailCacheBudget(highWaterBytes: 10_000, lowWaterBytes: 9_000)
+    )
+
+    try await service.updateBudget(
+        try ThumbnailCacheBudget(highWaterBytes: 450, lowWaterBytes: 400)
+    )
+    // Removing the unreadable entry counts, so only one good entry goes too.
+    #expect(try database.oldestEntries(limit: .max).map(\.itemID) == [2, 3, 4, 5])
+    #expect(try database.totalBytes() == 400)
 }
 
 @Test func thumbnailCacheDatabaseSchemaEnforcesStrictChecks() throws {
@@ -347,6 +425,94 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
     }
     let reopened = try ThumbnailCacheDatabase(path: url.path)
     #expect(try reopened.entry(for: key) == entry)
-    #expect(try reopened.entries() == [entry])
+    #expect(try reopened.oldestEntries(limit: .max) == [entry])
     #expect(try reopened.totalBytes() == 999)
+}
+
+/// Opens two copies of the cache index on one file, like two copies of the app.
+private func withSharedCacheFile(_ body: (URL) throws -> Void) throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-thumb-shared-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try body(directory.appendingPathComponent("index.sqlite"))
+}
+
+@Test func storedTotalCountsChangesFromAnotherCopyOfTheApp() throws {
+    try withSharedCacheFile { url in
+        let first = try ThumbnailCacheDatabase(path: url.path)
+        let second = try ThumbnailCacheDatabase(path: url.path)
+        try first.upsert(try cacheEntry(key: try cacheKey("a"), itemID: 1, fileSize: 200))
+        try second.upsert(try cacheEntry(key: try cacheKey("b"), itemID: 2, fileSize: 300))
+        try second.upsert(try cacheEntry(key: try cacheKey("a"), itemID: 1, fileSize: 50))
+        #expect(try first.totalBytes() == 350)
+        try first.remove(keys: [try cacheKey("b")])
+        #expect(try second.totalBytes() == 50)
+    }
+}
+
+@Test func openingAnExistingCacheCountsItsEntries() throws {
+    try withSharedCacheFile { url in
+        // Build the cache as the version before the stored total left it.
+        let old = try DatabaseQueue(path: url.path)
+        try ThumbnailCacheDatabase.migrator.migrate(old, upTo: "thumbnail_cache_v1")
+        try old.write { db in
+            for (name, size) in [("a", 200), ("b", 300)] {
+                try db.execute(
+                    sql: """
+                        INSERT INTO thumbnail_cache VALUES
+                        (?, 1, 1, 'jpeg-baseline', 512, ?, 1, 0, ?, 10)
+                        """,
+                    arguments: [try cacheKey(name).hex, Int64(bitPattern: Double(0.8).bitPattern), size]
+                )
+            }
+        }
+        try old.close()
+
+        let database = try ThumbnailCacheDatabase(path: url.path)
+        #expect(try database.totalBytes() == 500)
+        try database.remove(keys: [try cacheKey("a")])
+        #expect(try database.totalBytes() == 300)
+    }
+}
+
+@Test func noOtherCopyCanWriteWhileFilesAndEntriesAreRemoved() throws {
+    try withSharedCacheFile { url in
+        let database = try ThumbnailCacheDatabase(path: url.path)
+        let key = try cacheKey("a")
+        try database.upsert(try cacheEntry(key: key, itemID: 1))
+        // A plain GRDB queue fails at once when the file is locked.
+        let other = try DatabaseQueue(path: url.path)
+        try database.remove(keys: [key]) { _ in
+            let error = #expect(throws: DatabaseError.self) {
+                try other.write { db in
+                    try db.execute(sql: "UPDATE thumbnail_cache SET last_access = 99")
+                }
+            }
+            #expect(error?.resultCode == .SQLITE_BUSY)
+        }
+        #expect(try database.entry(for: key) == nil)
+    }
+}
+
+@Test func writeWaitsForAnotherCopyOfTheAppInsteadOfFailing() throws {
+    try withSharedCacheFile { url in
+        let database = try ThumbnailCacheDatabase(path: url.path)
+        let other = try DatabaseQueue(path: url.path)
+        let entry = try cacheEntry(key: try cacheKey("a"), itemID: 1)
+        // A test can't see when a write starts waiting, so it can't free the
+        // file at the right moment. Instead the other copy never frees it, and
+        // the write must keep trying for about its 2 seconds before it fails.
+        // A slow Mac only makes this longer, so the lower bound is reliable.
+        try other.write { _ in
+            let waited = ContinuousClock().measure {
+                #expect(throws: ThumbnailCacheError.storageFailure) {
+                    try database.upsert(entry)
+                }
+            }
+            #expect(waited >= .seconds(1))
+        }
+        try database.upsert(entry)
+        #expect(try database.entry(for: entry.key) == entry)
+    }
 }

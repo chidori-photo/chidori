@@ -259,16 +259,19 @@ final class MonitoringCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
         try base.touch(keys: keys, at: timestamp)
     }
 
-    func entries() throws -> [ThumbnailCacheEntry] {
-        try base.entries()
+    func oldestEntries(limit: Int) throws -> [ThumbnailCacheEntry] {
+        try base.oldestEntries(limit: limit)
     }
 
     func totalBytes() throws -> Int64 {
         try base.totalBytes()
     }
 
-    func remove(keys: [ThumbnailKey]) throws {
-        try base.remove(keys: keys)
+    func remove(
+        keys: [ThumbnailKey],
+        deletingFile deleteFile: (ThumbnailKey) throws -> Void
+    ) throws {
+        try base.remove(keys: keys, deletingFile: deleteFile)
         let total = try base.totalBytes()
         lock.lock()
         maxPostEvictionBytes = max(maxPostEvictionBytes, total)
@@ -489,7 +492,7 @@ func runFirstVisit(
             }
         }
     }
-    let entriesAfterCold = try index.entries()
+    let entriesAfterCold = try index.oldestEntries(limit: .max)
     let cacheBytes = try index.totalBytes()
 
     let warmStart = clock.now
@@ -654,7 +657,7 @@ func runSustainedScroll(
     }
 
     let finalBytes = try index.totalBytes()
-    let entries = try index.entries()
+    let entries = try index.oldestEntries(limit: .max)
     let stats = generator.stats
     if stats.peak > options.concurrency {
         throw BenchError(
@@ -773,7 +776,7 @@ func runCancellationProbe(
             failed += 1
         }
     }
-    let cachedAfterCancel = try index.entries().count
+    let cachedAfterCancel = try index.oldestEntries(limit: .max).count
 
     var visibleSucceeded = 0
     let visibleRequests = Array(requests.prefix(window))
@@ -787,7 +790,7 @@ func runCancellationProbe(
             visibleSucceeded += 1
         }
     }
-    let cachedAfterVisible = try index.entries().count
+    let cachedAfterVisible = try index.oldestEntries(limit: .max).count
     return CancellationProbeResult(
         prefetchRequests: prefetchRequests.count,
         cancelledTasks: cancelled,

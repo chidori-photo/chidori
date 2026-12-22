@@ -142,18 +142,20 @@ public final class AppModel {
     /// Creates the production app model backed by the default local catalog.
     public convenience init() {
         self.init(
-            openEnvironment: { try AppEnvironment.openDefault() },
             thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore(),
             sortPreferenceStore: FolderSortPreferenceStore(),
             browserStateStore: BrowserStateStore()
         )
     }
 
+    /// Without `openEnvironment`, the model opens the default local catalog with
+    /// the cache limit saved in `thumbnailCacheSettingsStore`.
+    ///
     /// Settings are kept in memory unless a store is passed. All test runs on
     /// this Mac share one `UserDefaults.standard`, so a test that saved a
     /// setting there would change the outcome of others.
     init(
-        openEnvironment: @escaping Opener = { try AppEnvironment.openDefault() },
+        openEnvironment: Opener? = nil,
         folderPicker: any FolderPicker = OpenPanelFolderPicker(),
         pollInterval: Duration = .milliseconds(400),
         scheduledRescanInterval: Duration = .seconds(24 * 60 * 60),
@@ -169,7 +171,11 @@ public final class AppModel {
         browserStateStore: BrowserStateStore? = nil,
         browserStateSaveDelay: Duration = .milliseconds(350)
     ) {
-        self.openEnvironment = openEnvironment
+        self.openEnvironment = openEnvironment ?? {
+            try AppEnvironment.openDefault(
+                thumbnailCacheSettingsStore: thumbnailCacheSettingsStore
+            )
+        }
         self.folderPicker = folderPicker
         self.pollInterval = pollInterval
         self.scheduledRescanInterval = scheduledRescanInterval
