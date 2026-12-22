@@ -6,6 +6,7 @@ import ChidoriServices
 enum LibraryStatusControl: Hashable {
     case pause
     case resume
+    case stopRescan
     case abandon
     case checkVolume
     case retryFailed
@@ -30,7 +31,8 @@ struct LibraryStatus: Equatable {
         isIndexing: Bool,
         isRescanning: Bool,
         progress: IndexProgress? = nil,
-        selection: LibraryIndexAction? = nil
+        selection: LibraryIndexAction? = nil,
+        canStopRescan: Bool = false
     ) {
         let job = coverage.activeJob
         // Only one job can be active. An automatic one makes room for the user's.
@@ -64,7 +66,7 @@ struct LibraryStatus: Equatable {
             text = job.status == .running
                 ? "The last indexing run didn't finish. Resume continues it safely."
                 : coverageText
-            controls = [.resume, .abandon]
+            controls = [.resume, .abandon] + (canStopRescan ? [.stopRescan] : [])
             // An automatic job makes room for the user's own. In the narrowest
             // window only the menu has space for starting one.
             let actions = LibraryIndexActions(coverage: coverage, selection: selection)
@@ -72,9 +74,15 @@ struct LibraryStatus: Equatable {
         } else {
             let actions = LibraryIndexActions(coverage: coverage, selection: selection)
             // Opening a folder checks it too, so only the text changes. The
-            // buttons stay in place and are disabled meanwhile.
+            // buttons stay in place while a folder-open rescan runs.
             text = isRescanning ? "\(coverageText), checking for changes" : coverageText
-            controls = [.start(actions.primary)]
+            if isRescanning, canStopRescan {
+                controls = actions.primary == .checkForChanges
+                    ? [.stopRescan]
+                    : [.stopRescan, .start(actions.primary)]
+            } else {
+                controls = [.start(actions.primary)]
+            }
             more = actions.more
         }
     }

@@ -17,6 +17,7 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     var storedMediaItems: [Int64: MediaItem] = [:]
     var nextMediaItemID: Int64 = 1
     var shuffleSeeds: [Int64: ShuffleSeed] = [:]
+    var lastRescanAt: [Int64: Int64] = [:]
 
     func rootFolder() throws -> RootFolder? {
         guard let root = storedFolders.values.first(where: { $0.parentID == nil }) else {

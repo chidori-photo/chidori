@@ -52,7 +52,13 @@ extension AppModel {
     /// Deletes the queued or paused job, so that another one can be started.
     /// What it has already indexed stays.
     func abandonIndexing() async {
-        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning, let environment else {
+        guard let environment else {
+            return
+        }
+        if isScheduledRescanning {
+            await stopScheduledRescan()
+        }
+        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning else {
             return
         }
         // Whatever stopped the job no longer matters.
@@ -84,7 +90,13 @@ extension AppModel {
     /// subfolders under it, and queues them as the explicit scope before
     /// indexing. The one indexed first opens, so its photos appear.
     func chooseFoldersToIndex() async {
-        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning, let environment else {
+        guard let environment else {
+            return
+        }
+        if isScheduledRescanning {
+            await stopScheduledRescan()
+        }
+        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning else {
             return
         }
         isChoosingIndexFolders = true
@@ -172,6 +184,9 @@ extension AppModel {
     ) async {
         guard let environment else {
             return
+        }
+        if isScheduledRescanning {
+            await stopScheduledRescan()
         }
         let hasFinished = await runJob(using: environment, isUsers: true) { environment in
             guard let choose else {

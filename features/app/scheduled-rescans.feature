@@ -38,3 +38,44 @@ Feature: Scheduled rescans
     Given the volume is unavailable when a scheduled rescan is due
     When the volume becomes available again
     Then the scheduled rescan runs without waiting another full interval
+
+  @services
+  Scenario: A scheduled rescan hashes at most 50,000 files and saves when it ran
+    Given an indexed folder with more than 50,000 files lacking fingerprints
+    When a scheduled rescan finishes
+    Then 50,000 files have fingerprints
+    And the remaining files still have no fingerprint
+    And the time of the scheduled rescan is saved for the volume
+
+  @ui
+  Scenario: I can stop a scheduled rescan without marking folders stale
+    Given two indexed folders with files lacking fingerprints
+    When a scheduled rescan hashes the first folder and I stop it while it is hashing the second
+    Then both folders stay indexed
+    And the hashes it already made are kept
+
+  @services
+  Scenario: A stopped scheduled rescan saves no rescan time
+    Given an indexed folder with a file lacking a fingerprint
+    When a scheduled rescan is stopped while it is hashing
+    Then the folder stays indexed
+    And no time is saved for the scheduled rescan
+
+  @ui
+  Scenario: Starting an index job during a scheduled rescan takes effect within one folder
+    Given indexed folders with files lacking fingerprints and a folder that is not indexed
+    When a scheduled rescan is hashing and I start indexing the unindexed folder
+    Then the folder is indexed without waiting for the scheduled rescan to finish
+
+  @ui
+  Scenario: Opening a folder during a scheduled rescan shows its changes within one folder
+    Given indexed folders with files lacking fingerprints
+    And another indexed folder got a new file outside chidori
+    When a scheduled rescan is hashing and I open that folder
+    Then the folder shows the new file without waiting for the scheduled rescan to finish
+
+  @ui
+  Scenario: Scheduled rescan checks folders that were checked longest ago first
+    Given two indexed folders, one checked before the other
+    When a scheduled rescan runs
+    Then the folder checked longest ago is checked first

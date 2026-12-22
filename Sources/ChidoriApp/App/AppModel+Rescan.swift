@@ -27,6 +27,66 @@ extension AppModel {
               snapshot.volumeStatus?.availability != .unavailable else {
             return false
         }
+        if policy == .scheduled {
+            return await runScheduledRescan(using: environment)
+        }
+        return await runFolderOpenIndexedRescan(using: environment, policy: policy)
+    }
+
+    /// Runs one scheduled pass in a task of its own, so that Stop, a folder
+    /// open, or starting an index job can cancel it and wait for it to finish.
+    private func runScheduledRescan(using environment: AppEnvironment) async -> Bool {
+        isRescanning = true
+        isScheduledRescanning = true
+        rescanError = nil
+        let task = Task { @MainActor [weak self] () -> Bool in
+            guard let self else {
+                return false
+            }
+            var failedForVolume = false
+            do {
+                try await environment.indexer.rescanScheduledFolders()
+                await self.loadLibrary(using: environment, refreshing: .everything)
+            } catch is CancellationError {
+                await self.loadLibrary(using: environment, refreshing: .everything)
+            } catch {
+                let mapped = self.mapRescanError(error)
+                failedForVolume = mapped.isVolumeAvailabilityError
+                await self.loadLibrary(using: environment, refreshing: .everything)
+                self.rescanError = mapped
+            }
+            self.scheduledRescanTask = nil
+            self.isScheduledRescanning = false
+            self.isRescanning = false
+            if !Task.isCancelled {
+                await self.indexNewChosenFolders(using: environment)
+            }
+            return !failedForVolume
+        }
+        scheduledRescanTask = task
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    /// Stops the scheduled rescan at its next safe point, keeping hashes that
+    /// were already saved and leaving folder states unchanged.
+    func stopScheduledRescan() async {
+        guard let task = scheduledRescanTask else {
+            return
+        }
+        task.cancel()
+        _ = await task.value
+    }
+
+    /// The folder-open path for checking all indexed folders, kept separate
+    /// from the scheduled pass that resets its own hashing allowance.
+    private func runFolderOpenIndexedRescan(
+        using environment: AppEnvironment,
+        policy: RescanPolicy
+    ) async -> Bool {
         isRescanning = true
         rescanError = nil
         var failedForVolume = false
@@ -125,6 +185,12 @@ extension AppModel {
               !isChoosingIndexFolders,
               !isAddingRootFolder else {
             return
+        }
+        if isScheduledRescanning {
+            // Opening a folder gives way ahead of the scheduled pass. The
+            // hashes it already saved stay, and its folder states stay as they
+            // were.
+            await stopScheduledRescan()
         }
         if isRescanning {
             pendingFolderOpenRescanID = folderID

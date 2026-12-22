@@ -56,9 +56,18 @@ public protocol CatalogStore: Sendable {
     func automaticIndexScope() throws -> IndexScope?
     /// Returns the catalog's single active (queued, running or interrupted) job.
     func activeIndexJob() throws -> IndexJob?
+    /// Returns when the last scheduled rescan finished or reached its hashing
+    /// limit, or nil if none has completed yet (#111, #112).
+    func lastScheduledRescanAt(volumeID: Int64) throws -> Int64?
 }
 
 public extension CatalogStore {
+    /// Default for lightweight fakes and test stores; the real catalog stores
+    /// the time with the volume.
+    func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
+        nil
+    }
+
     /// Default for lightweight fakes and test stores; adapters override with a
     /// targeted query so rescans do not load the entire folder tree per folder.
     func childFolders(parentID: Int64) throws -> [Folder] {
@@ -244,6 +253,12 @@ public protocol CatalogWriter: Sendable {
     /// Marks a folder completely indexed at `checkedAt`, in milliseconds since
     /// the Unix epoch.
     func markFolderIndexed(folderID: Int64, checkedAt: Int64) throws -> Folder
+    /// Records that a scheduled rescan finished a folder at `checkedAt`.
+    /// An already indexed folder keeps its state; a stale folder becomes
+    /// indexed. Other states are refused with `CatalogError.invalidIndexTransition`.
+    func recordFolderCheck(folderID: Int64, checkedAt: Int64) throws -> Folder
+    /// Saves when the last scheduled rescan finished or reached its hashing limit.
+    func recordScheduledRescan(volumeID: Int64, at time: Int64) throws
     /// Records why an `indexing` folder couldn't be read, and applies the stop
     /// rule to it and to every folder inside it that is still `indexing`.
     /// Returns the IDs of those folders inside it.
