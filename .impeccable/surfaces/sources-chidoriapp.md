@@ -20,11 +20,11 @@ related_targets: []
 
 **THESIS:** A quiet, dense, keyboard-first macOS Library workspace that is unmistakably the standard photo-library layout (Lightroom Classic's Library structure, Apple Photos' native Mac finish), executed at full craft; it refuses the bare developer-tool look and any decorative visual world.
 
-**OWN-WORLD:** Neutral graphite chrome with restrained system-blue live state, system-native AppKit/SwiftUI controls and San Francisco type with tabular numerals; photographs, the five named label colors and honest state colors carry all the color.
+**OWN-WORLD:** Neutral Liquid Glass chrome above matte content, with restrained system-blue live state, system-native AppKit/SwiftUI controls and San Francisco type with tabular numerals; photographs, the five named label colors and honest state colors carry all the color.
 
 **STORY:** The person opens chidori, recognizes the Library layout at once, picks a folder, sees thumbnails fill in smoothly and knows how much is indexed and whether the NAS is online; they rate, color-label and keyword the selection in one keystroke and trust the catalog as the sole source of truth.
 
-**FIRST VIEWPORT:** A 1440×900 macOS window: toolbar across the top with root path, index coverage and NAS status; left pane with folder tree and keywords; center dense uniform thumbnail grid with folder title, sort and coverage; right pane with color labels, rating, keywords and metadata; filmstrip along the bottom; primary labeling actions live in the right pane and on the keyboard, selection in flat system blue.
+**FIRST VIEWPORT:** A 1440×900 macOS window: glass toolbar across the top with root path, index coverage and NAS status; left pane with folder tree and keywords; center dense uniform thumbnail grid with folder title, sort and coverage; right pane with color labels, rating, keywords and metadata; filmstrip along the bottom; primary labeling actions live in the right pane and on the keyboard, selection in flat system blue.
 
 **FORM:** Category standard (canon) chosen through the standing exit on re-roll round 1; benchmarked against Lightroom Classic + Apple Photos; seed:34167e4f512c8eef.
 
