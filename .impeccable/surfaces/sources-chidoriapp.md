@@ -12,7 +12,7 @@ related_targets: []
 - **Audience:** one person with a large personal photo library on a NAS, fluent in Lightroom Classic's Library module and its keyboard habits, working at one Mac in long labeling sessions.
 - **Job:** find a folder or selection quickly, browse at scale without stutter, and apply ratings, five named color labels and keywords to a selection in one keystroke or one short typed keyword; always know what is indexed and whether the NAS is online.
 - **Proof:** 3.5M items scroll and jump smoothly; labeling a selection feels instant; partial coverage and NAS status are honest; nothing on disk is modified.
-- **Constraints:** PRODUCT.md invariants and anti-references; light and dark appearance meet WCAG AA; VoiceOver labels on every cell and control; keyboard reach with visible focus; color labels always named and shape-coded; no NAS I/O on the main thread; macOS 14+, AppKit grid/filmstrip/trees with SwiftUI panels.
+- **Constraints:** PRODUCT.md invariants and anti-references; light and dark appearance meet WCAG AA; VoiceOver labels on every cell and control; keyboard reach with visible focus; color labels always named and shape-coded; no NAS I/O on the main thread; macOS 26+, AppKit grid/filmstrip/trees with SwiftUI panels.
 - **Direction:** the category standard, played straight at full craft, benchmarked against Lightroom Classic and Apple Photos.
 - **Open decisions:** exact colors, type sizes, spacing and radii resolve during implementation; index-scope onboarding and progress/coverage panel briefs arrive with their milestones.
 

@@ -14,6 +14,8 @@ The design seed ruled out glass, together with gradients and textures, to keep t
 - **It comes from standard components:** a window toolbar, a navigation split view and later an inspector. They bring the right material, Reduce Transparency, Increase Contrast and keyboard access. A custom `glassEffect` is the exception.
 - **The bars go away instead of turning into glass.** Their controls move to the toolbar, the menu bar and the context menus.
 
+- **The oldest supported macOS is 26,** the first with Liquid Glass. The only Mac has 27, so older ones would only mean a second version of every view.
+
 ## Rejected
 
 - **Glass backgrounds behind the present bars.** That is glass stacked on glass, takes as much space, and makes text harder to read.

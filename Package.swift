@@ -1,11 +1,11 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 // Production package manifest for chidori. The M0 measurement package lives
 // separately in spikes/m0 and is never imported by these modules.
 import PackageDescription
 
 let package = Package(
     name: "Chidori",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v26)],
     products: [
         // Libraries for the hexagonal modules and the app UI; Chidori is a thin executable.
         .library(name: "ChidoriDomain", targets: ["ChidoriDomain"]),
