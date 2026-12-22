@@ -165,7 +165,8 @@ private func withFailingMediaLookups(
     #expect(store.mediaLookupCalls == 1)
 
     failingModel.loadItemsIfNeeded(ids: [ids[2]])
-    try? await Task.sleep(for: .milliseconds(40))
+    // Nothing is queued, so no read can follow later.
+    #expect(failingModel.queuedItemLoadIDs.isEmpty)
     #expect(store.mediaLookupCalls == 1)
 
     let countingStore = FailingMediaIDStore(base: environment.catalogStore, shouldFail: false)

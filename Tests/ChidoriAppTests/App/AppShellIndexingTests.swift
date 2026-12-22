@@ -144,7 +144,9 @@ import ChidoriServices
 @Test func appModelPausesIndexingAndResumesInterruptedJob() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let decoder = DelayedDecoder(delay: 10)
+    let decoder = HoldableDecoder()
+    decoder.hold()
+    defer { decoder.release() }
     let fileSystem = FakeFileSystem([
         "/Volumes/Test/Library": [
             FileEntry(name: "photo.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000),
@@ -175,7 +177,7 @@ import ChidoriServices
     #expect(paused.coverage?.notIndexedFolderCount == 1)
     #expect(paused.coverage?.indexedFolderCount == 0)
 
-    decoder.setDelay(nil)
+    decoder.release()
     await model.resumeIndexing()
     #expect(!model.isIndexing)
     #expect(model.indexingError == nil)

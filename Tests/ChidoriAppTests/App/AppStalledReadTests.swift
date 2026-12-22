@@ -7,30 +7,21 @@ import ChidoriServices
 @testable import ChidoriApp
 
 /// Calls that block their thread, like calls to a stalled NAS, until the test
-/// ends the stall. They end by themselves after 10 seconds, so that a failing
-/// test can't block the others forever.
+/// ends the stall. Every test does that when it ends.
 private final class Stall: @unchecked Sendable {
-    private let condition = NSCondition()
-    private var isStalled = true
+    private let lock = NSLock()
+    private let gate = AppTestGate()
     private var blocked = 0
 
-    var blockedCount: Int { condition.withLock { blocked } }
+    var blockedCount: Int { lock.withLock { blocked } }
 
     func block() {
-        condition.lock()
-        defer { condition.unlock() }
-        blocked += 1
-        let end = Date(timeIntervalSinceNow: 10)
-        while isStalled, condition.wait(until: end) {}
-        blocked -= 1
+        lock.withLock { blocked += 1 }
+        gate.blockUntilOpen()
+        lock.withLock { blocked -= 1 }
     }
 
-    func end() {
-        condition.withLock {
-            isStalled = false
-            condition.broadcast()
-        }
-    }
+    func end() { gate.open() }
 }
 
 /// Finds the volume, but blocks once a stall is set.

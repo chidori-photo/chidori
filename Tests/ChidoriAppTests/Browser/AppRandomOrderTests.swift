@@ -437,7 +437,7 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
 @MainActor
 @Test func photosThatARefreshFindsWhileIndexingAreBalancedToo() async throws {
     // Only the refresh finds them, because the first poll comes too late.
-    let browser = try await ShuffledBrowser(pollInterval: .seconds(60))
+    let browser = try await ShuffledBrowser(pollInterval: .seconds(3_600))
     defer { browser.remove() }
     let before = browser.shown
     addPhotosToTrip(browser)
