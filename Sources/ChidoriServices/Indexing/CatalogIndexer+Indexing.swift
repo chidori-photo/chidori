@@ -9,25 +9,10 @@ extension CatalogIndexer {
         run: RunToken
     ) async throws -> FolderIndexResult {
         let volume = connection.volume
-        // Preserve provisional provenance across reindex jobs: an item created
-        // by a folder-open rescans without a fingerprint must still be eligible
-        // for scheduled rename/move reconciliation after its folder is reindexed.
-        let existingItemsByKey = try Self.itemsByPath(store.mediaItems(inFolder: folder.id))
-
-        let existingSubfoldersByKey = try subfoldersByPath(of: folder)
-
-        // Both lists are sorted by name, so folder discovery and media batches
-        // are deterministic even if a filesystem adapter returns unsorted
-        // results.
-        let listedFolders = Self.listedEntries(entries, of: .directory, in: folder) {
-            existingSubfoldersByKey[$0]?.path
-        }
-        let listedFiles = Self.listedEntries(entries, of: .regularFile, in: folder) {
-            existingItemsByKey[$0]?.path
-        }
+        let comparison = try compare(entries, with: folder)
 
         var discoveredFolders: [Folder] = []
-        for listed in listedFolders {
+        for listed in comparison.listedFolders {
             try Task.checkCancellation()
             // Newly discovered descendants are immediately part of this job's
             // scope and must start as indexing so completion can succeed.
@@ -40,14 +25,9 @@ extension CatalogIndexer {
             )
             discoveredFolders.append(child)
         }
-        _ = try forgetSecondNames(
-            ofSubfolders: existingSubfoldersByKey,
-            items: existingItemsByKey,
-            notIn: listedFolders + listedFiles,
-            run: run
-        )
+        _ = try forgetSecondNames(notIn: comparison, run: run)
 
-        let mediaWork = listedFiles.map { listed in
+        let mediaWork = comparison.listedFiles.map { listed in
             MediaIndexWork(
                 listed: listed,
                 absolutePath: Self.absolutePath(
@@ -128,7 +108,7 @@ extension CatalogIndexer {
                     let media = try result.get() ?? .unsupported
                     // Only a file that was read and isn't empty can later show
                     // whether the NAS still answers.
-                    if media.kind != .unsupported, (work.listed.entry.fileSize ?? 0) > 0 {
+                    if media.kind != .unsupported, work.listed.fileSize > 0 {
                         readFile = work.listed.path
                     }
                     drafts.append(try MediaItemDraft(
@@ -138,10 +118,13 @@ extension CatalogIndexer {
                         path: work.listed.path,
                         randomKey: randomGenerator.nextRandomKey(),
                         metadata: media.metadata,
-                        fileSize: max(0, work.listed.entry.fileSize ?? 0),
-                        modifiedAt: work.listed.entry.modifiedAt ?? 0,
+                        fileSize: work.listed.fileSize,
+                        modifiedAt: work.listed.modifiedAt,
                         dateAdded: clock.nowMilliseconds(),
-                        isProvisional: existingItemsByKey[work.listed.path.canonicalKey]?.isProvisional ?? false,
+                        // An item that a folder-open rescan created without a
+                        // fingerprint stays provisional, so that a scheduled
+                        // rescan can still recognize a renamed file.
+                        isProvisional: comparison.item(for: work.listed)?.isProvisional ?? false,
                         otherName: work.listed.otherName
                     ))
                     if drafts.count >= batchSize {
@@ -156,9 +139,26 @@ extension CatalogIndexer {
             try currentWriter(for: run).upsertMediaItems(drafts)
             mediaCount += drafts.count
         }
+
+        // Looked up only now, because the connection check can read one of the
+        // files that were just read.
+        let gone = try await confirm(
+            comparison.absence,
+            in: folder,
+            connection: connection.withReadFile(readFile ?? connection.readFile),
+            run: run
+        )
+        try currentWriter(for: run).markMediaItemsMissing(ids: gone.items.map(\.id))
+        var missingFolderIDs: Set<Int64> = []
+        for subfolder in gone.folders {
+            missingFolderIDs.formUnion(
+                try currentWriter(for: run).markFolderMissing(folderID: subfolder.id)
+            )
+        }
         return FolderIndexResult(
             mediaCount: mediaCount,
             discoveredFolders: discoveredFolders,
+            missingFolderIDs: missingFolderIDs,
             readFile: readFile
         )
     }

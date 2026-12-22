@@ -37,11 +37,17 @@ public protocol CatalogStore: Sendable {
     /// Returns the path of a photo or video that isn't missing and whose file
     /// isn't empty, or nil if there is none. A random key gives a random item.
     ///
-    /// Items in `folder` or in any folder below it are never returned.
+    /// Items anywhere below the folders `folderIDs`, or directly in the folder
+    /// `folderID`, are never returned.
     func presentItemPath(
         near randomKey: RandomKey,
-        outside folder: RelativePath?
+        outside folderIDs: [Int64],
+        notDirectlyIn folderID: Int64?
     ) throws -> RelativePath?
+    /// Returns whether any folder is missing.
+    func hasMissingFolders() throws -> Bool
+    /// Returns the IDs of missing folders that have items directly inside them.
+    func missingFolderIDsWithItems() throws -> Set<Int64>
     /// Returns the catalog's single active (queued, running or interrupted) job.
     func activeIndexJob() throws -> IndexJob?
 }
@@ -76,18 +82,30 @@ public extension CatalogStore {
 
     func presentItemPath(
         near randomKey: RandomKey,
-        outside folder: RelativePath?
+        outside folderIDs: [Int64],
+        notDirectlyIn folderID: Int64?
     ) throws -> RelativePath? {
-        let items = try folders()
+        let folders = try folders()
+        let excluded = folders.filter { folderIDs.contains($0.id) }.map(\.path)
+        let items = try folders
             .flatMap { try mediaItems(inFolder: $0.id) }
             .filter { item in
-                guard !item.isMissing, item.fileSize > 0, item.kind != .unsupported else {
-                    return false
-                }
-                return folder.map { !item.path.isInside($0) } ?? true
+                !item.isMissing && item.fileSize > 0 && item.kind != .unsupported
+                    && item.folderID != folderID
+                    && !excluded.contains { item.path.isInside($0) }
             }
             .sorted { ($0.randomKey, $0.id) < ($1.randomKey, $1.id) }
         return (items.first { $0.randomKey >= randomKey } ?? items.first)?.path
+    }
+
+    func hasMissingFolders() throws -> Bool {
+        try folders().contains(where: \.isMissing)
+    }
+
+    func missingFolderIDsWithItems() throws -> Set<Int64> {
+        Set(try folders()
+            .filter { try $0.isMissing && !mediaItems(inFolder: $0.id).isEmpty }
+            .map(\.id))
     }
 
     func mediaItemIDs(
@@ -183,10 +201,17 @@ public protocol CatalogWriter: Sendable {
     /// rule to it and to every folder inside it that is still `indexing`.
     /// Returns the IDs of those folders inside it.
     func recordFolderFailure(folderID: Int64, failure: FolderFailure) throws -> Set<Int64>
-    /// Registers a discovered child folder idempotently. An existing folder
-    /// keeps its state, except that one found `notIndexed` by an index job
-    /// (`indexState` is `.indexing`) is indexed too, unless it failed or is
-    /// missing.
+    /// Marks a folder that is gone from the NAS missing, together with all
+    /// folders and items inside it, in one transaction (`Folder.markMissing`).
+    /// IDs, color labels, dates added and random keys stay. Returns the IDs of
+    /// the folder and of all folders inside it. The root folder is refused with
+    /// `CatalogError.invalidFolder`.
+    func markFolderMissing(folderID: Int64) throws -> Set<Int64>
+    /// Registers a child folder that is on the NAS, idempotently. An existing
+    /// folder keeps its state, but is no longer missing; what is inside it stays
+    /// missing until it is found too. An index job (`indexState` is `.indexing`)
+    /// also indexes a folder that came back or was `notIndexed`, unless it
+    /// failed.
     ///
     /// `path` and `otherName` are the names in the parent's listing. If the
     /// folder is known in another spelling, it takes over the new one, and so do
@@ -199,8 +224,10 @@ public protocol CatalogWriter: Sendable {
         indexState: IndexState
     ) throws -> Folder
     /// Upserts a batch of indexed media item drafts, preserving identity on known
-    /// paths, which take over the draft's spelling. One batch must not spell the
-    /// same path in two ways.
+    /// paths, which take over the draft's spelling. `KnownFile.owner` decides
+    /// which item a file belongs to: a missing item comes back only for the same
+    /// file, and then the present item that took its place becomes missing. One
+    /// batch must not spell the same path in two ways.
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws
     /// Marks existing items missing in one transaction and forgets their second
     /// names; unknown IDs fail.

@@ -37,8 +37,8 @@ import ChidoriServices
         path: path,
         randomKey: try #require(RandomKey(99)),
         metadata: .photo(try PhotoMetadata(width: 20, height: 10)),
-        fileSize: 150,
-        modifiedAt: 1_500,
+        fileSize: 100,
+        modifiedAt: 1_000,
         dateAdded: 9_999
     )
     try database.upsertMediaItems([restoredDraft])
@@ -48,8 +48,8 @@ import ChidoriServices
     #expect(restored.randomKey == original.randomKey)
     #expect(restored.dateAdded == original.dateAdded)
     #expect(restored.metadata == .photo(try PhotoMetadata(width: 20, height: 10)))
-    #expect(restored.fileSize == 150)
-    #expect(restored.modifiedAt == 1_500)
+    #expect(restored.fileSize == 100)
+    #expect(restored.modifiedAt == 1_000)
 }
 
 @Test func reopeningCatalogPreservesFolderScopeAndInterruptedState() throws {

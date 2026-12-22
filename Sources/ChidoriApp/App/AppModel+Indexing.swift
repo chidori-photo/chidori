@@ -210,6 +210,8 @@ extension AppModel {
                 return .notUnderRoot
             case .noFoldersSelected, .rootFolderSelected:
                 return .invalidSelection
+            case .folderMissing:
+                return .folderMissing
             }
         }
         if let indexing = error as? IndexingError {

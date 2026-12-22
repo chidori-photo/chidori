@@ -21,7 +21,8 @@ public enum RescanPolicy: Equatable, Sendable {
 /// backfills of unchanged items are not counted as updates.
 /// `addedSubfolderCount` counts child folders registered for the first time, and
 /// `updatedSubfolderCount` those whose name changed only in case or Unicode form
-/// or whose second spelling appeared or went away.
+/// or whose second spelling appeared or went away, and those that were missing
+/// and came back. `missingSubfolderCount` counts those that became missing.
 public struct RescanReport: Equatable, Sendable {
     public let folderID: Int64
     public let addedItemCount: Int
@@ -30,6 +31,10 @@ public struct RescanReport: Equatable, Sendable {
     public let adoptedRenameMoveCount: Int
     public let addedSubfolderCount: Int
     public let updatedSubfolderCount: Int
+    public let missingSubfolderCount: Int
+    /// Whether the folder itself is gone. It and everything inside it was marked
+    /// missing, and all counts are 0.
+    public let isFolderMissing: Bool
 
     /// Whether the rescan changed anything the folder's contents show.
     public var itemsChanged: Bool {
@@ -37,11 +42,15 @@ public struct RescanReport: Equatable, Sendable {
             || updatedItemCount > 0
             || newlyMissingItemCount > 0
             || adoptedRenameMoveCount > 0
+            || isFolderMissing
     }
 
     /// Whether the rescan changed anything the folder list shows.
     public var subfoldersChanged: Bool {
-        addedSubfolderCount > 0 || updatedSubfolderCount > 0
+        addedSubfolderCount > 0
+            || updatedSubfolderCount > 0
+            || missingSubfolderCount > 0
+            || isFolderMissing
     }
 
     public init(
@@ -51,7 +60,8 @@ public struct RescanReport: Equatable, Sendable {
         newlyMissingItemCount: Int,
         adoptedRenameMoveCount: Int,
         addedSubfolderCount: Int,
-        updatedSubfolderCount: Int
+        updatedSubfolderCount: Int,
+        missingSubfolderCount: Int
     ) {
         self.folderID = folderID
         self.addedItemCount = addedItemCount
@@ -60,5 +70,20 @@ public struct RescanReport: Equatable, Sendable {
         self.adoptedRenameMoveCount = adoptedRenameMoveCount
         self.addedSubfolderCount = addedSubfolderCount
         self.updatedSubfolderCount = updatedSubfolderCount
+        self.missingSubfolderCount = missingSubfolderCount
+        isFolderMissing = false
+    }
+
+    /// The report of a folder that is gone.
+    public init(missingFolderID: Int64) {
+        folderID = missingFolderID
+        addedItemCount = 0
+        updatedItemCount = 0
+        newlyMissingItemCount = 0
+        adoptedRenameMoveCount = 0
+        addedSubfolderCount = 0
+        updatedSubfolderCount = 0
+        missingSubfolderCount = 0
+        isFolderMissing = true
     }
 }

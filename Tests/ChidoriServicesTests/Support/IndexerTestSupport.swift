@@ -177,6 +177,21 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
         return result.sorted { $0.name < $1.name }
     }
 
+    /// Finds what the parent's listing shows, unless listing the path itself
+    /// says that it is gone.
+    func entryKind(atPath path: String) throws -> FileEntryKind? {
+        lock.withLock {
+            switch failures[path] {
+            case .notFound: return nil
+            case .notDirectory: return .regularFile
+            default: break
+            }
+            let slash = path.lastIndex(of: "/") ?? path.startIndex
+            let name = path[path.index(after: slash)...]
+            return entries[String(path[..<slash])]?.first { $0.name == name }?.kind
+        }
+    }
+
     var listedPaths: [String] {
         lock.lock()
         defer { lock.unlock() }
@@ -351,6 +366,10 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
 
     func recordFolderFailure(folderID: Int64, failure: FolderFailure) throws -> Set<Int64> {
         try base.recordFolderFailure(folderID: folderID, failure: failure)
+    }
+
+    func markFolderMissing(folderID: Int64) throws -> Set<Int64> {
+        try base.markFolderMissing(folderID: folderID)
     }
 
     func upsertFolder(
@@ -528,7 +547,7 @@ func queueFolders(_ catalog: TestCatalog, _ folderIDs: [Int64]) throws -> IndexJ
 
 func makeIndexer(
     catalog: TestCatalog,
-    fileSystem: TestFileSystem,
+    fileSystem: any FileSystem,
     decoder: any ImageDecoder,
     mountResolver: (any VolumeMountResolver)? = nil,
     connection: (any VolumeConnection)? = nil,
@@ -536,6 +555,7 @@ func makeIndexer(
     batchSize: Int = 200,
     maxReads: Int = 1,
     contentHasher: any ContentHasher = NoopContentHasher(),
+    clock: any CatalogClock = FixedClock(value: 5_000),
     reader: NASReader? = nil
 ) -> CatalogIndexer {
     let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? TestMountResolver(
@@ -548,7 +568,7 @@ func makeIndexer(
         decoder: decoder,
         connection: connection ?? FakeVolumeConnection(mountResolver: resolvedMountResolver),
         contentHasher: contentHasher,
-        clock: FixedClock(value: 5_000),
+        clock: clock,
         randomSeed: 7,
         batchSize: batchSize,
         reader: reader ?? NASReader(maxReads: maxReads)

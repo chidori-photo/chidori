@@ -25,12 +25,9 @@ enum ColorLabelText {
         return "\(name(for: label)) label"
     }
 
-    static func folderDetail(
-        indexState: IndexState,
-        label: ChidoriDomain.Label?
-    ) -> String {
-        let state = LibrarySummaryText.folderStateText(indexState)
-        guard let label else {
+    static func folderDetail(_ folder: Folder) -> String {
+        let state = LibrarySummaryText.folderStateText(folder)
+        guard let label = folder.colorLabel else {
             return state
         }
         return "\(state) · \(labelText(for: label))"

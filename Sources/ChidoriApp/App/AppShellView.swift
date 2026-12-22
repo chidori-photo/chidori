@@ -230,6 +230,10 @@ enum LibrarySummaryText {
         }
     }
 
+    static func folderStateText(_ folder: Folder) -> String {
+        folder.isMissing ? "Missing" : folderStateText(folder.indexState)
+    }
+
     static func folderStateText(_ state: IndexState) -> String {
         switch state {
         case .notIndexed:

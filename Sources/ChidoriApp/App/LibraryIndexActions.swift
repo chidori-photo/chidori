@@ -23,7 +23,10 @@ struct LibraryIndexActions: Equatable {
         switch (coverage.indexedFolderCount > 0, hasRemaining) {
         case (false, _):
             primary = .chooseFolders
-            more = [.indexEverything]
+            // Missing folders may be back, also when nothing is indexed.
+            more = coverage.canCheckForChanges
+                ? [.checkForChanges, .indexEverything]
+                : [.indexEverything]
         case (true, true):
             primary = .chooseFolders
             more = [.checkForChanges, .indexRemaining, .reindexEverything]

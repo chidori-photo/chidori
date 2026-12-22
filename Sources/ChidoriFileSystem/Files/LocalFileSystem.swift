@@ -1,11 +1,12 @@
+import Darwin
 import Foundation
 import ChidoriServices
 
 /// Read-only filesystem adapter backed by `FileManager`.
 ///
 /// This type exposes only directory listing and metadata reads. It has no
-/// APIs that write, move or modify originals (system invariant S1). Listings can
-/// block, so they must go through `NASReader`.
+/// APIs that write, move or modify originals (system invariant S1). All calls
+/// can block, so they must go through `NASReader`.
 public struct LocalFileSystem: FileSystem, Sendable {
     public init() {}
 
@@ -95,6 +96,29 @@ public struct LocalFileSystem: FileSystem, Sendable {
         }
         entries.sort { $0.name < $1.name }
         return entries
+    }
+
+    /// Looks up one name with `lstat`, which doesn't follow a symlink.
+    ///
+    /// Only `ENOENT` means that nothing is there. `ENOTDIR`, for example, is
+    /// about a folder above the name, so it is thrown like any other error.
+    public func entryKind(atPath path: String) throws -> FileEntryKind? {
+        var info = stat()
+        guard lstat(path, &info) == 0 else {
+            let code = errno
+            guard code != ENOENT else {
+                return nil
+            }
+            throw Self.mapError(NSError(domain: NSPOSIXErrorDomain, code: Int(code)))
+        }
+        // The file type is a number in some of the mode's bits, so compare it
+        // instead of testing single bits.
+        switch info.st_mode & S_IFMT {
+        case S_IFDIR: return .directory
+        case S_IFREG: return .regularFile
+        case S_IFLNK: return .symlink
+        default: return .other
+        }
     }
 
     private static func kind(from values: URLResourceValues) -> FileEntryKind? {

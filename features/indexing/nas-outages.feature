@@ -31,7 +31,7 @@ Feature: NAS outages during indexing
 
   @services
   Scenario: A folder counts as bad while the NAS answers
-    Given a folder that can't be read
+    Given a folder that is there but can't be read
     When a file that was read before can still be read from the NAS
     Then only that folder is shown as failed
     And neither a deleted file nor the bad folder's own files decide this

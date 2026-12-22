@@ -10,6 +10,9 @@ public enum IndexSubtreeError: Error, Equatable, Sendable {
     case notUnderRoot
     /// A selected folder is the root folder itself.
     case rootFolderSelected
+    /// A selected folder, or one above it, is marked missing. It must be found
+    /// again before it can be indexed.
+    case folderMissing
 }
 
 /// Use case: register one or more chosen subfolders under the single root and
@@ -34,8 +37,8 @@ public struct ChooseIndexSubtrees: Sendable {
     /// with different case or normalization spelling, the stored spelling is
     /// reused so repeated selections with case-variant input succeed in any
     /// order.
-    /// - Throws: `IndexSubtreeError` for empty, root-only, cross-volume or
-    ///   outside-root selections, `CatalogError.rootFolderNotFound` without a
+    /// - Throws: `IndexSubtreeError` for empty, root-only, cross-volume, missing
+    ///   or outside-root selections, `CatalogError.rootFolderNotFound` without a
     ///   root, `CatalogError.indexJobAlreadyActive` when a job is already
     ///   active, the writer's typed errors, or `CatalogError.invalidStoredData`
     ///   when the root volume row is missing.
@@ -94,6 +97,9 @@ public struct ChooseIndexSubtrees: Sendable {
                 components.append(component)
                 let candidate = try RelativePath(components.joined(separator: "/"))
                 if let existing = byCanonical[candidate.canonicalKey] {
+                    guard !existing.isMissing else {
+                        throw IndexSubtreeError.folderMissing
+                    }
                     // Reuse the stored spelling for existing ancestors so a
                     // case-variant selection resolves to the same folder row.
                     let storedComponents = Self.scalarComponents(existing.path.displayPath)

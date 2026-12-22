@@ -9,10 +9,7 @@ enum LibraryFolderOutline {
                 id: row.folder.id,
                 parentID: row.folder.parentID,
                 title: row.folder.displayName,
-                detail: ColorLabelText.folderDetail(
-                    indexState: row.folder.indexState,
-                    label: row.folder.colorLabel
-                )
+                detail: ColorLabelText.folderDetail(row.folder)
             )
         })
     }
@@ -105,9 +102,13 @@ struct FolderContentsView: View {
                     if contents.folder.indexState != .notIndexed {
                         partialCoverageBanner
                     }
-                    stateNotice(contents.folder)
-                    activeJobNotice(for: contents.folder.indexState)
-                    if contents.folder.indexState != .notIndexed {
+                    if contents.folder.isMissing {
+                        missingNotice
+                    } else {
+                        stateNotice(contents.folder)
+                        activeJobNotice(for: contents.folder.indexState)
+                    }
+                    if Self.showsItems(of: contents) {
                         itemList(contents)
                     }
                 }
@@ -129,6 +130,19 @@ struct FolderContentsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+    }
+
+    /// A folder that was never indexed isn't shown as an empty one, and neither
+    /// is a missing one that has no items.
+    static func showsItems(of contents: FolderContents) -> Bool {
+        contents.folder.isMissing
+            ? !contents.snapshot.isEmpty
+            : contents.folder.indexState != .notIndexed
+    }
+
+    /// Indexing reads the folder on the NAS, so a missing one can't be indexed.
+    static func canIndex(_ folder: Folder) -> Bool {
+        folder.indexState != .indexing && !folder.isMissing
     }
 
     private func browserErrorBanner(_ error: AppModel.BrowserError) -> some View {
@@ -201,11 +215,11 @@ struct FolderContentsView: View {
                     .truncationMode(.middle)
             }
             Spacer()
-            Text(LibrarySummaryText.folderStateText(contents.folder.indexState))
+            Text(LibrarySummaryText.folderStateText(contents.folder))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel(
-                    "Folder state: \(LibrarySummaryText.folderStateText(contents.folder.indexState))"
+                    "Folder state: \(LibrarySummaryText.folderStateText(contents.folder))"
                 )
             ColorLabelMenu(
                 label: contents.folder.colorLabel,
@@ -216,7 +230,7 @@ struct FolderContentsView: View {
                 }
             )
             FolderSortMenu(model: model)
-            if contents.folder.indexState != .indexing {
+            if Self.canIndex(contents.folder) {
                 let isNew = contents.folder.indexState == .notIndexed
                 // Indexing the root folder reads everything.
                 let isRoot = contents.folder.isRoot
@@ -253,6 +267,15 @@ struct FolderContentsView: View {
                 .background(.quaternary.opacity(0.25), in: Rectangle())
                 .accessibilityLabel("Partial coverage. Results and counts cover indexed folders only.")
         }
+    }
+
+    private var missingNotice: some View {
+        let message = "Missing. This folder is no longer on the NAS. Its items and color labels are kept in case it comes back."
+        return Text(message)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .padding(16)
+            .accessibilityLabel(message)
     }
 
     @ViewBuilder
@@ -437,6 +460,14 @@ struct FolderContentsView: View {
 #Preview("Not indexed folder") {
     FolderContentsView(
         model: PreviewFixtures.makeModel(selection: .archive, includePartialFolders: true),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: true)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Missing folder") {
+    FolderContentsView(
+        model: PreviewFixtures.makeModel(selection: .missingFolder, includePartialFolders: true),
         snapshot: PreviewFixtures.snapshot(includePartialFolders: true)
     )
     .frame(width: 1000, height: 720)

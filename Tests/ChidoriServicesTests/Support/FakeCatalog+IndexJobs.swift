@@ -163,7 +163,7 @@ extension FakeCatalog {
         return updatedFolders
     }
 
-    private func hasItems(inFolder folderID: Int64) -> Bool {
+    func hasItems(inFolder folderID: Int64) -> Bool {
         storedMediaItems.values.contains { $0.folderID == folderID }
     }
 
