@@ -28,6 +28,13 @@ Feature: Releases
     Then it is installed without a backup
 
   @scripts
+  Scenario: Releasing without choosing a number
+    Given the newest version is 0.0.9
+    When I release without a number
+    Then version 0.0.10 is installed
+    And releasing again without a new commit installs nothing
+
+  @scripts
   Scenario: Something isn't ready for a release
     When I release from a changed checkout, or from a commit that isn't the latest main
     Or with a version that isn't newer than every earlier one
