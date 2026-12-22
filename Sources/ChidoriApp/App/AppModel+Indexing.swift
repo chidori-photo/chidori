@@ -29,7 +29,22 @@ extension AppModel {
     /// Queues and runs the folders that couldn't be read.
     func retryFailedFolders() async {
         await runIndexing { environment in
-            _ = try environment.chooseIndexScope.executeFailed()
+            guard try environment.chooseIndexScope.executeFailed() != nil else {
+                // Nothing to try again, so only reload what is shown.
+                throw CancellationError()
+            }
+            return nil
+        }
+    }
+
+    /// Queues and runs one folder that couldn't be read, and what was skipped
+    /// inside it.
+    func retryFolder(_ folderID: Int64) async {
+        await runIndexing { environment in
+            guard try environment.chooseIndexScope.executeFailed(onlyFolderID: folderID) != nil else {
+                // Nothing to try again, so only reload what is shown.
+                throw CancellationError()
+            }
             return nil
         }
     }

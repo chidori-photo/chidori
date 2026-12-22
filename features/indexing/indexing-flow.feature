@@ -100,6 +100,33 @@ Feature: Start and control indexing
     And the status bar offers Resume Indexing and Abandon Indexing
 
   @ui
+  Scenario Outline: A folder that couldn't be read says why
+    Given indexing finished, but one folder couldn't be read because <reason>
+    When I open that folder
+    Then I see the reason and what to do about it, not that I should index it
+    And the folder list and VoiceOver say that it couldn't be read
+    And photos that were indexed earlier are still shown
+
+    Examples:
+      | reason                            |
+      | I have no permission to open it   |
+      | it is damaged                     |
+      | the NAS took too long to answer   |
+
+  @ui
+  Scenario: I can try one folder again
+    Given two folders couldn't be read, and I solved the problem of one
+    When I open that one and choose Try Again
+    Then only that folder and what is inside it are read
+    And the other one still says that it couldn't be read
+
+  @ui
+  Scenario: I can open a folder from the list of problems
+    Given the status bar's Details list a folder that couldn't be read
+    When I double-click it, press Return on it or choose Show
+    Then Details close and that folder opens
+
+  @ui
   Scenario: Failed folders are shown and can be retried
     Given indexing finished, but one folder couldn't be read
     Then the status bar says that a folder couldn't be read

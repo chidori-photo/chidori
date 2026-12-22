@@ -159,7 +159,10 @@ struct LibraryStatusBar: View {
         .accessibilityLabel("Index Details")
         .accessibilityHint("Shows folder counts and problems.")
         .popover(isPresented: $isShowingDetails, arrowEdge: .bottom) {
-            LibraryStatusDetails(coverage: coverage, volumeStatus: snapshot.volumeStatus)
+            LibraryStatusDetails(coverage: coverage, volumeStatus: snapshot.volumeStatus) { folderID in
+                isShowingDetails = false
+                Task { await model.selectFolder(folderID) }
+            }
         }
         if let status {
             ForEach(status.controls, id: \.self) { control in
@@ -321,6 +324,7 @@ private struct StatusMessage<Actions: View>: View {
 struct LibraryStatusDetails: View {
     let coverage: IndexCoverage
     let volumeStatus: VolumeStatus?
+    let onShowFolder: (Int64) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -335,7 +339,7 @@ struct LibraryStatusDetails: View {
             }
             .font(.callout)
             if !coverage.failedFolders.isEmpty {
-                FailedFoldersView(folders: coverage.failedFolders)
+                FailedFoldersView(folders: coverage.failedFolders, onShow: onShowFolder)
             }
             if !coverage.nameConflicts.isEmpty {
                 NameConflictsView(conflicts: coverage.nameConflicts)
@@ -384,7 +388,7 @@ struct LibraryStatusDetails: View {
         nameConflicts: PreviewFixtures.nameConflicts()
     )
     if let snapshot = model.currentSnapshot, let coverage = snapshot.coverage {
-        LibraryStatusDetails(coverage: coverage, volumeStatus: snapshot.volumeStatus)
+        LibraryStatusDetails(coverage: coverage, volumeStatus: snapshot.volumeStatus) { _ in }
     }
 }
 #endif

@@ -58,7 +58,7 @@ Neutral graphite chrome with a single system-blue live state; photographs, the f
 **The Tabular Count Rule.** Every count, date, dimension, rating value and frame number is set in tabular numerals; a live-updating number never changes width.
 
 ## Layout
-One macOS window, one Library workspace. Structure follows Lightroom Classic's Library module: a top toolbar carries the root path, index coverage, NAS status and sort, with search and filter controls joining it in v0.2; a left pane holds the folder tree with Not indexed / stale states and the keyword tree (folder and keyword counts arrive in v0.2); the center holds a dense uniform thumbnail grid with the folder title, sort control and coverage, subfolder tiles before media items; a right pane holds color labels, rating, keywords and metadata; a filmstrip runs along the bottom and mirrors grid selection. Exact column counts, pane widths, spacing rhythm and breakpoints are **[to be resolved during implementation]**.
+One macOS window, one Library workspace. Structure follows Lightroom Classic's Library module: a top toolbar carries the root path, index coverage, NAS status and sort, with search and filter controls joining it in v0.2; a left pane holds the folder tree with Not indexed / stale states and the keyword tree (folder and keyword counts arrive in v0.2); the center holds a dense uniform thumbnail grid with the folder title, sort control and coverage, subfolder tiles before media items, or one large photo in Loupe view (M4); a right pane holds color labels, rating, keywords and metadata; a filmstrip runs along the bottom and mirrors grid selection. Exact column counts, pane widths, spacing rhythm and breakpoints are **[to be resolved during implementation]**.
 
 Directional invariants:
 - Panes dock side by side and resize or collapse; panels never float over the grid or hide the photos.
@@ -102,6 +102,6 @@ Standard macOS control geometry with small corner radii on inputs, buttons and p
 - **Don't** use color alone to carry a label, rating, selection or state, and never tint, overlay or draw chrome over a photo.
 - **Don't** add ambient motion, scroll effects, bouncy easing or decorative transitions beyond native macOS behavior.
 - **Don't** use modals for inline labeling tasks that need no interruption or protected focus.
-- **Don't** introduce Lightroom's Develop module, an editing workspace or any advanced editing UI; crop stays a mode and Quick Develop stays a simple panel.
+- **Don't** introduce Lightroom's Develop module, an editing workspace or any advanced editing UI; crop stays a mode.
 - **Don't** let chrome outshine the photos or use chrome colors that compete with the five label hues.
 - **Don't** show exact tokens, colors or fonts as final until they are resolved in implementation and captured by a re-run of `/impeccable document`.

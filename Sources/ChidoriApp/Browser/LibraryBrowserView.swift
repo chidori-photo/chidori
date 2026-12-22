@@ -112,8 +112,12 @@ struct FolderContentsView: View {
                     if contents.folder.isMissing {
                         missingNotice
                     } else {
-                        stateNotice(contents)
-                        activeJobNotice(for: contents.folder.indexState)
+                        if let failure = contents.folder.failure {
+                            failureNotice(failure, in: contents)
+                        } else {
+                            stateNotice(contents)
+                        }
+                        activeJobNotice(for: contents.folder)
                     }
                     if Self.showsItems(of: contents) {
                         itemList(contents)
@@ -144,9 +148,10 @@ struct FolderContentsView: View {
     }
 
     /// A folder that was never indexed isn't shown as an empty one, and neither
-    /// is a missing one that has no items. It may still show items of subfolders.
+    /// is one without items that is missing or couldn't be read. Any of them may
+    /// still show items of subfolders.
     static func showsItems(of contents: OpenFolderContents) -> Bool {
-        if contents.folder.isMissing || showsOnlySubfolders(contents) {
+        if contents.folder.isMissing || contents.folder.failure != nil || showsOnlySubfolders(contents) {
             return !contents.snapshot.isEmpty
         }
         return contents.folder.indexState != .notIndexed
@@ -212,13 +217,14 @@ struct FolderContentsView: View {
     }
 
     @ViewBuilder
-    private func activeJobNotice(for state: IndexState) -> some View {
+    private func activeJobNotice(for folder: Folder) -> some View {
         // A folder that is itself indexing has no action button to explain.
-        if let coverage = snapshot.coverage, state != .indexing,
+        if let coverage = snapshot.coverage, folder.indexState != .indexing,
            coverage.hasUserJob || (coverage.hasActiveJob && model.isIndexing) {
-            let message = model.isIndexing
-                ? "Indexing is in progress. Index this folder after the active job finishes."
-                : "Finish or abandon the active index job before indexing this folder."
+            let message = LibrarySummaryText.waitForJobText(
+                isIndexing: model.isIndexing,
+                hasFailed: folder.failure != nil
+            )
             Text(message)
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -261,7 +267,8 @@ struct FolderContentsView: View {
                 }
             )
             FolderSortMenu(model: model)
-            if Self.canIndex(contents.folder) {
+            // A folder that couldn't be read has Try Again below.
+            if Self.canIndex(contents.folder), contents.folder.failure == nil {
                 let isNew = contents.folder.indexState == .notIndexed
                 // Indexing the root folder reads everything.
                 let isRoot = contents.folder.isRoot
@@ -282,6 +289,26 @@ struct FolderContentsView: View {
                         : "Indexes this folder and its subfolders again."
                 )
             }
+        }
+        .padding(16)
+    }
+
+    private func failureNotice(_ failure: FolderFailure, in contents: OpenFolderContents) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Label(
+                LibrarySummaryText.failureNotice(failure, showsItems: !contents.snapshot.isEmpty),
+                systemImage: "exclamationmark.triangle"
+            )
+            .font(.callout)
+            // Wraps onto more lines instead of being cut off.
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Try Again") {
+                Task { await model.retryFolder(contents.folder.id) }
+            }
+            .disabled(actionsDisabled)
+            .accessibilityLabel("Try Again to Read \(contents.folder.displayName)")
+            .accessibilityHint("Indexes this folder and what was skipped inside it.")
         }
         .padding(16)
     }
@@ -508,6 +535,22 @@ struct FolderContentsView: View {
 #Preview("Not indexed folder") {
     FolderContentsView(
         model: PreviewFixtures.makeModel(selection: .archive, includePartialFolders: true),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: true)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Folder that couldn't be read") {
+    FolderContentsView(
+        model: PreviewFixtures.makeFailedFoldersModel(selection: .archive, failure: .permissionDenied),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: true)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Folder that couldn't be read this time") {
+    FolderContentsView(
+        model: PreviewFixtures.makeFailedFoldersModel(selection: .videos, failure: .timedOut),
         snapshot: PreviewFixtures.snapshot(includePartialFolders: true)
     )
     .frame(width: 1000, height: 720)
