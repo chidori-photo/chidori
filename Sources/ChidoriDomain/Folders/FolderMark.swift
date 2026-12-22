@@ -34,6 +34,8 @@ public struct FolderTreeMarks: Sendable {
         static let notIndexed = Contents(rawValue: 1 << 0)
         static let indexed = Contents(rawValue: 1 << 1)
         static let indexing = Contents(rawValue: 1 << 2)
+        /// Doesn't change any mark; see `hasUnfinished`.
+        static let unfinished = Contents(rawValue: 1 << 3)
 
         init(rawValue: UInt8) {
             self.rawValue = rawValue
@@ -45,14 +47,16 @@ public struct FolderTreeMarks: Sendable {
             case _ where folder.isMissing:
                 self = []
             case .notIndexed:
-                self = .notIndexed
+                self = [.notIndexed, .unfinished]
             case .indexing:
-                self = .indexing
+                self = [.indexing, .unfinished]
             case .indexed:
                 self = .indexed
             case .stale:
                 // It has photos to show, but if it was never finished, not all.
-                self = folder.lastCheckedAt == nil ? [.indexed, .notIndexed] : .indexed
+                self = folder.lastCheckedAt == nil
+                    ? [.indexed, .notIndexed, .unfinished]
+                    : [.indexed, .unfinished]
             }
         }
     }
@@ -72,15 +76,19 @@ public struct FolderTreeMarks: Sendable {
         }
     }
 
-    /// Whether anything in the folder is indexed.
-    public func hasIndexed(in folder: Folder) -> Bool {
-        false
+    private func contents(of folder: Folder) -> Contents {
+        Contents(folder).union(inside[folder.id] ?? [])
     }
 
-    /// Whether anything in the folder was never completely indexed or may have
-    /// changed since.
+    /// Whether anything in the folder is indexed.
+    public func hasIndexed(in folder: Folder) -> Bool {
+        contents(of: folder).contains(.indexed)
+    }
+
+    /// Whether Index Folder has anything left to do in the folder: something was
+    /// never completely indexed, may have changed since, or is being indexed.
     public func hasUnfinished(in folder: Folder) -> Bool {
-        false
+        contents(of: folder).contains(.unfinished)
     }
 
     /// The mark of one folder. It may have been read later than the tree: then its
@@ -96,11 +104,11 @@ public struct FolderTreeMarks: Sendable {
         if folder.indexState == .stale, folder.lastCheckedAt != nil {
             return .needsALook(.mayHaveChanged)
         }
-        let contents = Contents(folder).union(inside[folder.id] ?? [])
+        let contents = contents(of: folder)
         if contents.contains(.indexing) {
             return .indexing
         }
-        if contents == .indexed {
+        if !contents.contains(.notIndexed) {
             return .indexed
         }
         return contents.contains(.indexed) ? .partlyIndexed : .notIndexed

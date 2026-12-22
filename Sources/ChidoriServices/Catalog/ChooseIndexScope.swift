@@ -27,12 +27,12 @@ public struct ChooseIndexScope: Sendable {
         try queue(scope, evenIfNothingChanges: true) { try scope.plan(rootID: $0, folders: $1) }
     }
 
-    /// Queues a whole-root job that only indexes folders still needing work.
+    /// Queues a job that only indexes the folders in `scope` still needing work.
     ///
     /// Already indexed and indexing folders stay untouched. Returns nil without
-    /// queueing when every known folder is already indexed or indexing.
+    /// queueing when every known folder in it is already indexed or indexing.
     public func executeRemaining(_ scope: IndexScope = .everything) throws -> IndexScopePlan? {
-        try queueRemaining(of: .everything)
+        try queueRemaining(of: scope)
     }
 
     /// Queues the folders that couldn't be read, and what was skipped inside
