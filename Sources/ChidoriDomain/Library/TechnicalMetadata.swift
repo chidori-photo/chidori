@@ -16,9 +16,9 @@ public enum PhotoOrientation: Int, CaseIterable, Hashable, Sendable {
 
 /// Whitelisted technical metadata for a still image.
 ///
-/// `captureDate` is milliseconds since the Unix epoch (from EXIF capture date),
-/// or nil when the file has no usable technical date. Width and height are
-/// pixels; negative values cannot be constructed.
+/// `captureDate` is the local clock time at capture (from EXIF), in milliseconds
+/// as if that clock showed UTC, or nil when the file has no usable technical
+/// date. Width and height are pixels; negative values cannot be constructed.
 public struct PhotoMetadata: Hashable, Sendable {
     public let captureDate: Int64?
     public let width: Int?
@@ -46,9 +46,10 @@ public struct PhotoMetadata: Hashable, Sendable {
 
 /// Whitelisted technical metadata for a video container.
 ///
-/// `captureDate` is milliseconds since the Unix epoch when the container
-/// reports one. Duration is milliseconds; codec is a short technical codec
-/// identifier such as `h264`, never user metadata.
+/// `captureDate` is the local clock time at capture, in milliseconds as if that
+/// clock showed UTC, or nil when the container reports none. Duration is
+/// milliseconds; codec is a short technical codec identifier such as `h264`,
+/// never user metadata.
 public struct VideoMetadata: Hashable, Sendable {
     public let captureDate: Int64?
     public let width: Int?

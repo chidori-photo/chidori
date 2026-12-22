@@ -110,7 +110,8 @@ public struct MediaItem: Hashable, Sendable {
         path.lastComponent
     }
 
-    /// Technical capture date in epoch milliseconds, or nil when unavailable.
+    /// The local clock time at capture, in milliseconds as if that clock showed
+    /// UTC, or nil when unavailable.
     public var captureDate: Int64? {
         switch metadata {
         case .photo(let photo):
