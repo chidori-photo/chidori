@@ -178,16 +178,18 @@ extension CatalogDatabase {
             }
         }
         let excludedProvisionalID = removingProvisionalID ?? -1
+        // Looked up by folder, because the index on the whole path leaves out
+        // missing items. All items at one path are in the same folder.
         if try Bool.fetchOne(
             db,
             sql: """
                 SELECT EXISTS(
                     SELECT 1 FROM media_items
-                    WHERE volume_id = ? AND canonical_key = ?
+                    WHERE folder_id = ? AND canonical_key = ?
                       AND id <> ? AND id <> ?
                 )
                 """,
-            arguments: [item.volumeID, item.path.canonicalKey, item.id, excludedProvisionalID]
+            arguments: [item.folderID, item.path.canonicalKey, item.id, excludedProvisionalID]
         ) ?? false {
             throw CatalogError.pathCollision(
                 volumeID: item.volumeID,
