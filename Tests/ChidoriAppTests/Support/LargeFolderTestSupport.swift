@@ -83,7 +83,10 @@ struct LargeFolder {
 
     let model: AppModel
     let environment: AppEnvironment
+    /// Sees the reads of single items, but not those of folder pages.
     let probe: BrowserReadProbe
+    /// Sees the reads of a folder's order and first page.
+    let pageProbe: BrowserReadProbe
     let fileSystem: FakeFileSystem
     let photos: Folder
     let travel: Folder
@@ -107,8 +110,7 @@ struct LargeFolder {
             fileSystem: fileSystem,
             decoder: GatedDecoder(gate: gate),
             hasher: NameHasher(),
-            thumbnailGenerator: thumbnailGenerator,
-            folderPageSize: 2
+            thumbnailGenerator: thumbnailGenerator
         )
         try addLibraryRoot(to: base)
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
@@ -121,8 +123,8 @@ struct LargeFolder {
         photos = try #require(folders.first { $0.path.displayPath == "Library/Photos" })
         travel = try #require(folders.first { $0.path.displayPath == "Library/Travel" })
 
-        // Only reads of single items go through the probe, not folder pages.
         let probe = BrowserReadProbe(base: base.catalogStore)
+        let pageProbe = BrowserReadProbe(base: base.catalogStore)
         let environment = AppEnvironment(
             catalogStore: base.catalogStore,
             folderLocationResolver: base.folderLocationResolver,
@@ -134,7 +136,7 @@ struct LargeFolder {
             getLibrarySnapshot: base.getLibrarySnapshot,
             getLibraryFolders: base.getLibraryFolders,
             getFolderContents: base.getFolderContents,
-            getFolderContentsPage: base.getFolderContentsPage,
+            getFolderContentsPage: GetFolderContentsPage(store: pageProbe, pageSize: 2),
             getMediaItems: GetMediaItems(store: probe),
             setFolderColorLabel: base.setFolderColorLabel,
             setMediaItemColorLabels: base.setMediaItemColorLabels,
@@ -146,6 +148,7 @@ struct LargeFolder {
             thumbnailRequestBuilder: base.thumbnailRequestBuilder
         )
         self.probe = probe
+        self.pageProbe = pageProbe
         self.environment = environment
         model = AppModel(
             openEnvironment: { environment },

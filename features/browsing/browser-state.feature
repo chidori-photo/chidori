@@ -12,6 +12,12 @@ Feature: Remember the last folder, selection and scroll position
     And I don't wait longer than when the library opens on the root folder
 
   @ui
+  Scenario: The selected photo shows its details even when it is out of view
+    Given I left the library with a photo selected far down in a large folder
+    When I open chidori again
+    Then I see the details of that photo
+
+  @ui
   Scenario: The remembered folder is found again after the catalog was rebuilt
     Given I left the library in a folder
     And the catalog was rebuilt and still has that folder
