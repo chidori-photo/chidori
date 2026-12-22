@@ -252,6 +252,39 @@ update_keeps_the_old_version() {
 check "the replaced version is kept with a backup" update_keeps_the_old_version
 check "the GitHub release names the catalog number" called "--notes Catalog v11."
 
+# --- Choosing the version ---------------------------------------------------
+
+start
+land
+run
+check "the first release without a number is 0.0.1" first_release
+
+start 0.0.9
+land
+run
+next_after_installed() { [[ $status == 0 ]] && is_installed 0.0.10 && kept 0.0.9 && is_released 0.0.10; }
+check "without a number, the last part goes up by one" next_after_installed
+before=$(snapshot)
+run
+nothing_new() { [[ $status == 0 && "$(snapshot)" == "$before" && "$(git tag --list | wc -l)" -eq 2 ]] && ! called "just "; }
+check "without a number and without a new commit, nothing is released" nothing_new
+
+# Only a fetch knows this tag. It is newer than the installed version.
+git tag v0.2.3 HEAD~1
+git push --quiet origin v0.2.3
+git tag --delete v0.2.3 >/dev/null
+land
+run
+next_after_tag() { [[ $status == 0 ]] && is_installed 0.2.4; }
+check "without a number, tags on GitHub count too" next_after_tag
+
+land
+FAIL="git push*" run
+before=$(snapshot)
+run
+finishes_without_number() { [[ $status == 0 && "$(snapshot)" == "$before" ]] && is_released 0.2.5 && ! called "just "; }
+check "without a number, a release that wasn't published is finished" finishes_without_number
+
 # --- Refusing ---------------------------------------------------------------
 
 start 0.0.2 0.0.9
@@ -275,7 +308,7 @@ git reset --quiet --hard "$(git ls-remote origin refs/heads/main | cut -f 1)"
 for version in 0.0.9 0.0.8 0.0.1; do
   refuses "$version after 0.0.9" "0.0.9" "$version"
 done
-for version in "" v0.0.10 0.0 0.0.10-beta 0.0.010 ../0.0.10; do
+for version in v0.0.10 0.0 0.0.10-beta 0.0.010 ../0.0.10; do
   refuses "the version '$version'" "three numbers" "$version"
 done
 
