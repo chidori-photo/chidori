@@ -137,6 +137,34 @@ import ChidoriServices
     }
 }
 
+@Test func damagedFolderStopsAJobFromStartingButDoesNotHideIt() throws {
+    let database = try makeDatabase()
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let root = try database.addRootFolder(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+    )
+    let ids = try ["Library/Chosen", "Library/Other"].map { path in
+        try database.upsertFolder(
+            volumeID: root.volumeID,
+            parentID: root.id,
+            path: try RelativePath(path),
+            indexState: .notIndexed
+        ).id
+    }
+    let scope = try IndexScope.folders([ids[0]])
+    let plan = try scope.plan(rootID: root.id, folders: try database.folders())
+    let queued = try database.applyIndexScopePlan(plan, scope: scope)
+    try database.write { db in
+        // A name that doesn't match the path, which only decoding notices.
+        try db.execute(sql: "UPDATE folders SET display_name = 'Wrong' WHERE id = ?", arguments: [ids[1]])
+    }
+
+    #expect(try database.activeIndexJob() == queued)
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.startNextIndexJob()
+    }
+}
+
 @Test func reopeningCatalogPersistsIndexJobsAndFolderStates() throws {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-jobs-\(UUID().uuidString).sqlite")

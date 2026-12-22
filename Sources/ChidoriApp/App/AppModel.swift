@@ -99,6 +99,9 @@ public final class AppModel {
     let openEnvironment: Opener
     let folderPicker: any FolderPicker
     let pollInterval: Duration
+    /// How long the folder list may lag behind the progress counts while a job
+    /// runs. Reading all folders takes much longer than counting them.
+    let folderListInterval: Duration
     let scheduledRescanInterval: Duration
     let scheduledRescanRetryInterval: Duration
     let scheduledRescansEnabled: Bool
@@ -170,6 +173,7 @@ public final class AppModel {
         openEnvironment: Opener? = nil,
         folderPicker: any FolderPicker = OpenPanelFolderPicker(),
         pollInterval: Duration = .milliseconds(400),
+        folderListInterval: Duration = .seconds(5),
         scheduledRescanInterval: Duration = .seconds(24 * 60 * 60),
         scheduledRescanRetryInterval: Duration = .seconds(60),
         scheduledRescansEnabled: Bool = true,
@@ -190,6 +194,7 @@ public final class AppModel {
         }
         self.folderPicker = folderPicker
         self.pollInterval = pollInterval
+        self.folderListInterval = folderListInterval
         self.scheduledRescanInterval = scheduledRescanInterval
         self.scheduledRescanRetryInterval = scheduledRescanRetryInterval
         self.scheduledRescansEnabled = scheduledRescansEnabled

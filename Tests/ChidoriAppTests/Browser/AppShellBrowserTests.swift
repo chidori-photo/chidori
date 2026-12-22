@@ -79,7 +79,11 @@ import ChidoriServices
         decoder: SlowPathDecoder(marker: "Library/Photos")
     )
     try addLibraryRoot(to: environment)
-    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    let model = AppModel(
+        openEnvironment: { environment },
+        pollInterval: .milliseconds(5),
+        folderListInterval: .zero
+    )
     await model.start()
 
     let task = Task { await model.indexEverything() }
@@ -176,7 +180,11 @@ import ChidoriServices
         decoder: SlowPathDecoder(marker: "Library/Photos", delay: 0.3)
     )
     try addLibraryRoot(to: environment)
-    let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
+    let model = AppModel(
+        openEnvironment: { environment },
+        pollInterval: .milliseconds(5),
+        folderListInterval: .zero
+    )
     await model.start()
 
     let indexingTask = Task { await model.indexEverything() }

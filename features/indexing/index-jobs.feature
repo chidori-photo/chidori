@@ -124,3 +124,11 @@ Feature: Persisted resumable index jobs
     Given a catalog whose stored job references a missing folder
     When I read the active job
     Then it is rejected as invalid stored data
+
+  @persistence
+  Scenario: Damaged folder data stops a job from starting, but doesn't hide its progress
+    Given a queued job for one folder
+    And the catalog's data about another folder is damaged
+    When I look at the progress
+    Then I still see the job
+    But starting the job is refused as invalid stored data
