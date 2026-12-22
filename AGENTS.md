@@ -6,7 +6,7 @@ Guidance for coding agents working on chidori, a macOS app for browsing, labelin
 
 - **Touch the maintainer's real data:** `~/Library/Application Support/Chidori`, its caches and backups, `/Applications/Chidori.app`, and the NAS (`/Volumes`, ssh). Read them only when the maintainer asks. How the real setup behaves is in `docs/benchmarks/` and `docs/decisions/`; otherwise ask.
 - **Run `just release`** unless the maintainer asks for a release, or build or open an app with the release's bundle identifier any other way.
-- **Change the contents of a photo or video file,** or edit a migration that a release contains.
+- **Change the contents of a photo or video file,** or edit a migration that a release contains (`git tag --contains <commit>`).
 - **Disturb other agents:** no `git stash`, no `rm -rf` on shared paths, no work in the main checkout or another worktree, no `pkill` or `killall`. Stop only processes you started, by PID.
 - **Weaken a check to make it pass:** don't loosen a threshold or timeout, drop a test or scenario, or re-record a golden file without saying why its output changed. If a check is wrong, say why and stop for the maintainer.
 - **Claim a check passed** without having run it and quoting its result. A subagent's report is a claim, not evidence.
@@ -15,9 +15,7 @@ Guidance for coding agents working on chidori, a macOS app for browsing, labelin
 
 ## One user
 
-chidori has one user, the maintainer, on one Mac with one NAS and one catalog.
-
-- **Choose the simplest thing that works there.** No compatibility, settings or error handling for other people, machines or setups.
+- **Choose the simplest thing that works there.** There is one user, one Mac, one NAS and one catalog: no compatibility, settings or error handling for others.
 - **Never lose the maintainer's work.** The real catalog holds labels added by hand. A catalog change keeps the data: add a migration or, if that is too awkward, a one-off script ([decision 0018](docs/decisions/0018-versions-and-releases.md)).
 - The thumbnail cache can always be rebuilt.
 
@@ -42,7 +40,7 @@ Each fact lives in one file; link to it. Keep these files true in the same chang
 - **Work in your own worktree:** `git fetch origin && git worktree add --no-track -b <branch> worktrees/<slug> origin/main`. If the fetch reports a lock, try again. Use absolute paths when a tool resolves them against the main checkout.
 - **Remove the worktree and branch** once GitHub reports the pull request as merged, never before.
 - **Tests and scripts use temporary folders** for catalogs, caches and backups, and never `UserDefaults.standard`.
-- **`just run`** opens a development build with its own catalog, which all worktrees and the maintainer share. Run it only when a task needs the real window, one at a time, and not on a branch with a new migration, because other builds then refuse that catalog. Ask before resetting it.
+- **`just run`** opens a development build with its own catalog, which all worktrees and the maintainer share. Its folders may be on the NAS. Run it only when the maintainer wants a look at the real window, one at a time, and not on a branch with a new migration, because other builds then refuse that catalog: test migrations on temporary catalogs. Ask before resetting it.
 
 ## Commands
 
@@ -52,9 +50,8 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 |---|---|
 | `just build` | Build (debug) |
 | `just test [--filter <regex>]` | Run the tests, or some of them |
-| `just check` | Build and test everything |
+| `just check` | Build, and run all Swift tests |
 | `just test-scripts` | Test the scripts in `scripts/` |
-| `just lint-workflows` | Lint the GitHub Actions workflows |
 | `just local-check` | Check a pull request's pushed commit in a clean worktree and post the required `Local check` status. Includes `just red-first` with the `behavior` label |
 | `just run` | Open a development build |
 | `just bench-…` | Benchmarks with synthetic data. Record results in `docs/benchmarks/` |
@@ -62,9 +59,8 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 **Sharing the Mac** (18 cores, 64 GB):
 
 - Recipes that build or test wait by themselves for one of three slots, and end with everything they started after a time limit ([docs/CI.md](docs/CI.md#build-slots)). Don't build outside them, check the load yourself or start several at once.
-- Run builds in the foreground. A run that found no slot (status 75) or hit its limit (124) is not a result: report it, or try again later.
+- Run them in the foreground without a terminal (pty), where nothing waits or is limited, and give your tool a longer limit than the recipe has. A run that found no slot (status 75) or hit its limit (124) is not a result: try again later, or report it. If your tool stopped a recipe, end what it left behind by PID: `pgrep -fl <your worktree's path>`.
 - At most 6 subagents per session, better 4, their own included; on battery 2 and no benchmarks. Keep 50 GB of disk free.
-- Tests that fail only while the Mac is busy have a timing assumption. Fix that, not the number.
 
 ## How to work
 
@@ -75,9 +71,9 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 **Tests**
 
 - Test behavior, boundaries, invariants and errors, not wiring. Fakes replace ports only; a new port gets a contract suite for its fake and its real adapter.
-- Wait for a signal or a condition, never for a fixed time.
+- Wait for a signal or a condition, never for a fixed time. A test that fails only while the Mac is busy has a timing assumption: fix that, not the number.
 - Remove each new rule once by hand: a test must fail.
-- A test that can't run here is skipped with its reason, never passed silently.
+- A test that can't run here is skipped with its reason, never passed silently. One that fails is never skipped.
 - UI tests find controls by accessibility role and label.
 - A test file names its feature file at the top; add that when you change it.
 
@@ -95,13 +91,13 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 
 ## Commits and pull requests
 
-- **Commits:** Conventional Commits, one coherent change each, with a body that says why. Each builds and passes its tests, except the leading `test:` commit below. Don't leave finished work uncommitted.
-- **Behavior changes** get the `behavior` label and start with a `test:` commit whose tests compile and fail at run time. Stub with a wrong value or a thrown error; a crash doesn't count. For behavior of scripts, make `just test-scripts` fail first, quote that in the pull request and leave the label off. Renames, formatting, wording, dependency updates and CI tooling are exempt; say so in the pull request.
+- **Commits:** Conventional Commits, one coherent change each, with a body that says why. Each builds and passes its tests, except the leading `test:` commit below. Keep unrelated changes, local settings and generated files out of the branch, and don't leave finished work uncommitted.
+- **Behavior changes,** bug fixes included, get the `behavior` label before `just local-check` runs, and start with a `test:` commit whose tests compile and fail at run time. Stub with a wrong value or a thrown error; a crash doesn't count. For behavior of scripts, make `just test-scripts` fail first, quote that in the pull request and leave the label off. Renames, formatting, wording, dependency updates and CI tooling are exempt; say so in the pull request.
 - **Title:** a Conventional Commit that names one behavior in one sentence. If it needs "and", make it two pull requests.
-- **What needs approval:** once the maintainer has approved a piece of work, you may push its branch, open and update its pull request, and merge it when checks and reviews pass. Ask each time before releasing, deleting data, force-pushing, changing GitHub settings, or touching someone else's branch or pull request. Subagents leave pushing to whoever started them.
-- **Merging:** nobody pushes to `main`. When everything else is done, merge `origin/main` into the branch, push, run `just local-check`, and squash-merge at once, because `main` rejects a branch that is behind. If `main` moved meanwhile, do it once more; if it moves again, tell the maintainer instead of looping. Never post the `Local check` status any other way. Clean up only after GitHub reports the merge.
+- **What needs approval:** once the maintainer has approved a piece of work, you may push its branch, and open and update its pull request. Merge only if the maintainer allowed that, for this work or the whole session, and all checks and reviews pass. Ask each time before closing a pull request, releasing, deleting data, force-pushing, changing GitHub settings, or touching someone else's branch or pull request. Subagents leave pushing to whoever started them.
+- **Merging:** nobody pushes to `main`. When everything else is done, run `git fetch origin && git merge origin/main`, push, run `just local-check`, and squash-merge at once, because `main` rejects a branch that is behind. If `main` moved meanwhile, do it once more; if it moves again, tell the maintainer instead of looping. Never post the `Local check` status any other way. Clean up only after GitHub reports the merge.
 - **Don't stack behavior pull requests.** If one had to be stacked, move its own commits to a new branch from `origin/main` after the first is merged; otherwise the check judges the wrong test.
-- **`CI`** runs on `main` after merging. Don't wait for it; tell the maintainer when it fails.
+- **`CI`** runs on `main` after merging. Don't wait for it, don't add macOS jobs to pull requests, and tell the maintainer when it fails.
 
 ## Review
 
@@ -109,7 +105,7 @@ Get an independent adversarial review from a fresh subagent or session for produ
 
 ## Subagents
 
-Each one that edits code gets its own worktree, the files it owns and these rules in its task. Give work on the same files to one agent, or in sequence. Whoever starts them integrates the work and runs the checks that prove it.
+Each one that edits code gets its own worktree, the files it owns and these rules in its task. Give work on the same files to one agent, or in sequence. Whoever starts them merges their branches, one pull request per behavior, and runs the checks that prove it.
 
 ## Keeping this file short
 
