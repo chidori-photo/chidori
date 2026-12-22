@@ -547,6 +547,12 @@ struct CatalogBackupsTests {
         lab.connection.setReadResult(.gone)
         await backups.backUp()
         #expect(await backups.status().failure == .noPermission)
+
+        // In an outage a folder can seem to be missing.
+        lab.connection.setReadResult(.failed)
+        lab.files.intercept { call, _ in if call == .listFiles { throw CatalogBackupError.folderMissing } }
+        await backups.backUp()
+        #expect(await backups.status().failure == .notConnected)
     }
 
     @Test func withoutAnyKnownFileTheMountDecides() async throws {
