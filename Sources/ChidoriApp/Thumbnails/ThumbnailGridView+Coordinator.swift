@@ -32,6 +32,8 @@ extension ThumbnailGridView {
         private var isApplyingScrollRestore = false
         private var lastScrollRestoreToken: Int?
         private var pendingScrollRestore: BrowserScrollRestore?
+        /// A new view has no size yet and can't scroll to the selection.
+        private var revealsSelectionOnceSized = false
 
         convenience init(model: AppModel, isHorizontal: Bool = false) {
             self.init(model: model, layout: isHorizontal ? .filmstrip : .grid)
@@ -211,6 +213,15 @@ extension ThumbnailGridView {
 
         @objc private func scrollViewFrameDidChange(_ notification: Notification) {
             attemptPendingScrollRestore()
+            if revealsSelectionOnceSized, let collectionView {
+                // Stays at the top if the selection is in view there.
+                let cell = selectedIndexPath.flatMap(collectionView.layoutAttributesForItem(at:))
+                if let cell, collectionView.visibleRect.contains(cell.frame) {
+                    revealsSelectionOnceSized = false
+                } else {
+                    revealSelection(in: collectionView)
+                }
+            }
         }
 
         /// Returns the first visible item and its offset from the clip view's
@@ -345,12 +356,29 @@ extension ThumbnailGridView {
             isApplyingSelection = true
             collectionView.selectionIndexPaths = target
             isApplyingSelection = false
-            if reveal, let selectedIndexPath {
-                collectionView.scrollToItems(
-                    at: [selectedIndexPath],
-                    scrollPosition: isHorizontal ? .centeredHorizontally : .centeredVertically
-                )
+            if reveal {
+                revealSelection(in: collectionView)
             }
+        }
+
+        private func revealSelection(in collectionView: NSCollectionView) {
+            let size = collectionView.enclosingScrollView?.contentView.bounds.size ?? .zero
+            revealsSelectionOnceSized = size.width <= 0 || size.height <= 0
+            guard !revealsSelectionOnceSized, let selectedIndexPath else {
+                return
+            }
+            // In a view that just got its size, the collection view is still as
+            // small as its scroll view, which would then have nothing to scroll.
+            if let content = collectionView.collectionViewLayout?.collectionViewContentSize {
+                collectionView.setFrameSize(NSSize(
+                    width: max(content.width, size.width),
+                    height: max(content.height, size.height)
+                ))
+            }
+            collectionView.scrollToItems(
+                at: [selectedIndexPath],
+                scrollPosition: isHorizontal ? .centeredHorizontally : .centeredVertically
+            )
         }
 
         func collectionView(

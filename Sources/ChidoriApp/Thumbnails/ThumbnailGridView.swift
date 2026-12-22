@@ -78,7 +78,8 @@ struct ThumbnailGridView: NSViewRepresentable {
         )
         flowLayout.minimumInteritemSpacing = 12
         flowLayout.minimumLineSpacing = 12
-        flowLayout.sectionInset = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+        let inset = ThumbnailGridMetrics.gridInset
+        flowLayout.sectionInset = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
         if layout == .filmstrip {
             flowLayout.scrollDirection = .horizontal
             // Keep the 190 pt cell fully inside the 198 pt filmstrip band.
