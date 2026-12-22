@@ -61,6 +61,7 @@ struct ShuffledLibrary {
     let catalog: CatalogDatabase
     let sessions: OrderingSessions
     let gated: GatedShuffleCatalog
+    let writer: RecordingWriter
     let trip: Folder
     let day: Folder
     let other: Folder
@@ -81,8 +82,9 @@ struct ShuffledLibrary {
         day = try folder("Library/Trip/Day", in: trip.id)
         other = try folder("Library/Other", in: root.id)
         gated = GatedShuffleCatalog(base: catalog)
+        writer = RecordingWriter(base: catalog)
         let seeds = LockedList<Void>()
-        sessions = OrderingSessions(catalog: isGated ? gated : catalog, writer: catalog) {
+        sessions = OrderingSessions(catalog: isGated ? gated : catalog, writer: writer) {
             seeds.append(())
             return ShuffleSeed(rawValue: UInt64(999 + seeds.values.count))
         }

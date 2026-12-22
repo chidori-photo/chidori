@@ -64,10 +64,14 @@ func anUnknownLabelOrKindIsReportedAsDamage(change: String, grouping: ShuffleGro
         try db.execute(sql: "UPDATE media_items SET \(change)")
         try db.execute(sql: "PRAGMA ignore_check_constraints = OFF")
     }
-    #expect(throws: CatalogError.invalidStoredData) {
+    func read(checkCancellation: @escaping () throws -> Void) throws {
         _ = try database.shuffleInput(
-            of: Population(folderID: 1), for: .stratified(by: grouping), checkCancellation: {})
+            of: Population(folderID: 1), for: .stratified(by: grouping),
+            checkCancellation: checkCancellation)
     }
+    #expect(throws: CatalogError.invalidStoredData) { try read {} }
+    // A canceled read stops before it gets that far, not only when it sorts.
+    #expect(throws: CancellationError.self) { try read { throw CancellationError() } }
 }
 
 /// `Task.checkCancellation` only works on the thread of its task. GRDB could

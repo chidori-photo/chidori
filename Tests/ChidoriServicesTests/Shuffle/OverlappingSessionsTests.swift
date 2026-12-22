@@ -220,6 +220,46 @@ struct OverlappingSessionsTests {
         #expect(try storedSeed() == nil)
     }
 
+    @Test func theSeedOfACanceledReshuffleIsNotTakenOver() async throws {
+        let reshuffled = start(seed: .new)
+        try await gate.waitForRead(1)
+        reshuffled.cancel()
+        // The canceled one hasn't stopped yet.
+        let next = start()
+        try await library.waitForRequest(2)
+        gate.open()
+
+        await expectCanceled(reshuffled)
+        #expect(try await next.value.session.seed == ShuffleSeed(derivedFromFolder: library.trip.id))
+        #expect(try storedSeed() == nil)
+    }
+
+    /// Nothing is left to cancel then, but the order must not be shown anymore.
+    @Test func aReshuffleThatWasReplacedJustAfterItWasCompleteIsDropped() async throws {
+        gate.open()
+        let seedStored = StalledReads()
+        library.writer.setAfterStoringSeed { try? seedStored.block() }
+        let reshuffled = start(seed: .new)
+        try await seedStored.waitForRead(1)
+        let other = start(Population(folderID: library.other.id))
+        try await library.waitForRequest(2)
+        seedStored.open()
+
+        await expectCanceled(reshuffled)
+        #expect(try await other.value.revision == 1)
+    }
+
+    @Test func closingDuringARefreshThatFindsNothingEndsTheSession() async throws {
+        _ = try await startFirst()
+        let refreshed = refresh(.whileIndexing)
+        try await gate.waitForRead(2)
+        await sessions.close()
+        gate.open()
+
+        #expect(try await refreshed.value == nil)
+        #expect(try await sessions.refresh(.afterChanges) == nil)
+    }
+
     @Test func closingEndsWhatIsStillWorkedOut() async throws {
         _ = try await startFirst()
         let reshuffled = start(seed: .new)

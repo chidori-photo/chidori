@@ -241,6 +241,7 @@ public actor OrderingSessions {
             ?? ShuffleSeed(derivedFromFolder: folderID)
         let session = try newSession(start.population, start.configuration, seed, catalog)
         if start.newSeed != nil {
+            // The last steps of a new session can't be interrupted.
             try Task.checkCancellation()
             try writer.setShuffleSeed(seed, ofFolder: folderID)
         }
