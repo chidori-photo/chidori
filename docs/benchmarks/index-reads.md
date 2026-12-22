@@ -6,7 +6,7 @@ Where indexing spends its time, and which way of reading photo metadata is faste
 
 Command: `just bench-index-read`. It uses synthetic photos unless `CHIDORI_INDEX_FOLDERS` names a file with one `photo count<TAB>absolute folder path` per line.
 
-- It uses the production folder listing, metadata reader and catalog writes, with a temporary catalog and made-up names.
+- It uses the production folder listing, metadata reader and catalog writes, with a temporary catalog and made-up names. Since #106 all reads go through the indexer's `NASReader`; the results below are from before.
 - No photo is read by two settings, because a second read is much faster. Folders are picked at random, with large folders (2,000 photos or more) in the same proportion as in the library, and their photos are split between the settings.
 - The settings run in several rounds in a changing order.
 - It prints only totals and timings, never a path or name, and stops after three folders that can't be listed or 25 unreadable photos in a row.
@@ -51,6 +51,7 @@ The file-sharing settings were checked, not changed. Encryption is off, and the 
 
 ## Conclusions
 
-- Index with 16 reads always in progress, instead of groups of 8. Build it together with #106, with a separate limit for thumbnails, because each single read gets slower.
+- Index with 16 reads always in progress, instead of groups of 8 (built in #106). Thumbnails need a separate limit (#135), because each single read gets slower.
+- The threads of `NASReader` cost about 0.1 ms per photo, measured with synthetic photos on the Mac's own disk on 2026-12-22. That doesn't matter next to 41 ms or more per read from the NAS.
 - Keep letting ImageIO decide what to read.
 - Speed up the network rather than the code if the full run has to be shorter still. A network cable should cut most of the 7 ms per round trip, but wasn't measured.
