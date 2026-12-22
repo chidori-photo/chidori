@@ -39,7 +39,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - **Exit:** smooth scrolling (target 60 fps) and jump-to-position visible within 200 ms at 3.5M items; benchmark numbers recorded; media handling recorded in decision 0001; video extraction benchmarked; volume-ID stability verified; full-library indexing time projected; SMB clutter, Unicode and case behavior recorded; architecture, build and test commands, and decision log current.
 
 ### M1: Catalog and indexer (3–5 weeks)
-**Status:** In progress — `CatalogIndexer`, catalog schema and writes, folder rescans, the SwiftUI app shell, root-folder onboarding, index-scope setup and the browsable folder list are implemented. Live slice tracking is in [issue #16](https://github.com/chidori-photo/chidori/issues/16). Real-library subtree validation passed; a full multi-hour real-library index and the exit criteria below remain open.
+**Status:** In progress — `CatalogIndexer`, catalog schema and writes, folder rescans, the SwiftUI app shell, root-folder onboarding, index-scope setup and the browsable folder list are implemented. Remaining work and its order are tracked in [issue #102](https://github.com/chidori-photo/chidori/issues/102). Validation on one real folder tree passed; the exit criteria below remain open.
 
 - SwiftPM module layout: `ChidoriDomain`, `ChidoriServices`, `ChidoriPersistence`, `ChidoriFileSystem`, `ChidoriImaging`, app target.
 - Schema and migrations: volumes, folders (with index state), media items (photo, video, unsupported), 63-bit non-negative random keys; display paths plus NFC/case-fold comparison keys; one root folder per catalog.
@@ -47,7 +47,8 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - Volume IDs (verify stability on SMB); NAS disconnect detection that never blocks the main thread.
 - Rescan on folder open plus scheduled rescan; quick content hash for rename and move detection (size and modification-time pre-check, sampled hash, duplicate-content collision handling; folder-open rescan defers hashing so opening a folder never blocks).
 - Progress/coverage panel for indexing showing indexed, queued and not-indexed folders and remaining work; partial results stay browsable while indexing continues; partial-coverage indicator wherever counts or results could look complete.
-- **Exit:** a full index of the real library completes, survives being interrupted, and picks up external changes; partial results can be browsed while indexing; unindexed folders are visibly Not indexed and can be indexed later without masquerading as empty; disconnecting and reconnecting the NAS is detected without hanging or a false "missing" state.
+- Folder tree that finds subfolders as folders are expanded, shows for each folder whether everything inside it is indexed, and lets the user index folders from there ([issue #158](https://github.com/chidori-photo/chidori/issues/158)).
+- **Exit:** the groups of folders the user chooses, with up to 10,000 photos in one folder, index completely, survive being interrupted, and pick up external changes; partial results can be browsed while indexing; every folder can be reached in the tree before it is indexed, is visibly Not indexed, and can be indexed later without masquerading as empty; disconnecting and reconnecting the NAS is detected without hanging or a false "missing" state.
 
 ### M2: Thumbnails, grid and filmstrip (4–6 weeks)
 **Status:** Complete — thumbnail cache keys/LRU policy, ImageIO/ffmpeg generation, disposable file and cache-index adapters, the `ThumbnailService` actor, and the app's thumbnail request/model/grid/filmstrip wiring are implemented. The grid and filmstrip render from immutable ID snapshots with lazy paging, a bounded decoded-image cache, and a thumbnail size slider; the user-set cache cap is persisted and applied live from macOS Settings. The M2 exit benchmarks pass on synthetic and real-file samples: 40 visible cells fill in 0.87 s cold / 6.0 ms warm on a real-file sample, and a 160-item scroll stays under the 2 MiB cap with peak generation concurrency 8 (see [docs/benchmarks/m2.md](benchmarks/m2.md)).
@@ -158,7 +159,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - Random order and reshuffle: [decision 0008](decisions/0008-random-order.md).
 - Duplicate content and quick fingerprint matching: [decision 0009](decisions/0009-quick-content-hash.md).
 - Thumbnail files, cache index and cache keys: [decisions 0010–0012](decisions/0010-thumbnail-storage.md).
-- Explicit indexing scope and partial-coverage semantics: [decision 0015](decisions/0015-index-scope.md).
+- Explicit indexing scope, partial-coverage semantics, and indexing by group instead of all at once: [decision 0015](decisions/0015-index-scope.md).
 
 ### Open
 Each decision is recorded in `docs/decisions/` by its deadline.
