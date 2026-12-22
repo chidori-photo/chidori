@@ -176,6 +176,93 @@ struct ChosenFolderIndexingTests {
         #expect(try library.folder("Library/A/New/Later").indexState == .indexed)
     }
 
+    /// Reindexing reads every file again, but a rescan only reads new and changed
+    /// ones. So a rescan must not mark the folders of a paused job as done.
+    @Test func rescanLeavesFoldersToPausedReindexing() async throws {
+        let library = try await Library()
+        let a = try library.folder("Library/A")
+        let other = try library.folder("Library/Other")
+        try library.choose(other.id)
+        _ = try await library.indexer.runNextJob()
+        _ = try library.database.markFolderStale(folderID: other.id)
+        try library.choose(a.id)
+        _ = try library.database.startNextIndexJob()
+        _ = try library.database.interruptActiveIndexJob()
+
+        var listings = library.nas.listings.count
+        try await library.indexer.rescanMissingAndStaleFolders()
+        #expect(try library.folder("Library/A").indexState == .stale)
+        #expect(try library.folder("Library/Other").indexState == .indexed)
+        #expect(library.nas.listings.dropFirst(listings) == ["Library/Other"])
+
+        listings = library.nas.listings.count
+        _ = try await library.indexer.runNextJob()
+        #expect(library.nas.listings.dropFirst(listings) == ["Library/A"])
+        #expect(try library.folder("Library/A").indexState == .indexed)
+    }
+
+    /// The folders are found again by opening the folder above them, or by a
+    /// scheduled rescan.
+    @Test(arguments: [RescanPolicy.folderOpen, .scheduled], [IndexJobStatus.queued, .running, .interrupted])
+    func returningFoldersAreLeftToTheActiveJob(policy: RescanPolicy, status: IndexJobStatus) async throws {
+        let library = try await Library()
+        library.nas.addFolders("Library/A/Sub", "Library/A/Sub/Deep")
+        library.nas.addFile("Library/A/Sub/s.jpg")
+        try library.choose(library.folder("Library/A").id)
+        _ = try await library.indexer.runNextJob()
+        let sub = try library.folder("Library/A/Sub")
+        try library.choose(sub.id)
+        if status != .queued {
+            // Without a run, a `running` job is left from a crash.
+            _ = try library.database.startNextIndexJob()
+        }
+        if status == .interrupted {
+            _ = try library.database.interruptActiveIndexJob()
+        }
+        _ = try library.database.markFolderMissing(folderID: sub.id)
+
+        if policy == .folderOpen {
+            try await library.rescan(.folderOpen)
+        } else {
+            try await library.indexer.rescanMissingAndStaleFolders()
+        }
+        for path in ["Library/A/Sub", "Library/A/Sub/Deep"] {
+            #expect(try !library.folder(path).isMissing)
+            #expect(try library.folder(path).indexState == .stale)
+        }
+
+        let listings = library.nas.listings.count
+        _ = try await library.indexer.runNextJob()
+        #expect(library.nas.listings.dropFirst(listings) == ["Library/A/Sub", "Library/A/Sub/Deep"])
+        #expect(try library.folder("Library/A/Sub").indexState == .indexed)
+        #expect(try library.folder("Library/A/Sub/Deep").indexState == .indexed)
+    }
+
+    /// An automatic job only does what was never finished, so nothing else would
+    /// check this folder while the job is paused.
+    @Test func rescanChecksAFolderThatThePausedJobWillSkip() async throws {
+        let library = try await Library()
+        library.nas.addFolders("Library/A/New", "Library/A/New/Sub")
+        try await library.rescan()
+        let new = try library.folder("Library/A/New")
+        let sub = try library.database.upsertFolder(
+            volumeID: new.volumeID,
+            parentID: new.id,
+            path: try RelativePath("Library/A/New/Sub"),
+            indexState: .notIndexed
+        )
+        try library.choose(sub.id)
+        _ = try await library.indexer.runNextJob()
+        _ = try library.database.markFolderStale(folderID: sub.id)
+        _ = try #require(try await library.indexer.queueAutomaticJob())
+        _ = try library.database.startNextIndexJob()
+        _ = try library.database.interruptActiveIndexJob()
+
+        try await library.indexer.rescanMissingAndStaleFolders()
+        #expect(try library.folder("Library/A/New/Sub").indexState == .indexed)
+        #expect(try library.folder("Library/A/New").indexState == .notIndexed)
+    }
+
     @Test func automaticJobLeftRunningByACrashCanBeReplaced() async throws {
         let library = try await Library()
         library.nas.addFolders("Library/A/New")

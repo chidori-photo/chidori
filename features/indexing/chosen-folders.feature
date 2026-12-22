@@ -107,6 +107,20 @@ Feature: New folders inside chosen folders
     Then I see what changed in it
     And indexing stays paused
 
+  @services
+  Scenario Outline: Checking for changes doesn't replace reindexing
+    Given reindexing folders that were completely indexed before is paused
+    When <chidori checks for changes>
+    Then the folders that were still to be reindexed keep waiting
+    And other folders are checked
+    When I resume indexing
+    Then every file in the waiting folders is read again
+
+    Examples:
+      | chidori checks for changes                       |
+      | a scheduled rescan runs                          |
+      | I open the folder above one that is there again  |
+
   @ui
   Scenario: Nothing starts without the NAS
     Given a new folder inside a chosen one is waiting to be indexed
