@@ -94,3 +94,7 @@ bench-m2:
 # Compare ways of reading photo metadata for indexing (release; synthetic by default).
 bench-index-read:
     swift run -c release --force-resolved-versions IndexReadBench
+
+# Time the shuffle strategies with up to 1,000,000 photos (release; synthetic).
+bench-shuffle:
+    swift run -c release --force-resolved-versions ShuffleBench

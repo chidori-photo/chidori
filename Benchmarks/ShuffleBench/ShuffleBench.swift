@@ -1,0 +1,186 @@
+import Darwin
+import Foundation
+import ChidoriDomain
+
+// Shuffle benchmark (decision 0019): how long does each strategy take, and how
+// much memory does it need?
+//
+// Everything is synthetic and in memory; nothing reads the catalog or the NAS.
+// macOS only tells the highest memory use of a whole process, so every
+// measurement runs in a process of its own: this program starts itself again
+// with the measurement as arguments.
+//
+// Set CHIDORI_SHUFFLE_COUNTS to other numbers of photos, separated by commas.
+
+/// How the photos are spread over groups.
+enum Shape: String, CaseIterable {
+    /// About as many groups as each group has photos.
+    case balanced
+    /// One group with 90% of the photos; all others are alone in their group.
+    case skewed
+
+    /// The group of photo `index`, counted from 0.
+    func group(of index: Int, count: Int) -> Int {
+        switch self {
+        case .balanced: index % max(1, Int(Double(count).squareRoot()))
+        case .skewed: max(0, index - count * 9 / 10)
+        }
+    }
+
+    func groupCount(count: Int) -> Int {
+        switch self {
+        case .balanced: max(1, Int(Double(count).squareRoot()))
+        case .skewed: count - count * 9 / 10
+        }
+    }
+}
+
+let strategies: [(name: String, configuration: ShuffleConfiguration)] = {
+    guard let half = ShuffleStrength(0.5), let none = ShuffleStrength(0),
+          let full = ShuffleStrength(1), let two = ShuffleRunLimit(2) else { return [] }
+    return [
+        ("uniform", .uniform),
+        ("stratified", .stratified(by: .folder)),
+        ("weighted 0", .weighted(by: .folder, strength: none)),
+        ("weighted 0.5", .weighted(by: .folder, strength: half)),
+        ("weighted 1", .weighted(by: .folder, strength: full)),
+        ("distributed", .distributed(by: .folder)),
+        ("hierarchical", .hierarchical()),
+        ("weighted 0.5, limit 2", .weighted(by: .folder, strength: half, runLimit: two)),
+    ]
+}()
+
+/// The most memory this process ever used, in MB. On macOS `ru_maxrss` is in
+/// bytes, unlike on Linux.
+func peakMemory() -> Double {
+    var usage = rusage()
+    getrusage(RUSAGE_SELF, &usage)
+    return Double(usage.ru_maxrss) / 1_048_576
+}
+
+func milliseconds(_ duration: Duration) -> Double {
+    let parts = duration.components
+    return Double(parts.seconds) * 1_000 + Double(parts.attoseconds) / 1e15
+}
+
+/// Remembers the longest time between two cancellation checks, which is how long
+/// a canceled shuffle may go on.
+final class LongestPause {
+    private let clock = ContinuousClock()
+    private var last: ContinuousClock.Instant
+    private(set) var pause = Duration.zero
+
+    init() { last = clock.now }
+
+    func check() {
+        let now = clock.now
+        pause = max(pause, now - last)
+        last = now
+    }
+}
+
+func measure(strategy: Int, shape: Shape, count: Int) throws {
+    let (name, configuration) = strategies[strategy]
+    let groupCount = shape.groupCount(count: count)
+
+    // Folder 1 is open; each folder has up to 10 subfolders, so there are about
+    // as many levels as the number of groups has digits.
+    let tree = try ShuffleFolderTree(
+        (1...groupCount).map { id in
+            .init(folderID: Int64(id), parentID: id == 1 ? nil : Int64((id - 2) / 10 + 1))
+        })
+    var items: [ShuffleItem] = []
+    items.reserveCapacity(count)
+    // Steps of a large prime visit all IDs in a scattered order, the worst case
+    // for sorting. The catalog usually returns them sorted.
+    for index in 0..<count {
+        let position = index * 982_451_653 % count
+        items.append(
+            ShuffleItem(
+                id: Int64(position + 1),
+                group: .folder(Int64(shape.group(of: position, count: count) + 1))))
+    }
+
+    let clock = ContinuousClock()
+    let memoryBefore = peakMemory()
+    var prepared: ShuffleInput?
+    let preparing = try clock.measure { prepared = try ShuffleInput(items, in: tree) }
+    guard let input = prepared else { return }
+
+    var times: [Double] = []
+    var memory = 0.0
+    let pause = LongestPause()
+    for run in 0..<5 {
+        var order: [Int64] = []
+        pause.check()
+        let time = try clock.measure {
+            order = try Shuffle.order(
+                of: input, by: configuration, seed: ShuffleSeed(rawValue: UInt64(run)),
+                checkCancellation: pause.check)
+        }
+        pause.check()
+        times.append(milliseconds(time))
+        if run == 0 { memory = peakMemory() - memoryBefore }
+        guard order.count == count else { fatalError("lost photos") }
+    }
+    print(
+        "| \(count) | \(shape.rawValue) | \(name) | "
+            + String(
+                format: "%.1f | %.1f | %.1f | %.1f |", milliseconds(preparing), times.sorted()[2],
+                milliseconds(pause.pause), memory))
+}
+
+/// The rule for an open view, where 1% of the photos are new and 1% are gone.
+func measureUpdate(count: Int) throws {
+    let changed = Int64(count / 100)
+    let established = Array(1...Int64(count))
+    let population = Set((changed + 1)...(Int64(count) + changed))
+    let clock = ContinuousClock()
+    var times: [Double] = []
+    for run in 0..<5 {
+        let time = try clock.measure {
+            _ = try Shuffle.updatedOrder(
+                established, population: population, seed: ShuffleSeed(rawValue: UInt64(run)))
+        }
+        times.append(milliseconds(time))
+    }
+    print("| \(count) | " + String(format: "%.1f |", times.sorted()[2]))
+}
+
+@main
+enum ShuffleBench {
+    static func main() throws {
+        let arguments = CommandLine.arguments
+        if arguments.count == 4, let strategy = Int(arguments[1]),
+            strategies.indices.contains(strategy), let shape = Shape(rawValue: arguments[2]),
+            let count = Int(arguments[3])
+        {
+            return try measure(strategy: strategy, shape: shape, count: count)
+        }
+
+        let counts = (ProcessInfo.processInfo.environment["CHIDORI_SHUFFLE_COUNTS"] ?? "")
+            .split(separator: ",").compactMap { Int($0) }.filter { $0 > 0 }
+        let sizes = counts.isEmpty ? [1_000, 10_000, 100_000, 1_000_000] : counts
+
+        print("Time in ms, median of 5 shuffles. Memory in MB, for sorting and shuffling,")
+        print("without the list of photos passed in.\n")
+        print("| Photos | Groups | Strategy | Sorting the input | Shuffling | Longest pause between cancellation checks | Peak memory |")
+        print("|---:|---|---|---:|---:|---:|---:|")
+        for count in sizes {
+            for shape in Shape.allCases {
+                for strategy in strategies.indices {
+                    fflush(stdout)
+                    let process = Process()
+                    process.executableURL = Bundle.main.executableURL
+                    process.arguments = ["\(strategy)", shape.rawValue, "\(count)"]
+                    try process.run()
+                    process.waitUntilExit()
+                }
+            }
+        }
+        print("\nUpdating an open view (1% new, 1% gone):\n")
+        print("| Photos | ms |")
+        print("|---:|---:|")
+        for count in sizes { try measureUpdate(count: count) }
+    }
+}
