@@ -151,6 +151,109 @@ private func savedState(
     #expect(restored.browserError == nil)
 }
 
+@MainActor
+@Test func restoredSelectionOutOfViewShowsItsDetails() async throws {
+    let library = try await makeBrowserStateLibrary()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let c = try #require(library.itemsByName["c.jpg"])
+    let store = BrowserStateStore.ephemeral(initial: savedState(
+        library: library,
+        folderID: library.photos.id,
+        selectedItemID: c.id,
+        selectedItemCanonicalKey: c.path.canonicalKey
+    ))
+    // Only a.jpg is read with the folder.
+    let environment = copyStateEnvironment(
+        library.environment,
+        getFolderContentsPage: GetFolderContentsPage(
+            store: library.environment.catalogStore,
+            pageSize: 1
+        )
+    )
+    let model = makeBrowserStateModel(environment: environment, store: store)
+
+    await model.start()
+
+    #expect(model.selectedItemID == c.id)
+    #expect(model.folderContents?.loadedItems[c.id] == c)
+}
+
+/// What I did while the saved place was still being restored.
+private enum FolderChange: CaseIterable {
+    case openedAnotherFolder
+    /// The other folder's items are still being read, so the old one is shown.
+    case openingAnotherFolder
+    /// The other folder is shown while the saved one is being read again.
+    case returning
+}
+
+@MainActor
+@Test(arguments: FolderChange.allCases)
+private func openingAFolderDuringTheRestoreShowsNothingOfTheSavedPlace(
+    _ change: FolderChange
+) async throws {
+    let library = try await makeBrowserStateLibrary()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let c = try #require(library.itemsByName["c.jpg"])
+    let anchor = BrowserScrollAnchor(
+        itemID: c.id,
+        itemCanonicalKey: c.path.canonicalKey,
+        offsetX: 0,
+        offsetY: 24
+    )
+    let store = BrowserStateStore.ephemeral(initial: savedState(
+        library: library,
+        folderID: library.photos.id,
+        selectedItemID: c.id,
+        selectedItemCanonicalKey: c.path.canonicalKey,
+        gridScroll: anchor,
+        filmstripScroll: anchor
+    ))
+    let items = BrowserReadProbe(base: library.environment.catalogStore)
+    let pages = BrowserReadProbe(base: library.environment.catalogStore)
+    let environment = copyStateEnvironment(
+        library.environment,
+        getFolderContentsPage: GetFolderContentsPage(store: pages, pageSize: 1),
+        getMediaItems: GetMediaItems(store: items)
+    )
+    let model = makeBrowserStateModel(environment: environment, store: store)
+    let restoreGate = ReadGate()
+    items.afterNextItemsRead { restoreGate.pass() }
+    let starting = Task { await model.start() }
+    await waitUntil { restoreGate.didEnter }
+    #expect(restoreGate.didEnter)
+
+    if change != .openingAnotherFolder {
+        await model.selectFolder(library.root.id)
+    }
+    let pageGate = ReadGate()
+    var opening: Task<Void, Never>?
+    if change != .openedAnotherFolder {
+        let folderID = change == .returning ? library.photos.id : library.root.id
+        pages.afterNextItemsRead { pageGate.pass() }
+        opening = Task { await model.selectFolder(folderID) }
+        await waitUntil { pageGate.didEnter }
+        #expect(pageGate.didEnter)
+    }
+    restoreGate.release()
+    await starting.value
+
+    #expect(model.selectedItemID == nil)
+    #expect(model.folderContents?.loadedItems[c.id] == nil)
+    #expect(model.gridScrollRestore == nil)
+    #expect(model.filmstripScrollRestore == nil)
+
+    pageGate.release()
+    await opening?.value
+    let openedID = change == .returning ? library.photos.id : library.root.id
+    #expect(model.folderContents?.folder.id == openedID)
+    #expect(model.selectedItemID == nil)
+    // The folder I opened is the one that opens next time.
+    await waitUntil { store.load()?.folderID == openedID && store.load()?.selectedItemID == nil }
+    #expect(store.load()?.folderID == openedID)
+    #expect(store.load()?.selectedItemID == nil)
+}
+
 private final class StateSaveRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var storedStates: [PersistedBrowserState] = []

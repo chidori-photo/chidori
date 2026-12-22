@@ -131,6 +131,11 @@ public final class AppModel {
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
     @ObservationIgnored var loadGeneration = 0
+    /// The items and folders that got or lost a color label since the newest
+    /// library load started, by ID. The load may have read them before that, so
+    /// it takes their labels from here.
+    @ObservationIgnored var itemsLabeledDuringLoad: [Int64: MediaItem] = [:]
+    @ObservationIgnored var foldersLabeledDuringLoad: [Int64: Folder] = [:]
     @ObservationIgnored var selectionGeneration = 0
     @ObservationIgnored var currentSnapshot: LibrarySnapshot?
     @ObservationIgnored var pendingFolderOpenRescanID: Int64?

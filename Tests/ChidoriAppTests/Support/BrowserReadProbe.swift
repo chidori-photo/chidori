@@ -1,6 +1,26 @@
+import Dispatch
 import Foundation
 import ChidoriDomain
 import ChidoriServices
+
+/// Blocks a background catalog read until the test releases it, so a test can
+/// choose the order in which two overlapping reads finish.
+final class ReadGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private let semaphore = DispatchSemaphore(value: 0)
+    private var entered = false
+
+    var didEnter: Bool { lock.withLock { entered } }
+
+    func pass() {
+        lock.withLock { entered = true }
+        semaphore.wait()
+    }
+
+    func release() {
+        semaphore.signal()
+    }
+}
 
 /// Records the browser's reads of the whole folder list and of single items,
 /// and can run a hook after one read or make item reads fail. Reads by the
