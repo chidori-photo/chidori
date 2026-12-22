@@ -438,11 +438,22 @@ final class SlowPathDecoder: ImageDecoder, @unchecked Sendable {
 }
 
 final class BatchedSlowDecoder: ImageDecoder, @unchecked Sendable {
+    private let secondBatch = DispatchSemaphore(value: 0)
+
+    /// Lets the files whose names start with "b" be read. Until then the folder
+    /// stays half indexed, however slow this Mac is.
+    func releaseSecondBatch() {
+        secondBatch.signal()
+    }
+
     func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         if path.hasSuffix("slow.jpg") {
             Thread.sleep(forTimeInterval: 10)
-        } else {
-            Thread.sleep(forTimeInterval: 0.003)
+        } else if path.contains("/b") {
+            // Passes the signal on to the next waiting read. A forgotten
+            // release ends by itself.
+            _ = secondBatch.wait(timeout: .now() + 20)
+            secondBatch.signal()
         }
         return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
