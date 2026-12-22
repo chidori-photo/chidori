@@ -16,6 +16,8 @@ public struct ShuffleItem: Hashable, Sendable {
 /// million items that takes 8 MB, where one array or object per group or item
 /// would take many times as much.
 public struct ShuffleInput: Sendable {
+    /// What the groups stand for; nil if there are none.
+    let grouping: ShuffleGrouping?
     /// Sorted by group key, then by ID.
     let itemIDs: [Int64]
     /// Group `g` has the items at `groupStarts[g]..<groupStarts[g + 1]`, and
@@ -31,36 +33,52 @@ public struct ShuffleInput: Sendable {
         let folderOfGroup: [Int]
     }
 
-    /// The input of every strategy except hierarchical. A uniform shuffle ignores
-    /// the groups.
+    /// The input of a uniform shuffle, which has no groups.
     ///
     /// - Parameters:
-    ///   - items: The items to shuffle, in any order.
+    ///   - itemIDs: The items to shuffle, in any order.
     ///   - missingItemIDs: Items whose file is missing. They have no picture to
     ///     show, so they follow at the end instead of taking a group's turns.
     /// - Throws: `ShuffleError.repeatedItem`, also for an item in both lists.
-    public init(
-        _ items: [ShuffleItem],
-        missingItemIDs: [Int64] = []
-    ) throws(ShuffleError) {
+    public init(ungrouped itemIDs: [Int64], missingItemIDs: [Int64] = []) throws(ShuffleError) {
+        // One group with everything.
+        let items = itemIDs.map { ShuffleItem(id: $0, group: .withoutValue) }
         let (sorted, starts) = try Self.sortedByGroup(items, missingItemIDs)
-        itemIDs = sorted.map(\.id)
+        grouping = nil
+        self.itemIDs = sorted.map(\.id)
         groupStarts = starts
         self.missingItemIDs = missingItemIDs.sorted()
         hierarchy = nil
     }
 
-    /// The input of a hierarchical shuffle: every item's group must be
-    /// `.folder` with the ID of its own folder. The other strategies take it too
-    /// and then balance those folders.
+    /// The input of all other strategies.
     ///
-    /// - Throws: `ShuffleError.repeatedItem` or `.itemInUnknownFolder`.
+    /// - Parameters:
+    ///   - items: The items to shuffle, in any order.
+    ///   - grouping: What the items' groups stand for. A key is only a number, so
+    ///     nothing can check that it was made for this grouping. But naming it here
+    ///     lets `Shuffle.order` refuse a configuration with another one.
+    ///   - tree: The open folder and all below it. Only a hierarchical shuffle
+    ///     needs it, with `.folder` as the grouping; others ignore it.
+    ///   - missingItemIDs: As above.
+    /// - Throws: `ShuffleError.repeatedItem` or, for `.folder` with a tree,
+    ///   `.itemInUnknownFolder`.
     public init(
         _ items: [ShuffleItem],
-        missingItemIDs: [Int64] = [],
-        in tree: ShuffleFolderTree
+        groupedBy grouping: ShuffleGrouping,
+        in tree: ShuffleFolderTree? = nil,
+        missingItemIDs: [Int64] = []
     ) throws(ShuffleError) {
         let (sorted, starts) = try Self.sortedByGroup(items, missingItemIDs)
+        self.grouping = grouping
+        itemIDs = sorted.map(\.id)
+        groupStarts = starts
+        self.missingItemIDs = missingItemIDs.sorted()
+
+        guard let tree, grouping == .folder else {
+            hierarchy = nil
+            return
+        }
         var folderOfGroup: [Int] = []
         folderOfGroup.reserveCapacity(starts.count - 1)
         for start in starts.dropLast() {
@@ -70,9 +88,6 @@ public struct ShuffleInput: Sendable {
             }
             folderOfGroup.append(folder)
         }
-        itemIDs = sorted.map(\.id)
-        groupStarts = starts
-        self.missingItemIDs = missingItemIDs.sorted()
         hierarchy = Hierarchy(tree: tree, folderOfGroup: folderOfGroup)
     }
 

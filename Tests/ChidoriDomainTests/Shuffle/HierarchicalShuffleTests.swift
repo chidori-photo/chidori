@@ -19,7 +19,7 @@ private func hierarchicalSchedule(
             items.append(ShuffleItem(id: Int64(items.count + 1), group: .folder(folder.id)))
         }
     }
-    let input = try ShuffleInput(items, in: tree)
+    let input = try ShuffleInput(items, groupedBy: .folder, in: tree)
     let hierarchy = try #require(input.hierarchy)
     var random = SplitMix64(seed: seed)
     var cancellation = CancellationCheck(check)

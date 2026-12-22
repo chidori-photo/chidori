@@ -58,6 +58,19 @@ public enum ShuffleConfiguration: Hashable, Sendable {
     /// of the same folder, without those of its subfolders.
     case hierarchical(runLimit: ShuffleRunLimit? = nil)
 
+    /// The grouping that the input of the shuffle must have; nil for uniform, which
+    /// has none. A hierarchical shuffle also needs the folder tree.
+    public var grouping: ShuffleGrouping? {
+        // One pattern may list several cases if each names the same values.
+        switch self {
+        case .uniform: nil
+        case let .stratified(grouping, _), let .weighted(grouping, _, _),
+            let .distributed(grouping, _):
+            grouping
+        case .hierarchical: .folder
+        }
+    }
+
     /// The version of the rules that turn a seed into an order. It goes up with
     /// every change that alters any order.
     public static let algorithmVersion = 1

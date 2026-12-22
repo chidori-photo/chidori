@@ -100,3 +100,13 @@ func savedConfigurationsWithoutAMeaningAreRefused(text: String) {
     let read = try JSONDecoder().decode([ShuffleSeed].self, from: Data("[18446744073709551615]".utf8))
     #expect(read == [seed])
 }
+
+@Test func configurationsNameTheGroupingTheyNeed() throws {
+    let strength = try #require(ShuffleStrength(0.5))
+    #expect(ShuffleConfiguration.uniform.grouping == nil)
+    #expect(ShuffleConfiguration.stratified(by: .kind).grouping == .kind)
+    #expect(ShuffleConfiguration.weighted(by: .kind, strength: strength).grouping == .kind)
+    #expect(ShuffleConfiguration.distributed(by: .kind).grouping == .kind)
+    // Every level of the tree starts from each item's own folder.
+    #expect(ShuffleConfiguration.hierarchical().grouping == .folder)
+}

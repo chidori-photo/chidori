@@ -42,8 +42,14 @@ private struct Population: CustomTestStringConvertible {
         }
     }
 
-    func input() throws -> ShuffleInput {
-        try ShuffleInput(items, missingItemIDs: missing, in: ShuffleFolderTree(links))
+    /// The kind of input that the configuration needs. All that have groups use
+    /// `.folder`.
+    func input(for configuration: ShuffleConfiguration) throws -> ShuffleInput {
+        if configuration.grouping == nil {
+            return try ShuffleInput(ungrouped: items.map(\.id), missingItemIDs: missing)
+        }
+        return try ShuffleInput(
+            items, groupedBy: .folder, in: ShuffleFolderTree(links), missingItemIDs: missing)
     }
 
     var sortedIDs: [Int64] {
@@ -98,7 +104,6 @@ private func populations() -> [Population] {
 @Test(arguments: populations())
 private func everyPhotoAppearsOnceInARepeatableOrder(population: Population) throws {
     let seed = ShuffleSeed(rawValue: 8)
-    let input = try population.input()
 
     // The same photos and folders, listed in another order.
     var reordered = population
@@ -107,7 +112,6 @@ private func everyPhotoAppearsOnceInARepeatableOrder(population: Population) thr
     try random.shuffle(&reordered.items, in: reordered.items.indices, cancellation: &cancellation)
     try random.shuffle(&reordered.links, in: reordered.links.indices, cancellation: &cancellation)
     reordered.missing.reverse()
-    let reorderedInput = try reordered.input()
 
     // The same groups under other numbers. Only their order counts.
     var renumbered = population
@@ -118,9 +122,11 @@ private func everyPhotoAppearsOnceInARepeatableOrder(population: Population) thr
     renumbered.links = population.links.map {
         .init(folderID: number($0.folderID), parentID: $0.parentID.map(number))
     }
-    let renumberedInput = try renumbered.input()
 
     for configuration in configurations {
+        let input = try population.input(for: configuration)
+        let reorderedInput = try reordered.input(for: configuration)
+        let renumberedInput = try renumbered.input(for: configuration)
         let order = try Shuffle.order(of: input, by: configuration, seed: seed)
         #expect(order.sorted() == population.sortedIDs, "\(configuration)")
         #expect(try Shuffle.order(of: input, by: configuration, seed: seed) == order)
@@ -147,7 +153,7 @@ private func everyPhotoAppearsOnceInARepeatableOrder(population: Population) thr
             }
         return ShuffleItem(id: id, group: year)
     }
-    let input = try ShuffleInput(items)
+    let input = try ShuffleInput(items, groupedBy: .captureYear)
     let seed = ShuffleSeed(rawValue: 1)
     let order = try Shuffle.order(of: input, by: .stratified(by: .captureYear), seed: seed)
     #expect(order.sorted() == Array(1...60))
@@ -163,8 +169,8 @@ private func everyPhotoAppearsOnceInARepeatableOrder(population: Population) thr
     var population = Population("three groups of four")
     population.addFolder(1, in: nil, photos: 0)
     for folder in Int64(2)...4 { population.addFolder(folder, in: 1, photos: 4) }
-    let input = try population.input()
     for configuration in configurations {
+        let input = try population.input(for: configuration)
         var first: [Int64: Int] = [:]
         var last: [Int64: Int] = [:]
         for seed in UInt64(0)..<2_400 {
@@ -181,28 +187,47 @@ private func everyPhotoAppearsOnceInARepeatableOrder(population: Population) thr
     }
 }
 
-@Test func aUniformShuffleIgnoresTheGroups() throws {
-    let seed = ShuffleSeed(rawValue: 6)
-    let grouped = (Int64(1)...100).map { ShuffleItem(id: $0, group: .folder($0 % 7)) }
-    let ungrouped = (Int64(1)...100).map { ShuffleItem(id: $0, group: .withoutValue) }
-    #expect(
-        try Shuffle.order(of: ShuffleInput(grouped), by: .uniform, seed: seed)
-            == Shuffle.order(of: ShuffleInput(ungrouped), by: .uniform, seed: seed))
-}
-
 @Test func missingPhotosDoNotChangeTheOrderOfTheOthers() throws {
     let items = (Int64(1)...50).map { ShuffleItem(id: $0, group: .folder($0 % 7)) }
     let seed = ShuffleSeed(rawValue: 6)
     let configuration = ShuffleConfiguration.stratified(by: .folder)
-    let without = try Shuffle.order(of: ShuffleInput(items), by: configuration, seed: seed)
+    let without = try Shuffle.order(of: ShuffleInput(items, groupedBy: .folder), by: configuration, seed: seed)
     let with = try Shuffle.order(
-        of: ShuffleInput(items, missingItemIDs: Array(100...130)), by: configuration, seed: seed)
+        of: ShuffleInput(items, groupedBy: .folder, missingItemIDs: Array(100...130)),
+        by: configuration, seed: seed)
     #expect(Array(with.prefix(50)) == without)
     #expect(Array(with.suffix(31)) != Array(100...130))
 }
 
+@Test func theInputMustHaveTheGroupingOfTheConfiguration() throws {
+    let items = [ShuffleItem(id: 1, group: .folder(1))]
+    let tree = try ShuffleFolderTree([.init(folderID: 1, parentID: nil)])
+    let byFolder = try ShuffleInput(items, groupedBy: .folder, in: tree)
+    let byTopLevelFolder = try ShuffleInput(items, groupedBy: .topLevelFolder, in: tree)
+    let ungrouped = try ShuffleInput(ungrouped: [1])
+    let strength = try #require(ShuffleStrength(0.5))
+
+    let mismatches: [(ShuffleInput, ShuffleConfiguration)] = [
+        (byFolder, .uniform),
+        (byFolder, .stratified(by: .captureYear)),
+        (byFolder, .weighted(by: .topLevelFolder, strength: strength)),
+        (byTopLevelFolder, .distributed(by: .folder)),
+        // It would balance the top-level folders instead of every level.
+        (byTopLevelFolder, .hierarchical()),
+        (ungrouped, .stratified(by: .kind)),
+        (ungrouped, .hierarchical()),
+    ]
+    for (input, configuration) in mismatches {
+        let error = ShuffleError.groupingMismatch(
+            input: input.grouping, configuration: configuration.grouping)
+        #expect(throws: error, "\(configuration)") {
+            try Shuffle.order(of: input, by: configuration, seed: ShuffleSeed(rawValue: 1))
+        }
+    }
+}
+
 @Test func aHierarchicalShuffleNeedsAFolderTree() throws {
-    let input = try ShuffleInput([ShuffleItem(id: 1, group: .folder(1))])
+    let input = try ShuffleInput([ShuffleItem(id: 1, group: .folder(1))], groupedBy: .folder)
     #expect(throws: ShuffleError.missingFolderTree) {
         try Shuffle.order(of: input, by: .hierarchical(), seed: ShuffleSeed(rawValue: 1))
     }
@@ -214,10 +239,10 @@ private func everyPhotoAppearsOnceInARepeatableOrder(population: Population) thr
     var population = Population("large")
     population.addFolder(1, in: nil, photos: 0)
     for folder in Int64(2)...11 { population.addFolder(folder, in: 1, photos: 2_000) }
-    let input = try population.input()
     let seed = ShuffleSeed(rawValue: 1)
 
     for configuration in configurations {
+        let input = try population.input(for: configuration)
         let all = Counter()
         _ = try Shuffle.order(of: input, by: configuration, seed: seed) { all.calls += 1 }
         #expect(all.calls >= 20_000 / CancellationCheck.interval)
@@ -252,8 +277,9 @@ private func everyPhotoAppearsOnceInARepeatableOrder(population: Population) thr
     let items = folders.flatMap { folder, ids in
         ids.map { ShuffleItem(id: $0, group: .folder(folder)) }
     }
-    let input = try ShuffleInput(
-        items, missingItemIDs: Array(20...24), in: ShuffleFolderTree(links))
+    let grouped = try ShuffleInput(
+        items, groupedBy: .folder, in: ShuffleFolderTree(links), missingItemIDs: Array(20...24))
+    let ungrouped = try ShuffleInput(ungrouped: items.map(\.id), missingItemIDs: Array(20...24))
     let one = try #require(ShuffleRunLimit(1))
     func strength(_ value: Double) throws -> ShuffleStrength { try #require(ShuffleStrength(value)) }
 
@@ -282,7 +308,9 @@ private func everyPhotoAppearsOnceInARepeatableOrder(population: Population) thr
         (.hierarchical(runLimit: one), [1, 7, 14, 6, 3, 12, 13, 11, 2, 9, 5, 10, 4, 8]),
     ]
     for (configuration, expected) in golden {
-        let order = try Shuffle.order(of: input, by: configuration, seed: ShuffleSeed(rawValue: 2_026))
+        let order = try Shuffle.order(
+            of: configuration == .uniform ? ungrouped : grouped, by: configuration,
+            seed: ShuffleSeed(rawValue: 2_026))
         #expect(order == expected + [21, 22, 20, 24, 23], "\(configuration)")
     }
 }

@@ -102,9 +102,14 @@ func measure(strategy: Int, shape: Shape, count: Int) throws {
     }
 
     let clock = ContinuousClock()
+    let itemIDs = items.map(\.id)
     let memoryBefore = peakMemory()
     var prepared: ShuffleInput?
-    let preparing = try clock.measure { prepared = try ShuffleInput(items, in: tree) }
+    let preparing = try clock.measure {
+        prepared = configuration.grouping == nil
+            ? try ShuffleInput(ungrouped: itemIDs)
+            : try ShuffleInput(items, groupedBy: .folder, in: tree)
+    }
     guard let input = prepared else { return }
 
     var times: [Double] = []
