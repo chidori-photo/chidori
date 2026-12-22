@@ -386,17 +386,21 @@ public actor ThumbnailService {
         alreadyCleaning: Bool = false
     ) throws -> Bool {
         // Ask the index every time: another copy of the app may share it.
-        let totalBytes = try cacheIndex.totalBytes()
-        guard budget.needsCleanup(totalBytes: totalBytes, alreadyCleaning: alreadyCleaning) else {
+        guard budget.needsCleanup(
+            totalBytes: try cacheIndex.totalBytes(),
+            alreadyCleaning: alreadyCleaning
+        ) else {
             return false
         }
         // Save recent accesses first, so thumbnails just shown aren't the oldest.
         logFailure(of: "saving access times") {
             try flushPendingAccess(at: max(0, clock.nowMilliseconds()))
         }
+        let oldestEntries = try cacheIndex.oldestEntries(limit: ThumbnailCacheEviction.batchSize)
         let batch = ThumbnailCacheEviction.nextBatch(
-            oldestEntries: try cacheIndex.oldestEntries(limit: ThumbnailCacheEviction.batchSize),
-            totalBytes: totalBytes,
+            oldestEntries: oldestEntries,
+            // Read again: `oldestEntries` drops unreadable rows from the total.
+            totalBytes: try cacheIndex.totalBytes(),
             budget: budget
         )
         guard !batch.isEmpty else {

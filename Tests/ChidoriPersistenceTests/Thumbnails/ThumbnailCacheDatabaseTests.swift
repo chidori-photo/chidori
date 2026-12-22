@@ -234,12 +234,9 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
     #expect(throws: ThumbnailCacheError.invalidStoredData) {
         _ = try database.entry(for: key)
     }
-    #expect(throws: ThumbnailCacheError.invalidStoredData) {
-        _ = try database.oldestEntries(limit: .max)
-    }
 }
 
-@Test func thumbnailCacheDatabaseRejectsEachMalformedFieldVariant() throws {
+@Test func thumbnailCacheDatabaseHandlesEachMalformedFieldVariant() throws {
     enum Mutation {
         case key(String)
         case column(String, any DatabaseValueConvertible)
@@ -271,7 +268,14 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
         let database = try ThumbnailCacheDatabase(path: url.path)
         let queue = try DatabaseQueue(path: url.path)
         let key = try cacheKey(label)
-        try database.upsert(try cacheEntry(key: key, itemID: 1))
+        try database.upsert(try cacheEntry(key: key, itemID: 1, lastAccess: 10))
+        let good = try cacheEntry(
+            key: try cacheKey("good"),
+            itemID: 2,
+            fileSize: 200,
+            lastAccess: 20
+        )
+        try database.upsert(good)
 
         switch mutation {
         case .key(let badKey):
@@ -291,15 +295,75 @@ private func assertThumbnailCacheIndexContract(_ fixture: any ThumbnailCacheInde
                 )
             }
         }
-        #expect(throws: ThumbnailCacheError.invalidStoredData, "entries \(label)") {
-            _ = try database.oldestEntries(limit: .max)
-        }
         if case .column = mutation {
             #expect(throws: ThumbnailCacheError.invalidStoredData, "entry \(label)") {
                 _ = try database.entry(for: key)
             }
         }
+        // The malformed row is the oldest. It is removed and doesn't take the
+        // place of the next one.
+        #expect(try database.oldestEntries(limit: 1) == [good], "entries \(label)")
+        #expect(try database.totalBytes() == 200, "total \(label)")
     }
+}
+
+private struct StubThumbnailGenerator: ThumbnailGenerator {
+    func thumbnailJPEG(
+        atPath path: String,
+        kind: MediaKind,
+        spec: ThumbnailSpec
+    ) async throws -> Data {
+        throw ThumbnailCacheError.storageFailure
+    }
+}
+
+private struct EmptyThumbnailFileStore: ThumbnailFileStore {
+    func readThumbnail(for key: ThumbnailKey) throws -> Data? { nil }
+    func writeThumbnail(_ data: Data, for key: ThumbnailKey) throws {}
+    func removeThumbnail(for key: ThumbnailKey) throws {}
+}
+
+private struct StubClock: CatalogClock {
+    func nowMilliseconds() -> Int64 { 1_000 }
+}
+
+@Test func unreadableOldestEntryDoesNotStopTheCleanup() async throws {
+    let fixture = try DatabaseIndexFixture()
+    defer { fixture.tearDown() }
+    let database = try ThumbnailCacheDatabase(path: fixture.url.path)
+    let unreadable = try cacheKey("unreadable")
+    try database.upsert(try cacheEntry(key: unreadable, itemID: 1, fileSize: 1_000, lastAccess: 0))
+    for number in 1...5 {
+        try database.upsert(
+            try cacheEntry(
+                key: try cacheKey("\(number)"),
+                itemID: Int64(number),
+                fileSize: 100,
+                lastAccess: Int64(number)
+            )
+        )
+    }
+    // 64 characters pass the table's own check, but aren't a hash.
+    try await DatabaseQueue(path: fixture.url.path).write { db in
+        try db.execute(
+            sql: "UPDATE thumbnail_cache SET key = ? WHERE key = ?",
+            arguments: [String(repeating: "z", count: 64), unreadable.hex]
+        )
+    }
+    let service = ThumbnailService(
+        generator: StubThumbnailGenerator(),
+        fileStore: EmptyThumbnailFileStore(),
+        cacheIndex: database,
+        clock: StubClock(),
+        budget: try ThumbnailCacheBudget(highWaterBytes: 10_000, lowWaterBytes: 9_000)
+    )
+
+    try await service.updateBudget(
+        try ThumbnailCacheBudget(highWaterBytes: 450, lowWaterBytes: 400)
+    )
+    // Removing the unreadable entry counts, so only one good entry goes too.
+    #expect(try database.oldestEntries(limit: .max).map(\.itemID) == [2, 3, 4, 5])
+    #expect(try database.totalBytes() == 400)
 }
 
 @Test func thumbnailCacheDatabaseSchemaEnforcesStrictChecks() throws {

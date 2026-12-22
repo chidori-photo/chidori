@@ -177,21 +177,43 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
 
     public func oldestEntries(limit: Int) throws -> [ThumbnailCacheEntry] {
         do {
-            let rows = try dbQueue.read { db in
-                try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT key, item_id, spec_version, spec_format,
-                               spec_max_pixel_size, spec_jpeg_quality_bits,
-                               renderer_version, edit_version, file_size, last_access
-                        FROM thumbnail_cache
-                        ORDER BY last_access ASC, key ASC
-                        LIMIT ?
-                        """,
-                    arguments: [limit]
-                )
+            return try dbQueue.write { db in
+                while true {
+                    // SQLite gives every row of this table a number, `rowid`.
+                    // It identifies a row even if its key is malformed.
+                    let rows = try Row.fetchAll(
+                        db,
+                        sql: """
+                            SELECT rowid, key, item_id, spec_version, spec_format,
+                                   spec_max_pixel_size, spec_jpeg_quality_bits,
+                                   renderer_version, edit_version, file_size, last_access
+                            FROM thumbnail_cache
+                            ORDER BY last_access ASC, key ASC
+                            LIMIT ?
+                            """,
+                        arguments: [limit]
+                    )
+                    var entries: [ThumbnailCacheEntry] = []
+                    entries.reserveCapacity(rows.count)
+                    for row in rows {
+                        do {
+                            entries.append(try Self.decodeEntry(row))
+                        } catch {
+                            // The cache can be rebuilt, so drop the row. If its
+                            // file is still valid, showing it adds a new row.
+                            let rowID: Int64 = row["rowid"]
+                            try db.execute(
+                                sql: "DELETE FROM thumbnail_cache WHERE rowid = ?",
+                                arguments: [rowID]
+                            )
+                        }
+                    }
+                    // Each repeat follows at least one removal, so this ends.
+                    if entries.count == rows.count {
+                        return entries
+                    }
+                }
             }
-            return try rows.map { try Self.decodeEntry($0) }
         } catch let error as ThumbnailCacheError {
             throw error
         } catch {

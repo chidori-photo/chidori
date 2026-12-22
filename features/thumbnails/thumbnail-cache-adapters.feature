@@ -29,7 +29,14 @@ Feature: Thumbnail cache storage adapters
     And one copy waits while the other removes a file and its entry
 
   @persistence
-  Scenario: Corrupt cache index rows fail with a typed error
-    Given a stored thumbnail row with malformed key or version fields
-    When I read the cache index
+  Scenario: Reading a corrupt cache index row fails with a typed error
+    Given a stored thumbnail row with malformed version fields
+    When I read that row
     Then it fails with invalid stored data
+
+  @persistence
+  Scenario: An unreadable entry doesn't stop the cleanup
+    Given the least recently used entry of the cache can't be read
+    When the cache is over its limit
+    Then the unreadable entry is removed
+    And the oldest thumbnails are still removed to stay within the limit

@@ -33,7 +33,8 @@ public protocol ThumbnailCacheIndex: Sendable {
   /// Updates last-access timestamps for several keys in one batched write.
   func touch(keys: [ThumbnailKey], at timestamp: Int64) throws
   /// Returns at most `limit` entries, least recently used first; entries with
-  /// the same access time are ordered by key.
+  /// the same access time are ordered by key. Entries that can't be read are
+  /// removed and the next ones returned instead, so they never block cleanup.
   func oldestEntries(limit: Int) throws -> [ThumbnailCacheEntry]
   /// The summed file size of every entry, including changes made by another
   /// copy of the app that shares this cache.
