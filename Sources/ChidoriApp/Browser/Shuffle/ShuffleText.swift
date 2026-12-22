@@ -78,9 +78,12 @@ enum ShuffleText {
     /// Where a photo is, as seen from the open folder, or nil if it is directly in
     /// it. Without this, photos from different folders would look alike.
     static func subfolder(of item: MediaItem, in folder: Folder) -> String? {
-        let path = item.path.displayPath.split(separator: "/")
-        let folders = path.dropLast().dropFirst(folder.path.displayPath.split(separator: "/").count)
-        return folders.isEmpty ? nil : folders.joined(separator: "/")
+        // Swift counts a "/" and an accent after it as one character, so a name that
+        // starts with an accent would hide the "/". Scalars keep them apart.
+        let path = item.path.displayPath.unicodeScalars.split(separator: "/")
+        let depth = folder.path.displayPath.unicodeScalars.split(separator: "/").count
+        let folders = path.dropLast().dropFirst(depth)
+        return folders.isEmpty ? nil : folders.map { String($0) }.joined(separator: "/")
     }
 
     static let strengthExplanation =
