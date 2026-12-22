@@ -375,7 +375,7 @@ Production catalog storage lives in `ChidoriPersistence/Catalog/Persistence.swif
 - C functions report the reason of an error in the global `errno`. Read it right after the call, before anything else can change it.
 - `fcntl(file, F_NOCACHE, 1)` keeps data out of the Mac's file cache, but still answers from what is already in there. `msync` with `MS_INVALIDATE` drops that first, so reading a backup back really asks the NAS.
 - `CatalogBackups` is an actor whose `backUp()` sets `isRunning` before its first `await`. Without it, a second backup could start while the first one waits.
-- `AppModel.backUpCatalog()` runs the backup in a `Task { }` of its own and awaits its `value`. SwiftUI cancels a `.task` when the window closes, but that doesn't cancel a task it only waits for.
+- `AppModel.backUpCatalog()` runs the backup in a `Task { }` of its own and awaits its `value`. SwiftUI cancels a `.task` when the window closes, but that doesn't cancel a task it only waits for. The model keeps the task, so that choosing another folder can wait for a running backup too.
 
 ## Running external tools with `Process`
 

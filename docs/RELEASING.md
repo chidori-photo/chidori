@@ -80,7 +80,7 @@ The next release gets a number that was never used, here 0.0.4. It keeps the ver
 
 chidori backs up the catalog once a day to the backup folder on the NAS and keeps the five newest. Settings shows the folder and when the last backup was made. If chidori doesn't open or its settings are lost too, look for files named like the one below in the folder you chose. Use one if the catalog is lost or damaged. Changes made after it are lost.
 
-Do this before you use chidori with a new, empty catalog: that one is backed up every day too, and after five days no older backup is left. If you need more time, copy the backup somewhere else first.
+Do this before you use chidori with a new, empty catalog: each of its backups pushes out one of the good ones. That is one a day, and one more whenever you choose the backup folder again or use Back Up Now, so after five days or sooner no older backup is left. If you need more time, copy the backup somewhere else first.
 
 1. In Finder, open the backup folder and choose the newest backup from before the problem. The time in its name is in UTC: `chidori-20270105T190000Z-catalog-v1.sqlite` was made on January 5, 2027 at 19:00 UTC. Leave out files that end in `.unfinished`. The number after `catalog-v` must not be higher than the one in the About window.
 
