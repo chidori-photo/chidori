@@ -12,43 +12,42 @@ Feature: Rescan a folder when it is opened
     And the filesystem work does not run on the main thread
 
   @ui
-  Scenario: Opening an unchanged folder refreshes nothing after the rescan
+  Scenario: The rescan of an unchanged folder doesn't disturb me
     Given an indexed folder with cataloged items
     And nothing changed on disk
     When I open the folder
-    Then the folder list is not read again after the rescan
-    And the grid is not reloaded after the rescan
-    And thumbnails that failed earlier can be requested again
+    Then my selection, scroll position and loaded thumbnails stay as they are when the rescan ends
+    And thumbnails that failed earlier can load again
 
   @ui
-  Scenario: Item changes reload only the open folder's contents
+  Scenario: Item changes appear in the open folder
     Given an indexed folder with cataloged items
     And a file is added, changed, removed or restored outside chidori
     When I open the folder
     Then its contents show the change
-    And the folder list is not read again after the rescan
+    And the folder tree stays as it is
 
   @ui
-  Scenario: A new subfolder reloads only the folder list
+  Scenario: A new subfolder appears in the folder tree
     Given an indexed folder with cataloged items
     And a new subfolder appears on disk outside chidori
     When I open the folder
-    Then the new subfolder appears in the folder list as not indexed
+    Then the new subfolder appears in the folder tree as not indexed
     And the coverage counts the new subfolder
-    And the grid is not reloaded after the rescan
+    And my selection, scroll position and loaded thumbnails stay as they are
 
   @ui
   Scenario: A new subfolder appears even if I change the sort order during the refresh
     Given an indexed folder with a new subfolder on disk
     When I open the folder and change its sort order before the refresh ends
-    Then the new subfolder appears in the folder list
+    Then the new subfolder appears in the folder tree
 
   @ui
-  Scenario: Changes in a folder I left do not reload the open folder
+  Scenario: Changes in a folder I left don't disturb the open folder
     Given an indexed folder whose rescan is still running
     When I open another folder
     And the first rescan finds a new file
-    Then the other folder stays open and is not reloaded
+    Then the other folder stays open with its selection, scroll position and loaded thumbnails
     And the new file appears when I open the first folder again
 
   @ui
