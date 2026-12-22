@@ -56,6 +56,8 @@ labels=${pull#*$'\t'}
 # success behind.
 post pending "running on the maintainer's Mac"
 
+# Like the Justfile, it comes from this checkout.
+slot="$(cd "$(dirname "$0")" && pwd)/slot.sh"
 tmp=$(mktemp -d)
 tree="$tmp/tree"
 # Refs of this run only: worktrees share origin/*, so parallel runs would fight
@@ -99,7 +101,7 @@ else
 fi
 
 if [[ "$labels" == *,behavior,* ]]; then
-  (cd "$tree" && bash "$tmp/red-first.sh" "$refs/base") || finish failure "red-first failed"
+  (cd "$tree" && bash "$slot" 900 bash "$tmp/red-first.sh" "$refs/base") || finish failure "red-first failed"
   result="$result; red-first passed"
 fi
 

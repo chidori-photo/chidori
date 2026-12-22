@@ -181,7 +181,7 @@ CHIDORI_REQUIRE_FFMPEG=1 just check
 
 # --- 2. Build and sign ------------------------------------------------------
 
-bash scripts/build-app.sh "$version" "$commit" "$identity" "$tmp/Chidori.app"
+CHIDORI_RELEASING=yes bash scripts/build-app.sh "$version" "$commit" "$identity" "$tmp/Chidori.app"
 identifier=$(plist_value "$tmp/Chidori.app" CFBundleIdentifier)
 
 # The check and the build take minutes and read the files of this checkout.

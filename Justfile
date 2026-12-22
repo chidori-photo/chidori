@@ -2,6 +2,12 @@
 # Run `just --list` (or just `just`) to see everything.
 # Production recipes wrap the root SwiftPM package; `spikes-*` recipes wrap
 # the throwaway M0 measurement workspace in spikes/m0.
+#
+# Recipes that build or test run in one of three slots for the whole Mac, with a
+# time limit in seconds; benchmarks take all three (scripts/slot.sh). In a
+# terminal and on hosted CI nothing waits.
+
+slot := "bash scripts/slot.sh"
 
 # List available recipes.
 default:
@@ -10,19 +16,23 @@ default:
 # Build the production package (debug). Fails if Package.resolved is out of
 # date; run `swift package resolve` after changing dependencies.
 build:
-    swift build --force-resolved-versions
+    @{{slot}} 900 swift build --force-resolved-versions
 
 # Build the production package (release).
 build-release:
-    swift build -c release --force-resolved-versions
+    @{{slot}} 900 swift build -c release --force-resolved-versions
 
 # Run the production Swift Testing suite; arguments go to `swift test`.
 [positional-arguments]
 test *args:
-    swift test --force-resolved-versions "$@"
+    @{{slot}} 600 swift test --force-resolved-versions "$@"
 
 # Build and test the production package; preferred check before committing.
-check: build test
+check:
+    @{{slot}} 900 just build-and-test
+
+[private]
+build-and-test: build test
 
 # Check a pull request title is a Conventional Commit (matches CI).
 check-pr-title title:
@@ -40,6 +50,7 @@ test-scripts:
     @bash scripts/tests/test-summary.test.sh
     @bash scripts/tests/local-check.test.sh
     @bash scripts/tests/release.test.sh
+    @bash scripts/tests/slot.test.sh
 
 # Check a pull request's commit in a clean worktree and post the required
 # `Local check` status to GitHub. Push and open the pull request first.
@@ -48,7 +59,7 @@ local-check rev="HEAD":
 
 # Verify the branch's first commit is a test: commit failing at runtime.
 red-first base="origin/main":
-    @bash scripts/red-first.sh {{quote(base)}}
+    @{{slot}} 900 bash scripts/red-first.sh {{quote(base)}}
 
 # Classify a commit range as docs-only (true) or code (false).
 changed-paths base="origin/main" head="HEAD":
@@ -89,28 +100,28 @@ spikes-thumbnail manifest:
 
 # Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default).
 bench-m2:
-    swift run -c release M2Bench
+    @{{slot}} --all 3600 swift run -c release M2Bench
 
 # Compare ways of reading photo metadata for indexing (release; synthetic by default).
 bench-index-read:
-    swift run -c release --force-resolved-versions IndexReadBench
+    @{{slot}} --all 3600 swift run -c release --force-resolved-versions IndexReadBench
 
 # Time the shuffle strategies with up to 1,000,000 photos (release; synthetic).
 bench-shuffle:
-    swift run -c release --force-resolved-versions ShuffleBench
+    @{{slot}} --all 3600 swift run -c release --force-resolved-versions ShuffleBench
 
 # It measures internal parts of the app, so it needs a build of its own.
 # Measure how much progress updates slow down the window and indexing (release; synthetic).
 bench-progress:
-    swift run -c release --force-resolved-versions --scratch-path .build/bench-progress \
+    @{{slot}} --all 3600 swift run -c release --force-resolved-versions --scratch-path .build/bench-progress \
         -Xswiftc -enable-testing -Xswiftc -DPROGRESS_BENCH ProgressBench
 
 # Its own build directory, because the flags would rebuild everything for the
 # next normal release build.
 # Time scrolling, refreshing and shuffling a folder of up to 3,500,000 photos (release; synthetic).
 bench-loaded-items:
-    swift run -c release --force-resolved-versions --scratch-path .build/bench-loaded-items -Xswiftc -enable-testing -Xswiftc -DCHIDORI_BENCH LoadedItemsBench
+    @{{slot}} --all 3600 swift run -c release --force-resolved-versions --scratch-path .build/bench-loaded-items -Xswiftc -enable-testing -Xswiftc -DCHIDORI_BENCH LoadedItemsBench
 
 # Time ordering sessions on synthetic catalogs with 1,000,000 and 3,500,000 photos (release).
 bench-shuffle-sessions:
-    swift run -c release --force-resolved-versions ShuffleSessionBench
+    @{{slot}} --all 3600 swift run -c release --force-resolved-versions ShuffleSessionBench

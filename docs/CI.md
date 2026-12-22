@@ -22,6 +22,10 @@ Hosted Macs can take many minutes to start and the free plan runs only a few at 
 
 The status belongs to one commit: run it again after every push, and after adding the `behavior` label, because GitHub keeps the old result. The status is only as honest as whoever posts it, because anyone with write access can post one: post it only through `just local-check`. `CI` on `main` is the independent check.
 
+## Build slots
+
+The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots; benchmarks take all of them, so that nothing disturbs the times. A command waits up to 15 minutes for a slot and then ends with status 75. After its time limit it is stopped with every process it started, and ends with status 124. In a terminal and on hosted CI nothing waits and there is no limit.
+
 ## Additional checks
 
 - **`CI`** — `.github/workflows/ci.yml`. Builds and tests on a clean hosted Mac after each merge to `main`, every night and on demand (`gh workflow run ci.yml --ref <branch>`). A newer run on the same branch replaces an older one. It does not block merging; when it fails on `main`, fix `main` before merging anything else.
