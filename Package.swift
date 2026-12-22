@@ -138,7 +138,8 @@ let package = Package(
                 "ChidoriServices",
                 "ChidoriPersistence",
                 .product(name: "GRDB", package: "GRDB.swift"),
-            ]
+            ],
+            resources: [.copy("Catalog/RecordedCatalogs")]
         ),
         .testTarget(
             name: "ChidoriFileSystemTests",
