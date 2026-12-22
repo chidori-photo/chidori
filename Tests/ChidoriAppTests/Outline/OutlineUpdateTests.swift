@@ -176,6 +176,24 @@ func foldersInViewStayInPlaceWhenOthersAppearAbove(reloads: Bool) {
     #expect(top().offset == before.offset)
 }
 
+@MainActor
+@Test func rebuiltTreeSharesWhatDidNotChange() throws {
+    func rows(detail: String) -> [OutlineFlatRow<Int>] {
+        [(1, nil), (2, 1), (3, 2), (4, 1), (5, 4)].map { id, parentID in
+            OutlineFlatRow(id: id, parentID: parentID, title: "\(id)", detail: id == 3 ? detail : nil)
+        }
+    }
+    let before = Node.makeTree(from: rows(detail: "Indexing"))
+    let after = Node.makeTree(from: rows(detail: "Indexed"), reusing: before)
+
+    #expect(after == Node.makeTree(from: rows(detail: "Indexed")))
+    let old = try #require(before.first)
+    let new = try #require(after.first)
+    #expect(!sharesStorage(old.children, new.children))
+    #expect(!sharesStorage(old.children[0].children, new.children[0].children))
+    #expect(sharesStorage(old.children[1].children, new.children[1].children))
+}
+
 /// Compares the tree with a simple model of it after many random changes.
 @MainActor
 @Test(arguments: 1...6)
@@ -188,6 +206,10 @@ func randomChangesShowTheRightFolders(seed: UInt64) throws {
         init(id: Int) { self.id = id }
         var all: [Folder] { [self] + children.flatMap(\.all) }
         var node: Node { ChidoriAppTests.node(id, detail, children.map(\.node)) }
+        func rows(parentID: Int? = nil) -> [OutlineFlatRow<Int>] {
+            [OutlineFlatRow(id: id, parentID: parentID, title: "Folder \(id)", detail: detail)]
+                + children.flatMap { $0.rows(parentID: id) }
+        }
     }
     var random = SplitMix64(seed: seed)
     func number(below limit: Int) -> Int { Int(random.next() % UInt64(limit)) }
@@ -196,7 +218,8 @@ func randomChangesShowTheRightFolders(seed: UInt64) throws {
     var nextID = 2
     var expanded: Set<Int> = [1]
     let controller = OutlineTreeController<Int>()
-    controller.setNodes([root.node])
+    var nodes = [root.node]
+    controller.setNodes(nodes)
 
     for _ in 0..<40 {
         for _ in 0...number(below: 4) {
@@ -217,7 +240,11 @@ func randomChangesShowTheRightFolders(seed: UInt64) throws {
                 break
             }
         }
-        controller.setNodes([root.node])
+        // Every other run shares the unchanged parts, as the app does.
+        nodes = seed.isMultiple(of: 2)
+            ? Node.makeTree(from: root.rows(), reusing: nodes)
+            : [root.node]
+        controller.setNodes(nodes)
         try #require(controller.rowTexts == texts(of: [root.node], expanded: expanded))
 
         // Expand or collapse a folder that is in view, as a user can.

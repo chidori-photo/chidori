@@ -34,57 +34,71 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
         let inserted: [(index: Int, node: OutlineNodeSnapshot<ID>)]
     }
 
+    /// The boxes of all nodes, by ID. Changing the tree adds and removes some.
     private let boxesByID: [ID: OutlineNodeBox<ID>]
     private(set) var changedTexts: [(box: OutlineNodeBox<ID>, node: OutlineNodeSnapshot<ID>)] = []
     private(set) var childChanges: [ChildChange] = []
-    private(set) var maxDepth = 0
+    /// How deep the new nodes reach into the tree.
+    private(set) var maxNewDepth = 0
 
     /// Nil if a node moved to another parent or its siblings changed order.
+    ///
+    /// `boxes` show `oldNodes`. Parts of the tree that both node arrays share are
+    /// skipped.
     init?(
-        from boxes: [OutlineNodeBox<ID>],
+        of boxes: [OutlineNodeBox<ID>],
+        from oldNodes: [OutlineNodeSnapshot<ID>],
         to nodes: [OutlineNodeSnapshot<ID>],
         boxesByID: [ID: OutlineNodeBox<ID>]
     ) {
         self.boxesByID = boxesByID
-        guard compare(boxes, with: nodes, parent: nil, depth: 0) else {
+        guard compare(boxes, oldNodes, with: nodes, parent: nil, depth: 0) else {
             return nil
         }
     }
 
     private mutating func compare(
         _ boxes: [OutlineNodeBox<ID>],
+        _ oldNodes: [OutlineNodeSnapshot<ID>],
         with nodes: [OutlineNodeSnapshot<ID>],
         parent: OutlineNodeBox<ID>?,
         depth: Int
     ) -> Bool {
-        if !nodes.isEmpty {
-            maxDepth = max(maxDepth, depth)
+        guard !sharesStorage(oldNodes, nodes) else {
+            return true
         }
-        var kept = boxes
+        // Positions of the nodes that stay. Most updates change no children, and
+        // then need no sets.
+        var kept = Array(oldNodes.indices)
         var removed = IndexSet()
-        // Most polls change no children, and then need no sets or copies.
-        let sameIDs = boxes.count == nodes.count && zip(boxes, nodes).allSatisfy { $0.id == $1.id }
-        if !sameIDs {
+        if !oldNodes.elementsEqual(nodes, by: { $0.id == $1.id }) {
             let newIDs = Set(nodes.map(\.id))
-            removed = IndexSet(boxes.indices.filter { !newIDs.contains(boxes[$0].id) })
-            kept.removeAll { !newIDs.contains($0.id) }
+            removed = IndexSet(oldNodes.indices.filter { !newIDs.contains(oldNodes[$0].id) })
+            kept.removeAll { removed.contains($0) }
         }
         var inserted: [(index: Int, node: OutlineNodeSnapshot<ID>)] = []
         var nextKept = 0
         for (index, node) in nodes.enumerated() {
-            guard nextKept < kept.count, kept[nextKept].id == node.id else {
+            guard nextKept < kept.count, oldNodes[kept[nextKept]].id == node.id else {
                 guard isNew(node, depth: depth) else {
                     return false
                 }
                 inserted.append((index, node))
                 continue
             }
-            let box = kept[nextKept]
+            let box = boxes[kept[nextKept]]
+            let oldNode = oldNodes[kept[nextKept]]
             nextKept += 1
-            if box.title != node.title || box.detail != node.detail {
+            if oldNode.title != node.title || oldNode.detail != node.detail {
                 changedTexts.append((box, node))
             }
-            guard compare(box.children, with: node.children, parent: box, depth: depth + 1) else {
+            guard compare(
+                box.children,
+                oldNode.children,
+                with: node.children,
+                parent: box,
+                depth: depth + 1
+            ) else {
                 return false
             }
         }
@@ -96,7 +110,7 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
 
     /// Whether neither the node nor anything inside it is in the tree yet.
     private mutating func isNew(_ node: OutlineNodeSnapshot<ID>, depth: Int) -> Bool {
-        maxDepth = max(maxDepth, depth)
+        maxNewDepth = max(maxNewDepth, depth)
         guard boxesByID[node.id] == nil else {
             return false
         }
@@ -213,12 +227,18 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// because they have no children. They expand as soon as they can. AppKit
     /// itself takes care of all others inside a node that is collapsed.
     private var awaitingExpansionIDs = Set<ID>()
-    private var lastNodes: [OutlineNodeSnapshot<ID>]?
+    private var isExpandingAwaiting = false
+    private var lastNodes: [OutlineNodeSnapshot<ID>] = []
+    /// How deep the tree reaches, for the width of its rows. Removing nodes
+    /// doesn't lower it before the next reload.
+    private var maxDepth = 0
     private var hasAppliedInitialNodes = false
     private var hasSyncedBindingSelection = false
     private var lastSyncedBindingSelection: ID?
     private var isApplyingState = false
-    private var requiredColumnWidth: CGFloat = 260
+    private var requiredColumnWidth: CGFloat {
+        max(260, 220 + CGFloat(maxDepth) * OutlinePresentationMetrics.indentationPerLevel)
+    }
 
     override init() {
         super.init()
@@ -300,17 +320,21 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// non-empty load when requested, and a node that is expanded without having
     /// children shows them once there are some.
     func setNodes(_ nodes: [OutlineNodeSnapshot<ID>], initiallyExpandsRoot: Bool = true) {
-        // Cheap when the caller passes the array it passed before: Swift
-        // first checks whether both arrays share their storage, and only
-        // compares the nodes if they don't.
-        if lastNodes == nodes {
+        // SwiftUI often passes the same array again, for example after a click.
+        guard !sharesStorage(lastNodes, nodes) else {
             return
         }
+        let oldNodes = lastNodes
         lastNodes = nodes
         isApplyingState = true
         keepingRowsInPlace {
             if hasAppliedInitialNodes,
-               let update = OutlineUpdate(from: rootBoxes, to: nodes, boxesByID: boxesByID) {
+               let update = OutlineUpdate(
+                   of: rootBoxes,
+                   from: oldNodes,
+                   to: nodes,
+                   boxesByID: boxesByID
+               ) {
                 apply(update)
             } else {
                 if !hasAppliedInitialNodes, initiallyExpandsRoot {
@@ -334,7 +358,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         rootBoxes.forEach(register)
         expandedIDs.formIntersection(boxesByID.keys)
         awaitingExpansionIDs = expandedIDs
-        setMaxDepth(rootBoxes.map(Self.maxDepth).max() ?? 0)
+        maxDepth = rootBoxes.map(Self.maxDepth).max() ?? 0
 
         outlineView.reloadData()
         expandAwaiting(rootBoxes)
@@ -384,8 +408,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             }
             expandAwaiting(changedTriangles)
         }
-        setMaxDepth(update.maxDepth)
-        fitColumnWidth()
+        if update.maxNewDepth > maxDepth {
+            maxDepth = update.maxNewDepth
+            fitColumnWidth()
+        }
         if !update.changedTexts.isEmpty {
             refreshVisibleCells()
         }
@@ -449,17 +475,29 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         box.children.forEach(forget)
     }
 
-    /// Expands the boxes that wait for it and have a row. Those inside them
-    /// follow in `outlineViewItemDidExpand`, because AppKit can only expand rows
-    /// that are there already.
+    /// Expands the boxes that wait for it and have a row, and then those inside
+    /// them. AppKit can only expand rows that are there already, so what is
+    /// inside a collapsed box waits for `outlineViewItemDidExpand`.
     private func expandAwaiting(_ boxes: [OutlineNodeBox<ID>]) {
-        guard !awaitingExpansionIDs.isEmpty else {
+        // `expandItem` calls `outlineViewItemDidExpand`, which calls this again.
+        // Expanding thousands of boxes inside one another is much slower than
+        // one after another.
+        guard !isExpandingAwaiting, !awaitingExpansionIDs.isEmpty else {
             return
         }
-        for box in boxes where awaitingExpansionIDs.contains(box.id)
-            && !box.children.isEmpty
-            && outlineView.row(forItem: box) >= 0 {
+        isExpandingAwaiting = true
+        defer { isExpandingAwaiting = false }
+        func isAwaiting(_ box: OutlineNodeBox<ID>) -> Bool {
+            awaitingExpansionIDs.contains(box.id) && !box.children.isEmpty
+        }
+        // Reversed, because `popLast` takes from the end: AppKit is also much
+        // faster when the rows appear from top to bottom.
+        var next = Array(
+            boxes.filter { isAwaiting($0) && outlineView.row(forItem: $0) >= 0 }.reversed()
+        )
+        while let box = next.popLast() {
             outlineView.expandItem(box)
+            next += box.children.reversed().filter(isAwaiting)
         }
     }
 
@@ -498,13 +536,6 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             clipView.scroll(to: NSPoint(x: clipView.bounds.minX, y: clipView.bounds.minY + distance))
             outlineScrollView.reflectScrolledClipView(clipView)
         }
-    }
-
-    private func setMaxDepth(_ depth: Int) {
-        requiredColumnWidth = max(
-            260,
-            220 + CGFloat(depth) * OutlinePresentationMetrics.indentationPerLevel
-        )
     }
 
     /// Applies the SwiftUI selection binding only when its value changed.

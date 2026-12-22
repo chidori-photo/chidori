@@ -12,9 +12,11 @@ final class FolderList: Sendable {
     let rows: [LibraryFolderRow]
     let nodes: [OutlineNodeSnapshot<Int64>]
 
-    init(rows: [LibraryFolderRow] = []) {
+    /// Pass the list that is shown now as `previous`. The parts of its tree that
+    /// didn't change are used again, so showing the new one takes less time.
+    init(rows: [LibraryFolderRow] = [], previous: FolderList? = nil) {
         self.rows = rows
-        nodes = LibraryFolderOutline.nodes(from: rows)
+        nodes = LibraryFolderOutline.nodes(from: rows, reusing: previous?.nodes ?? [])
     }
 
     /// This list with another color label on one folder.
@@ -26,6 +28,6 @@ final class FolderList: Sendable {
         folder.setColorLabel(label)
         var changed = rows
         changed[index] = LibraryFolderRow(folder: folder, depth: rows[index].depth)
-        return FolderList(rows: changed)
+        return FolderList(rows: changed, previous: self)
     }
 }

@@ -146,7 +146,7 @@ enum LibraryWorkspaceLoader {
         let rows = try environment.getLibraryFolders.execute()
         let folderList = rows == previousFolderList.rows
             ? previousFolderList
-            : FolderList(rows: rows)
+            : FolderList(rows: rows, previous: previousFolderList)
         let savedFolder = savedState.map {
             match($0, in: snapshot, rows: rows)
         } ?? .unknown
