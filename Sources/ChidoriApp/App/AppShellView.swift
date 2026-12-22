@@ -333,7 +333,7 @@ private struct LibraryWorkspaceView: View {
     }
 }
 
-private struct LibrarySummaryPane: View {
+struct LibrarySummaryPane: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
     let error: AppModel.RootFolderActionError?

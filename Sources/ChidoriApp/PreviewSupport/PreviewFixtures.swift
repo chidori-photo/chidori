@@ -280,6 +280,56 @@ enum PreviewFixtures {
         }
     }
 
+    /// The root folder was just added and nothing is indexed.
+    @MainActor
+    static func makeNotIndexedModel(volume: VolumeAvailability = .available) -> AppModel {
+        do {
+            let environment = try makeEnvironment(includePartialFolders: false)
+            let model = try makeModel(using: environment, selection: .emptyFolder)
+            guard let snapshot = model.currentSnapshot,
+                  let root = snapshot.rootFolder,
+                  let status = snapshot.volumeStatus,
+                  let contents = model.folderContents else {
+                throw PreviewFixtureError.missingFolder("Library")
+            }
+            let folder = Folder(
+                id: root.id,
+                volumeID: root.volumeID,
+                parentID: nil,
+                path: root.path,
+                indexState: .notIndexed
+            )
+            let notIndexed = LibrarySnapshot(
+                rootFolder: root,
+                coverage: try IndexCoverage(
+                    rootID: root.id,
+                    indexedFolderCount: 0,
+                    indexingFolderCount: 0,
+                    staleFolderCount: 0,
+                    notIndexedFolderCount: 1,
+                    activeJob: nil
+                ),
+                volumeStatus: VolumeStatus(
+                    volumeID: status.volumeID,
+                    identity: status.identity,
+                    availability: volume
+                )
+            )
+            model.currentSnapshot = notIndexed
+            model.libraryState = .ready(notIndexed)
+            model.folderRows = [LibraryFolderRow(folder: folder, depth: 0)]
+            model.selectedFolderID = root.id
+            model.folderContents = FolderContents(
+                folder: folder,
+                snapshot: contents.snapshot,
+                items: []
+            )
+            return model
+        } catch {
+            return makeFailureModel()
+        }
+    }
+
     /// Indexing finished, but some folders couldn't be read. Some names may also
     /// exist in two spellings.
     @MainActor
