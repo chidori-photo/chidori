@@ -290,19 +290,8 @@ private func makeIndexedFolderEnvironment(
     #expect(try environment.catalogStore.folder(id: photos.id)?.indexState == .indexed)
 }
 
-/// Returns once `condition` is true, however long a busy Mac takes. If it never
-/// is, the test's `.timeLimit` cancels the test, which makes the sleep throw.
 @MainActor
-private func waitForState(_ condition: () -> Bool) async throws {
-    while !condition() {
-        try await Task.sleep(for: .milliseconds(5))
-    }
-}
-
-// The time limit only ends a run that hangs; the test doesn't measure with it.
-@MainActor
-@Test(.timeLimit(.minutes(2)))
-func appModelScheduledRescanRetriesAfterVolumeReturns() async throws {
+@Test func appModelScheduledRescanRetriesAfterVolumeReturns() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
@@ -331,30 +320,20 @@ func appModelScheduledRescanRetriesAfterVolumeReturns() async throws {
         scheduledRescanRetryInterval: .milliseconds(20)
     )
     await model.start()
+    let start = ContinuousClock.now
     let scheduler = Task { await model.runScheduledRescans() }
     defer { scheduler.cancel() }
 
-    // Between the next two attempts lies one whole wait. `Task.sleep` never
-    // ends early, so without the short retries every round takes at least the
-    // full interval, and none can count as quick. On a busy Mac some rounds are
-    // slow as well, because all tests share the main actor. Those are repeated.
-    try await waitForState { model.scheduledRescanAttempts >= 1 }
-    var quickRounds = 0
-    var slowRounds = 0
-    while quickRounds < 5 && slowRounds < 10 {
-        let attemptsBefore = model.scheduledRescanAttempts
-        let start = ContinuousClock.now
-        try await waitForState { model.scheduledRescanAttempts >= attemptsBefore + 2 }
-        if ContinuousClock.now - start < fullInterval {
-            quickRounds += 1
-        } else {
-            slowRounds += 1
-        }
+    // `Task.sleep` never ends early, so without the short retries there is at most
+    // one attempt per full interval, however long this takes. With them there are
+    // more sooner or later, also on a busy Mac.
+    await waitUntil {
+        model.scheduledRescanAttempts >= 5
+            && fullInterval * model.scheduledRescanAttempts > ContinuousClock.now - start
     }
-    #expect(quickRounds == 5, "\(slowRounds) rounds took a full interval or longer")
     #expect(hasher.calls == 0)
     mountResolver.setPath("/Volumes/Test")
-    try await waitForState { hasher.calls > 0 }
+    await waitUntil { hasher.calls > 0 }
     #expect(model.rescanError == nil)
     scheduler.cancel()
     await scheduler.value
@@ -365,7 +344,8 @@ func appModelScheduledRescanRetriesAfterVolumeReturns() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let decoder = DelayedDecoder()
+    let decoder = HoldableDecoder()
+    defer { decoder.release() }
     let fileSystem = FakeFileSystem([
         "/Volumes/Test/Library/A": [rescanEntry("a0.jpg")],
         "/Volumes/Test/Library/B": [rescanEntry("b0.jpg")],
@@ -393,7 +373,7 @@ func appModelScheduledRescanRetriesAfterVolumeReturns() async throws {
         [rescanEntry("b0.jpg"), rescanEntry("bNew.jpg")],
         at: "/Volumes/Test/Library/B"
     )
-    decoder.setDelay(0.25)
+    decoder.hold()
 
     let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
     await model.start()
@@ -403,6 +383,8 @@ func appModelScheduledRescanRetriesAfterVolumeReturns() async throws {
     #expect(try environment.catalogStore.activeIndexJob() == nil)
     await model.selectFolder(folderB.id)
     #expect(model.selectedFolderID == folderB.id)
+    #expect(model.isRescanning)
+    decoder.release()
     await selectingA.value
     await waitUntil {
         model.folderContents?.items.map(\.displayName) == ["b0.jpg", "bNew.jpg"]

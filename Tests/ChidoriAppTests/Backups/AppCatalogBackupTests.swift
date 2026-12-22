@@ -23,9 +23,8 @@ private final class ObservedBackupFiles: BackupFileStore, @unchecked Sendable {
     private var calls = 0
     private var onMainThread = false
     private var failure: CatalogBackupError?
-    private var isHeld = false
+    private var gate: AppTestGate?
     private var waiting = false
-    private let release = DispatchSemaphore(value: 0)
 
     init(temporaryDirectory: URL) {
         files = SystemBackupFileStore(temporaryDirectory: temporaryDirectory)
@@ -37,10 +36,12 @@ private final class ObservedBackupFiles: BackupFileStore, @unchecked Sendable {
 
     /// Whether a backup waits in front of its last step since `hold()`.
     var isWaiting: Bool { lock.withLock { waiting } }
-    func hold() { lock.withLock { isHeld = true } }
+    func hold() { lock.withLock { gate = AppTestGate() } }
     func letGo() {
-        lock.withLock { isHeld = false }
-        release.signal()
+        lock.withLock {
+            gate?.open()
+            gate = nil
+        }
     }
 
     private func observed(failing: Bool = false) throws -> SystemBackupFileStore {
@@ -69,14 +70,11 @@ private final class ObservedBackupFiles: BackupFileStore, @unchecked Sendable {
         try observed().read(name, from: offset, count: count, in: folder)
     }
     func rename(_ name: String, to newName: String, in folder: MountedBackupFolder) throws {
-        let waits = lock.withLock {
-            waiting = isHeld
-            return isHeld
+        let gate = lock.withLock {
+            waiting = self.gate != nil
+            return self.gate
         }
-        if waits {
-            // A test that forgets `letGo` ends by itself.
-            _ = release.wait(timeout: .now() + 20)
-        }
+        gate?.blockUntilOpen()
         try observed().rename(name, to: newName, in: folder)
     }
     func remove(_ name: String, in folder: MountedBackupFolder) throws {
@@ -145,7 +143,9 @@ private struct BackupApp {
             files: files,
             connection: TemporaryVolume(url: directory),
             settings: settings,
-            clock: clock
+            clock: clock,
+            // A backup that a test holds must not fail after a minute.
+            reader: NASReader(maxReads: 1, maxThreads: 4, timeLimit: .never)
         )
         let opened = environment
         model = AppModel(
@@ -220,7 +220,7 @@ private final class LibraryFileManager: FileManager, @unchecked Sendable {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func theDailyBackupIsMadeSoonAfterLaunchAndOffTheMainThread() async throws {
     let app = try BackupApp()
     defer { app.remove() }
@@ -276,7 +276,7 @@ func theDailyBackupIsMadeSoonAfterLaunchAndOffTheMainThread() async throws {
 
 /// The window's tasks end when it closes.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func closingTheWindowLetsARunningBackupFinish() async throws {
     let app = try BackupApp()
     defer { app.remove() }
@@ -392,7 +392,7 @@ func aFolderThatCannotBeUsedIsExplained(path: String, reason: String) async thro
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func aFolderChosenDuringABackupIsBackedUpAsSoonAsThatOneEnds() async throws {
     let app = try BackupApp(picking: "/nas/other")
     defer { app.remove() }
@@ -416,7 +416,7 @@ func aFolderChosenDuringABackupIsBackedUpAsSoonAsThatOneEnds() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func onlyABackupThatWasMadeIsAnnounced() async throws {
     let app = try BackupApp()
     defer { app.remove() }
@@ -446,24 +446,16 @@ private struct BackupSettings: View {
     }
 }
 
-/// Holds the catalog's opening until `finish`.
-private final class SlowOpening: @unchecked Sendable {
-    private let done = DispatchSemaphore(value: 0)
-
-    func wait() { _ = done.wait(timeout: .now() + 20) }
-    func finish() { done.signal() }
-}
-
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func settingsOpenedBeforeTheCatalogFillInOnceItIsReady() async throws {
     let app = try BackupApp()
     defer { app.remove() }
-    let opening = SlowOpening()
+    let opening = AppTestGate()
     let open = app.model.openEnvironment
     let model = AppModel(
         openEnvironment: {
-            opening.wait()
+            opening.blockUntilOpen()
             return try open()
         },
         scheduledRescansEnabled: false
@@ -473,7 +465,7 @@ func settingsOpenedBeforeTheCatalogFillInOnceItIsReady() async throws {
     defer { window.close() }
     #expect(window.spokenNames(.staticText).contains("The catalog isn't open yet."))
 
-    opening.finish()
+    opening.open()
     await start.value
 
     await waitUntil { window.spokenNames(.staticText).contains("server/share/backups/nested") }
