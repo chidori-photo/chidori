@@ -83,6 +83,11 @@ public struct IndexCoverage: Equatable, Sendable {
         activeJob == nil && totalFolderCount > 0 && remainingFolderCount == 0
     }
 
+    /// Whether checking for changes could find any.
+    public var canCheckForChanges: Bool {
+        indexedFolderCount > 0
+    }
+
     /// True when a queued, running or interrupted index job is present.
     public var hasActiveJob: Bool {
         activeJob != nil

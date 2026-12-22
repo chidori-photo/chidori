@@ -91,6 +91,14 @@ func missingFolderTakesEverythingInsideAlong(kind: CatalogKind) throws {
     ])
     let before = try library.items(in: trip) + library.items(in: partial)
     _ = try catalog.setFolderColorLabel(folderID: indexed, label: .green)
+    for id in [trip, indexed] {
+        let folder = try library.folder(id)
+        _ = try catalog.upsertFolder(
+            volumeID: folder.volumeID, parentID: folder.parentID, path: folder.path,
+            otherName: folder.displayName.uppercased(), indexState: .notIndexed
+        )
+        #expect(try library.folder(id).otherName != nil)
+    }
     _ = try catalog.setMediaItemColorLabels(ids: before.map(\.id), label: .red)
 
     let gone = try catalog.markFolderMissing(folderID: trip)
@@ -98,6 +106,8 @@ func missingFolderTakesEverythingInsideAlong(kind: CatalogKind) throws {
     #expect(gone == [trip, indexed, deep, partial, failed])
     for id in gone {
         #expect(try library.folder(id).isMissing)
+        // The NAS no longer shows a second name either.
+        #expect(try library.folder(id).otherName == nil)
     }
     #expect(try library.folder(trip).indexState == .stale)
     #expect(try library.folder(indexed).indexState == .stale)
@@ -120,6 +130,20 @@ func missingFolderTakesEverythingInsideAlong(kind: CatalogKind) throws {
     // Doing it again changes nothing.
     #expect(try catalog.markFolderMissing(folderID: trip) == gone)
     #expect(try library.items(in: trip) + library.items(in: partial) == after)
+}
+
+@Test(arguments: CatalogKind.allCases)
+func changesCanBeCheckedForWhileTheOnlyIndexedFolderIsMissing(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let coverage = GetIndexCoverage(store: library.catalog)
+    #expect(try !coverage.execute().canCheckForChanges)
+    let trip = try library.add("Library/Trip", .indexed)
+    #expect(try coverage.execute().canCheckForChanges)
+
+    _ = try library.catalog.markFolderMissing(folderID: trip)
+
+    #expect(try coverage.execute().indexedFolderCount == 0)
+    #expect(try coverage.execute().canCheckForChanges)
 }
 
 @Test(arguments: CatalogKind.allCases)

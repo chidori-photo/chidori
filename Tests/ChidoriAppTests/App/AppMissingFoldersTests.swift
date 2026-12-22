@@ -171,6 +171,25 @@ private struct IndexedLibrary {
     #expect(library.model.mapIndexingError(IndexSubtreeError.folderMissing) == .folderMissing)
 }
 
+@MainActor
+@Test func onlyIndexedFolderCanBeCheckedForAfterItWentMissing() async throws {
+    let library = try await IndexedLibrary()
+    defer { library.remove() }
+    let catalog = try #require(library.environment.catalogStore as? any CatalogWriter)
+    for path in ["Library", "Library/Empty", "Library/Trip/Day", "Library/Zoo"] {
+        _ = try catalog.markFolderStale(folderID: library.folder(path).id)
+    }
+    library.deleteFolders()
+    await library.model.selectFolder(try library.folder("Library/Trip").id)
+    let coverage = try #require(library.model.currentSnapshot?.coverage)
+    #expect(coverage.indexedFolderCount == 0)
+    #expect(coverage.canCheckForChanges)
+
+    library.restoreFolders()
+    #expect(await library.model.rescanIndexedFolders(policy: .scheduled))
+    #expect(library.tree.contains("Trip, Indexed"))
+}
+
 @Test func missingFolderNamesItsColorLabelInTheTree() throws {
     let folder = Folder(
         id: 2,

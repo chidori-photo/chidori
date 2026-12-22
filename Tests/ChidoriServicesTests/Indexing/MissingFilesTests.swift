@@ -630,6 +630,27 @@ struct MissingFilesTests {
         ])
     }
 
+    /// Two folders whose names differ only by case are deleted together. A
+    /// missing folder normally has no second name, but if it did, forgetting it
+    /// must not bring the folder back.
+    @Test(arguments: FolderCheck.allCases)
+    func deletedFolderDoesNotComeBackThroughItsSecondName(check: FolderCheck) async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Trip", "Library/TRIP")
+        try await library.indexEverything()
+        let pair = try #require(try library.database.folders().first { $0.otherName != nil })
+        library.nas.remove("Library/Trip")
+        library.nas.remove("Library/TRIP")
+        _ = try library.database.markFolderMissing(folderID: pair.id)
+        try library.database.write { db in
+            try db.execute(sql: "UPDATE folders SET other_name = 'trip' WHERE id = ?", arguments: [pair.id])
+        }
+
+        try await library.run(check)
+
+        #expect(try library.database.folder(id: pair.id)?.isMissing == true)
+    }
+
     /// Opening the parent lists it, which is enough.
     @Test func openingTheParentBringsAFolderBack() async throws {
         let library = try Library()

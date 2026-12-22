@@ -99,6 +99,12 @@ Feature: Missing files and folders
       | another modification time                                | is a new photo       |
 
   @services
+  Scenario: Two folders whose names differ only by case are deleted
+    Given an indexed folder that also exists in another spelling
+    When both are deleted on the NAS and a scheduled rescan runs
+    Then the folder is missing, and later rescans don't bring it back
+
+  @services
   Scenario: A folder comes back with other contents
     Given a missing folder with photos and subfolders
     When it is back with one photo unchanged, one changed, one new and one gone
@@ -150,3 +156,11 @@ Feature: Missing files and folders
     Then I see its missing photos and that the folder is no longer on the NAS
     And nothing is read from the NAS and there is no button to index it
     And choosing it or a folder inside it for indexing tells me to check for changes first
+
+  @ui
+  Scenario: I can check for changes while my only indexed folder is missing
+    Given the only indexed folder was deleted on the NAS
+    And it is shown as "Missing"
+    When it is back
+    Then I can choose Check for Changes
+    And the folder is shown as indexed again
