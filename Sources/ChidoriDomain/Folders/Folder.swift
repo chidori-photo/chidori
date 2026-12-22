@@ -23,6 +23,10 @@ public struct Folder: Hashable, Sendable {
     /// A second name for this folder in its parent's last listing, which differs
     /// only by case or Unicode form. Nil if there was just one.
     public private(set) var otherName: String?
+    /// Whether the user wants this folder indexed, because they chose it or a
+    /// folder above it. chidori indexes chosen folders by itself until they were
+    /// completely indexed once.
+    public private(set) var isChosen: Bool
 
     public init(
         id: Int64,
@@ -34,7 +38,8 @@ public struct Folder: Hashable, Sendable {
         lastCheckedAt: Int64? = nil,
         failure: FolderFailure? = nil,
         isMissing: Bool = false,
-        otherName: String? = nil
+        otherName: String? = nil,
+        isChosen: Bool = false
     ) {
         self.id = id
         self.volumeID = volumeID
@@ -46,6 +51,7 @@ public struct Folder: Hashable, Sendable {
         self.failure = failure
         self.isMissing = isMissing
         self.otherName = otherName
+        self.isChosen = isChosen
     }
 
     /// Applies a color label change; nil clears the label.
@@ -135,6 +141,25 @@ public struct Folder: Hashable, Sendable {
     /// Records that the folder is on the NAS again.
     public mutating func markFound() {
         isMissing = false
+    }
+
+    /// Records that the user wants this folder indexed.
+    public mutating func choose() {
+        isChosen = true
+    }
+
+    /// Records that the user abandoned indexing this folder. If it was never
+    /// completely indexed, it is no longer chosen, so chidori doesn't start
+    /// again by itself.
+    public mutating func abandonIndexing() {
+        if lastCheckedAt == nil {
+            isChosen = false
+        }
+    }
+
+    /// Whether the user wants this folder indexed and that was never finished.
+    public var needsFirstIndexing: Bool {
+        isChosen && lastCheckedAt == nil
     }
 
     /// Records why indexing couldn't read the folder and stops indexing it.

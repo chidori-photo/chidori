@@ -81,7 +81,7 @@ Grouped by release. Everything not in the MVP builds on it.
 
 ### MVP: Browse and label
 - In-place indexing of one root folder on the NAS ("Add root folder", no Import dialog); no copying or moving files and no metadata imported from files
-- Lightweight index-scope setup: after adding the root folder, choose "Index everything" or select folders/subtrees to index first; unselected folders can be explored in the folder tree, are marked Not indexed, and can be indexed from there later
+- Lightweight index-scope setup: after adding the root folder, choose "Index everything" or select folders/subtrees to index first; unselected folders can be explored in the folder tree, are marked Not indexed, and can be indexed from there later. New folders inside chosen ones are indexed automatically
 - Resumable selected-scope indexing with partial results, a progress/coverage panel, and an honest partial-coverage indicator until the whole root is indexed
 - Rescan a folder when opened, plus a scheduled full rescan; rename and move detection with a quick content hash
 - Volumes tracked by ID; NAS disconnects detected and shown without hanging

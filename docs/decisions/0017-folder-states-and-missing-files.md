@@ -30,7 +30,7 @@ Two transitions are new:
 
 **Rescans** accept folders that are not missing, are `indexed` or `stale`, and were completely indexed before. So folders recover without user action, and a rescan never indexes a folder itself: that is always the work of an index job. A disconnect, a stop or quitting the app leaves the state of a rescanned folder unchanged. Only a failure of the folder itself makes it `stale`.
 
-A paused index job doesn't block rescans; only a running one does.
+A paused index job doesn't block rescans; only a running one does. Folders that a queued or paused job still has to index are left to it, though. A rescan would mark them `indexed` without reading every file again, and resuming would then skip them.
 
 ### 2. One bad folder doesn't stop a job
 
@@ -88,7 +88,7 @@ Matching covers the whole library instead of one folder. It runs at the start of
 
 ### 6. New folders and folders that aren't indexed
 
-**Choosing a folder covers what is added to it later.** Queuing a scope marks every folder in it as chosen, and a newly found folder inherits the mark from its parent.
+**Choosing a folder covers what is added to it later.** Queuing a scope marks every folder in it as chosen, and a newly found folder inherits the mark from its parent. Missing folders inside it are marked too, although the job leaves them out (section 2), so they are indexed once they are there again.
 
 - After a scheduled rescan or after opening a folder, chidori queues an index job for all chosen folders that were never completely indexed, aren't missing, have no failure and aren't inside a missing or failed folder. If another job is queued, running or paused, they wait for it.
 - It is an ordinary index job: it shows progress and can be paused or abandoned. Abandoning it takes the mark away, so chidori doesn't start it again.
@@ -124,7 +124,7 @@ These are part of the catalog's first migration. #103 added them as migration v8
 
 Tested on synthetic catalogs: SQLite accepts the changes and refuses the forbidden combinations. With 1 million items, finding 20,000 moved files among 50,000 provisional ones took 0.9 s.
 
-The columns for #109 and #170 are added by those issues. Until the first real group is indexed, the migration may still be edited, as #102 describes. It then gets a new name that starts with `v1_`, so that catalogs made before the change are refused.
+The columns for #109 are added by that issue. #170 has added its own, with an index on chosen folders, and renamed the migration to `v1_chosen_folders`. Until the first real group is indexed, the migration may still be edited, as #102 describes. It then gets a new name that starts with `v1_`, so that catalogs made before the change are refused.
 
 ## What this gives up
 

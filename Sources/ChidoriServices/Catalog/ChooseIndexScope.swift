@@ -6,6 +6,10 @@ import ChidoriDomain
 /// resolve the selected scope into legal `indexing` transitions, then applies
 /// the plan atomically through `CatalogWriter`. Unselected folders are never
 /// part of the plan and keep their state.
+///
+/// The user's own jobs go first, so a queued or paused automatic job is deleted
+/// to make room. Its folders stay chosen and are queued again later. Should
+/// queuing fail right after that, nothing else is lost.
 public struct ChooseIndexScope: Sendable {
     private let store: any CatalogStore
     private let writer: any CatalogWriter
@@ -20,11 +24,7 @@ public struct ChooseIndexScope: Sendable {
     ///   `CatalogError.folderNotFound` for an unknown selected folder, or
     ///   storage errors from the adapter.
     public func execute(_ scope: IndexScope) throws -> IndexScopePlan {
-        guard let root = try store.rootFolder() else {
-            throw CatalogError.rootFolderNotFound
-        }
-        let folders = try store.folders()
-        let plan = try scope.plan(rootID: root.id, folders: folders)
+        let plan = try makeRoomAndPlan { try scope.plan(rootID: $0, folders: $1) }
         _ = try writer.applyIndexScopePlan(plan, scope: scope)
         return plan
     }
@@ -48,17 +48,29 @@ public struct ChooseIndexScope: Sendable {
     }
 
     private func queueRemaining(of scope: IndexScope) throws -> IndexScopePlan? {
-        guard let root = try store.rootFolder() else {
-            throw CatalogError.rootFolderNotFound
-        }
-        let folders = try store.folders()
         // The scope covers every known folder in it so job completion is
         // honest, while planRemaining leaves already indexed folders untouched.
-        let plan = try scope.planRemaining(rootID: root.id, folders: folders)
+        let plan = try makeRoomAndPlan { try scope.planRemaining(rootID: $0, folders: $1) }
         guard !plan.changes.isEmpty else {
             return nil
         }
         _ = try writer.applyIndexScopePlan(plan, scope: scope)
         return plan
+    }
+
+    /// Plans a job, and plans it again if an automatic one had to go, because
+    /// that changes the state of its folders. A scope that can't be planned
+    /// deletes nothing.
+    private func makeRoomAndPlan(
+        _ plan: (Int64, [Folder]) throws -> IndexScopePlan
+    ) throws -> IndexScopePlan {
+        guard let root = try store.rootFolder() else {
+            throw CatalogError.rootFolderNotFound
+        }
+        let first = try plan(root.id, store.folders())
+        guard try writer.discardAutomaticIndexJob() else {
+            return first
+        }
+        return try plan(root.id, store.folders())
     }
 }

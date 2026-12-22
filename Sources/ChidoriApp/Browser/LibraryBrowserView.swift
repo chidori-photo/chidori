@@ -79,7 +79,8 @@ struct FolderContentsView: View {
             || model.isRescanning
             || model.isChoosingIndexFolders
             || model.isAddingRootFolder
-            || snapshot.coverage?.activeJob != nil
+            // The user's own job replaces one that chidori started by itself.
+            || snapshot.coverage?.hasUserJob == true
             || !volumeAvailable
     }
 
@@ -193,7 +194,8 @@ struct FolderContentsView: View {
     @ViewBuilder
     private func activeJobNotice(for state: IndexState) -> some View {
         // A folder that is itself indexing has no action button to explain.
-        if snapshot.coverage?.activeJob != nil, state != .indexing {
+        if let coverage = snapshot.coverage, state != .indexing,
+           coverage.hasUserJob || (coverage.hasActiveJob && model.isIndexing) {
             let message = model.isIndexing
                 ? "Indexing is in progress. Index this folder after the active job finishes."
                 : "Finish or abandon the active index job before indexing this folder."
