@@ -19,7 +19,7 @@ extension CatalogDatabase {
     /// refused instead of silently differing. Afterwards, add new ones.
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
-        migrator.registerMigration("v1_names_in_folders") { db in
+        migrator.registerMigration("v1_shuffle_index") { db in
             // All tables are STRICT: SQLite rejects a TEXT or REAL value in an
             // INTEGER column instead of silently storing a mixed storage class,
             // which keeps random-key ordering and Int64 decoding sound.
@@ -186,6 +186,12 @@ extension CatalogDatabase {
         try db.execute(sql: """
             CREATE INDEX idx_media_items_random_key
             ON media_items (random_key)
+            """)
+        // Everything any shuffle needs to know about a folder's items, so that
+        // reading millions of them never touches the much larger table.
+        try db.execute(sql: """
+            CREATE INDEX idx_media_items_shuffle
+            ON media_items (folder_id, is_missing, capture_date, color_label, kind)
             """)
         // A partial index holds only the rows its WHERE matches, so this one
         // makes a name unique among the folder's items that aren't missing (D4).
