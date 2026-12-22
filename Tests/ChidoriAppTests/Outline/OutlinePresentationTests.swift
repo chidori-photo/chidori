@@ -376,6 +376,11 @@ private extension FolderMark {
     let controller = OutlineTreeController<Int>()
     #expect(controller.scrollView.hasHorizontalScroller)
     controller.setNodes([deep])
+    // Collapsed, none of the deep rows needs any room yet.
+    #expect((controller.outlineView.tableColumns.first?.width ?? 0) < 220 + 20 * 12)
+    for id in 1...20 {
+        controller.setExpanded(true, for: id)
+    }
     let deepColumnWidth = controller.outlineView.tableColumns.first?.width ?? 0
     #expect(deepColumnWidth >= 220 + 20 * 12)
     #expect(controller.outlineView.frame.width >= deepColumnWidth + 16)
@@ -388,8 +393,11 @@ private extension FolderMark {
 }
 
 /// The folder pane is 260 points wide when it opens (#191).
+/// macOS shows scroll bars over the rows, or always and next to them, for example
+/// while a mouse is connected. Then names get a little less room.
 @MainActor
-@Test func rowsFitTheFolderPaneWithMarkLongNameAndColorLabel() throws {
+@Test(arguments: [false, true])
+func rowsFitTheFolderPaneWithMarkLongNameAndColorLabel(alwaysShowsScrollBars: Bool) throws {
     let mark = OutlineMark(shape: .symbol("circle.lefthalf.filled"), text: "Partly indexed")
     let longName = "2024-08-17 Summer holidays with the whole family"
     let longestLabel = try #require(
@@ -400,7 +408,17 @@ private extension FolderMark {
     for depth in (0...6).reversed() {
         nodes = [OutlineNodeSnapshot(id: depth, title: longName, mark: mark, detail: longestLabel, children: nodes)]
     }
+    // Enough rows for a scroll bar, and a collapsed folder with others much deeper
+    // inside.
+    var deep: [OutlineNodeSnapshot<Int>] = []
+    for id in (100...112).reversed() {
+        deep = [OutlineNodeSnapshot(id: id, title: longName, detail: nil, children: deep)]
+    }
+    nodes += deep + (200...240).map {
+        OutlineNodeSnapshot(id: $0, title: longName, detail: nil, children: [])
+    }
     let controller = OutlineTreeController<Int>()
+    controller.scrollView.scrollerStyle = alwaysShowsScrollBars ? .legacy : .overlay
     controller.scrollView.frame = NSRect(x: 0, y: 0, width: 260, height: 400)
     controller.setNodes(nodes)
     for depth in 0...6 {
@@ -409,6 +427,7 @@ private extension FolderMark {
     controller.scrollView.layoutSubtreeIfNeeded()
 
     let outline = controller.outlineView
+    #expect((controller.scrollView.contentSize.width < 260) == alwaysShowsScrollBars)
     #expect(outline.frame.width <= controller.scrollView.contentSize.width)
     for row in 0...6 {
         let cell = try #require(outline.view(atColumn: 0, row: row, makeIfNecessary: true) as? OutlineRowCellView)
@@ -419,9 +438,9 @@ private extension FolderMark {
         #expect(markFrame.minX >= 0)
         #expect(markFrame.maxX <= title.minX)
         #expect(title.maxX <= label.minX)
-        #expect(label.maxX <= 260)
+        #expect(label.maxX <= controller.scrollView.contentSize.width)
         // Color labels are never cut off, and enough of the name stays readable.
         #expect(cell.subviews[2].frame.width >= cell.subviews[2].intrinsicContentSize.width)
-        #expect(title.width >= 60, "\(title.width) points at depth \(row)")
+        #expect(title.width >= (alwaysShowsScrollBars ? 45 : 60), "\(title.width) points at depth \(row)")
     }
 }

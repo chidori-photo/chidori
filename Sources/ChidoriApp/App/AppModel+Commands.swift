@@ -57,20 +57,31 @@ extension AppModel {
         }
     }
 
-    /// Starts an action, or asks first.
-    func perform(_ control: LibraryStatusControl) {
+    /// Starts an action, or asks first unless the user has confirmed it.
+    func perform(_ control: LibraryStatusControl, isConfirmed: Bool = false) {
+        // A rescan, for example, can start while a menu or a question is open.
+        guard canPerform(control) else {
+            if isBusyWithIndexing {
+                indexingError = .busy
+            }
+            return
+        }
         switch control {
         case .pause:
             cancelIndexing()
         case .resume:
             Task { await resumeIndexing() }
         case .abandon:
-            isConfirmingAbandon = true
+            if isConfirmed {
+                Task { await abandonIndexing() }
+            } else {
+                isConfirmingAbandon = true
+            }
         case .checkVolume:
             Task { await refreshLibrary() }
         case .retryFailed:
             Task { await retryFailedFolders() }
-        case .start(let action) where action.needsConfirmation:
+        case .start(let action) where action.needsConfirmation && !isConfirmed:
             actionToConfirm = action
         case .start(let action):
             Task { await action.perform(on: self) }

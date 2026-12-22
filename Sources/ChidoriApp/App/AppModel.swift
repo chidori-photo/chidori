@@ -53,11 +53,12 @@ public final class AppModel {
     /// All known folders. Kept as built, because SwiftUI can update the sidebar
     /// at any time, for example on every folder click.
     var folderList = FolderList() {
-        // Folders that are gone can't stay selected. `loadLibrary` takes care of
-        // the open one.
+        // Folders that are gone can't stay selected. If the open one is gone,
+        // none does until `loadLibrary` opens another.
         didSet {
             if selectedFolderIDs.count > 1 {
-                selectedFolderIDs = folderList.known(selectedFolderIDs).map(\.id)
+                let known = folderList.known(selectedFolderIDs).map(\.id)
+                selectedFolderIDs = known.contains { $0 == selectedFolderID } ? known : []
             }
         }
     }

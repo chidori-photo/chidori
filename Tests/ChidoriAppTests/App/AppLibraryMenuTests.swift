@@ -261,6 +261,42 @@ private struct TreeLibrary {
     #expect(library.model.selectedFolderIDs == [a])
 }
 
+@MainActor
+@Test func openFolderThatDisappearsLeavesNothingSelectedBesideIt() async throws {
+    let model = PreviewFixtures.makeModel()
+    let folders = model.folderRows.map(\.folder.id)
+    model.selectedFolderIDs = [folders[1], folders[2]]
+    model.selectedFolderID = folders[2]
+    #expect(model.selectedFolderIDs == [folders[1], folders[2]])
+    // Index Folder must not act on a folder other than the one the grid shows.
+    // Loading the library, which follows, opens another one.
+    model.folderList = FolderList(rows: model.folderRows.filter { $0.folder.id != folders[2] })
+    #expect(model.selectedFolderIDs.isEmpty)
+}
+
+/// A rescan can start while a menu or a question is open.
+@MainActor
+@Test func choiceThatCameTooLateSaysWhy() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    let model = library.model
+    try await library.select("Library/A")
+    let action = try #require(library.item("Index Folder")?.control)
+    model.isRescanning = true
+    model.perform(action)
+    #expect(model.indexingError == .busy)
+
+    model.dismissIndexingError()
+    model.perform(.start(.indexEverything), isConfirmed: true)
+    #expect(model.indexingError == .busy)
+    #expect(!model.isIndexing)
+    model.isRescanning = false
+    model.dismissIndexingError()
+    model.perform(.start(.indexEverything), isConfirmed: true)
+    await waitUntil { model.finishedIndexing != nil && !model.isIndexing }
+    #expect(library.indexed.count == 5)
+}
+
 // MARK: - The Library menu
 
 @MainActor
@@ -371,12 +407,8 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
 @MainActor
 @Test func shortcutsAreUnique() {
     let model = PreviewFixtures.makeModel()
-    // The ones of MediaItemCommands.
-    var shortcuts: [KeyboardShortcut] = [
-        KeyboardShortcut(.space, modifiers: []),
-        KeyboardShortcut("r", modifiers: [.command, .shift]),
-        KeyboardShortcut("o", modifiers: [.command, .shift]),
-    ]
+    var shortcuts = Array(MediaItemCommands.shortcuts.values)
+    #expect(shortcuts.count == MediaItemBrowserAction.allCases.count)
     let library = model.libraryMenu.joined().compactMap(\.shortcut)
     #expect(library.count >= 6)
     shortcuts += library

@@ -200,24 +200,25 @@ private func coverage(indexed: Int, stale: Int = 0, notIndexed: Int = 0) throws 
     #expect(complete.more == [.chooseFolders, .reindexEverything])
 }
 
-/// Then the button does the same as the menu item, which would be there twice.
-@Test func selectedRootFolderIsSuggestedAsTheWholeLibrary() throws {
+/// The root folder is open until I open another one, and the library is indexed in
+/// groups of folders (decision 0015). So the whole library is never suggested.
+@Test func selectedRootFolderIsNotSuggested() throws {
     let fresh = LibraryIndexActions(
         coverage: try coverage(indexed: 0, notIndexed: 3), selection: .indexEverything
     )
-    #expect(fresh.primary == .indexEverything)
-    #expect(fresh.more == [.chooseFolders])
+    #expect(fresh.primary == .chooseFolders)
+    #expect(fresh.more == [.indexEverything])
     let partial = LibraryIndexActions(
         coverage: try coverage(indexed: 1, notIndexed: 3), selection: .indexRemaining
     )
-    #expect(partial.primary == .indexRemaining)
-    #expect(partial.more == [.chooseFolders, .checkForChanges, .reindexEverything])
+    #expect(partial.primary == .checkForChanges)
+    #expect(partial.more == [.chooseFolders, .indexRemaining, .reindexEverything])
 }
 
-@Test func nothingIsSuggestedWhenOnlyAMissingFolderIsSelected() throws {
+@Test func choosingFoldersIsSuggestedWhenOnlyAMissingFolderIsSelected() throws {
     let actions = LibraryIndexActions(coverage: try coverage(indexed: 0, notIndexed: 1))
-    #expect(actions.primary == nil)
-    #expect(actions.more == [.chooseFolders, .indexEverything])
+    #expect(actions.primary == .chooseFolders)
+    #expect(actions.more == [.indexEverything])
 }
 
 @Test func onlyActionsThatMayReadTheWholeLibraryAskFirst() {

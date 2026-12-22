@@ -23,16 +23,19 @@ enum LibraryIndexAction: Hashable {
 ///
 /// The library is indexed in groups of folders (decision 0015), so the folders
 /// selected in the tree are suggested while something in them is left to index.
+/// The root folder never is, because it is also selected before the user has
+/// chosen anything.
 struct LibraryIndexActions: Equatable {
-    /// Nil if only missing folders are selected and there is nothing to check.
-    let primary: LibraryIndexAction?
+    let primary: LibraryIndexAction
     let more: [LibraryIndexAction]
 
     /// - Parameter selection: What Index Folder does with the folders selected in
     ///   the tree, if it can index them.
     init(coverage: IndexCoverage, selection: LibraryIndexAction? = nil) {
         let check: LibraryIndexAction? = coverage.canCheckForChanges ? .checkForChanges : nil
-        let primary = selection?.indexesWhatIsLeft == true ? selection : check
+        // Actions that ask first are those for the whole library.
+        let suggested = selection.flatMap { $0.indexesWhatIsLeft && !$0.needsConfirmation ? $0 : nil }
+        let primary = suggested ?? check ?? .chooseFolders
         let hasRemaining = coverage.notIndexedFolderCount + coverage.staleFolderCount > 0
         let everything: [LibraryIndexAction] = switch (coverage.indexedFolderCount > 0, hasRemaining) {
         case (false, _): [.indexEverything]
@@ -166,14 +169,14 @@ extension View {
             presenting: model.actionToConfirm
         ) { action in
             Button("Start Indexing") {
-                Task { await action.perform(on: model) }
+                model.perform(.start(action), isConfirmed: true)
             }
         } message: { action in
             Text(action.confirmationMessage)
         }
         .confirmationDialog("Abandon indexing?", isPresented: $model.isConfirmingAbandon) {
             Button("Abandon Indexing", role: .destructive) {
-                Task { await model.abandonIndexing() }
+                model.perform(.abandon, isConfirmed: true)
             }
         } message: {
             Text("You can't resume this job afterwards. What is already indexed stays.")

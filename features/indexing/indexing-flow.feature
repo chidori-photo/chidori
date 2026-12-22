@@ -65,6 +65,19 @@ Feature: Start and control indexing
     Then the status bar suggests to check for changes
 
   @ui
+  Scenario: The whole library is never suggested
+    Given I just added the root folder, so it is open and selected
+    Then the status bar suggests to choose folders
+    And indexing everything is in its menu
+
+  @ui
+  Scenario: A choice that came too late
+    Given I opened a menu or a question about indexing
+    And chidori started to check for changes in the meantime
+    When I confirm my choice
+    Then I'm told that chidori is busy and that I can try again when it's done
+
+  @ui
   Scenario: Choosing folders starts in my library
     Given my root folder is on a mounted volume
     When I choose folders to index

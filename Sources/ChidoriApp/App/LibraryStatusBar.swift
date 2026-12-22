@@ -68,13 +68,13 @@ struct LibraryStatus: Equatable {
             // An automatic job makes room for the user's own. In the narrowest
             // window only the menu has space for starting one.
             let actions = LibraryIndexActions(coverage: coverage, selection: selection)
-            more = coverage.hasUserJob ? [] : [actions.primary].compactMap { $0 } + actions.more
+            more = coverage.hasUserJob ? [] : [actions.primary] + actions.more
         } else {
             let actions = LibraryIndexActions(coverage: coverage, selection: selection)
             // Opening a folder checks it too, so only the text changes. The
             // buttons stay in place and are disabled meanwhile.
             text = isRescanning ? "\(coverageText), checking for changes" : coverageText
-            controls = actions.primary.map { [.start($0)] } ?? []
+            controls = [.start(actions.primary)]
             more = actions.more
         }
     }

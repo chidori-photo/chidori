@@ -55,8 +55,6 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
     /// Nodes with changes that aren't about their children.
     private(set) var changedNodes: [(box: OutlineNodeBox<ID>, node: OutlineNodeSnapshot<ID>)] = []
     private(set) var childChanges: [ChildChange] = []
-    /// How deep the new nodes reach into the tree.
-    private(set) var maxNewDepth = 0
 
     /// Nil if a node moved to another parent or its siblings changed order.
     ///
@@ -69,7 +67,7 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
         boxesByID: [ID: OutlineNodeBox<ID>]
     ) {
         self.boxesByID = boxesByID
-        guard compare(boxes, oldNodes, with: nodes, parent: nil, depth: 0) else {
+        guard compare(boxes, oldNodes, with: nodes, parent: nil) else {
             return nil
         }
     }
@@ -78,8 +76,7 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
         _ boxes: [OutlineNodeBox<ID>],
         _ oldNodes: [OutlineNodeSnapshot<ID>],
         with nodes: [OutlineNodeSnapshot<ID>],
-        parent: OutlineNodeBox<ID>?,
-        depth: Int
+        parent: OutlineNodeBox<ID>?
     ) -> Bool {
         guard !sharesStorage(oldNodes, nodes) else {
             return true
@@ -97,7 +94,7 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
         var nextKept = 0
         for (index, node) in nodes.enumerated() {
             guard nextKept < kept.count, oldNodes[kept[nextKept]].id == node.id else {
-                guard isNew(node, depth: depth) else {
+                guard isNew(node) else {
                     return false
                 }
                 inserted.append((index, node))
@@ -114,8 +111,7 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
                 box.children,
                 oldNode.children,
                 with: node.children,
-                parent: box,
-                depth: depth + 1
+                parent: box
             ) else {
                 return false
             }
@@ -127,17 +123,8 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
     }
 
     /// Whether neither the node nor anything inside it is in the tree yet.
-    private mutating func isNew(_ node: OutlineNodeSnapshot<ID>, depth: Int) -> Bool {
-        maxNewDepth = max(maxNewDepth, depth)
-        guard boxesByID[node.id] == nil else {
-            return false
-        }
-        for child in node.children {
-            guard isNew(child, depth: depth + 1) else {
-                return false
-            }
-        }
-        return true
+    private func isNew(_ node: OutlineNodeSnapshot<ID>) -> Bool {
+        boxesByID[node.id] == nil && node.children.allSatisfy(isNew)
     }
 }
 
@@ -412,9 +399,15 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// The nodes the user expanded since the main thread was last idle.
     private var justExpandedIDs = Set<ID>()
     private var lastNodes: [OutlineNodeSnapshot<ID>] = []
-    /// How deep the tree reaches, for the width of its rows. Removing nodes
-    /// doesn't lower it before the next reload.
-    private var maxDepth = 0
+    /// How deep the rows reach that were shown since the last reload, for their
+    /// width. Folders inside a collapsed one don't count until it is expanded.
+    private var maxDepth = 0 {
+        didSet {
+            if maxDepth > oldValue {
+                fitColumnWidth()
+            }
+        }
+    }
     private var hasAppliedInitialNodes = false
     /// The selection of the SwiftUI binding, or nil if the tree doesn't show any of
     /// it yet.
@@ -478,8 +471,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         let overhang: CGFloat = 16
         // Scroll sideways only if the deepest title would get too short next to
         // the longest color label. In a folder pane of 260 points, that is at
-        // more than six levels below the root.
-        let fits = columnWidth(forDeepestRow: 170) + overhang <= viewport
+        // more than six levels below the root, also next to a scroll bar.
+        let fits = columnWidth(forDeepestRow: 155) + overhang <= viewport
         let documentWidth = fits ? viewport : max(viewport, scrollingColumnWidth + overhang)
         let columnWidth = max(0, documentWidth - overhang)
         if abs(outlineColumn.width - columnWidth) > 0.5 {
@@ -492,8 +485,11 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
     }
 
-    private static func maxDepth(of box: OutlineNodeBox<ID>) -> Int {
-        box.children.map { maxDepth(of: $0) + 1 }.max() ?? 0
+    /// Makes room for the rows inside a box that is expanded.
+    private func makeRoomForChildren(of box: OutlineNodeBox<ID>) {
+        // Every box knows the one it is in, so this counts the levels above.
+        let depth = sequence(first: box, next: \.parent).reduce(0) { count, _ in count + 1 }
+        maxDepth = max(maxDepth, depth)
     }
 
     /// The selected nodes from top to bottom.
@@ -553,7 +549,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         rootBoxes.forEach(register)
         expandedIDs.formIntersection(boxesByID.keys)
         awaitingExpansionIDs = expandedIDs
-        maxDepth = rootBoxes.map(Self.maxDepth).max() ?? 0
+        maxDepth = 0
 
         outlineView.reloadData()
         expandAwaiting(rootBoxes)
@@ -604,10 +600,6 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             }
             expandAwaiting(changedTriangles)
         }
-        if update.maxNewDepth > maxDepth {
-            maxDepth = update.maxNewDepth
-            fitColumnWidth()
-        }
         if !update.changedNodes.isEmpty {
             refreshVisibleCells()
         }
@@ -656,6 +648,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
                 inParent: change.parent,
                 withAnimation: []
             )
+            if let parent = change.parent, outlineView.isItemExpanded(parent) {
+                makeRoomForChildren(of: parent)
+            }
         }
     }
 
@@ -1021,6 +1016,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
         expandedIDs.insert(box.id)
         awaitingExpansionIDs.remove(box.id)
+        makeRoomForChildren(of: box)
         // Expanding those that wait isn't the user's doing.
         let isUsers = !isApplyingState && !isExpandingAwaiting
         expandAwaiting(box.children)
