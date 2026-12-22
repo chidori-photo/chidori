@@ -14,39 +14,46 @@ Until now the app only runs through `just run`, which opens the real catalog. An
 
 ### Versions
 
-Semantic Versioning, with the roadmap as the measure:
+Three numbers as in Semantic Versioning, but measured by the roadmap, because there is no public API:
 
 | Version | When |
 |---|---|
-| `0.0.1`, `0.0.2`, … | Builds used before the MVP is done, starting with the first real group (step 8 of [#102](https://github.com/chidori-photo/chidori/issues/102)) |
+| `0.0.1`, `0.0.2`, … | Releases before the MVP is done, starting with the first `just release` |
 | `0.1.0` | The MVP: M1 to M5 and the integration allowance |
 | `0.2.0`, `0.3.0`, `0.4.0` | The roadmap releases v0.2 to v0.4 |
 | `0.x.1`, `0.x.2`, … | Everything between two roadmap releases |
 | `1.0.0` | After v0.4 and the final hardening |
 
-- The Git tag `v<version>` is the only source of the version. A build made any other way calls itself a development build.
-- **The catalog has its own number:** its newest migration. The app shows both, such as "0.1.3, catalog v8". A catalog change doesn't decide the app version, but the release notes name it.
+- `just release <version>` writes the version into the app, and the Git tag `v<version>` records it. It must be newer than the latest tag. A build made any other way calls itself a development build.
+- A pushed tag is never moved or deleted. A bad release is replaced by the next number.
+- **The catalog has its own number:** its newest migration. The app shows both, such as "0.1.3, catalog v8". A catalog change doesn't decide the app version.
 
 ### Catalogs
 
 - **Only an installed release opens the real catalog**, thumbnail cache and settings. Every other build, including `just run`, uses its own ("Chidori Dev"). The release build has to identify itself, so a build that doesn't can't open the real catalog by mistake.
-- **The app refuses to open a catalog from a newer version** and says so. It leaves the file unchanged.
+- **The app refuses to open a catalog with changes it doesn't know**, usually because a newer version made them, and says so. It leaves the file unchanged. Every release has this check, so it comes before the first one ([#163](https://github.com/chidori-photo/chidori/issues/163)).
+- **The first release starts with a new catalog.** The existing one was changed by development builds. Check it for color labels, then delete it.
 
 ### Releasing
 
 Release when something merged is worth using, not after every merge. `just release` does all of it on this Mac:
 
-1. Check that the checkout is clean and is the latest `main`, and that `just check` passes.
+1. Check that the checkout is clean, that its commit is the latest `origin/main` after a fetch, whatever the branch is called, and that `just check` passes.
 2. Build `Chidori.app` in the release configuration and sign it with the same local certificate each time, so that macOS keeps its permissions, such as access to the NAS.
-3. Ask the user to quit chidori if it is running, and copy the catalog to a local backup folder. This happens for every release, because daily backups only arrive with M5.
-4. Install the app in Applications. Keep the three previous versions, each with the backup made just before it was replaced.
-5. Tag the commit and create a GitHub release with notes generated from the pull request titles. No app is attached.
+3. Ask the user to quit chidori if it is running, and back up the catalog to a local folder with SQLite's backup function, never by copying the file. The backup is named after the installed version and its catalog number. This happens for every release, because daily backups only arrive with M5.
+4. Install the app in Applications. Keep the three previous versions and their backups.
+5. Tag the commit and create a GitHub release with the catalog number and notes generated from the pull request titles. No app is attached.
 
-A failed step stops the release and leaves the installed app working. Steps 1 and 2 change nothing outside the checkout. Agents run it only when the maintainer asks for a release.
+A failed step stops the release and leaves the installed app working. If only step 5 failed, running it again for the same version and commit only does that step. Agents run it only when the maintainer asks for a release.
 
 ### Going back
 
-Open a previous version again. If the catalog changed in between, also restore the backup made before the update; labels added since then are lost. If the damage isn't urgent, fixing it in a new release is better.
+Install a previous version again. If it refuses the catalog, also restore the newest backup whose catalog number it knows:
+
+1. Move the current catalog folder aside. Never copy a backup over it: after a crash, SQLite could apply leftover changes to the restored file, and the newer labels would be gone for good.
+2. Put the backup into a new, empty catalog folder.
+
+Labels added since the backup are only in the folder that was moved aside. If the problem isn't urgent, fixing it in a new release is better.
 
 ## Not needed
 
