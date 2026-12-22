@@ -1019,12 +1019,15 @@ private func startHeld(
     #expect(browser.shown != before)
     #expect(try browser.shown == browser.freshOrder(of: browser.trip, .uniform))
 
-    // Trip stays, and still follows changes.
+    // The same when another folder opens. It also still follows changes.
     await model.selectFolder(browser.other.id)
-    #expect(model.selectedFolderID == browser.trip.id)
-    #expect(model.sortError == .folderNotShuffled)
+    #expect(model.folderContents?.folder.id == browser.other.id)
+    #expect(try browser.shown == browser.freshOrder(of: browser.other, .uniform))
+    model.loadItemsIfNeeded(ids: browser.shown)
+    await waitUntil { model.folderContents?.items.count == browser.shown.count }
+    #expect(model.folderContents?.items.count == browser.shown.count)
     let gone = try #require(browser.shown.first)
-    try browser.move(gone, to: browser.other)
+    try browser.move(gone, to: browser.trip)
     await model.refreshLibrary()
     #expect(!browser.shown.contains(gone))
 }

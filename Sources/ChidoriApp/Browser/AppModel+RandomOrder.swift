@@ -145,7 +145,6 @@ extension AppModel {
         // `defer` runs when the function ends, whichever way that is.
         defer { progress.cancel() }
 
-        var hasStarted = false
         do {
             // A task of its own isn't canceled together with the caller, such as the
             // polling of progress when a job ends. Only the user cancels an order.
@@ -153,7 +152,6 @@ extension AppModel {
                 try await environment.shuffle.sessions.start(
                     pending.population, configuration: settings.configuration, seed: seed)
             }.value
-            hasStarted = true
             noteOrder(update)
             guard pendingOrder?.request == request else {
                 return false
@@ -162,8 +160,8 @@ extension AppModel {
             runningPageReads += 1
             defer { runningPageReads -= 1 }
             let page = environment.getFolderContentsPage
-            let contents = try await Task.detached(priority: .userInitiated) {
-                try page.execute(showing: update.session.snapshot)
+            let read = await Task.detached(priority: .userInitiated) {
+                Result { try page.execute(showing: update.session.snapshot) }
             }.value
             guard pendingOrder?.request == request else {
                 return false
@@ -173,7 +171,18 @@ extension AppModel {
                 endPendingOrder()
                 return false
             }
-            showNewOrder(update, page: contents)
+            switch read {
+            case .success(let contents):
+                showNewOrder(update, page: contents)
+            case .failure(let error):
+                // The session has replaced the one before and its seed is stored, so
+                // the order counts anyway. Cells ask for the photos they need.
+                guard let folder = folderRows.first(where: { $0.folder.id == folderID })?.folder else {
+                    throw error
+                }
+                showNewOrder(update, page: FolderContents(
+                    folder: folder, snapshot: update.session.snapshot, items: []))
+            }
             return true
         } catch {
             // Replaced by a newer request, which takes care of everything.
@@ -181,8 +190,7 @@ extension AppModel {
                 return false
             }
             endPendingOrder()
-            await goBack(
-                from: folderID, after: error, sessionWasReplaced: hasStarted, using: environment)
+            await goBack(from: folderID, after: error, using: environment)
             return false
         }
     }
@@ -244,13 +252,9 @@ extension AppModel {
     }
 
     /// Returns to what was shown before, because an order was canceled or failed.
-    ///
-    /// - Parameter sessionWasReplaced: Whether the order was complete and only the
-    ///   first page couldn't be read. The session of the view before is gone then.
     private func goBack(
         from folderID: Int64,
         after error: any Error,
-        sessionWasReplaced: Bool,
         using environment: AppEnvironment
     ) async {
         let isCanceled = error is CancellationError
@@ -258,19 +262,12 @@ extension AppModel {
         if case CatalogError.folderNotFound = error {
             isFolderGone = true
         }
-        if let shown = folderContents, shown.folder.id == folderID {
+        if folderContents?.folder.id == folderID {
             if !isCanceled {
                 sortError = isFolderGone ? .folderNotFound : .notShuffled
             }
-            if sessionWasReplaced, let newestOrder {
-                // The new order counts already. Cells read the details they need.
-                showNewOrder(newestOrder, page: FolderContents(
-                    folder: shown.folder, snapshot: newestOrder.session.snapshot, items: []))
-                sortError = nil
-            } else {
-                // A refresh may have ended while the order was pending.
-                showNewestOrder()
-            }
+            // A refresh may have ended while the order was pending.
+            showNewestOrder()
             return
         }
 
@@ -282,12 +279,6 @@ extension AppModel {
         }
         if let previous = folderContents {
             selectedFolderID = previous.folder.id
-            if sessionWasReplaced, shownOrder != nil {
-                let message = sortError
-                await showRandomOrder(of: previous.folder.id, settings: shuffleSettings)
-                sortError = sortError ?? message
-                return
-            }
         } else {
             // There is nothing to go back to, and an empty window would have no menu
             // to choose another order. The saved choice stays, for the next launch.
