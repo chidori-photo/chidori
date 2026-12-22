@@ -12,7 +12,7 @@ import ChidoriDomain
     #expect(presets.all.map(\.settings) == [
         ShuffleSettings(configuration: .uniform, includesSubfolders: false),
         ShuffleSettings(configuration: .stratified(by: .folder), includesSubfolders: true),
-        ShuffleSettings(configuration: .stratified(by: .captureYear), includesSubfolders: false),
+        ShuffleSettings(configuration: .stratified(by: .captureYear), includesSubfolders: true),
         ShuffleSettings(configuration: .hierarchical(), includesSubfolders: true),
     ])
     // Each of them has something to balance.
