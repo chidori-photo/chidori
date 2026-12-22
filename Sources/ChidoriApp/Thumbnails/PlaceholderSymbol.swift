@@ -12,6 +12,10 @@ enum PlaceholderSymbol: String {
     case document = "doc"
     case warning = "exclamationmark.triangle"
 
+    /// Small, so that symbols stand back behind the photos. All thumbnail sizes
+    /// show the same picture without scaling it.
+    private static let pointSize: CGFloat = 20
+
     private static var drawn: [PlaceholderSymbol: NSImage] = [:]
 
     /// The symbol as a *template* image: only its shape counts. The image view
@@ -27,15 +31,14 @@ enum PlaceholderSymbol: String {
         return image
     }
 
-    /// Draws the symbol for the largest thumbnail on a Retina display, which has
-    /// two pixels per point. Smaller thumbnails scale the picture down.
+    /// Draws the symbol for a Retina display, which has two pixels per point.
     private func draw() -> NSImage? {
-        guard let symbol = NSImage(systemSymbolName: rawValue, accessibilityDescription: nil) else {
+        guard let symbol = NSImage(systemSymbolName: rawValue, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: Self.pointSize, weight: .regular)) else {
             return nil
         }
-        let side = CGFloat(ThumbnailGridMetrics.maximumSide)
-        let scale = side / max(symbol.size.width, symbol.size.height)
-        let size = NSSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
+        // Whole points, so that no pixel is only half covered.
+        let size = NSSize(width: symbol.size.width.rounded(.up), height: symbol.size.height.rounded(.up))
         guard let bitmap = NSBitmapImageRep(
             bitmapDataPlanes: nil,
             pixelsWide: Int(size.width * 2),

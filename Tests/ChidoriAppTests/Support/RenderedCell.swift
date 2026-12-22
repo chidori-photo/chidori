@@ -1,0 +1,236 @@
+import AppKit
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+/// The places where cells are shown, at the ends of the size slider.
+enum CellPlace: CaseIterable {
+    case smallestInGrid
+    case largestInGrid
+    case filmstrip
+
+    var layout: ThumbnailGridViewLayout { self == .filmstrip ? .filmstrip : .grid }
+
+    var requestedSide: Double {
+        self == .smallestInGrid ? ThumbnailGridMetrics.minimumSide : ThumbnailGridMetrics.maximumSide
+    }
+
+    var side: Double { ThumbnailGridMetrics.thumbnailSide(layout: layout, requested: requestedSide) }
+    var cellSize: CGSize { ThumbnailGridMetrics.cellSize(layout: layout, requested: requestedSide) }
+}
+
+/// The shapes of photos, with the pixels that a thumbnail of each has.
+enum PhotoShape: CaseIterable {
+    case landscape
+    case portrait
+    case square
+
+    var pixels: (width: Int, height: Int) {
+        switch self {
+        case .landscape: return (512, 340)
+        case .portrait: return (340, 512)
+        case .square: return (512, 512)
+        }
+    }
+}
+
+/// A thumbnail in one color. Gray by default, so that all color in a cell comes
+/// from its label or its selection.
+func thumbnailData(
+    _ shape: PhotoShape,
+    color: NSColor = NSColor(white: 0.5, alpha: 1),
+    scale: Double = 1
+) throws -> Data {
+    let width = Int(Double(shape.pixels.width) * scale)
+    let height = Int(Double(shape.pixels.height) * scale)
+    let bitmap = try #require(NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0))
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+    color.setFill()
+    NSRect(x: 0, y: 0, width: width, height: height).fill()
+    return try #require(bitmap.representation(using: .png, properties: [:]))
+}
+
+func cellItem(
+    named name: String = "beach.jpg",
+    kind: MediaKind = .photo,
+    isMissing: Bool = false,
+    label: ChidoriDomain.Label? = nil
+) throws -> MediaItem {
+    try MediaItem(
+        id: 1,
+        volumeID: 1,
+        folderID: 1,
+        kind: kind,
+        path: try RelativePath("Library/\(name)"),
+        randomKey: try #require(RandomKey(1)),
+        metadata: kind == .unsupported
+            ? .unsupported
+            : .photo(try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)),
+        fileSize: 100,
+        modifiedAt: 1_000,
+        dateAdded: 1_000,
+        contentFingerprint: nil,
+        isMissing: isMissing,
+        colorLabel: label
+    )
+}
+
+/// A real cell with the size that the grid or filmstrip gives it, in a window
+/// that is never shown.
+@MainActor
+final class CellOnScreen {
+    let cell = ThumbnailCollectionItem()
+    let place: CellPlace
+    private let window: NSWindow
+
+    init(_ place: CellPlace, appearance: NSAppearance.Name = .aqua) {
+        self.place = place
+        window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: place.cellSize),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: appearance)
+        let content = NSView(frame: NSRect(origin: .zero, size: place.cellSize))
+        content.wantsLayer = true
+        window.contentView = content
+        cell.view.frame = content.bounds
+        content.addSubview(cell.view)
+    }
+
+    func close() {
+        window.close()
+    }
+
+    func use(_ appearance: NSAppearance.Name) {
+        window.appearance = NSAppearance(named: appearance)
+    }
+
+    func show(_ item: MediaItem, _ state: ThumbnailState? = nil) {
+        cell.configure(item: item, state: state, thumbnailSide: place.side)
+    }
+
+    /// Draws the cell as it looks in the window, with two pixels per point.
+    func picture() throws -> CellPicture {
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        let size = place.cellSize
+        let bitmap = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let context = try #require(NSGraphicsContext(bitmapImageRep: bitmap)).cgContext
+        context.scaleBy(x: 2, y: 2)
+        let content = try #require(window.contentView)
+        content.effectiveAppearance.performAsCurrentDrawingAppearance {
+            context.setFillColor(NSColor.windowBackgroundColor.cgColor)
+        }
+        context.fill(CGRect(origin: .zero, size: size))
+        try #require(content.layer).render(in: context)
+        return CellPicture(bitmap: bitmap, side: place.side)
+    }
+}
+
+/// The pixels of a drawn cell. Positions are in points from its top left corner.
+struct CellPicture {
+    struct Pixel: Hashable {
+        let red, green, blue: UInt8
+
+        /// 0 for gray, 1 for a pure color.
+        var saturation: Double {
+            let high = Double(max(red, green, blue))
+            return high == 0 ? 0 : (high - Double(min(red, green, blue))) / high
+        }
+
+        /// The relative luminance of WCAG, from 0 (black) to 1 (white).
+        var luminance: Double {
+            func linear(_ value: UInt8) -> Double {
+                let part = Double(value) / 255
+                return part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+        }
+
+        /// The contrast ratio of WCAG, from 1 to 21.
+        func contrast(to other: Pixel) -> Double {
+            let (one, two) = (luminance, other.luminance)
+            return (max(one, two) + 0.05) / (min(one, two) + 0.05)
+        }
+    }
+
+    let bitmap: NSBitmapImageRep
+    let side: Double
+
+    /// The square with the thumbnail: 4 points from the top and sides.
+    var thumbnail: CGRect { CGRect(x: 4, y: 4, width: side, height: side) }
+    /// Everything below the thumbnail.
+    var captions: CGRect {
+        CGRect(x: 0, y: 4 + side, width: Double(bitmap.pixelsWide) / 2,
+               height: Double(bitmap.pixelsHigh) / 2 - 4 - side)
+    }
+
+    subscript(x: Double, y: Double) -> Pixel {
+        let data = bitmap.bitmapData! + Int(y * 2) * bitmap.bytesPerRow + Int(x * 2) * 4
+        return Pixel(red: data[0], green: data[1], blue: data[2])
+    }
+
+    /// The different colors in an area.
+    func colors(in area: CGRect) -> Set<Pixel> {
+        var colors: Set<Pixel> = []
+        forEachRun(in: area) { pixel, _, _ in colors.insert(pixel) }
+        return colors
+    }
+
+    /// Whether every pixel in the thumbnail's square is the same.
+    func showsSameThumbnail(as other: CellPicture) -> Bool {
+        guard side == other.side, let mine = bitmap.bitmapData, let theirs = other.bitmap.bitmapData else {
+            return false
+        }
+        let start = Int(thumbnail.minX) * 2 * 4
+        return (Int(thumbnail.minY) * 2..<Int(thumbnail.maxY) * 2).allSatisfy { row in
+            memcmp(mine + row * bitmap.bytesPerRow + start,
+                   theirs + row * other.bitmap.bytesPerRow + start,
+                   Int(side) * 2 * 4) == 0
+        }
+    }
+
+    /// The smallest rectangle around the pixels that match, or nil without any.
+    func bounds(in area: CGRect, of matches: (Pixel) -> Bool) -> CGRect? {
+        var known: [Pixel: Bool] = [:]
+        var found: CGRect?
+        forEachRun(in: area) { pixel, columns, row in
+            let isMatch = known[pixel] ?? matches(pixel)
+            known[pixel] = isMatch
+            guard isMatch else { return }
+            let run = CGRect(x: Double(columns.lowerBound) / 2, y: Double(row) / 2,
+                             width: Double(columns.count) / 2, height: 0.5)
+            found = found?.union(run) ?? run
+        }
+        return found
+    }
+
+    /// Goes through each row in runs of equal pixels. A cell has up to 470,000
+    /// pixels but few runs, and unoptimized test code is slow.
+    private func forEachRun(in area: CGRect, _ body: (Pixel, Range<Int>, Int) -> Void) {
+        guard let data = bitmap.bitmapData else { return }
+        let columns = Int(area.minX * 2)..<Int(area.maxX * 2)
+        for row in Int(area.minY * 2)..<Int(area.maxY * 2) {
+            let line = UnsafeRawPointer(data + row * bitmap.bytesPerRow)
+            var start = columns.lowerBound
+            while start < columns.upperBound {
+                let value = line.load(fromByteOffset: start * 4, as: UInt32.self)
+                var end = start + 1
+                while end < columns.upperBound, line.load(fromByteOffset: end * 4, as: UInt32.self) == value {
+                    end += 1
+                }
+                body(self[Double(start) / 2, Double(row) / 2], start..<end, row)
+                start = end
+            }
+        }
+    }
+}
