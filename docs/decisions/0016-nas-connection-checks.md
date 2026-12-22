@@ -27,8 +27,8 @@ Not known: whether a listing can come back empty or cut short without an error, 
 
 **Connection check.** The volume counts as connected only if both are true:
 
-1. The mount table lists the volume's server and share with the same `f_fsid` as when the job or rescan started. It changes with every mount, so a remount in between counts as a disconnect. This is session data only and never identifies the volume ([decision 0013](0013-volume-identity-on-smb.md)).
-2. Reading the first bytes of a file already in the catalog succeeds with `F_NOCACHE`. Use a file from another folder than the one that failed. If that file is gone, try up to two others.
+1. The mount table lists the volume's server and share with the same `f_fsid` as when the job or rescan started or was last resumed. It changes with every mount, so a remount in between counts as a disconnect. This is session data only and never identifies the volume ([decision 0013](0013-volume-identity-on-smb.md)).
+2. Reading the first bytes of a known file outside the failed folder succeeds with `F_NOCACHE`, within the same 60 s limit as other reads. Use a file this job or rescan has already read, or else one chosen at random from the catalog. If the file is gone, choose another at random, up to three in all. A fixed choice could fail forever after a folder is renamed.
 
 **Errors.**
 
@@ -37,7 +37,7 @@ Not known: whether a listing can come back empty or cut short without an error, 
 - If several folders fail in a row, interrupt the job even if the check passes.
 - Before the first file is indexed there is nothing to read, so only the mount table is checked. Nothing can be marked missing yet, and failed folders can be retried.
 
-**Missing files and folders.** Being absent from a listing never marks anything missing by itself. Each absent file or folder needs its own lookup that returns `ENOENT`, and the check must pass both before and after those lookups. One check before and one after can cover all the lookups of a folder.
+**Missing files and folders.** Being absent from a listing never marks anything missing by itself. Each absent file or folder needs its own lookup that returns `ENOENT`, and the check must pass both before and after those lookups. One check before and one after can cover all the lookups of a folder. A lookup that takes longer than 5 s doesn't count, because the connection may have dropped and recovered meanwhile; try again on the next rescan.
 
 **Time limits.** Pause never waits for a blocked call. Each listing or read gets a limit of 60 s, as a safety net in case macOS doesn't end it sooner. A shorter limit could fail healthy folders.
 
