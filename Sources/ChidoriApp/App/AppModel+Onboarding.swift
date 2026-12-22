@@ -30,6 +30,7 @@ extension AppModel {
                 forceBrowserRefresh: true,
                 clearBrowserError: true
             )
+            await restoreBrowserStateIfNeeded(using: environment)
         } catch let error as AppStartupError {
             phase = .failed(error)
         } catch {

@@ -8,6 +8,7 @@ extension ThumbnailGridView {
         private let model: AppModel
         private let ownerID = UUID()
         private let isHorizontal: Bool
+        let layout: ThumbnailGridViewLayout
         private let imageCache = NSCache<NSString, NSImage>()
         weak var collectionView: NSCollectionView?
         private var folderID: Int64?
@@ -27,6 +28,14 @@ extension ThumbnailGridView {
         init(model: AppModel, isHorizontal: Bool = false) {
             self.model = model
             self.isHorizontal = isHorizontal
+            self.layout = isHorizontal ? .filmstrip : .grid
+            imageCache.totalCostLimit = 64 * 1024 * 1024
+        }
+
+        init(model: AppModel, layout: ThumbnailGridViewLayout) {
+            self.model = model
+            self.layout = layout
+            self.isHorizontal = layout == .filmstrip
             imageCache.totalCostLimit = 64 * 1024 * 1024
         }
 
@@ -39,7 +48,8 @@ extension ThumbnailGridView {
             unavailableItemIDs: Set<Int64> = [],
             selectedItemID: Int64?,
             thumbnailSize: Double = ThumbnailGridMetrics.defaultSide,
-            accessibilityLabel: String
+            accessibilityLabel: String,
+            scrollRestore: BrowserScrollRestore? = nil
         ) {
             let revisionChanged = self.snapshotRevision != snapshotRevision
             let newIDs = snapshot?.itemIDs ?? items.map(\.id)
