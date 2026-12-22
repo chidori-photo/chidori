@@ -115,9 +115,7 @@ public actor CatalogIndexer {
     /// of a folder an index job reads at once.
     let reader: NASReader
     let batchSize: Int
-    var randomGenerator: SplitMix64
-    /// Chooses files for connection checks. A generator of its own keeps the
-    /// items' random keys independent of when checks happen.
+    /// Chooses files for connection checks.
     var checkFileGenerator: SplitMix64
     private var lastRunNumber: UInt64 = 0
     /// The only run or rescan that may write, or nil when none is active.
@@ -138,8 +136,8 @@ public actor CatalogIndexer {
 
     /// Creates an indexer with injected I/O, clock and deterministic random seed.
     ///
-    /// `randomSeed` seeds SplitMix64 for new item random keys; existing items
-    /// keep their persisted keys on upsert. `batchSize` is clamped to at least 1.
+    /// `randomSeed` decides which files connection checks read. `batchSize`
+    /// is clamped to at least 1.
     /// Tests that depend on the order of reads pass a reader with `maxReads: 1`.
     public init(
         store: any CatalogStore,
@@ -162,8 +160,7 @@ public actor CatalogIndexer {
         self.clock = clock
         self.reader = reader
         self.batchSize = max(1, batchSize)
-        self.randomGenerator = SplitMix64(seed: randomSeed)
-        self.checkFileGenerator = SplitMix64(seed: ~randomSeed)
+        self.checkFileGenerator = SplitMix64(seed: randomSeed)
     }
 
     /// Makes a new run current, taking over from any earlier one.

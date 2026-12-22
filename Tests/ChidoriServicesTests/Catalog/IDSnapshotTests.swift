@@ -17,15 +17,13 @@ private func addSnapshotCatalogRoot<C: CatalogStore & CatalogWriter>(
 
 private func snapshotDraft(
     folder: Folder,
-    name: String,
-    randomKey: Int64
+    name: String
 ) throws -> MediaItemDraft {
     try MediaItemDraft(
         volumeID: folder.volumeID,
         folderID: folder.id,
         kind: .photo,
         path: try RelativePath(folder.path.displayPath + "/\(name)"),
-        randomKey: try #require(RandomKey(randomKey)),
         metadata: .photo(try PhotoMetadata(captureDate: 100, width: 10, height: 10)),
         fileSize: 100,
         modifiedAt: 1_000,
@@ -51,10 +49,10 @@ private func assertIDSnapshotContract<C: CatalogStore & CatalogWriter>(
         indexState: root.indexState
     )
     try catalog.upsertMediaItems([
-        try snapshotDraft(folder: rootFolder, name: "z.jpg", randomKey: 1),
-        try snapshotDraft(folder: rootFolder, name: "A.jpg", randomKey: 2),
-        try snapshotDraft(folder: rootFolder, name: "b.jpg", randomKey: 3),
-        try snapshotDraft(folder: child, name: "child.jpg", randomKey: 4),
+        try snapshotDraft(folder: rootFolder, name: "z.jpg"),
+        try snapshotDraft(folder: rootFolder, name: "A.jpg"),
+        try snapshotDraft(folder: rootFolder, name: "b.jpg"),
+        try snapshotDraft(folder: child, name: "child.jpg"),
     ])
     let rootItems = try catalog.mediaItems(inFolder: root.id)
     let idsByName = Dictionary(uniqueKeysWithValues: rootItems.map { ($0.displayName, $0.id) })

@@ -5,8 +5,7 @@ private func sortItem(
     id: Int64,
     name: String,
     captureDate: Int64? = nil,
-    dateAdded: Int64 = 1_000,
-    randomKey: Int64 = 1
+    dateAdded: Int64 = 1_000
 ) throws -> MediaItem {
     try MediaItem(
         id: id,
@@ -14,7 +13,6 @@ private func sortItem(
         folderID: 1,
         kind: .photo,
         path: try RelativePath("Library/\(name)"),
-        randomKey: try #require(RandomKey(randomKey)),
         metadata: .photo(try PhotoMetadata(captureDate: captureDate)),
         fileSize: 100,
         modifiedAt: 1_000,
@@ -25,10 +23,10 @@ private func sortItem(
 
 @Test func folderSortOrdersAreStableAndDeterministic() throws {
     let items = [
-        try sortItem(id: 4, name: "b.jpg", captureDate: 300, dateAdded: 20, randomKey: 30),
-        try sortItem(id: 2, name: "A.jpg", captureDate: nil, dateAdded: 30, randomKey: 10),
-        try sortItem(id: 3, name: "a.jpg", captureDate: 300, dateAdded: 20, randomKey: 20),
-        try sortItem(id: 1, name: "z.jpg", captureDate: 100, dateAdded: 10, randomKey: 10),
+        try sortItem(id: 4, name: "b.jpg", captureDate: 300, dateAdded: 20),
+        try sortItem(id: 2, name: "A.jpg", captureDate: nil, dateAdded: 30),
+        try sortItem(id: 3, name: "a.jpg", captureDate: 300, dateAdded: 20),
+        try sortItem(id: 1, name: "z.jpg", captureDate: 100, dateAdded: 10),
     ]
 
     #expect(
@@ -40,14 +38,12 @@ private func sortItem(
     #expect(
         FolderSort.sorted(items, by: .dateAdded).map(\.id) == [2, 3, 4, 1]
     )
-    #expect(
-        FolderSort.sorted(items, by: .random).map(\.id) == [1, 2, 3, 4]
-    )
     // The same input and order always produce the same result.
-    for order in FolderSortOrder.allCases {
+    for order in StoredSortOrder.allCases {
         #expect(FolderSort.sorted(items, by: order) == FolderSort.sorted(items.reversed(), by: order))
     }
     #expect(items[0].captureDate == 300)
     #expect(items[1].captureDate == nil)
     #expect(FolderSortOrder.allCases.map(\.rawValue) == ["filename", "captureDate", "dateAdded", "random"])
+    #expect(FolderSortOrder.allCases.map(\.stored) == [.filename, .captureDate, .dateAdded, nil])
 }

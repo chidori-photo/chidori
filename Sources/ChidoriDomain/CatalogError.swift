@@ -48,8 +48,6 @@ public enum CatalogError: Error, Equatable, Sendable {
     case invalidFingerprintMatch
     /// No media item with this catalog ID exists.
     case mediaItemNotFound(Int64)
-    /// A reshuffle assignment omitted, duplicated or mis-scoped folder items.
-    case invalidRandomKeyAssignment
     /// The media item exists but is not currently marked missing.
     case mediaItemNotMissing(Int64)
     /// A thumbnail render spec has an invalid version, pixel size or quality.

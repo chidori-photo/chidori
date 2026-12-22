@@ -1,6 +1,6 @@
 # 0008: Random order, stable keys and reshuffle
 
-- **Status:** Accepted — 2026-12-20.
+- **Status:** Replaced by [decision 0019](0019-shuffle-strategies.md) — 2026-12-22. Catalog 3 no longer has the keys. Kept as history.
 - **Decides:** the random-key reshuffle scope and tie-break open decision in [docs/ROADMAP.md](../ROADMAP.md) (domain invariant D12).
 
 ## Decision

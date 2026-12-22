@@ -82,7 +82,7 @@ private struct Library {
         }
         return try MediaItemDraft(
             volumeID: 1, folderID: folderID, kind: kind, path: try RelativePath("\(folder)/\(name)"),
-            randomKey: try #require(RandomKey(1)), metadata: metadata, fileSize: 1, modifiedAt: 1,
+            metadata: metadata, fileSize: 1, modifiedAt: 1,
             dateAdded: 1)
     }
 

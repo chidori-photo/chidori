@@ -14,7 +14,6 @@ private struct Entry: Equatable, CustomStringConvertible {
     let label: Label?
     var size: Int64?
     var dateAdded: Int64?
-    var randomKey: RandomKey?
 
     var description: String { "\(id) \(path)\(isMissing ? " missing" : "")" }
 }
@@ -115,7 +114,7 @@ private struct Library {
         } + allItems().map {
             Entry(
                 id: $0.id, path: $0.path.displayPath, isMissing: $0.isMissing, label: $0.colorLabel,
-                size: $0.fileSize, dateAdded: $0.dateAdded, randomKey: $0.randomKey
+                size: $0.fileSize, dateAdded: $0.dateAdded
             )
         }
     }
@@ -147,7 +146,6 @@ struct MissingFilesTests {
         #expect(after.id == before.id)
         #expect(after.colorLabel == .red)
         #expect(after.dateAdded == before.dateAdded)
-        #expect(after.randomKey == before.randomKey)
         #expect(try library.missingPaths() == ["Library/b.jpg"])
         #expect(library.nas.lookups == ["Library/b.jpg"])
         #expect(try library.folder("Library").indexState == .indexed)
@@ -929,11 +927,10 @@ struct MissingFilesTests {
             nas.remove("Library/Trip/b.jpg")
             nas.remove("Library/Trip/Day")
             try await library.run(check)
-            // Only the job also uses up random keys and IDs for photos it
-            // knows, so those of new ones differ.
+            // Only the job also uses up IDs for photos it knows, so those of new
+            // ones differ.
             results.append(try library.entries().map { entry in
                 var entry = entry
-                entry.randomKey = nil
                 if entry.size != nil, !knownIDs.contains(entry.id) {
                     entry.id = 0
                 }

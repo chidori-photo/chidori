@@ -353,8 +353,8 @@ public actor CatalogBackups {
         var generator = SplitMix64(seed: UInt64.random(in: .min ... .max))
         // A file may be gone, so try up to three.
         for _ in 0..<3 {
-            guard let file = try? store.presentItemPath(
-                near: generator.nextRandomKey(), outside: [], notDirectlyIn: nil
+            guard let file = try? store.randomPresentItemPath(
+                using: &generator, outside: [], notDirectlyIn: nil
             ) else {
                 return true
             }

@@ -101,7 +101,7 @@ struct ShuffledLibrary {
             try MediaItemDraft(
                 volumeID: folder.volumeID, folderID: folder.id, kind: .photo,
                 path: try RelativePath("\(folder.path.displayPath)/\(present.count + number).jpg"),
-                randomKey: try #require(RandomKey(1)), metadata: .photo(try PhotoMetadata()),
+                metadata: .photo(try PhotoMetadata()),
                 fileSize: 1, modifiedAt: 1, dateAdded: 1)
         })
         return try catalog.mediaItems(inFolder: folder.id).map(\.id).filter { !present.contains($0) }
@@ -114,7 +114,7 @@ struct ShuffledLibrary {
             RenameMoveAdoption(item: try MediaItem(
                 id: id, volumeID: item.volumeID, folderID: folder.id, kind: item.kind,
                 path: try RelativePath("\(folder.path.displayPath)/moved \(id).jpg"),
-                randomKey: item.randomKey, metadata: item.metadata, fileSize: item.fileSize,
+                metadata: item.metadata, fileSize: item.fileSize,
                 modifiedAt: item.modifiedAt, dateAdded: item.dateAdded, contentFingerprint: nil)),
         ])
     }

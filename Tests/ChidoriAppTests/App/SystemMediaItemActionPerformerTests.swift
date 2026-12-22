@@ -20,7 +20,6 @@ private func actionMediaItem(kind: MediaKind) throws -> MediaItem {
         folderID: 1,
         kind: kind,
         path: try RelativePath("Library/a.jpg"),
-        randomKey: try #require(RandomKey(1)),
         metadata: metadata,
         fileSize: 100,
         modifiedAt: 1_000,

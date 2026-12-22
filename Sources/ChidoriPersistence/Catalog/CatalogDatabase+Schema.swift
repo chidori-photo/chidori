@@ -22,7 +22,7 @@ extension CatalogDatabase {
         migrator.registerMigration("v1_chosen_folders") { db in
             // All tables are STRICT: SQLite rejects a TEXT or REAL value in an
             // INTEGER column instead of silently storing a mixed storage class,
-            // which keeps random-key ordering and Int64 decoding sound.
+            // which keeps Int64 decoding sound.
             try createVolumes(db)
             try createFolders(db)
             try createMediaItems(db)
@@ -35,6 +35,17 @@ extension CatalogDatabase {
             try db.execute(sql: """
                 UPDATE folders SET subfolders_known = 1
                 WHERE last_checked_at IS NOT NULL AND is_missing = 0
+                """)
+        }
+        migrator.registerMigration("v3_no_random_keys") { db in
+            // Random order comes from ordering sessions now (decision 0019).
+            // SQLite removes a column only if no index uses it. It then writes
+            // every row of the table again, without the column and its check.
+            // GRDB runs all of this in one transaction.
+            try db.execute(sql: """
+                DROP INDEX idx_media_items_folder_random_key;
+                DROP INDEX idx_media_items_random_key;
+                ALTER TABLE media_items DROP COLUMN random_key;
                 """)
         }
         return migrator
@@ -201,8 +212,8 @@ extension CatalogDatabase {
             CREATE INDEX idx_media_items_folder_random_key
             ON media_items (folder_id, random_key)
             """)
-        // The whole library in random order. The connection check picks a file
-        // with it.
+        // The whole library in random order. The third migration removes both
+        // indexes and their column.
         try db.execute(sql: """
             CREATE INDEX idx_media_items_random_key
             ON media_items (random_key)

@@ -105,8 +105,7 @@ private func addFolder(
 
 private func photoDraft(
     folder: Folder,
-    name: String,
-    key: Int64
+    name: String
 ) throws -> MediaItemDraft {
     let path = try RelativePath(folder.path.displayPath + "/" + name)
     let metadata = TechnicalMetadata.photo(try PhotoMetadata(captureDate: 100, width: 10, height: 20))
@@ -115,7 +114,6 @@ private func photoDraft(
         folderID: folder.id,
         kind: .photo,
         path: path,
-        randomKey: try #require(RandomKey(key)),
         metadata: metadata,
         fileSize: 100,
         modifiedAt: 1_000,
@@ -128,8 +126,8 @@ private func photoDraft(
     let root = try addRoot(to: catalog)
     let rootFolder = try #require(try catalog.folder(id: root.id))
     try catalog.upsertMediaItems([
-        try photoDraft(folder: rootFolder, name: "b.jpg", key: 2),
-        try photoDraft(folder: rootFolder, name: "a.jpg", key: 1),
+        try photoDraft(folder: rootFolder, name: "b.jpg"),
+        try photoDraft(folder: rootFolder, name: "a.jpg"),
     ])
 
     let contents = try GetFolderContents(store: catalog).execute(folderID: root.id)

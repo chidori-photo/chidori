@@ -8,7 +8,6 @@ private func makeAdoptionDraft(
     volumeID: Int64,
     folderID: Int64,
     path: String,
-    randomKey: Int64,
     dateAdded: Int64,
     fingerprint: ContentFingerprint?,
     isProvisional: Bool
@@ -18,7 +17,6 @@ private func makeAdoptionDraft(
         folderID: folderID,
         kind: .photo,
         path: try RelativePath(path),
-        randomKey: try #require(RandomKey(randomKey)),
         metadata: .photo(try PhotoMetadata(width: 10, height: 10)),
         fileSize: 100,
         modifiedAt: 1_000,
@@ -42,7 +40,6 @@ private func assertRenameMoveAdoptionContract(_ catalog: any CatalogStore & Cata
             volumeID: root.volumeID,
             folderID: root.id,
             path: oldPath,
-            randomKey: 11,
             dateAdded: 5_000,
             fingerprint: fingerprint,
             isProvisional: false
@@ -51,7 +48,6 @@ private func assertRenameMoveAdoptionContract(_ catalog: any CatalogStore & Cata
             volumeID: root.volumeID,
             folderID: root.id,
             path: newPath,
-            randomKey: 22,
             dateAdded: 6_000,
             fingerprint: nil,
             isProvisional: true
@@ -70,11 +66,10 @@ private func assertRenameMoveAdoptionContract(_ catalog: any CatalogStore & Cata
         folderID: missing.folderID,
         kind: .photo,
         path: try RelativePath(newPath),
-        randomKey: try #require(RandomKey(99)),
         metadata: missing.metadata,
         fileSize: missing.fileSize,
         modifiedAt: missing.modifiedAt,
-        dateAdded: missing.dateAdded,
+        dateAdded: missing.dateAdded + 1,
         contentFingerprint: fingerprint
     )
     #expect(throws: CatalogError.invalidMediaItem) {
@@ -97,7 +92,6 @@ private func assertRenameMoveAdoptionContract(_ catalog: any CatalogStore & Cata
         folderID: missing.folderID,
         kind: .photo,
         path: try RelativePath(newPath),
-        randomKey: missing.randomKey,
         metadata: missing.metadata,
         fileSize: missing.fileSize,
         modifiedAt: missing.modifiedAt,
@@ -127,7 +121,6 @@ private func assertRenameMoveAdoptionContract(_ catalog: any CatalogStore & Cata
     let adopted = try #require(items.first)
     #expect(adopted == goodCandidate)
     #expect(adopted.id == missing.id)
-    #expect(adopted.randomKey == missing.randomKey)
     #expect(adopted.dateAdded == missing.dateAdded)
     #expect(adopted.path.displayPath == newPath)
     #expect(!adopted.isMissing)
@@ -153,7 +146,6 @@ private func assertProvisionalSpellingContract(_ catalog: any CatalogStore & Cat
             volumeID: root.volumeID,
             folderID: root.id,
             path: "Library/old.jpg",
-            randomKey: 11,
             dateAdded: 5_000,
             fingerprint: nil,
             isProvisional: false
@@ -162,7 +154,6 @@ private func assertProvisionalSpellingContract(_ catalog: any CatalogStore & Cat
             volumeID: root.volumeID,
             folderID: root.id,
             path: "Library/Case.jpg",
-            randomKey: 22,
             dateAdded: 6_000,
             fingerprint: nil,
             isProvisional: true
@@ -179,7 +170,6 @@ private func assertProvisionalSpellingContract(_ catalog: any CatalogStore & Cat
         folderID: missing.folderID,
         kind: .photo,
         path: try RelativePath("Library/case.jpg"),
-        randomKey: missing.randomKey,
         metadata: missing.metadata,
         fileSize: missing.fileSize,
         modifiedAt: missing.modifiedAt,

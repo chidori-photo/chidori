@@ -447,10 +447,6 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.setMediaItemColorLabels(ids: ids, label: label)
     }
 
-    func applyRandomKeys(folderID: Int64, assignments: [RandomKeyAssignment]) throws {
-        try base.applyRandomKeys(folderID: folderID, assignments: assignments)
-    }
-
     func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws {
         try base.setShuffleSeed(seed, ofFolder: folderID)
         lock.withLock { afterStoringSeed }?()
@@ -461,7 +457,6 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     private let base: CatalogDatabase
     private let lock = NSLock()
     private var foldersCalls = 0
-    private var afterReadingItems: (@Sendable () throws -> Void)?
     private var beforeFolderLookup: (@Sendable () -> Void)?
 
     /// Runs `action` at the start of every lookup of one folder.
@@ -471,12 +466,6 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
 
     init(base: CatalogDatabase) {
         self.base = base
-    }
-
-    /// Runs `body` once, right after the next read of a folder's items, as if
-    /// something else changed the catalog at that moment.
-    func setAfterReadingItems(_ body: @escaping @Sendable () throws -> Void) {
-        lock.withLock { afterReadingItems = body }
     }
 
     var foldersCallCount: Int {
@@ -522,13 +511,7 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     }
 
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
-        let items = try base.mediaItems(inFolder: folderID)
-        let body = lock.withLock {
-            defer { afterReadingItems = nil }
-            return afterReadingItems
-        }
-        try body?()
-        return items
+        try base.mediaItems(inFolder: folderID)
     }
 
     func activeIndexJob() throws -> IndexJob? {

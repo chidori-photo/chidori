@@ -56,7 +56,6 @@ import ChidoriServices
     let rootAfterResume = try catalog.database.mediaItems(inFolder: catalog.root.id)
     #expect(rootAfterResume.count == 1)
     #expect(rootAfterResume[0].id == original.id)
-    #expect(rootAfterResume[0].randomKey == original.randomKey)
     #expect(rootAfterResume[0].dateAdded == original.dateAdded)
     #expect(try catalog.database.mediaItems(inFolder: childAfterDisconnect.id).count == 1)
     #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })

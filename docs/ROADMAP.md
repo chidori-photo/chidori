@@ -45,7 +45,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 **Status:** In progress — `CatalogIndexer`, catalog schema and writes, folder rescans, the SwiftUI app shell, root-folder onboarding, index-scope setup and the browsable folder list are implemented. Remaining work and its order are tracked in [issue #102](https://github.com/chidori-photo/chidori/issues/102). Validation on one real folder tree passed; the exit criteria below remain open.
 
 - SwiftPM module layout: `ChidoriDomain`, `ChidoriServices`, `ChidoriPersistence`, `ChidoriFileSystem`, `ChidoriImaging`, app target.
-- Schema and migrations: volumes, folders (with index state), media items (photo, video, unsupported), 63-bit non-negative random keys; display paths plus NFC/case-fold comparison keys; one root folder per catalog.
+- Schema and migrations: volumes, folders (with index state), media items (photo, video, unsupported), 63-bit non-negative random keys (removed again in catalog 3); display paths plus NFC/case-fold comparison keys; one root folder per catalog.
 - "Add root folder" sets the catalog's single root; lightweight index-scope setup lets the user choose "Index everything" or selected folders/subtrees to index first, with unselected folders shown as Not indexed and indexable later ([decision 0015](decisions/0015-index-scope.md)); resumable indexing with batched inserts; indexes that exist from the start.
 - Volume IDs (verify stability on SMB); NAS disconnect detection that never blocks the main thread.
 - Rescan on folder open plus scheduled rescan; quick content hash for rename and move detection (size and modification-time pre-check, sampled hash, duplicate-content collision handling; folder-open rescan defers hashing so opening a folder never blocks).
@@ -169,7 +169,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - Folder states, missing and moved files, colliding names, and the catalog changes they need: [decision 0017](decisions/0017-folder-states-and-missing-files.md).
 - SwiftPM `Chidori*` module names: [decision 0006](decisions/0006-swiftpm-module-names.md).
 - Path display spelling, canonical keys and keyword normalization: [decision 0007](decisions/0007-path-and-keyword-normalization.md).
-- Random order and reshuffle: [decision 0008](decisions/0008-random-order.md).
+- Random order and reshuffle: [decision 0019](decisions/0019-shuffle-strategies.md), which replaced the stored keys of [decision 0008](decisions/0008-random-order.md).
 - Duplicate content and quick fingerprint matching: [decision 0009](decisions/0009-quick-content-hash.md).
 - Thumbnail files, cache index and cache keys: [decisions 0010–0012](decisions/0010-thumbnail-storage.md).
 - Explicit indexing scope, partial-coverage semantics, and indexing by group instead of all at once: [decision 0015](decisions/0015-index-scope.md).

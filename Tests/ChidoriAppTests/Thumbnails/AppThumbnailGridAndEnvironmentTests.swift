@@ -108,14 +108,12 @@ import ChidoriServices
 
 @Test func thumbnailImageCacheKeyChangesWithContentAndMetadata() throws {
     let metadata = try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    let randomKey = try #require(RandomKey(1))
     let item = try MediaItem(
         id: 5,
         volumeID: 1,
         folderID: 1,
         kind: .photo,
         path: try RelativePath("Library/a.jpg"),
-        randomKey: randomKey,
         metadata: .photo(metadata),
         fileSize: 100,
         modifiedAt: 1_000,
@@ -130,7 +128,6 @@ import ChidoriServices
         folderID: 1,
         kind: .photo,
         path: try RelativePath("Library/a.jpg"),
-        randomKey: randomKey,
         metadata: .photo(metadata),
         fileSize: 100,
         modifiedAt: 1_001,
@@ -221,14 +218,12 @@ import ChidoriServices
 @MainActor
 @Test func thumbnailCellHasAccessibleLabelsForEachState() throws {
     let metadata = try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    let randomKey = try #require(RandomKey(1))
     let item = try MediaItem(
         id: 1,
         volumeID: 1,
         folderID: 1,
         kind: .photo,
         path: try RelativePath("Library/a.jpg"),
-        randomKey: randomKey,
         metadata: .photo(metadata),
         fileSize: 100,
         modifiedAt: 1_000,
@@ -250,7 +245,6 @@ import ChidoriServices
         folderID: 1,
         kind: .photo,
         path: try RelativePath("Library/missing.jpg"),
-        randomKey: randomKey,
         metadata: .photo(metadata),
         fileSize: 100,
         modifiedAt: 1_000,
@@ -267,7 +261,6 @@ import ChidoriServices
         folderID: 1,
         kind: .unsupported,
         path: try RelativePath("Library/notes.xyz"),
-        randomKey: randomKey,
         metadata: .unsupported,
         fileSize: 100,
         modifiedAt: 1_000,

@@ -137,7 +137,7 @@ public struct GetFolderContents: Sendable {
 
     public func execute(
         folderID: Int64,
-        sortOrder: FolderSortOrder = .filename
+        sortOrder: StoredSortOrder = .filename
     ) throws -> FolderContents {
         guard let folder = try store.folder(id: folderID) else {
             throw CatalogError.folderNotFound(folderID)
@@ -180,7 +180,7 @@ public struct GetFolderIDSnapshot: Sendable {
 
     public func execute(
         folderID: Int64,
-        sortOrder: FolderSortOrder = .filename
+        sortOrder: StoredSortOrder = .filename
     ) throws -> FolderIDSnapshot {
         guard let folder = try store.folder(id: folderID) else {
             throw CatalogError.folderNotFound(folderID)
@@ -208,7 +208,7 @@ public struct GetFolderContentsPage: Sendable {
 
     public func execute(
         folderID: Int64,
-        sortOrder: FolderSortOrder = .filename
+        sortOrder: StoredSortOrder = .filename
     ) throws -> FolderContents {
         let result = try GetFolderIDSnapshot(store: store).execute(
             folderID: folderID,

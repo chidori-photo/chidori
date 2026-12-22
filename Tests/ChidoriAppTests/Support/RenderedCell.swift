@@ -68,7 +68,6 @@ func cellItem(
         folderID: 1,
         kind: kind,
         path: try RelativePath("Library/\(name)"),
-        randomKey: try #require(RandomKey(1)),
         metadata: kind == .unsupported
             ? .unsupported
             : .photo(try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)),

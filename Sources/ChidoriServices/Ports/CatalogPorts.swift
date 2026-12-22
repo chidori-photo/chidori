@@ -32,17 +32,18 @@ public protocol CatalogStore: Sendable {
     /// Returns item IDs in a folder ordered by the requested sort order.
     func mediaItemIDs(
         inFolder folderID: Int64,
-        sortedBy order: FolderSortOrder
+        sortedBy order: StoredSortOrder
     ) throws -> [Int64]
     /// Returns media items matching these catalog IDs.
     func mediaItems(ids: [Int64]) throws -> [MediaItem]
-    /// Returns the path of a photo or video that isn't missing and whose file
-    /// isn't empty, or nil if there is none. A random key gives a random item.
+    /// Returns the path of a random photo or video that isn't missing and whose
+    /// file isn't empty, or nil if there is none.
     ///
     /// Items anywhere below the folders `folderIDs`, or directly in the folder
-    /// `folderID`, are never returned.
-    func presentItemPath(
-        near randomKey: RandomKey,
+    /// `folderID`, are never returned. `inout` lets this function advance the
+    /// caller's random numbers.
+    func randomPresentItemPath(
+        using random: inout SplitMix64,
         outside folderIDs: [Int64],
         notDirectlyIn folderID: Int64?
     ) throws -> RelativePath?
@@ -85,22 +86,21 @@ public extension CatalogStore {
         return conflicts.sorted { $0.path.canonicalKey < $1.path.canonicalKey }
     }
 
-    func presentItemPath(
-        near randomKey: RandomKey,
+    func randomPresentItemPath(
+        using random: inout SplitMix64,
         outside folderIDs: [Int64],
         notDirectlyIn folderID: Int64?
     ) throws -> RelativePath? {
         let folders = try folders()
         let excluded = folders.filter { folderIDs.contains($0.id) }.map(\.path)
-        let items = try folders
+        return try folders
             .flatMap { try mediaItems(inFolder: $0.id) }
             .filter { item in
                 !item.isMissing && item.fileSize > 0 && item.kind != .unsupported
                     && item.folderID != folderID
                     && !excluded.contains { item.path.isInside($0) }
             }
-            .sorted { ($0.randomKey, $0.id) < ($1.randomKey, $1.id) }
-        return (items.first { $0.randomKey >= randomKey } ?? items.first)?.path
+            .randomElement(using: &random)?.path
     }
 
     func automaticIndexScope() throws -> IndexScope? {
@@ -122,7 +122,7 @@ public extension CatalogStore {
 
     func mediaItemIDs(
         inFolder folderID: Int64,
-        sortedBy order: FolderSortOrder
+        sortedBy order: StoredSortOrder
     ) throws -> [Int64] {
         if order == .filename {
             return try mediaItemIDs(inFolder: folderID)
@@ -250,8 +250,8 @@ public protocol CatalogWriter: Sendable {
     func recordFolderFailure(folderID: Int64, failure: FolderFailure) throws -> Set<Int64>
     /// Marks a folder that is gone from the NAS missing, together with all
     /// folders and items inside it, in one transaction (`Folder.markMissing`).
-    /// IDs, color labels, dates added and random keys stay. Returns the IDs of
-    /// the folder and of all folders inside it. The root folder is refused with
+    /// IDs, color labels and dates added stay. Returns the IDs of the folder and
+    /// of all folders inside it. The root folder is refused with
     /// `CatalogError.invalidFolder`.
     func markFolderMissing(folderID: Int64) throws -> Set<Int64>
     /// Registers a child folder that is on the NAS, idempotently. An existing
@@ -306,21 +306,8 @@ public protocol CatalogWriter: Sendable {
     func setFolderColorLabel(folderID: Int64, label: Label?) throws -> Folder
     /// Sets or clears the color labels of a batch of media items atomically.
     func setMediaItemColorLabels(ids: [Int64], label: Label?) throws -> [MediaItem]
-    /// Replaces every item's random key in one folder atomically.
-    func applyRandomKeys(folderID: Int64, assignments: [RandomKeyAssignment]) throws
     /// Stores the seed of a folder that was reshuffled.
     func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws
-}
-
-/// One item's replacement random key for a folder reshuffle.
-public struct RandomKeyAssignment: Hashable, Sendable {
-    public let itemID: Int64
-    public let randomKey: RandomKey
-
-    public init(itemID: Int64, randomKey: RandomKey) {
-        self.itemID = itemID
-        self.randomKey = randomKey
-    }
 }
 
 public extension CatalogWriter {

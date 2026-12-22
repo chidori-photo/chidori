@@ -39,7 +39,6 @@ private struct Library {
                 folderID: folderID,
                 kind: .unsupported,
                 path: try RelativePath(folder.path.displayPath + "/a.raw"),
-                randomKey: try #require(RandomKey(1)),
                 metadata: .unsupported,
                 fileSize: 100,
                 modifiedAt: 1_000,
