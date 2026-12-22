@@ -26,6 +26,7 @@ import ChidoriDomain
 /// - an index run interrupts its `running` job, or starts a job of its own. It
 ///   takes over from any earlier run or rescan, even one blocked in a read that
 ///   ignores cancellation;
+/// - its job is abandoned;
 /// - a rescan starts. It takes over from an earlier rescan, and from an index
 ///   run whose job is no longer `running` in the catalog. While the job is
 ///   `running`, the rescan is refused instead, so that checking a folder for
@@ -156,7 +157,7 @@ public actor CatalogIndexer {
     }
 
     /// Interrupts a job that is `running` in the catalog, so that its folders
-    /// follow the stop rule and the job can be resumed instead of
+    /// follow the stop rule and the job can be resumed or abandoned instead of
     /// leaving the catalog stuck.
     private func interruptRunningJob(_ job: IndexJob) throws {
         guard let interrupted = try writer.interruptActiveIndexJob(),
@@ -166,9 +167,31 @@ public actor CatalogIndexer {
         }
     }
 
-    /// Stub: jobs can't be abandoned yet.
+    /// Deletes the queued or interrupted job. Folders and items it has already
+    /// indexed stay.
+    ///
+    /// Returns false when there is no active job. While an index run is
+    /// working on the job, this throws `CatalogError.indexJobAlreadyActive`:
+    /// pause it first. A job left `running` by a crash is interrupted first.
+    /// A run whose job was paused but that is still blocked in a read loses
+    /// its token, so it can't change a job started later.
     public func abandonJob() throws -> Bool {
-        false
+        guard let active = try store.activeIndexJob() else {
+            return false
+        }
+        if active.status == .running {
+            guard currentRun?.kind != .indexJob else {
+                throw CatalogError.indexJobAlreadyActive
+            }
+            try interruptRunningJob(active)
+        }
+        guard try writer.abandonActiveIndexJob() != nil else {
+            return false
+        }
+        if currentRun?.kind == .indexJob {
+            currentRun = nil
+        }
+        return true
     }
 
     /// Starts and completes the next queued or interrupted job, if any.
