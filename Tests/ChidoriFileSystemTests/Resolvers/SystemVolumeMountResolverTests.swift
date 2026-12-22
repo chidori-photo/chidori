@@ -11,6 +11,9 @@ import ChidoriServices
     #expect(identity == expected)
     let differentCase = try #require(VolumeIdentity(networkServer: "NAS.LOCAL", share: "photos"))
     #expect(identity.canonicalKey == differentCase.canonicalKey)
+    let spelledURL = try #require(URL(string: "smb://Server.local/Some%20Share"))
+    #expect(SystemVolumeMountResolver.networkIdentity(fromRemountURL: spelledURL)?.displayName
+        == "Server.local/Some Share")
 
     let spacedURL = try #require(URL(string: "smb://nas.local/My%20Share"))
     let spacedIdentity = try #require(SystemVolumeMountResolver.networkIdentity(fromRemountURL: spacedURL))

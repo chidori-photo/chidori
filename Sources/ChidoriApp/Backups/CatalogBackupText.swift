@@ -7,7 +7,7 @@ enum CatalogBackupText {
 
     /// The folder as `server/share/folder`.
     static func folder(_ folder: FolderLocation) -> String {
-        "\(folder.volumeIdentity.canonicalKey)/\(folder.relativePath.displayPath)"
+        "\(folder.volumeIdentity.displayName)/\(folder.relativePath.displayPath)"
     }
 
     static func lastBackup(_ status: CatalogBackupStatus) -> String {
@@ -40,7 +40,7 @@ enum CatalogBackupText {
     /// What went wrong, and what to do about it.
     private static func advice(for failure: CatalogBackupError, _ status: CatalogBackupStatus) -> String {
         let folder = status.folder.map { "“\(self.folder($0))”" } ?? "the backup folder"
-        let share = status.folder.map { "“\($0.volumeIdentity.canonicalKey)”" } ?? "with the backup folder"
+        let share = status.folder.map { "“\($0.volumeIdentity.displayName)”" } ?? "with the backup folder"
         return switch failure {
         case .notConnected:
             "The NAS share \(share) isn't connected. Connect it in Finder, then back up again. The daily backup is made on its own once the share is back."

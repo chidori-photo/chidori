@@ -15,7 +15,7 @@ import Testing
     #expect(spelled.displayName == "NAS.local/Photos")
     #expect(other.displayName == "nas.local/photos")
     #expect(spelled == other)
-    #expect(Set([spelled, other]).count == 1)
+    #expect(spelled.hashValue == other.hashValue)
 }
 
 @Test func networkIdentityMatchesUnicodeNormalization() {
