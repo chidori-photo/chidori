@@ -1,3 +1,4 @@
+// Covers features/indexing/indexing-flow.feature.
 import Foundation
 import Testing
 import ChidoriDomain
@@ -170,7 +171,8 @@ import ChidoriServices
         return
     }
     #expect(paused.coverage?.activeJob?.status == .interrupted)
-    #expect(paused.coverage?.staleFolderCount == 1)
+    #expect(paused.coverage?.staleFolderCount == 0)
+    #expect(paused.coverage?.notIndexedFolderCount == 1)
     #expect(paused.coverage?.indexedFolderCount == 0)
 
     decoder.setDelay(nil)

@@ -30,8 +30,29 @@ Feature: Start and control indexing
   Scenario: Pausing indexing leaves resumable partial coverage
     Given an index job is running
     When the user pauses indexing
-    Then the job is interrupted and in-progress folders become stale
-    And the panel offers Resume Indexing
+    Then indexing stops, and folders it never reached are shown as not indexed
+    And the panel offers Resume Indexing and Abandon Indexing
+
+  @ui
+  Scenario: Failed folders are shown and can be retried
+    Given indexing finished, but one folder couldn't be read
+    Then the panel shows that folder and why it couldn't be read
+    When I choose Retry Failed Folders
+    Then only that folder is read again
+    And once it is indexed, the panel no longer shows it
+
+  @ui
+  Scenario: Many bad folders in a row pause indexing
+    Given five folders in a row couldn't be read
+    Then I see that indexing paused because of them
+    And I can resume to continue with the other folders
+
+  @ui
+  Scenario: Abandoning a paused job
+    Given indexing is paused
+    When I choose Abandon Indexing and confirm it
+    Then what is already indexed stays
+    And I can index another folder
 
   @ui
   Scenario: An unavailable volume is reported instead of hanging

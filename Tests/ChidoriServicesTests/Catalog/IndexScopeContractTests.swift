@@ -1,3 +1,4 @@
+// Covers features/catalog/index-scope.feature.
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -52,8 +53,8 @@ private func assertIndexScopeContract(
 
     // Finish the first job before starting another explicit scope.
     _ = try catalog.startNextIndexJob()
-    _ = try catalog.markFolderIndexed(folderID: child.id)
-    _ = try catalog.markFolderIndexed(folderID: grandchild.id)
+    _ = try catalog.markFolderIndexed(folderID: child.id, checkedAt: 1_000)
+    _ = try catalog.markFolderIndexed(folderID: grandchild.id, checkedAt: 1_000)
     _ = try catalog.completeActiveIndexJob()
 
     let everythingPlan = try choose.execute(.everything)
@@ -70,7 +71,7 @@ private func assertIndexScopeContract(
     // Complete everything, then selecting an already-indexed folder is a rescan.
     _ = try catalog.startNextIndexJob()
     for id in [root.id, child.id, grandchild.id, sibling.id, stale.id, live.id] {
-        _ = try catalog.markFolderIndexed(folderID: id)
+        _ = try catalog.markFolderIndexed(folderID: id, checkedAt: 1_000)
     }
     _ = try catalog.completeActiveIndexJob()
 

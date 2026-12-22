@@ -50,6 +50,7 @@ struct LateIndexRunTests {
             fileSystem: fileSystem,
             decoder: decoder,
             mountResolver: mountResolver,
+            connection: FakeVolumeConnection(mountResolver: mountResolver),
             contentHasher: hasher,
             clock: FixedClock(value: 5_000),
             randomSeed: 7,
@@ -98,14 +99,10 @@ struct LateIndexRunTests {
             first.cancel()
         }
 
-        // Nothing can abandon a job yet (#103), so end the first one directly.
+        // What Pause will do once it no longer waits for the blocked read (#106).
         _ = try catalog.database.interruptActiveIndexJob()
-        try catalog.database.write { db in
-            try db.execute(
-                sql: "UPDATE index_jobs SET status = 'completed' WHERE id = ?",
-                arguments: [firstJob.id]
-            )
-        }
+        #expect(try await indexer.abandonJob())
+        #expect(try jobStatus(catalog.database, id: firstJob.id) == nil)
         fileSystem.set(absolute("Library"), [directory("A")])
         fileSystem.set(absolute("Library/A"), [file("new.jpg")])
         let secondJob = try queueEverything(catalog)

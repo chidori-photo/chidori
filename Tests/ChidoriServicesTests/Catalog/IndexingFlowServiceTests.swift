@@ -1,3 +1,4 @@
+// Covers features/indexing/indexing-flow.feature.
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -72,7 +73,7 @@ private func seedFolder(
     _ = try choose.execute(.everything)
     _ = try catalog.startNextIndexJob()
     let root = try #require(try catalog.rootFolder())
-    _ = try catalog.markFolderIndexed(folderID: root.id)
+    _ = try catalog.markFolderIndexed(folderID: root.id, checkedAt: 1_000)
     _ = try catalog.completeActiveIndexJob()
     #expect(try choose.executeRemaining() == nil)
 }
@@ -181,7 +182,7 @@ private func seedFolder(
     #expect(first.coveredFolderIDs.count == 1)
     let indexed = try #require(try catalog.folders().first { $0.path.displayPath == "Library/Photos" })
     _ = try catalog.startNextIndexJob()
-    _ = try catalog.markFolderIndexed(folderID: indexed.id)
+    _ = try catalog.markFolderIndexed(folderID: indexed.id, checkedAt: 1_000)
     _ = try catalog.completeActiveIndexJob()
 
     let plan = try choose.execute([

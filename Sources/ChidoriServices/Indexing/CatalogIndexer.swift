@@ -9,9 +9,14 @@ import ChidoriDomain
 /// is processed parent-first: its direct child folders are registered as
 /// `indexing`, its regular media files are decoded and upserted in bounded
 /// batches in deterministic entry order, and then the folder is marked
-/// `indexed`. On cancellation or failure the running job is interrupted so
-/// in-progress folders become `stale` and a later call resumes unfinished
-/// folders without re-walking already indexed ones.
+/// `indexed`. On cancellation or failure the running job is interrupted, and a
+/// later call resumes unfinished folders without re-walking already indexed
+/// ones.
+///
+/// One bad folder doesn't stop a job (decision 0017). If the volume is still
+/// connected, the folder's failure is recorded and the job continues without
+/// it and everything inside it. Several such folders in a row interrupt the
+/// job anyway, in case the check is wrong.
 ///
 /// An actor runs one piece of code at a time, but only between `await`s: while
 /// a run waits for a metadata read, another call can start on the same actor.
@@ -21,6 +26,7 @@ import ChidoriDomain
 /// - an index run interrupts its `running` job, or starts a job of its own. It
 ///   takes over from any earlier run or rescan, even one blocked in a read that
 ///   ignores cancellation;
+/// - its job is abandoned;
 /// - a rescan starts. It takes over from an earlier rescan, and from an index
 ///   run whose job is no longer `running` in the catalog. While the job is
 ///   `running`, the rescan is refused instead, so that checking a folder for
@@ -44,7 +50,12 @@ public actor CatalogIndexer {
     struct FolderIndexResult {
         let mediaCount: Int
         let discoveredFolders: [Folder]
+        /// One file whose metadata could be read, for later connection checks.
+        let readFile: RelativePath?
     }
+
+    /// So many folders failing in a row interrupt the job.
+    static let maxFailuresInARow = 5
 
     struct MediaIndexWork: Sendable {
         let entry: FileEntry
@@ -55,6 +66,10 @@ public actor CatalogIndexer {
     struct ResolvedMedia: Sendable {
         let kind: MediaKind
         let metadata: TechnicalMetadata
+
+        /// An unknown format or a file that can't be decoded. It stays visible
+        /// in the catalog instead of disappearing.
+        static let unsupported = ResolvedMedia(kind: .unsupported, metadata: .unsupported)
     }
 
     // Internal so the focused extension files can share actor state; the
@@ -65,6 +80,7 @@ public actor CatalogIndexer {
     let fileSystem: any FileSystem
     let decoder: any ImageDecoder
     let mountResolver: any VolumeMountResolver
+    let connection: any VolumeConnection
     let contentHasher: any ContentHasher
     let clock: any CatalogClock
     let batchSize: Int
@@ -87,6 +103,7 @@ public actor CatalogIndexer {
         fileSystem: any FileSystem,
         decoder: any ImageDecoder,
         mountResolver: any VolumeMountResolver,
+        connection: any VolumeConnection,
         contentHasher: any ContentHasher,
         clock: any CatalogClock,
         randomSeed: UInt64,
@@ -98,6 +115,7 @@ public actor CatalogIndexer {
         self.fileSystem = fileSystem
         self.decoder = decoder
         self.mountResolver = mountResolver
+        self.connection = connection
         self.contentHasher = contentHasher
         self.clock = clock
         self.batchSize = max(1, batchSize)
@@ -138,16 +156,54 @@ public actor CatalogIndexer {
         return writer
     }
 
+    /// Interrupts a job that is `running` in the catalog, so that its folders
+    /// follow the stop rule and the job can be resumed or abandoned instead of
+    /// leaving the catalog stuck.
+    private func interruptRunningJob(_ job: IndexJob) throws {
+        guard let interrupted = try writer.interruptActiveIndexJob(),
+              interrupted.id == job.id,
+              interrupted.status == .interrupted else {
+            throw IndexingError.interruptionFailed
+        }
+    }
+
+    /// Deletes the queued or interrupted job. Folders and items it has already
+    /// indexed stay.
+    ///
+    /// Returns false when there is no active job. While an index run is
+    /// working on the job, this throws `CatalogError.indexJobAlreadyActive`:
+    /// pause it first. A job left `running` by a crash is interrupted first.
+    /// A run whose job was paused but that is still blocked in a read loses
+    /// its token, so it can't change a job started later.
+    public func abandonJob() throws -> Bool {
+        guard let active = try store.activeIndexJob() else {
+            return false
+        }
+        if active.status == .running {
+            guard currentRun?.kind != .indexJob else {
+                throw CatalogError.indexJobAlreadyActive
+            }
+            try interruptRunningJob(active)
+        }
+        guard try writer.abandonActiveIndexJob() != nil else {
+            return false
+        }
+        if currentRun?.kind == .indexJob {
+            currentRun = nil
+        }
+        return true
+    }
+
     /// Starts and completes the next queued or interrupted job, if any.
     ///
     /// Returns nil when there is no active job. A job found already `running`
-    /// is interrupted first, making its in-progress folders stale: it is either
-    /// an orphan of a crash or belongs to an earlier run that this one takes
-    /// over from (see `CatalogIndexer`). Before starting the job, the root
-    /// volume's absolute mount path is resolved; an unmounted volume throws
-    /// `IndexingError.volumeUnavailable` and leaves a queued or interrupted
-    /// job unchanged (an orphan stays interrupted and resumable). Errors and
-    /// cancellation during processing interrupt the job before being rethrown.
+    /// is interrupted first: it is either an orphan of a crash or belongs to an
+    /// earlier run that this one takes over from (see `CatalogIndexer`). Before
+    /// starting the job, the root volume's absolute mount path is resolved; an
+    /// unmounted volume throws `IndexingError.volumeUnavailable` and leaves a
+    /// queued or interrupted job unchanged (an orphan stays interrupted and
+    /// resumable). Errors that aren't about one folder, and cancellation,
+    /// interrupt the job before being rethrown.
     public func runNextJob() async throws -> IndexingReport? {
         try Task.checkCancellation()
         guard let active = try store.activeIndexJob() else {
@@ -156,16 +212,9 @@ public actor CatalogIndexer {
         if active.status == .running {
             // With no current run, this job is an orphan left by a killed or
             // crashed process. Otherwise an earlier run is still blocked in a
-            // read and can't interrupt its own job. Either way, interrupt it so
-            // its in-progress folders become stale and startNextIndexJob can
-            // resume the scope instead of leaving the catalog wedged.
-            guard let recovered = try writer.interruptActiveIndexJob(),
-                  recovered.id == active.id,
-                  recovered.status == .interrupted else {
-                throw IndexingError.interruptionFailed
-            }
-            // The earlier run no longer has a running job, so it must stop even
-            // if this one can't start below.
+            // read and can't interrupt its own job. That run must stop even if
+            // this one can't start below.
+            try interruptRunningJob(active)
             currentRun = nil
         } else if active.status != .queued && active.status != .interrupted {
             return nil
@@ -192,9 +241,17 @@ public actor CatalogIndexer {
 
         var worklist: [Folder] = []
         var seenFolderIDs: Set<Int64> = []
+        var skippedFolderIDs: Set<Int64> = []
+        var failuresInARow = 0
         var processedFolders = 0
         var mediaCount = 0
         do {
+            var connection = try await connect(
+                to: volume,
+                mountPath: mountPath,
+                rootID: root.id
+            )
+            try checkCanContinue(run)
             // Load and validate the folder tree once, not once per folder:
             // newly discovered children get increasing IDs and are appended
             // to the worklist as their parent is processed.
@@ -213,21 +270,49 @@ public actor CatalogIndexer {
                 try Task.checkCancellation()
                 let folder = worklist[nextFolderIndex]
                 nextFolderIndex += 1
-                let listed = try listEntries(
-                    at: Self.absolutePath(mountPath: mountPath, relative: folder.path),
-                    folderID: folder.id,
-                    volume: volume,
-                    mountPath: mountPath
-                )
-                let contents = try await indexFolderContents(
-                    folder: folder,
-                    entries: listed,
-                    mountPath: mountPath,
-                    volume: volume,
-                    run: run
-                )
+                guard !skippedFolderIDs.contains(folder.id) else {
+                    continue
+                }
+                let contents: FolderIndexResult
+                do {
+                    contents = try await indexFolderContents(
+                        folder: folder,
+                        entries: try listEntries(of: folder, mountPath: mountPath),
+                        connection: connection,
+                        run: run
+                    )
+                } catch {
+                    guard let failure = FolderFailure(indexingError: error) else {
+                        throw error
+                    }
+                    try await requireConnection(connection, after: folder)
+                    try Task.checkCancellation()
+                    // Every folder is inside the root. If it can't be listed,
+                    // that is a problem with the volume, not with one folder.
+                    // In a new catalog the check above can't notice it, because
+                    // there is no file to read yet.
+                    if folder.isRoot, case IndexingError.fileSystemFailure = error {
+                        throw IndexingError.volumeDisconnected(folderID: folder.id)
+                    }
+                    skippedFolderIDs.formUnion(
+                        try currentWriter(for: run).recordFolderFailure(
+                            folderID: folder.id,
+                            failure: failure
+                        )
+                    )
+                    failuresInARow += 1
+                    guard failuresInARow < Self.maxFailuresInARow else {
+                        throw IndexingError.tooManyFolderFailures
+                    }
+                    continue
+                }
                 try Task.checkCancellation()
-                _ = try currentWriter(for: run).markFolderIndexed(folderID: folder.id)
+                _ = try currentWriter(for: run).markFolderIndexed(
+                    folderID: folder.id,
+                    checkedAt: clock.nowMilliseconds()
+                )
+                failuresInARow = 0
+                connection.readFile = contents.readFile ?? connection.readFile
                 processedFolders += 1
                 mediaCount += contents.mediaCount
                 for discovered in contents.discoveredFolders where discovered.indexState == .indexing {
@@ -249,10 +334,10 @@ public actor CatalogIndexer {
             // After losing its token, this run's error no longer matters, and
             // the running job is no longer its own to interrupt.
             let writer = try currentWriter(for: run)
-            // Persist partial progress as interrupted/stale so the next call
-            // can resume without re-walking completed folders. Never hide a
-            // failed interruption: the caller must know the job may still be
-            // running and need recovery.
+            // Persist partial progress so the next call can resume without
+            // re-walking completed folders. Never hide a failed interruption:
+            // the caller must know the job may still be running and need
+            // recovery.
             do {
                 guard let interrupted = try writer.interruptActiveIndexJob(),
                       interrupted.id == job.id,

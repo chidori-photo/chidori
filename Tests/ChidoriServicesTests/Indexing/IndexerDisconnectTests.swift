@@ -1,3 +1,4 @@
+// Covers features/indexing/nas-outages.feature.
 import Foundation
 import GRDB
 import Testing
@@ -38,7 +39,8 @@ import ChidoriServices
     let childAfterDisconnect = try #require(
         foldersAfterDisconnect.first(where: { $0.displayName == "A" })
     )
-    #expect(childAfterDisconnect.indexState == .stale)
+    #expect(childAfterDisconnect.indexState == .notIndexed)
+    #expect(childAfterDisconnect.failure == nil)
     let rootItems = try catalog.database.mediaItems(inFolder: catalog.root.id)
     #expect(rootItems.count == 1)
     let original = rootItems[0]
@@ -62,40 +64,6 @@ import ChidoriServices
     #expect(try jobStatus(catalog.database, id: job.id) == "completed")
     #expect(fileSystem.listedPaths.filter { $0 == absolute("Library") }.count == 1)
     #expect(fileSystem.listedPaths.filter { $0 == absolute("Library/A") }.count == 2)
-}
-
-@Test func listingNotFoundWhileStillMountedRemainsFileSystemFailure() async throws {
-    let catalog = try makeCatalog()
-    let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
-    fileSystem.set(absolute("Library"), [directory("A"), file("kept.jpg")])
-    fileSystem.set(absolute("Library/A"), [file("a.jpg")])
-    fileSystem.fail(absolute("Library/A"), .notFound)
-    let job = try queueEverything(catalog)
-    let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: decoder)
-
-    do {
-        _ = try await indexer.runNextJob()
-        Issue.record("expected fileSystemFailure")
-    } catch let error as IndexingError {
-        let child = try #require(
-            try catalog.database.folders().first(where: { $0.displayName == "A" })
-        )
-        #expect(error == .fileSystemFailure(folderID: child.id, error: .notFound))
-    }
-    let active = try #require(try catalog.database.activeIndexJob())
-    #expect(active.id == job.id)
-    #expect(active.status == .interrupted)
-    let foldersAfter = try catalog.database.folders()
-    #expect(foldersAfter.first(where: { $0.id == catalog.root.id })?.indexState == .indexed)
-    #expect(foldersAfter.first(where: { $0.displayName == "A" })?.indexState == .stale)
-    #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).count == 1)
-
-    fileSystem.clearFailure(absolute("Library/A"))
-    let report = try #require(try await indexer.runNextJob())
-    #expect(report.processedFolderCount == 1)
-    #expect(report.indexedMediaCount == 1)
-    #expect(try catalog.database.activeIndexJob() == nil)
 }
 
 @Test func listingNotFoundAfterUnmountMapsToVolumeDisconnected() async throws {
@@ -152,7 +120,7 @@ import ChidoriServices
     #expect(active.id == job.id)
     #expect(active.status == .interrupted)
     let rootAfter = try #require(try catalog.database.folders().first(where: { $0.id == catalog.root.id }))
-    #expect(rootAfter.indexState == .stale)
+    #expect(rootAfter.indexState == .notIndexed)
     // The disconnected photo must not be persisted as a false unsupported item.
     #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).isEmpty)
 
@@ -194,7 +162,7 @@ import ChidoriServices
     let active = try #require(try catalog.database.activeIndexJob())
     #expect(active.id == job.id)
     #expect(active.status == .interrupted)
-    #expect(try catalog.database.folders().first?.indexState == .stale)
+    #expect(try catalog.database.folders().first?.indexState == .notIndexed)
     #expect(fileSystem.listedPaths.isEmpty)
 
     let resumed = makeIndexer(
@@ -229,7 +197,7 @@ import ChidoriServices
     let active = try #require(try catalog.database.activeIndexJob())
     #expect(active.id == job.id)
     #expect(active.status == .interrupted)
-    #expect(try catalog.database.folders().first?.indexState == .stale)
+    #expect(try catalog.database.folders().first?.indexState == .notIndexed)
     #expect(fileSystem.listedPaths.isEmpty)
 }
 
@@ -267,14 +235,16 @@ import ChidoriServices
         fileSystem.set(testCase.listed + "/Child", [file("b.jpg")])
         _ = try queueEverything(catalog)
         let store = CountingStore(base: catalog.database)
+        let mountResolver = TestMountResolver(
+            paths: [catalog.identity.canonicalKey: testCase.mount]
+        )
         let indexer = CatalogIndexer(
             store: store,
             writer: catalog.writer,
             fileSystem: fileSystem,
             decoder: decoder,
-            mountResolver: TestMountResolver(
-                paths: [catalog.identity.canonicalKey: testCase.mount]
-            ),
+            mountResolver: mountResolver,
+            connection: FakeVolumeConnection(mountResolver: mountResolver),
             contentHasher: NoopContentHasher(),
             clock: FixedClock(value: 5_000),
             randomSeed: 7,

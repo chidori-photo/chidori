@@ -87,6 +87,22 @@ public struct RelativePath: Hashable, Sendable {
             && childCanonical.last == Self.canonicalComponent(childName)
     }
 
+    /// Returns true when `self` is anywhere below `folder`, comparing canonical
+    /// keys, so differences in case or Unicode form don't matter.
+    public func isInside(_ folder: RelativePath) -> Bool {
+        canonicalKey.utf8.starts(with: (folder.canonicalKey + "/").utf8)
+    }
+
+    /// Returns the deepest folder that contains both paths, or nil if they have
+    /// none in common.
+    public func commonFolder(with other: RelativePath) -> RelativePath? {
+        let own = Self.scalarComponents(canonicalKey).dropLast()
+        let others = Self.scalarComponents(other.canonicalKey).dropLast()
+        let count = zip(own, others).prefix { $0 == $1 }.count
+        let common = Self.scalarComponents(displayPath).prefix(count)
+        return try? RelativePath(common.joined(separator: "/"))
+    }
+
     /// Returns true when both paths have code-point-identical display spelling.
     ///
     /// Swift's `String ==` uses Unicode canonical equivalence, so NFC and NFD

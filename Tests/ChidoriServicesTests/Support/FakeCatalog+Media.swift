@@ -20,9 +20,12 @@ extension FakeCatalog {
             guard draft.path.isDirectChild(of: folder.path) else {
                 throw CatalogError.invalidMediaItem
             }
-            if let existing = updatedItems.values.first(where: {
+            let samePath = updatedItems.values.filter {
                 $0.volumeID == draft.volumeID && $0.path.canonicalKey == draft.path.canonicalKey
-            }) {
+            }
+            // A missing item can share its path with a present one, which wins.
+            if let existing = samePath.first(where: { !$0.isMissing })
+                ?? samePath.max(by: { $0.id < $1.id }) {
                 guard existing.path.hasSameDisplaySpelling(as: draft.path) else {
                     throw CatalogError.pathCollision(
                         volumeID: draft.volumeID,

@@ -34,6 +34,8 @@ public enum FileSystemError: Error, Equatable, Sendable {
     case notFound
     case notDirectory
     case permissionDenied
+    /// The volume disconnected. Only errors that always mean this are reported
+    /// as `unavailable`; the connection check judges all others.
     case unavailable
     case ioFailure(Int32)
 }

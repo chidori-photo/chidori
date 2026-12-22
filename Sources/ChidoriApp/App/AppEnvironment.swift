@@ -129,6 +129,7 @@ struct AppEnvironment: Sendable {
         fileSystem: any FileSystem = LocalFileSystem(),
         decoder: any ImageDecoder = ChidoriImageDecoder(),
         mountResolver: any VolumeMountResolver = SystemVolumeMountResolver(),
+        connection: (any VolumeConnection)? = nil,
         contentHasher: any ContentHasher = FileContentHasher(),
         clock: any CatalogClock = SystemCatalogClock(),
         folderLocationResolver: any FolderLocationResolver = SystemFolderLocationResolver(),
@@ -170,6 +171,7 @@ struct AppEnvironment: Sendable {
             fileSystem: fileSystem,
             decoder: decoder,
             mountResolver: mountResolver,
+            connection: connection ?? SystemVolumeConnection(mountResolver: mountResolver),
             contentHasher: contentHasher,
             clock: clock,
             randomSeed: randomSeed

@@ -24,11 +24,24 @@ Feature: Folder index state
     And the folder keeps its not indexed state
 
   @domain
-  Scenario: Interrupted indexing can be resumed from stale
-    Given a folder in the indexing state
-    When indexing is interrupted
-    Then the folder moves to stale
-    And indexing can resume from stale
+  Scenario Outline: A folder whose indexing stopped looks indexed only if it was
+    Given a folder in the indexing state that <history>
+    When indexing stops before the folder is finished
+    Then the folder is shown as <state>
+    And it can be indexed again
+
+    Examples:
+      | history                             | state       |
+      | was never indexed and has no items  | not indexed |
+      | was never indexed but has new items | stale       |
+      | was completely indexed before       | stale       |
+
+  @domain
+  Scenario: A folder that couldn't be read keeps the reason
+    Given a folder that couldn't be read
+    Then I can see why
+    When it is indexed again
+    Then the reason is gone
 
   @persistence
   Scenario: Marking a folder stale follows legal index state transitions

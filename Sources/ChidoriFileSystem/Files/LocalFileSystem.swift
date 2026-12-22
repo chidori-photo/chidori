@@ -197,8 +197,9 @@ public struct LocalFileSystem: FileSystem, Sendable {
                 return .permissionDenied
             case Int(ENOTDIR):
                 return .notDirectory
-            case Int(ENODEV), Int(ENXIO), Int(ENOTCONN), Int(ESTALE), Int(EIO),
-                 Int(ETIMEDOUT), Int(EHOSTUNREACH), Int(ENETUNREACH), Int(EHOSTDOWN):
+            // Seen only during outages (decision 0016). Every other error can
+            // also be about one folder, so the connection check judges it.
+            case Int(ENOTCONN), Int(ETIMEDOUT):
                 return .unavailable
             default:
                 return .ioFailure(Int32(nsError.code))

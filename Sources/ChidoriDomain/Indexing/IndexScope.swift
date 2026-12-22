@@ -44,7 +44,8 @@ public struct IndexScope: Hashable, Sendable {
         }
     }
 
-    /// Returns the known folder IDs covered by this scope.
+    /// Returns the known folder IDs covered by this scope. Missing folders and
+    /// everything inside them are never covered.
     ///
     /// The folder tree must be a valid single-root tree with every folder
     /// reachable from `rootID`; corrupt, cyclic, duplicate or orphaned rows
@@ -52,6 +53,25 @@ public struct IndexScope: Hashable, Sendable {
     public func coveredFolderIDs(rootID: Int64, folders: [Folder]) throws -> Set<Int64> {
         let tree = try Self.validatedTree(rootID: rootID, folders: folders)
         return try coveredIDs(in: tree)
+    }
+
+    /// Returns the folders a job over this scope must index when it starts or
+    /// resumes, except those that are already `indexing`.
+    ///
+    /// Folders that failed during the job, and everything inside them, are left
+    /// out. Otherwise the same bad folders would stop the job every time. A
+    /// failed folder outside the scope doesn't count: the user may have chosen
+    /// one of its subfolders on purpose.
+    public func folderIDsToResume(rootID: Int64, folders: [Folder]) throws -> Set<Int64> {
+        let tree = try Self.validatedTree(rootID: rootID, folders: folders)
+        let covered = try coveredIDs(in: tree)
+        let failed = covered.filter { tree.byID[$0]?.failure != nil }
+        return covered
+            .subtracting(Self.reachableIDs(from: Array(failed), children: tree.children))
+            .filter { id in
+                let state = tree.byID[id]?.indexState
+                return state == .notIndexed || state == .stale
+            }
     }
 
     /// Resolves this scope against the catalog's known folders.
@@ -106,6 +126,8 @@ public struct IndexScope: Hashable, Sendable {
         let byID: [Int64: Folder]
         let children: [Int64: [Int64]]
         let reachable: Set<Int64>
+        /// The missing folders and everything inside them.
+        let missing: Set<Int64>
     }
 
     private static func validatedTree(rootID: Int64, folders: [Folder]) throws -> FolderTree {
@@ -139,18 +161,23 @@ public struct IndexScope: Hashable, Sendable {
         guard reachable.count == byID.count else {
             throw CatalogError.invalidStoredData
         }
-        return FolderTree(byID: byID, children: children, reachable: reachable)
+        let missing = reachableIDs(
+            from: folders.filter(\.isMissing).map(\.id),
+            children: children
+        )
+        return FolderTree(byID: byID, children: children, reachable: reachable, missing: missing)
     }
 
     private func coveredIDs(in tree: FolderTree) throws -> Set<Int64> {
         switch selection {
         case .everything:
-            return tree.reachable
+            return tree.reachable.subtracting(tree.missing)
         case .folders(let selected):
             for id in selected where tree.byID[id] == nil {
                 throw CatalogError.folderNotFound(id)
             }
             return Self.reachableIDs(from: Array(selected), children: tree.children)
+                .subtracting(tree.missing)
         }
     }
 

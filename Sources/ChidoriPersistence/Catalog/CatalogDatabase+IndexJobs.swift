@@ -111,8 +111,7 @@ extension CatalogDatabase {
                     guard let parentRow = try Row.fetchOne(
                         db,
                         sql: """
-                            SELECT id, volume_id, parent_id, display_name, display_path,
-                                   canonical_key, index_state, color_label
+                            SELECT \(Self.folderColumns)
                             FROM folders WHERE volume_id = ? AND canonical_key = ? LIMIT 1
                             """,
                         arguments: [volumeID, item.parentPath.canonicalKey]
@@ -231,8 +230,9 @@ extension CatalogDatabase {
                     actual: current
                 )
             }
+            // A new job tries every folder again, so an earlier failure goes.
             try db.execute(
-                sql: "UPDATE folders SET index_state = ? WHERE id = ?",
+                sql: "UPDATE folders SET index_state = ?, failure = NULL WHERE id = ?",
                 arguments: [change.to.rawValue, change.folderID]
             )
         }
@@ -246,8 +246,8 @@ extension CatalogDatabase {
     }
 
     /// Starts the earliest queued or interrupted job. Resuming an interrupted
-    /// job moves stale folders in its scope back to `indexing`; already
-    /// completed (`indexed`) folders stay untouched.
+    /// job moves the folders it still has to index back to `indexing`; folders
+    /// that are already `indexed`, failed or inside a failed one stay untouched.
     public func startNextIndexJob() throws -> IndexJob? {
         do {
             return try dbQueue.write { db in
@@ -266,10 +266,8 @@ extension CatalogDatabase {
                 }
                 var job = try Self.decodeIndexJob(db, row: row)
                 let folders = try Self.fetchFolders(db)
-                let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
-                for folder in folders
-                where covered.contains(folder.id)
-                    && (folder.indexState == .stale || folder.indexState == .notIndexed) {
+                let resumed = try job.scope.folderIDsToResume(rootID: job.rootID, folders: folders)
+                for folder in folders where resumed.contains(folder.id) {
                     var updated = folder
                     try updated.transitionIndexState(to: .indexing)
                     try Self.saveFolderIndexState(db, updated)
@@ -288,8 +286,8 @@ extension CatalogDatabase {
         }
     }
 
-    /// Interrupts the running job and marks in-progress folders in its scope
-    /// stale, keeping already-indexed folders covered.
+    /// Interrupts the running job and applies the stop rule to the folders in
+    /// its scope that are still `indexing`.
     public func interruptActiveIndexJob() throws -> IndexJob? {
         do {
             return try dbQueue.write { db in
@@ -310,13 +308,7 @@ extension CatalogDatabase {
                     return nil
                 }
                 var job = try Self.decodeIndexJob(db, row: row)
-                let folders = try Self.fetchFolders(db)
-                let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
-                for folder in folders where covered.contains(folder.id) && folder.indexState == .indexing {
-                    var updated = folder
-                    try updated.transitionIndexState(to: .stale)
-                    try Self.saveFolderIndexState(db, updated)
-                }
+                try Self.stopIndexingFolders(db, of: job)
                 try job.transitionStatus(to: .interrupted)
                 try db.execute(
                     sql: "UPDATE index_jobs SET status = ? WHERE id = ?",
@@ -331,7 +323,48 @@ extension CatalogDatabase {
         }
     }
 
-    /// Completes the running job once every folder in its scope is indexed.
+    /// Deletes the queued or interrupted job after applying the stop rule to
+    /// the folders in its scope. The folders it selected are deleted with it
+    /// (`ON DELETE CASCADE`).
+    public func abandonActiveIndexJob() throws -> IndexJob? {
+        do {
+            return try dbQueue.write { db in
+                guard let row = try Row.fetchOne(
+                    db,
+                    sql: """
+                        SELECT id, root_id, scope_kind, status
+                        FROM index_jobs
+                        WHERE status IN ('queued', 'running', 'interrupted')
+                        """
+                ) else {
+                    return nil
+                }
+                let job = try Self.decodeIndexJob(db, row: row)
+                guard job.status.canBeAbandoned else {
+                    throw CatalogError.indexJobAlreadyActive
+                }
+                try Self.stopIndexingFolders(db, of: job)
+                try db.execute(sql: "DELETE FROM index_jobs WHERE id = ?", arguments: [job.id])
+                return job
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Applies the stop rule to every folder a job was still indexing.
+    private static func stopIndexingFolders(_ db: Database, of job: IndexJob) throws {
+        let folders = try fetchFolders(db)
+        let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+        for folder in folders where covered.contains(folder.id) && folder.indexState == .indexing {
+            try stopIndexing(db, folder)
+        }
+    }
+
+    /// Completes the running job once no folder in its scope is still
+    /// `indexing`. Folders that failed don't hold it up.
     public func completeActiveIndexJob() throws -> IndexJob? {
         do {
             return try dbQueue.write { db in
@@ -358,7 +391,7 @@ extension CatalogDatabase {
                 for folder in folders {
                     states[folder.id] = folder.indexState
                 }
-                guard covered.allSatisfy({ states[$0] == .indexed }) else {
+                guard !covered.contains(where: { states[$0] == .indexing }) else {
                     throw CatalogError.indexScopeIncomplete
                 }
                 try job.transitionStatus(to: .completed)

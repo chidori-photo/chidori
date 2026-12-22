@@ -131,8 +131,7 @@ extension CatalogDatabase {
         guard let folderRow = try Row.fetchOne(
             db,
             sql: """
-                SELECT id, volume_id, parent_id, display_name, display_path,
-                       canonical_key, index_state, color_label
+                SELECT \(Self.folderColumns)
                 FROM folders WHERE id = ? LIMIT 1
                 """,
             arguments: [item.folderID]
@@ -179,16 +178,18 @@ extension CatalogDatabase {
             }
         }
         let excludedProvisionalID = removingProvisionalID ?? -1
+        // Looked up by folder, because the index on the whole path leaves out
+        // missing items. All items at one path are in the same folder.
         if try Bool.fetchOne(
             db,
             sql: """
                 SELECT EXISTS(
                     SELECT 1 FROM media_items
-                    WHERE volume_id = ? AND canonical_key = ?
+                    WHERE folder_id = ? AND canonical_key = ?
                       AND id <> ? AND id <> ?
                 )
                 """,
-            arguments: [item.volumeID, item.path.canonicalKey, item.id, excludedProvisionalID]
+            arguments: [item.folderID, item.path.canonicalKey, item.id, excludedProvisionalID]
         ) ?? false {
             throw CatalogError.pathCollision(
                 volumeID: item.volumeID,

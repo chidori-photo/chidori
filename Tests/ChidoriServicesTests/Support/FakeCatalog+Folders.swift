@@ -13,7 +13,7 @@ extension FakeCatalog {
         path: RelativePath,
         indexState: IndexState
     ) throws -> Folder {
-        if let existing = storedFolders.values.first(where: {
+        if var existing = storedFolders.values.first(where: {
             $0.volumeID == volumeID && $0.path.canonicalKey == path.canonicalKey
         }) {
             guard existing.path.hasSameDisplaySpelling(as: path) else {
@@ -25,7 +25,15 @@ extension FakeCatalog {
             guard existing.parentID == parentID else {
                 throw CatalogError.invalidFolder
             }
-            // Existing discovery is idempotent and never resets index state.
+            // Existing discovery is idempotent and never resets index state,
+            // but an index job also indexes a folder that was only listed.
+            if indexState == .indexing,
+               existing.indexState == .notIndexed,
+               existing.failure == nil,
+               !existing.isMissing {
+                try existing.transitionIndexState(to: .indexing)
+                storedFolders[existing.id] = existing
+            }
             return existing
         }
         guard let parentID else {
@@ -89,6 +97,23 @@ extension FakeCatalog {
 }
 
 extension FakeCatalog: FolderTestSeeding {
+    func markFolderMissing(_ folderID: Int64) throws {
+        guard let folder = storedFolders[folderID] else {
+            throw CatalogError.folderNotFound(folderID)
+        }
+        storedFolders[folderID] = Folder(
+            id: folder.id,
+            volumeID: folder.volumeID,
+            parentID: folder.parentID,
+            path: folder.path,
+            indexState: folder.indexState,
+            colorLabel: folder.colorLabel,
+            lastCheckedAt: folder.lastCheckedAt,
+            failure: folder.failure,
+            isMissing: true
+        )
+    }
+
     func seedFolder(parentID: Int64?, path: String, indexState: IndexState) throws -> Folder {
         let relative = try RelativePath(path)
         let volumeID: Int64

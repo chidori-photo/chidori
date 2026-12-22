@@ -1,3 +1,4 @@
+// Covers features/catalog/catalog-schema.feature.
 import Foundation
 import GRDB
 import Testing
@@ -200,12 +201,12 @@ import ChidoriServices
     let active = try #require(try reopened.activeIndexJob())
     #expect(active.status == .interrupted)
     #expect(active.scope == (try IndexScope.folders([childID])))
-    #expect(try reopened.folders().first(where: { $0.id == childID })?.indexState == .stale)
+    #expect(try reopened.folders().first(where: { $0.id == childID })?.indexState == .notIndexed)
 
     let resumed = try #require(try reopened.startNextIndexJob())
     #expect(resumed.status == .running)
     #expect(try reopened.folders().first(where: { $0.id == childID })?.indexState == .indexing)
-    _ = try reopened.markFolderIndexed(folderID: childID)
+    _ = try reopened.markFolderIndexed(folderID: childID, checkedAt: 1_000)
     #expect(try reopened.completeActiveIndexJob()?.status == .completed)
 }
 
@@ -265,7 +266,7 @@ import ChidoriServices
         let firstJob = try catalog.applyIndexScopePlan(firstPlan, scope: .everything)
         #expect(firstJob.status == .queued)
         _ = try catalog.startNextIndexJob()
-        _ = try catalog.markFolderIndexed(folderID: root.id)
+        _ = try catalog.markFolderIndexed(folderID: root.id, checkedAt: 1_000)
         #expect(try catalog.completeActiveIndexJob()?.status == .completed)
 
         let secondPlan = try IndexScope.everything.plan(rootID: root.id, folders: try catalog.folders())

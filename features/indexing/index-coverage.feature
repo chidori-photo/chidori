@@ -10,6 +10,8 @@ Feature: Index coverage reporting
     Then the counts match the folder tree
     And total and remaining folder counts reflect the unindexed folders
     And coverage is partial while any folder is not indexed
+    And missing folders aren't counted
+    And the folders that couldn't be read are listed
 
   @services
   Scenario: Coverage requires a root and reports the active job

@@ -44,10 +44,14 @@ extension CatalogIndexer {
             guard let mountPath = VolumeMountPath.resolve(volume, using: mountResolver) else {
                 throw IndexingError.volumeUnavailable
             }
+            let connection = try await connect(
+                to: volume,
+                mountPath: mountPath,
+                rootID: root.id
+            )
             let report = try await rescanFolderContents(
                 folder: folder,
-                volume: volume,
-                mountPath: mountPath,
+                connection: connection,
                 policy: policy,
                 run: run
             )
@@ -75,17 +79,21 @@ extension CatalogIndexer {
 
     private func rescanFolderContents(
         folder: Folder,
-        volume: Volume,
-        mountPath: String,
+        connection: RunConnection,
         policy: RescanPolicy,
         run: RunToken
     ) async throws -> RescanReport {
-        let listed = try listEntries(
-            at: Self.absolutePath(mountPath: mountPath, relative: folder.path),
-            folderID: folder.id,
-            volume: volume,
-            mountPath: mountPath
-        )
+        let volume = connection.volume
+        let mountPath = connection.mount.path
+        let listed: [FileEntry]
+        do {
+            listed = try listEntries(of: folder, mountPath: mountPath)
+        } catch let error as IndexingError {
+            if case .fileSystemFailure = error {
+                try await requireConnection(connection, after: folder)
+            }
+            throw error
+        }
         try Task.checkCancellation()
         let sortedEntries = listed.sorted { $0.name < $1.name }
 
@@ -159,15 +167,12 @@ extension CatalogIndexer {
         }
 
         let existingItems = try store.mediaItems(inFolder: folder.id)
-        var existingByKey: [String: MediaItem] = [:]
+        let existingByKey = try Self.itemsByPath(existingItems)
         var existingByID: [Int64: MediaItem] = [:]
         for item in existingItems {
-            guard existingByKey[item.path.canonicalKey] == nil,
-                  existingByID[item.id] == nil else {
+            guard existingByID.updateValue(item, forKey: item.id) == nil else {
                 throw CatalogError.invalidStoredData
             }
-            existingByKey[item.path.canonicalKey] = item
-            existingByID[item.id] = item
         }
         for disk in diskItems {
             if let existing = existingByKey[disk.path.canonicalKey] {
@@ -212,9 +217,8 @@ extension CatalogIndexer {
                 if let fingerprint = try await rescanFingerprint(
                     atPath: absolutePath,
                     expectedSize: disk.fileSize,
-                    folderID: folder.id,
-                    volume: volume,
-                    mountPath: mountPath
+                    folder: folder,
+                    connection: connection
                 ) {
                     diskFingerprints[key] = fingerprint
                 }
@@ -270,14 +274,11 @@ extension CatalogIndexer {
             let key = disk.path.canonicalKey
             let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
             if let matched = matchedItemByNewKey[key] {
-                let resolved = try await Self.resolveMedia(
+                let resolved = try await resolveMedia(
                     entryName: disk.entry.name,
                     absolutePath: absolutePath,
-                    folderID: folder.id,
-                    volume: volume,
-                    mountPath: mountPath,
-                    decoder: decoder,
-                    mountResolver: mountResolver
+                    folder: folder,
+                    connection: connection
                 )
                 let candidate = try MediaItem(
                     id: matched.id,
@@ -304,14 +305,11 @@ extension CatalogIndexer {
                     || existing.fileSize != disk.fileSize
                     || existing.modifiedAt != disk.modifiedAt
                 if changed {
-                    let resolved = try await Self.resolveMedia(
+                    let resolved = try await resolveMedia(
                         entryName: disk.entry.name,
                         absolutePath: absolutePath,
-                        folderID: folder.id,
-                        volume: volume,
-                        mountPath: mountPath,
-                        decoder: decoder,
-                        mountResolver: mountResolver
+                        folder: folder,
+                        connection: connection
                     )
                     drafts.append(try MediaItemDraft(
                         volumeID: volume.id,
@@ -347,14 +345,11 @@ extension CatalogIndexer {
                     ))
                 }
             } else {
-                let resolved = try await Self.resolveMedia(
+                let resolved = try await resolveMedia(
                     entryName: disk.entry.name,
                     absolutePath: absolutePath,
-                    folderID: folder.id,
-                    volume: volume,
-                    mountPath: mountPath,
-                    decoder: decoder,
-                    mountResolver: mountResolver
+                    folder: folder,
+                    connection: connection
                 )
                 drafts.append(try MediaItemDraft(
                     volumeID: volume.id,
@@ -398,15 +393,15 @@ extension CatalogIndexer {
         )
     }
 
-    /// Hashes one present path for a scheduled rescan. Cancellation propagates,
-    /// and a lost mount becomes a disconnect; other per-file hashing errors
-    /// leave the fingerprint absent so the rescan can still record the file.
+    /// Hashes one present path for a scheduled rescan. Cancellation and a
+    /// disconnect end the rescan. If the volume is still connected, the error
+    /// belongs to the file: its fingerprint stays absent, so the rescan can
+    /// still record it.
     private func rescanFingerprint(
         atPath path: String,
         expectedSize: Int64,
-        folderID: Int64,
-        volume: Volume,
-        mountPath: String
+        folder: Folder,
+        connection: RunConnection
     ) async throws -> ContentFingerprint? {
         do {
             let fingerprint = try await contentHasher.quickFingerprint(atPath: path)
@@ -417,14 +412,9 @@ extension CatalogIndexer {
         } catch is CancellationError {
             throw CancellationError()
         } catch ContentHashingError.unavailable {
-            try Self.ensureStillMounted(
-                volume: volume,
-                mountPath: mountPath,
-                folderID: folderID,
-                mountResolver: mountResolver
-            )
-            throw IndexingError.volumeDisconnected(folderID: folderID)
+            throw IndexingError.volumeDisconnected(folderID: folder.id)
         } catch {
+            try await requireConnection(connection, after: folder)
             return nil
         }
     }

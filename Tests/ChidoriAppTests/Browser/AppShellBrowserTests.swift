@@ -1,3 +1,4 @@
+// Covers features/browsing/library-browser.feature.
 import Foundation
 import Testing
 import ChidoriDomain
@@ -60,7 +61,7 @@ import ChidoriServices
 }
 
 @MainActor
-@Test func appModelShowsPartialResultsWhileIndexingAndStaleItemsAfterPause() async throws {
+@Test func appModelShowsPartialResultsWhileIndexingAndUnreachedFoldersAsNotIndexedAfterPause() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let fileSystem = FakeFileSystem([
@@ -108,7 +109,7 @@ import ChidoriServices
         return
     }
     #expect(paused.coverage?.activeJob?.status == .interrupted)
-    #expect(model.folderContents?.folder.indexState == .stale)
+    #expect(model.folderContents?.folder.indexState == .notIndexed)
     #expect(model.folderContents?.items.isEmpty == true)
     #expect(model.browserError == nil)
 }

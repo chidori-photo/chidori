@@ -12,30 +12,89 @@ Feature: Persisted resumable index jobs
     And choosing another scope is rejected while the job is active
 
   @persistence
-  Scenario: Interrupting a running job marks only its in-progress folders stale
+  Scenario: Pausing shows only folders with results as stale
     Given a running job for the whole root
     And folder "A" is indexed
-    And folders "B" and "C" are indexing
-    When I interrupt the job
-    Then the job is interrupted
-    And "A" remains indexed
-    And "B" and "C" are stale
+    And "B" was indexed before and is indexed again
+    And "C" was never indexed
+    When I pause the job
+    Then "A" remains indexed
+    And "B" is stale
+    And "C" is not indexed
 
   @persistence
-  Scenario: Resuming an interrupted job returns stale and newly discovered covered folders to indexing
-    Given an interrupted job for a selected folder
+  Scenario: Resuming a paused job indexes its unfinished and newly discovered folders
+    Given a paused job for a selected folder
     And a newly discovered descendant of the selected folder is not indexed
-    When I start the next job
-    Then the same job is running
-    And the stale and newly discovered covered folders are indexing
+    When I resume the job
+    Then the unfinished and newly discovered folders are indexing
 
   @persistence
-  Scenario: Completing a job requires every covered folder to be indexed
+  Scenario: A job completes when none of its folders is still being indexed
     Given a running job for "A"
-    When a covered folder is not indexed
-    Then completing the job is rejected
-    When every covered folder is indexed
+    When a folder of the job is still being indexed
+    Then the job can't complete
+    When every folder of the job is indexed or couldn't be read
     Then the job completes and no job is active
+
+  @services
+  Scenario: Bad folders don't keep the others from being indexed
+    Given one folder I have no permission for, one damaged folder and one that was just deleted
+    When I index everything
+    Then every other folder is indexed and indexing completes
+    And I see which three folders couldn't be read, and why
+    And those that were never indexed are shown as not indexed
+
+  @services
+  Scenario: Nothing inside a bad folder is read until I try it again
+    Given a folder that couldn't be read, with known folders inside it
+    When indexing continues, or I pause and resume it
+    Then nothing inside that folder is read
+    When I retry the failed folders
+    Then the folder and what was skipped inside it are indexed
+
+  @services
+  Scenario: Many bad folders in a row pause indexing once
+    Given six folders in a row that can't be read
+    When I index everything
+    Then indexing pauses after the fifth
+    When I resume indexing
+    Then the other folders are indexed and indexing completes
+    And I see all six folders that couldn't be read
+
+  @services
+  Scenario Outline: A problem that isn't about one folder pauses indexing
+    Given <problem>
+    When I index everything
+    Then indexing pauses and no folder is shown as failed
+    When the problem is solved and I resume indexing
+    Then indexing completes
+
+    Examples:
+      | problem                        |
+      | the Mac's disk is full         |
+      | the tool for videos is missing |
+
+  @services
+  Scenario: A folder found while indexing is indexed even if I already saw it
+    Given the folder list shows a folder that isn't indexed
+    When indexing its parent finds it
+    Then that folder is indexed too
+
+  @services
+  Scenario: Abandoning a job makes room for another
+    Given a queued or paused job
+    When I abandon it
+    Then what it has already indexed stays
+    And its other folders are shown as after pausing
+    And I can index other folders
+    But a job that is running can't be abandoned
+
+  @persistence
+  Scenario: Missing folders are left out
+    Given a folder that is missing from the NAS
+    When I index everything
+    Then the missing folder is not indexed and doesn't count as remaining
 
   @services
   Scenario Outline: Work that was stuck on the NAS doesn't disturb the indexing I started since

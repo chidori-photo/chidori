@@ -54,6 +54,27 @@ Feature: Catalog schema
     And stored rows with a missing flag other than present or missing fail validation
 
   @persistence
+  Scenario: A new photo can take the place of a missing one
+    Given a catalog with a missing item
+    When a present item with the same path is added
+    Then both are kept
+    But two present items can't share a path
+
+  @persistence
+  Scenario: A folder's failure and missing mark must fit its index state
+    Given a folder that is being indexed or is indexed
+    When it is recorded as failed or missing
+    Then the change is rejected
+    And the root folder can never be missing
+
+  @persistence
+  Scenario: Schema v8 keeps every item
+    Given a version 7 catalog with items and color labels
+    When the catalog is opened and migrated
+    Then the items keep their IDs, details and labels
+    And the ID of a deleted item is never used again
+
+  @persistence
   Scenario: A catalog with unknown changes is refused and left alone
     Given a catalog that a newer version of chidori changed
     And that version was closed normally or stopped by a crash

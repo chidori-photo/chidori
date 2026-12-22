@@ -113,6 +113,19 @@ struct FakeMountResolver: VolumeMountResolver {
     }
 }
 
+/// A volume that is connected while `mountResolver` finds it.
+struct FakeVolumeConnection: VolumeConnection {
+    let mountResolver: any VolumeMountResolver
+
+    func currentMount(of volume: Volume) async throws -> VolumeMount? {
+        mountResolver.mountPath(for: volume).map { VolumeMount(path: $0, sessionID: 1) }
+    }
+
+    func readFirstBytes(atPath path: String) async throws -> UncachedReadResult {
+        .succeeded
+    }
+}
+
 struct FakeHasher: ContentHasher {
     let fingerprint: ContentFingerprint
 
@@ -270,6 +283,7 @@ func makeTestEnvironment(
         fileSystem: fileSystem,
         decoder: decoder,
         mountResolver: mountResolver,
+        connection: FakeVolumeConnection(mountResolver: mountResolver),
         contentHasher: hasher ?? FakeHasher(fingerprint: fingerprint),
         clock: FakeClock(value: 1_234),
         folderLocationResolver: folderLocationResolver,

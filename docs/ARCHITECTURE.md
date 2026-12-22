@@ -65,6 +65,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `ImageDecoder` | Technical image metadata and video metadata via ImageIO/ffprobe | ImageIO; ffprobe |
 | `ThumbnailGenerator` | Thumbnail JPEG bytes for stills and videos at the versioned spec | `ChidoriImageDecoder` with ImageIO stills and ffmpeg video poster frames |
 | `Renderer` | Rendered previews with edits applied | Core Image |
+| `VolumeConnection` | A volume's current mount and an uncached read of a known file, for the connection check (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeConnection` |
 | `VolumeMonitor` | Mount, unmount and disconnect events for NAS volumes | `NSWorkspace` mount notifications |
 | `Clock` | Current time for date-added, cache access times and tests | System clock; fake clock in tests |
 
@@ -78,6 +79,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | ImageIO | `ImageDecoder` and `ThumbnailGenerator` for stills |
 | ffprobe/ffmpeg | Video metadata and poster frames in `ChidoriImaging` (decision [0002](decisions/0002-video-metadata-backend.md)) |
 | Core Image | `Renderer` |
+| `SystemVolumeConnection` | `VolumeConnection` using the mount table and `F_NOCACHE` reads on its own queue |
 | `NSWorkspace` mount events | `VolumeMonitor` |
 | In-memory fakes for tests | Every port, including a fake filesystem with crash injection and a fake clock |
 
@@ -130,7 +132,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 - Swift 6 strict concurrency from the start; actors for shared mutable services (`CatalogWriter`, `Indexer`, `Thumbnails`, `FileOperations`, `Editing`). The domain stays pure and synchronous.
 - The main actor is reserved for UI. No NAS or slow file I/O runs on the main thread; NAS stalls and disconnects are detected and shown without hanging the interface.
 - `Thumbnails` prioritizes visible cells, prefetches a band ahead, cancels work for cells that scroll away, and shares in-flight jobs for the same item and edit version.
-- `Indexer` works only within an explicit index scope (the whole root or selected folders), decodes metadata with bounded concurrency inside each folder while catalog writes stay serialized, inserts in batches, keeps partial results browsable while indexing continues, and supports cancellation and resume. Unselected folders are not walked or indexed, but expanding one in the tree lists its direct subfolders (planned, #158); uncovered counts and results are marked as partial (decision [0015](decisions/0015-index-scope.md)). `ChooseIndexSubtrees` registers picked folders inside the root (creating missing ancestors as `notIndexed`) and queues only the selected subtrees; `IndexScope.planRemaining` queues only `notIndexed` and `stale` folders so Index Remaining never rewalks already indexed subtrees. `GetLibraryFolders` and `GetFolderContents` feed the shell's folder list and partial-result browser, which labels `notIndexed`, `stale` and `indexing` folders explicitly instead of showing them as empty indexed folders.
+- `Indexer` works only within an explicit index scope (the whole root or selected folders), decodes metadata with bounded concurrency inside each folder while catalog writes stay serialized, inserts in batches, keeps partial results browsable while indexing continues, and supports cancellation, resume and abandoning. A folder that can't be read is recorded with the reason and skipped, unless the connection check shows a disconnect (decisions [0016](decisions/0016-nas-connection-checks.md) and [0017](decisions/0017-folder-states-and-missing-files.md)). Unselected folders are not walked or indexed, but expanding one in the tree lists its direct subfolders (planned, #158); uncovered counts and results are marked as partial (decision [0015](decisions/0015-index-scope.md)). `ChooseIndexSubtrees` registers picked folders inside the root (creating missing ancestors as `notIndexed`) and queues only the selected subtrees; `IndexScope.planRemaining` queues only `notIndexed` and `stale` folders so Index Remaining never rewalks already indexed subtrees. `GetLibraryFolders` and `GetFolderContents` feed the shell's folder list and partial-result browser, which labels `notIndexed`, `stale` and `indexing` folders explicitly instead of showing them as empty indexed folders.
 - NAS concurrency is a measured choice, not an assumption: the initial inventory measured ~305 files/s for cold serial directory listing and ~59 files/s with 16 parallel readers on the SMB share. Tune concurrency and batching in M0 against the real NAS.
 - The thumbnail cache stays under the user-set size cap with LRU eviction between high and low thresholds and batched access-time updates.
 
@@ -251,6 +253,8 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Journal | (v0.3) The durable record of an operation plan that allows crash recovery and undo. Undo is planning the inverse. |
 | Missing file | A catalog item whose file is no longer present on disk, kept with `isMissing` and any cached quick fingerprint for rename/move matching; list, relink or remove UI lands in v0.3. |
 | Missing folder | A folder confirmed gone from the NAS, kept with everything inside it so that items and labels return if it comes back. |
+| Connection check | Decides whether an error means a disconnect or one bad file or folder: the volume must still have the same mount, and an uncached read of a known file must succeed (decision [0016](decisions/0016-nas-connection-checks.md)). |
+| Stop rule | What becomes of a folder when indexing ends before finishing it: `stale` if it has items or was completely indexed before, or else `notIndexed`. |
 | Failed folder | A folder that couldn't be read although the NAS was connected, with the reason. Other folders continue; the user can retry it. |
 | Name conflict | Two names in one folder that differ only by case or Unicode form. One is used; the other is shown to the user. |
 | Provisional item | A newly created media item that hasn't been compared with missing items yet, because it has no fingerprint or a lookup couldn't be trusted. A scheduled rescan matches it or makes it an ordinary item. |

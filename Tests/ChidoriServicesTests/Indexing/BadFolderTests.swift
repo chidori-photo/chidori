@@ -1,0 +1,467 @@
+// Covers indexing past bad folders in features/indexing/index-jobs.feature and
+// the connection check in features/indexing/nas-outages.feature.
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriPersistence
+
+struct BadFolderTests {
+    private let catalog: TestCatalog
+    private let fileSystem = TestFileSystem()
+    private let decoder = TestDecoder()
+    private let mountResolver = SwitchableMountResolver(path: testMountPath)
+    private let connection: FakeVolumeConnection
+    private let indexer: CatalogIndexer
+
+    init() throws {
+        catalog = try makeCatalog()
+        connection = FakeVolumeConnection(mountResolver: mountResolver)
+        indexer = makeIndexer(
+            catalog: catalog,
+            fileSystem: fileSystem,
+            decoder: decoder,
+            mountResolver: mountResolver,
+            connection: connection
+        )
+    }
+
+    // MARK: - Continuing
+
+    @Test func badFoldersDoNotKeepTheOthersFromBeingIndexed() async throws {
+        try addFolders(["Damaged", "Deleted", "Good", "Locked"])
+        fileSystem.set(absolute("Library/Locked"), [directory("Inner")])
+        fileSystem.fail(absolute("Library/Damaged"), .ioFailure(5))
+        fileSystem.fail(absolute("Library/Deleted"), .notFound)
+        fileSystem.fail(absolute("Library/Locked"), .permissionDenied)
+        let job = try queueEverything(catalog)
+
+        let report = try #require(try await indexer.runNextJob())
+
+        #expect(report.jobID == job.id)
+        #expect(report.processedFolderCount == 2)
+        #expect(try catalog.database.activeIndexJob() == nil)
+        #expect(try jobStatus(catalog.database, id: job.id) == "completed")
+        #expect(try state("Good") == .indexed)
+        #expect(try failures() == [
+            "Damaged": .unreadable, "Deleted": .unreadable, "Locked": .permissionDenied,
+        ])
+        for name in ["Damaged", "Deleted", "Locked"] {
+            #expect(try state(name) == .notIndexed)
+        }
+        #expect(try folder("Good").lastCheckedAt == 5_000)
+        #expect(try folder("Locked").lastCheckedAt == nil)
+    }
+
+    @Test func retryingIndexesTheFoldersThatFailed() async throws {
+        try addFolders(["Bad", "Good"])
+        fileSystem.fail(absolute("Library/Bad"), .permissionDenied)
+        _ = try queueEverything(catalog)
+        _ = try await indexer.runNextJob()
+        #expect(try failures() == ["Bad": .permissionDenied])
+
+        fileSystem.clearFailure(absolute("Library/Bad"))
+        _ = try ChooseIndexScope(store: catalog.database, writer: catalog.database).executeFailed()
+        let report = try #require(try await indexer.runNextJob())
+
+        #expect(report.processedFolderCount == 1)
+        #expect(try failures().isEmpty)
+        #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })
+    }
+
+    /// `Bad/Known/Deeper` is known from an earlier job, so it is already
+    /// waiting when `Bad` fails, below a folder that is still indexed.
+    @Test func nothingInsideABadFolderIsReadUntilTheNextJob() async throws {
+        let bad = try addFolder("Library/Bad", in: catalog.root.id, .notIndexed)
+        let known = try addFolder("Library/Bad/Known", in: bad.id, .indexed)
+        _ = try addFolder("Library/Bad/Known/Deeper", in: known.id, .notIndexed)
+        try addFolders(["Bad", "Good"])
+        fileSystem.fail(absolute("Library/Bad"), .ioFailure(5))
+        let choose = ChooseIndexScope(store: catalog.database, writer: catalog.database)
+        _ = try #require(try choose.executeRemaining())
+        // Pause in Good, which comes after Bad.
+        decoder.setPhotoCancellationPath("Good/photo.jpg")
+        await #expect(throws: CancellationError.self) { try await indexer.runNextJob() }
+        #expect(try state("Deeper") == .notIndexed)
+        #expect(try state("Known") == .indexed)
+
+        decoder.setPhotoCancellationPath(nil)
+        fileSystem.clearFailure(absolute("Library/Bad"))
+        _ = try #require(try await indexer.runNextJob())
+
+        #expect(try state("Good") == .indexed)
+        #expect(try state("Deeper") == .notIndexed)
+        #expect(try failures() == ["Bad": .unreadable])
+        #expect(fileSystem.listedPaths.filter { $0.contains("Library/Bad") }
+            == [absolute("Library/Bad")])
+    }
+
+    @Test func folderThatWasOnlyListedBeforeIsIndexedWhenAJobFindsIt() async throws {
+        // Expanding a folder while the job runs lists its subfolders (#158).
+        try addFolders(["New"])
+        _ = try queueEverything(catalog)
+        fileSystem.setBeforeListing { [catalog] path in
+            if path == absolute("Library") {
+                _ = try? catalog.database.upsertFolder(
+                    volumeID: catalog.root.volumeID,
+                    parentID: catalog.root.id,
+                    path: RelativePath("Library/New"),
+                    indexState: .notIndexed
+                )
+            }
+        }
+
+        let report = try #require(try await indexer.runNextJob())
+
+        #expect(report.processedFolderCount == 2)
+        #expect(try state("New") == .indexed)
+    }
+
+    @Test func nameConflictCountsAgainstItsFolderOnly() async throws {
+        try addFolders(["Conflict", "Good"])
+        fileSystem.set(absolute("Library/Conflict"), [directory("Trip"), directory("trip")])
+        let job = try queueEverything(catalog)
+
+        _ = try #require(try await indexer.runNextJob())
+
+        #expect(try failures() == ["Conflict": .unreadable])
+        #expect(try state("Trip") == .notIndexed)
+        #expect(try state("Good") == .indexed)
+        #expect(try jobStatus(catalog.database, id: job.id) == "completed")
+    }
+
+    // MARK: - Several failures in a row
+
+    @Test func sixBadFoldersInARowInterruptOnceAndTheNextResumeCompletes() async throws {
+        let bad = (1...6).map { "Bad\($0)" }
+        try addFolders(bad + ["Good"])
+        for name in bad {
+            fileSystem.fail(absolute("Library/" + name), .permissionDenied)
+        }
+        let job = try queueEverything(catalog)
+
+        await #expect(throws: IndexingError.tooManyFolderFailures) {
+            try await indexer.runNextJob()
+        }
+        #expect(try catalog.database.activeIndexJob()?.status == .interrupted)
+        #expect(try Set(failures().keys) == Set(bad.prefix(5)))
+        #expect(try state("Good") == .notIndexed)
+
+        let report = try #require(try await indexer.runNextJob())
+        #expect(report.jobID == job.id)
+        #expect(report.processedFolderCount == 1)
+        #expect(try Set(failures().keys) == Set(bad))
+        #expect(try state("Good") == .indexed)
+        #expect(try jobStatus(catalog.database, id: job.id) == "completed")
+    }
+
+    @Test func goodFolderInBetweenStartsTheCountAgain() async throws {
+        let names = ["A1", "A2", "A3", "A4", "B-Good", "C1", "C2", "C3", "C4"]
+        try addFolders(names)
+        for name in names where !name.hasSuffix("Good") {
+            fileSystem.fail(absolute("Library/" + name), .permissionDenied)
+        }
+        _ = try queueEverything(catalog)
+
+        _ = try #require(try await indexer.runNextJob())
+        #expect(try failures().count == 8)
+        #expect(try catalog.database.activeIndexJob() == nil)
+    }
+
+    // MARK: - Errors that aren't about one folder
+
+    @Test func fullDiskInterruptsTheJobAndLeavesItResumable() async throws {
+        try addFolders(["A", "B"])
+        let job = try queueEverything(catalog)
+        catalog.writer.setMediaFailure(.storageFailure)
+
+        await #expect(throws: CatalogError.storageFailure) { try await indexer.runNextJob() }
+        #expect(try catalog.database.activeIndexJob()?.status == .interrupted)
+        #expect(try failures().isEmpty)
+
+        catalog.writer.setMediaFailure(nil)
+        _ = try #require(try await indexer.runNextJob())
+        #expect(try jobStatus(catalog.database, id: job.id) == "completed")
+        #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })
+    }
+
+    @Test func missingVideoToolInterruptsTheJobAndLeavesItResumable() async throws {
+        try addFolders(["A", "B"])
+        fileSystem.set(absolute("Library/A"), [file("clip.mkv")])
+        let job = try queueEverything(catalog)
+        decoder.setVideoError(.toolUnavailable)
+
+        await #expect(throws: IndexingError.imageDecoderUnavailable) {
+            try await indexer.runNextJob()
+        }
+        #expect(try catalog.database.activeIndexJob()?.status == .interrupted)
+        #expect(try failures().isEmpty)
+
+        decoder.setVideoError(nil)
+        _ = try #require(try await indexer.runNextJob())
+        #expect(try jobStatus(catalog.database, id: job.id) == "completed")
+    }
+
+    // MARK: - The connection check
+
+    enum Outage: CaseIterable, Sendable {
+        case unmounted
+        case mountedAgain
+        case notAnswering
+        case knownFilesNotFound
+    }
+
+    /// During an outage macOS also returns these errors for good folders.
+    @Test(arguments: [FileSystemError.notFound, .permissionDenied, .ioFailure(5)], Outage.allCases)
+    func disconnectIsNotRecordedAsABadFolder(
+        error: FileSystemError,
+        outage: Outage
+    ) async throws {
+        try addFolders(["A", "B", "C"])
+        let job = try queueEverything(catalog)
+        for name in ["B", "C"] {
+            fileSystem.fail(absolute("Library/" + name), error)
+        }
+        fileSystem.setBeforeFailure { [mountResolver, connection] _ in
+            switch outage {
+            case .unmounted: mountResolver.setPath(nil)
+            case .mountedAgain: connection.remount()
+            case .notAnswering: connection.setResult(.failed)
+            case .knownFilesNotFound: connection.setResult(.gone)
+            }
+        }
+
+        let failed = try await #require(throws: IndexingError.self) {
+            try await indexer.runNextJob()
+        }
+        #expect(failed == .volumeDisconnected(folderID: try folder("B").id))
+        #expect(try catalog.database.activeIndexJob()?.id == job.id)
+        #expect(try catalog.database.activeIndexJob()?.status == .interrupted)
+        #expect(try failures().isEmpty)
+        #expect(try state("A") == .indexed)
+
+        fileSystem.setBeforeFailure(nil)
+        fileSystem.clearFailure(absolute("Library/B"))
+        fileSystem.clearFailure(absolute("Library/C"))
+        mountResolver.setPath(testMountPath)
+        connection.setResult(.succeeded)
+        _ = try #require(try await indexer.runNextJob())
+        #expect(try jobStatus(catalog.database, id: job.id) == "completed")
+    }
+
+    @Test func lostConnectionIsReportedWithoutACheck() async throws {
+        try addFolders(["A", "B"])
+        _ = try queueEverything(catalog)
+        fileSystem.fail(absolute("Library/B"), .unavailable)
+
+        await #expect(throws: IndexingError.self) { try await indexer.runNextJob() }
+        #expect(connection.readPaths.isEmpty)
+        #expect(try failures().isEmpty)
+        #expect(try catalog.database.activeIndexJob()?.status == .interrupted)
+    }
+
+    @Test func checkReadsAFileThisJobHasAlreadyRead() async throws {
+        try addFolders(["A", "B"])
+        _ = try queueEverything(catalog)
+        fileSystem.fail(absolute("Library/B"), .permissionDenied)
+
+        _ = try #require(try await indexer.runNextJob())
+        #expect(connection.readPaths == [absolute("Library/A/photo.jpg")])
+    }
+
+    @Test func checkTriesAnotherFileIfTheFirstIsGone() async throws {
+        try addFolders(["A", "B", "C"])
+        // Enough files that the random choice finds one of them, not B's again.
+        fileSystem.set(absolute("Library/A"), (1...30).map { file("\($0).jpg") })
+        connection.setResult(.gone, atPath: absolute("Library/B/photo.jpg"))
+        _ = try queueEverything(catalog)
+        fileSystem.fail(absolute("Library/C"), .permissionDenied)
+
+        _ = try #require(try await indexer.runNextJob())
+        #expect(try failures() == ["C": .permissionDenied])
+        #expect(connection.readPaths.first == absolute("Library/B/photo.jpg"))
+        #expect(connection.readPaths.last?.hasPrefix(absolute("Library/A/")) == true)
+    }
+
+    @Test func checkGivesUpAfterThreeFilesThatAreGone() async throws {
+        try addFolders(["A", "B"])
+        connection.setResult(.gone)
+        _ = try queueEverything(catalog)
+        fileSystem.fail(absolute("Library/B"), .notFound)
+
+        await #expect(throws: IndexingError.self) { try await indexer.runNextJob() }
+        #expect(connection.readPaths.count == 3)
+        #expect(try failures().isEmpty)
+    }
+
+    /// If the bad folder was renamed, its own files are gone too, and a check
+    /// that reads them would report a disconnect forever.
+    @Test func checkNeverReadsAFileInTheBadFolder() async throws {
+        let bad = try addFolder("Library/Bad", in: catalog.root.id, .notIndexed)
+        try addFolders(["Bad"])
+        _ = try queueFolders(catalog, [bad.id])
+        _ = try #require(try await indexer.runNextJob())
+        #expect(try state("Bad") == .indexed)
+
+        fileSystem.fail(absolute("Library/Bad"), .notFound)
+        connection.setResult(.gone)
+        _ = try queueFolders(catalog, [bad.id])
+        _ = try #require(try await indexer.runNextJob())
+        #expect(connection.readPaths.isEmpty)
+        #expect(try failures() == ["Bad": .unreadable])
+        #expect(try state("Bad") == .stale)
+        #expect(try catalog.database.mediaItems(inFolder: bad.id).count == 1)
+    }
+
+    /// A renamed folder takes the files the job has read along. Files in other
+    /// folders still show that the NAS answers.
+    @Test func checkLooksOutsideARenamedParentFolder() async throws {
+        fileSystem.set(absolute("Library"), [directory("Other"), directory("Trips")])
+        fileSystem.set(absolute("Library/Other"), [file("other.jpg")])
+        fileSystem.set(absolute("Library/Trips"), [directory("A"), directory("B")])
+        // So many files that random choices alone would hardly find other.jpg.
+        fileSystem.set(absolute("Library/Trips/A"), (1...500).map { file("\($0).jpg") })
+        connection.setResult(.gone)
+        connection.setResult(.succeeded, atPath: absolute("Library/Other/other.jpg"))
+        fileSystem.fail(absolute("Library/Trips/B"), .notFound)
+        _ = try queueEverything(catalog)
+
+        _ = try #require(try await indexer.runNextJob())
+
+        #expect(try failures() == ["B": .unreadable])
+        #expect(connection.readPaths.count == 2)
+        #expect(connection.readPaths.last == absolute("Library/Other/other.jpg"))
+    }
+
+    /// A file that could never be read says nothing about the connection.
+    @Test func unreadablePhotoInTheCatalogDoesNotLookLikeADisconnect() async throws {
+        try addFolders(["A", "B"])
+        fileSystem.set(absolute("Library/A"), [file("broken.jpg")])
+        _ = try queueEverything(catalog)
+        connection.setResult(.failed, atPath: absolute("Library/A/broken.jpg"))
+        fileSystem.fail(absolute("Library/B"), .permissionDenied)
+
+        _ = try #require(try await indexer.runNextJob())
+
+        #expect(try failures() == ["B": .permissionDenied])
+        #expect(try catalog.database.activeIndexJob() == nil)
+    }
+
+    @Test func unreadableRootFolderInANewCatalogIsAVolumeProblem() async throws {
+        fileSystem.fail(absolute("Library"), .permissionDenied)
+        let job = try queueEverything(catalog)
+
+        await #expect(throws: IndexingError.volumeDisconnected(folderID: catalog.root.id)) {
+            try await indexer.runNextJob()
+        }
+        #expect(try failures().isEmpty)
+        #expect(try catalog.database.activeIndexJob()?.id == job.id)
+        #expect(try catalog.database.activeIndexJob()?.status == .interrupted)
+    }
+
+    @Test func rootFolderThatCannotBeReadDuringAnOutageIsADisconnect() async throws {
+        try addFolders(["A"])
+        _ = try queueEverything(catalog)
+        _ = try await indexer.runNextJob()
+        fileSystem.fail(absolute("Library"), .permissionDenied)
+        connection.setResult(.failed)
+        _ = try queueEverything(catalog)
+
+        await #expect(throws: IndexingError.volumeDisconnected(folderID: catalog.root.id)) {
+            try await indexer.runNextJob()
+        }
+        #expect(try failures().isEmpty)
+    }
+
+    @Test func undecodablePhotoIsUnsupportedOnlyWhileTheNASAnswers() async throws {
+        try addFolders(["A", "B"])
+        fileSystem.set(absolute("Library/B"), [file("broken.jpg")])
+        let job = try queueEverything(catalog)
+        connection.setResult(.failed)
+
+        let failed = try await #require(throws: IndexingError.self) {
+            try await indexer.runNextJob()
+        }
+        let folderB = try folder("B")
+        #expect(failed == .volumeDisconnected(folderID: folderB.id))
+        #expect(try catalog.database.mediaItems(inFolder: folderB.id).isEmpty)
+
+        connection.setResult(.succeeded)
+        _ = try #require(try await indexer.runNextJob())
+        #expect(try catalog.database.mediaItems(inFolder: folderB.id).map(\.kind) == [.unsupported])
+        #expect(try jobStatus(catalog.database, id: job.id) == "completed")
+    }
+
+    // MARK: - Rescans
+
+    @Test func missingItemAndItsReplacementAtTheSamePathStayApart() async throws {
+        try addFolders(["A"])
+        fileSystem.set(absolute("Library/A"), [file("a.jpg"), file("old.jpg")])
+        _ = try queueEverything(catalog)
+        _ = try await indexer.runNextJob()
+        let folderA = try folder("A")
+        // Nothing in the app creates such a pair yet (#118).
+        try catalog.database.write { db in
+            try db.execute(sql: """
+                UPDATE media_items SET is_missing = 1, display_name = 'a.jpg',
+                    display_path = 'Library/A/a.jpg', canonical_key = 'library/a/a.jpg'
+                WHERE display_name = 'old.jpg'
+                """)
+        }
+        fileSystem.set(absolute("Library/A"), [file("a.jpg")])
+        let before = try catalog.database.mediaItems(inFolder: folderA.id)
+        #expect(before.map(\.isMissing) == [false, true])
+
+        _ = try await indexer.rescanFolder(folderA.id)
+        #expect(try catalog.database.mediaItems(inFolder: folderA.id) == before)
+        _ = try queueFolders(catalog, [folderA.id])
+        _ = try #require(try await indexer.runNextJob())
+        #expect(try catalog.database.mediaItems(inFolder: folderA.id) == before)
+    }
+
+    @Test(arguments: [UncachedReadResult.succeeded, .failed])
+    func rescanTellsABadFolderFromADisconnect(result: UncachedReadResult) async throws {
+        try addFolders(["A", "B"])
+        _ = try queueEverything(catalog)
+        _ = try await indexer.runNextJob()
+        let folderA = try folder("A")
+        fileSystem.fail(absolute("Library/A"), .notFound)
+        connection.setResult(result)
+
+        let expected: IndexingError = result == .succeeded
+            ? .fileSystemFailure(folderID: folderA.id, error: .notFound)
+            : .volumeDisconnected(folderID: folderA.id)
+        await #expect(throws: expected) { try await indexer.rescanFolder(folderA.id) }
+    }
+
+    // MARK: - Helpers
+
+    /// Puts folders with one photo each below Library on the NAS.
+    private func addFolders(_ names: [String]) throws {
+        fileSystem.set(absolute("Library"), names.map { directory($0) })
+        for name in names {
+            fileSystem.set(absolute("Library/" + name), [file("photo.jpg")])
+        }
+    }
+
+    /// Adds a folder to the catalog, as if an earlier job had found it.
+    private func addFolder(_ path: String, in parentID: Int64, _ state: IndexState) throws -> Folder {
+        try catalog.database.upsertFolder(
+            volumeID: catalog.root.volumeID,
+            parentID: parentID,
+            path: try RelativePath(path),
+            indexState: state
+        )
+    }
+
+    private func folder(_ name: String) throws -> Folder {
+        try #require(try catalog.database.folders().first { $0.displayName == name })
+    }
+
+    private func state(_ name: String) throws -> IndexState {
+        try folder(name).indexState
+    }
+
+    private func failures() throws -> [String: FolderFailure] {
+        try catalog.database.folders().reduce(into: [:]) { $0[$1.displayName] = $1.failure }
+    }
+}

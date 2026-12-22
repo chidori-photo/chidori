@@ -7,6 +7,8 @@
 /// - `running -> interrupted`
 /// - `running -> completed`
 /// - `interrupted -> running` (resume)
+///
+/// Abandoning a job isn't a transition: it deletes the job.
 public enum IndexJobStatus: String, CaseIterable, Hashable, Sendable {
     case queued
     case running
@@ -25,6 +27,12 @@ public enum IndexJobStatus: String, CaseIterable, Hashable, Sendable {
         }
     }
 
+    /// Whether a job with this status can be abandoned. A running job must be
+    /// interrupted first.
+    public var canBeAbandoned: Bool {
+        self == .queued || self == .interrupted
+    }
+
     /// Applies `next` only when the transition is legal.
     /// - Returns: `true` if the state changed, `false` if it was refused.
     @discardableResult
@@ -41,7 +49,8 @@ public enum IndexJobStatus: String, CaseIterable, Hashable, Sendable {
 ///
 /// The scope records either the whole root or the selected folders whose
 /// descendants are in scope. Only one job may be active (queued, running or
-/// interrupted) at a time; completed jobs remain in history.
+/// interrupted) at a time. Completed jobs remain in history; abandoned ones are
+/// deleted.
 public struct IndexJob: Hashable, Sendable {
     public let id: Int64
     public let rootID: Int64

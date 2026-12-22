@@ -280,6 +280,57 @@ enum PreviewFixtures {
         }
     }
 
+    /// Indexing finished, but some folders couldn't be read.
+    @MainActor
+    static func makeFailedFoldersModel() -> AppModel {
+        do {
+            let environment = try makeEnvironment(includePartialFolders: true)
+            let model = try makeModel(using: environment, selection: .photos)
+            guard let snapshot = model.currentSnapshot, let root = snapshot.rootFolder else {
+                throw PreviewFixtureError.missingFolder("Photos")
+            }
+            let failed = LibrarySnapshot(
+                rootFolder: root,
+                coverage: try IndexCoverage(
+                    rootID: root.id,
+                    indexedFolderCount: 3,
+                    indexingFolderCount: 0,
+                    staleFolderCount: 1,
+                    notIndexedFolderCount: 1,
+                    activeJob: nil,
+                    failedFolders: failedFolders()
+                ),
+                volumeStatus: snapshot.volumeStatus
+            )
+            model.currentSnapshot = failed
+            model.libraryState = .ready(failed)
+            return model
+        } catch {
+            return makeFailureModel()
+        }
+    }
+
+    static func failedFolders() -> [Folder] {
+        let failures: [(String, IndexState, FolderFailure)] = [
+            ("Library/Archive", .notIndexed, .permissionDenied),
+            ("Library/Videos", .stale, .unreadable),
+        ]
+        // `try?` turns an error into nil, and `compactMap` leaves nil out.
+        return failures.enumerated().compactMap { index, entry in
+            guard let path = try? RelativePath(entry.0) else {
+                return nil
+            }
+            return Folder(
+                id: Int64(index) + 100,
+                volumeID: 1,
+                parentID: 1,
+                path: path,
+                indexState: entry.1,
+                failure: entry.2
+            )
+        }
+    }
+
     static func snapshot(includePartialFolders: Bool = true) -> LibrarySnapshot {
         do {
             let environment = try makeEnvironment(includePartialFolders: includePartialFolders)
@@ -336,6 +387,7 @@ enum PreviewFixtures {
             fileSystem: PreviewFileSystem(),
             decoder: decoder,
             mountResolver: mountResolver,
+            connection: PreviewVolumeConnection(),
             contentHasher: hasher,
             clock: clock,
             randomSeed: 1
@@ -396,7 +448,7 @@ enum PreviewFixtures {
         let scope = ChooseIndexScope(store: database, writer: database)
         _ = try scope.execute(.everything)
         _ = try database.startNextIndexJob()
-        _ = try database.markFolderIndexed(folderID: root.id)
+        _ = try database.markFolderIndexed(folderID: root.id, checkedAt: 1_700_000_000_000)
         _ = try database.completeActiveIndexJob()
 
         let photos = try database.upsertFolder(
@@ -690,6 +742,16 @@ enum PreviewFixtures {
 private struct PreviewMountResolver: VolumeMountResolver {
     func mountPath(for volume: Volume) -> String? {
         "/Volumes/Preview"
+    }
+}
+
+private struct PreviewVolumeConnection: VolumeConnection {
+    func currentMount(of volume: Volume) async throws -> VolumeMount? {
+        VolumeMount(path: "/Volumes/Preview", sessionID: 1)
+    }
+
+    func readFirstBytes(atPath path: String) async throws -> UncachedReadResult {
+        .succeeded
     }
 }
 

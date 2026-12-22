@@ -5,10 +5,10 @@ extension CatalogIndexer {
     func indexFolderContents(
         folder: Folder,
         entries: [FileEntry],
-        mountPath: String,
-        volume: Volume,
+        connection: RunConnection,
         run: RunToken
     ) async throws -> FolderIndexResult {
+        let volume = connection.volume
         // Sort by entry name so folder discovery and media batches are
         // deterministic even if a filesystem adapter returns unsorted results.
         let sortedEntries = entries.sorted { $0.name < $1.name }
@@ -16,13 +16,7 @@ extension CatalogIndexer {
         // Preserve provisional provenance across reindex jobs: an item created
         // by a folder-open rescans without a fingerprint must still be eligible
         // for scheduled rename/move reconciliation after its folder is reindexed.
-        var existingItemsByKey: [String: MediaItem] = [:]
-        for item in try store.mediaItems(inFolder: folder.id) {
-            guard existingItemsByKey[item.path.canonicalKey] == nil else {
-                throw CatalogError.invalidStoredData
-            }
-            existingItemsByKey[item.path.canonicalKey] = item
-        }
+        let existingItemsByKey = try Self.itemsByPath(store.mediaItems(inFolder: folder.id))
 
         var discoveredFolders: [Folder] = []
         for entry in sortedEntries {
@@ -54,19 +48,22 @@ extension CatalogIndexer {
             return MediaIndexWork(
                 entry: entry,
                 relativePath: relativePath,
-                absolutePath: Self.absolutePath(mountPath: mountPath, relative: relativePath)
+                absolutePath: Self.absolutePath(
+                    mountPath: connection.mount.path,
+                    relative: relativePath
+                )
             )
         }
 
         var drafts: [MediaItemDraft] = []
         drafts.reserveCapacity(min(batchSize, 1024))
         var mediaCount = 0
+        var readFile: RelativePath?
         // Bound in-flight metadata reads and the number resolved before a batch
         // flush. Results are reassembled in entry order so drafts, random keys
         // and batch boundaries stay deterministic.
         let chunkLimit = max(1, min(metadataConcurrency, batchSize))
         let decoder = self.decoder
-        let mountResolver = self.mountResolver
         var workIndex = 0
         while workIndex < mediaWork.count {
             try Task.checkCancellation()
@@ -75,21 +72,17 @@ extension CatalogIndexer {
             // Child failures are returned as outcomes instead of throwing out
             // of the group, so successful entries before a failure can still
             // fill and flush a batch in entry order like serial indexing.
-            let outcomes: [(Int, Result<ResolvedMedia, any Error>)] = await withTaskGroup(
-                of: (Int, Result<ResolvedMedia, any Error>).self
+            let outcomes: [(Int, Result<ResolvedMedia?, any Error>)] = await withTaskGroup(
+                of: (Int, Result<ResolvedMedia?, any Error>).self
             ) { group in
                 for (offset, work) in chunk.enumerated() {
                     group.addTask {
                         do {
                             try Task.checkCancellation()
-                            let media = try await Self.resolveMedia(
+                            let media = try await Self.readMedia(
                                 entryName: work.entry.name,
                                 absolutePath: work.absolutePath,
-                                folderID: folder.id,
-                                volume: volume,
-                                mountPath: mountPath,
-                                decoder: decoder,
-                                mountResolver: mountResolver
+                                decoder: decoder
                             )
                             return (offset, .success(media))
                         } catch {
@@ -97,7 +90,7 @@ extension CatalogIndexer {
                         }
                     }
                 }
-                var results: [(Int, Result<ResolvedMedia, any Error>)] = []
+                var results: [(Int, Result<ResolvedMedia?, any Error>)] = []
                 results.reserveCapacity(chunk.count)
                 for await result in group {
                     results.append(result)
@@ -109,16 +102,28 @@ extension CatalogIndexer {
             // marks the current folder indexed afterwards. A newer run may also
             // have taken over during the read.
             try checkCanContinue(run)
+            // One check after the reads covers every undecodable file of the
+            // chunk.
+            var isConnectionChecked = false
             for (offset, outcome) in outcomes {
                 try Task.checkCancellation()
-                let media: ResolvedMedia
-                switch outcome {
-                case .success(let resolved):
-                    media = resolved
-                case .failure(let error):
-                    throw error
-                }
                 let work = chunk[offset]
+                let media: ResolvedMedia
+                if let resolved = try outcome.get() {
+                    media = resolved
+                    // Only a file that was read and isn't empty can later show
+                    // whether the NAS still answers.
+                    if resolved.kind != .unsupported, (work.entry.fileSize ?? 0) > 0 {
+                        readFile = work.relativePath
+                    }
+                } else {
+                    if !isConnectionChecked {
+                        try await requireConnection(connection, after: folder)
+                        try checkCanContinue(run)
+                        isConnectionChecked = true
+                    }
+                    media = .unsupported
+                }
                 let draft = try MediaItemDraft(
                     volumeID: volume.id,
                     folderID: folder.id,
@@ -144,6 +149,10 @@ extension CatalogIndexer {
             try currentWriter(for: run).upsertMediaItems(drafts)
             mediaCount += drafts.count
         }
-        return FolderIndexResult(mediaCount: mediaCount, discoveredFolders: discoveredFolders)
+        return FolderIndexResult(
+            mediaCount: mediaCount,
+            discoveredFolders: discoveredFolders,
+            readFile: readFile
+        )
     }
 }

@@ -38,17 +38,37 @@ public enum IndexingError: Error, Equatable, Sendable {
     /// queued or interrupted job keeps its state; an orphaned running job is
     /// first interrupted to make it resumable.
     case volumeUnavailable
-    /// Listing a folder failed; the job was interrupted for resumption.
+    /// Listing a folder failed although the volume is connected. A rescan
+    /// throws this; an index job records a `FolderFailure` and continues.
     case fileSystemFailure(folderID: Int64, error: FileSystemError)
-    /// The volume disconnected while listing a folder; the job was
+    /// The volume disconnected while a folder was read; the job was
     /// interrupted so indexed items are never treated as missing.
     case volumeDisconnected(folderID: Int64)
+    /// Several folders in a row couldn't be read although the volume seemed to
+    /// be connected. The job was interrupted; resuming it skips them.
+    case tooManyFolderFailures
     /// A photo/video decoder needed by the job is unavailable.
     case imageDecoderUnavailable
     /// The job's interruption could not be persisted; it may still be running.
     case interruptionFailed
     /// A failed rescan could not mark its folder stale; it may still look indexed.
     case staleUpdateFailed
+}
+
+extension FolderFailure {
+    /// Names the errors that count against one folder. Returns nil for all
+    /// others, such as a full disk, damaged catalog data or a missing decoder:
+    /// those would fail every other folder too, so they must stop the job.
+    init?(indexingError error: any Error) {
+        switch error {
+        case IndexingError.fileSystemFailure(_, .permissionDenied):
+            self = .permissionDenied
+        case IndexingError.fileSystemFailure, CatalogError.pathCollision:
+            self = .unreadable
+        default:
+            return nil
+        }
+    }
 }
 
 /// Summary of one completed index job run.

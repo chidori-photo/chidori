@@ -33,6 +33,11 @@ public struct AppShellView: View {
         .onChange(of: model.indexingError) { _, error in
             announce(error?.userMessage)
         }
+        .onChange(of: failedFolderCount) { old, new in
+            if new > old {
+                announce(LibrarySummaryText.failedFoldersText(count: new))
+            }
+        }
         .onChange(of: model.rescanError) { _, error in
             announce(error?.userMessage)
         }
@@ -55,6 +60,13 @@ public struct AppShellView: View {
         .onDisappear {
             model.flushBrowserStateSave()
         }
+    }
+
+    private var failedFolderCount: Int {
+        guard case .ready(let snapshot) = model.libraryState else {
+            return 0
+        }
+        return snapshot.coverage?.failedFolders.count ?? 0
     }
 
     private func announce(_ message: String?) {
@@ -140,6 +152,29 @@ enum LibrarySummaryText {
         case .completed:
             return "Indexing is complete."
         }
+    }
+
+    static func failedFoldersText(count: Int) -> String {
+        count == 1 ? "1 folder couldn't be read" : "\(count) folders couldn't be read"
+    }
+
+    static func failureText(_ failure: FolderFailure) -> String {
+        switch failure {
+        case .permissionDenied:
+            return "No permission to open it"
+        case .unreadable:
+            return "Missing or damaged"
+        case .timedOut:
+            return "Took too long to answer"
+        }
+    }
+
+    /// What VoiceOver reads for one folder in the list of failed folders.
+    static func failedFolderLabel(_ folder: Folder) -> String {
+        guard let failure = folder.failure else {
+            return folder.path.displayPath
+        }
+        return "\(folder.path.displayPath). \(failureText(failure))."
     }
 
     static func volumeText(_ status: VolumeStatus) -> String {
@@ -258,6 +293,7 @@ private struct LibrarySummaryPane: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
     let error: AppModel.RootFolderActionError?
+    @State private var isConfirmingAbandon = false
 
     private var volumeAvailable: Bool {
         snapshot.volumeStatus?.availability != .unavailable
@@ -318,6 +354,16 @@ private struct LibrarySummaryPane: View {
                 .overlay(Rectangle().strokeBorder(.separator, lineWidth: 1))
                 .accessibilityElement(children: .contain)
 
+                if !coverage.failedFolders.isEmpty {
+                    FailedFoldersView(
+                        folders: coverage.failedFolders,
+                        retry: coverage.activeJob == nil
+                            ? { Task { await model.retryFailedFolders() } }
+                            : nil,
+                        isRetryDisabled: actionsDisabled
+                    )
+                }
+
                 controls(for: coverage)
             }
 
@@ -367,7 +413,7 @@ private struct LibrarySummaryPane: View {
                 }
                 .controlSize(.large)
                 .accessibilityLabel("Pause Indexing")
-                .accessibilityHint("Stops indexing and marks in-progress folders stale so indexing can resume later.")
+                .accessibilityHint("Stops indexing so that you can resume it later.")
             } else if model.isRescanning {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -386,6 +432,23 @@ private struct LibrarySummaryPane: View {
                 .disabled(actionsDisabled)
                 .accessibilityLabel("Resume Indexing")
                 .accessibilityHint("Continues the queued or paused index job without changing its scope.")
+                // Works without the volume too, because it only changes the
+                // catalog.
+                Button("Abandon Indexing…") {
+                    isConfirmingAbandon = true
+                }
+                .confirmationDialog("Abandon indexing?", isPresented: $isConfirmingAbandon) {
+                    Button("Abandon Indexing", role: .destructive) {
+                        Task { await model.abandonIndexing() }
+                    }
+                } message: {
+                    Text("You can't resume this job afterwards. What is already indexed stays.")
+                }
+                .controlSize(.large)
+                .keyboardShortcut(.delete, modifiers: [.command, .shift])
+                .help("Stop for good and keep what is already indexed (⇧⌘⌫)")
+                .accessibilityLabel("Abandon Indexing")
+                .accessibilityHint("Removes the queued or paused index job so that you can index other folders. What is already indexed stays.")
                 if job.status == .running {
                     Text("A previous indexing run did not finish cleanly. Resume recovers it safely.")
                         .font(.callout)
@@ -482,5 +545,9 @@ private struct LibrarySummaryPane: View {
 
 #Preview("Indexing stopped by a disconnect") {
     AppShellView(model: PreviewFixtures.makeDisconnectedModel())
+}
+
+#Preview("Folders that couldn't be read") {
+    AppShellView(model: PreviewFixtures.makeFailedFoldersModel())
 }
 #endif

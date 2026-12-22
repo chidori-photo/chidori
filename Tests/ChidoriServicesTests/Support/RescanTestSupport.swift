@@ -168,7 +168,7 @@ func makeRescanCatalog() throws -> RescanCatalog {
         path: try RelativePath("Library/2024"),
         indexState: .indexing
     )
-    let indexed = try database.markFolderIndexed(folderID: folder.id)
+    let indexed = try database.markFolderIndexed(folderID: folder.id, checkedAt: 1_000)
     return RescanCatalog(database: database, root: root, folder: indexed, identity: identity)
 }
 
@@ -214,6 +214,7 @@ func makeRescanIndexer(
     decoder: RescanDecoder,
     hasher: RescanHasher = RescanHasher(),
     mountResolver: any VolumeMountResolver = RescanMountResolver(path: rescanMount),
+    connection: (any VolumeConnection)? = nil,
     batchSize: Int = 2
 ) -> CatalogIndexer {
     CatalogIndexer(
@@ -222,6 +223,7 @@ func makeRescanIndexer(
         fileSystem: fileSystem,
         decoder: decoder,
         mountResolver: mountResolver,
+        connection: connection ?? FakeVolumeConnection(mountResolver: mountResolver),
         contentHasher: hasher,
         clock: RescanClock(value: 5_000),
         randomSeed: 7,
