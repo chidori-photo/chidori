@@ -14,7 +14,7 @@ public struct ShuffleSeed: RawRepresentable, Hashable, Codable, Sendable {
     /// IDs still give unrelated seeds.
     public init(derivedFromFolder folderID: Int64) {
         // `bitPattern` keeps the 64 bits as they are, so no ID can overflow.
-        rawValue = 0 // Not implemented yet.
+        rawValue = SplitMix64(seed: UInt64(bitPattern: folderID)).firstNumber
     }
 
     /// What random numbers are used for besides the order itself. Each purpose

@@ -19,7 +19,7 @@ extension CatalogDatabase {
     /// refused instead of silently differing. Afterwards, add new ones.
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
-        migrator.registerMigration("v1_shuffle_index") { db in
+        migrator.registerMigration("v1_shuffle_seeds") { db in
             // All tables are STRICT: SQLite rejects a TEXT or REAL value in an
             // INTEGER column instead of silently storing a mixed storage class,
             // which keeps random-key ordering and Int64 decoding sound.
@@ -68,6 +68,8 @@ extension CatalogDatabase {
         // subfolders_known: whether its subfolders were ever listed (#158).
         // other_name: the second of two names that differ only by case or
         // Unicode form (#104).
+        // shuffle_seed: the 64 bits of a `ShuffleSeed`, read as a signed number.
+        // NULL until the folder is reshuffled (decision 0019).
         try db.execute(sql: """
             CREATE TABLE folders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -92,6 +94,7 @@ extension CatalogDatabase {
                         AND index_state IN ('notIndexed', 'stale'))
                 ),
                 subfolders_known INTEGER NOT NULL DEFAULT 0 CHECK (subfolders_known IN (0, 1)),
+                shuffle_seed INTEGER,
                 \(colorLabelColumn),
                 UNIQUE (volume_id, canonical_key),
                 UNIQUE (id, volume_id),
