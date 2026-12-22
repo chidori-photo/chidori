@@ -1,7 +1,8 @@
 Feature: Explore folders before they are indexed
   The folder tree shows every folder of the library, not only the indexed ones.
   Expanding a folder looks for its subfolders on the NAS. That reads no photos
-  and never waits for indexing.
+  and never waits for indexing. A mark before each name shows how much of
+  everything known inside the folder is indexed.
 
   @services
   Scenario: Expanding a folder finds its subfolders
@@ -132,3 +133,55 @@ Feature: Explore folders before they are indexed
     Given a folder with 10,000 photos and one subfolder
     When I expand it
     Then I see only the subfolder, and no photo is in the catalog
+
+  @domain
+  Scenario Outline: A folder's mark covers everything known inside it
+    Given a folder where <inside>
+    When I look at the folder tree
+    Then the folder has <mark> and is read out as <words>
+
+    Examples:
+      | inside                                                    | mark                | words            |
+      | nothing is indexed                                        | an empty circle     | Not indexed      |
+      | the folder is indexed, but a folder deep inside is not    | a half circle       | Partly indexed   |
+      | only a folder deep inside is indexed                      | a half circle       | Partly indexed   |
+      | a folder deep inside is being indexed                     | a moving indicator  | Indexing         |
+      | the folder and everything known inside are indexed        | a filled circle     | Indexed          |
+
+  @domain
+  Scenario Outline: A folder that needs a look has a triangle
+    Given an indexed library where one folder <problem>
+    When I look at the folder tree
+    Then that folder has a triangle and is read out as <words>
+    And the folders above it keep the mark they had
+
+    Examples:
+      | problem           | words             |
+      | can't be read     | Couldn't be read  |
+      | may have changed  | May have changed  |
+      | is missing        | Missing           |
+
+  @domain
+  Scenario: Missing folders don't count
+    Given an indexed folder with a missing folder inside it
+    When I look at the folder tree
+    Then the folder has a filled circle
+
+  @ui
+  Scenario: Marks are explained in words
+    Given the folder tree with its marks
+    Then the rows show only the symbols, and the names of color labels
+    When I point at a row, listen to it with VoiceOver or open the folder
+    Then I learn what its mark means in words
+
+  @ui
+  Scenario: Nothing moves with Reduce Motion
+    Given Reduce Motion is on in System Settings
+    When a folder is being indexed
+    Then its mark is a symbol of its own that doesn't move
+
+  @ui
+  Scenario: The open folder's state never lags behind
+    Given indexing is running in a large library, where the tree follows a few seconds later
+    When the folder I opened has been indexed
+    Then its header no longer says that it is being indexed

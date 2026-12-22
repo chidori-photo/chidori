@@ -2,6 +2,19 @@ import CoreGraphics
 import Foundation
 
 
+/// A small symbol before a node's title, with the words that explain it.
+struct OutlineMark: Hashable, Sendable {
+    enum Shape: Hashable, Sendable {
+        /// The name of an SF Symbol, one of the system's icons.
+        case symbol(String)
+        /// Something is going on.
+        case progress
+    }
+
+    let shape: Shape
+    let text: String
+}
+
 /// One presentation node in a shared outline tree.
 ///
 /// The kit is deliberately independent of domain types: callers adapt folder,
@@ -10,6 +23,7 @@ import Foundation
 struct OutlineNodeSnapshot<ID: Hashable & Sendable>: Equatable {
     let id: ID
     let title: String
+    let mark: OutlineMark?
     let detail: String?
     /// Whether the node can be expanded although it has no children yet, because
     /// nobody has looked for them.
@@ -19,12 +33,14 @@ struct OutlineNodeSnapshot<ID: Hashable & Sendable>: Equatable {
     init(
         id: ID,
         title: String,
+        mark: OutlineMark? = nil,
         detail: String?,
         mayHaveChildren: Bool = false,
         children: [OutlineNodeSnapshot<ID>]
     ) {
         self.id = id
         self.title = title
+        self.mark = mark
         self.detail = detail
         self.mayHaveChildren = mayHaveChildren
         self.children = children
@@ -48,13 +64,22 @@ struct OutlineFlatRow<ID: Hashable & Sendable>: Equatable {
     let id: ID
     let parentID: ID?
     let title: String
+    let mark: OutlineMark?
     let detail: String?
     let mayHaveChildren: Bool
 
-    init(id: ID, parentID: ID?, title: String, detail: String?, mayHaveChildren: Bool = false) {
+    init(
+        id: ID,
+        parentID: ID?,
+        title: String,
+        mark: OutlineMark? = nil,
+        detail: String?,
+        mayHaveChildren: Bool = false
+    ) {
         self.id = id
         self.parentID = parentID
         self.title = title
+        self.mark = mark
         self.detail = detail
         self.mayHaveChildren = mayHaveChildren
     }

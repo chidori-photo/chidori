@@ -67,6 +67,20 @@ private func texts(of nodes: [Node], expanded: Set<Int>) -> [String] {
 }
 
 @MainActor
+@Test func changedMarkReachesItsRow() {
+    func nodes(_ text: String) -> [Node] {
+        [Node(id: 1, title: "Folder 1", mark: OutlineMark(shape: .symbol("circle"), text: text), detail: nil, children: [])]
+    }
+    let controller = OutlineTreeController<Int>()
+    controller.setNodes(nodes("Not indexed"))
+    let before = controller.rowItems
+    #expect(controller.rowTexts == ["Folder 1, Not indexed"])
+    controller.setNodes(nodes("Indexed"))
+    #expect(controller.rowTexts == ["Folder 1, Indexed"])
+    #expect(controller.rowItems == before)
+}
+
+@MainActor
 @Test func insertedFoldersKeepSelectionAndExpansion() {
     let controller = OutlineTreeController<Int>()
     controller.setNodes([node(1, "", [node(10, "", [node(11)]), node(20), node(30, "", [node(31)])])])

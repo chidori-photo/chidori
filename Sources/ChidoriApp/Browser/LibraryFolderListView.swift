@@ -5,6 +5,7 @@ import ChidoriServices
 enum LibraryFolderOutline {
     static func nodes(
         from rows: [LibraryFolderRow],
+        marks: FolderTreeMarks,
         reusing previous: [OutlineNodeSnapshot<Int64>] = []
     ) -> [OutlineNodeSnapshot<Int64>] {
         let flatRows = rows.map { row in

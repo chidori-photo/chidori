@@ -351,6 +351,7 @@ extension OutlineNodeSnapshot where ID == Int64 {
         Node(
             id: id,
             title: title,
+            mark: mark,
             detail: detail ?? self.detail,
             mayHaveChildren: mayHaveChildren,
             children: children ?? self.children
@@ -505,7 +506,7 @@ func run() async throws -> Bool {
     let poll = try await measurePolls(library)
 
     let environment = try library.open()
-    let nodes = LibraryFolderOutline.nodes(from: try environment.getLibraryFolders.execute())
+    let nodes = FolderList(rows: try environment.getLibraryFolders.execute()).nodes
     for expandsAll in [false, true] {
         print("Single tree updates, \(expandsAll ? "everything" : "one branch") expanded")
         try measureTreeUpdates(nodes, expandsAll: expandsAll)

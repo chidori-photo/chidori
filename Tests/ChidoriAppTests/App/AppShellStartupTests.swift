@@ -299,11 +299,6 @@ import ChidoriServices
     #expect(AppModel.RootFolderActionError.folderLocation(.unsupportedVolume).userMessage.contains("SMB"))
     #expect(AppModel.RootFolderActionError.failed.userMessage.contains("permissions"))
     #expect(AppModel.RootFolderActionError.rootAlreadyExists.userMessage.contains("shown below"))
-
-    #expect(LibrarySummaryText.folderStateText(.notIndexed) == "Not indexed")
-    #expect(LibrarySummaryText.folderStateText(.indexing) == "Indexing")
-    #expect(LibrarySummaryText.folderStateText(.indexed) == "Indexed")
-    #expect(LibrarySummaryText.folderStateText(.stale) == "Stale")
     #expect(AppModel.IndexingActionError.volumeDisconnected.userMessage.contains("Reconnect"))
     #expect(AppModel.IndexingActionError.volumeUnavailable.userMessage.contains("Mount it"))
     #expect(AppModel.IndexingActionError.folderLocation(.volumeNotMounted).userMessage.contains("Mount it"))

@@ -185,12 +185,24 @@ final class OutlineRowCellView: NSTableCellView {
         titleField.stringValue
     }
 
+    /// The name of the shown symbol, or nil if there is none or something moves.
+    var symbolName: String? { nil }
+
+    var showsProgress: Bool { false }
+
     var detailText: String? {
         detailField.isHidden ? nil : detailField.stringValue
     }
 
     /// - Parameter isLoading: Whether the row's children are being looked for.
-    func configure(title: String, detail: String?, isLoading: Bool = false) {
+    /// - Parameter reducesMotion: Whether the user turned on Reduce Motion.
+    func configure(
+        title: String,
+        mark: OutlineMark? = nil,
+        detail: String?,
+        isLoading: Bool = false,
+        reducesMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    ) {
         titleField.stringValue = title
         let shownDetail = isLoading ? "Loading…" : detail ?? ""
         detailField.stringValue = shownDetail
@@ -899,7 +911,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
 #if DEBUG
 #Preview("Outline") {
     OutlineTreeView(
-        nodes: LibraryFolderOutline.nodes(from: PreviewFixtures.folderRows()),
+        nodes: FolderList(rows: PreviewFixtures.folderRows()).nodes,
         selection: .constant(PreviewFixtures.folderRows().first?.folder.id),
         accessibilityLabel: "Folders"
     )

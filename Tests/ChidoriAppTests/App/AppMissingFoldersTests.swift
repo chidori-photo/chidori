@@ -136,7 +136,7 @@ private struct IndexedLibrary {
     let contents = try #require(library.model.folderContents)
     #expect(contents.folder.id == trip.id)
     #expect(contents.items.map(\.isMissing) == [true])
-    #expect(LibrarySummaryText.folderStateText(contents.folder) == "Missing")
+    #expect(library.model.openFolderMark?.text == "Missing")
     #expect(!FolderContentsView.canIndex(contents.folder))
     #expect(FolderContentsView.showsItems(of: contents))
 
@@ -200,6 +200,6 @@ private struct IndexedLibrary {
         colorLabel: .red,
         isMissing: true
     )
-    let nodes = LibraryFolderOutline.nodes(from: [LibraryFolderRow(folder: folder, depth: 0)])
-    #expect(nodes.first?.accessibilityLabel == "Trip, Missing · Red label")
+    let nodes = FolderList(rows: [LibraryFolderRow(folder: folder, depth: 0)]).nodes
+    #expect(nodes.first?.accessibilityLabel == "Trip, Missing, Red label")
 }
