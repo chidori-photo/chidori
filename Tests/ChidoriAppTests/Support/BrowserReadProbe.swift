@@ -28,11 +28,12 @@ final class ReadGate: @unchecked Sendable {
 final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     typealias Hook = @Sendable () -> Void
 
-    private let base: any CatalogStore
+    let base: any CatalogStore
     private let lock = NSLock()
     private var listReads = 0
     private var folderListHook: Hook?
     private var itemIDsHook: Hook?
+    private var folderHook: Hook?
     private var itemReads: [[Int64]] = []
     private var itemsHook: Hook?
     private var itemReadsFail = false
@@ -51,6 +52,10 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     /// caller receives them.
     func afterNextFolderListRead(_ hook: @escaping Hook) {
         lock.withLock { folderListHook = hook }
+    }
+
+    func afterNextFolderRead(_ hook: @escaping Hook) {
+        lock.withLock { folderHook = hook }
     }
 
     func afterNextItemIDsRead(_ hook: @escaping Hook) {
@@ -102,7 +107,15 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
         try base.volume(matching: identity)
     }
     func volume(id: Int64) throws -> Volume? { try base.volume(id: id) }
-    func folder(id: Int64) throws -> Folder? { try base.folder(id: id) }
+    func folder(id: Int64) throws -> Folder? {
+        let result = try base.folder(id: id)
+        let hook = lock.withLock {
+            defer { folderHook = nil }
+            return folderHook
+        }
+        hook?()
+        return result
+    }
     func folderIndexStateCounts() throws -> [IndexState: Int] {
         try base.folderIndexStateCounts()
     }

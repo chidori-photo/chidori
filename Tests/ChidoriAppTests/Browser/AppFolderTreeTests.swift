@@ -177,7 +177,7 @@ private struct HeldIndexing {
         getMediaItems: base.getMediaItems,
         setFolderColorLabel: base.setFolderColorLabel,
         setMediaItemColorLabels: base.setMediaItemColorLabels,
-        reshuffleFolderOrder: base.reshuffleFolderOrder,
+        shuffle: base.shuffle,
         resolveMediaItemAction: base.resolveMediaItemAction,
         mediaItemActionPerformer: base.mediaItemActionPerformer,
         indexer: base.indexer,

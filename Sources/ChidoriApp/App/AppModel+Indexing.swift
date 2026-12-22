@@ -250,6 +250,8 @@ extension AppModel {
             // `loadLibrary` drops its result once a newer one has started.
             let result = await task.result
             poller.cancel()
+            // Also after a pause or an error. Balances a random order.
+            refreshOrder(.indexingEnded)
             let report = try result.get()
             await loadLibrary(using: environment)
             // An earlier message can outlast an automatic job, and only one of
@@ -295,6 +297,7 @@ extension AppModel {
                     break
                 }
                 self?.indexProgress = environment.indexer.progress
+                self?.refreshOrder(.whileIndexing)
                 await self?.loadLibrary(using: environment, isProgressPoll: true)
             }
         }

@@ -66,8 +66,8 @@ changed-paths base="origin/main" head="HEAD":
     @bash scripts/changed-paths.sh {{quote(base)}} {{quote(head)}}
 
 # Run a development build of the app; it never opens the real catalog.
-run:
-    swift run Chidori
+run: build
+    swift run --skip-build Chidori
 
 # See docs/RELEASING.md. Agents run this only when the maintainer asks for a release.
 # Build, sign, install, tag and publish a release on this Mac; without a version, the next one.
@@ -118,7 +118,7 @@ bench-progress:
 
 # Its own build directory, because the flags would rebuild everything for the
 # next normal release build.
-# Time scrolling and refreshing a folder of up to 3,500,000 photos (release; synthetic).
+# Time scrolling, refreshing and shuffling a folder of up to 3,500,000 photos (release; synthetic).
 bench-loaded-items:
     @{{slot}} --all 3600 swift run -c release --force-resolved-versions --scratch-path .build/bench-loaded-items -Xswiftc -enable-testing -Xswiftc -DCHIDORI_BENCH LoadedItemsBench
 

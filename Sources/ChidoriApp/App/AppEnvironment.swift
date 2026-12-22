@@ -96,7 +96,7 @@ enum AppCacheLocation {
 /// opens on the Mac's local SSD, and all catalog mutations go through the same
 /// `CatalogDatabase` instance as both store and writer.
 struct AppEnvironment: Sendable {
-    let catalogStore: any CatalogStore
+    var catalogStore: any CatalogStore
     let folderLocationResolver: any FolderLocationResolver
     let addRootFolder: AddRootFolder
     let chooseIndexScope: ChooseIndexScope
@@ -106,11 +106,12 @@ struct AppEnvironment: Sendable {
     let getLibrarySnapshot: GetLibrarySnapshot
     let getLibraryFolders: GetLibraryFolders
     let getFolderContents: GetFolderContents
-    let getFolderContentsPage: GetFolderContentsPage
-    let getMediaItems: GetMediaItems
+    var getFolderContentsPage: GetFolderContentsPage
+    var getMediaItems: GetMediaItems
     let setFolderColorLabel: SetFolderColorLabel
     let setMediaItemColorLabels: SetMediaItemColorLabels
-    let reshuffleFolderOrder: ReshuffleFolderOrder
+    /// This and the other `var`s can be replaced in a copy, for tests.
+    var shuffle: ShuffleServices
     let resolveMediaItemAction: ResolveMediaItemAction
     let mediaItemActionPerformer: any MediaItemActionPerforming
     let indexer: CatalogIndexer
@@ -225,7 +226,7 @@ struct AppEnvironment: Sendable {
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
             setMediaItemColorLabels: SetMediaItemColorLabels(writer: database),
-            reshuffleFolderOrder: ReshuffleFolderOrder(store: database, writer: database),
+            shuffle: ShuffleServices(catalog: database, writer: database),
             resolveMediaItemAction: ResolveMediaItemAction(
                 store: database,
                 mountResolver: mountResolver,

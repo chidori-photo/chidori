@@ -57,6 +57,15 @@ public struct AppShellView: View {
         .onChange(of: model.browserError) { _, error in
             announce(error?.userMessage)
         }
+        .onChange(of: model.sortError) { _, error in
+            announce(error?.userMessage)
+        }
+        .onChange(of: model.showsShuffleProgress) { _, isShuffling in
+            // An error has its own announcement.
+            if isShuffling || model.sortError == nil {
+                announce(isShuffling ? ShuffleText.progress : ShuffleText.progressEnded)
+            }
+        }
         .onChange(of: model.labelErrorSequence) { _, _ in
             announce(model.labelError?.userMessage)
         }
@@ -215,8 +224,11 @@ enum LibrarySummaryText {
     }
 
     /// Shown instead of the contents of a folder that isn't indexed.
-    static func notIndexedText(isRoot: Bool) -> String {
-        isRoot
+    static func notIndexedText(isRoot: Bool, showsSubfolders: Bool = false) -> String {
+        if showsSubfolders {
+            return "This folder isn't indexed yet. You see the photos of its indexed subfolders."
+        }
+        return isRoot
             ? "Not indexed yet. Choose folders to index. The first one opens here, and its photos appear as they are indexed."
             : "Not indexed yet. Index this folder to see its photos."
     }

@@ -23,7 +23,7 @@ struct ShuffleSettingsView: View {
     /// - Parameters:
     ///   - draft: Starts with the settings in use and the seed of the open folder.
     ///   - makeSeed: Returns a random seed.
-    ///   - onCancel: Closes the form. Also called for Apply if nothing changed.
+    ///   - onApply: Also called if nothing changed.
     init(
         draft: ShuffleSettingsDraft,
         presets: ShufflePresets,
@@ -314,11 +314,7 @@ struct ShuffleSettingsView: View {
             Button("Cancel", role: .cancel, action: onCancel)
                 .keyboardShortcut(.cancelAction)
             Button("Apply") {
-                if let change = draft.change {
-                    onApply(change)
-                } else {
-                    onCancel()
-                }
+                onApply(draft.change)
             }
             .keyboardShortcut(.defaultAction)
         }
