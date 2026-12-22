@@ -178,6 +178,9 @@ extension AppModel {
                 // The session has replaced the one before and its seed is stored, so
                 // the order counts anyway. Cells ask for the photos they need.
                 guard let folder = folderRows.first(where: { $0.folder.id == folderID })?.folder else {
+                    // Nothing shows this session, and it may hold millions of IDs. A
+                    // view that was open starts a new one.
+                    await closeRandomOrder()
                     throw error
                 }
                 showNewOrder(update, page: FolderContents(
@@ -405,7 +408,7 @@ extension AppModel {
             folder: contents.folder, snapshot: newestOrder.session.snapshot, items: []))
     }
 
-    /// Ends the session, because another sort order is shown now.
+    /// Ends the session, because nothing shows its order.
     func closeRandomOrder() async {
         shownOrder = nil
         newestOrder = nil
