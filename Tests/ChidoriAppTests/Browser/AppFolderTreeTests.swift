@@ -172,6 +172,7 @@ private struct HeldIndexing {
         getVolumeStatus: base.getVolumeStatus,
         getLibrarySnapshot: base.getLibrarySnapshot,
         getLibraryFolders: GetLibraryFolders(store: probe),
+        listSubfolders: base.listSubfolders,
         getFolderContents: base.getFolderContents,
         getFolderContentsPage: base.getFolderContentsPage,
         getMediaItems: base.getMediaItems,

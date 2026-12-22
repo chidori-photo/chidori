@@ -5,8 +5,17 @@ extension CatalogIndexer {
     /// Lists a folder. An error that always means a disconnect is reported as
     /// one; any other must be judged by `requireConnection`.
     func listEntries(of folder: Folder, mountPath: String) async throws -> [FileEntry] {
-        let fileSystem = self.fileSystem
-        let path = Self.absolutePath(mountPath: mountPath, relative: folder.path)
+        try await Self.listEntries(of: folder, mountPath: mountPath, fileSystem: fileSystem, reader: reader)
+    }
+
+    /// The same for `ListSubfolders`, which has a reader of its own.
+    static func listEntries(
+        of folder: Folder,
+        mountPath: String,
+        fileSystem: any FileSystem,
+        reader: NASReader
+    ) async throws -> [FileEntry] {
+        let path = absolutePath(mountPath: mountPath, relative: folder.path)
         do {
             return try await reader.read { try fileSystem.listDirectory(atPath: path) }
         } catch NASReadError.timedOut {

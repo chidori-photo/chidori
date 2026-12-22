@@ -158,7 +158,7 @@ extension CatalogDatabase {
     static let folderColumns = """
         id, volume_id, parent_id, display_name, display_path, canonical_key,
         index_state, color_label, last_checked_at, failure, is_missing, other_name,
-        is_chosen
+        is_chosen, subfolders_known
         """
 
     /// Reads all folder rows inside an existing transaction.
@@ -174,7 +174,8 @@ extension CatalogDatabase {
     }
 
     /// Persists a folder's already-validated index state, last check, failure and
-    /// whether it is missing or chosen inside a transaction. They change
+    /// whether it is missing or chosen, or its subfolders are known, inside a
+    /// transaction. They change
     /// together, because `CHECK`s allow a failure or a missing folder only with
     /// some states.
     static func saveFolderIndexState(_ db: Database, _ folder: Folder) throws {
@@ -182,7 +183,7 @@ extension CatalogDatabase {
             sql: """
                 UPDATE folders
                 SET index_state = ?, last_checked_at = ?, failure = ?, is_missing = ?,
-                    is_chosen = ?
+                    is_chosen = ?, subfolders_known = ?
                 WHERE id = ?
                 """,
             arguments: [
@@ -191,6 +192,7 @@ extension CatalogDatabase {
                 folder.failure?.rawValue,
                 folder.isMissing,
                 folder.isChosen,
+                folder.subfoldersKnown,
                 folder.id,
             ]
         )
@@ -263,6 +265,7 @@ extension CatalogDatabase {
         let isMissing: Bool = row["is_missing"]
         let otherName: String? = row["other_name"]
         let isChosen: Bool = row["is_chosen"]
+        let subfoldersKnown: Bool = row["subfolders_known"]
 
         let path: RelativePath
         do {
@@ -312,7 +315,8 @@ extension CatalogDatabase {
             failure: failure,
             isMissing: isMissing,
             otherName: otherName,
-            isChosen: isChosen
+            isChosen: isChosen,
+            subfoldersKnown: subfoldersKnown
         )
     }
 
@@ -372,7 +376,7 @@ extension CatalogDatabase {
                     try folder.markMissing(hasItems: try Self.hasItems(db, inFolder: folder.id))
                     try Self.saveFolderIndexState(db, folder)
                     try db.execute(
-                        sql: "UPDATE folders SET other_name = NULL, subfolders_known = 0 WHERE id = ?",
+                        sql: "UPDATE folders SET other_name = NULL WHERE id = ?",
                         arguments: [folder.id]
                     )
                     try db.execute(
@@ -507,22 +511,24 @@ extension CatalogDatabase {
     /// parent lookup, so a rescan does not load the whole folder table.
     public func childFolders(parentID: Int64) throws -> [Folder] {
         do {
-            return try dbQueue.read { db in
-                let rows = try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT \(Self.folderColumns)
-                        FROM folders WHERE parent_id = ? ORDER BY id
-                        """,
-                    arguments: [parentID]
-                )
-                return try rows.map { try Self.decodeFolder($0) }
-            }
+            return try dbQueue.read { try Self.fetchChildFolders($0, parentID: parentID) }
         } catch let error as CatalogError {
             throw error
         } catch {
             throw CatalogError.storageFailure
         }
+    }
+
+    private static func fetchChildFolders(_ db: Database, parentID: Int64) throws -> [Folder] {
+        let rows = try Row.fetchAll(
+            db,
+            sql: """
+                SELECT \(Self.folderColumns)
+                FROM folders WHERE parent_id = ? ORDER BY id
+                """,
+            arguments: [parentID]
+        )
+        return try rows.map { try decodeFolder($0) }
     }
 
     /// Registers a discovered child folder idempotently.
@@ -551,6 +557,63 @@ extension CatalogDatabase {
                     path: path,
                     otherName: otherName,
                     indexState: indexState
+                )
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Adds the subfolders that a listing of a folder shows, and remembers that
+    /// its subfolders are known. Known ones stay as they are, except that those
+    /// that were empty may be listed again.
+    public func addSubfolders(
+        _ listed: [ListedSubfolder],
+        to folderID: Int64
+    ) throws -> FolderWithSubfolders {
+        do {
+            return try dbQueue.write { db in
+                guard let row = try Row.fetchOne(
+                    db,
+                    sql: "SELECT \(Self.folderColumns) FROM folders WHERE id = ?",
+                    arguments: [folderID]
+                ) else {
+                    throw CatalogError.folderNotFound(folderID)
+                }
+                var folder = try Self.decodeFolder(row)
+                try folder.markSubfoldersKnown()
+                try Self.saveFolderIndexState(db, folder)
+
+                try db.execute(
+                    sql: """
+                        UPDATE folders SET subfolders_known = 0
+                        WHERE parent_id = ? AND index_state = 'notIndexed' AND subfolders_known = 1
+                          AND NOT EXISTS (
+                            SELECT 1 FROM folders AS inside
+                            WHERE inside.parent_id = folders.id AND inside.is_missing = 0
+                          )
+                        """,
+                    arguments: [folderID]
+                )
+                let known = Set(
+                    try Self.fetchChildFolders(db, parentID: folderID).map(\.path.canonicalKey)
+                )
+                for subfolder in listed where !known.contains(subfolder.path.canonicalKey) {
+                    _ = try Self.upsertFolder(
+                        db,
+                        volumeID: folder.volumeID,
+                        parentID: folderID,
+                        path: subfolder.path,
+                        otherName: subfolder.otherName,
+                        indexState: .notIndexed
+                    )
+                }
+                return FolderWithSubfolders(
+                    folder: folder,
+                    subfolders: try Self.fetchChildFolders(db, parentID: folderID)
+                        .filter { !$0.isMissing }
                 )
             }
         } catch let error as CatalogError {

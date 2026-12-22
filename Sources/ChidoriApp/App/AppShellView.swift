@@ -60,6 +60,9 @@ public struct AppShellView: View {
         .onChange(of: model.catalogBackupNotice) { _, notice in
             announce(notice)
         }
+        .onChange(of: model.folderListingError) { _, error in
+            announce(error?.userMessage)
+        }
         .onChange(of: model.browserError) { _, error in
             announce(error?.userMessage)
         }

@@ -18,12 +18,22 @@ extension CatalogIndexer {
     /// Finds the volume and notes how it is mounted now, for later checks in the
     /// same run.
     func connect(to volume: Volume, rootID: Int64) async throws -> RunConnection {
-        let connection = self.connection
+        try await Self.connect(to: volume, for: rootID, connection: connection, reader: reader)
+    }
+
+    /// The same for `ListSubfolders`, which has a reader of its own. An error
+    /// names the folder `folderID`.
+    static func connect(
+        to volume: Volume,
+        for folderID: Int64,
+        connection: any VolumeConnection,
+        reader: NASReader
+    ) async throws -> RunConnection {
         let mount: VolumeMount?
         do {
             mount = try await reader.read { connection.currentMount(of: volume) }
         } catch NASReadError.timedOut {
-            throw IndexingError.volumeDisconnected(folderID: rootID)
+            throw IndexingError.volumeDisconnected(folderID: folderID)
         }
         guard let mount, VolumeMountPath.isUsable(mount.path) else {
             throw IndexingError.volumeUnavailable

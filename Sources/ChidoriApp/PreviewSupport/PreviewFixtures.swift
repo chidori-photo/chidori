@@ -542,6 +542,13 @@ enum PreviewFixtures {
             getVolumeStatus: GetVolumeStatus(store: database, mountResolver: mountResolver),
             getLibrarySnapshot: GetLibrarySnapshot(store: database, mountResolver: mountResolver),
             getLibraryFolders: GetLibraryFolders(store: database),
+            listSubfolders: ListSubfolders(
+                store: database,
+                writer: database,
+                fileSystem: PreviewFileSystem(),
+                connection: PreviewVolumeConnection(),
+                reader: NASReader(maxReads: 1)
+            ),
             getFolderContents: GetFolderContents(store: database),
             getFolderContentsPage: GetFolderContentsPage(store: database, pageSize: 512),
             getMediaItems: GetMediaItems(store: database),
