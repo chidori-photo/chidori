@@ -376,6 +376,26 @@ private struct OpenedLibrary {
 }
 
 @MainActor
+@Test func photoLabelSetWhileTheFolderReopensStays() async throws {
+    let library = try await OpenedLibrary()
+    defer { library.remove() }
+    await library.model.selectFolder(library.photos.id)
+    let photo = try #require(library.model.folderContents?.items.first)
+    library.model.selectItem(photo.id)
+    let gate = ReadGate()
+    library.probe.afterNextItemsRead { gate.pass() }
+    let reopening = Task { await library.model.selectFolder(library.photos.id) }
+    await waitUntil { gate.didEnter }
+
+    // The reopening read already has the photo without the label.
+    await library.model.setSelectedItemLabel(.red)
+    gate.release()
+    await reopening.value
+
+    #expect(library.model.folderContents?.items.first?.colorLabel == .red)
+}
+
+@MainActor
 @Test func newSubfolderAppearsWhenTheSortOrderChangesDuringTheRefresh() async throws {
     let library = try await OpenedLibrary()
     defer { library.remove() }

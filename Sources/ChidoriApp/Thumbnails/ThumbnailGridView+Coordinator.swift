@@ -14,8 +14,10 @@ extension ThumbnailGridView {
         private weak var scrollView: NSScrollView?
         private var folderID: Int64?
         private var itemIDs: [Int64] = []
-        private var itemsByID: [Int64: MediaItem] = [:]
-        private var states: [Int64: ThumbnailState] = [:]
+        private var loadedItems = LoadedMediaItems()
+        /// What was in view before `reloadData`. Until the next layout, the
+        /// collection view has no cells and says that nothing is visible.
+        private var itemIDsBeforeReload: [Int64] = []
         private var selectedItemID: Int64?
         private(set) var selectedIndexPath: IndexPath?
         private var isApplyingSelection = false
@@ -31,11 +33,8 @@ extension ThumbnailGridView {
         private var lastScrollRestoreToken: Int?
         private var pendingScrollRestore: BrowserScrollRestore?
 
-        init(model: AppModel, isHorizontal: Bool = false) {
-            self.model = model
-            self.isHorizontal = isHorizontal
-            self.layout = isHorizontal ? .filmstrip : .grid
-            imageCache.totalCostLimit = 64 * 1024 * 1024
+        convenience init(model: AppModel, isHorizontal: Bool = false) {
+            self.init(model: model, layout: isHorizontal ? .filmstrip : .grid)
         }
 
         init(model: AppModel, layout: ThumbnailGridViewLayout) {
@@ -43,14 +42,27 @@ extension ThumbnailGridView {
             self.layout = layout
             self.isHorizontal = layout == .filmstrip
             imageCache.totalCostLimit = 64 * 1024 * 1024
+            super.init()
+            model.visibleItemIDsByView[ownerID] = { [weak self] in
+                self?.visibleItemIDs ?? []
+            }
+        }
+
+        private var visibleItemIDs: [Int64] {
+            guard let collectionView else {
+                return []
+            }
+            let visible = collectionView.indexPathsForVisibleItems().compactMap {
+                $0.item < itemIDs.count ? itemIDs[$0.item] : nil
+            }
+            return visible.isEmpty ? itemIDsBeforeReload : visible
         }
 
         func update(
             folderID: Int64,
-            snapshot: MediaIDSnapshot? = nil,
+            snapshot: MediaIDSnapshot,
             snapshotRevision: Int = 0,
-            items: [MediaItem],
-            states: [Int64: ThumbnailState],
+            loadedItems: LoadedMediaItems,
             unavailableItemIDs: Set<Int64> = [],
             selectedItemID: Int64?,
             thumbnailSize: Double = ThumbnailGridMetrics.defaultSide,
@@ -58,14 +70,13 @@ extension ThumbnailGridView {
             scrollRestore: BrowserScrollRestore? = nil
         ) {
             let revisionChanged = self.snapshotRevision != snapshotRevision
-            let newIDs = snapshot?.itemIDs ?? items.map(\.id)
-            var newItemsByID: [Int64: MediaItem] = [:]
-            newItemsByID.reserveCapacity(items.count)
-            for item in items {
-                newItemsByID[item.id] = item
-            }
             let folderChanged = self.folderID != folderID
-            let countChanged = self.itemIDs.count != newIDs.count
+            let countChanged = itemIDs.count != snapshot.count
+            let reloads = folderChanged || countChanged || revisionChanged
+            if reloads {
+                // The visible positions still belong to the old order here.
+                itemIDsBeforeReload = folderChanged ? [] : visibleItemIDs
+            }
             let selectionChanged = self.selectedItemID != selectedItemID
             let layout = self.layout
             let newSide = ThumbnailGridMetrics.thumbnailSide(
@@ -75,9 +86,8 @@ extension ThumbnailGridView {
             let sideChanged = thumbnailSide != newSide
             thumbnailSide = newSide
             self.folderID = folderID
-            self.itemIDs = newIDs
-            self.itemsByID = newItemsByID
-            self.states = states
+            self.itemIDs = snapshot.itemIDs
+            self.loadedItems = loadedItems
             self.snapshotRevision = snapshotRevision
             self.unavailableItemIDs = unavailableItemIDs
             self.selectedItemID = selectedItemID
@@ -106,7 +116,7 @@ extension ThumbnailGridView {
             let hasPendingRestore = pendingScrollRestore.map {
                 $0.token != lastScrollRestoreToken
             } ?? false
-            if folderChanged || countChanged || revisionChanged {
+            if reloads {
                 if folderChanged {
                     prefetchedItemIDs.removeAll()
                     requestedItemIDs.removeAll()
@@ -141,8 +151,8 @@ extension ThumbnailGridView {
                     continue
                 }
                 let itemID = itemIDs[indexPath.item]
-                if let item = itemsByID[itemID] {
-                    let state = states[item.id]
+                if let item = loadedItems[itemID] {
+                    let state = model.thumbnailStates[itemID]
                     cell.configure(
                         item: item,
                         state: state,
@@ -150,7 +160,7 @@ extension ThumbnailGridView {
                         thumbnailSide: thumbnailSide
                     )
                     if state == nil {
-                        requestThumbnail(item, priority: .visible)
+                        requestThumbnail(for: itemID, priority: .visible)
                     } else if state == .unavailable {
                         cancelThumbnail(for: item.id, priority: .visible)
                     }
@@ -215,7 +225,7 @@ extension ThumbnailGridView {
             }
             let origin = scrollView.contentView.bounds.origin
             let itemID = itemIDs[first.item]
-            let itemKey = itemsByID[itemID]?.path.canonicalKey
+            let itemKey = loadedItems[itemID]?.path.canonicalKey
             let anchor = BrowserScrollAnchor(
                 itemID: itemID,
                 itemCanonicalKey: itemKey,
@@ -390,6 +400,7 @@ extension ThumbnailGridView {
                     }
                 }
             }
+            model.visibleItemIDsByView.removeValue(forKey: ownerID)
             requestedItemIDs.removeAll()
             prefetchedItemIDs.removeAll()
             imageCache.removeAllObjects()
@@ -418,17 +429,19 @@ extension ThumbnailGridView {
                 return NSCollectionViewItem()
             }
             let itemID = itemIDs[indexPath.item]
-            if let item = itemsByID[itemID] {
+            if let item = loadedItems[itemID] {
+                model.noteItemShown(itemID)
+                let state = model.thumbnailStates[itemID]
                 cell.configure(
                     item: item,
-                    state: states[item.id],
+                    state: state,
                     imageCache: imageCache,
                     thumbnailSide: thumbnailSide
                 )
-                if states[item.id] == nil {
-                    requestThumbnail(item, priority: .visible)
+                if state == nil {
+                    requestThumbnail(for: itemID, priority: .visible)
                 }
-                if model.outdatedItemIDs.contains(itemID) {
+                if loadedItems.needsReading(itemID) {
                     requestItems(for: [itemID])
                 }
             } else if unavailableItemIDs.contains(itemID) {
@@ -460,9 +473,9 @@ extension ThumbnailGridView {
             for indexPath in indexPaths where indexPath.item < itemIDs.count {
                 let itemID = itemIDs[indexPath.item]
                 prefetchedItemIDs[indexPath.item] = itemID
-                if let item = itemsByID[itemID] {
-                    requestThumbnail(item, priority: .prefetch)
-                    if model.outdatedItemIDs.contains(itemID) {
+                if loadedItems[itemID] != nil {
+                    requestThumbnail(for: itemID, priority: .prefetch)
+                    if loadedItems.needsReading(itemID) {
                         missingIDs.append(itemID)
                     }
                 } else if !unavailableItemIDs.contains(itemID) {
@@ -493,7 +506,7 @@ extension ThumbnailGridView {
                 return nil
             }
             let itemID = itemIDs[indexPath.item]
-            let item = itemsByID[itemID]
+            let item = loadedItems[itemID]
             model.selectItem(itemID)
             let menu = NSMenu()
             menu.autoenablesItems = false
@@ -571,12 +584,12 @@ extension ThumbnailGridView {
         /// The collection view may call these from inside a SwiftUI update or
         /// layout pass; hop to the next main-actor turn before mutating
         /// observable model state to avoid modifying state during view update.
-        private func requestThumbnail(_ item: MediaItem, priority: ThumbnailPriority) {
-            requestedItemIDs.insert(item.id)
+        private func requestThumbnail(for itemID: Int64, priority: ThumbnailPriority) {
+            requestedItemIDs.insert(itemID)
             let model = self.model
             let ownerID = self.ownerID
             Task { @MainActor in
-                model.requestThumbnail(for: item, priority: priority, owner: ownerID)
+                model.requestThumbnail(forItemID: itemID, priority: priority, owner: ownerID)
             }
         }
 

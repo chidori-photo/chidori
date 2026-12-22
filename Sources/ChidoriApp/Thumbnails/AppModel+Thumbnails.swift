@@ -109,6 +109,17 @@ extension AppModel {
         thumbnailTasks[item.id] = task
     }
 
+    /// Requests a thumbnail for a loaded item, using its newest details. A cell
+    /// asks a moment before this runs, and in between the file may have turned
+    /// out to be a different one. Details that were released since then belong to
+    /// an item that is no longer shown.
+    func requestThumbnail(forItemID itemID: Int64, priority: ThumbnailPriority, owner: UUID) {
+        guard let item = folderContents?.loadedItems[itemID] else {
+            return
+        }
+        requestThumbnail(for: item, priority: priority, owner: owner)
+    }
+
     /// Cancels one owner's thumbnail request. Prefetch cancellation never
     /// removes a visible owner; the active job is cancelled only when the
     /// last owner leaves. Any retired prefetch waiter is cancelled once a
@@ -144,10 +155,8 @@ extension AppModel {
     /// Drops all in-memory thumbnail state and cancels pending loads, for
     /// example when the selected folder changes.
     func clearThumbnailState() {
-        for (itemID, task) in thumbnailTasks {
+        for task in thumbnailTasks.values {
             task.cancel()
-            nextThumbnailGeneration += 1
-            thumbnailGenerations[itemID] = nextThumbnailGeneration
         }
         for tasks in thumbnailRetiredTasks.values {
             for task in tasks {
@@ -160,7 +169,7 @@ extension AppModel {
         thumbnailOwners.removeAll()
         thumbnailPriorities.removeAll()
         thumbnailGenerations.removeAll()
-        thumbnailLoadedOrder.removeAll()
+        thumbnailRecency.removeAll()
         thumbnailLoadedBytes = 0
         thumbnailStates.removeAll()
         selectedItemID = nil
@@ -185,25 +194,6 @@ extension AppModel {
         recordBrowserStateChange()
     }
 
-    /// Invalidates only the thumbnails whose files changed or left the folder,
-    /// preserving selection and other thumbnails.
-    func invalidateChangedThumbnails(
-        previousItems: [MediaItem],
-        newItems: [MediaItem]
-    ) {
-        var newByID: [Int64: MediaItem] = [:]
-        newByID.reserveCapacity(newItems.count)
-        for item in newItems {
-            newByID[item.id] = item
-        }
-        for previous in previousItems {
-            if let replacement = newByID[previous.id], replacement.isSameFile(as: previous) {
-                continue
-            }
-            invalidateThumbnail(for: previous.id)
-        }
-    }
-
     /// Makes failed thumbnails retryable after an explicit refresh or remount
     /// while leaving already loaded thumbnails and selection intact.
     func clearUnavailableThumbnailStates() {
@@ -217,7 +207,10 @@ extension AppModel {
     func invalidateThumbnail(for itemID: Int64) {
         cancelThumbnailTask(itemID: itemID)
         removeLoadedThumbnailAccounting(for: itemID)
-        thumbnailStates.removeValue(forKey: itemID)
+        // Even removing nothing would count as a change and update the views.
+        if thumbnailStates[itemID] != nil {
+            thumbnailStates.removeValue(forKey: itemID)
+        }
     }
 
     private static func effectivePriority(_ owners: [UUID: ThumbnailPriority]) -> ThumbnailPriority {
@@ -239,8 +232,9 @@ extension AppModel {
         thumbnailRequests.removeValue(forKey: itemID)
         thumbnailOwners.removeValue(forKey: itemID)
         thumbnailPriorities.removeValue(forKey: itemID)
-        nextThumbnailGeneration += 1
-        thumbnailGenerations[itemID] = nextThumbnailGeneration
+        // Without a generation, the canceled task's result is ignored. Numbers
+        // are never used twice, so it can't match a later request either.
+        thumbnailGenerations.removeValue(forKey: itemID)
         if thumbnailStates[itemID] == .loading {
             thumbnailStates.removeValue(forKey: itemID)
         }
@@ -254,26 +248,32 @@ extension AppModel {
         thumbnailRequests.removeValue(forKey: itemID)
         thumbnailOwners.removeValue(forKey: itemID)
         thumbnailPriorities.removeValue(forKey: itemID)
+        thumbnailGenerations.removeValue(forKey: itemID)
     }
 
     /// Retains loaded thumbnail bytes in a bounded in-memory LRU window so
     /// scrolling a huge folder cannot grow memory without limit. Evicted
     /// states are re-requested from the disk cache when they become visible.
+    /// Thumbnails that are visible now are never evicted, or their cells would
+    /// request them again and evict each other without end.
     private func storeLoadedThumbnail(_ data: Data, for itemID: Int64) {
         removeLoadedThumbnailAccounting(for: itemID)
         thumbnailStates[itemID] = .loaded(data)
-        thumbnailLoadedOrder.append(itemID)
+        thumbnailRecency.use(itemID)
         thumbnailLoadedBytes += Int64(data.count)
         trimLoadedThumbnails()
     }
 
     private func trimLoadedThumbnails() {
-        while thumbnailLoadedBytes > thumbnailMemoryByteLimit
-            || thumbnailLoadedOrder.count > thumbnailMemoryCountLimit {
-            guard !thumbnailLoadedOrder.isEmpty else {
-                break
-            }
-            let oldest = thumbnailLoadedOrder.removeFirst()
+        func isOverLimit() -> Bool {
+            thumbnailLoadedBytes > thumbnailMemoryByteLimit
+                || thumbnailRecency.count > thumbnailMemoryCountLimit
+        }
+        guard isOverLimit() else {
+            return
+        }
+        let visible = visibleItemIDs
+        while isOverLimit(), let oldest = thumbnailRecency.removeOldest(keeping: visible) {
             if case .loaded(let data)? = thumbnailStates[oldest] {
                 thumbnailLoadedBytes = max(0, thumbnailLoadedBytes - Int64(data.count))
                 thumbnailStates.removeValue(forKey: oldest)
@@ -285,6 +285,6 @@ extension AppModel {
         if case .loaded(let previous)? = thumbnailStates[itemID] {
             thumbnailLoadedBytes = max(0, thumbnailLoadedBytes - Int64(previous.count))
         }
-        thumbnailLoadedOrder.removeAll { $0 == itemID }
+        thumbnailRecency.remove(itemID)
     }
 }
