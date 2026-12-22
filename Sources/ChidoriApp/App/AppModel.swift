@@ -54,6 +54,9 @@ public final class AppModel {
     /// The folder tree shown in the sidebar.
     var folderNodes: [OutlineNodeSnapshot<Int64>] { folderList.nodes }
     var selectedFolderID: Int64?
+    /// Why the folder expanded last couldn't be listed. It stays until the user
+    /// dismisses it or expands another one.
+    var folderListingError: FolderListingError?
     var folderContents: OpenFolderContents? {
         didSet {
             folderContentsVersion += 1

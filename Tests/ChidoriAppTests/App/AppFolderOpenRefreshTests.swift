@@ -100,6 +100,7 @@ private struct OpenedLibrary {
             getVolumeStatus: base.getVolumeStatus,
             getLibrarySnapshot: base.getLibrarySnapshot,
             getLibraryFolders: GetLibraryFolders(store: probe),
+            listSubfolders: base.listSubfolders,
             getFolderContents: base.getFolderContents,
             getFolderContentsPage: GetFolderContentsPage(store: probe),
             getMediaItems: base.getMediaItems,

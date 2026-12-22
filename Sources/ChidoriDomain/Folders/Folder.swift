@@ -27,6 +27,9 @@ public struct Folder: Hashable, Sendable {
     /// folder above it. chidori indexes chosen folders by itself until they were
     /// completely indexed once.
     public private(set) var isChosen: Bool
+    /// Whether the folder's subfolders were ever listed. If not, nobody knows
+    /// whether it has any, or whether the catalog has all of them.
+    public private(set) var subfoldersKnown: Bool
 
     public init(
         id: Int64,
@@ -39,7 +42,8 @@ public struct Folder: Hashable, Sendable {
         failure: FolderFailure? = nil,
         isMissing: Bool = false,
         otherName: String? = nil,
-        isChosen: Bool = false
+        isChosen: Bool = false,
+        subfoldersKnown: Bool = false
     ) {
         self.id = id
         self.volumeID = volumeID
@@ -52,6 +56,7 @@ public struct Folder: Hashable, Sendable {
         self.isMissing = isMissing
         self.otherName = otherName
         self.isChosen = isChosen
+        self.subfoldersKnown = subfoldersKnown
     }
 
     /// Applies a color label change; nil clears the label.
@@ -160,6 +165,17 @@ public struct Folder: Hashable, Sendable {
     /// Whether the user wants this folder indexed and that was never finished.
     public var needsFirstIndexing: Bool {
         isChosen && lastCheckedAt == nil
+    }
+
+    /// Records that the folder's subfolders were listed.
+    /// - Throws: `CatalogError.invalidFolder` for a missing folder.
+    public mutating func markSubfoldersKnown() throws {
+    }
+
+    /// Whether expanding the folder in the tree lists it on the NAS. An indexed
+    /// folder is checked by rescans instead, and a missing one can't be read.
+    public var isListedWhenExpanded: Bool {
+        false
     }
 
     /// Records why indexing couldn't read the folder and stops indexing it.

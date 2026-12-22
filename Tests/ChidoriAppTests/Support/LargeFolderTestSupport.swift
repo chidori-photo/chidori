@@ -135,6 +135,7 @@ struct LargeFolder {
             getVolumeStatus: base.getVolumeStatus,
             getLibrarySnapshot: base.getLibrarySnapshot,
             getLibraryFolders: base.getLibraryFolders,
+            listSubfolders: base.listSubfolders,
             getFolderContents: base.getFolderContents,
             getFolderContentsPage: GetFolderContentsPage(store: pageProbe, pageSize: 2),
             getMediaItems: GetMediaItems(store: probe),

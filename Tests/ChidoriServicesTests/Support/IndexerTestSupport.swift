@@ -402,6 +402,10 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         )
     }
 
+    func addSubfolders(_ listed: [ListedSubfolder], to folderID: Int64) throws -> FolderWithSubfolders {
+        try base.addSubfolders(listed, to: folderID)
+    }
+
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
         lock.lock()
         batches.append(drafts.count)

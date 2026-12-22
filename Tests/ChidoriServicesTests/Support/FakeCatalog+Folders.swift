@@ -56,6 +56,13 @@ extension FakeCatalog {
         return folder
     }
 
+    func addSubfolders(_ listed: [ListedSubfolder], to folderID: Int64) throws -> FolderWithSubfolders {
+        guard let folder = try folder(id: folderID) else {
+            throw CatalogError.folderNotFound(folderID)
+        }
+        return FolderWithSubfolders(folder: folder, subfolders: [])
+    }
+
     @discardableResult
     private func requireParent(id: Int64?, of path: RelativePath, volumeID: Int64) throws -> Folder {
         guard let id else {

@@ -168,6 +168,29 @@ public struct NewFolderPath: Hashable, Sendable {
     }
 }
 
+/// One subfolder in a folder's listing.
+public struct ListedSubfolder: Hashable, Sendable {
+    public let path: RelativePath
+    /// The second of two names that differ only by case or Unicode form.
+    public let otherName: String?
+
+    public init(path: RelativePath, otherName: String? = nil) {
+        self.path = path
+        self.otherName = otherName
+    }
+}
+
+/// A folder and all its direct subfolders that aren't missing.
+public struct FolderWithSubfolders: Equatable, Sendable {
+    public let folder: Folder
+    public let subfolders: [Folder]
+
+    public init(folder: Folder, subfolders: [Folder]) {
+        self.folder = folder
+        self.subfolders = subfolders
+    }
+}
+
 /// Result of registering selected subtree folders and queueing their scope.
 public struct SubtreeScopeResult: Equatable, Sendable {
     public let plan: IndexScopePlan
@@ -247,6 +270,14 @@ public protocol CatalogWriter: Sendable {
         otherName: String?,
         indexState: IndexState
     ) throws -> Folder
+    /// Adds the subfolders that a listing of a folder shows, and remembers that
+    /// its subfolders are known, in one transaction. New ones are `notIndexed`,
+    /// and chosen if the folder is. Missing ones are found again.
+    ///
+    /// Nothing else about known folders changes, not even their names, so this
+    /// is safe while an index job or rescan works on them. A missing folder is
+    /// refused with `CatalogError.invalidFolder`.
+    func addSubfolders(_ listed: [ListedSubfolder], to folderID: Int64) throws -> FolderWithSubfolders
     /// Upserts a batch of indexed media item drafts, preserving identity on known
     /// paths, which take over the draft's spelling. `KnownFile.owner` decides
     /// which item a file belongs to: a missing item comes back only for the same

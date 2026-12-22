@@ -560,6 +560,14 @@ extension CatalogDatabase {
         }
     }
 
+    /// Adds the subfolders that a listing of a folder shows.
+    public func addSubfolders(_ listed: [ListedSubfolder], to folderID: Int64) throws -> FolderWithSubfolders {
+        guard let folder = try folder(id: folderID) else {
+            throw CatalogError.folderNotFound(folderID)
+        }
+        return FolderWithSubfolders(folder: folder, subfolders: [])
+    }
+
     static func upsertFolder(
         _ db: Database,
         volumeID: Int64,

@@ -214,6 +214,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     }
 
     var onSelectionChange: ((ID?) -> Void)?
+    /// Finds the children of a node that the user expanded. Returns false if that
+    /// failed, so that the user can expand the node again.
+    var onExpand: ((ID) async -> Bool)?
 
     private let outlineColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("outline"))
     private var rootBoxes: [OutlineNodeBox<ID>] = []

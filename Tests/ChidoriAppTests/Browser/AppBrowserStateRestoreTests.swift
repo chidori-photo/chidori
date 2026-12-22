@@ -479,6 +479,7 @@ private func copyStateEnvironment(
         getVolumeStatus: environment.getVolumeStatus,
         getLibrarySnapshot: getLibrarySnapshot ?? environment.getLibrarySnapshot,
         getLibraryFolders: getLibraryFolders ?? environment.getLibraryFolders,
+        listSubfolders: environment.listSubfolders,
         getFolderContents: environment.getFolderContents,
         getFolderContentsPage: getFolderContentsPage ?? environment.getFolderContentsPage,
         getMediaItems: getMediaItems ?? environment.getMediaItems,
