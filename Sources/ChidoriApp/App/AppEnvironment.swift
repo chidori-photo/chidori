@@ -263,12 +263,3 @@ struct AppEnvironment: Sendable {
         )
     }
 }
-
-extension AppEnvironment {
-    /// Until the browser uses the ordering sessions.
-    var reshuffleFolderOrder: ReshuffleFolderOrder? {
-        (catalogStore as? any CatalogStore & CatalogWriter).map {
-            ReshuffleFolderOrder(store: $0, writer: $0)
-        }
-    }
-}

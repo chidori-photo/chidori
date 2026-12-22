@@ -67,7 +67,9 @@ extension AppModel {
     /// scroll anchors are validated against both snapshot membership and
     /// canonical path when their stored key is available. Invalid pieces are
     /// dropped silently; a normalized state is saved if anything was stale.
-    /// The window shows no folders yet, so none can be opened meanwhile.
+    /// The same goes for everything if the user opened another folder meanwhile.
+    /// That is possible if shuffling the first folder took long, because the window
+    /// opens before.
     func applyRestoredBrowserState(
         _ saved: PersistedBrowserState,
         folderID: Int64,
@@ -96,6 +98,12 @@ extension AppModel {
             } catch {
                 // A transient metadata read failure must not clear valid saved
                 // selection or scroll state; leave the store untouched.
+                return
+            }
+            // `selectedFolderID` changes as soon as a folder starts to open, and
+            // `folderContents` once it is there.
+            guard selectedFolderID == folderID,
+                  folderContents?.folder.id == folderID else {
                 return
             }
         }

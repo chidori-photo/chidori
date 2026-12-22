@@ -191,7 +191,9 @@ extension AppModel {
             refresh.insert(.folderList)
         }
         // A folder the user has since left is read again when it is reopened.
-        if report.itemsChanged, selectedFolderID == report.folderID {
+        // The view may also include it as a subfolder. Comparing is cheap, so it
+        // doesn't matter if it is another folder's.
+        if report.itemsChanged, selectedFolderID == report.folderID || includesSubfolders {
             refresh.insert(.contents)
         }
         if !refresh.contains(.contents), folderContents?.folder.id == report.folderID {
