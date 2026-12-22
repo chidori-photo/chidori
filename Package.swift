@@ -18,6 +18,7 @@ let package = Package(
         .library(name: "ChidoriApp", targets: ["ChidoriApp"]),
         .executable(name: "Chidori", targets: ["Chidori"]),
         .executable(name: "M2Bench", targets: ["M2Bench"]),
+        .executable(name: "IndexReadBench", targets: ["IndexReadBench"]),
     ],
     dependencies: [
         // SQLite catalog wrapper; approved for the M1 schema and catalog store.
@@ -69,6 +70,18 @@ let package = Package(
                 "ChidoriImaging",
             ],
             path: "Benchmarks/M2Bench"
+        ),
+        // Standalone benchmark of indexing's NAS reads (#130); not imported by production modules.
+        .executableTarget(
+            name: "IndexReadBench",
+            dependencies: [
+                "ChidoriDomain",
+                "ChidoriServices",
+                "ChidoriPersistence",
+                "ChidoriFileSystem",
+                "ChidoriImaging",
+            ],
+            path: "Benchmarks/IndexReadBench"
         ),
         .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain"]),
         .testTarget(
