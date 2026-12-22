@@ -74,6 +74,14 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
     }
 }
 
+/// A test can't cut the power, so this checks SQLite's setting: 2 is `FULL`.
+@Test func everyChangeIsOnTheDiskWhenItIsSaved() throws {
+    try withCatalogFile { path in
+        let catalog = try CatalogDatabase(path: path)
+        #expect(try catalog.write { try Int.fetchOne($0, sql: "PRAGMA synchronous") } == 2)
+    }
+}
+
 @Test func writingWaitsWhileAnotherProcessWrites() throws {
     try withCatalogFile { path in
         let catalog = try CatalogDatabase(path: path)

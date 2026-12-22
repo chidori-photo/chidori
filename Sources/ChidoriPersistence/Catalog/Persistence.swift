@@ -38,6 +38,12 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         dbQueue = path == ":memory:"
             ? try DatabaseQueue(path: path, configuration: configuration)
             : try DatabasePool(path: path, configuration: configuration)
+        // GRDB makes a pool write each change to the disk later, so a power cut
+        // could lose a color label that was just set. `FULL` waits for the disk
+        // after every write, as without the log.
+        try dbQueue.writeWithoutTransaction { db in
+            try db.execute(sql: "PRAGMA synchronous = FULL")
+        }
         try Self.migrator.migrate(dbQueue)
     }
 
