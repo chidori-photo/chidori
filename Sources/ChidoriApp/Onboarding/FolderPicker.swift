@@ -4,7 +4,19 @@ import AppKit
 @MainActor
 protocol FolderPicker {
     func chooseFolder() -> URL?
-    func chooseFolders() -> [URL]
+    func chooseFolders(inside root: URL) -> [URL]
+}
+
+/// Where a folder is compared to the root folder.
+enum IndexFolderPosition: Equatable {
+    case inside
+    case root
+    case above
+    case outside
+
+    init(of url: URL, root: URL) {
+        self = .inside
+    }
 }
 
 /// Live AppKit folder picker for choosing the library root folder.
@@ -23,7 +35,7 @@ struct OpenPanelFolderPicker: FolderPicker {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
-    func chooseFolders() -> [URL] {
+    func chooseFolders(inside root: URL) -> [URL] {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true

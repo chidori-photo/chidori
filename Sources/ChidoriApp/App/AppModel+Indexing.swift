@@ -62,7 +62,7 @@ extension AppModel {
             return
         }
         isChoosingIndexFolders = true
-        let urls = folderPicker.chooseFolders()
+        let urls = folderPicker.chooseFolders(inside: URL(fileURLWithPath: "/"))
         isChoosingIndexFolders = false
         guard !urls.isEmpty else {
             return
