@@ -16,6 +16,12 @@ Feature: Development builds
     Then it opens the development catalog
 
   @ui
+  Scenario: A release that isn't installed can't open my library
+    Given a copy of chidori that was made as a release
+    When I open it from anywhere but my Applications folder
+    Then it opens the development catalog
+
+  @ui
   Scenario: I can tell the two apart
     When I open a development build
     Then the window title says "Development build"

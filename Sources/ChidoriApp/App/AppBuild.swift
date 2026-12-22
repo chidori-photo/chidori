@@ -26,11 +26,14 @@ public enum AppBuild: Equatable, Sendable {
     /// them under the bundle identifier, or under the process name ("Chidori")
     /// when there is none. A development build never has the release's
     /// identifier, so it never uses the release's settings.
-    public static let current = AppBuild(bundleIdentifier: Bundle.main.bundleIdentifier)
+    public static let current = AppBuild(
+        bundleIdentifier: Bundle.main.bundleIdentifier,
+        location: Bundle.main.bundleURL
+    )
 
     /// Anything but an exact match is a development build, so a build that
     /// doesn't say what it is can't open the real catalog by mistake.
-    init(bundleIdentifier: String?) {
+    init(bundleIdentifier: String?, location: URL) {
         self = bundleIdentifier == Self.releaseBundleIdentifier ? .release : .development
     }
 
