@@ -372,6 +372,7 @@ Media item actions are split between off-main resolution and main-actor AppKit c
 | `Benchmarks/M2Bench/M2Bench.swift` | Production thumbnail pipeline benchmark with concurrency, cache-cap and cancellation measurements (`just bench-m2`) |
 | `Sources/ChidoriDomain/Shuffle/` | Pure algorithms on compact arrays: unbiased random numbers, `inout`, typed throws, cancellation through a closure |
 | `Benchmarks/ShuffleBench/ShuffleBench.swift` | Time and peak memory of the shuffle strategies, each in a process of its own (`just bench-shuffle`) |
+| `Benchmarks/LoadedItemsBench/LoadedItemsBench.swift` | Main-thread time of the real folder view in a window off the screen, using `@testable import` in a release build (`just bench-loaded-items`) |
 | `spikes/m0/Package.swift` | SwiftPM manifest, executable targets, dependency pinning, Swift 6 mode |
 | `spikes/m0/Sources/M0Bench/EnvironmentInfo.swift` | Value types, computed/static properties, conditional compilation, Foundation formatting |
 | `spikes/m0/Sources/M0Bench/Bench.swift` | `rethrows`, `ContinuousClock`, `Duration` components, `Sendable` |

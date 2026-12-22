@@ -21,6 +21,7 @@ let package = Package(
         .executable(name: "M2Bench", targets: ["M2Bench"]),
         .executable(name: "IndexReadBench", targets: ["IndexReadBench"]),
         .executable(name: "ShuffleBench", targets: ["ShuffleBench"]),
+        .executable(name: "LoadedItemsBench", targets: ["LoadedItemsBench"]),
     ],
     dependencies: [
         // SQLite catalog wrapper; approved for the M1 schema and catalog store.
@@ -92,6 +93,13 @@ let package = Package(
             name: "ShuffleBench",
             dependencies: ["ChidoriDomain"],
             path: "Benchmarks/ShuffleBench"
+        ),
+        // Standalone benchmark of scrolling and refreshing a huge folder (#137);
+        // not imported by production modules.
+        .executableTarget(
+            name: "LoadedItemsBench",
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriApp"],
+            path: "Benchmarks/LoadedItemsBench"
         ),
         .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain"]),
         .testTarget(
