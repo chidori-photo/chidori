@@ -98,3 +98,7 @@ bench-index-read:
 # Time the shuffle strategies with up to 1,000,000 photos (release; synthetic).
 bench-shuffle:
     swift run -c release --force-resolved-versions ShuffleBench
+
+# Time ordering sessions on synthetic catalogs with 1,000,000 and 3,500,000 photos (release).
+bench-shuffle-sessions:
+    swift run -c release --force-resolved-versions ShuffleSessionBench
