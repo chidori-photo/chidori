@@ -238,6 +238,57 @@ struct StalledReadTests {
         #expect(try folder("A").indexState == .indexed)
     }
 
+    /// A connection check says nothing about reads that fail after it.
+    @Test func everyFailureNeedsACheckThatStartedAfterIt() async throws {
+        let stall = StalledReads(blocks: { $0.contains("/B/") })
+        defer { stall.open() }
+        try addFolders(["A", "B"])
+        fileSystem.set(absolute("Library/B"), [file("1-broken.jpg"), file("2-broken.jpg")])
+        let indexer = makeIndexer(decoder: stall)
+        _ = try queueEverything(catalog)
+
+        let run = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(2)
+        stall.release(1)
+        try await waitUntil { [connection] in connection.readPaths.count == 1 }
+        connection.setResult(.failed)
+        stall.release(2)
+
+        let folderB = try folder("B")
+        await #expect(throws: IndexingError.volumeDisconnected(folderID: folderB.id)) {
+            try await run.value
+        }
+        #expect(try catalog.database.mediaItems(inFolder: folderB.id).isEmpty)
+    }
+
+    @Test func oneCheckCoversFailuresFromBeforeIt() async throws {
+        let stall = StalledReads(blocks: { $0.contains("/B/") })
+        let check = StalledReads()
+        defer {
+            stall.open()
+            check.open()
+        }
+        try addFolders(["A", "B"])
+        fileSystem.set(absolute("Library/B"), (1...10).map { file("\($0)-broken.jpg") })
+        connection.setBeforeRead { try? check.block() }
+        let reader = makeReader()
+        let indexer = makeIndexer(decoder: stall, reader: reader)
+        _ = try queueEverything(catalog)
+
+        let run = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(10)
+        stall.release(1)
+        try await check.waitForBlocked(1)
+        // The other nine fail during the first check, so they need another one,
+        // but not nine.
+        stall.open()
+        try await waitUntil { reader.runningCount == 1 }
+        check.open()
+
+        #expect(try await run.value?.processedFolderCount == 3)
+        #expect((2..<10).contains(connection.readPaths.count))
+    }
+
     @Test func mountLookupThatNeverAnswersIsADisconnect() async throws {
         let stall = StalledReads()
         defer { stall.open() }

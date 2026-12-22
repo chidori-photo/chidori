@@ -64,12 +64,12 @@ extension CatalogIndexer {
         for attempt in 0..<3 {
             if file == nil, let sharedFolder {
                 file = try store.presentItemPath(
-                    near: randomGenerator.nextRandomKey(),
+                    near: checkFileGenerator.nextRandomKey(),
                     outside: sharedFolder
                 )
             }
             guard let path = try file ?? store.presentItemPath(
-                near: randomGenerator.nextRandomKey(),
+                near: checkFileGenerator.nextRandomKey(),
                 outside: excluded
             ) else {
                 return attempt == 0

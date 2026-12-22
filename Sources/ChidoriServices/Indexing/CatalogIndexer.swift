@@ -66,6 +66,14 @@ public actor CatalogIndexer {
         let absolutePath: String
     }
 
+    /// How reading the file `index` of a folder ended. The result is nil if the
+    /// file couldn't be read.
+    struct FinishedRead: Sendable {
+        let index: Int
+        let result: Result<ResolvedMedia?, any Error>
+        let endedAt: ContinuousClock.Instant
+    }
+
     struct ResolvedMedia: Sendable {
         let kind: MediaKind
         let metadata: TechnicalMetadata
@@ -90,6 +98,9 @@ public actor CatalogIndexer {
     let reader: NASReader
     let batchSize: Int
     var randomGenerator: SplitMix64
+    /// Chooses files for connection checks. A generator of its own keeps the
+    /// items' random keys independent of when checks happen.
+    var checkFileGenerator: SplitMix64
     private var lastRunNumber: UInt64 = 0
     /// The only run or rescan that may write, or nil when none is active.
     private(set) var currentRun: RunToken?
@@ -121,6 +132,7 @@ public actor CatalogIndexer {
         self.reader = reader
         self.batchSize = max(1, batchSize)
         self.randomGenerator = SplitMix64(seed: randomSeed)
+        self.checkFileGenerator = SplitMix64(seed: ~randomSeed)
     }
 
     /// Makes a new run current, taking over from any earlier one.
