@@ -135,10 +135,17 @@ Feature: Shuffle strategies
         | 40, 30 and 20 | 1     |
 
     @domain
-    Scenario: A limit that can't be held is exceeded as little as possible
+    Scenario: A limit that can't be held doesn't undo the balance
+      Given folders with 1,000, 100, 10 and 2 photos
+      When I shuffle them stratified by folder, with a limit of 2 in a row from one folder
+      Then the first photos are as balanced as without the limit
+      And the photos left of the largest folder follow in a row at the end
+
+    @domain
+    Scenario: A limit that can't be held still shortens long runs
       Given a folder with 800 photos and one with 200
-      When I shuffle them with a limit of 2 in a row from one folder
-      Then I never see more than 4 photos of one folder in a row
+      When I shuffle them weighted with strength 0 and a limit of 2 in a row from one folder
+      Then the longest run from one folder is much shorter than without the limit
 
   Rule: An open shuffle stays calm while photos come and go
 
