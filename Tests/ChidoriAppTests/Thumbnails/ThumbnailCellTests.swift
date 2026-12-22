@@ -119,6 +119,9 @@ func cellsKeepTheirSizeAndTheirTextsInPlace(place: CellPlace) throws {
     ] {
         shown.show(try cellItem(named: file), .loaded(try thumbnailData(.portrait)))
         try check(file)
+        // The name has one line. Emoji may hang into the space above the next.
+        let below = CGRect(x: 0, y: place.cellSize.height - 11, width: place.cellSize.width, height: 11)
+        #expect(try shown.picture().colors(in: below).count == 1, "\(file)")
     }
     for label in ChidoriDomain.Label.allCases.map(Optional.some) + [nil] {
         let text = label.map(ColorLabelText.name(for:)) ?? "no label"
@@ -171,11 +174,11 @@ func symbolsAreSmallAndReadable(place: CellPlace, appearance: NSAppearance.Name)
         #expect(size >= 16 && size <= side / 3, "\(what): \(symbol)")
         #expect(abs(symbol.midX - area.midX) <= 2 && abs(symbol.midY - area.midY) <= 2, "\(what): \(symbol)")
 
-        // Quieter than the name below it.
+        // Much quieter than the name below it.
         func strongest(in area: CGRect, on background: CellPicture.Pixel) -> Double {
             picture.colors(in: area).map { $0.contrast(to: background) }.max() ?? 1
         }
-        #expect(strongest(in: area, on: square) < strongest(in: picture.captions, on: picture[0, 0]), "\(what)")
+        #expect(strongest(in: area, on: square) < strongest(in: picture.captions, on: picture[0, 0]) / 2, "\(what)")
     }
 }
 

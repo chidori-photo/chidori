@@ -71,13 +71,11 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
 
         nameLabel.translatesAutoresizingMaskIntoConstraints = false
         nameLabel.lineBreakMode = .byTruncatingMiddle
-        nameLabel.maximumNumberOfLines = 1
         nameLabel.alignment = .center
         nameLabel.setAccessibilityElement(false)
 
         stateLabel.translatesAutoresizingMaskIntoConstraints = false
         stateLabel.lineBreakMode = .byTruncatingTail
-        stateLabel.maximumNumberOfLines = 1
         stateLabel.setAccessibilityElement(false)
 
         root.addSubview(thumbnailView)
