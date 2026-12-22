@@ -498,23 +498,21 @@ private func withSharedCacheFile(_ body: (URL) throws -> Void) throws {
 @Test func writeWaitsForAnotherCopyOfTheAppInsteadOfFailing() throws {
     try withSharedCacheFile { url in
         let database = try ThumbnailCacheDatabase(path: url.path)
-        // The other copy waits too, or its commit could fail while this one
-        // checks the lock.
-        var configuration = Configuration()
-        configuration.busyMode = .timeout(2)
-        let other = try DatabaseQueue(path: url.path, configuration: configuration)
+        let other = try DatabaseQueue(path: url.path)
         let entry = try cacheEntry(key: try cacheKey("a"), itemID: 1)
-        let started = DispatchSemaphore(value: 0)
-        let group = DispatchGroup()
-        try other.write { db in
-            try db.execute(sql: "UPDATE thumbnail_cache SET last_access = 99")
-            DispatchQueue.global().async(group: group) {
-                started.signal()
-                #expect(throws: Never.self) { try database.upsert(entry) }
+        // A test can't see when a write starts waiting, so it can't free the
+        // file at the right moment. Instead the other copy never frees it, and
+        // the write must keep trying for about its 2 seconds before it fails.
+        // A slow Mac only makes this longer, so the lower bound is reliable.
+        try other.write { _ in
+            let waited = ContinuousClock().measure {
+                #expect(throws: ThumbnailCacheError.storageFailure) {
+                    try database.upsert(entry)
+                }
             }
-            started.wait()
+            #expect(waited >= .seconds(1))
         }
-        group.wait()
+        try database.upsert(entry)
         #expect(try database.entry(for: entry.key) == entry)
     }
 }
