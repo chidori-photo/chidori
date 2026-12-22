@@ -46,6 +46,22 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
         return listing[path] ?? []
     }
 
+    /// Finds what the parent's listing shows, unless listing the path itself
+    /// says that it is gone.
+    func entryKind(atPath path: String) throws -> FileEntryKind? {
+        lock.withLock {
+            onMainThread = onMainThread || Thread.isMainThread
+            switch failures[path] {
+            case .notFound: return nil
+            case .notDirectory: return .regularFile
+            default: break
+            }
+            let slash = path.lastIndex(of: "/") ?? path.startIndex
+            let name = path[path.index(after: slash)...]
+            return listing[String(path[..<slash])]?.first { $0.name == name }?.kind
+        }
+    }
+
     var listedPaths: [String] {
         lock.lock()
         defer { lock.unlock() }

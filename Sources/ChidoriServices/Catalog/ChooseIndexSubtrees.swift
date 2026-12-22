@@ -10,6 +10,8 @@ public enum IndexSubtreeError: Error, Equatable, Sendable {
     case notUnderRoot
     /// A selected folder is the root folder itself.
     case rootFolderSelected
+    /// A selected folder, or one above it, is marked missing.
+    case folderMissing
 }
 
 /// Use case: register one or more chosen subfolders under the single root and

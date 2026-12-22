@@ -1,0 +1,824 @@
+// Covers index jobs and rescans in
+// features/indexing/missing-files-and-folders.feature.
+import Testing
+import ChidoriDomain
+@testable import ChidoriServices
+@testable import ChidoriPersistence
+
+/// What must be the same however a change was noticed.
+private struct Entry: Equatable, CustomStringConvertible {
+    var id: Int64
+    let path: String
+    let isMissing: Bool
+    let label: Label?
+    var size: Int64?
+    var dateAdded: Int64?
+    var randomKey: RandomKey?
+
+    var description: String { "\(id) \(path)\(isMissing ? " missing" : "")" }
+}
+
+/// A library with photos in `Library/Other`, which the connection check can read
+/// whatever a test deletes elsewhere. There are enough of them that its random
+/// choice finds one, even if other photos are gone.
+private struct Library {
+    let nas = FakeNAS()
+    let clock = AdjustableClock()
+    let timeLimit = ManualTimeLimit()
+    let catalog: TestCatalog
+    let indexer: CatalogIndexer
+    var database: CatalogDatabase { catalog.database }
+
+    init() throws {
+        catalog = try makeCatalog()
+        let timeLimit = timeLimit
+        indexer = makeIndexer(
+            catalog: catalog,
+            fileSystem: nas,
+            decoder: nas,
+            connection: nas,
+            contentHasher: nas,
+            clock: clock,
+            reader: NASReader(maxReads: 1, maxThreads: 64) { timeLimit.schedule($0) }
+        )
+        nas.addFolders("Library/Other")
+        for number in 1...30 {
+            nas.addFile("Library/Other/known\(number).jpg")
+        }
+    }
+
+    func indexEverything() async throws {
+        _ = try queueEverything(catalog)
+        _ = try await indexer.runNextJob()
+    }
+
+    /// What a scheduled rescan of the library does. Folders that went missing
+    /// with one above them are skipped, as in the app.
+    func rescanEverything(_ policy: RescanPolicy = .scheduled) async throws {
+        let indexed = try database.folders().filter { $0.indexState == .indexed }
+        try await indexer.rescanMissingFolders(policy: policy)
+        for folder in indexed where try database.folder(id: folder.id)?.indexState == .indexed {
+            _ = try await indexer.rescanFolder(folder.id, policy: policy)
+        }
+    }
+
+    func run(_ check: FolderCheck) async throws {
+        switch check {
+        case .indexJob: try await indexEverything()
+        case .rescan: try await rescanEverything()
+        }
+    }
+
+    func folder(_ path: String) throws -> Folder {
+        try #require(try database.folders().first { $0.path.displayPath == path })
+    }
+
+    func items(_ path: String) throws -> [MediaItem] {
+        try allItems().filter { $0.path.displayPath == path }
+    }
+
+    func item(_ path: String) throws -> MediaItem {
+        let items = try items(path)
+        #expect(items.count == 1)
+        return try #require(items.first)
+    }
+
+    func allItems() throws -> [MediaItem] {
+        try database.folders().flatMap { try database.mediaItems(inFolder: $0.id) }
+    }
+
+    func label(_ path: String, _ label: Label = .red) throws {
+        if let folder = try database.folders().first(where: { $0.path.displayPath == path }) {
+            _ = try database.setFolderColorLabel(folderID: folder.id, label: label)
+        } else {
+            _ = try database.setMediaItemColorLabels(ids: [try item(path).id], label: label)
+        }
+    }
+
+    func entries() throws -> [Entry] {
+        try database.folders().map {
+            Entry(id: $0.id, path: $0.path.displayPath, isMissing: $0.isMissing, label: $0.colorLabel)
+        } + allItems().map {
+            Entry(
+                id: $0.id, path: $0.path.displayPath, isMissing: $0.isMissing, label: $0.colorLabel,
+                size: $0.fileSize, dateAdded: $0.dateAdded, randomKey: $0.randomKey
+            )
+        }
+    }
+
+    func missingPaths() throws -> [String] {
+        try entries().filter(\.isMissing).map(\.path)
+    }
+}
+
+// The time limit only ends a test that would otherwise wait forever.
+@Suite(.timeLimit(.minutes(1)))
+struct MissingFilesTests {
+    // MARK: - Going missing
+
+    @Test(arguments: FolderCheck.allCases)
+    func deletedFileIsMissingAndKeepsWhatIAdded(check: FolderCheck) async throws {
+        let library = try Library()
+        library.nas.addFile("Library/a.jpg")
+        library.nas.addFile("Library/b.jpg")
+        try await library.indexEverything()
+        try library.label("Library/b.jpg")
+        let before = try library.item("Library/b.jpg")
+
+        library.nas.remove("Library/b.jpg")
+        try await library.run(check)
+
+        let after = try library.item("Library/b.jpg")
+        #expect(after.isMissing)
+        #expect(after.id == before.id)
+        #expect(after.colorLabel == .red)
+        #expect(after.dateAdded == before.dateAdded)
+        #expect(after.randomKey == before.randomKey)
+        #expect(try library.missingPaths() == ["Library/b.jpg"])
+        #expect(library.nas.lookups == ["Library/b.jpg"])
+        #expect(try library.folder("Library").indexState == .indexed)
+    }
+
+    @Test(arguments: FolderCheck.allCases)
+    func deletedFolderTakesEverythingAlongWithOneLookupAndComesBack(check: FolderCheck) async throws {
+        let library = try Library()
+        let nas = library.nas
+        func addTrip() {
+            nas.addFolders("Library/Trip", "Library/Trip/Day")
+            for number in 1...1_000 {
+                nas.addFile("Library/Trip/\(number).jpg")
+            }
+            nas.addFile("Library/Trip/Day/a.jpg")
+        }
+        addTrip()
+        try await library.indexEverything()
+        try library.label("Library/Trip")
+        try library.label("Library/Trip/7.jpg", .green)
+        let before = try library.entries()
+
+        nas.remove("Library/Trip")
+        try await library.run(check)
+
+        #expect(nas.lookups == ["Library/Trip"])
+        #expect(try library.missingPaths().count == 1_003)
+        #expect(try library.missingPaths().allSatisfy { $0.hasPrefix("Library/Trip") })
+        #expect(try library.folder("Library/Trip").indexState == .stale)
+        #expect(try library.folder("Library/Trip/Day").indexState == .stale)
+        #expect(try library.entries().map(\.id) == before.map(\.id))
+
+        addTrip()
+        try await library.run(check)
+
+        #expect(try library.entries() == before)
+        #expect(try library.database.folders().allSatisfy { $0.indexState == .indexed })
+    }
+
+    @Test(arguments: FolderCheck.allCases)
+    func fileWhereAFolderWasAndTheOtherWayRound(check: FolderCheck) async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Trip.jpg")
+        library.nas.addFile("Library/Trip.jpg/a.jpg")
+        library.nas.addFile("Library/Day.jpg")
+        try await library.indexEverything()
+        let folderID = try library.folder("Library/Trip.jpg").id
+        let fileID = try library.item("Library/Day.jpg").id
+
+        library.nas.remove("Library/Trip.jpg")
+        library.nas.addFile("Library/Trip.jpg")
+        library.nas.remove("Library/Day.jpg")
+        library.nas.addFolders("Library/Day.jpg")
+        try await library.run(check)
+
+        #expect(try library.missingPaths()
+            == ["Library/Trip.jpg", "Library/Day.jpg", "Library/Trip.jpg/a.jpg"])
+        #expect(try library.folder("Library/Trip.jpg").id == folderID)
+        #expect(try library.item("Library/Day.jpg").id == fileID)
+        #expect(try !library.item("Library/Trip.jpg").isMissing)
+        #expect(try !library.folder("Library/Day.jpg").isMissing)
+    }
+
+    @Test(arguments: FolderCheck.allCases)
+    func renamedFolderLeavesTheOldOneMissing(check: FolderCheck) async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Old")
+        library.nas.addFile("Library/Old/a.jpg")
+        try await library.indexEverything()
+        try library.label("Library/Old")
+        try library.label("Library/Old/a.jpg", .blue)
+
+        library.nas.move("Library/Old", to: "Library/New")
+        try await library.run(check)
+
+        #expect(try library.missingPaths() == ["Library/Old", "Library/Old/a.jpg"])
+        #expect(try library.folder("Library/Old").colorLabel == .red)
+        #expect(try library.item("Library/Old/a.jpg").colorLabel == .blue)
+        #expect(try library.folder("Library/New").indexState
+            == (check == .indexJob ? .indexed : .notIndexed))
+    }
+
+    /// `Trip` is deleted after its parent was listed, when the job already
+    /// waits to index what is inside it.
+    @Test func folderDeletedDuringAJobDoesNotKeepItFromCompleting() async throws {
+        let library = try Library()
+        let nas = library.nas
+        let database = library.database
+        nas.addFolders("Library/Trip", "Library/Zoo")
+        nas.addFile("Library/Trip/a.jpg")
+        nas.addFile("Library/Zoo/a.jpg")
+        try await library.indexEverything()
+        let trip = try library.folder("Library/Trip")
+        func add(_ name: String, _ state: IndexState) throws -> Int64 {
+            try database.seedFolder(parentID: trip.id, path: "Library/Trip/" + name, indexState: state).id
+        }
+        let indexed = try add("Indexed", .indexed)
+        let stale = try add("Stale", .stale)
+        let empty = try add("Empty", .notIndexed)
+        let failed = try add("Failed", .indexing)
+        _ = try database.recordFolderFailure(folderID: failed, failure: .permissionDenied)
+        // "Index Remaining" leaves the indexed one as it is.
+        _ = try database.markFolderStale(folderID: trip.id)
+        _ = try ChooseIndexScope(store: database, writer: database).executeRemaining()
+        nas.failListing(of: "Library/Trip/Indexed", nil)
+        nas.remove("Library/Trip")
+        let found = try add("Found", .notIndexed)
+
+        _ = try #require(try await library.indexer.runNextJob())
+
+        #expect(try database.activeIndexJob() == nil)
+        for id in [trip.id, indexed, stale, empty, failed, found] {
+            #expect(try database.folder(id: id)?.isMissing == true)
+        }
+        #expect(try database.folder(id: trip.id)?.indexState == .stale)
+        #expect(try database.folder(id: indexed)?.indexState == .stale)
+        #expect(try database.folder(id: empty)?.indexState == .notIndexed)
+        #expect(try !database.folders().contains { $0.indexState == .indexing })
+        #expect(try database.failedFolders().isEmpty)
+        #expect(try library.item("Library/Trip/a.jpg").isMissing)
+        #expect(try library.folder("Library/Zoo").indexState == .indexed)
+        #expect(nas.lookups == ["Library/Trip"])
+    }
+
+    @Test func checkingADeletedFolderFindsItMissing() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Trip")
+        library.nas.addFile("Library/Trip/a.jpg")
+        try await library.indexEverything()
+        library.nas.remove("Library/Trip")
+
+        let report = try await library.indexer.rescanFolder(library.folder("Library/Trip").id)
+
+        #expect(report.isFolderMissing)
+        #expect(report.itemsChanged)
+        #expect(report.subfoldersChanged)
+        #expect(try library.missingPaths() == ["Library/Trip", "Library/Trip/a.jpg"])
+    }
+
+    @Test func rootFolderIsNeverMissing() async throws {
+        let library = try Library()
+        try await library.indexEverything()
+        let root = library.catalog.root
+        library.nas.failListing(of: "Library", .notFound)
+
+        let disconnected = IndexingError.volumeDisconnected(folderID: root.id)
+        await #expect(throws: disconnected) { try await library.indexer.rescanFolder(root.id) }
+        await #expect(throws: disconnected) { try await library.indexEverything() }
+        #expect(try library.missingPaths().isEmpty)
+        #expect(library.nas.lookups.isEmpty)
+    }
+
+    // MARK: - Not trusting the NAS
+
+    @Test(arguments: FolderCheck.allCases)
+    func wronglyEmptyListingMarksNothing(check: FolderCheck) async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Trip")
+        library.nas.addFile("Library/a.jpg")
+        library.nas.addFile("Library/Trip/b.jpg")
+        try await library.indexEverything()
+        let before = try library.entries()
+
+        library.nas.listAsEmpty("Library")
+        library.nas.listAsEmpty("Library/Trip")
+        try await library.run(check)
+
+        #expect(try library.entries() == before)
+        #expect(try library.database.folders().allSatisfy { $0.indexState == .indexed })
+        #expect(library.nas.lookups.contains("Library/Trip/b.jpg"))
+    }
+
+    enum OutageStart: CaseIterable, Sendable {
+        case beforeTheLookups
+        case duringTheLookups
+        case afterTheLookups
+    }
+
+    /// The NAS says that nothing is there during the outage. The listing is
+    /// empty, so all three names are looked up.
+    @Test(arguments: FolderCheck.allCases, OutageStart.allCases)
+    func outageIsADisconnectAndMarksNothing(check: FolderCheck, start: OutageStart) async throws {
+        let library = try Library()
+        let nas = library.nas
+        nas.addFolders("Library/Trip")
+        nas.addFile("Library/Trip/a.jpg")
+        nas.addFile("Library/Trip/b.jpg")
+        nas.addFile("Library/Trip/c.jpg")
+        try await library.indexEverything()
+        let before = try library.entries()
+        nas.listAsEmpty("Library/Trip")
+        switch start {
+        case .beforeTheLookups:
+            nas.setAfterListing { if $0 == "Library/Trip" { nas.setConnected(false) } }
+        case .duringTheLookups:
+            nas.setBeforeLookup { if $0.hasSuffix("b.jpg") { nas.setConnected(false) } }
+        case .afterTheLookups:
+            // The files are gone, but the check afterwards can't confirm it.
+            for name in ["a", "b", "c"] {
+                nas.remove("Library/Trip/\(name).jpg")
+            }
+            nas.setBeforeLookup { if $0.hasSuffix("c.jpg") { nas.setConnected(false) } }
+        }
+
+        await #expect(throws: IndexingError.volumeDisconnected(
+            folderID: try library.folder("Library/Trip").id
+        )) {
+            try await library.run(check)
+        }
+
+        #expect(try library.entries() == before)
+        #expect(nas.lookups.count == (start == .beforeTheLookups ? 0 : 3))
+    }
+
+    @Test(arguments: FolderCheck.allCases, [FileSystemError.permissionDenied, .ioFailure(5), .notDirectory])
+    func lookupThatFailsMarksNothing(check: FolderCheck, error: FileSystemError) async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Trip")
+        library.nas.addFile("Library/a.jpg")
+        library.nas.addFile("Library/b.jpg")
+        try await library.indexEverything()
+        for path in ["Library/Trip", "Library/a.jpg", "Library/b.jpg"] {
+            library.nas.remove(path)
+        }
+        library.nas.failLookup(of: "Library/Trip", error)
+        library.nas.failLookup(of: "Library/a.jpg", error)
+
+        func checkRootFolder() async throws {
+            switch check {
+            case .indexJob: try await library.indexEverything()
+            case .rescan: _ = try await library.indexer.rescanFolder(library.catalog.root.id)
+            }
+        }
+        try await checkRootFolder()
+
+        #expect(try library.missingPaths() == ["Library/b.jpg"])
+        #expect(try library.database.activeIndexJob() == nil)
+        // The job also tried to read `Trip`, and nobody can tell why it failed.
+        #expect(try library.folder("Library/Trip").failure
+            == (check == .indexJob ? .unreadable : nil))
+
+        library.nas.failLookup(of: "Library/Trip", nil)
+        library.nas.failLookup(of: "Library/a.jpg", nil)
+        try await checkRootFolder()
+        #expect(try library.missingPaths() == ["Library/Trip", "Library/a.jpg", "Library/b.jpg"])
+    }
+
+    /// During a stall every lookup could take a minute, so the first error must
+    /// be enough. Some errors mean a disconnect even if the check would pass.
+    @Test(arguments: FolderCheck.allCases, [FileSystemError.permissionDenied, .unavailable])
+    func disconnectEndsTheLookupsAtOnce(check: FolderCheck, error: FileSystemError) async throws {
+        let library = try Library()
+        let nas = library.nas
+        nas.addFile("Library/a.jpg")
+        nas.addFile("Library/b.jpg")
+        try await library.indexEverything()
+        nas.remove("Library/a.jpg")
+        nas.remove("Library/b.jpg")
+        nas.failLookup(of: "Library/a.jpg", error)
+        nas.setBeforeLookup { _ in nas.setConnected(error == .unavailable) }
+
+        await #expect(throws: IndexingError.volumeDisconnected(folderID: library.catalog.root.id)) {
+            try await library.run(check)
+        }
+
+        #expect(nas.lookups == ["Library/a.jpg"])
+        #expect(try library.missingPaths().isEmpty)
+    }
+
+    /// The connection may have dropped and recovered meanwhile.
+    @Test(arguments: FolderCheck.allCases, [Int64(5_000), 5_001])
+    func lookupThatTakesTooLongMarksNothing(check: FolderCheck, duration: Int64) async throws {
+        let library = try Library()
+        library.nas.addFile("Library/a.jpg")
+        try await library.indexEverything()
+        library.nas.remove("Library/a.jpg")
+        library.nas.setBeforeLookup { [clock = library.clock] _ in clock.advance(by: duration) }
+
+        try await library.run(check)
+
+        #expect(try library.item("Library/a.jpg").isMissing == (duration == 5_000))
+    }
+
+    @Test(arguments: FolderCheck.allCases)
+    func lookupWithoutAnAnswerMarksNothing(check: FolderCheck) async throws {
+        let library = try Library()
+        let stall = StalledReads()
+        defer { stall.open() }
+        library.nas.addFile("Library/a.jpg")
+        try await library.indexEverything()
+        library.nas.remove("Library/a.jpg")
+        library.nas.setBeforeLookup { _ in try? stall.block() }
+
+        let run = Task { try await library.run(check) }
+        try await stall.waitForBlocked(1)
+        library.timeLimit.pass()
+        try await run.value
+
+        #expect(stall.blockedCount == 1)
+        #expect(try library.missingPaths().isEmpty)
+    }
+
+    @Test(arguments: FolderCheck.allCases)
+    func pausingDuringTheLookupsMarksNothing(check: FolderCheck) async throws {
+        let library = try Library()
+        let stall = StalledReads()
+        defer { stall.open() }
+        library.nas.addFile("Library/a.jpg")
+        library.nas.addFile("Library/b.jpg")
+        try await library.indexEverything()
+        library.nas.remove("Library/a.jpg")
+        library.nas.remove("Library/b.jpg")
+        library.nas.setBeforeLookup { if $0.hasSuffix("b.jpg") { try? stall.block() } }
+
+        let run = Task { try await library.run(check) }
+        try await stall.waitForBlocked(1)
+        run.cancel()
+        await #expect(throws: CancellationError.self) { try await run.value }
+
+        #expect(stall.blockedCount == 1)
+        #expect(try library.missingPaths().isEmpty)
+        #expect(try library.database.activeIndexJob()?.status == (check == .indexJob ? .interrupted : nil))
+        stall.open()
+        try await waitUntil { stall.allEnded }
+        #expect(try library.missingPaths().isEmpty)
+
+        // Resuming finds out what the pause left open.
+        if check == .indexJob {
+            _ = try await library.indexer.runNextJob()
+            #expect(try library.missingPaths() == ["Library/a.jpg", "Library/b.jpg"])
+        }
+    }
+
+    /// The other photo is still listed, so the check can read that one.
+    @Test(arguments: FolderCheck.allCases)
+    func photoIsMissingEvenIfNoOtherFolderHasAny(check: FolderCheck) async throws {
+        let library = try Library()
+        library.nas.remove("Library/Other")
+        library.nas.addFile("Library/a.jpg")
+        library.nas.addFile("Library/b.jpg")
+        try await library.indexEverything()
+
+        library.nas.remove("Library/a.jpg")
+        try await library.run(check)
+
+        #expect(try library.missingPaths() == ["Library/a.jpg"])
+    }
+
+    /// The connection check has no file to read, so nothing can be confirmed.
+    @Test(arguments: FolderCheck.allCases)
+    func onlyPhotoOfTheLibraryStaysWhenItIsDeleted(check: FolderCheck) async throws {
+        let library = try Library()
+        library.nas.remove("Library/Other")
+        library.nas.addFile("Library/a.jpg")
+        try await library.indexEverything()
+
+        library.nas.remove("Library/a.jpg")
+        try await library.run(check)
+
+        #expect(try library.missingPaths().isEmpty)
+        #expect(library.nas.lookups.isEmpty)
+        #expect(try library.folder("Library").indexState == .indexed)
+    }
+
+    @Test func deletedFolderFailsWhileNothingIsIndexed() async throws {
+        let library = try Library()
+        library.nas.remove("Library/Other")
+        library.nas.addFolders("Library/Trip")
+        library.nas.setAfterListing { [nas = library.nas] _ in nas.remove("Library/Trip") }
+
+        try await library.indexEverything()
+
+        #expect(try library.folder("Library/Trip").failure == .unreadable)
+        #expect(try library.missingPaths().isEmpty)
+    }
+
+    /// Reading any of the deleted photos would look like a disconnect.
+    @Test(arguments: FolderCheck.allCases)
+    func connectionCheckDoesNotReadWhatWasDeleted(check: FolderCheck) async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Big")
+        for number in 1...300 {
+            library.nas.addFile("Library/\(number).jpg")
+            library.nas.addFile("Library/Big/\(number).jpg")
+        }
+        try await library.indexEverything()
+        for number in 1...300 {
+            library.nas.remove("Library/\(number).jpg")
+        }
+        library.nas.remove("Library/Big")
+
+        try await library.run(check)
+
+        #expect(try library.missingPaths().count == 601)
+    }
+
+    // MARK: - Coming back
+
+    @Test(arguments: FolderCheck.allCases)
+    func newPhotoWithARepeatedNameGetsItsOwnItem(check: FolderCheck) async throws {
+        let library = try Library()
+        let path = "Library/IMG_0001.JPG"
+        library.nas.addFile(path, size: 100, modified: 1_000)
+        try await library.indexEverything()
+        try library.label(path)
+        let old = try library.item(path)
+        library.nas.remove(path)
+        try await library.run(check)
+
+        library.nas.addFile(path, size: 200, modified: 9_000, content: "b")
+        try await library.run(check)
+
+        let both = try library.items(path)
+        #expect(both.map(\.isMissing) == [true, false])
+        #expect(both.first?.id == old.id)
+        #expect(both.map(\.colorLabel) == [.red, nil])
+        #expect(both.map(\.fileSize) == [100, 200])
+
+        // The old photo is back, so the file of the new one is gone.
+        let lookups = library.nas.lookups.count
+        library.nas.addFile(path, size: 100, modified: 1_000)
+        try await library.run(check)
+
+        let swapped = try library.items(path)
+        #expect(swapped.map(\.id) == both.map(\.id))
+        #expect(swapped.map(\.isMissing) == [false, true])
+        #expect(swapped.map(\.colorLabel) == [.red, nil])
+        #expect(swapped.map(\.fileSize) == [100, 200])
+        #expect(library.nas.lookups.count == lookups)
+    }
+
+    @Test(arguments: FolderCheck.allCases, [Int64(1_999), 2_000])
+    func onlyWholeSecondsOfTheModificationTimeCount(check: FolderCheck, modified: Int64) async throws {
+        let library = try Library()
+        library.nas.addFile("Library/a.jpg", modified: 1_000)
+        try await library.indexEverything()
+        library.nas.remove("Library/a.jpg")
+        try await library.run(check)
+
+        library.nas.addFile("Library/a.jpg", modified: modified)
+        try await library.run(check)
+
+        #expect(try library.items("Library/a.jpg").map(\.isMissing)
+            == (modified == 1_999 ? [false] : [true, false]))
+    }
+
+    @Test(arguments: FolderCheck.allCases)
+    func folderComesBackWithChangedContents(check: FolderCheck) async throws {
+        let library = try Library()
+        let nas = library.nas
+        nas.addFolders("Library/Trip", "Library/Trip/Day", "Library/Trip/Night")
+        nas.addFile("Library/Trip/same.jpg")
+        nas.addFile("Library/Trip/changed.jpg")
+        nas.addFile("Library/Trip/deleted.jpg")
+        nas.addFile("Library/Trip/Night/a.jpg")
+        try await library.indexEverything()
+        for path in ["Library/Trip", "Library/Trip/same.jpg", "Library/Trip/changed.jpg"] {
+            try library.label(path)
+        }
+        nas.remove("Library/Trip")
+        try await library.run(check)
+
+        nas.addFolders("Library/Trip", "Library/Trip/Night")
+        nas.addFile("Library/Trip/same.jpg")
+        nas.addFile("Library/Trip/changed.jpg", size: 200, content: "b")
+        nas.addFile("Library/Trip/new.jpg", content: "c")
+        nas.addFile("Library/Trip/Night/a.jpg")
+        try await library.run(check)
+
+        #expect(try library.folder("Library/Trip").indexState == .indexed)
+        #expect(try library.folder("Library/Trip").colorLabel == .red)
+        #expect(try library.item("Library/Trip/same.jpg").colorLabel == .red)
+        #expect(try !library.item("Library/Trip/new.jpg").isMissing)
+        #expect(try !library.item("Library/Trip/Night/a.jpg").isMissing)
+        let changed = try library.items("Library/Trip/changed.jpg")
+        #expect(changed.map(\.isMissing) == [true, false])
+        #expect(changed.map(\.colorLabel) == [.red, nil])
+        #expect(try Set(library.missingPaths()) == [
+            "Library/Trip/Day", "Library/Trip/changed.jpg", "Library/Trip/deleted.jpg",
+        ])
+    }
+
+    /// Opening the parent lists it, which is enough.
+    @Test func openingTheParentBringsAFolderBack() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Trip", "Library/Trip/Day")
+        library.nas.addFile("Library/Trip/Day/a.jpg")
+        try await library.indexEverything()
+        let checkedAt = try library.folder("Library/Trip").lastCheckedAt
+        library.nas.move("Library/Trip", to: "Elsewhere")
+        _ = try await library.indexer.rescanFolder(library.catalog.root.id)
+        #expect(try library.missingPaths().count == 3)
+
+        library.clock.advance(by: 1_000)
+        library.nas.move("Elsewhere", to: "Library/Trip")
+        let report = try await library.indexer.rescanFolder(library.catalog.root.id)
+
+        #expect(report.updatedSubfolderCount == 1)
+        #expect(try library.missingPaths().isEmpty)
+        #expect(try library.database.folders().allSatisfy { $0.indexState == .indexed })
+        #expect(try library.folder("Library/Trip").lastCheckedAt == checkedAt)
+    }
+
+    /// Nothing lists the parent here, because it was never indexed.
+    @Test func scheduledRescanLooksUpFoldersWhoseParentIsNotIndexed() async throws {
+        let library = try Library()
+        let nas = library.nas
+        nas.addFolders("Library/Trips", "Library/Trips/Day", "Library/Trips/Day/Deep", "Library/Trips/Gone")
+        nas.addFile("Library/Trips/Day/Deep/a.jpg")
+        try await library.indexEverything()
+        let database = library.database
+        let deep = try library.folder("Library/Trips/Day/Deep")
+        try database.write { db in
+            try db.execute(sql: """
+                UPDATE folders SET index_state = 'notIndexed', last_checked_at = NULL
+                WHERE display_name IN ('Trips', 'Day')
+                """)
+        }
+        let trips = try library.folder("Library/Trips")
+        _ = try database.markFolderMissing(folderID: trips.id)
+        nas.remove("Library/Trips/Gone")
+
+        try await library.indexer.rescanMissingFolders()
+
+        // `Gone` was looked up once, and nothing inside a missing folder was.
+        #expect(Set(nas.lookups) == [
+            "Library/Trips", "Library/Trips/Day", "Library/Trips/Gone", "Library/Trips/Day/Deep",
+        ])
+        #expect(nas.lookups.count == 4)
+        #expect(try library.missingPaths() == ["Library/Trips/Gone"])
+        #expect(try library.folder("Library/Trips").indexState == .notIndexed)
+        #expect(try database.folder(id: deep.id)?.indexState == .indexed)
+
+        nas.remove("Library/Trips")
+        _ = try database.markFolderMissing(folderID: trips.id)
+        try await library.indexer.rescanMissingFolders()
+        #expect(nas.lookups.count == 5)
+    }
+
+    @Test func returnedFolderThatFailsDoesNotHoldUpTheOthers() async throws {
+        let library = try Library()
+        let nas = library.nas
+        nas.addFolders("Library/A", "Library/B", "Library/C")
+        for name in ["A", "B", "C"] {
+            nas.addFile("Library/\(name)/a.jpg")
+        }
+        try await library.indexEverything()
+        for name in ["A", "B", "C"] {
+            _ = try library.database.markFolderMissing(folderID: library.folder("Library/" + name).id)
+        }
+        nas.failListing(of: "Library/B", .permissionDenied)
+
+        try await library.indexer.rescanMissingFolders()
+
+        #expect(try library.folder("Library/A").indexState == .indexed)
+        #expect(try library.folder("Library/B").indexState == .stale)
+        #expect(try library.folder("Library/C").indexState == .indexed)
+        #expect(try library.missingPaths() == ["Library/B/a.jpg"])
+    }
+
+    @Test func lookingForMissingFoldersDuringAnOutageIsADisconnect() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Trip")
+        try await library.indexEverything()
+        let trip = try library.folder("Library/Trip")
+        _ = try library.database.markFolderMissing(folderID: trip.id)
+        library.nas.failLookup(of: "Library/Trip", .permissionDenied)
+        library.nas.setConnected(false)
+
+        await #expect(throws: IndexingError.volumeDisconnected(folderID: trip.id)) {
+            try await library.indexer.rescanMissingFolders()
+        }
+        #expect(try library.folder("Library/Trip").isMissing)
+    }
+
+    // MARK: - Index jobs and rescans
+
+    @Test func indexJobAndRescanGiveTheSameResult() async throws {
+        var results: [[Entry]] = []
+        for check in FolderCheck.allCases {
+            let library = try Library()
+            let nas = library.nas
+            nas.addFolders("Library/Trip", "Library/Trip/Day", "Library/Back")
+            nas.addFile("Library/Trip/a.jpg")
+            nas.addFile("Library/Trip/b.jpg")
+            nas.addFile("Library/Trip/Day/c.jpg")
+            nas.addFile("Library/Back/d.jpg")
+            nas.addFile("Library/e.jpg")
+            nas.addFile("Library/f.jpg")
+            try await library.indexEverything()
+            let knownIDs = try Set(library.allItems().map(\.id))
+            nas.move("Library/Back", to: "Elsewhere")
+            nas.remove("Library/e.jpg")
+            try await library.run(check)
+
+            nas.move("Elsewhere", to: "Library/Back")
+            nas.addFile("Library/e.jpg", size: 300, content: "e")
+            nas.remove("Library/f.jpg")
+            nas.remove("Library/Trip/b.jpg")
+            nas.remove("Library/Trip/Day")
+            try await library.run(check)
+            // Only the job also uses up random keys and IDs for photos it
+            // knows, so those of new ones differ.
+            results.append(try library.entries().map { entry in
+                var entry = entry
+                entry.randomKey = nil
+                if entry.size != nil, !knownIDs.contains(entry.id) {
+                    entry.id = 0
+                }
+                return entry
+            })
+        }
+        #expect(results.first == results.last)
+        #expect(results.first?.filter(\.isMissing).map(\.path) == [
+            "Library/Trip/Day", "Library/e.jpg", "Library/f.jpg",
+            "Library/Trip/b.jpg", "Library/Trip/Day/c.jpg",
+        ])
+    }
+
+    // MARK: - Renamed files
+
+    /// The old name may still be there, so the new file could be a copy.
+    @Test func renamedFileIsRecognizedOnceItsOldNameCanBeLookedUp() async throws {
+        let library = try Library()
+        library.nas.addFile("Library/old.jpg", content: "b")
+        try await library.indexEverything()
+        try await library.rescanEverything()
+        try library.label("Library/old.jpg")
+        let id = try library.item("Library/old.jpg").id
+        library.nas.move("Library/old.jpg", to: "Library/new.jpg")
+        library.nas.failLookup(of: "Library/old.jpg", .permissionDenied)
+
+        try await library.rescanEverything()
+        #expect(try !library.item("Library/old.jpg").isMissing)
+        #expect(try library.item("Library/new.jpg").isProvisional)
+
+        library.nas.failLookup(of: "Library/old.jpg", nil)
+        try await library.rescanEverything()
+        #expect(try library.items("Library/old.jpg").isEmpty)
+        let renamed = try library.item("Library/new.jpg")
+        #expect(renamed.id == id)
+        #expect(renamed.colorLabel == .red)
+    }
+
+    /// The old photo takes its name back, and the one that had it meanwhile was
+    /// renamed at the same time.
+    @Test func replacedPhotoIsRecognizedUnderItsNewName() async throws {
+        let library = try Library()
+        let nas = library.nas
+        nas.addFile("Library/a.jpg", content: "b")
+        try await library.indexEverything()
+        nas.remove("Library/a.jpg")
+        try await library.rescanEverything()
+        nas.addFile("Library/a.jpg", size: 200, content: "c")
+        try await library.rescanEverything()
+        let both = try library.items("Library/a.jpg").map(\.id)
+        #expect(both.count == 2)
+
+        nas.move("Library/a.jpg", to: "Library/new.jpg")
+        nas.addFile("Library/a.jpg", content: "b")
+        try await library.rescanEverything()
+
+        #expect(try [library.item("Library/a.jpg").id, library.item("Library/new.jpg").id] == both)
+        #expect(try library.missingPaths().isEmpty)
+    }
+
+    /// A photo that was gone comes back with another modification time, or under
+    /// the name of another missing one.
+    @Test(arguments: ["Library/old.jpg", "Library/other.jpg"])
+    func missingPhotoIsRecognizedByItsContentUnderATakenName(newPath: String) async throws {
+        let library = try Library()
+        library.nas.addFile("Library/old.jpg", content: "b")
+        library.nas.addFile("Library/other.jpg", size: 200, content: "c")
+        try await library.indexEverything()
+        try await library.rescanEverything()
+        let id = try library.item("Library/old.jpg").id
+        library.nas.remove("Library/old.jpg")
+        library.nas.remove("Library/other.jpg")
+        try await library.rescanEverything()
+
+        library.nas.addFile(newPath, modified: 77_000, content: "b")
+        try await library.rescanEverything()
+
+        let present = try library.items(newPath).filter { !$0.isMissing }
+        #expect(present.map(\.id) == [id])
+        #expect(try library.missingPaths() == ["Library/other.jpg"])
+    }
+}

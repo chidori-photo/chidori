@@ -97,6 +97,11 @@ public struct LocalFileSystem: FileSystem, Sendable {
         return entries
     }
 
+    /// Looks up one name. Not done yet (#108).
+    public func entryKind(atPath path: String) throws -> FileEntryKind? {
+        nil
+    }
+
     private static func kind(from values: URLResourceValues) -> FileEntryKind? {
         if values.isSymbolicLink == true {
             return .symlink

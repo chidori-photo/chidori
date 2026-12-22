@@ -51,6 +51,7 @@ enum PreviewFixtures {
         case videos
         case archive
         case emptyFolder
+        case missingFolder
     }
 
     // MARK: - Models
@@ -388,6 +389,7 @@ enum PreviewFixtures {
         case .videos: path = "Library/Videos"
         case .archive: path = "Library/Archive"
         case .emptyFolder: path = "Library/Photos/2024"
+        case .missingFolder: path = "Library/Old Trips"
         }
         return rows.first(where: { $0.folder.path.displayPath == path })?.folder.id
     }
@@ -509,6 +511,14 @@ enum PreviewFixtures {
                 path: try RelativePath("Library/Archive"),
                 indexState: .notIndexed
             )
+            let oldTrips = try database.upsertFolder(
+                volumeID: root.volumeID,
+                parentID: root.id,
+                path: try RelativePath("Library/Old Trips"),
+                indexState: .indexed
+            )
+            _ = try database.setFolderColorLabel(folderID: oldTrips.id, label: .green)
+            _ = try database.markFolderMissing(folderID: oldTrips.id)
         }
 
         let photoMetadata = try PhotoMetadata(
@@ -801,6 +811,10 @@ private struct PreviewFolderLocationResolver: FolderLocationResolver {
 private struct PreviewFileSystem: FileSystem {
     func listDirectory(atPath path: String) throws -> [FileEntry] {
         []
+    }
+
+    func entryKind(atPath path: String) throws -> FileEntryKind? {
+        nil
     }
 }
 

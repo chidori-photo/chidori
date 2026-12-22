@@ -64,9 +64,10 @@ extension CatalogDatabase {
     /// one without permission would look like a disconnect every time.
     public func presentItemPath(
         near randomKey: RandomKey,
-        outside folder: RelativePath?
+        outside folders: [RelativePath],
+        notDirectlyIn folderID: Int64?
     ) throws -> RelativePath? {
-        let excludedPrefix = folder.map { $0.canonicalKey + "/" }
+        let excludedPrefix = folders.first.map { $0.canonicalKey + "/" }
         do {
             return try dbQueue.read { db in
                 // Start again from the lowest key when there is none above.

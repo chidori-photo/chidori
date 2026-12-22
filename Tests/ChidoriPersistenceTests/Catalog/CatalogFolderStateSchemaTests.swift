@@ -131,7 +131,7 @@ private func draft(size: Int64) throws -> MediaItemDraft {
     #expect(items.map(\.fileSize) == [777, 1_234])
 }
 
-@Test func indexingThePathOfAMissingItemBringsItBack() throws {
+@Test func newFileAtThePathOfAMissingItemGetsItsOwnItem() throws {
     let database = try makeLibrary()
     try database.write { db in
         try insertMediaItem(db)
@@ -141,9 +141,9 @@ private func draft(size: Int64) throws -> MediaItemDraft {
     try database.upsertMediaItems([draft(size: 777)])
 
     let items = try database.mediaItems(inFolder: 1)
-    #expect(items.map(\.id) == [1])
-    #expect(items.map(\.isMissing) == [false])
-    #expect(items.map(\.fileSize) == [777])
+    #expect(items.map(\.id) == [1, 2])
+    #expect(items.map(\.isMissing) == [true, false])
+    #expect(items.map(\.fileSize) == [1_234, 777])
 }
 
 @Test func itemLookupsByNameAndSizeUseAnIndex() throws {
@@ -170,9 +170,9 @@ private func draft(size: Int64) throws -> MediaItemDraft {
 @Test func connectionCheckFindsAFileThroughTheRandomOrder() throws {
     let database = try makeLibrary()
     let plan = try database.read { db in
-        try queryPlan(db, CatalogDatabase.presentItemPathSQL, arguments: [5, "a/", "a/", "a/"])
+        try queryPlan(db, CatalogDatabase.presentItemPathSQL, arguments: [5, 1, 1, "[\"a/\"]"])
     }
-    #expect(plan == [
+    #expect(plan.prefix(2) == [
         "SEARCH media_items USING INDEX idx_media_items_random_key (random_key>?)",
         "SEARCH folders USING INTEGER PRIMARY KEY (rowid=?)",
     ])

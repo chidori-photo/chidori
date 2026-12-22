@@ -18,7 +18,7 @@ public struct Folder: Hashable, Sendable {
     /// Why the last attempt to read the folder failed, or nil if it didn't.
     public private(set) var failure: FolderFailure?
     /// Whether the folder is gone from the NAS.
-    public let isMissing: Bool
+    public private(set) var isMissing: Bool
     /// A second name for this folder in its parent's last listing, which differs
     /// only by case or Unicode form. Nil if there was just one.
     public private(set) var otherName: String?
@@ -108,6 +108,12 @@ public struct Folder: Hashable, Sendable {
     public mutating func stopIndexing(hasItems: Bool) throws {
         try transitionIndexState(to: hasItems || lastCheckedAt != nil ? .stale : .notIndexed)
     }
+
+    /// Records that the folder is gone from the NAS. Not done yet (#108).
+    public mutating func markMissing(hasItems: Bool) throws {}
+
+    /// Records that the folder is on the NAS again. Not done yet (#108).
+    public mutating func markFound() {}
 
     /// Records why indexing couldn't read the folder and stops indexing it.
     public mutating func failIndexing(_ failure: FolderFailure, hasItems: Bool) throws {

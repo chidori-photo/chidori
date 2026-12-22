@@ -64,6 +64,9 @@ extension CatalogIndexer {
         }
     }
 
+    /// Looks for the missing folders on the NAS again. Not done yet (#108).
+    public func rescanMissingFolders(policy: RescanPolicy = .scheduled) async throws {}
+
     private struct RescanDiskItem {
         let listed: ListedEntry
         let fileSize: Int64
@@ -362,7 +365,8 @@ extension CatalogIndexer {
             newlyMissingItemCount: newlyMissingIDs.count - adoptedNewlyMissing,
             adoptedRenameMoveCount: adopted,
             addedSubfolderCount: addedSubfolders,
-            updatedSubfolderCount: updatedSubfolders
+            updatedSubfolderCount: updatedSubfolders,
+            missingSubfolderCount: 0
         )
     }
 

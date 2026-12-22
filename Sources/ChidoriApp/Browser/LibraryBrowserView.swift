@@ -9,10 +9,7 @@ enum LibraryFolderOutline {
                 id: row.folder.id,
                 parentID: row.folder.parentID,
                 title: row.folder.displayName,
-                detail: ColorLabelText.folderDetail(
-                    indexState: row.folder.indexState,
-                    label: row.folder.colorLabel
-                )
+                detail: ColorLabelText.folderDetail(row.folder)
             )
         })
     }
@@ -103,7 +100,7 @@ struct FolderContentsView: View {
                     partialCoverageBanner
                     stateNotice(contents.folder.indexState)
                     activeJobNotice(for: contents.folder.indexState)
-                    if contents.folder.indexState != .notIndexed {
+                    if Self.showsItems(of: contents) {
                         itemList(contents)
                     }
                 }
@@ -125,6 +122,15 @@ struct FolderContentsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+    }
+
+    /// A folder that was never indexed isn't shown as an empty one.
+    static func showsItems(of contents: FolderContents) -> Bool {
+        contents.folder.indexState != .notIndexed
+    }
+
+    static func canIndex(_ folder: Folder) -> Bool {
+        folder.indexState != .indexing
     }
 
     private func browserErrorBanner(_ error: AppModel.BrowserError) -> some View {
@@ -212,7 +218,7 @@ struct FolderContentsView: View {
                 }
             )
             FolderSortMenu(model: model)
-            if contents.folder.indexState != .indexing {
+            if Self.canIndex(contents.folder) {
                 let actionTitle = contents.folder.indexState == .notIndexed
                     ? "Index Folder"
                     : "Reindex Folder"

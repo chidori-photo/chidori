@@ -353,6 +353,11 @@ extension CatalogDatabase {
         }
     }
 
+    /// Marks a folder and everything inside it missing. Not done yet (#108).
+    public func markFolderMissing(folderID: Int64) throws -> Set<Int64> {
+        []
+    }
+
     /// Marks a folder stale through the legal state table (for example after
     /// a failed rescan or detected external change).
     public func markFolderStale(folderID: Int64) throws -> Folder {

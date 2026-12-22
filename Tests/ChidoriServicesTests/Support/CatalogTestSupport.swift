@@ -9,8 +9,6 @@ import ChidoriServices
 /// Test-only helper for adding folders directly to either catalog adapter.
 protocol FolderTestSeeding {
     func seedFolder(parentID: Int64?, path: String, indexState: IndexState) throws -> Folder
-    /// Marks a folder missing. Nothing in the app does this yet (#108).
-    func markFolderMissing(_ folderID: Int64) throws
 }
 
 
@@ -46,15 +44,6 @@ extension CatalogDatabase: MediaTestSeeding {
 }
 
 extension CatalogDatabase: FolderTestSeeding {
-    func markFolderMissing(_ folderID: Int64) throws {
-        try write { db in
-            try db.execute(
-                sql: "UPDATE folders SET is_missing = 1 WHERE id = ?",
-                arguments: [folderID]
-            )
-        }
-    }
-
     func seedFolder(parentID: Int64?, path: String, indexState: IndexState) throws -> Folder {
         let relative = try RelativePath(path)
         return try write { db in

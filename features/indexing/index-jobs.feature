@@ -40,6 +40,7 @@ Feature: Persisted resumable index jobs
   @services
   Scenario: Bad folders don't keep the others from being indexed
     Given one folder I have no permission for, one damaged folder and one that was just deleted
+    And no photo has been indexed yet
     When I index everything
     Then every other folder is indexed and indexing completes
     And I see which three folders couldn't be read, and why

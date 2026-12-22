@@ -317,9 +317,11 @@ struct BadFolderTests {
 
         _ = try #require(try await indexer.runNextJob())
 
-        #expect(try failures() == ["B": .unreadable])
-        #expect(connection.readPaths.count == 2)
-        #expect(connection.readPaths.last == absolute("Library/Other/other.jpg"))
+        #expect(try folder("B").isMissing)
+        #expect(try failures().isEmpty)
+        // The check after the lookup starts with the file that was there.
+        #expect(connection.readPaths.count == 3)
+        #expect(connection.readPaths.suffix(2).allSatisfy { $0 == absolute("Library/Other/other.jpg") })
     }
 
     /// A file that could never be read says nothing about the connection.
@@ -414,11 +416,11 @@ struct BadFolderTests {
         _ = try queueEverything(catalog)
         _ = try await indexer.runNextJob()
         let folderA = try folder("A")
-        fileSystem.fail(absolute("Library/A"), .notFound)
+        fileSystem.fail(absolute("Library/A"), .permissionDenied)
         connection.setResult(result)
 
         let expected: IndexingError = result == .succeeded
-            ? .fileSystemFailure(folderID: folderA.id, error: .notFound)
+            ? .fileSystemFailure(folderID: folderA.id, error: .permissionDenied)
             : .volumeDisconnected(folderID: folderA.id)
         await #expect(throws: expected) { try await indexer.rescanFolder(folderA.id) }
     }

@@ -11,6 +11,16 @@ Feature: Scheduled rescans
     And the disappeared file is shown as missing
 
   @ui
+  Scenario: Scheduled rescan finds deleted folders and those that are back
+    Given indexed folders, one of them with a subfolder
+    When that folder is deleted outside chidori and a scheduled rescan runs
+    Then the folder and its subfolder are shown as missing
+    And the other folders are still checked
+    When the folder is back and a scheduled rescan runs
+    Then it is shown as indexed again with its photos
+    And that works even if the folder above it isn't rescanned
+
+  @ui
   Scenario: Scheduled rescans run periodically while the shell is active
     Given an indexed folder with cataloged items
     When the scheduled rescan loop becomes due

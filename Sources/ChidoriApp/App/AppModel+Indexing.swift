@@ -180,7 +180,7 @@ extension AppModel {
                 return .volumeMismatch
             case .notUnderRoot:
                 return .notUnderRoot
-            case .noFoldersSelected, .rootFolderSelected:
+            case .noFoldersSelected, .rootFolderSelected, .folderMissing:
                 return .invalidSelection
             }
         }
