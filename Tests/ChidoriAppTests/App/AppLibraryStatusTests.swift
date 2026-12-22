@@ -1,4 +1,5 @@
-// Covers the status bar in features/indexing/indexing-flow.feature.
+// Covers the index status and the messages in features/indexing/indexing-flow.feature
+// and features/browsing/library-window.feature.
 #if DEBUG
 import AppKit
 import SwiftUI
@@ -43,6 +44,28 @@ private func status(
         isRescanning: isRescanning,
         selection: selection
     )
+}
+
+@Test func onlyStartingOrResumingIndexingStandsOut() throws {
+    // Something selected is left to index.
+    #expect(status(try coverage()).highlightedControl == .start(selection))
+    // Nothing is indexed and nothing selected, as after adding the root folder.
+    let fresh = LibraryStatus(
+        coverage: try coverage(indexed: 0), volume: .available, isIndexing: false, isRescanning: false
+    )
+    #expect(fresh.highlightedControl == .start(.chooseFolders))
+    for job in [IndexJobStatus.interrupted, .queued, .running] {
+        #expect(status(try coverage(job: job)).highlightedControl == .resume)
+    }
+
+    // Everything chosen is indexed.
+    let complete = LibraryStatus(
+        coverage: try coverage(notIndexed: 0), volume: .available, isIndexing: false, isRescanning: false
+    )
+    #expect(complete.controls == [.start(.checkForChanges)])
+    #expect(complete.highlightedControl == nil)
+    #expect(status(try coverage(job: .running), isIndexing: true).highlightedControl == nil)
+    #expect(status(try coverage(job: .interrupted), volume: .unavailable).highlightedControl == nil)
 }
 
 @Test func statusOffersWhatFitsTheMoment() throws {
@@ -167,6 +190,24 @@ private func report(_ folders: Int, _ media: Int, isResumed: Bool = false) -> In
     #expect(rescanning.more == idle.more)
 }
 
+@Test func aScheduledRescanCanBeStoppedAndDoesNotReplaceTheSuggestion() throws {
+    func status(_ coverage: IndexCoverage, selection: LibraryIndexAction?) -> LibraryStatus {
+        LibraryStatus(
+            coverage: coverage, volume: .available, isIndexing: false, isRescanning: true,
+            selection: selection, canStopRescan: true
+        )
+    }
+    let left = status(try coverage(), selection: selection)
+    #expect(left.controls == [.start(selection), .stopRescan])
+    #expect(left.highlightedControl == .start(selection))
+    // With nothing left to index, it takes the place of Check for Changes.
+    let complete = status(try coverage(notIndexed: 0), selection: nil)
+    #expect(complete.controls == [.stopRescan])
+    #expect(complete.highlightedControl == nil)
+    #expect(status(try coverage(job: .interrupted), selection: selection).controls
+        == [.resume, .abandon, .stopRescan])
+}
+
 @Test func statusWithoutTheVolumeOffersToCheckAgain() throws {
     let idle = status(try coverage(), volume: .unavailable)
     #expect(idle.controls == [.checkVolume])
@@ -208,32 +249,105 @@ private func report(_ folders: Int, _ media: Int, isResumed: Bool = false) -> In
     }
 }
 
-/// The height the bar takes from the photos in the narrowest window.
+/// What the toolbar says below the folder's name.
+@Test func theSubtitleSaysWhatMattersMost() throws {
+    func subtitle(
+        job: IndexJobStatus? = nil, volume: VolumeAvailability = .available,
+        isIndexing: Bool = false, isRescanning: Bool = false, progress: IndexProgress? = nil,
+        includesSubfolders: Bool = false
+    ) throws -> String {
+        LibrarySummaryText.subtitle(
+            coverage: try coverage(job: job), volume: volume, isIndexing: isIndexing,
+            isRescanning: isRescanning, progress: progress, mark: .partlyIndexed,
+            includesSubfolders: includesSubfolders
+        )
+    }
+    #expect(try subtitle() == "Partly indexed")
+    #expect(try subtitle(includesSubfolders: true) == "Partly indexed · With subfolders")
+    #expect(try subtitle(isRescanning: true) == "Checking for changes")
+    #expect(try subtitle(job: .interrupted, isRescanning: true) == "Indexing paused")
+    #expect(try subtitle(job: .queued) == "Indexing queued")
+    // Left from a crash.
+    #expect(try subtitle(job: .running) == "Indexing didn't finish")
+    #expect(try subtitle(job: .interrupted, volume: .unavailable) == "Volume unavailable")
+
+    #expect(try subtitle(job: .running, isIndexing: true) == "Starting to index")
+    let progress = IndexProgress(finishedFolderCount: 1, foundFolderCount: 1_200, mediaCount: 3_400)
+    #expect(try subtitle(job: .running, isIndexing: true, progress: progress)
+        == "Indexing 1 of \(1_200.formatted()) folders")
+    let rest = IndexProgress(finishedFolderCount: 1, foundFolderCount: 2, mediaCount: 3, isResumed: true)
+    #expect(try subtitle(job: .running, isIndexing: true, progress: rest)
+        == "Indexing rest: 1 of 2")
+}
+
+/// The height that messages take from the photos next to the opened sidebar in
+/// the smallest window.
 @MainActor
-private func barHeight(_ model: AppModel) throws -> CGFloat {
+private func messageHeight(_ model: AppModel) throws -> CGFloat {
     let snapshot = try #require(model.currentSnapshot)
-    let bar = LibraryStatusBar(model: model, snapshot: snapshot, error: model.rootFolderError)
-    return NSHostingView(rootView: bar.frame(width: 720)).fittingSize.height
+    let messages = LibraryMessages(model: model, snapshot: snapshot).frame(width: 460)
+    return NSHostingView(rootView: VStack(spacing: 0) { messages }).fittingSize.height
 }
 
 @MainActor
-@Test func statusLeavesTheWindowToThePhotos() throws {
-    #expect(try barHeight(PreviewFixtures.makeNotIndexedModel()) <= 64)
-    #expect(try barHeight(PreviewFixtures.makeNotIndexedModel(volume: .unavailable)) <= 64)
-    #expect(try barHeight(PreviewFixtures.makeModel()) <= 64)
-    #expect(try barHeight(PreviewFixtures.makeIndexingModel()) <= 64)
-    // My own indexing can be started next to a paused automatic job.
-    #expect(try barHeight(PreviewFixtures.makeNotIndexedModel(
-        job: .interrupted, isAutomatic: true
-    )) <= 64)
-    // The longest text next to the widest buttons.
-    #expect(try barHeight(PreviewFixtures.makeNotIndexedModel(
-        volume: .unavailable, job: .running
-    )) <= 80)
-    // One more line for a problem.
-    #expect(try barHeight(PreviewFixtures.makeDisconnectedModel()) <= 112)
-    #expect(try barHeight(PreviewFixtures.makeFailedFoldersModel(
+@Test func messagesLeaveTheWindowToThePhotos() throws {
+    #expect(try messageHeight(PreviewFixtures.makeModel()) == 0)
+    // One line of its own for each problem, wrapped where it is long.
+    #expect(try messageHeight(PreviewFixtures.makeFailedFoldersModel()) <= 40)
+    #expect(try messageHeight(PreviewFixtures.makeIndexingModel()) <= 52)
+    #expect(try messageHeight(PreviewFixtures.makeDisconnectedModel()) <= 72)
+    #expect(try messageHeight(PreviewFixtures.makeFailedFoldersModel(
         nameConflicts: PreviewFixtures.nameConflicts()
-    )) <= 112)
+    )) <= 52)
+}
+
+@MainActor
+@Test func theDetailsSayWhatTheToolbarHasNoRoomFor() throws {
+    let model = PreviewFixtures.makeFailedFoldersModel(nameConflicts: PreviewFixtures.nameConflicts())
+    let snapshot = try #require(model.currentSnapshot)
+    let details = OffscreenWindow(LibraryDetails(model: model, snapshot: snapshot) { _ in })
+    defer { details.close() }
+    let texts = details.spokenNames(.staticText)
+    let expected = [
+        try #require(model.libraryStatus).text,
+        LibrarySummaryText.coverageDetails(try #require(snapshot.coverage)),
+        LibrarySummaryText.volumeText(.available),
+        "Library/Photos",
+        "Indexed · Red label",
+        "Library/Photos/beach.jpg",
+        "2 folders couldn't be read",
+        "3 names exist in two spellings",
+    ]
+    for text in expected {
+        #expect(texts.contains(text), "\(text)")
+    }
+    model.selectedItemID = nil
+    #expect(details.spokenNames(.staticText).contains("Nothing selected"))
+}
+
+/// The toolbar only says that it is missing.
+@MainActor
+@Test func aMessageSaysWhatToDoWithoutTheVolume() throws {
+    let model = PreviewFixtures.makeNotIndexedModel(volume: .unavailable, job: .interrupted)
+    model.indexingError = .volumeUnavailable
+    let window = OffscreenWindow(LibraryMessages(model: model, snapshot: try #require(model.currentSnapshot)))
+    defer { window.close() }
+    let texts = window.spokenNames(.staticText)
+    #expect(texts.contains("Indexing is paused. Mount the volume in Finder to resume it."))
+    // Not twice.
+    #expect(!texts.contains(AppModel.IndexingActionError.volumeUnavailable.userMessage))
+}
+
+/// Why a folder can't be indexed now only matters if something in it is left.
+@MainActor
+@Test func anIndexedFolderDoesNotSayThatItHasToWait() throws {
+    func texts(_ model: AppModel) throws -> [String] {
+        let window = OffscreenWindow(LibraryMessages(model: model, snapshot: try #require(model.currentSnapshot)))
+        defer { window.close() }
+        return window.spokenNames(.staticText)
+    }
+    let wait = LibrarySummaryText.waitForJobText(isIndexing: false, hasFailed: false)
+    #expect(try texts(PreviewFixtures.makeNotIndexedModel(job: .interrupted)).contains(wait))
+    #expect(try !texts(PreviewFixtures.makeDisconnectedModel()).contains(wait))
 }
 #endif

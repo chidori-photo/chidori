@@ -223,6 +223,7 @@ private func copyEnvironment(
     await model.performMediaItemAction(.openVideoExternally)
     #expect(model.mediaActionError == .playerUnavailable)
     #expect(model.mediaActionErrorSequence == 1)
+    #expect(model.mediaActionErrorItemName == library.video.displayName)
     #expect(performer.performed.count == 1)
 
     await model.performMediaItemAction(.openVideoExternally)

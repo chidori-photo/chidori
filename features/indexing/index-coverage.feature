@@ -17,16 +17,16 @@ Feature: Index coverage reporting
   Scenario: The status measures what I chose
     Given I chose a group of folders and it is indexed
     And other folders in the library aren't indexed
-    When I look at the status bar
-    Then it says that everything I chose is indexed
+    When I open the details
+    Then they say that everything I chose is indexed
     And an indexed folder shows no warning about other folders
-    And Details still shows how many folders aren't indexed
+    And they still show how many folders aren't indexed
 
   @ui
   Scenario: The status says when something I chose needs work
     Given I chose a group of folders
     When some of them are stale or not indexed yet
-    Then the status bar says how many of the chosen folders are indexed
+    Then the details say how many of the chosen folders are indexed
     And how many are stale
 
   @services

@@ -1,0 +1,301 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+import Testing
+import ChidoriDomain
+@testable import ChidoriApp
+
+/// The tests that lay out whole windows. That keeps the main thread busy, so they
+/// run one after another (`.serialized`). Otherwise tests that run at the same time
+/// could wait for it longer than they allow.
+@MainActor
+@Suite(.serialized)
+struct WindowTests {}
+
+/// SwiftUI describes what is in a `ScrollView` only once an assistive app has set this
+/// attribute, as VoiceOver does. It counts for this test process alone.
+@MainActor
+func describeScrolledContent() {
+    NSApplication.shared.accessibilitySetValue(
+        true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+    )
+}
+
+/// The whole app in a window that is never shown. The tests measure what SwiftUI
+/// and AppKit really lay out in it.
+@MainActor
+final class HostedApp {
+    /// The smallest size the app's window can get, without its toolbar.
+    static let smallest = NSSize(width: 720, height: 500)
+
+    let model: AppModel
+    let window: NSWindow
+
+    /// - Parameter size: The size of the window below its toolbar.
+    init(_ model: AppModel, size: NSSize = HostedApp.smallest) async {
+        self.model = model
+        window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            // SwiftUI's own windows also reach under their toolbar.
+            styleMask: [.titled, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        // Otherwise closing it would release it a second time.
+        window.isReleasedWhenClosed = false
+        // SwiftUI describes its controls to assistive apps only while one is
+        // running. This makes it do so here too.
+        describeScrolledContent()
+        let host = NSHostingView(
+            rootView: AppShellView(model: model).environment(\.accessibilityEnabled, true)
+        )
+        // Passes the title and the toolbar on to the window, which otherwise only
+        // SwiftUI's own windows show.
+        host.sceneBridgingOptions = .all
+        window.contentView = host
+        await settle()
+        await resize(to: size)
+    }
+
+    func close() {
+        window.close()
+    }
+
+    func resize(to size: NSSize) async {
+        let toolbar = window.frame.height - window.contentLayoutRect.height
+        window.setContentSize(NSSize(width: size.width, height: size.height + toolbar))
+        await settle()
+    }
+
+    /// Lets SwiftUI apply changes of the model and lay out the window.
+    func settle() async {
+        for _ in 0..<3 {
+            window.layoutIfNeeded()
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        window.layoutIfNeeded()
+    }
+
+    func select(_ name: String?) async throws {
+        let items = try #require(model.folderContents).items
+        model.selectItem(try name.map { name in
+            try #require(items.first { $0.displayName == name }).id
+        })
+        await settle()
+    }
+
+    /// Fills the open folder with this many photos.
+    func showPhotos(_ count: Int) async throws {
+        let contents = try #require(model.folderContents)
+        let photo = try #require(contents.items.first { $0.kind == .photo && !$0.isMissing })
+        let photos = try (1...count).map { number in
+            try MediaItem(
+                id: Int64(10_000 + number),
+                volumeID: photo.volumeID,
+                folderID: photo.folderID,
+                kind: .photo,
+                path: try RelativePath("\(contents.folder.path.displayPath)/photo-\(number).jpg"),
+                metadata: photo.metadata,
+                fileSize: 1,
+                modifiedAt: 1,
+                dateAdded: 1,
+                contentFingerprint: nil
+            )
+        }
+        model.folderContents = OpenFolderContents(
+            folder: contents.folder,
+            snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: photos.map(\.id)),
+            loadedItems: LoadedMediaItems(photos)
+        )
+        model.selectedItemID = nil
+        model.folderSnapshotRevision += 1
+        await settle()
+    }
+
+    // MARK: - Views
+
+    func views<V: NSView>(_ type: V.Type, in view: NSView? = nil) -> [V] {
+        guard let view = view ?? window.contentView else {
+            return []
+        }
+        return (view as? V).map { [$0] } ?? view.subviews.flatMap { views(type, in: $0) }
+    }
+
+    func splitView() throws -> NSSplitView {
+        try #require(views(NSSplitView.self).first)
+    }
+
+    func folderPaneWidth() throws -> CGFloat {
+        try #require(try splitView().arrangedSubviews.first).frame.width
+    }
+
+    func folderTree() throws -> NSOutlineView {
+        try #require(views(NSOutlineView.self).first)
+    }
+
+    /// What the sidebar's button, View > Hide Sidebar and its shortcut do.
+    ///
+    /// - Parameter start: Where the photos start once it has stopped sliding.
+    func toggleSidebar(photosStartAt start: CGFloat) async throws {
+        let controller = try #require(try splitView().delegate as? NSSplitViewController)
+        controller.toggleSidebar(nil)
+        await waitUntil { (try? self.gridFrame().minX) == start }
+        await settle()
+    }
+
+    var filmstrip: NSCollectionView? {
+        views(NSCollectionView.self).first { $0.accessibilityLabel() == "Filmstrip" }
+    }
+
+    func grid() throws -> NSCollectionView {
+        try #require(views(NSCollectionView.self).first {
+            $0.accessibilityLabel()?.hasPrefix("Items in") == true
+        })
+    }
+
+    /// The whole grid, including what scrolls under the toolbars.
+    func gridFrame() throws -> NSRect {
+        let scrollView = try #require(try grid().enclosingScrollView)
+        return scrollView.convert(scrollView.bounds, to: nil)
+    }
+
+    /// The part of the grid between the toolbars, in the window. It comes from
+    /// where the toolbars are and not from what the grid believes.
+    func uncoveredGridFrame() throws -> NSRect {
+        var frame = try gridFrame()
+        let top = min(frame.maxY, window.contentLayoutRect.maxY)
+        // The toolbar of the grid is as high as its controls and their glass.
+        if let sort = try menus()["Filename"] {
+            let bottom = window.convertFromScreen(sort).insetBy(dx: 0, dy: -9).maxY
+            frame.origin.y = max(frame.minY, bottom)
+        }
+        frame.size.height = top - frame.minY
+        return frame
+    }
+
+    /// Where a photo's whole cell is in the window, with its name.
+    func cellFrame(ofItem index: Int, in view: NSCollectionView? = nil) throws -> NSRect {
+        let view = try view ?? grid()
+        let cell = try #require(view.layoutAttributesForItem(at: IndexPath(item: index, section: 0)))
+        return view.convert(cell.frame, to: nil)
+    }
+
+    func showsWholeCell(ofItem index: Int) throws -> Bool {
+        try uncoveredGridFrame().contains(cellFrame(ofItem: index))
+    }
+
+    func showsFullRow() throws -> Bool {
+        try showsWholeCell(ofItem: 0)
+    }
+
+    /// Scrolls as far as the user can.
+    func scrollGrid(toEnd: Bool) async throws {
+        let scrollView = try #require(try grid().enclosingScrollView)
+        let clip = scrollView.contentView
+        var bounds = clip.bounds
+        bounds.origin.y = toEnd ? 1_000_000 : -1_000_000
+        clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+        scrollView.reflectScrolledClipView(clip)
+        await settle()
+    }
+
+    /// Scrolls the grid as the user does, and lets it note the topmost photo.
+    func scrollGrid(to y: CGFloat) throws {
+        let scrollView = try #require(try grid().enclosingScrollView)
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    /// The photos that are at least half in view, and how far below the window's
+    /// toolbar or the messages the first one is.
+    func photosInView() throws -> (range: ClosedRange<Int>, distance: CGFloat) {
+        let uncovered = try uncoveredGridFrame()
+        let photos = try grid().indexPathsForVisibleItems().map(\.item).sorted().filter { index in
+            let cell = try cellFrame(ofItem: index)
+            return uncovered.contains(NSPoint(x: cell.midX, y: cell.midY))
+        }
+        let first = try #require(photos.first)
+        let last = try #require(photos.last)
+        return (first...last, uncovered.maxY - (try cellFrame(ofItem: first).maxY))
+    }
+
+    /// The area with the messages, if there are any.
+    var messageArea: NSScrollView? {
+        views(NSScrollView.self).first {
+            !($0.documentView is NSCollectionView) && !($0.documentView is NSOutlineView)
+        }
+    }
+
+    // MARK: - Controls
+
+    /// The controls beside the sidebar as VoiceOver finds them: name and frame on
+    /// the screen.
+    func controls(
+        _ roles: Set<String>, in views: [NSView]? = nil,
+        onlyFocused: Bool = false, named name: @MainActor (NSObject) -> String = HostedApp.name
+    ) throws -> [String: NSRect] {
+        var found: [String: NSRect] = [:]
+        // SwiftUI's accessibility elements only answer Objective-C messages, so
+        // they are asked by name.
+        func collect(_ element: NSObject) {
+            // The scroll bars of AppKit have parts that don't answer.
+            guard element.responds(to: Selector(("accessibilityRole"))),
+                  let role = element.value(forKey: "accessibilityRole") as? String,
+                  !["AXList", "AXScrollBar", "AXOutline"].contains(role) else {
+                return
+            }
+            if roles.contains(role),
+               !onlyFocused || element.value(forKey: "accessibilityFocused") as? Bool == true,
+               let frame = element.value(forKey: "accessibilityFrame") as? NSRect {
+                found[name(element)] = frame
+            }
+            let children = element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []
+            children.forEach(collect)
+        }
+        (try views ?? [#require(window.contentView)] + toolbarViews).forEach(collect)
+        return found
+    }
+
+    private var toolbarViews: [NSView] {
+        window.toolbar?.items.filter(\.isVisible).compactMap(\.view) ?? []
+    }
+
+    /// The buttons that macOS fills with the accent color in the window's toolbar.
+    func tintedToolbarButtons() throws -> [String] {
+        let tinted = try #require(window.toolbar).items.filter { $0.style == .prominent }
+        return try Array(controls(Self.buttonRoles, in: tinted.compactMap(\.view)).keys)
+    }
+
+    private static func name(of element: NSObject) -> String {
+        func text(_ key: String) -> String? {
+            let value = element.value(forKey: key)
+            let text = (value as? NSAttributedString)?.string ?? value as? String
+            return text?.isEmpty == false ? text : nil
+        }
+        return text("accessibilityLabel") ?? text("accessibilityTitle") ?? ""
+    }
+
+    /// The menus of the grid's toolbar, by what they are set to. A menu has that in
+    /// its title until its first update, and then in its value.
+    func menus() throws -> [String: NSRect] {
+        var found: [String: NSRect] = [:]
+        for (name, frame) in try controls(["AXMenuButton", "AXPopUpButton"], named: { element in
+            element.value(forKey: "accessibilityValue") as? String ?? Self.name(of: element)
+        }) {
+            found[name.replacing("Sort: ", with: "")] = frame
+        }
+        return found
+    }
+
+    static let buttonRoles: Set<String> = ["AXButton", "AXMenuButton", "AXPopUpButton"]
+
+    func buttons() throws -> [String: NSRect] {
+        try controls(Self.buttonRoles)
+    }
+
+    /// The button that has the keyboard focus, if any.
+    func focusedButtons() throws -> [String: NSRect] {
+        try controls(Self.buttonRoles, onlyFocused: true)
+    }
+}
+#endif

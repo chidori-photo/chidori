@@ -21,6 +21,7 @@ final class OffscreenWindow {
         window.isReleasedWhenClosed = false
         // SwiftUI describes its controls to assistive apps only while one is
         // running. This makes it do so here too.
+        describeScrolledContent()
         window.contentView = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
         window.layoutIfNeeded()
     }
@@ -43,6 +44,10 @@ final class OffscreenWindow {
         // SwiftUI's accessibility elements only answer Objective-C messages, so
         // they are asked by name.
         func collect(_ element: NSObject) {
+            // Rows of AppKit's lists don't answer.
+            guard element.responds(to: Selector(("accessibilityRole"))) else {
+                return
+            }
             if element.value(forKey: "accessibilityRole") as? String == role.rawValue {
                 let names = ["accessibilityLabel", "accessibilityValue", "accessibilityTitle"].compactMap {
                     element.value(forKey: $0) as? String

@@ -13,7 +13,7 @@ Feature: Catalog backups
   Scenario: I haven't chosen a backup folder yet
     When I use chidori without choosing a backup folder
     Then no backup is made
-    And the status bar says that my labels aren't backed up and lets me choose a folder
+    And a message above the photos says that my labels aren't backed up and lets me choose a folder
 
   @services @ui
   Scenario: I choose a folder that can't hold backups
@@ -123,12 +123,12 @@ Feature: Catalog backups
   Scenario: A backup failed
     When a backup fails
     Then I am told what happened and what to do
-    But a NAS that is only away for a while isn't reported in the status bar
+    But a NAS that is only away for a while isn't reported there
 
   @domain @ui
   Scenario: There has been no backup for days
     Given the last backup is older than three days, or there is none a day after I chose the folder
-    Then the status bar says so
+    Then a message above the photos says so
     And I can go on using chidori
 
   @ui

@@ -240,7 +240,7 @@ func foldersInViewStayInPlaceWhenOthersAppearAbove(reloads: Bool) {
     let window = makeWindow(for: controller)
     defer { window.contentView = nil }
     let clipView = controller.scrollView.contentView
-    clipView.scroll(to: NSPoint(x: 0, y: 100 * OutlinePresentationMetrics.rowHeight + 10))
+    clipView.scroll(to: NSPoint(x: 0, y: 100 * controller.outlineView.rowHeight + 10))
     controller.scrollView.reflectScrolledClipView(clipView)
 
     /// The first folder in view and how far its top is above the edge.

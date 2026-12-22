@@ -18,6 +18,9 @@ enum ColorLabelText {
         }
     }
 
+    /// Everything a label menu offers, starting with no label.
+    static let choices: [ChidoriDomain.Label?] = [nil] + ChidoriDomain.Label.allCases
+
     static func labelText(for label: ChidoriDomain.Label?) -> String {
         guard let label else {
             return "No label"
@@ -70,6 +73,39 @@ extension ChidoriDomain.Label {
     }
 }
 
+extension ChidoriDomain.Label {
+    /// A dot in the label's color. Menus draw symbols and shapes in their text
+    /// color or leave them out, but they keep the colors of an image like this.
+    /// VoiceOver reads it as the label and not as "Circle".
+    var swatch: NSImage {
+        let configuration = NSImage.SymbolConfiguration(paletteColors: [nsColor])
+            .applying(NSImage.SymbolConfiguration(scale: .small))
+        let name = ColorLabelText.labelText(for: self)
+        let image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: name)?
+            .withSymbolConfiguration(configuration) ?? NSImage()
+        image.isTemplate = false
+        return image
+    }
+}
+
+/// The choices of a color label menu, with a check mark at the current one.
+struct ColorLabelMenuItems: View {
+    let isChecked: (ChidoriDomain.Label?) -> Bool
+    let onSelect: (ChidoriDomain.Label?) -> Void
+
+    var body: some View {
+        ForEach(ColorLabelText.choices, id: \.self) { choice in
+            // In a menu, a `Toggle` is an item with a check mark.
+            Toggle(isOn: Binding(get: { isChecked(choice) }, set: { _ in onSelect(choice) })) {
+                if let choice {
+                    Image(nsImage: choice.swatch)
+                }
+                Text(ColorLabelText.labelText(for: choice))
+            }
+        }
+    }
+}
+
 /// Accessible menu for setting or clearing a color label.
 struct ColorLabelMenu: View {
     let label: ChidoriDomain.Label?
@@ -79,27 +115,11 @@ struct ColorLabelMenu: View {
 
     var body: some View {
         Menu {
-            Button("No label") {
-                onSelect(nil)
-            }
-            Divider()
-            ForEach(ChidoriDomain.Label.allCases, id: \.self) { option in
-                Button {
-                    onSelect(option)
-                } label: {
-                    HStack {
-                        Image(systemName: "circle.fill")
-                            .foregroundStyle(option.displayColor)
-                        Text(ColorLabelText.labelText(for: option))
-                    }
-                }
-            }
+            ColorLabelMenuItems(isChecked: { $0 == label }, onSelect: onSelect)
         } label: {
             HStack(spacing: 6) {
                 if let label {
-                    Circle()
-                        .fill(label.displayColor)
-                        .frame(width: 10, height: 10)
+                    Image(nsImage: label.swatch)
                 }
                 Text(ColorLabelText.labelText(for: label))
             }
