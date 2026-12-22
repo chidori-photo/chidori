@@ -30,6 +30,7 @@ Feature: Browse photos in a small window
     Given a folder with photos and videos is open
     When I select a photo or a video, or deselect it
     Then the photos and the thumbnail size slider stay where they are
+    And they also stay when a color label has a longer name than the one before
 
   @ui
   Scenario: The folder pane keeps the width I give it

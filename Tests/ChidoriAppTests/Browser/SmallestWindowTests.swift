@@ -11,7 +11,7 @@ import ChidoriDomain
 @MainActor
 private final class HostedApp {
     /// The smallest size the app's window can get.
-    static let smallest = NSSize(width: 720, height: 480)
+    static let smallest = NSSize(width: 720, height: 500)
 
     let model: AppModel
     private let window: NSWindow
@@ -99,6 +99,10 @@ private final class HostedApp {
         return try showsWholeCell(ofItem: 0, in: grid)
     }
 
+    func gridScrollOffset() throws -> CGFloat {
+        try #require(views(NSCollectionView.self).first).visibleRect.minY
+    }
+
     /// The controls above the photos as VoiceOver finds them: label and frame.
     func controls(_ roles: Set<String>) throws -> [String: NSRect] {
         let content = try #require(try splitView().arrangedSubviews.last)
@@ -175,6 +179,7 @@ private final class HostedApp {
         defer { app.close() }
         let height = try app.gridFrame().height
         #expect(try app.showsFullRow(), "\(name): the photos have \(height) points")
+        #expect(try app.gridScrollOffset() == 0, "\(name): the folder opens at its top")
     }
 }
 
@@ -232,7 +237,7 @@ private final class HostedApp {
     // widest window, so both are needed to find each of them.
     var wide: [String: NSRect] = [:]
     for width in [900.0, 1_440] {
-        await app.resize(to: NSSize(width: width, height: 480))
+        await app.resize(to: NSSize(width: width, height: 500))
         try app.splitView().setPosition(210, ofDividerAt: 0)
         await app.settle()
         wide.merge(try app.buttons()) { max($0.width, $1.width) == $0.width ? $0 : $1 }
@@ -263,6 +268,49 @@ private final class HostedApp {
             #expect(try app.gridFrame() == grid, "\(name ?? "nothing") selected")
             #expect(try app.controls(["AXSlider"])["Thumbnail size"] == slider)
         }
+    }
+}
+
+/// In these windows the controls would just fit on fewer lines with a short label.
+@MainActor
+@Test func aLongerColorLabelDoesNotRearrangeTheControls() async throws {
+    let model = PreviewFixtures.makeModel()
+    let contents = try #require(model.folderContents)
+    let app = await HostedApp(model, size: NSSize(width: 900, height: 900))
+    defer { app.close() }
+    func label(_ label: ChidoriDomain.Label?) async {
+        let folder = contents.folder
+        model.folderContents = OpenFolderContents(
+            folder: Folder(
+                id: folder.id,
+                volumeID: folder.volumeID,
+                parentID: folder.parentID,
+                path: folder.path,
+                indexState: folder.indexState,
+                colorLabel: label
+            ),
+            snapshot: contents.snapshot,
+            loadedItems: contents.loadedItems
+        )
+        await app.settle()
+    }
+    for width in stride(from: 880.0, through: 960, by: 10) {
+        await app.resize(to: NSSize(width: width, height: 900))
+        await label(.red)
+        let grid = try app.gridFrame()
+        await label(.purple)
+        #expect(try app.gridFrame() == grid, "folder label in a window of \(width)")
+    }
+    for width in stride(from: 1_080.0, through: 1_160, by: 10) {
+        await app.resize(to: NSSize(width: width, height: 900))
+        // Red and purple.
+        try await app.select("beach.jpg")
+        let slider = try app.controls(["AXSlider"])["Thumbnail size"]
+        try await app.select("clip.mkv")
+        #expect(
+            try app.controls(["AXSlider"])["Thumbnail size"] == slider,
+            "photo label in a window of \(width)"
+        )
     }
 }
 

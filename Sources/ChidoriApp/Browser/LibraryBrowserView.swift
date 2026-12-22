@@ -209,58 +209,101 @@ struct FolderContentsView: View {
         }
     }
 
+    /// `ViewThatFits` shows the first of its views that fits the width. In a
+    /// narrow window the menus get a line of their own, so no title is cut off.
     private func header(_ contents: OpenFolderContents) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(contents.folder.displayName)
-                    .font(.title3.weight(.semibold))
-                    .lineLimit(1)
-                Text(contents.folder.path.displayPath)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                folderTitle(contents.folder)
+                folderState(contents.folder)
+                folderMenus(contents.folder)
+                indexButton(contents)
             }
-            Spacer()
-            Text(LibrarySummaryText.folderStateText(contents.folder))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel(
-                    "Folder state: \(LibrarySummaryText.folderStateText(contents.folder))"
-                )
-            ColorLabelMenu(
-                label: contents.folder.colorLabel,
-                isDisabled: model.isUpdatingLabel,
-                accessibilityName: "Folder color label",
-                onSelect: { label in
-                    Task { await model.setFolderLabel(label, for: contents.folder.id) }
+            // Room for every title. Without it, a longer state or label could
+            // change the number of lines and move the photos.
+            .frame(minWidth: 800)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    folderTitle(contents.folder)
+                    folderState(contents.folder)
+                    indexButton(contents)
                 }
-            )
-            FolderSortMenu(model: model)
-            // A folder that couldn't be read has Try Again below.
-            if Self.canIndex(contents.folder), contents.folder.failure == nil {
-                let isNew = contents.folder.indexState == .notIndexed
-                // Indexing the root folder reads everything.
-                let isRoot = contents.folder.isRoot
-                let actionTitle = isNew ? "Index Folder" : "Reindex Folder"
-                Button(isRoot ? "\(actionTitle)…" : actionTitle) {
-                    if isRoot {
-                        actionToConfirm = isNew ? .indexEverything : .reindexEverything
-                    } else {
-                        Task { await model.indexFolder(contents.folder.id) }
-                    }
+                HStack(spacing: 8) {
+                    folderMenus(contents.folder)
                 }
-                .disabled(actionsDisabled)
-                .confirmsWholeLibrary($actionToConfirm, model: model)
-                .accessibilityLabel("\(actionTitle) \(contents.folder.displayName)")
-                .accessibilityHint(
-                    contents.folder.indexState == .notIndexed
-                        ? "Indexes this folder and its subfolders."
-                        : "Indexes this folder and its subfolders again."
-                )
             }
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    private func folderTitle(_ folder: Folder) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(folder.displayName)
+                .font(.title3.weight(.semibold))
+                .lineLimit(1)
+            Text(folder.path.displayPath)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        // `ViewThatFits` asks for the ideal width, which would otherwise be that
+        // of the whole path.
+        .frame(minWidth: 60, idealWidth: 160, maxWidth: .infinity, alignment: .leading)
+        .help(folder.path.displayPath)
+    }
+
+    private func folderState(_ folder: Folder) -> some View {
+        Text(LibrarySummaryText.folderStateText(folder))
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            // The name and path give way first.
+            .layoutPriority(1)
+            .accessibilityLabel(
+                "Folder state: \(LibrarySummaryText.folderStateText(folder))"
+            )
+    }
+
+    /// `@ViewBuilder` returns both menus as separate views, which the `HStack`
+    /// around them lays out.
+    @ViewBuilder
+    private func folderMenus(_ folder: Folder) -> some View {
+        ColorLabelMenu(
+            label: folder.colorLabel,
+            isDisabled: model.isUpdatingLabel,
+            accessibilityName: "Folder color label",
+            onSelect: { label in
+                Task { await model.setFolderLabel(label, for: folder.id) }
+            }
+        )
+        FolderSortMenu(model: model)
+    }
+
+    @ViewBuilder
+    private func indexButton(_ contents: OpenFolderContents) -> some View {
+        // A folder that couldn't be read has Try Again below.
+        if Self.canIndex(contents.folder), contents.folder.failure == nil {
+            let isNew = contents.folder.indexState == .notIndexed
+            // Indexing the root folder reads everything.
+            let isRoot = contents.folder.isRoot
+            let actionTitle = isNew ? "Index Folder" : "Reindex Folder"
+            Button(isRoot ? "\(actionTitle)…" : actionTitle) {
+                if isRoot {
+                    actionToConfirm = isNew ? .indexEverything : .reindexEverything
+                } else {
+                    Task { await model.indexFolder(contents.folder.id) }
+                }
+            }
+            .disabled(actionsDisabled)
+            .confirmsWholeLibrary($actionToConfirm, model: model)
+            .accessibilityLabel("\(actionTitle) \(contents.folder.displayName)")
+            .accessibilityHint(
+                contents.folder.indexState == .notIndexed
+                    ? "Indexes this folder and its subfolders."
+                    : "Indexes this folder and its subfolders again."
+            )
+        }
     }
 
     private func failureNotice(_ failure: FolderFailure, in contents: OpenFolderContents) -> some View {
@@ -280,7 +323,8 @@ struct FolderContentsView: View {
             .accessibilityLabel("Try Again to Read \(contents.folder.displayName)")
             .accessibilityHint("Indexes this folder and what was skipped inside it.")
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 
     private var missingNotice: some View {
@@ -288,7 +332,8 @@ struct FolderContentsView: View {
         return Text(message)
             .font(.callout)
             .foregroundStyle(.secondary)
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
             .accessibilityLabel(message)
     }
 
@@ -298,18 +343,21 @@ struct FolderContentsView: View {
         case .notIndexed:
             Text(LibrarySummaryText.notIndexedText(isRoot: folder.isRoot))
                 .font(.callout)
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
         case .stale:
             Text("Stale. Cataloged items are shown, but the folder may have external changes. Index it again to refresh.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
                 .accessibilityLabel("Stale. Cataloged items are shown, but the folder may have external changes. Index it again to refresh.")
         case .indexing:
             Text("Indexing. Partial results are shown and update while indexing continues.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
                 .accessibilityLabel("Indexing. Partial results are shown and update while indexing continues.")
         case .indexed:
             EmptyView()
@@ -330,26 +378,36 @@ struct FolderContentsView: View {
                     : "No items indexed yet.")
         } else {
             VStack(spacing: 0) {
-                if let selected = selectedItem(in: contents) {
-                    selectedItemLabelBar(selected)
-                    Divider()
-                }
-                thumbnailSizeControl
+                itemBar(selectedItem(in: contents))
                 Divider()
-                ThumbnailGridView(
-                    model: model,
-                    folderID: contents.folder.id,
-                    snapshot: contents.snapshot,
-                    snapshotRevision: model.folderSnapshotRevision,
-                    loadedItems: contents.loadedItems,
-                    unavailableItemIDs: model.unavailableItemIDs,
-                    accessibilityLabel: "Items in \(contents.folder.displayName)",
-                    selectedItemID: model.selectedItemID,
-                    layout: .grid,
-                    thumbnailSize: model.thumbnailSize,
-                    scrollRestore: model.gridScrollRestore
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Measures the height that is left, whatever is shown above.
+                GeometryReader { space in
+                    photos(contents, showsFilmstrip: ThumbnailGridMetrics.fitsFilmstrip(
+                        inHeight: space.size.height
+                    ))
+                }
+            }
+        }
+    }
+
+    private func photos(_ contents: OpenFolderContents, showsFilmstrip: Bool) -> some View {
+        VStack(spacing: 0) {
+            ThumbnailGridView(
+                model: model,
+                folderID: contents.folder.id,
+                snapshot: contents.snapshot,
+                snapshotRevision: model.folderSnapshotRevision,
+                loadedItems: contents.loadedItems,
+                unavailableItemIDs: model.unavailableItemIDs,
+                accessibilityLabel: "Items in \(contents.folder.displayName)",
+                selectedItemID: model.selectedItemID,
+                layout: .grid,
+                thumbnailSize: model.thumbnailSize,
+                scrollRestore: model.gridScrollRestore
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if showsFilmstrip {
+                let height = ThumbnailGridMetrics.filmstripHeight
                 Divider()
                 ThumbnailGridView(
                     model: model,
@@ -363,7 +421,7 @@ struct FolderContentsView: View {
                     layout: .filmstrip,
                     scrollRestore: model.filmstripScrollRestore
                 )
-                .frame(maxWidth: .infinity, minHeight: 198, maxHeight: 198)
+                .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
             }
         }
     }
@@ -375,67 +433,108 @@ struct FolderContentsView: View {
         return contents.loadedItems[selectedItemID]
     }
 
-    private func selectedItemLabelBar(_ item: MediaItem) -> some View {
-        HStack(spacing: 8) {
-            Text(item.displayName)
-                .font(.callout)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Button("Quick Look") {
-                Task { await model.performMediaItemAction(.quickLook, forItemID: item.id) }
+    /// One row for the selected item and the thumbnail size. It is there without
+    /// a selection too, with its controls disabled, so that selecting a photo
+    /// never moves the photos.
+    private func itemBar(_ item: MediaItem?) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                itemName(item)
+                itemLabelMenu(item)
+                itemActions(item)
+                Text("Thumbnail size")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 8)
+                    // The slider has the same label.
+                    .accessibilityHidden(true)
+                thumbnailSizeSlider
+                    .frame(width: 160)
             }
-            .disabled(!model.canPerformMediaItemAction(.quickLook, for: item))
-            .accessibilityLabel("Quick Look \(item.displayName)")
-            .accessibilityHint("Opens a system preview of this item.")
-            Button("Reveal in Finder") {
-                Task { await model.performMediaItemAction(.revealInFinder, forItemID: item.id) }
-            }
-            .disabled(!model.canPerformMediaItemAction(.revealInFinder, for: item))
-            .accessibilityLabel("Reveal \(item.displayName) in Finder")
-            .accessibilityHint("Shows this file in Finder without changing it.")
-            if item.kind == .video {
-                Button("Open in Player") {
-                    Task { await model.performMediaItemAction(.openVideoExternally, forItemID: item.id) }
+            // Room for every title, so that no color label changes the layout.
+            .frame(minWidth: 900)
+            HStack(spacing: 8) {
+                itemName(item)
+                itemLabelMenu(item)
+                Menu("Actions") {
+                    itemActions(item)
                 }
-                .disabled(!model.canPerformMediaItemAction(.openVideoExternally, for: item))
-                .accessibilityLabel("Open \(item.displayName) in external player")
-                .accessibilityHint("Opens this video in an installed player or the default video app.")
+                .fixedSize()
+                .disabled(item == nil)
+                .accessibilityLabel(item.map { "Actions for \($0.displayName)" } ?? "Actions")
+                thumbnailSizeSlider
+                    .frame(width: 90)
             }
-            ColorLabelMenu(
-                label: item.colorLabel,
-                isDisabled: model.isUpdatingLabel,
-                accessibilityName: "Color label for \(item.displayName)",
-                onSelect: { label in
-                    Task { await model.setSelectedItemLabel(label) }
-                }
-            )
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
     }
 
-    private var thumbnailSizeControl: some View {
-        HStack(spacing: 8) {
-            Text("Thumbnail size")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Slider(
-                value: Binding(
-                    get: { model.thumbnailSize },
-                    set: { model.setThumbnailSize($0) }
-                ),
-                in: ThumbnailGridMetrics.minimumSide...ThumbnailGridMetrics.maximumSide,
-                step: 16
-            )
-            .frame(maxWidth: 220)
-            .accessibilityLabel("Thumbnail size")
-            .accessibilityValue("\(Int(model.thumbnailSize)) points")
+    private func itemName(_ item: MediaItem?) -> some View {
+        // The details of a selected item can still be on their way.
+        Text(item?.displayName ?? (model.selectedItemID == nil ? "Nothing selected" : "Loading…"))
+            .font(.callout)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .foregroundStyle(.secondary)
+            .help(item?.displayName ?? "")
+            .frame(minWidth: 40, idealWidth: 120, maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Left of the other controls, so that a longer label name takes its space
+    /// from the file name and doesn't move them.
+    private func itemLabelMenu(_ item: MediaItem?) -> some View {
+        ColorLabelMenu(
+            label: item?.colorLabel,
+            isDisabled: item == nil || model.isUpdatingLabel,
+            accessibilityName: item.map { "Color label for \($0.displayName)" } ?? "Item color label",
+            onSelect: { label in
+                Task { await model.setSelectedItemLabel(label) }
+            }
+        )
+        // Keeps the width of its title, so that the file name is cut off first.
+        .fixedSize()
+    }
+
+    /// Buttons in a wide window and items of the Actions menu in a narrow one.
+    /// SwiftUI draws a `Button` inside a `Menu` as a menu item.
+    @ViewBuilder
+    private func itemActions(_ item: MediaItem?) -> some View {
+        let name = item?.displayName ?? "Item"
+        itemButton("Quick Look", .quickLook, item)
+            .accessibilityLabel("Quick Look \(name)")
+            .accessibilityHint("Opens a system preview of this item.")
+        itemButton("Reveal in Finder", .revealInFinder, item)
+            .accessibilityLabel("Reveal \(name) in Finder")
+            .accessibilityHint("Shows this file in Finder without changing it.")
+        itemButton("Open in Player", .openVideoExternally, item)
+            .accessibilityLabel("Open \(name) in external player")
+            .accessibilityHint("Opens this video in an installed player or the default video app.")
+    }
+
+    private func itemButton(
+        _ title: String,
+        _ action: MediaItemBrowserAction,
+        _ item: MediaItem?
+    ) -> some View {
+        Button(title) {
+            Task { await model.performMediaItemAction(action, forItemID: item?.id) }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .disabled(item.map { !model.canPerformMediaItemAction(action, for: $0) } ?? true)
+    }
+
+    private var thumbnailSizeSlider: some View {
+        Slider(
+            value: Binding(
+                get: { model.thumbnailSize },
+                set: { model.setThumbnailSize($0) }
+            ),
+            in: ThumbnailGridMetrics.minimumSide...ThumbnailGridMetrics.maximumSide,
+            step: 16
+        )
+        .help("Thumbnail size")
+        .accessibilityLabel("Thumbnail size")
+        .accessibilityValue("\(Int(model.thumbnailSize)) points")
     }
 }
 
