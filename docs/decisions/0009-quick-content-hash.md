@@ -1,6 +1,6 @@
 # 0009: Quick content hash and duplicate content
 
-- **Status:** Accepted — 2026-12-20.
+- **Status:** Accepted — 2026-12-20. [Decision 0017](0017-folder-states-and-missing-files.md) replaces when items are provisional and how they are matched: across the whole library, and also for items created by index jobs.
 - **Decides:** the quick content hash strategy open decision in [docs/ROADMAP.md](../ROADMAP.md) (domain invariant D17).
 
 ## Decision
