@@ -285,6 +285,17 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 - **128-bit products:** `a.multipliedFullWidth(by: b)` returns the upper and lower 64 bits, where `a * b` would crash on overflow. `&+` and `&-` wrap around instead.
 - **Arrays instead of objects:** a folder tree is several arrays indexed by the folder's position. A million small objects would each need memory of their own and be slow to visit; arrays are compact and read in order.
 
+## Ordering sessions: requests that overlap
+
+`OrderingSessions` in `ChidoriServices/Shuffle` keeps the random order of the open view. Working one out can take a second, and meanwhile the user may reshuffle, or a refresh may come. The actor shows how to let the newest request win:
+
+- **`Task { ... }` in an actor** runs its code in the same actor, but later: nothing else happens there until the current call reaches an `await`. So `start` can store the new task in `running` before the task looks at it.
+- **`@concurrent`** on an `async` function makes it run on Swift's shared threads, not in the actor that calls it. The actor stays free for other calls while an order is worked out.
+- **`task.cancel()`** only sets a mark. The work has to look at it with `Task.checkCancellation()`, which throws `CancellationError`. The reads and the shuffle do so every few thousand photos.
+- **`await task.result`** waits for a task and returns its value or its error, without throwing. A new request waits like this for the canceled one to stop. Never write a loop that awaits a finished task until some state changes: that `await` returns at once, so the actor might never get to the change. Here each request updates the state before its task ends.
+- **`withTaskCancellationHandler`** passes a cancellation on. A task made with `Task { ... }` is independent, so canceling the caller doesn't cancel it by itself.
+- **After every `await`, look again:** another call may have changed the actor's state. `Task.checkCancellation()` right after the work is enough here, because whoever replaces or closes a request also cancels its task.
+
 ## FileManager and filesystem listings
 
 `ChidoriFileSystem/LocalFileSystem.swift` is the read-only M1 filesystem adapter behind the `FileSystem` port:
@@ -307,7 +318,7 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 Production catalog storage lives in `ChidoriPersistence/Catalog/Persistence.swift` and its `CatalogDatabase+*.swift` extensions, split by aggregate (folders, volumes, media reads/writes/drafts/decoding, index jobs and schema); `GRDBSpike` is the throwaway benchmark that measured the same query shapes.
 
 - `CatalogDatabase` owns a GRDB `DatabasePool` (a `DatabaseQueue` for in-memory test catalogs) and applies schema migrations. GRDB types stay inside `ChidoriPersistence`, never in the domain or services.
-- `DatabaseMigrator` with `registerMigration("v1_names_in_folders") { db in ... }` runs each migration once and records it in GRDB's migrations table, so reopening an existing catalog is idempotent. Until the first real group is indexed, a schema change edits that migration and gives it a new name starting with `v1_`, so older catalogs are refused. Afterwards, each change adds a new migration.
+- `DatabaseMigrator` with `registerMigration("v1_shuffle_seeds") { db in ... }` runs each migration once and records it in GRDB's migrations table, so reopening an existing catalog is idempotent. Until the first real group is indexed, a schema change edits that migration and gives it a new name starting with `v1_`, so older catalogs are refused. Afterwards, each change adds a new migration.
 - Before migrating, `CatalogDatabase` refuses a catalog with migrations this build doesn't know (`DatabaseMigrator.hasBeenSuperseded`) with `CatalogError.unknownMigrations`. It checks a temporary copy, because opening a SQLite file can change it or the files next to it, for example after a crash.
 - Migrations use SQLite `STRICT` tables: an `INTEGER` column rejects text/real values instead of silently storing a mixed storage class. `CHECK`, `UNIQUE`, foreign keys and triggers enforce invariants (index-state values, one root folder, cross-volume rejection, non-negative random keys).
 - `DatabasePool(path:configuration:)` has one connection for writing and several for reading. It uses SQLite's write-ahead log (WAL), so reads see the last saved state and don't wait for a write in progress. `write { }` wraps a transaction and `read { }` runs a read. Two `read` calls can see different states; put reads that must match into one. Never copy the catalog file while the app is open: the newest changes may still be in `catalog.sqlite-wal`. Use SQLite's backup function, as `just release` does.
@@ -318,6 +329,9 @@ Production catalog storage lives in `ChidoriPersistence/Catalog/Persistence.swif
 - `media_items` stores only names: `display_name` as it is on the NAS and `canonical_name` for comparing and sorting. `decodeMediaItem(_:in:)` builds the path and volume from the item's `Folder`. Reading many items by ID loads each folder once and keeps it in a dictionary.
 - The rowid (`id`) is always the last column of a SQLite index, so an index on `(folder_id, canonical_name)` also answers `ORDER BY canonical_name, id` without reading table rows or sorting. There is one such index for each sort order.
 - A partial index (`CREATE UNIQUE INDEX ... WHERE is_missing = 0`) holds only some rows. Here it makes a name unique in its folder only among items that aren't missing. An upsert must repeat that condition: `ON CONFLICT (folder_id, canonical_name) WHERE is_missing = 0`.
+- `WITH RECURSIVE` walks down the folder tree: it starts with one folder and adds the subfolders of each folder it has found. `UNION` leaves out those already found, so it ends even if damaged folders contain each other; `UNION ALL` wouldn't.
+- An index with every column a query needs is a *covering* index: SQLite then never reads the table. `idx_media_items_shuffle` makes reading millions of photos for a shuffle fast. `fetchCursor` returns one row at a time, and `row[0]` reads a number from it without making an object.
+- A `+` before a column, as in `+folder_id IN (...)`, keeps SQLite from using an index for that condition.
 - SQLite normally picks the order in which it reads joined tables. `CROSS JOIN` fixes it to the written order, for example to go through items by random key and look up each one's folder.
 - Before SQLite deletes a row, it looks for rows that refer to it through a foreign key. The referenced columns always have an index, because they must be a primary key or unique. The referring columns only have one if we create it; without it, each delete reads the whole table.
 - A `CHECK` may compare columns of a row, so `media_items` refuses details that don't fit the kind, such as a photo with a duration.
@@ -370,6 +384,8 @@ Media item actions are split between off-main resolution and main-actor AppKit c
 | `Benchmarks/M2Bench/M2Bench.swift` | Production thumbnail pipeline benchmark with concurrency, cache-cap and cancellation measurements (`just bench-m2`) |
 | `Sources/ChidoriDomain/Shuffle/` | Pure algorithms on compact arrays: unbiased random numbers, `inout`, typed throws, cancellation through a closure |
 | `Benchmarks/ShuffleBench/ShuffleBench.swift` | Time and peak memory of the shuffle strategies, each in a process of its own (`just bench-shuffle`) |
+| `Sources/ChidoriServices/Shuffle/OrderingSessions.swift` | An actor in which the newest of several overlapping requests wins |
+| `Benchmarks/ShuffleSessionBench/` | A shuffle from the catalog to the finished order, with up to 3,500,000 made-up photos (`just bench-shuffle-sessions`) |
 | `spikes/m0/Package.swift` | SwiftPM manifest, executable targets, dependency pinning, Swift 6 mode |
 | `spikes/m0/Sources/M0Bench/EnvironmentInfo.swift` | Value types, computed/static properties, conditional compilation, Foundation formatting |
 | `spikes/m0/Sources/M0Bench/Bench.swift` | `rethrows`, `ContinuousClock`, `Duration` components, `Sendable` |

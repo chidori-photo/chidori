@@ -22,6 +22,7 @@ let package = Package(
         .executable(name: "IndexReadBench", targets: ["IndexReadBench"]),
         .executable(name: "ShuffleBench", targets: ["ShuffleBench"]),
         .executable(name: "ProgressBench", targets: ["ProgressBench"]),
+        .executable(name: "ShuffleSessionBench", targets: ["ShuffleSessionBench"]),
     ],
     dependencies: [
         // SQLite catalog wrapper; approved for the M1 schema and catalog store.
@@ -104,6 +105,18 @@ let package = Package(
                 "ChidoriApp",
             ],
             path: "Benchmarks/ProgressBench"
+        ),
+        // Standalone benchmark of ordering sessions on a synthetic catalog, which it
+        // fills with GRDB; not imported by production modules.
+        .executableTarget(
+            name: "ShuffleSessionBench",
+            dependencies: [
+                "ChidoriDomain",
+                "ChidoriServices",
+                "ChidoriPersistence",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ],
+            path: "Benchmarks/ShuffleSessionBench"
         ),
         .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain"]),
         .testTarget(

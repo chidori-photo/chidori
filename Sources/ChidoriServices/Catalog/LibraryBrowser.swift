@@ -214,17 +214,27 @@ public struct GetFolderContentsPage: Sendable {
             folderID: folderID,
             sortOrder: sortOrder
         )
-        let pageIDs = Array(result.snapshot.itemIDs.prefix(pageSize))
-        let items = try GetMediaItems(store: store).execute(ids: pageIDs).filter {
-            // The folder's name may get a new spelling between these reads.
-            $0.folderID == result.folder.id
-                && $0.path.isInside(result.folder.path)
+        return try firstPage(of: result.snapshot, in: result.folder)
+    }
+
+    /// Loads the first page for an order that already exists, such as that of an
+    /// ordering session. It may also have the items of subfolders.
+    public func execute(showing snapshot: MediaIDSnapshot) throws -> FolderContents {
+        guard let folder = try store.folder(id: snapshot.folderID) else {
+            throw CatalogError.folderNotFound(snapshot.folderID)
         }
-        return FolderContents(
-            folder: result.folder,
-            snapshot: result.snapshot,
-            items: items
-        )
+        return try firstPage(of: snapshot, in: folder)
+    }
+
+    private func firstPage(
+        of snapshot: MediaIDSnapshot,
+        in folder: Folder
+    ) throws -> FolderContents {
+        let pageIDs = Array(snapshot.itemIDs.prefix(pageSize))
+        let items = try GetMediaItems(store: store).execute(ids: pageIDs).filter {
+            snapshot.population.includes($0, openFolder: folder)
+        }
+        return FolderContents(folder: folder, snapshot: snapshot, items: items)
     }
 }
 

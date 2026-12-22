@@ -32,3 +32,31 @@ import ChidoriDomain
         _ = try MediaIDSnapshot(folderID: 1, itemIDs: [4, 2, 4])
     }
 }
+
+@Test func IDSnapshotOfAFolderWithItsSubfoldersSaysSo() throws {
+    let own = try MediaIDSnapshot(folderID: 7, itemIDs: [9])
+    let whole = try MediaIDSnapshot(
+        population: Population(folderID: 7, includesSubfolders: true), itemIDs: [9])
+
+    #expect(own.population == Population(folderID: 7, includesSubfolders: false))
+    #expect(whole.folderID == 7)
+    #expect(whole != own)
+}
+
+@Test func newerItemsFollowAtTheEndOfAnIDSnapshot() throws {
+    let population = Population(folderID: 7, includesSubfolders: true)
+    let snapshot = try MediaIDSnapshot(population: population, itemIDs: [9, 3, 5])
+
+    let longer = try snapshot.appending([12, 10])
+    #expect(longer.itemIDs == [9, 3, 5, 12, 10])
+    #expect(longer.population == population)
+    #expect(try MediaIDSnapshot(folderID: 1, itemIDs: []).appending([2, 1]).itemIDs == [2, 1])
+
+    // 4 isn't in the snapshot, but it isn't newer either.
+    for ids in [[9], [12, 4], [12, 12]] as [[Int64]] {
+        #expect(throws: CatalogError.invalidIDSnapshot) { _ = try snapshot.appending(ids) }
+    }
+    #expect(throws: CatalogError.invalidIDSnapshot) {
+        _ = try MediaIDSnapshot(folderID: 1, itemIDs: []).appending([0])
+    }
+}

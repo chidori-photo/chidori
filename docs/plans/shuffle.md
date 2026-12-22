@@ -8,9 +8,9 @@ Requested by the maintainer on 2026-12-22, ahead of the roadmap's order. The des
 |---|---|---|
 | Randomness | `SplitMix64` in `ChidoriDomain/Browsing` | Reused; unbiased numbers in a range added |
 | Sorting | `FolderSortOrder`, `FolderSort`, `mediaItemIDs(inFolder:sortedBy:)` | Filename and dates unchanged; `.random` becomes a shuffle with a configuration |
-| Order of the grid | `MediaIDSnapshot`, complete and immutable | Unchanged: a shuffle produces one |
-| Paging | `GetMediaItems`, by ID from the snapshot | Unchanged for one folder; checks on the folder must allow subfolders |
-| Late results | `selectionGeneration`, `sortRevision`, `loadGeneration` | Reused, plus cancellation |
+| Order of the grid | `MediaIDSnapshot`, complete and immutable | Also says whether subfolders are included; a shuffle produces one |
+| Paging | `GetMediaItems`, by ID from the snapshot | `Population.includes` says which items belong to the view, with or without subfolders |
+| Late results | `selectionGeneration`, `sortRevision`, `loadGeneration` | Reused; `OrderingSessions` cancels older requests and numbers its results |
 | Settings | `FolderSortPreferenceStore` | Same pattern for the configuration and presets |
 
 ## Phase 1: Specification
@@ -47,24 +47,40 @@ Requested by the maintainer on 2026-12-22, ahead of the roadmap's order. The des
 
 ## Phase 5: Sessions and the catalog (`ChidoriServices`, `ChidoriPersistence`)
 
-- [ ] Read a population with its groups in one query, for a folder or its whole subtree
-- [ ] Rough measurement from the catalog to the grid with 1,000,000 and 3,500,000 items, before building the rest
-- [ ] Establish a session, and keep its order while items come and go
-- [ ] Notice changes by comparing items, not counts, in every folder of the population
-- [ ] Balance again when indexing ends
-- [ ] Seeds per folder in the catalog
-- [ ] Cancellation
-- [ ] Remove the ordering by stored random keys: its index, the reshuffle writes and their contract tests; D12, decision 0008, the decision log and `sort-order.feature` follow (second pull request)
+- [x] Rough measurement from the catalog to the grid with 1,000,000 and 3,500,000 items, before building the rest
+- [x] Read a population with its groups in one query, for a folder or its whole subtree
+- [x] Establish a session, and keep its order while items come and go
+- [x] Notice changes by comparing items, not counts, in every folder of the population
+- [x] Balance again when indexing ends
+- [x] Seeds per folder in the catalog
+- [x] Cancellation
+- [ ] Remove the ordering by stored random keys: its index, the reshuffle writes and their contract tests; D12, decision 0008, the decision log and `sort-order.feature` follow (second pull request, after the browser uses the new order in phase 6)
+
+### What the measurement found
+
+- The grid can show 3,500,000 photos, so there is no upper limit. `NSCollectionView` and its layout stay as they are.
+- Two things kept the main thread busy, and neither is about shuffling. Loaded items are sorted again for every page, and each new order builds a map of all positions: up to 349 ms with 100,000 items loaded. A store of loaded items by ID, with a limit, replaces both. That is [#137](https://github.com/chidori-photo/chidori/issues/137).
+- Placeholder symbols are drawn anew for every cell, in small folders too. Drawing each once roughly halves the work of scrolling.
+- With both fixed, no step at 3,500,000 photos needs more than about 40 ms of the main thread at once.
+- A first order takes long enough at this size to need a progress display. `just bench-shuffle-sessions` measures it.
 
 ## Phase 6: Browser
 
+In this order, because each step needs the ones before it:
+
+- [ ] Draw each placeholder symbol once
+- [ ] Keep loaded items in a store by ID with a limit, shared by the model and both views, in place of `itemPositionCache` and the sorting in `showReadItems` (#137). It must never drop the selected or a visible photo
+- [ ] Show the order of `OrderingSessions`: `start` for every new view, `refresh(.whileIndexing, of:)` for polls, `refresh(.indexingEnded, of:)` once when a run ends or is paused, `refresh(.afterChanges, of:)` after a rescan, and `close` before another sort order or folder is shown. For another strategy or a reshuffle, cancel the old task and call `start`; the seed of an unfinished reshuffle is taken over. The Cancel button calls `cancel()`, because canceling only the task keeps that seed for the next `start`. Show an update only if its revision is higher than the one shown. `close` returns a revision that counts as shown from then on, so this one rule drops every late result
+- [ ] Let `flushQueuedItemLoads` accept what `Population.includes` accepts
 - [ ] Shuffle the photos of all subfolders, as a shuffle setting
-- [ ] Keep the main actor free with a large population: `itemPositionCache`, `showReadItems` and the memory of loaded items
+- [ ] Progress and errors, with a way to cancel
 - [ ] Shuffle settings: only those that apply to the chosen strategy
 - [ ] Reshuffle, and entering a seed
 - [ ] Presets: built-in and named
-- [ ] Progress and errors, keyboard, VoiceOver, previews
+- [ ] Keyboard, VoiceOver, previews
 - [ ] Other sort orders unchanged
+
+Decoding thumbnails while scrolling fast ([#140](https://github.com/chidori-photo/chidori/issues/140)) still blocks the main thread for more than 50 ms now and then. It isn't part of this plan, but scrolling isn't smooth before it is done.
 
 ## Phase 7: Finish
 
@@ -77,7 +93,3 @@ Requested by the maintainer on 2026-12-22, ahead of the roadmap's order. The des
 - Kind (photo, video, unsupported) stands for "file type". The catalog has no field for the file format.
 - The population is what the browser shows today, so it includes missing items, at the end.
 - Shuffling across subfolders is needed for grouping by folder and wasn't planned as such. It doesn't replace the subfolder rows of #66.
-
-## Open questions
-
-- Can the grid show the whole library at once? In a prototype, building the position map took 88 ms and merging a page of details 184 ms for 3,500,000 items, both on the main actor today. If phase 5's measurement shows that it can't, subfolders are offered up to a stated number of items.

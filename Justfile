@@ -104,3 +104,7 @@ bench-shuffle:
 bench-progress:
     swift run -c release --force-resolved-versions --scratch-path .build/bench-progress \
         -Xswiftc -enable-testing -Xswiftc -DPROGRESS_BENCH ProgressBench
+
+# Time ordering sessions on synthetic catalogs with 1,000,000 and 3,500,000 photos (release).
+bench-shuffle-sessions:
+    swift run -c release --force-resolved-versions ShuffleSessionBench
