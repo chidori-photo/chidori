@@ -377,7 +377,8 @@ extension CatalogIndexer {
             addedItemCount: added,
             updatedItemCount: updated,
             newlyMissingItemCount: newlyMissingIDs.count - adoptedNewlyMissing,
-            adoptedRenameMoveCount: adopted
+            adoptedRenameMoveCount: adopted,
+            addedSubfolderCount: 0
         )
     }
 

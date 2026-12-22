@@ -18,6 +18,23 @@ Feature: Folder rescan for external changes
     And repeating the folder-open rescan is idempotent
 
   @services
+  Scenario Outline: Folder-open rescan reports what changed
+    Given an indexed folder with a present and a missing catalog item
+    And <change> on disk outside chidori
+    When I rescan the folder for folder-open
+    Then the report says items changed: <items>
+    And the report says subfolders were added: <subfolders>
+
+    Examples:
+      | change                                      | items | subfolders |
+      | nothing                                     | no    | no         |
+      | an added file                               | yes   | no         |
+      | a changed file                              | yes   | no         |
+      | a file gone missing                         | yes   | no         |
+      | a restored file with the same size and date | yes   | no         |
+      | a new subfolder                             | no    | yes        |
+
+  @services
   Scenario: Scheduled rescan backfills fingerprints and adopts unambiguous renames
     Given an indexed folder with present items lacking fingerprints and a new file
     When I rescan the folder for scheduled work
