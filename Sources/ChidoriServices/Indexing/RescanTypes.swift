@@ -5,8 +5,9 @@ public enum RescanPolicy: Equatable, Sendable {
     /// hashes them and can reconcile unambiguous rename/move matches.
     case folderOpen
     /// Scheduled rescan: may backfill missing fingerprints for existing items,
-    /// hash new or provisional paths for rename/move matching, and auto-adopt
-    /// unambiguous one-to-one matches.
+    /// hash new or provisional paths for rename/move matching, auto-adopt
+    /// unambiguous one-to-one matches, and read photos and videos again that
+    /// couldn't be read before.
     case scheduled
 }
 
