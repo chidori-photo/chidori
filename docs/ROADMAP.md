@@ -143,6 +143,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - SQLite through GRDB; catalog on the Mac's local SSD, never on the NAS.
 - Hexagonal architecture with a pure core; one SwiftPM module per layer. Details in [docs/ARCHITECTURE.md](ARCHITECTURE.md).
 - Unsandboxed app; no security-scoped bookmarks.
+- Versions, local releases, and a separate catalog for development builds: [decision 0018](decisions/0018-versions-and-releases.md). The MVP is version 0.1.0.
 - Photo files are never modified; no XMP; no user metadata imported from files (technical EXIF only: capture date, dimensions, orientation).
 - On-demand thumbnails with a user-set cache cap.
 - Moves and renames limited to the same volume.
@@ -154,6 +155,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - Catalog backups: destination [decision 0005](decisions/0005-backup-destination.md), schedule and retention [decision 0014](decisions/0014-backup-schedule-and-retention.md).
 - SMB volume identity: [decision 0013](decisions/0013-volume-identity-on-smb.md).
 - NAS connection checks and time limits: [decision 0016](decisions/0016-nas-connection-checks.md).
+- Folder states, missing and moved files, colliding names, and schema v8: [decision 0017](decisions/0017-folder-states-and-missing-files.md).
 - SwiftPM `Chidori*` module names: [decision 0006](decisions/0006-swiftpm-module-names.md).
 - Path display spelling, canonical keys and keyword normalization: [decision 0007](decisions/0007-path-and-keyword-normalization.md).
 - Random order and reshuffle: [decision 0008](decisions/0008-random-order.md).

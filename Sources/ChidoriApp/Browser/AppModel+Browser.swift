@@ -67,13 +67,9 @@ extension AppModel {
                 }
             } while folderContentsVersion != versionAtStart
                 && folderContents?.folder.id == folderID
-            let nextContents = preservingLoadedPages(in: contents)
-            if folderContents?.folder.id != nextContents.folder.id {
-                clearThumbnailState()
-            }
-            setFolderContents(nextContents)
+            showFolderContents(contents)
             browserError = nil
-            if nextContents.folder.indexState == .indexed {
+            if contents.folder.indexState == .indexed {
                 await rescanFolderOnOpen(folderID, using: environment)
             }
             recordBrowserStateChange()
@@ -82,7 +78,12 @@ extension AppModel {
                 return
             }
             selectedFolderID = previousSelection
-            setFolderContents(previousContents)
+            // These contents were captured before the failed read, so all of
+            // their items may be out of date by now.
+            setFolderContents(
+                previousContents,
+                outdatedItemIDs: Set(previousContents?.items.map(\.id) ?? [])
+            )
             if let catalogError = error as? CatalogError,
                case .folderNotFound = catalogError {
                 browserError = .folderNotFound
@@ -145,7 +146,9 @@ extension AppModel {
                 )
             }
             if workspace.snapshot.volumeStatus?.availability == .available {
-                if let error = indexingError, error.isVolumeAvailabilityError {
+                // `.volumeDisconnected` stays: it explains why indexing stopped,
+                // which is still true after the volume comes back.
+                if indexingError == .volumeUnavailable {
                     indexingError = nil
                 }
                 if let error = rescanError, error.isVolumeAvailabilityError {
@@ -225,9 +228,8 @@ extension AppModel {
         }
     }
 
-    /// Shows contents loaded for the selected folder. Thumbnails of unchanged
-    /// items stay when the same folder was already open; a requested contents
-    /// refresh also lets failed ones load again.
+    /// Shows contents loaded for the selected folder. A requested contents
+    /// refresh also lets thumbnails that failed earlier load again.
     private func showReloadedContents(
         _ loaded: FolderContents?,
         refreshing refresh: BrowserRefresh
@@ -237,22 +239,9 @@ extension AppModel {
             setFolderContents(nil)
             return
         }
-        let nextContents = preservingLoadedPages(in: loaded)
-        if let previous = folderContents {
-            if previous.folder.id != nextContents.folder.id {
-                clearThumbnailState()
-            } else {
-                invalidateChangedThumbnails(
-                    previousItems: previous.items,
-                    newItems: nextContents.items
-                )
-                if refresh.contains(.contents) {
-                    clearUnavailableThumbnailStates()
-                }
-            }
-        } else if refresh.contains(.contents) {
-            clearThumbnailState()
+        showFolderContents(loaded)
+        if refresh.contains(.contents) {
+            clearUnavailableThumbnailStates()
         }
-        setFolderContents(nextContents)
     }
 }

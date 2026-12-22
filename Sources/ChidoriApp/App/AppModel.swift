@@ -29,6 +29,9 @@ public final class AppModel {
     var isIndexing = false
     var isChoosingIndexFolders = false
     var isRescanning = false
+    /// Why indexing stopped or couldn't start. It stays until the user dismisses
+    /// it or starts or resumes indexing. Only `.volumeUnavailable` also goes
+    /// away once the volume is back, because it says no more than that.
     var indexingError: IndexingActionError?
     var rescanError: RescanActionError?
     /// All known folders, parent first.
@@ -121,6 +124,9 @@ public final class AppModel {
     @ObservationIgnored var thumbnailLoadedBytes: Int64 = 0
     @ObservationIgnored var nextThumbnailGeneration = 0
     @ObservationIgnored var pendingItemLoads: Set<Int64> = []
+    /// Loaded items kept from before the last refresh, so their details may be
+    /// old. They are read again when they are shown; see `loadItemsIfNeeded`.
+    @ObservationIgnored var outdatedItemIDs: Set<Int64> = []
     @ObservationIgnored var queuedItemLoadIDs: Set<Int64> = []
     @ObservationIgnored var itemLoadFlushTask: Task<Void, Never>?
     @ObservationIgnored var itemLoadGeneration = 0
@@ -135,11 +141,19 @@ public final class AppModel {
 
     /// Creates the production app model backed by the default local catalog.
     public convenience init() {
-        self.init(browserStateStore: BrowserStateStore())
+        self.init(
+            thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore(),
+            sortPreferenceStore: FolderSortPreferenceStore(),
+            browserStateStore: BrowserStateStore()
+        )
     }
 
     /// Without `openEnvironment`, the model opens the default local catalog with
     /// the cache limit saved in `thumbnailCacheSettingsStore`.
+    ///
+    /// Settings are kept in memory unless a store is passed. All test runs on
+    /// this Mac share one `UserDefaults.standard`, so a test that saved a
+    /// setting there would change the outcome of others.
     init(
         openEnvironment: Opener? = nil,
         folderPicker: any FolderPicker = OpenPanelFolderPicker(),
@@ -149,8 +163,8 @@ public final class AppModel {
         scheduledRescansEnabled: Bool = true,
         thumbnailMemoryByteLimit: Int64 = 64 * 1024 * 1024,
         thumbnailMemoryCountLimit: Int = 4096,
-        thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = ThumbnailCacheSettingsStore(),
-        sortPreferenceStore: FolderSortPreferenceStore = FolderSortPreferenceStore(),
+        thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
+        sortPreferenceStore: FolderSortPreferenceStore = .ephemeral(),
         reshuffleSeedProvider: @escaping @Sendable () -> UInt64 = {
             UInt64.random(in: UInt64.min...UInt64.max)
         },

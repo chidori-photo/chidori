@@ -1,0 +1,52 @@
+import Foundation
+
+/// Whether this process is the installed release or a development build.
+///
+/// Only the release may open the real catalog, thumbnail cache and settings
+/// (decision 0018). Everything else, such as `just run`, the tests and Xcode
+/// previews, is a development build with its own.
+public enum AppBuild: Equatable, Sendable {
+    case release
+    case development
+
+    /// The bundle identifier that makes a build the release.
+    ///
+    /// A bundle identifier is the `CFBundleIdentifier` in the `Info.plist` of
+    /// an `.app` folder. Only `just release` may set this one. Changing it
+    /// would also leave the release's settings behind, because macOS stores
+    /// them under this name.
+    static let releaseBundleIdentifier = "io.github.chidori-photo.chidori"
+
+    /// The kind of build that is running now.
+    ///
+    /// `swift run` starts a plain executable without an `Info.plist`, so its
+    /// bundle identifier is nil.
+    ///
+    /// The settings need no rule of their own. `UserDefaults.standard` stores
+    /// them under the bundle identifier, or under the process name ("Chidori")
+    /// when there is none. A development build never has the release's
+    /// identifier, so it never uses the release's settings.
+    public static let current = AppBuild(bundleIdentifier: Bundle.main.bundleIdentifier)
+
+    /// Anything but an exact match is a development build, so a build that
+    /// doesn't say what it is can't open the real catalog by mistake.
+    init(bundleIdentifier: String?) {
+        self = bundleIdentifier == Self.releaseBundleIdentifier ? .release : .development
+    }
+
+    /// The build's folder under both Application Support and Caches.
+    var directoryName: String {
+        switch self {
+        case .release: "Chidori"
+        case .development: "Chidori Dev"
+        }
+    }
+
+    /// The main window's title, which tells the two apart when both are open.
+    public var windowTitle: String {
+        switch self {
+        case .release: "chidori"
+        case .development: "chidori – Development build"
+        }
+    }
+}

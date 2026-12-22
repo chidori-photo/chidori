@@ -66,15 +66,6 @@ extension AppModel {
                 return "Indexing stopped unexpectedly. Check that the folder is still available, disk space, and permissions, then resume or try again."
             }
         }
-
-        var isVolumeAvailabilityError: Bool {
-            switch self {
-            case .volumeUnavailable, .volumeDisconnected:
-                return true
-            default:
-                return false
-            }
-        }
     }
 
     enum BrowserError: Error, Equatable, Sendable {
