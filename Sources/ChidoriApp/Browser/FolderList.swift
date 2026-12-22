@@ -11,12 +11,48 @@ final class FolderList: Sendable {
     /// Parent first.
     let rows: [LibraryFolderRow]
     let nodes: [OutlineNodeSnapshot<Int64>]
+    /// Where each folder is in `rows`.
+    private let indexesByID: [Int64: Int]
+    /// How much inside each folder is indexed.
+    let marks: FolderTreeMarks
 
     /// Pass the list that is shown now as `previous`. The parts of its tree that
     /// didn't change are used again, so showing the new one takes less time.
     init(rows: [LibraryFolderRow] = [], previous: FolderList? = nil) {
         self.rows = rows
-        nodes = LibraryFolderOutline.nodes(from: rows, reusing: previous?.nodes ?? [])
+        // No two folders have the same ID. `uniquingKeysWith` would decide which
+        // one counts.
+        indexesByID = Dictionary(
+            zip(rows.lazy.map(\.folder.id), rows.indices),
+            uniquingKeysWith: { first, _ in first }
+        )
+        marks = FolderTreeMarks(parentFirst: rows.lazy.map(\.folder))
+        nodes = LibraryFolderOutline.nodes(from: rows, marks: marks, reusing: previous?.nodes ?? [])
+    }
+
+    /// The folders among these that are in the list.
+    func known(_ folderIDs: [Int64]) -> [Folder] {
+        folderIDs.compactMap { id in indexesByID[id].map { rows[$0].folder } }
+    }
+
+    /// What Index Folder does with these folders, or nil if none of them can be
+    /// indexed.
+    func indexAction(for folderIDs: [Int64]) -> LibraryIndexAction? {
+        // Indexing reads the folders on the NAS, so missing ones are left out.
+        let folders = known(folderIDs).filter { !$0.isMissing }
+        let hasUnfinished = folders.contains { marks.hasUnfinished(in: $0) }
+        // Everything is inside the root folder, so it doesn't matter what else is
+        // selected.
+        if let root = folders.first(where: \.isRoot) {
+            guard hasUnfinished else {
+                return .reindexEverything
+            }
+            return marks.hasIndexed(in: root) ? .indexRemaining : .indexEverything
+        }
+        guard !folders.isEmpty else {
+            return nil
+        }
+        return .indexFolders(FoldersToIndex(ids: folders.map(\.id), hasUnfinished: hasUnfinished))
     }
 
     /// This list with another color label on one folder.

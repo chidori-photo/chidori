@@ -7,21 +7,6 @@ import ChidoriServices
 struct FolderContentsView: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
-    @State private var actionToConfirm: LibraryIndexAction?
-
-    private var volumeAvailable: Bool {
-        snapshot.volumeStatus?.availability != .unavailable
-    }
-
-    private var actionsDisabled: Bool {
-        model.isIndexing
-            || model.isRescanning
-            || model.isChoosingIndexFolders
-            || model.isAddingRootFolder
-            // The user's own job replaces one that chidori started by itself.
-            || snapshot.coverage?.hasUserJob == true
-            || !volumeAvailable
-    }
 
     var body: some View {
         Group {
@@ -179,7 +164,7 @@ struct FolderContentsView: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 folderTitle(contents)
-                folderState(contents.folder)
+                folderState
                 folderMenus(contents.folder)
                 indexButton(contents)
             }
@@ -189,7 +174,7 @@ struct FolderContentsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     folderTitle(contents)
-                    folderState(contents.folder)
+                    folderState
                     indexButton(contents)
                 }
                 HStack(spacing: 8) {
@@ -225,15 +210,16 @@ struct FolderContentsView: View {
         .help(folder.path.displayPath)
     }
 
-    private func folderState(_ folder: Folder) -> some View {
-        Text(LibrarySummaryText.folderStateText(folder))
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            // The name and path give way first.
-            .layoutPriority(1)
-            .accessibilityLabel(
-                "Folder state: \(LibrarySummaryText.folderStateText(folder))"
-            )
+    @ViewBuilder
+    private var folderState: some View {
+        if let mark = model.openFolderMark {
+            Text(mark.text)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                // The name and path give way first.
+                .layoutPriority(1)
+                .accessibilityLabel("Folder state: \(mark.text)")
+        }
     }
 
     /// `@ViewBuilder` returns both menus as separate views, which the `HStack`
@@ -254,26 +240,17 @@ struct FolderContentsView: View {
     @ViewBuilder
     private func indexButton(_ contents: OpenFolderContents) -> some View {
         // A folder that couldn't be read has Try Again below.
-        if Self.canIndex(contents.folder), contents.folder.failure == nil {
-            let isNew = contents.folder.indexState == .notIndexed
-            // Indexing the root folder reads everything.
-            let isRoot = contents.folder.isRoot
-            let actionTitle = isNew ? "Index Folder" : "Reindex Folder"
-            Button(isRoot ? "\(actionTitle)…" : actionTitle) {
-                if isRoot {
-                    actionToConfirm = isNew ? .indexEverything : .reindexEverything
-                } else {
-                    Task { await model.indexFolder(contents.folder.id) }
-                }
+        if Self.canIndex(contents.folder), contents.folder.failure == nil,
+           let action = model.folderList.indexAction(for: [contents.folder.id]) {
+            Button(action.folderTitle) {
+                model.perform(.start(action))
             }
-            .disabled(actionsDisabled)
-            .confirmsWholeLibrary($actionToConfirm, model: model)
-            .accessibilityLabel("\(actionTitle) \(contents.folder.displayName)")
-            .accessibilityHint(
-                contents.folder.indexState == .notIndexed
-                    ? "Indexes this folder and its subfolders."
-                    : "Indexes this folder and its subfolders again."
+            .disabled(!model.canPerform(.start(action)))
+            // Without the "…", which VoiceOver would read before the name.
+            .accessibilityLabel(
+                "\(action.folderTitle.replacing("…", with: "")) \(contents.folder.displayName)"
             )
+            .accessibilityHint(action.accessibilityHint)
         }
     }
 
@@ -290,7 +267,10 @@ struct FolderContentsView: View {
             Button("Try Again") {
                 Task { await model.retryFolder(contents.folder.id) }
             }
-            .disabled(actionsDisabled)
+            // It starts a job, like indexing the folder.
+            .disabled(!model.canPerform(.start(.indexFolders(FoldersToIndex(
+                ids: [contents.folder.id], hasUnfinished: true
+            )))))
             .accessibilityLabel("Try Again to Read \(contents.folder.displayName)")
             .accessibilityHint("Indexes this folder and what was skipped inside it.")
         }
@@ -319,12 +299,11 @@ struct FolderContentsView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
         case .stale:
-            Text("Stale. Cataloged items are shown, but the folder may have external changes. Index it again to refresh.")
+            Text(LibrarySummaryText.staleText(wasFinished: folder.lastCheckedAt != nil))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .accessibilityLabel("Stale. Cataloged items are shown, but the folder may have external changes. Index it again to refresh.")
         case .indexing:
             Text("Indexing. Partial results are shown and update while indexing continues.")
                 .font(.callout)

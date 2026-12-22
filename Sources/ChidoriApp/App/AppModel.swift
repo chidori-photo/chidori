@@ -46,14 +46,38 @@ public final class AppModel {
         }
     }
     var rescanError: RescanActionError?
+    /// An action that waits for the user's confirmation, because it may read the
+    /// whole library.
+    var actionToConfirm: LibraryIndexAction?
+    var isConfirmingAbandon = false
     /// All known folders. Kept as built, because SwiftUI can update the sidebar
     /// at any time, for example on every folder click.
-    var folderList = FolderList()
+    var folderList = FolderList() {
+        // Folders that are gone can't stay selected. If the open one is gone,
+        // none does until `loadLibrary` opens another.
+        didSet {
+            if selectedFolderIDs.count > 1 {
+                let known = folderList.known(selectedFolderIDs).map(\.id)
+                selectedFolderIDs = known.contains { $0 == selectedFolderID } ? known : []
+            }
+        }
+    }
     /// All known folders, parent first.
     var folderRows: [LibraryFolderRow] { folderList.rows }
     /// The folder tree shown in the sidebar.
     var folderNodes: [OutlineNodeSnapshot<Int64>] { folderList.nodes }
-    var selectedFolderID: Int64?
+    /// The open folder, whose items the grid shows.
+    var selectedFolderID: Int64? {
+        didSet {
+            if let selectedFolderID, selectedFolderIDs.contains(selectedFolderID) {
+                return
+            }
+            selectedFolderIDs = selectedFolderID.map { [$0] } ?? []
+        }
+    }
+    /// The folders selected in the tree, from top to bottom. The open one is
+    /// always among them (`selectFolders`).
+    var selectedFolderIDs: [Int64] = []
     /// Why the folder expanded last couldn't be listed. It stays until the user
     /// dismisses it or expands another one.
     var folderListingError: FolderListingError?

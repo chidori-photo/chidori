@@ -42,18 +42,20 @@ private func storageAddress(of nodes: [OutlineNodeSnapshot<Int64>]) -> UnsafeRaw
 
     // A tree that is kept must still follow every change to the folders.
     await model.setFolderLabel(.red, for: photosID)
-    #expect(model.folderNodes.first?.children.first?.detail == "Indexed · Red label")
+    #expect(model.folderNodes.first?.children.first?.accessibilityLabel == "Photos, Indexed, Red label")
 
     let added = FileEntry(name: "Added", kind: .directory, fileSize: nil, modifiedAt: 1_000)
     fileSystem.setListing([added, photos, zebras], at: "/Volumes/Test/Library")
     let rootID = try #require(before.first?.id)
     await model.selectFolder(rootID)
     #expect(model.folderNodes.first?.children.map(\.title) == ["Added", "Photos", "Zebras"])
-    #expect(model.folderNodes.first?.children.first?.detail == "Not indexed")
+    #expect(model.folderNodes.first?.children.first?.mark?.text == "Not indexed")
+    #expect(model.folderNodes.first?.mark?.text == "Partly indexed")
 
     let addedID = try #require(model.folderNodes.first?.children.first?.id)
-    await model.indexFolder(addedID)
-    #expect(model.folderNodes.first?.children.first?.detail == "Indexed")
+    await model.indexFolders([addedID])
+    #expect(model.folderNodes.first?.children.first?.mark?.text == "Indexed")
+    #expect(model.folderNodes.first?.mark?.text == "Indexed")
 }
 
 /// Reads files whose path contains `marker` only after the gate opens.
@@ -109,11 +111,11 @@ private struct HeldIndexing {
         await waitUntil { model.currentSnapshot?.coverage?.indexedFolderCount == 2 }
     }
 
-    var treeDetails: [String?] {
+    var treeMarks: [String?] {
         guard let root = model.folderNodes.first else {
             return []
         }
-        return [root.detail] + root.children.map(\.detail)
+        return ([root] + root.children).map { $0.mark?.text }
     }
 
     func finish() async {
@@ -132,22 +134,23 @@ private struct HeldIndexing {
     #expect(coverage?.indexedFolderCount == 2)
     #expect(coverage?.indexingFolderCount == 1)
     // The tree still shows what was known when indexing started.
-    #expect(indexing.treeDetails == ["Indexing"])
+    #expect(indexing.treeMarks == ["Indexing"])
     // The open folder has no photos of its own, so only its state changed.
     await waitUntil { model.folderContents?.folder.indexState == .indexed }
     #expect(model.folderContents?.folder.indexState == .indexed)
+    #expect(model.openFolderMark == .indexed)
 
     await indexing.finish()
-    #expect(indexing.treeDetails == ["Indexed", "Indexed", "Indexed"])
+    #expect(indexing.treeMarks == ["Indexed", "Indexed", "Indexed"])
 }
 
 @MainActor
 @Test func folderListCatchesUpAlthoughTheCountsNoLongerChange() async throws {
     let indexing = try await HeldIndexing(folderListInterval: .milliseconds(200))
 
-    await waitUntil { indexing.treeDetails == ["Indexed", "Indexed", "Indexing"] }
+    await waitUntil { indexing.treeMarks == ["Indexing", "Indexed", "Indexing"] }
     #expect(indexing.model.isIndexing)
-    #expect(indexing.treeDetails == ["Indexed", "Indexed", "Indexing"])
+    #expect(indexing.treeMarks == ["Indexing", "Indexed", "Indexing"])
     await indexing.finish()
 }
 
@@ -203,5 +206,5 @@ private struct HeldIndexing {
     gate.open()
     await reading.value
 
-    #expect(model.folderNodes.first?.detail == "Indexing · Red label")
+    #expect(model.folderNodes.first?.accessibilityLabel == "Library, Indexing, Red label")
 }

@@ -5,6 +5,7 @@ import ChidoriServices
 enum LibraryFolderOutline {
     static func nodes(
         from rows: [LibraryFolderRow],
+        marks: FolderTreeMarks,
         reusing previous: [OutlineNodeSnapshot<Int64>] = []
     ) -> [OutlineNodeSnapshot<Int64>] {
         let flatRows = rows.map { row in
@@ -12,7 +13,8 @@ enum LibraryFolderOutline {
                 id: row.folder.id,
                 parentID: row.folder.parentID,
                 title: row.folder.displayName,
-                detail: ColorLabelText.folderDetail(row.folder),
+                mark: marks.mark(for: row.folder).outlineMark,
+                detail: row.folder.colorLabel.map(ColorLabelText.labelText),
                 mayHaveChildren: row.folder.mayHaveMoreSubfolders
             )
         }
@@ -20,19 +22,16 @@ enum LibraryFolderOutline {
     }
 }
 
-/// The known folder tree with explicit index states, hosted by the shared
+/// The known folder tree with a mark for every folder, hosted by the shared
 /// AppKit outline presentation kit.
 struct LibraryFolderListView: View {
     let model: AppModel
 
-    private var selection: Binding<Int64?> {
+    private var selection: Binding<[Int64]> {
         Binding(
-            get: { model.selectedFolderID },
-            set: { newValue in
-                guard let newValue else {
-                    return
-                }
-                Task { await model.selectFolder(newValue) }
+            get: { model.selectedFolderIDs },
+            set: { folderIDs in
+                Task { await model.selectFolders(folderIDs) }
             }
         )
     }
@@ -57,7 +56,8 @@ struct LibraryFolderListView: View {
                     nodes: model.folderNodes,
                     selection: selection,
                     accessibilityLabel: "Folders",
-                    onExpand: { await model.listSubfolders(of: $0) }
+                    onExpand: { await model.listSubfolders(of: $0) },
+                    menuItems: { model.folderMenu(for: $0) }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -97,6 +97,12 @@ struct LibraryFolderListView: View {
 #Preview("Folder tree") {
     LibraryFolderListView(model: PreviewFixtures.makeModel())
         .frame(width: 280, height: 340)
+}
+
+#Preview("Folder marks") {
+    LibraryFolderListView(model: PreviewFixtures.makeFolderMarksModel())
+        // As wide as the pane when the app opens.
+        .frame(width: 260, height: 340)
 }
 
 #Preview("Empty folder tree") {

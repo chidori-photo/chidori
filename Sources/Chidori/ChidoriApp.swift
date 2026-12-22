@@ -21,6 +21,7 @@ struct Chidori: App {
         .defaultSize(width: 1_440, height: 900)
         .commands {
             AboutCommands()
+            LibraryCommands(model: model)
             MediaItemCommands(model: model)
         }
         Settings {

@@ -82,6 +82,12 @@ extension AppModel {
         }
     }
 
+    /// The mark of the open folder. The folder itself is read more often than the
+    /// tree while a job runs, so its header never lags behind.
+    var openFolderMark: FolderMark? {
+        folderContents.map { folderList.marks.mark(for: $0.folder) }
+    }
+
     /// Removes the message about a folder that couldn't be listed.
     func dismissFolderListingError() {
         folderListingError = nil

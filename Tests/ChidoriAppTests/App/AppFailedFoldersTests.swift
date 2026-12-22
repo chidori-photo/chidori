@@ -87,7 +87,7 @@ private struct OpenedLibrary {
     let failed = try #require(library.coverage?.failedFolders.first)
     await library.model.selectFolder(failed.id)
     let shown = try #require(library.model.folderContents)
-    #expect(LibrarySummaryText.folderStateText(shown.folder) == "Couldn't be read")
+    #expect(library.model.openFolderMark?.text == "Couldn't be read")
     #expect(!FolderContentsView.showsItems(of: shown))
 
     library.fileSystem.setFailure(nil, at: rootPath + "/Bad2")
@@ -128,22 +128,6 @@ func failedFolderSaysWhyAndWhatToDo(failure: FolderFailure, reason: String) {
     #expect(LibrarySummaryText.failureNotice(failure, showsItems: true).contains("earlier"))
 }
 
-@Test func missingFolderIsNotCalledUnreadable() throws {
-    func text(isMissing: Bool) throws -> String {
-        LibrarySummaryText.folderStateText(Folder(
-            id: 2,
-            volumeID: 1,
-            parentID: 1,
-            path: try RelativePath("Library/A"),
-            indexState: .stale,
-            failure: .timedOut,
-            isMissing: isMissing
-        ))
-    }
-    #expect(try text(isMissing: true) == "Missing")
-    #expect(try text(isMissing: false) == "Couldn't be read")
-}
-
 @MainActor
 @Test func pausedJobCanBeAbandonedToIndexAnotherFolder() async throws {
     let directory = try makeTemporaryDirectory()
@@ -166,7 +150,7 @@ func failedFolderSaysWhyAndWhatToDo(failure: FolderFailure, reason: String) {
 
     let good = try #require(model.folderRows.first { $0.folder.displayName == "Good" })
     #expect(good.folder.indexState == .notIndexed)
-    await model.indexFolder(good.folder.id)
+    await model.indexFolders([good.folder.id])
     #expect(model.indexingError == nil)
     #expect(library.coverage?.indexedFolderCount == 2)
 }

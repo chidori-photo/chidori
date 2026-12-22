@@ -1,0 +1,116 @@
+/// What the folder tree shows about a folder and everything known inside it.
+public enum FolderMark: Hashable, Sendable {
+    /// Why the folder itself needs the user's attention.
+    public enum Reason: Hashable, Sendable, CaseIterable {
+        case missing
+        /// The last attempt to read it failed.
+        case unreadable
+        /// It was completely indexed once, but is `stale` now.
+        case mayHaveChanged
+    }
+
+    /// Nothing known inside is indexed.
+    case notIndexed
+    /// Some of it is indexed.
+    case partlyIndexed
+    /// At least one folder is being indexed.
+    case indexing
+    /// Everything known inside is indexed.
+    case indexed
+    case needsALook(Reason)
+}
+
+/// The marks of a whole folder tree.
+///
+/// A mark covers the folder and everything known inside it. Missing folders
+/// don't count (decision 0017), and a folder that needs a look counts as what it
+/// was before: a problem in one folder never changes the marks above it.
+public struct FolderTreeMarks: Sendable {
+    /// Which kinds of folders there are. An `OptionSet` is a set stored as the
+    /// bits of one number, so adding up a large tree is fast.
+    private struct Contents: OptionSet {
+        let rawValue: UInt8
+
+        static let notIndexed = Contents(rawValue: 1 << 0)
+        static let indexed = Contents(rawValue: 1 << 1)
+        static let indexing = Contents(rawValue: 1 << 2)
+        /// Doesn't change any mark; see `hasUnfinished`.
+        static let unfinished = Contents(rawValue: 1 << 3)
+
+        init(rawValue: UInt8) {
+            self.rawValue = rawValue
+        }
+
+        /// What one folder counts as, without anything inside it.
+        init(_ folder: Folder) {
+            switch folder.indexState {
+            case _ where folder.isMissing:
+                self = []
+            case .notIndexed:
+                self = [.notIndexed, .unfinished]
+            case .indexing:
+                self = [.indexing, .unfinished]
+            case .indexed:
+                self = .indexed
+            case .stale:
+                // It has photos to show, but if it was never finished, not all.
+                self = folder.lastCheckedAt == nil
+                    ? [.indexed, .notIndexed, .unfinished]
+                    : [.indexed, .unfinished]
+            }
+        }
+    }
+
+    /// What is inside each folder that has subfolders, at any depth.
+    private var inside: [Int64: Contents] = [:]
+
+    /// - Parameter folders: The tree, with every folder after the one it is in.
+    public init(parentFirst folders: some BidirectionalCollection<Folder>) {
+        // Backward, everything inside a folder comes before the folder itself,
+        // so one pass is enough.
+        for folder in folders.reversed() {
+            guard let parentID = folder.parentID else {
+                continue
+            }
+            inside[parentID, default: []].formUnion(Contents(folder).union(inside[folder.id] ?? []))
+        }
+    }
+
+    private func contents(of folder: Folder) -> Contents {
+        Contents(folder).union(inside[folder.id] ?? [])
+    }
+
+    /// Whether anything in the folder is indexed.
+    public func hasIndexed(in folder: Folder) -> Bool {
+        contents(of: folder).contains(.indexed)
+    }
+
+    /// Whether Index Folder has anything left to do in the folder: something was
+    /// never completely indexed, may have changed since, or is being indexed.
+    public func hasUnfinished(in folder: Folder) -> Bool {
+        contents(of: folder).contains(.unfinished)
+    }
+
+    /// The mark of one folder. It may have been read later than the tree: then its
+    /// own newer state is combined with what the tree knows to be inside it.
+    public func mark(for folder: Folder) -> FolderMark {
+        if folder.isMissing {
+            return .needsALook(.missing)
+        }
+        if folder.failure != nil {
+            return .needsALook(.unreadable)
+        }
+        // Without a complete check, it was only never finished.
+        if folder.indexState == .stale, folder.lastCheckedAt != nil {
+            return .needsALook(.mayHaveChanged)
+        }
+        let contents = contents(of: folder)
+        if contents.contains(.indexing) {
+            return .indexing
+        }
+        if !contents.contains(.notIndexed) {
+            return .indexed
+        }
+        return contents.contains(.indexed) ? .partlyIndexed : .notIndexed
+    }
+}

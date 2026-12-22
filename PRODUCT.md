@@ -81,7 +81,7 @@ Grouped by release. Everything not in the MVP builds on it.
 
 ### MVP: Browse and label
 - In-place indexing of one root folder on the NAS ("Add root folder", no Import dialog); no copying or moving files and no metadata imported from files
-- Lightweight index-scope setup: after adding the root folder, choose "Index everything" or select folders/subtrees to index first; unselected folders can be explored in the folder tree, are marked Not indexed, and can be indexed from there later. New folders inside chosen ones are indexed automatically
+- Lightweight index-scope setup: after adding the root folder, choose "Index everything" or select folders/subtrees to index first; unselected folders can be explored in the folder tree and indexed from there later, one or several at a time. A mark before each folder shows how much of everything known inside it is indexed. New folders inside chosen ones are indexed automatically
 - Resumable selected-scope indexing with partial results, a status that shows how much of the chosen folders is indexed, and an honest partial-coverage indicator wherever results span folders that aren't all indexed
 - Rescan a folder when opened, plus a scheduled full rescan; rename and move detection with a quick content hash
 - Volumes tracked by ID; NAS disconnects detected and shown without hanging
@@ -92,6 +92,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - Loupe view: one photo large, with zoom, the filmstrip and the labeling panels
 - Quick Look, Reveal in Finder, remember last folder, selection and scroll position
 - Nested keywords with autocomplete; folder, photo and video color labels; ratings
+- Library menu with every indexing action, with shortcuts for the common ones
 - Selecting several items, keyboard shortcuts and batch labeling, all with undo
 - Filter the open folder by label, rating and keyword
 - Daily, versioned catalog backups on the NAS

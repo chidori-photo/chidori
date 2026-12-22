@@ -40,6 +40,8 @@ extension AppModel {
         case decoderUnavailable
         case interruptionFailed
         case jobAlreadyActive
+        /// Something else started before the user's choice arrived.
+        case busy
         case failed
 
         var userMessage: String {
@@ -68,6 +70,8 @@ extension AppModel {
                 return "chidori couldn't pause indexing safely. Reopen the app and check coverage before continuing."
             case .jobAlreadyActive:
                 return "Indexing is already queued or running."
+            case .busy:
+                return "chidori is indexing or checking for changes. Try again when it's done."
             case .failed:
                 return "Indexing stopped unexpectedly. Check that the folder is still available, disk space, and permissions, then resume or try again."
             }

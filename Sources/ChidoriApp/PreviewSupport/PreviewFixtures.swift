@@ -367,6 +367,54 @@ enum PreviewFixtures {
         }
     }
 
+    /// A folder tree with every mark, a color label and a folder that nobody has
+    /// looked into.
+    @MainActor
+    static func makeFolderMarksModel() -> AppModel {
+        let model = makeNotIndexedModel()
+        do {
+            func row(
+                _ id: Int64,
+                _ path: String,
+                in parentID: Int64? = 1,
+                _ state: IndexState,
+                label: ChidoriDomain.Label? = nil,
+                failure: FolderFailure? = nil,
+                isMissing: Bool = false
+            ) throws -> LibraryFolderRow {
+                LibraryFolderRow(
+                    folder: Folder(
+                        id: id,
+                        volumeID: 1,
+                        parentID: parentID,
+                        path: try RelativePath(path),
+                        indexState: state,
+                        colorLabel: label,
+                        lastCheckedAt: state == .indexed || state == .stale ? 1_700_000_000_000 : nil,
+                        failure: failure,
+                        isMissing: isMissing,
+                        subfoldersKnown: state != .notIndexed
+                    ),
+                    depth: path.split(separator: "/").count - 1
+                )
+            }
+            model.folderList = FolderList(rows: [
+                try row(1, "Library", in: nil, .indexed),
+                try row(2, "Library/Archive", .notIndexed),
+                try row(3, "Library/Changed", .stale),
+                try row(4, "Library/Deleted", .stale, label: .red, isMissing: true),
+                try row(5, "Library/Family holidays at the lake 2024", .indexed, label: .green),
+                try row(6, "Library/Locked", .notIndexed, failure: .permissionDenied),
+                try row(7, "Library/Trips", .indexing),
+                try row(8, "Library/Work", .indexed),
+                try row(9, "Library/Work/New", in: 8, .notIndexed),
+            ])
+        } catch {
+            return makeFailureModel()
+        }
+        return model
+    }
+
     /// Indexing finished, but some folders couldn't be read. Some names may also
     /// exist in two spellings.
     @MainActor
