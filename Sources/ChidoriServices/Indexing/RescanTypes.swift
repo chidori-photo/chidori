@@ -18,24 +18,41 @@ public enum RescanPolicy: Equatable, Sendable {
 /// missing and were not adopted as a rename/move, and `adoptedRenameMoveCount`
 /// counts missing items whose identity moved to a new path. Fingerprint-only
 /// backfills of unchanged items are not counted as updates.
+/// `addedSubfolderCount` counts child folders registered for the first time.
 public struct RescanReport: Equatable, Sendable {
     public let folderID: Int64
     public let addedItemCount: Int
     public let updatedItemCount: Int
     public let newlyMissingItemCount: Int
     public let adoptedRenameMoveCount: Int
+    public let addedSubfolderCount: Int
+
+    /// Whether the rescan changed anything the folder's contents show.
+    public var itemsChanged: Bool {
+        addedItemCount > 0
+            || updatedItemCount > 0
+            || newlyMissingItemCount > 0
+            || adoptedRenameMoveCount > 0
+    }
+
+    /// Whether the rescan added folders to the folder list.
+    public var subfoldersAdded: Bool {
+        addedSubfolderCount > 0
+    }
 
     public init(
         folderID: Int64,
         addedItemCount: Int,
         updatedItemCount: Int,
         newlyMissingItemCount: Int,
-        adoptedRenameMoveCount: Int
+        adoptedRenameMoveCount: Int,
+        addedSubfolderCount: Int
     ) {
         self.folderID = folderID
         self.addedItemCount = addedItemCount
         self.updatedItemCount = updatedItemCount
         self.newlyMissingItemCount = newlyMissingItemCount
         self.adoptedRenameMoveCount = adoptedRenameMoveCount
+        self.addedSubfolderCount = addedSubfolderCount
     }
 }

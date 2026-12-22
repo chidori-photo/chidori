@@ -3,6 +3,21 @@ import Observation
 import ChidoriDomain
 import ChidoriServices
 
+/// The parts of the library browser that a refresh must reload even when the
+/// library snapshot looks the same.
+///
+/// An `OptionSet` is Swift's typed bit mask: it combines like a set, so `[]`
+/// requests nothing and `[.folderList, .contents]` requests both.
+struct BrowserRefresh: OptionSet, Sendable {
+    let rawValue: Int
+
+    /// Every known folder, for the folder list.
+    static let folderList = BrowserRefresh(rawValue: 1 << 0)
+    /// The selected folder's items, for the grid and filmstrip.
+    static let contents = BrowserRefresh(rawValue: 1 << 1)
+    static let everything: BrowserRefresh = [.folderList, .contents]
+}
+
 /// Loads the library snapshot and browser data off the main actor.
 ///
 /// Kept separate from `AppModel` so the main actor only applies finished
@@ -15,7 +30,7 @@ enum LibraryWorkspaceLoader {
 
     struct LoadedWorkspace: Sendable {
         let snapshot: LibrarySnapshot
-        /// Nil when the snapshot was unchanged and the folder table was not reloaded.
+        /// Nil when the folder table was not reloaded.
         let rows: [LibraryFolderRow]?
         let selection: Int64?
         let contents: ContentsUpdate
@@ -29,13 +44,14 @@ enum LibraryWorkspaceLoader {
     /// its contents refresh even when aggregate coverage has not changed yet,
     /// so batches inserted mid-folder appear live. Snapshot changes reload the
     /// folder table but skip contents for an already indexed selected folder.
+    /// Parts in `refresh` are always reloaded.
     static func load(
         using environment: AppEnvironment,
         preferredSelection: Int64?,
         previousSnapshot: LibrarySnapshot?,
         previousContents: FolderContents?,
         sortOrder: FolderSortOrder,
-        forceBrowserRefresh: Bool
+        refreshing refresh: BrowserRefresh
     ) throws -> LoadedWorkspace {
         let snapshot = try environment.getLibrarySnapshot.execute()
         guard snapshot.rootFolder != nil else {
@@ -47,11 +63,12 @@ enum LibraryWorkspaceLoader {
                 browserError: nil
             )
         }
-        if !forceBrowserRefresh, snapshot == previousSnapshot {
+        if !refresh.contains(.folderList), snapshot == previousSnapshot {
             let selectedIsIndexing = preferredSelection != nil
                 && previousContents?.folder.id == preferredSelection
                 && previousContents?.folder.indexState == .indexing
-            guard selectedIsIndexing, let preferredSelection else {
+            guard refresh.contains(.contents) || selectedIsIndexing,
+                  let preferredSelection else {
                 return LoadedWorkspace(
                     snapshot: snapshot,
                     rows: nil,
@@ -65,7 +82,8 @@ enum LibraryWorkspaceLoader {
                     folderID: preferredSelection,
                     sortOrder: sortOrder
                 )
-                if let previousContents,
+                if !refresh.contains(.contents),
+                   let previousContents,
                    previousContents.folder.id == contents.folder.id,
                    previousContents.snapshot.itemIDs.count
                        == contents.snapshot.itemIDs.count {
@@ -107,7 +125,7 @@ enum LibraryWorkspaceLoader {
             rows.first(where: { $0.folder.id == id })?.folder.indexState
         }
         let shouldLoadContents: Bool
-        if forceBrowserRefresh {
+        if refresh.contains(.contents) {
             shouldLoadContents = true
         } else if let previousContents, let selection,
                   previousContents.folder.id == selection,

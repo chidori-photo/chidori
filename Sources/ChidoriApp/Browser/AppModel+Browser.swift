@@ -18,7 +18,7 @@ extension AppModel {
         mediaActionError = nil
         await loadLibrary(
             using: environment,
-            forceBrowserRefresh: true,
+            refreshing: .everything,
             clearBrowserError: true
         )
     }
@@ -46,16 +46,27 @@ extension AppModel {
         let sortRevisionAtStart = sortRevision
         selectedFolderID = folderID
         do {
-            let contents = try await Task.detached(priority: .userInitiated) {
-                try environment.getFolderContentsPage.execute(
-                    folderID: folderID,
-                    sortOrder: sortOrder
-                )
-            }.value
-            guard generation == selectionGeneration,
-                  sortRevision == sortRevisionAtStart else {
-                return
-            }
+            var contents: FolderContents
+            var versionAtStart: Int
+            // `repeat ... while` runs the body before checking the condition.
+            // When the folder was already open, a rescan or a new color label
+            // may change what it shows while this read is running. Read again
+            // then, because the rescan below finds nothing new and wouldn't
+            // replace the older contents.
+            repeat {
+                versionAtStart = folderContentsVersion
+                contents = try await Task.detached(priority: .userInitiated) {
+                    try environment.getFolderContentsPage.execute(
+                        folderID: folderID,
+                        sortOrder: sortOrder
+                    )
+                }.value
+                guard generation == selectionGeneration,
+                      sortRevision == sortRevisionAtStart else {
+                    return
+                }
+            } while folderContentsVersion != versionAtStart
+                && folderContents?.folder.id == folderID
             let nextContents = preservingLoadedPages(in: contents)
             if folderContents?.folder.id != nextContents.folder.id {
                 clearThumbnailState()
@@ -81,9 +92,15 @@ extension AppModel {
         }
     }
 
+    /// Reloads the library snapshot plus the parts of the browser in `refresh`.
+    ///
+    /// Parts that aren't requested still reload when the snapshot shows they
+    /// changed; see `LibraryWorkspaceLoader.load`. A result is dropped when a
+    /// newer load started, its contents are dropped when the user opened
+    /// another folder, and a changed sort order starts the load over.
     func loadLibrary(
         using environment: AppEnvironment,
-        forceBrowserRefresh: Bool = false,
+        refreshing refresh: BrowserRefresh = [],
         clearBrowserError: Bool = false
     ) async {
         loadGeneration += 1
@@ -102,11 +119,21 @@ extension AppModel {
                     previousSnapshot: previousSnapshot,
                     previousContents: previousContents,
                     sortOrder: sortOrder,
-                    forceBrowserRefresh: forceBrowserRefresh
+                    refreshing: refresh
                 )
             }.value
-            guard generation == loadGeneration,
-                  sortRevision == sortRevisionAtStart else {
+            guard generation == loadGeneration else {
+                return
+            }
+            guard sortRevision == sortRevisionAtStart else {
+                // The items are in an order the user just changed. Load again
+                // instead of dropping the result: a later rescan finds nothing
+                // new, so it wouldn't bring back what this refresh had to show.
+                await loadLibrary(
+                    using: environment,
+                    refreshing: refresh,
+                    clearBrowserError: clearBrowserError
+                )
                 return
             }
             if workspace.snapshot.volumeStatus?.availability == .available {
@@ -124,30 +151,15 @@ extension AppModel {
             let selectionStillCurrent = selectedFolderID == preferredSelection
                 && selectionGeneration == selectionGenerationAtStart
             guard let rows = workspace.rows else {
-                // Snapshot-only poll: either nothing changed, or the selected
-                // indexing folder's contents refreshed live.
+                // The folder list is unchanged: either nothing changed, or
+                // only the selected folder's contents were reloaded.
                 if selectionStillCurrent {
                     if let loadedError = workspace.browserError {
                         browserError = loadedError
                     } else if case .loaded(let contents) = workspace.contents {
                         // Keep any selection error banner visible until a
                         // successful selection or explicit refresh clears it.
-                        if let contents {
-                            let nextContents = preservingLoadedPages(in: contents)
-                            if let previous = folderContents,
-                               previous.folder.id == nextContents.folder.id {
-                                invalidateChangedThumbnails(
-                                    previousItems: previous.items,
-                                    newItems: nextContents.items
-                                )
-                                if forceBrowserRefresh {
-                                    clearUnavailableThumbnailStates()
-                                }
-                            }
-                            setFolderContents(nextContents)
-                        } else {
-                            setFolderContents(nil)
-                        }
+                        showReloadedContents(contents, refreshing: refresh)
                     }
                 }
                 return
@@ -183,28 +195,7 @@ extension AppModel {
                         clearThumbnailState()
                     }
                 case .loaded(let loadedContents):
-                    if let loadedContents {
-                        let nextContents = preservingLoadedPages(in: loadedContents)
-                        if let previous = folderContents {
-                            if previous.folder.id != nextContents.folder.id {
-                                clearThumbnailState()
-                            } else {
-                                invalidateChangedThumbnails(
-                                    previousItems: previous.items,
-                                    newItems: nextContents.items
-                                )
-                                if forceBrowserRefresh {
-                                    clearUnavailableThumbnailStates()
-                                }
-                            }
-                        } else if forceBrowserRefresh {
-                            clearThumbnailState()
-                        }
-                        setFolderContents(nextContents)
-                    } else {
-                        clearThumbnailState()
-                        setFolderContents(nil)
-                    }
+                    showReloadedContents(loadedContents, refreshing: refresh)
                 }
                 if clearBrowserError {
                     browserError = nil
@@ -222,5 +213,36 @@ extension AppModel {
             browserError = nil
             clearThumbnailState()
         }
+    }
+
+    /// Shows contents loaded for the selected folder. Thumbnails of unchanged
+    /// items stay when the same folder was already open; a requested contents
+    /// refresh also lets failed ones load again.
+    private func showReloadedContents(
+        _ loaded: FolderContents?,
+        refreshing refresh: BrowserRefresh
+    ) {
+        guard let loaded else {
+            clearThumbnailState()
+            setFolderContents(nil)
+            return
+        }
+        let nextContents = preservingLoadedPages(in: loaded)
+        if let previous = folderContents {
+            if previous.folder.id != nextContents.folder.id {
+                clearThumbnailState()
+            } else {
+                invalidateChangedThumbnails(
+                    previousItems: previous.items,
+                    newItems: nextContents.items
+                )
+                if refresh.contains(.contents) {
+                    clearUnavailableThumbnailStates()
+                }
+            }
+        } else if refresh.contains(.contents) {
+            clearThumbnailState()
+        }
+        setFolderContents(nextContents)
     }
 }

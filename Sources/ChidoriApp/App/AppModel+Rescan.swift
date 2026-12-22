@@ -37,13 +37,13 @@ extension AppModel {
                 try Task.checkCancellation()
                 _ = try await environment.indexer.rescanFolder(folderID, policy: policy)
             }
-            await loadLibrary(using: environment, forceBrowserRefresh: true)
+            await loadLibrary(using: environment, refreshing: .everything)
         } catch is CancellationError {
-            await loadLibrary(using: environment, forceBrowserRefresh: true)
+            await loadLibrary(using: environment, refreshing: .everything)
         } catch {
             let mapped = mapRescanError(error)
             failedForVolume = mapped.isVolumeAvailabilityError
-            await loadLibrary(using: environment, forceBrowserRefresh: true)
+            await loadLibrary(using: environment, refreshing: .everything)
             rescanError = mapped
         }
         isRescanning = false
@@ -97,7 +97,8 @@ extension AppModel {
         }
     }
 
-    /// Refreshes one indexed folder after it is opened, without hashing.
+    /// Rescans one indexed folder after it is opened, without hashing, and
+    /// refreshes only what the rescan changed.
     ///
     /// If another rescan is already running, the newest folder request is
     /// remembered and handled when that rescan finishes.
@@ -122,9 +123,10 @@ extension AppModel {
             rescanError = nil
             var cancelled = false
             var mappedError: RescanActionError?
+            var report: RescanReport?
             do {
                 try Task.checkCancellation()
-                _ = try await environment.indexer.rescanFolder(
+                report = try await environment.indexer.rescanFolder(
                     currentID,
                     policy: .folderOpen
                 )
@@ -141,7 +143,13 @@ extension AppModel {
             } catch {
                 mappedError = mapRescanError(error)
             }
-            await loadLibrary(using: environment, forceBrowserRefresh: true)
+            if let report {
+                await showChanges(in: report, using: environment)
+            } else {
+                // The rescan didn't finish, so the folder may be stale and
+                // some of its changes may already be in the catalog.
+                await loadLibrary(using: environment, refreshing: .everything)
+            }
             if let mappedError {
                 // Apply the error after the refresh so a volume-disconnect
                 // error is not mistaken for already-recovered availability.
@@ -154,6 +162,32 @@ extension AppModel {
             pendingFolderOpenRescanID = nil
         }
         isRescanning = false
+    }
+
+    /// Refreshes the parts of the browser that a finished folder-open rescan
+    /// changed. Reading the folder list and reloading the grid are slow in a
+    /// large library, so an unchanged folder does neither.
+    private func showChanges(
+        in report: RescanReport,
+        using environment: AppEnvironment
+    ) async {
+        var refresh: BrowserRefresh = []
+        if report.subfoldersAdded {
+            refresh.insert(.folderList)
+        }
+        // A folder the user has since left is read again when it is reopened.
+        if report.itemsChanged, selectedFolderID == report.folderID {
+            refresh.insert(.contents)
+        }
+        if !refresh.contains(.contents), folderContents?.folder.id == report.folderID {
+            // The rescan just reached the folder, so thumbnails that failed
+            // earlier may load now. Reloading the contents does this as well.
+            clearUnavailableThumbnailStates()
+        }
+        guard !refresh.isEmpty else {
+            return
+        }
+        await loadLibrary(using: environment, refreshing: refresh)
     }
 
     private func drainPendingFolderOpenRescan(using environment: AppEnvironment) async {

@@ -70,7 +70,7 @@ extension AppModel {
             }
             await loadLibrary(
                 using: environment,
-                forceBrowserRefresh: true,
+                refreshing: .everything,
                 clearBrowserError: true
             )
             if let restoreState, let folderID = preferredFolderID {

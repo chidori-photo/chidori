@@ -239,7 +239,7 @@ private func withGatedFolderPage(
 
     gated.arm()
     let backgroundLoad = Task {
-        await model.loadLibrary(using: appEnvironment, forceBrowserRefresh: true)
+        await model.loadLibrary(using: appEnvironment, refreshing: .everything)
     }
     await waitUntil { gated.didEnter }
     await model.setFolderSortOrder(.random)
@@ -253,7 +253,7 @@ private func withGatedFolderPage(
     #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
 
     // A fresh load after the sort change also keeps the new order.
-    await model.loadLibrary(using: appEnvironment, forceBrowserRefresh: true)
+    await model.loadLibrary(using: appEnvironment, refreshing: .everything)
     #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
 }
 
@@ -277,7 +277,7 @@ private func withGatedFolderPage(
 
     gated.arm()
     let backgroundLoad = Task {
-        await model.loadLibrary(using: appEnvironment, forceBrowserRefresh: true)
+        await model.loadLibrary(using: appEnvironment, refreshing: .everything)
     }
     await waitUntil { gated.didEnter }
     await model.reshuffleCurrentFolder()
