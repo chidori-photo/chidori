@@ -360,6 +360,9 @@ private final class SmallGrid {
         collectionView.layoutSubtreeIfNeeded()
     }
 
+    /// How far down the grid is scrolled.
+    var offset: CGFloat { scrollView.contentView.bounds.origin.y }
+
     func scrollToEnd() {
         scroll(toOffset: collectionView.frame.height - 300)
     }
@@ -373,6 +376,51 @@ private final class SmallGrid {
         scrollView.reflectScrolledClipView(scrollView.contentView)
         collectionView.layoutSubtreeIfNeeded()
     }
+}
+
+@MainActor
+@Test(arguments: Refresh.rescans)
+private func refreshDoesNotScrollBackToTheSelection(_ refresh: Refresh) async throws {
+    let manyNames = (0..<100).map { String(format: "%03d.jpg", $0) }
+    let folder = try await LargeFolder(names: manyNames)
+    defer { folder.remove() }
+    let selected = try await folder.scrollAndSelect("050.jpg")
+    let grid = SmallGrid(model: folder.model)
+    defer { grid.coordinator.tearDown() }
+    grid.update()
+    let offsetOfSelection = grid.offset
+    #expect(offsetOfSelection > 0)
+    grid.scrollToEnd()
+    let offset = grid.offset
+    #expect(offset > offsetOfSelection)
+
+    folder.fileSystem.setListing((manyNames + ["new.jpg"]).map { file($0) }, at: photosPath)
+    try await folder.refresh(refresh)
+    grid.update()
+
+    #expect(folder.model.folderContents?.snapshot.itemIDs.count == manyNames.count + 1)
+    #expect(folder.model.selectedItemID == selected.id)
+    #expect(grid.collectionView.selectionIndexPaths == [IndexPath(item: 50, section: 0)])
+    #expect(grid.offset == offset)
+}
+
+@MainActor
+@Test func changingTheSortOrderScrollsToTheSelection() async throws {
+    let manyNames = (0..<100).map { String(format: "%03d.jpg", $0) }
+    let folder = try await LargeFolder(names: manyNames)
+    defer { folder.remove() }
+    _ = try await folder.scrollAndSelect("050.jpg")
+    let grid = SmallGrid(model: folder.model)
+    defer { grid.coordinator.tearDown() }
+    grid.update()
+    grid.scrollToEnd()
+
+    await folder.model.setFolderSortOrder(.random)
+    grid.update()
+
+    let index = try #require(grid.coordinator.selectedIndexPath)
+    let frame = try #require(grid.collectionView.layoutAttributesForItem(at: index)?.frame)
+    #expect(grid.scrollView.contentView.bounds.intersects(frame))
 }
 
 @MainActor

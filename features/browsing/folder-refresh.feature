@@ -10,6 +10,7 @@ Feature: Refresh a folder without losing my place
     Then the new file appears
     And my photo stays selected
     And the photos and thumbnails I already saw stay as they are
+    And if I scrolled away from my photo, I'm not taken back to it
 
     Examples:
       | refresh                                    |
