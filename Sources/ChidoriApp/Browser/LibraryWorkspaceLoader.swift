@@ -78,7 +78,7 @@ enum LibraryWorkspaceLoader {
         previousFolderList: FolderList,
         folderListSnapshot: LibrarySnapshot?,
         postponingFolderList: Bool,
-        previousContents: FolderContents?,
+        previousContents: OpenFolderContents?,
         sortOrder: FolderSortOrder,
         refreshing refresh: BrowserRefresh,
         restoring savedState: PersistedBrowserState? = nil

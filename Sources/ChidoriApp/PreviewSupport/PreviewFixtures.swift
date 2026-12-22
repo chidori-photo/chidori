@@ -107,7 +107,11 @@ enum PreviewFixtures {
         model.currentSnapshot = snapshot
         model.folderList = FolderList(rows: rows)
         model.selectedFolderID = selectedID
-        model.folderContents = contents
+        model.folderContents = OpenFolderContents(
+            folder: contents.folder,
+            snapshot: contents.snapshot,
+            loadedItems: LoadedMediaItems(contents.items)
+        )
         model.folderSnapshotRevision = 1
         model.thumbnailStates = thumbnailStates(for: contents.items)
         model.selectedItemID = contents.items.first(where: { $0.kind == .photo && !$0.isMissing })?.id
@@ -209,10 +213,10 @@ enum PreviewFixtures {
                 indexState: .indexing,
                 colorLabel: contents.folder.colorLabel
             )
-            model.folderContents = FolderContents(
+            model.folderContents = OpenFolderContents(
                 folder: indexingFolder,
                 snapshot: contents.snapshot,
-                items: contents.items
+                loadedItems: contents.loadedItems
             )
             model.folderList = FolderList(rows: model.folderRows.map { row in
                 row.folder.id == indexingFolder.id
@@ -330,10 +334,10 @@ enum PreviewFixtures {
             model.libraryState = .ready(notIndexed)
             model.folderList = FolderList(rows: [LibraryFolderRow(folder: folder, depth: 0)])
             model.selectedFolderID = root.id
-            model.folderContents = FolderContents(
+            model.folderContents = OpenFolderContents(
                 folder: folder,
                 snapshot: contents.snapshot,
-                items: []
+                loadedItems: LoadedMediaItems()
             )
             return model
         } catch {
@@ -731,9 +735,11 @@ enum PreviewFixtures {
             guard let contents = model.folderContents else {
                 throw PreviewFixtureError.missingFolder("Photos")
             }
-            let states = mixedStates
-                ? mixedThumbnailStates(for: contents.items)
-                : model.thumbnailStates
+            if mixedStates {
+                model.thumbnailStates = mixedThumbnailStates(
+                    for: contents.snapshot.itemIDs.compactMap { contents.loadedItems[$0] }
+                )
+            }
             let label: String
             let height: CGFloat
             switch layout {
@@ -750,8 +756,7 @@ enum PreviewFixtures {
                     folderID: contents.folder.id,
                     snapshot: contents.snapshot,
                     snapshotRevision: 1,
-                    items: contents.items,
-                    states: states,
+                    loadedItems: contents.loadedItems,
                     accessibilityLabel: label,
                     selectedItemID: model.selectedItemID,
                     layout: layout,

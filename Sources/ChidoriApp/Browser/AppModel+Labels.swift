@@ -46,10 +46,10 @@ extension AppModel {
             } while list !== folderList
             folderList = labeledList
             if let contents = folderContents, contents.folder.id == updated.id {
-                folderContents = FolderContents(
+                folderContents = OpenFolderContents(
                     folder: updated,
                     snapshot: contents.snapshot,
-                    items: contents.items
+                    loadedItems: contents.loadedItems
                 )
             }
             labelError = nil
@@ -82,8 +82,7 @@ extension AppModel {
                 try service.execute(ids: [itemID], label: label)
             }.value
             if let updatedItem = updated.first,
-               let contents = folderContents,
-               contents.items.contains(where: { $0.id == updatedItem.id }) {
+               folderContents?.loadedItems[updatedItem.id] != nil {
                 showReadItems([updatedItem])
             }
             labelError = nil

@@ -22,6 +22,7 @@ let package = Package(
         .executable(name: "IndexReadBench", targets: ["IndexReadBench"]),
         .executable(name: "ShuffleBench", targets: ["ShuffleBench"]),
         .executable(name: "ProgressBench", targets: ["ProgressBench"]),
+        .executable(name: "LoadedItemsBench", targets: ["LoadedItemsBench"]),
         .executable(name: "ShuffleSessionBench", targets: ["ShuffleSessionBench"]),
     ],
     dependencies: [
@@ -105,6 +106,13 @@ let package = Package(
                 "ChidoriApp",
             ],
             path: "Benchmarks/ProgressBench"
+        ),
+        // Standalone benchmark of scrolling and refreshing a huge folder (#137);
+        // not imported by production modules.
+        .executableTarget(
+            name: "LoadedItemsBench",
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriApp"],
+            path: "Benchmarks/LoadedItemsBench"
         ),
         // Standalone benchmark of ordering sessions on a synthetic catalog, which it
         // fills with GRDB; not imported by production modules.

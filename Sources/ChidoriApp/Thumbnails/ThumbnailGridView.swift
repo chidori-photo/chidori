@@ -19,10 +19,14 @@ enum ThumbnailGridViewLayout: Hashable, Sendable {
 struct ThumbnailGridView: NSViewRepresentable {
     let model: AppModel
     let folderID: Int64
-    let snapshot: MediaIDSnapshot?
+    let snapshot: MediaIDSnapshot
     let snapshotRevision: Int
-    let items: [MediaItem]
-    let states: [Int64: ThumbnailState]
+    let loadedItems: LoadedMediaItems
+    /// SwiftUI calls `updateNSView` if a property of this struct changed. The
+    /// items and thumbnails change inside shared objects, which look the same as
+    /// before, so these numbers stand for them.
+    private let itemChangeCount: Int
+    private let thumbnailChangeCount: Int
     let unavailableItemIDs: Set<Int64>
     let selectedItemID: Int64?
     let layout: ThumbnailGridViewLayout
@@ -33,10 +37,9 @@ struct ThumbnailGridView: NSViewRepresentable {
     init(
         model: AppModel,
         folderID: Int64,
-        snapshot: MediaIDSnapshot? = nil,
+        snapshot: MediaIDSnapshot,
         snapshotRevision: Int = 0,
-        items: [MediaItem],
-        states: [Int64: ThumbnailState],
+        loadedItems: LoadedMediaItems,
         unavailableItemIDs: Set<Int64> = [],
         accessibilityLabel: String,
         selectedItemID: Int64? = nil,
@@ -48,8 +51,9 @@ struct ThumbnailGridView: NSViewRepresentable {
         self.folderID = folderID
         self.snapshot = snapshot
         self.snapshotRevision = snapshotRevision
-        self.items = items
-        self.states = states
+        self.loadedItems = loadedItems
+        itemChangeCount = loadedItems.changeCount
+        thumbnailChangeCount = model.thumbnailChangeCount
         self.unavailableItemIDs = unavailableItemIDs
         self.selectedItemID = selectedItemID
         self.layout = layout
@@ -110,8 +114,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             folderID: folderID,
             snapshot: snapshot,
             snapshotRevision: snapshotRevision,
-            items: items,
-            states: states,
+            loadedItems: loadedItems,
             unavailableItemIDs: unavailableItemIDs,
             selectedItemID: selectedItemID,
             thumbnailSize: thumbnailSize,
@@ -126,8 +129,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             folderID: folderID,
             snapshot: snapshot,
             snapshotRevision: snapshotRevision,
-            items: items,
-            states: states,
+            loadedItems: loadedItems,
             unavailableItemIDs: unavailableItemIDs,
             selectedItemID: selectedItemID,
             thumbnailSize: thumbnailSize,

@@ -80,10 +80,8 @@ extension AppModel {
             selectedFolderID = previousSelection
             // These contents were captured before the failed read, so all of
             // their items may be out of date by now.
-            setFolderContents(
-                previousContents,
-                outdatedItemIDs: Set(previousContents?.items.map(\.id) ?? [])
-            )
+            previousContents?.loadedItems.markAllOutdated()
+            setFolderContents(previousContents)
             if let catalogError = error as? CatalogError,
                case .folderNotFound = catalogError {
                 browserError = .folderNotFound

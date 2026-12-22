@@ -53,6 +53,7 @@ Common recipes live in the root `Justfile`; run `just --list` to see them. Use t
 |`just bench-index-read`|Compare ways of reading photo metadata for indexing (release; synthetic by default)|
 |`just bench-shuffle`|Time the shuffle strategies with up to 1,000,000 photos (release; synthetic)|
 | `just bench-progress` | Measure how much progress updates slow down the window and indexing (release; synthetic) |
+|`just bench-loaded-items`|Time scrolling and refreshing a folder with 200,000 and 3,500,000 photos (release; synthetic; its window stays off the screen)|
 |`just bench-shuffle-sessions`|Time reading, starting and refreshing a shuffle on synthetic catalogs with 1,000,000 and 3,500,000 photos (release)|
 
 M0 spike recipes (`spikes-build`, `spikes-test`, `spikes-probe`, `spikes-grdb`, `spikes-thumbnail`, `spikes-grid`) live in the same `Justfile`; run `just --list` for the full list.

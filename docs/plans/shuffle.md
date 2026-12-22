@@ -68,8 +68,8 @@ Requested by the maintainer on 2026-12-22, ahead of the roadmap's order. The des
 
 In this order, because each step needs the ones before it:
 
-- [ ] Draw each placeholder symbol once
-- [ ] Keep loaded items in a store by ID with a limit, shared by the model and both views, in place of `itemPositionCache` and the sorting in `showReadItems` (#137). It must never drop the selected or a visible photo
+- [x] Draw each placeholder symbol once
+- [x] Keep loaded items in a store by ID with a limit, shared by the model and both views, in place of `itemPositionCache` and the sorting in `showReadItems` (#137). It must never drop the selected or a visible photo
 - [ ] Show the order of `OrderingSessions`: `start` for every new view, `refresh(.whileIndexing, of:)` for polls, `refresh(.indexingEnded, of:)` once when a run ends or is paused, `refresh(.afterChanges, of:)` after a rescan, and `close` before another sort order or folder is shown. For another strategy or a reshuffle, cancel the old task and call `start`; the seed of an unfinished reshuffle is taken over. The Cancel button calls `cancel()`, because canceling only the task keeps that seed for the next `start`. Show an update only if its revision is higher than the one shown. `close` returns a revision that counts as shown from then on, so this one rule drops every late result
 - [ ] Let `flushQueuedItemLoads` accept what `Population.includes` accepts
 - [ ] Shuffle the photos of all subfolders, as a shuffle setting
@@ -93,3 +93,7 @@ Decoding thumbnails while scrolling fast ([#140](https://github.com/chidori-phot
 - Kind (photo, video, unsupported) stands for "file type". The catalog has no field for the file format.
 - The population is what the browser shows today, so it includes missing items, at the end.
 - Shuffling across subfolders is needed for grouping by folder and wasn't planned as such. It doesn't replace the subfolder rows of #66.
+
+## Open questions
+
+- Can the grid show the whole library at once? Building the position map and merging a page of details took too long for 3,500,000 items, and both are gone (#137). If phase 5's measurement still shows that it can't, subfolders are offered up to a stated number of items.
