@@ -231,6 +231,16 @@ struct LibraryStatusBar: View {
         }
     }
 
+    /// Escape dismisses a message, unless it cancels a shuffle. If two buttons had
+    /// the same shortcut, SwiftUI would press the first one in the window.
+    private var dismissShortcut: KeyboardShortcut? {
+        model.showsShuffleProgress ? nil : .cancelAction
+    }
+
+    private var dismissHelp: String {
+        dismissShortcut == nil ? "Dismiss this message" : "Dismiss this message (Esc)"
+    }
+
     /// Problems that need attention, each on its own line below the status.
     @ViewBuilder
     private var messages: some View {
@@ -255,8 +265,8 @@ struct LibraryStatusBar: View {
                 Button("Dismiss") {
                     model.dismissFinishedIndexing()
                 }
-                .keyboardShortcut(.cancelAction)
-                .help("Dismiss this message (Esc)")
+                .keyboardShortcut(dismissShortcut)
+                .help(dismissHelp)
                 .accessibilityLabel("Dismiss Indexing Message")
             }
         }
@@ -270,10 +280,10 @@ struct LibraryStatusBar: View {
                 Button("Dismiss") {
                     model.dismissIndexingError()
                 }
-                // `.cancelAction` is the Escape key. Tab reaches buttons only
-                // when Keyboard Navigation is on in System Settings.
-                .keyboardShortcut(.cancelAction)
-                .help("Dismiss this message (Esc)")
+                // Tab reaches buttons only when Keyboard Navigation is on in
+                // System Settings.
+                .keyboardShortcut(dismissShortcut)
+                .help(dismissHelp)
                 .accessibilityLabel("Dismiss Indexing Message")
             }
         }
