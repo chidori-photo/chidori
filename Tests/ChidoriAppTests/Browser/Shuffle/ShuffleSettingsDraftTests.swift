@@ -143,7 +143,7 @@ func anotherStrategyKeepsSharedOptions(from old: ShuffleStrategy, to new: Shuffl
     draft.grouping = .folder
     #expect(draft.settings.hasOnlyOneFolderToBalance)
     #expect(!draft.settings.includesSubfolders)
-    #expect(draft.change != nil)
+    #expect(draft.hasChanges)
     draft.includesSubfolders = true
     #expect(!draft.settings.hasOnlyOneFolderToBalance)
 }
@@ -181,7 +181,7 @@ func seedsThatCannotBeTyped(text: String) {
 
     // The number it had is no change, however it got there.
     draft.seed = seed
-    #expect(draft.change?.seed == .kept)
+    #expect(draft.change.seed == .kept)
 }
 
 @Test func anotherSeedAloneIsAChange() {
@@ -249,14 +249,15 @@ func seedsThatCannotBeTyped(text: String) {
     #expect(draft.runLimit == 3)
 }
 
-@Test func thereIsNothingToApplyWithoutChanges() throws {
+@Test func goingBackByHandCountsAsUnchanged() throws {
     var draft = makeDraft(.stratified(by: .kind))
-    #expect(draft.change == nil)
+    #expect(!draft.hasChanges)
+    #expect(draft.change == ShuffleSettingsChange(settings: draft.settings, seed: .kept))
     draft.strategy = .distributed
-    #expect(draft.change != nil)
+    #expect(draft.hasChanges)
     // Going back by hand counts as unchanged too.
     draft.strategy = .stratified
-    #expect(draft.change == nil)
+    #expect(!draft.hasChanges)
 }
 
 @Test func aPresetWithoutSubfoldersTurnsThemOff() {

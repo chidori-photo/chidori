@@ -77,11 +77,10 @@ struct ShuffleSettingsDraft: Equatable, Sendable {
             configuration: configuration, includesSubfolders: includesSubfolders)
     }
 
-    /// What to apply, or nil if nothing changed. The same settings again would
-    /// start a new ordering session, and photos added since would move.
-    var change: ShuffleSettingsChange? {
-        guard hasChanges else { return nil }
-        return ShuffleSettingsChange(
+    /// What to apply. Also counts without changes, because photos may be shown in
+    /// another sort order. In random order, the app does nothing with it then.
+    var change: ShuffleSettingsChange {
+        ShuffleSettingsChange(
             settings: settings, seed: seed == seedInUse ? .kept : .given(seed))
     }
 
