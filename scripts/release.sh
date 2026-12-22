@@ -72,7 +72,7 @@ cleanup() {
     fi
     # Without its app there, the old version is still installed.
     if [[ ! -e "$previous/Chidori.app" ]]; then
-      if [[ -n "$backup" ]]; then rm -f "$backup" "$backup-journal"; fi
+      if [[ -n "$backup" ]]; then rm -f "$backup" "$backup-journal" "$backup-wal" "$backup-shm"; fi
       rmdir "$previous" 2>/dev/null
     fi
   fi
@@ -205,6 +205,11 @@ if [[ -n "$installed" ]]; then
     echo "Backing up the catalog..."
     # From inside the folder, so its path needs no quoting for SQLite.
     (cd "$previous" && query "$catalog" ".backup $name")
+    # The copy uses SQLite's write-ahead log like the catalog, which would leave
+    # two more files beside it whenever it is opened. Make it a single file.
+    # macOS's SQLite keeps one of them then, although it no longer means anything.
+    query "$backup" "PRAGMA journal_mode = DELETE" >/dev/null
+    rm -f "$backup-shm"
     # An empty database passes the integrity check, so compare the number too.
     if [[ "$(query "$backup" "PRAGMA integrity_check")" != ok ||
       "$(catalog_number "$backup")" != "$number" ]]; then

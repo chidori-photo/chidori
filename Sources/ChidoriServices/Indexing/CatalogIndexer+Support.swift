@@ -4,11 +4,13 @@ import ChidoriDomain
 extension CatalogIndexer {
     /// Lists a folder. An error that always means a disconnect is reported as
     /// one; any other must be judged by `requireConnection`.
-    func listEntries(of folder: Folder, mountPath: String) throws -> [FileEntry] {
+    func listEntries(of folder: Folder, mountPath: String) async throws -> [FileEntry] {
+        let fileSystem = self.fileSystem
+        let path = Self.absolutePath(mountPath: mountPath, relative: folder.path)
         do {
-            return try fileSystem.listDirectory(
-                atPath: Self.absolutePath(mountPath: mountPath, relative: folder.path)
-            )
+            return try await reader.read { try fileSystem.listDirectory(atPath: path) }
+        } catch NASReadError.timedOut {
+            throw IndexingError.fileSystemFailure(folderID: folder.id, error: .timedOut)
         } catch FileSystemError.unavailable {
             throw IndexingError.volumeDisconnected(folderID: folder.id)
         } catch let error as FileSystemError {
@@ -16,22 +18,28 @@ extension CatalogIndexer {
         }
     }
 
-    /// Reads a file's metadata, or returns nil if the file can't be decoded.
+    /// Reads a file's metadata, or returns nil if the file can't be decoded or
+    /// took too long.
     ///
     /// The caller must then call `requireConnection`: a disconnected NAS makes
     /// good files look undecodable too.
     static func readMedia(
         entryName: String,
         absolutePath: String,
-        decoder: any ImageDecoder
+        decoder: any ImageDecoder,
+        reader: NASReader
     ) async throws -> ResolvedMedia? {
         do {
             switch EntryClassifier.mediaKind(forFileName: entryName) {
             case .photo:
-                let metadata = try await decoder.photoMetadata(atPath: absolutePath)
+                let metadata = try await reader.read {
+                    try decoder.photoMetadata(atPath: absolutePath)
+                }
                 return ResolvedMedia(kind: .photo, metadata: .photo(metadata))
             case .video:
-                let metadata = try await decoder.videoMetadata(atPath: absolutePath)
+                let metadata = try await reader.read {
+                    try decoder.videoMetadata(atPath: absolutePath)
+                }
                 return ResolvedMedia(kind: .video, metadata: .video(metadata))
             case .unsupported:
                 return .unsupported
@@ -39,6 +47,8 @@ extension CatalogIndexer {
         } catch ImageDecodingError.toolUnavailable {
             throw IndexingError.imageDecoderUnavailable
         } catch is ImageDecodingError {
+            return nil
+        } catch NASReadError.timedOut {
             return nil
         }
     }
@@ -53,7 +63,8 @@ extension CatalogIndexer {
         if let media = try await Self.readMedia(
             entryName: entryName,
             absolutePath: absolutePath,
-            decoder: decoder
+            decoder: decoder,
+            reader: reader
         ) {
             return media
         }

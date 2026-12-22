@@ -37,11 +37,15 @@ public enum FileSystemError: Error, Equatable, Sendable {
     /// The volume disconnected. Only errors that always mean this are reported
     /// as `unavailable`; the connection check judges all others.
     case unavailable
+    /// The NAS didn't answer within the time limit of `NASReader`.
+    case timedOut
     case ioFailure(Int32)
 }
 
 /// Read-only filesystem port for indexing. Adapters expose no path that
 /// modifies an original (system invariant S1).
+///
+/// Listings can block on a stalled NAS, so call them through `NASReader`.
 public protocol FileSystem: Sendable {
     /// Returns immediate children of the directory at absolute `path`, sorted by name.
     func listDirectory(atPath path: String) throws -> [FileEntry]

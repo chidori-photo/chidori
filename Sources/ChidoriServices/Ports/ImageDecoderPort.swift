@@ -13,12 +13,12 @@ public enum ImageDecodingError: Error, Equatable, Sendable {
 /// Port for technical metadata reading of stills and videos. Thumbnail
 /// generation is the separate `ThumbnailGenerator` port.
 ///
-/// Implementations run blocking ImageIO or external-process work off the main
-/// actor and never expose user metadata such as keywords, ratings, labels or GPS
-/// (system invariant S2).
+/// Reads can block on a stalled NAS, so call them through `NASReader`.
+/// Implementations never expose user metadata such as keywords, ratings, labels
+/// or GPS (system invariant S2).
 public protocol ImageDecoder: Sendable {
     /// Reads whitelisted technical metadata from a still image file.
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata
     /// Reads whitelisted technical metadata from a video container.
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata
+    func videoMetadata(atPath path: String) throws -> VideoMetadata
 }

@@ -31,11 +31,12 @@ struct BenchError: Error, CustomStringConvertible {
 
 /// One way of reading the metadata of a folder's photos.
 enum Setting: String, CaseIterable, Sendable {
-    /// What `CatalogIndexer` does today: start 8 reads, wait for all of them.
-    case groupsOf8 = "groups of 8 (today)"
+    /// What `CatalogIndexer` did before #106: start 8 reads, wait for all of them.
+    case groupsOf8 = "groups of 8"
     /// Always 8 reads in progress: a finished one starts the next.
     case window8 = "8 at once"
-    case window16 = "16 at once"
+    /// What `CatalogIndexer` does.
+    case window16 = "16 at once (indexing)"
     /// 8 at once, but fetching the start of the file in one read instead of
     /// letting ImageIO decide what to read.
     case header8 = "8 at once, one read each"
@@ -170,16 +171,20 @@ enum HeaderReader {
     }
 }
 
+/// Reads through the indexer's `NASReader`, so its threads are measured too.
+let reader = NASReader()
+
 func readPhoto(_ path: String, setting: Setting, decoder: ChidoriImageDecoder) async -> ReadOutcome {
     let start = ContinuousClock.now
-    if setting == .header8, let metadata = HeaderReader.metadata(atPath: path) {
+    if setting == .header8,
+       let metadata = try? await reader.read({ HeaderReader.metadata(atPath: path) }) {
         return ReadOutcome(
             metadata: metadata,
             seconds: seconds(ContinuousClock.now - start),
             usedFallback: false
         )
     }
-    let metadata = try? await decoder.photoMetadata(atPath: path)
+    let metadata = try? await reader.read { try decoder.photoMetadata(atPath: path) }
     return ReadOutcome(
         metadata: metadata,
         seconds: seconds(ContinuousClock.now - start),
@@ -518,7 +523,7 @@ struct IndexReadBench {
         var compared = 0
         for path in headerPaths {
             guard let header = HeaderReader.metadata(atPath: path),
-                  let full = try? await decoder.photoMetadata(atPath: path) else { continue }
+                  let full = try? decoder.photoMetadata(atPath: path) else { continue }
             compared += 1
             if header.width == full.width, header.height == full.height,
                header.orientation == full.orientation { matching += 1 }

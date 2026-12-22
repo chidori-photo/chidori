@@ -85,14 +85,14 @@ final class RescanDecoder: ImageDecoder, @unchecked Sendable {
         lock.unlock()
     }
 
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         if let failure = beginPhoto(path) {
             throw failure
         }
         return try PhotoMetadata(captureDate: 100, width: 200, height: 100, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         beginVideo(path)
         return try VideoMetadata(
             captureDate: 200,
@@ -132,7 +132,7 @@ final class RescanHasher: ContentHasher, @unchecked Sendable {
         return outcomes[path]
     }
 
-    func quickFingerprint(atPath path: String) async throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
         if let outcome = beginCall(path) {
             return try outcome.get()
         }
@@ -222,13 +222,11 @@ func makeRescanIndexer(
         writer: catalog.database,
         fileSystem: fileSystem,
         decoder: decoder,
-        mountResolver: mountResolver,
         connection: connection ?? FakeVolumeConnection(mountResolver: mountResolver),
         contentHasher: hasher,
         clock: RescanClock(value: 5_000),
         randomSeed: 7,
-        batchSize: batchSize,
-        metadataConcurrency: 1
+        batchSize: batchSize
     )
 }
 

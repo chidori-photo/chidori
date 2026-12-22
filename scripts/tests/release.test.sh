@@ -159,7 +159,9 @@ start() {
 
 make_catalog() {
   mkdir -p "$(dirname "$catalog")"
+  # The app's catalog uses SQLite's write-ahead log too.
   sqlite3 "$catalog" "
+    PRAGMA journal_mode = WAL;
     CREATE TABLE grdb_migrations (identifier TEXT NOT NULL PRIMARY KEY);
     INSERT INTO grdb_migrations VALUES ('v1_catalog_schema'), ('v9_labels'), ('v10_newest');
     CREATE TABLE labels (name TEXT)"
@@ -184,10 +186,13 @@ check() {
   fi
 }
 
-# Every folder, and every file with its checksum, that a release may change.
+# Every folder, and every file with its checksum, that a release may change. For
+# the catalog it is what the tables contain, because reading it already lets
+# SQLite move changes from its write-ahead log into the file.
 snapshot() {
   (cd "$work" && find Applications Support -type d | sort &&
-    find Applications Support -type f -exec cksum {} \; | sort)
+    find Applications Support -type f ! -path 'Support/Chidori/catalog.sqlite*' -exec cksum {} \; | sort)
+  if [[ -e "$catalog" ]]; then sqlite3 "$catalog" .dump; fi
 }
 
 called() { grep -Fq -- "$1" "$work/calls"; }
@@ -233,7 +238,8 @@ backup=$(ls "$releases/0.0.1/"*.sqlite 2>/dev/null || true)
 update_keeps_the_old_version() {
   is_installed 0.0.2 && kept 0.0.1 && plist_has "$releases/0.0.1/Chidori.app" 0.0.1 &&
     [[ "$(basename "$backup")" == chidori-0.0.1-catalog-v10-*.sqlite ]] &&
-    [[ "$(labels_in "$backup")" == "added in 0.0.1" ]] && is_released 0.0.2
+    [[ "$(labels_in "$backup")" == "added in 0.0.1" ]] && is_released 0.0.2 &&
+    [[ "$(ls "$releases/0.0.1" | wc -l)" -eq 2 ]]
 }
 check "the replaced version is kept with a backup" update_keeps_the_old_version
 check "the GitHub release names the catalog number" called "--notes Catalog v11."

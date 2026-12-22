@@ -1,3 +1,5 @@
+// Covers features/indexing/metadata-readers.feature. The rules for a video's
+// capture date are in VideoCaptureDateTests.swift.
 import CoreGraphics
 import Darwin
 import Foundation
@@ -55,10 +57,10 @@ private func expectedEpochMilliseconds(_ iso8601: String) throws -> Int64 {
 
 private func expectDecodingError<T>(
     _ expected: ImageDecodingError,
-    operation: () async throws -> T
-) async {
+    operation: () throws -> T
+) {
     do {
-        _ = try await operation()
+        _ = try operation()
         Issue.record("expected \(expected), but operation succeeded")
     } catch let error as ImageDecodingError {
         #expect(error == expected)
@@ -80,7 +82,7 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
     return process.terminationStatus
 }
 
-@Test func readsStillMetadataKeepingOnlyWhitelistedFields() async throws {
+@Test func readsStillMetadataKeepingOnlyWhitelistedFields() throws {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-meta-\(UUID().uuidString).jpg")
     defer { try? FileManager.default.removeItem(at: url) }
@@ -94,36 +96,36 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
     try writeJPEG(to: url, properties: properties)
 
     let decoder = ChidoriImageDecoder(videoExecutablePath: "/nonexistent/ffprobe")
-    let metadata = try await decoder.photoMetadata(atPath: url.path)
+    let metadata = try decoder.photoMetadata(atPath: url.path)
     #expect(metadata.width == 7)
     #expect(metadata.height == 5)
     #expect(metadata.orientation == .right)
     #expect(metadata.captureDate == (try expectedEpochMilliseconds("2024-05-06T07:08:09Z")))
 }
 
-@Test func stillWithoutEXIFHasNoCaptureDateOrOrientation() async throws {
+@Test func stillWithoutEXIFHasNoCaptureDateOrOrientation() throws {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-meta-\(UUID().uuidString).jpg")
     defer { try? FileManager.default.removeItem(at: url) }
 
     try writeJPEG(to: url)
     let decoder = ChidoriImageDecoder(videoExecutablePath: "/nonexistent/ffprobe")
-    let metadata = try await decoder.photoMetadata(atPath: url.path)
+    let metadata = try decoder.photoMetadata(atPath: url.path)
     #expect(metadata.width == 7)
     #expect(metadata.height == 5)
     #expect(metadata.orientation == nil)
     #expect(metadata.captureDate == nil)
 }
 
-@Test func corruptStillFailsWithUnreadableError() async throws {
+@Test func corruptStillFailsWithUnreadableError() throws {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-corrupt-\(UUID().uuidString).jpg")
     defer { try? FileManager.default.removeItem(at: url) }
     try Data([0x00, 0x01, 0x02, 0x03]).write(to: url)
 
     let decoder = ChidoriImageDecoder(videoExecutablePath: "/nonexistent/ffprobe")
-    await expectDecodingError(.unreadable) {
-        try await decoder.photoMetadata(atPath: url.path)
+    expectDecodingError(.unreadable) {
+        try decoder.photoMetadata(atPath: url.path)
     }
 }
 
@@ -146,7 +148,7 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
       }
     }
     """
-    let metadata = try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(json.utf8))
+    let metadata = try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(json.utf8), timeZone: .gmt)
     #expect(metadata.width == 1920)
     #expect(metadata.height == 1080)
     #expect(metadata.codec == "h264")
@@ -171,7 +173,7 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
       "format": {}
     }
     """
-    let metadata = try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(json.utf8))
+    let metadata = try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(json.utf8), timeZone: .gmt)
     #expect(metadata.width == 640)
     #expect(metadata.height == 480)
     #expect(metadata.codec == "vp9")
@@ -179,25 +181,25 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
     #expect(metadata.captureDate == (try expectedEpochMilliseconds("2025-01-02T03:04:05Z")))
 }
 
-@Test func ffprobeRejectsMalformedAndInvalidMetadata() async {
-    await expectDecodingError(.unreadable) {
-        try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data("not json".utf8))
+@Test func ffprobeRejectsMalformedAndInvalidMetadata() {
+    expectDecodingError(.unreadable) {
+        try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data("not json".utf8), timeZone: .gmt)
     }
     let invalidDuration = """
     {"streams":[{"width":10,"height":10,"codec_name":"h264","duration":"-1"}],"format":{}}
     """
-    await expectDecodingError(.invalidMetadata) {
-        try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(invalidDuration.utf8))
+    expectDecodingError(.invalidMetadata) {
+        try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(invalidDuration.utf8), timeZone: .gmt)
     }
     let invalidCodec = """
     {"streams":[{"width":10,"height":10,"codec_name":" ","duration":"1"}],"format":{}}
     """
-    await expectDecodingError(.invalidMetadata) {
-        try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(invalidCodec.utf8))
+    expectDecodingError(.invalidMetadata) {
+        try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(invalidCodec.utf8), timeZone: .gmt)
     }
 }
 
-@Test func ffprobeRejectsWrongTypesBooleansOverflowAndInvalidDates() async {
+@Test func ffprobeRejectsWrongTypesBooleansOverflowAndInvalidDates() {
     let badPayloads = [
         #"{"streams":"oops","format":1}"#,
         #"{"streams":[1],"format":{}}"#,
@@ -214,23 +216,23 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
     ]
 
     for payload in badPayloads {
-        await expectDecodingError(.invalidMetadata) {
-            try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(payload.utf8))
+        expectDecodingError(.invalidMetadata) {
+            try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(payload.utf8), timeZone: .gmt)
         }
     }
 }
 
-@Test func ffprobeNonzeroExitMapsToUnreadable() async {
+@Test func ffprobeNonzeroExitMapsToUnreadable() {
     let decoder = ChidoriImageDecoder(videoExecutablePath: "/bin/sh", videoTimeoutSeconds: 2)
-    await expectDecodingError(.unreadable) {
-        try await decoder.videoMetadata(atPath: "/tmp/not-needed.mkv")
+    expectDecodingError(.unreadable) {
+        try decoder.videoMetadata(atPath: "/tmp/not-needed.mkv")
     }
 }
 
-@Test func missingFFprobeReportsToolUnavailable() async {
+@Test func missingFFprobeReportsToolUnavailable() {
     let decoder = ChidoriImageDecoder(videoExecutablePath: "/nonexistent/ffprobe", videoTimeoutSeconds: 1)
-    await expectDecodingError(.toolUnavailable) {
-        try await decoder.videoMetadata(atPath: "/tmp/not-needed.mkv")
+    expectDecodingError(.toolUnavailable) {
+        try decoder.videoMetadata(atPath: "/tmp/not-needed.mkv")
     }
 }
 
@@ -342,7 +344,7 @@ private func expectProcessCancelled<T: Sendable>(_ task: Task<T, Error>) async {
 }
 
 @Test(.enabled(if: VideoTools.shouldRunTests, "ffmpeg is not installed"))
-func ffprobeReadsGeneratedVideoMetadata() async throws {
+func ffprobeReadsGeneratedVideoMetadata() throws {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-video-\(UUID().uuidString).mp4")
     defer { try? FileManager.default.removeItem(at: url) }
@@ -357,10 +359,58 @@ func ffprobeReadsGeneratedVideoMetadata() async throws {
     #expect(status == 0)
 
     let decoder = ChidoriImageDecoder(videoExecutablePath: VideoTools.ffprobe, videoTimeoutSeconds: 5)
-    let metadata = try await decoder.videoMetadata(atPath: url.path)
+    let metadata = try decoder.videoMetadata(atPath: url.path)
     #expect(metadata.width == 64)
     #expect(metadata.height == 48)
     #expect(metadata.codec == "mpeg4")
     let duration = try #require(metadata.durationMilliseconds)
     #expect(duration > 0)
+}
+
+@Test(.enabled(if: VideoTools.shouldRunTests, "ffmpeg is not installed"), arguments: ["mov", "mkv"])
+func photoAndVideoFilesOfTheSameMomentGetTheSameCaptureDate(container: String) async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-moment-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    func makeVideo(_ name: String, tag: String, options: [String] = []) throws -> String {
+        let path = directory.appendingPathComponent("\(name).\(container)").path
+        let status = try runTool(VideoTools.ffmpeg, [
+            "-v", "error", "-y",
+            "-f", "lavfi",
+            "-i", "testsrc=size=64x48:rate=10:duration=0.5",
+            "-c:v", "mpeg4",
+            "-metadata", tag,
+        ] + options + [path])
+        try #require(status == 0)
+        return path
+    }
+    let photo = directory.appendingPathComponent("photo.jpg")
+    try writeJPEG(to: photo, properties: [
+        kCGImagePropertyExifDictionary: [
+            kCGImagePropertyExifDateTimeOriginal: "2024:07:01 19:00:00",
+        ],
+    ])
+    // The same moment, recorded as Tokyo's clock time and as UTC. ffmpeg writes
+    // the Apple tag to a MOV file only with `use_metadata_tags`, and to a
+    // Matroska file with its name in capitals.
+    let local = try makeVideo(
+        "local",
+        tag: "com.apple.quicktime.creationdate=2024-07-01T19:00:00+0900",
+        options: ["-movflags", "use_metadata_tags"]
+    )
+    let utc = try makeVideo("utc", tag: "creation_time=2024-07-01T10:00:00Z")
+
+    func decoder(in zone: String) throws -> ChidoriImageDecoder {
+        ChidoriImageDecoder(
+            videoExecutablePath: VideoTools.ffprobe,
+            videoTimeoutSeconds: 5,
+            videoTimeZone: try #require(TimeZone(identifier: zone))
+        )
+    }
+    let expected = try #require(try decoder(in: "Asia/Tokyo").photoMetadata(atPath: photo.path).captureDate)
+    // The Mac's time zone must not matter when the video has its own local time.
+    #expect(try decoder(in: "America/New_York").videoMetadata(atPath: local).captureDate == expected)
+    #expect(try decoder(in: "Asia/Tokyo").videoMetadata(atPath: utc).captureDate == expected)
 }

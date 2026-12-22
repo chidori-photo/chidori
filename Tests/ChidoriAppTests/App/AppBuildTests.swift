@@ -43,6 +43,12 @@ private func files(below directory: URL) throws -> [String: Data] {
     return contents
 }
 
+/// Leaves out the two files SQLite keeps beside a catalog for its write-ahead
+/// log. Whether they remain after closing it is up to SQLite.
+private func withoutLogFiles(_ paths: some Sequence<String>) -> Set<String> {
+    Set(paths.filter { !$0.hasSuffix("-wal") && !$0.hasSuffix("-shm") })
+}
+
 /// Records a migration that no version of chidori has, as a newer one would.
 /// The app tests don't link GRDB, so this uses the SQLite C library directly.
 private func addUnknownMigration(toCatalogAt url: URL) {
@@ -100,7 +106,7 @@ private func addUnknownMigration(toCatalogAt url: URL) {
         )
     }
     let before = try files(below: library)
-    #expect(Set(before.keys) == [
+    #expect(withoutLogFiles(before.keys) == [
         "Application Support/Chidori/catalog.sqlite",
         "Caches/Chidori/thumbnail-cache.sqlite",
     ])
@@ -113,7 +119,7 @@ private func addUnknownMigration(toCatalogAt url: URL) {
 
     let after = try files(below: library)
     #expect(after.filter { before.keys.contains($0.key) } == before)
-    #expect(Set(after.keys).subtracting(before.keys) == [
+    #expect(withoutLogFiles(after.keys).subtracting(before.keys) == [
         "Application Support/Chidori Dev/catalog.sqlite",
         "Caches/Chidori Dev/thumbnail-cache.sqlite",
     ])
@@ -131,7 +137,7 @@ private func addUnknownMigration(toCatalogAt url: URL) {
         fileManager: TemporaryLibraryFileManager(library: library)
     )
 
-    #expect(Set(try files(below: library).keys) == [
+    #expect(withoutLogFiles(try files(below: library).keys) == [
         "Application Support/Chidori Dev/catalog.sqlite",
         "Caches/Chidori Dev/thumbnail-cache.sqlite",
     ])

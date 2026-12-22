@@ -9,40 +9,15 @@ import ChidoriServices
 /// Reads at most three 64 KiB samples (head, middle and tail) for files larger
 /// than 192 KiB, or the whole file when it is no larger than that. Symlinks
 /// are rejected with `O_NOFOLLOW`; `O_NONBLOCK` prevents opening a FIFO from
-/// hanging, and only regular files are accepted after `fstat`. Blocking I/O
-/// runs on a utility queue, never the main actor.
+/// hanging, and only regular files are accepted after `fstat`. Reads can block,
+/// so they must go through `NASReader`.
 public struct FileContentHasher: ContentHasher, Sendable {
     static let sampleSize = 65_536
-    private let operation: @Sendable (String) throws -> ContentFingerprint
 
-    public init() {
-        self.operation = { try Self.compute(atPath: $0) }
-    }
+    public init() {}
 
-    /// Internal test hook so tests can suspend or fail inside the blocking
-    /// read and verify cancellation behavior of the async wrapper.
-    init(operation: @escaping @Sendable (String) throws -> ContentFingerprint) {
-        self.operation = operation
-    }
-
-    public func quickFingerprint(atPath path: String) async throws -> ContentFingerprint {
-        try Task.checkCancellation()
-        do {
-            let fingerprint = try await withCheckedThrowingContinuation {
-                (continuation: CheckedContinuation<ContentFingerprint, Error>) in
-                DispatchQueue.global(qos: .utility).async {
-                    continuation.resume(with: Result { try self.operation(path) })
-                }
-            }
-            try Task.checkCancellation()
-            return fingerprint
-        } catch {
-            // Cancellation masks an I/O failure that occurred while the task
-            // was cancelled, and also covers synchronous failures after a
-            // post-await cancellation check.
-            try Task.checkCancellation()
-            throw error
-        }
+    public func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
+        try Self.compute(atPath: path)
     }
 
     static func compute(atPath path: String) throws -> ContentFingerprint {

@@ -16,14 +16,14 @@ import ChidoriServices
         _ = try queueEverything(catalog)
         // Later entries finish first so completion order differs from entry order.
         let decoder = ConcurrencyProbeDecoder { index in
-            .milliseconds((11 - index) * 5)
+            Double(11 - index) * 0.005
         }
         let indexer = makeIndexer(
             catalog: catalog,
             fileSystem: fileSystem,
             decoder: decoder,
             batchSize: 5,
-            metadataConcurrency: concurrency
+            maxReads: concurrency
         )
         let report = try #require(try await indexer.runNextJob())
         #expect(report.processedFolderCount == 1)
@@ -47,20 +47,17 @@ import ChidoriServices
     let fileSystem = TestFileSystem()
     fileSystem.set(absolute("Library"), (0..<5).map { file("photo\($0).jpg") })
     _ = try queueEverything(catalog)
-    let decoder = CancellationIgnoringDecoder()
+    let decoder = StalledReads()
+    defer { decoder.open() }
     let indexer = makeIndexer(
         catalog: catalog,
         fileSystem: fileSystem,
         decoder: decoder,
-        metadataConcurrency: 8
+        maxReads: 8
     )
 
     let task = Task { try await indexer.runNextJob() }
-    let deadline = ContinuousClock.now + .seconds(2)
-    while decoder.startedCount < 5, ContinuousClock.now < deadline {
-        try await Task.sleep(for: .milliseconds(5))
-    }
-    #expect(decoder.startedCount == 5)
+    try await decoder.waitForBlocked(5)
     task.cancel()
     await #expect(throws: CancellationError.self) {
         _ = try await task.value
@@ -83,7 +80,7 @@ import ChidoriServices
         fileSystem: fileSystem,
         decoder: FailingPathDecoder(),
         batchSize: 25,
-        metadataConcurrency: 8
+        maxReads: 8
     )
 
     await #expect(throws: IndexingError.imageDecoderUnavailable) {

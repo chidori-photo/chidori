@@ -130,16 +130,12 @@ extension AppModel {
             }
             activeIndexTask = task
             let poller = startProgressPolling(using: environment)
-            defer { poller.cancel() }
-            do {
-                _ = try await task.value
-            } catch {
-                poller.cancel()
-                await poller.value
-                throw error
-            }
+            // `result` waits like `value`, but doesn't throw, so polling always
+            // ends here. A refresh that is still running needs no waiting:
+            // `loadLibrary` drops its result once a newer one has started.
+            let result = await task.result
             poller.cancel()
-            await poller.value
+            _ = try result.get()
             await loadLibrary(using: environment)
         } catch is CancellationError {
             await loadLibrary(using: environment)

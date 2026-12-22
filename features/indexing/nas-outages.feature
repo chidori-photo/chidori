@@ -49,12 +49,54 @@ Feature: NAS outages during indexing
       | "permission denied"     | only if the NAS doesn't answer either |
       | any other network error | only if the NAS doesn't answer either |
 
-  @filesystem
-  Scenario: A NAS that stopped answering doesn't hold anything up
+  @services
+  Scenario Outline: Pausing works at once while the NAS doesn't answer
+    Given indexing is waiting for the NAS to <answer>
+    When I pause indexing
+    Then indexing is paused at once, although the NAS still hasn't answered
+    And I can resume indexing or check a folder for changes right away
+    And an answer that arrives later changes nothing
+
+    Examples:
+      | answer          |
+      | find the volume |
+      | list a folder   |
+      | read a photo    |
+
+  @ui
+  Scenario: Browsing works while the NAS doesn't answer
+    Given indexing is waiting for a NAS that doesn't answer
+    When I open a folder that is already indexed
+    Then I see its photos
+    And pausing indexing works at once
+
+  @services
+  Scenario Outline: One slow file or folder doesn't stop indexing
+    Given one <slow> doesn't answer within the time limit
+    But the NAS still answers
+    When I index everything
+    Then <result>
+    And everything else is indexed
+
+    Examples:
+      | slow   | result                               |
+      | photo  | it is shown as an unsupported file   |
+      | folder | it is shown as failed: it's too slow |
+
+  @services
+  Scenario: A stalled NAS is shown as a disconnect
+    Given the NAS stops answering while my folders are being indexed
+    When the time limit has passed
+    Then I see that the volume disconnected
+    And no folder is shown as failed and no photo as unsupported
+    And nothing more was read from the NAS than was already waiting
+
+  @services
+  Scenario: Pausing and resuming often during a stall stays safe
     Given the NAS doesn't answer
-    When chidori checks the connection
-    Then the check gives up after the time limit
-    And pausing ends it at once
+    When I pause and resume indexing several times
+    Then the number of reads still waiting for the NAS stays limited
+    And once the NAS answers again, I can resume indexing until it completes
 
   @services
   Scenario: Disconnect during metadata decoding interrupts without a false unsupported item

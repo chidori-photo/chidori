@@ -46,9 +46,11 @@ struct ImageIOPhotoMetadataReader: Sendable {
         }
     }
 
-    /// Parses EXIF `yyyy:MM:dd HH:mm:ss` as UTC milliseconds, rejecting
-    /// impossible calendar dates. EXIF has no timezone, so UTC is used for a
-    /// deterministic catalog value.
+    /// Parses EXIF `yyyy:MM:dd HH:mm:ss`, rejecting impossible calendar dates.
+    ///
+    /// The camera's clock time is stored in milliseconds as if that clock showed
+    /// UTC. `FFprobeVideoMetadataReader` does the same for videos, so both sort
+    /// together.
     static func parseEXIFDate(_ value: String) -> Int64? {
         let scalars = Array(value.unicodeScalars)
         guard scalars.count == 19,

@@ -47,6 +47,8 @@ final class FakeVolumeConnection: VolumeConnection, @unchecked Sendable {
     private var defaultResult = UncachedReadResult.succeeded
     private var results: [String: UncachedReadResult] = [:]
     private var paths: [String] = []
+    private var beforeMountLookup: (@Sendable () -> Void)?
+    private var beforeRead: (@Sendable () -> Void)?
 
     init(mountResolver: any VolumeMountResolver) {
         self.mountResolver = mountResolver
@@ -54,6 +56,16 @@ final class FakeVolumeConnection: VolumeConnection, @unchecked Sendable {
 
     /// The files read by connection checks so far.
     var readPaths: [String] { lock.withLock { paths } }
+
+    /// Runs `action` at the start of every mount lookup, for example to block it.
+    func setBeforeMountLookup(_ action: @escaping @Sendable () -> Void) {
+        lock.withLock { beforeMountLookup = action }
+    }
+
+    /// Runs `action` at the start of every read of a known file.
+    func setBeforeRead(_ action: @escaping @Sendable () -> Void) {
+        lock.withLock { beforeRead = action }
+    }
 
     /// Gives the volume a new mount, as after a disconnect that is over.
     func remount() {
@@ -71,15 +83,15 @@ final class FakeVolumeConnection: VolumeConnection, @unchecked Sendable {
         }
     }
 
-    func currentMount(of volume: Volume) async throws -> VolumeMount? {
-        try Task.checkCancellation()
+    func currentMount(of volume: Volume) -> VolumeMount? {
+        lock.withLock { beforeMountLookup }?()
         return mountResolver.mountPath(for: volume).map { path in
             VolumeMount(path: path, sessionID: lock.withLock { sessionID })
         }
     }
 
-    func readFirstBytes(atPath path: String) async throws -> UncachedReadResult {
-        try Task.checkCancellation()
+    func readFirstBytes(atPath path: String) -> UncachedReadResult {
+        lock.withLock { beforeRead }?()
         return lock.withLock {
             paths.append(path)
             return results[path] ?? defaultResult
@@ -94,12 +106,12 @@ final class DisconnectingDecoder: ImageDecoder, @unchecked Sendable {
         self.resolver = resolver
     }
 
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         resolver.setPath(nil)
         throw ImageDecodingError.unreadable
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         resolver.setPath(nil)
         throw ImageDecodingError.unreadable
     }
@@ -212,7 +224,7 @@ final class TestDecoder: ImageDecoder, @unchecked Sendable {
         return videoError
     }
 
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         let (error, cancellationPath) = beginPhoto(path)
         if let cancellationPath, path.hasSuffix(cancellationPath) {
             throw CancellationError()
@@ -231,7 +243,7 @@ final class TestDecoder: ImageDecoder, @unchecked Sendable {
         )
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         let error = beginVideo(path)
         if let error {
             throw error
@@ -407,9 +419,22 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     private let base: CatalogDatabase
     private let lock = NSLock()
     private var foldersCalls = 0
+    private var afterReadingItems: (@Sendable () throws -> Void)?
+    private var beforeFolderLookup: (@Sendable () -> Void)?
+
+    /// Runs `action` at the start of every lookup of one folder.
+    func setBeforeFolderLookup(_ action: @escaping @Sendable () -> Void) {
+        lock.withLock { beforeFolderLookup = action }
+    }
 
     init(base: CatalogDatabase) {
         self.base = base
+    }
+
+    /// Runs `body` once, right after the next read of a folder's items, as if
+    /// something else changed the catalog at that moment.
+    func setAfterReadingItems(_ body: @escaping @Sendable () throws -> Void) {
+        lock.withLock { afterReadingItems = body }
     }
 
     var foldersCallCount: Int {
@@ -431,7 +456,8 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     }
 
     func folder(id: Int64) throws -> Folder? {
-        try base.folder(id: id)
+        lock.withLock { beforeFolderLookup }?()
+        return try base.folder(id: id)
     }
 
     func folders() throws -> [Folder] {
@@ -450,107 +476,17 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     }
 
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
-        try base.mediaItems(inFolder: folderID)
+        let items = try base.mediaItems(inFolder: folderID)
+        let body = lock.withLock {
+            defer { afterReadingItems = nil }
+            return afterReadingItems
+        }
+        try body?()
+        return items
     }
 
     func activeIndexJob() throws -> IndexJob? {
         try base.activeIndexJob()
-    }
-}
-
-final class PausingDecoder: ImageDecoder, @unchecked Sendable {
-    private let pauseOnCall: Int
-    private let lock = NSLock()
-    private var callCount = 0
-    private var started = false
-    private var startedContinuation: CheckedContinuation<Void, Never>?
-    private var resumed = false
-    private var resumeContinuation: CheckedContinuation<Void, Never>?
-
-    init(pauseOnCall: Int) {
-        self.pauseOnCall = pauseOnCall
-    }
-
-    func waitUntilStarted() async {
-        await withCheckedContinuation { continuation in
-            let alreadyStarted = storeStarted(continuation)
-            if alreadyStarted {
-                continuation.resume()
-            }
-        }
-    }
-
-    private func storeStarted(_ continuation: CheckedContinuation<Void, Never>) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if started {
-            return true
-        }
-        startedContinuation = continuation
-        return false
-    }
-
-    private func beginCall() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        callCount += 1
-        return callCount == pauseOnCall
-    }
-
-    private func signalStarted() {
-        lock.lock()
-        started = true
-        let continuation = startedContinuation
-        startedContinuation = nil
-        lock.unlock()
-        continuation?.resume()
-    }
-
-    private func waitForResume() async {
-        await withCheckedContinuation { continuation in
-            let alreadyResumed = storeResume(continuation)
-            if alreadyResumed {
-                continuation.resume()
-            }
-        }
-    }
-
-    private func storeResume(_ continuation: CheckedContinuation<Void, Never>) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if resumed {
-            return true
-        }
-        resumeContinuation = continuation
-        return false
-    }
-
-    func resume() {
-        lock.lock()
-        resumed = true
-        let continuation = resumeContinuation
-        resumeContinuation = nil
-        lock.unlock()
-        continuation?.resume()
-    }
-
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
-        let shouldPause = beginCall()
-        if shouldPause {
-            signalStarted()
-            await waitForResume()
-        }
-        return try PhotoMetadata(captureDate: 100, width: 100, height: 50, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
-        try VideoMetadata(
-            captureDate: 222,
-            width: 640,
-            height: 480,
-            durationMilliseconds: 3_000,
-            codec: "h264"
-        )
     }
 }
 
@@ -598,7 +534,9 @@ func makeIndexer(
     connection: (any VolumeConnection)? = nil,
     mountPath: String? = nil,
     batchSize: Int = 200,
-    metadataConcurrency: Int = 1
+    maxReads: Int = 1,
+    contentHasher: any ContentHasher = NoopContentHasher(),
+    reader: NASReader? = nil
 ) -> CatalogIndexer {
     let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? TestMountResolver(
         paths: [catalog.identity.canonicalKey: mountPath ?? testMountPath]
@@ -608,18 +546,17 @@ func makeIndexer(
         writer: catalog.writer,
         fileSystem: fileSystem,
         decoder: decoder,
-        mountResolver: resolvedMountResolver,
         connection: connection ?? FakeVolumeConnection(mountResolver: resolvedMountResolver),
-        contentHasher: NoopContentHasher(),
+        contentHasher: contentHasher,
         clock: FixedClock(value: 5_000),
         randomSeed: 7,
         batchSize: batchSize,
-        metadataConcurrency: metadataConcurrency
+        reader: reader ?? NASReader(maxReads: maxReads)
     )
 }
 
 struct NoopContentHasher: ContentHasher {
-    func quickFingerprint(atPath path: String) async throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
         throw ContentHashingError.notFound
     }
 }
@@ -644,11 +581,11 @@ func directory(_ name: String) -> FileEntry {
 
 final class ConcurrencyProbeDecoder: ImageDecoder, @unchecked Sendable {
     private let lock = NSLock()
-    private let delayForIndex: @Sendable (Int) -> Duration
+    private let delayForIndex: @Sendable (Int) -> TimeInterval
     private var active = 0
     private var peak = 0
 
-    init(delayForIndex: @escaping @Sendable (Int) -> Duration) {
+    init(delayForIndex: @escaping @Sendable (Int) -> TimeInterval) {
         self.delayForIndex = delayForIndex
     }
 
@@ -676,11 +613,11 @@ final class ConcurrencyProbeDecoder: ImageDecoder, @unchecked Sendable {
         return peak
     }
 
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         _ = enter()
         defer { leave() }
         let index = index(of: path)
-        try await Task.sleep(for: delayForIndex(index))
+        Thread.sleep(forTimeInterval: delayForIndex(index))
         return try PhotoMetadata(
             captureDate: Int64(index),
             width: 100 + index,
@@ -689,49 +626,20 @@ final class ConcurrencyProbeDecoder: ImageDecoder, @unchecked Sendable {
         )
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
-        throw ImageDecodingError.unreadable
-    }
-}
-
-final class CancellationIgnoringDecoder: ImageDecoder, @unchecked Sendable {
-    private let lock = NSLock()
-    private var started = 0
-
-    var startedCount: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return started
-    }
-
-    private func markStarted() {
-        lock.lock()
-        started += 1
-        lock.unlock()
-    }
-
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
-        markStarted()
-        // Intentionally swallow cancellation to model a synchronous ImageIO
-        // read that is already in flight when the job is paused.
-        try? await Task.sleep(for: .seconds(10))
-        return try PhotoMetadata(captureDate: 100, width: 100, height: 50, orientation: .up)
-    }
-
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }
 
 struct FailingPathDecoder: ImageDecoder {
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         if path.hasSuffix("zfail.jpg") {
             throw ImageDecodingError.toolUnavailable
         }
         return try PhotoMetadata(captureDate: 100, width: 100, height: 50, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }

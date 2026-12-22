@@ -6,13 +6,13 @@ import ChidoriServices
 /// The local SQLite catalog on the Mac's SSD.
 ///
 /// This adapter owns GRDB so GRDB types stay behind the persistence boundary
-/// and never leak into the pure domain or services. `CatalogDatabase` opens a
-/// `DatabaseQueue` (one serialized connection) and applies pending schema
-/// migrations. The single-writer `CatalogWriter` actor will build on it in M1.
+/// and never leak into the pure domain or services. `CatalogDatabase` opens the
+/// file, applies pending schema migrations and implements both catalog ports.
 public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     // Internal so the extension files that split this adapter by aggregate
-    // can share the single serialized connection.
-    let dbQueue: DatabaseQueue
+    // can share it. `any DatabaseWriter` stands for either kind of GRDB
+    // connection: a `DatabasePool` for files, a `DatabaseQueue` in memory.
+    let dbQueue: any DatabaseWriter
 
     /// Opens the catalog at `path` and applies pending migrations.
     ///
@@ -27,9 +27,24 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
         // Foreign keys are enabled explicitly so constraint failures are
         // enforced by SQLite, not only by domain checks.
         configuration.foreignKeysEnabled = true
-        let queue = try DatabaseQueue(path: path, configuration: configuration)
-        self.dbQueue = queue
-        try Self.migrator.migrate(queue)
+        // Wait if another process is writing, such as a second copy of the
+        // app, instead of failing at once.
+        configuration.busyMode = .timeout(2)
+        // A pool turns on SQLite's write-ahead log (WAL): changes go into a
+        // file of their own first, so browsing reads the last saved state
+        // while the indexer writes. Writes still happen one at a time. Every
+        // connection to `:memory:` is a separate database, so a test catalog
+        // there needs a queue, which has only one.
+        dbQueue = path == ":memory:"
+            ? try DatabaseQueue(path: path, configuration: configuration)
+            : try DatabasePool(path: path, configuration: configuration)
+        // GRDB makes a pool write each change to the disk later, so a power cut
+        // could lose a color label that was just set. `FULL` waits for the disk
+        // after every write, as without the log.
+        try dbQueue.writeWithoutTransaction { db in
+            try db.execute(sql: "PRAGMA synchronous = FULL")
+        }
+        try Self.migrator.migrate(dbQueue)
     }
 
     /// Throws `CatalogError.unknownMigrations` if the catalog at `path` has
