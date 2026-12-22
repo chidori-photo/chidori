@@ -201,10 +201,7 @@ extension AppModel {
             let requested = requestIDs.filter { current.loadedItems.needsReading($0) }
             let validFetched = fetched.filter {
                 requested.contains($0.id)
-                    && $0.folderID == folderID
-                    // The folder's name may have a new spelling since it was
-                    // opened. Its items still belong to it.
-                    && $0.path.isInside(current.folder.path)
+                    && current.snapshot.population.includes($0, openFolder: current.folder)
             }
             let foundIDs = Set(validFetched.map(\.id))
             let goneIDs = requested.subtracting(foundIDs)

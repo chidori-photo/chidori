@@ -3,11 +3,18 @@ import Observation
 import ChidoriDomain
 import ChidoriServices
 
-/// User-set folder ordering and reshuffle actions.
+/// User-set folder ordering. Random order is in `AppModel+RandomOrder.swift`.
 extension AppModel {
     enum SortActionError: Error, Equatable, Sendable {
         case folderNotFound
         case failed
+        /// The open folder couldn't be shuffled in another way.
+        case notShuffled
+        /// A folder couldn't be opened, because it couldn't be shuffled.
+        case folderNotShuffled
+        /// The first folder after launch couldn't be shuffled.
+        case shownByFilename
+        case settingsNotOpened
 
         var userMessage: String {
             switch self {
@@ -15,6 +22,14 @@ extension AppModel {
                 return "This folder is no longer in the catalog. Refresh the library."
             case .failed:
                 return "Couldn't change the folder order. Try again."
+            case .notShuffled:
+                return "Couldn't shuffle the photos, so the order didn't change. Try again, or choose other shuffle settings."
+            case .folderNotShuffled:
+                return "Couldn't shuffle that folder, so it wasn't opened. Try again, or choose another sort order first."
+            case .shownByFilename:
+                return "Couldn't shuffle this folder, so it is sorted by filename. Try again, or choose other shuffle settings."
+            case .settingsNotOpened:
+                return "Couldn't open the shuffle settings. Try again."
             }
         }
     }
@@ -27,27 +42,45 @@ extension AppModel {
         guard !isUpdatingSort else {
             return
         }
-        guard order != folderSortOrder else {
+        guard order != requestedSortOrder else {
+            // It may not be the saved one, if the first shuffle after launch was
+            // canceled. A pending random order is saved once it is shown.
+            if pendingOrder == nil {
+                sortPreferenceStore.save(order)
+            }
             sortError = nil
             return
         }
-        guard let environment else {
+        guard let environment, let folderID = openFolderID else {
             folderSortOrder = order
             sortPreferenceStore.save(order)
             sortError = nil
             return
         }
-        guard let folderID = selectedFolderID ?? folderContents?.folder.id else {
-            folderSortOrder = order
-            sortPreferenceStore.save(order)
-            sortError = nil
+        guard order != .random else {
+            await showRandomOrder(of: folderID, settings: shuffleSettings)
             return
         }
         isUpdatingSort = true
         defer { isUpdatingSort = false }
         sortRevision += 1
+        if pendingOrder != nil {
+            // Only the latest choice counts.
+            endPendingOrder()
+            await environment.shuffle.sessions.cancel()
+            if order == folderSortOrder {
+                // The view still shows this order.
+                sortPreferenceStore.save(order)
+                await closeRandomOrder()
+                sortError = nil
+                return
+            }
+        }
         let generation = selectionGeneration
         let revision = sortRevision
+        // Labels set from here on may be missing in what is read.
+        runningPageReads += 1
+        defer { runningPageReads -= 1 }
         do {
             let contents = try await Task.detached(priority: .userInitiated) {
                 try environment.getFolderContentsPage.execute(
@@ -63,57 +96,9 @@ extension AppModel {
             sortRevision += 1
             folderSortOrder = order
             sortPreferenceStore.save(order)
-            showFolderContents(contents)
+            showFolderContents(withLabelsSetDuringLoad(contents))
             sortError = nil
-        } catch {
-            guard generation == selectionGeneration else {
-                return
-            }
-            if let catalogError = error as? CatalogError,
-               case .folderNotFound = catalogError {
-                sortError = .folderNotFound
-            } else {
-                sortError = .failed
-            }
-        }
-    }
-
-    /// Assigns fresh random keys to the selected folder's items and shows the
-    /// folder in random order.
-    func reshuffleCurrentFolder() async {
-        guard !isUpdatingSort, let environment else {
-            return
-        }
-        guard let folderID = selectedFolderID ?? folderContents?.folder.id else {
-            return
-        }
-        isUpdatingSort = true
-        defer { isUpdatingSort = false }
-        sortRevision += 1
-        let generation = selectionGeneration
-        let revision = sortRevision
-        let seed = reshuffleSeedProvider()
-        do {
-            let contents = try await Task.detached(priority: .userInitiated) {
-                _ = try environment.reshuffleFolderOrder.execute(
-                    folderID: folderID,
-                    seed: seed
-                )
-                return try environment.getFolderContentsPage.execute(
-                    folderID: folderID,
-                    sortOrder: .random
-                )
-            }.value
-            guard generation == selectionGeneration,
-                  revision == sortRevision,
-                  folderContents?.folder.id == folderID else {
-                return
-            }
-            sortRevision += 1
-            folderSortOrder = .random
-            sortPreferenceStore.save(.random)
-            showFolderContents(contents)
-            sortError = nil
+            await closeRandomOrder()
         } catch {
             guard generation == selectionGeneration else {
                 return

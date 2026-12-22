@@ -86,6 +86,11 @@ public final class AppModel {
     var folderSortOrder: FolderSortOrder = .filename
     var sortError: SortActionError?
     var isUpdatingSort = false
+    /// How photos are shuffled. Changes once an order with new settings is shown.
+    var shuffleSettings: ShuffleSettings
+    var shufflePresets: ShufflePresets
+    /// Whether a random order has been worked out for longer than a moment.
+    var showsShuffleProgress = false
     var mediaActionError: MediaItemActionError?
     var mediaActionErrorSequence = 0
     var isPerformingMediaItemAction = false
@@ -106,7 +111,9 @@ public final class AppModel {
     let scheduledRescansEnabled: Bool
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
     @ObservationIgnored let sortPreferenceStore: FolderSortPreferenceStore
-    @ObservationIgnored let reshuffleSeedProvider: @Sendable () -> UInt64
+    @ObservationIgnored let shuffleSettingsStore: ShuffleSettingsStore
+    /// How long a random order may take before its progress is shown.
+    let shuffleProgressDelay: Duration
     @ObservationIgnored let browserStateStore: BrowserStateStore
     @ObservationIgnored let browserStateWriter: BrowserStateWriter
     @ObservationIgnored let browserStateSaveDelay: Duration
@@ -154,6 +161,20 @@ public final class AppModel {
     @ObservationIgnored var isDrainingThumbnailCacheCapUpdates = false
     @ObservationIgnored var pendingThumbnailCacheCapBytes: Int64?
     @ObservationIgnored var sortRevision = 0
+    /// The random order the user asked for last, until it is shown.
+    @ObservationIgnored var pendingOrder: PendingOrder?
+    @ObservationIgnored var lastOrderRequest = 0
+    /// The random order that `folderContents` shows, or nil for another sort order.
+    @ObservationIgnored var shownOrder: OrderingUpdate?
+    /// Only a result with a higher revision is shown.
+    @ObservationIgnored var shownOrderRevision = 0
+    /// The result with the highest revision so far. It may still have to wait.
+    @ObservationIgnored var newestOrder: OrderingUpdate?
+    @ObservationIgnored var queuedOrderRefreshes: [OrderingRefresh] = []
+    @ObservationIgnored var orderRefreshTask: Task<Void, Never>?
+    /// How many changes of the order are reading a page now. They need the labels
+    /// in `itemsLabeledDuringLoad` too, so a library load must not clear them.
+    @ObservationIgnored var runningPageReads = 0
     /// Asks each grid and filmstrip which items it shows now. Asking when it
     /// matters is safer than keeping a list that every scroll has to update.
     @ObservationIgnored var visibleItemIDsByView: [UUID: @MainActor () -> [Int64]] = [:]
@@ -171,6 +192,7 @@ public final class AppModel {
         self.init(
             thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore(),
             sortPreferenceStore: FolderSortPreferenceStore(),
+            shuffleSettingsStore: ShuffleSettingsStore(defaults: .standard),
             browserStateStore: BrowserStateStore()
         )
     }
@@ -194,9 +216,8 @@ public final class AppModel {
         loadedItemLimit: Int = 5_000,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
         sortPreferenceStore: FolderSortPreferenceStore = .ephemeral(),
-        reshuffleSeedProvider: @escaping @Sendable () -> UInt64 = {
-            UInt64.random(in: UInt64.min...UInt64.max)
-        },
+        shuffleSettingsStore: ShuffleSettingsStore = .ephemeral(),
+        shuffleProgressDelay: Duration = .milliseconds(500),
         browserStateStore: BrowserStateStore? = nil,
         browserStateSaveDelay: Duration = .milliseconds(350)
     ) {
@@ -213,7 +234,10 @@ public final class AppModel {
         self.scheduledRescansEnabled = scheduledRescansEnabled
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
         self.sortPreferenceStore = sortPreferenceStore
-        self.reshuffleSeedProvider = reshuffleSeedProvider
+        self.shuffleSettingsStore = shuffleSettingsStore
+        self.shuffleProgressDelay = shuffleProgressDelay
+        self.shuffleSettings = shuffleSettingsStore.loadSettings()
+        self.shufflePresets = shuffleSettingsStore.loadPresets()
         let resolvedBrowserStateStore = browserStateStore ?? BrowserStateStore.ephemeral()
         self.browserStateStore = resolvedBrowserStateStore
         self.browserStateWriter = BrowserStateWriter(store: resolvedBrowserStateStore)
