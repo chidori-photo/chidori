@@ -262,18 +262,24 @@ public actor CatalogIndexer {
     /// Whether there are new folders inside chosen ones to index, and no other
     /// job to wait for.
     public func hasNewChosenFolders() throws -> Bool {
-        false
+        try store.activeIndexJob() == nil && store.automaticIndexScope() != nil
     }
 
     /// Queues an automatic job for new folders inside chosen ones, and returns
     /// it. Returns nil if there are none or another job is active.
     public func queueAutomaticJob() throws -> IndexJob? {
-        nil
+        try writer.queueAutomaticIndexJob()
     }
 
     /// Interrupts an automatic job that a crash left `running`, so that the
     /// user's own job can replace it. Does nothing while a run works on it.
     public func interruptLeftoverAutomaticJob() throws {
+        guard currentRun?.kind != .indexJob,
+              let active = try store.activeIndexJob(),
+              active.isAutomatic, active.status == .running else {
+            return
+        }
+        try interruptRunningJob(active)
     }
 
     /// Starts and completes the next queued or interrupted job, if any.
@@ -334,10 +340,7 @@ public actor CatalogIndexer {
             // newly discovered children get increasing IDs and are appended
             // to the worklist as their parent is processed.
             let folders = try store.folders()
-            let covered = try job.scope.coveredFolderIDs(
-                rootID: job.rootID,
-                folders: folders
-            )
+            let covered = try job.coveredFolderIDs(in: folders)
             worklist = folders
                 .filter { covered.contains($0.id) && $0.indexState == .indexing }
                 .sorted { $0.id < $1.id }
@@ -366,6 +369,7 @@ public actor CatalogIndexer {
                 do {
                     contents = try await indexFolderContents(
                         folder: folder,
+                        job: job,
                         entries: try await listEntries(of: folder, mountPath: connection.mount.path),
                         connection: connection,
                         run: run

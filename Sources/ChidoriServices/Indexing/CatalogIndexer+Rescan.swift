@@ -212,7 +212,8 @@ extension CatalogIndexer {
         let comparison = try compare(listed, with: folder)
 
         // Register newly discovered direct child folders as notIndexed so they
-        // stay honestly unindexed until a later explicit scope includes them.
+        // stay honestly unindexed until a job covers them: the user's, or an
+        // automatic one if this folder is chosen.
         // Known ones keep their state and take over a new spelling. Missing ones
         // come back.
         var returnedFolders: [Folder] = []
