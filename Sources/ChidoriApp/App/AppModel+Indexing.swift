@@ -70,8 +70,12 @@ extension AppModel {
     ///   Otherwise only what is left in them is indexed.
     func indexFolders(_ folderIDs: [Int64], again: Bool = false) async {
         await runIndexing { environment in
-            let scope = try IndexScope.folders(Array(folderIDs.prefix(1)))
-            _ = try environment.chooseIndexScope.execute(scope)
+            let scope = try IndexScope.folders(folderIDs)
+            if again {
+                _ = try environment.chooseIndexScope.execute(scope)
+            } else {
+                _ = try environment.chooseIndexScope.executeRemaining(scope)
+            }
             return nil
         }
     }

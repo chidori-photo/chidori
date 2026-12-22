@@ -182,7 +182,7 @@ Feature: Start and control indexing
       | some folders are indexed                    | the same with Index Remaining…, Reindex Everything… and Check for Changes  |
       | indexing runs                               | Pause Indexing                                                              |
       | indexing that I started is paused           | Resume Indexing, Abandon Indexing…                                          |
-      | indexing is paused and the volume is gone   | Abandon Indexing…                                                           |
+      | indexing is paused and the volume is gone   | Abandon Indexing… and Check Volume Again                                    |
       | a folder couldn't be read                   | also Retry Failed Folders                                                   |
       | chidori checks for changes                  | nothing                                                                     |
 

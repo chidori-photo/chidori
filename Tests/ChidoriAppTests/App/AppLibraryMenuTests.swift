@@ -254,7 +254,7 @@ private struct TreeLibrary {
 
     library.mountResolver.setPath(nil)
     await model.refreshLibrary()
-    #expect(library.enabledTitles == ["Abandon Indexing…"])
+    #expect(library.enabledTitles == ["Abandon Indexing…", "Check Volume Again"])
     model.perform(.abandon)
     #expect(model.isConfirmingAbandon)
     #expect(model.currentSnapshot?.coverage?.activeJob != nil)

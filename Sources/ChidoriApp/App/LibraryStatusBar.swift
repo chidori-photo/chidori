@@ -32,8 +32,9 @@ struct LibraryStatus: Equatable {
         progress: IndexProgress? = nil,
         selection: LibraryIndexAction? = nil
     ) {
-        canStartIndexing = false
         let job = coverage.activeJob
+        // Only one job can be active. An automatic one makes room for the user's.
+        canStartIndexing = !isIndexing && volume != .unavailable && !coverage.hasUserJob
         // Only one job can be active, and resuming one leaves failed folders
         // out. An automatic job makes room for the user's own.
         offersRetry = !coverage.failedFolders.isEmpty && !coverage.hasUserJob
@@ -66,10 +67,10 @@ struct LibraryStatus: Equatable {
             controls = [.resume, .abandon]
             // An automatic job makes room for the user's own. In the narrowest
             // window only the menu has space for starting one.
-            let actions = LibraryIndexActions(coverage: coverage)
+            let actions = LibraryIndexActions(coverage: coverage, selection: selection)
             more = coverage.hasUserJob ? [] : [actions.primary].compactMap { $0 } + actions.more
         } else {
-            let actions = LibraryIndexActions(coverage: coverage)
+            let actions = LibraryIndexActions(coverage: coverage, selection: selection)
             // Opening a folder checks it too, so only the text changes. The
             // buttons stay in place and are disabled meanwhile.
             text = isRescanning ? "\(coverageText), checking for changes" : coverageText
@@ -87,18 +88,9 @@ struct LibraryStatusBar: View {
     let snapshot: LibrarySnapshot
     let error: AppModel.RootFolderActionError?
     @State private var isShowingDetails = false
-    @State private var isConfirmingAbandon = false
-    @State private var actionToConfirm: LibraryIndexAction?
 
     private var volume: VolumeAvailability {
         snapshot.volumeStatus?.availability ?? .available
-    }
-
-    private var isBusy: Bool {
-        model.isIndexing
-            || model.isRescanning
-            || model.isChoosingIndexFolders
-            || model.isAddingRootFolder
     }
 
     var body: some View {
@@ -110,7 +102,7 @@ struct LibraryStatusBar: View {
                     actions(for: coverage)
                 }
             }
-            .confirmsWholeLibrary($actionToConfirm, model: model)
+            .confirmsIndexActions(model: model)
             messages
         }
         .padding(.horizontal, 16)
@@ -119,17 +111,7 @@ struct LibraryStatusBar: View {
         .accessibilityLabel("Library status")
     }
 
-    private var status: LibraryStatus? {
-        snapshot.coverage.map {
-            LibraryStatus(
-                coverage: $0,
-                volume: volume,
-                isIndexing: model.isIndexing,
-                isRescanning: model.isRescanning,
-                progress: model.indexProgress
-            )
-        }
-    }
+    private var status: LibraryStatus? { model.libraryStatus }
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -185,60 +167,19 @@ struct LibraryStatusBar: View {
                     }
                 }
                 .fixedSize()
-                .disabled(isBusy)
+                .disabled(model.isBusyWithIndexing)
                 .accessibilityLabel("More Index Actions")
             }
         }
     }
 
-    @ViewBuilder
     private func button(for control: LibraryStatusControl) -> some View {
-        switch control {
-        case .pause:
-            Button("Pause Indexing") {
-                model.cancelIndexing()
-            }
-            .accessibilityHint("Stops indexing so that you can resume it later.")
-        case .resume:
-            Button("Resume Indexing") {
-                Task { await model.resumeIndexing() }
-            }
-            .disabled(isBusy)
-            .accessibilityHint("Continues the queued or paused index job without changing its scope.")
-        case .abandon:
-            Button("Abandon Indexing…") {
-                isConfirmingAbandon = true
-            }
-            .confirmationDialog("Abandon indexing?", isPresented: $isConfirmingAbandon) {
-                Button("Abandon Indexing", role: .destructive) {
-                    Task { await model.abandonIndexing() }
-                }
-            } message: {
-                Text("You can't resume this job afterwards. What is already indexed stays.")
-            }
-            // `abandonIndexing` would do nothing during a rescan.
-            .disabled(isBusy)
-            .keyboardShortcut(.delete, modifiers: [.command, .shift])
-            .help("Stop for good and keep what is already indexed (⇧⌘⌫)")
-            .accessibilityHint("Removes the queued or paused index job so that you can index other folders. What is already indexed stays.")
-        case .checkVolume:
-            Button("Check Volume Again") {
-                Task { await model.refreshLibrary() }
-            }
-            .accessibilityHint("Reloads whether the root volume is mounted.")
-        case .start(let action):
-            Button(action.title) {
-                if action.needsConfirmation {
-                    actionToConfirm = action
-                } else {
-                    Task { await action.perform(on: model) }
-                }
-            }
-            .disabled(isBusy)
-            .accessibilityHint(action.accessibilityHint)
-        case .retryFailed:
-            EmptyView()
+        Button(control.title) {
+            model.perform(control)
         }
+        .disabled(!model.canPerform(control))
+        .help(control.help ?? "")
+        .accessibilityHint(control.accessibilityHint)
     }
 
     /// Escape dismisses a message, unless it cancels a shuffle. If two buttons had
@@ -257,13 +198,7 @@ struct LibraryStatusBar: View {
         if let problems = snapshot.coverage.flatMap(LibrarySummaryText.problemsText) {
             StatusMessage(text: problems) {
                 if status?.offersRetry == true {
-                    Button("Retry Failed Folders") {
-                        Task { await model.retryFailedFolders() }
-                    }
-                    .disabled(isBusy || volume == .unavailable)
-                    .keyboardShortcut("r", modifiers: .command)
-                    .help("Try to index these folders again (⌘R)")
-                    .accessibilityHint("Indexes the folders that couldn't be read, and their subfolders.")
+                    button(for: .retryFailed)
                 }
             }
         }
@@ -364,6 +299,15 @@ struct LibraryStatusDetails: View {
         LibraryStatusBar(model: model, snapshot: snapshot, error: nil)
             .frame(width: 720)
     }
+}
+
+#Preview("Status bar: several folders selected") {
+    let model = PreviewFixtures.makeModel(selection: .archive)
+    model.selectedFolderIDs = model.folderRows
+        .filter { $0.depth == 1 && !$0.folder.isMissing }
+        .map(\.folder.id)
+    return LibraryStatusBar(model: model, snapshot: PreviewFixtures.snapshot(), error: nil)
+        .frame(width: 720)
 }
 
 #Preview("Status bar: indexing is done") {

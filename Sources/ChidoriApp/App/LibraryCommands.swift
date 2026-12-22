@@ -1,0 +1,34 @@
+import SwiftUI
+
+/// The Library menu: every indexing action, with keyboard shortcuts (#121).
+///
+/// An item is enabled exactly when its button is, because both ask
+/// `AppModel.canPerform`. The buttons have no shortcuts of their own, or a key
+/// press would have two owners.
+public struct LibraryCommands: Commands {
+    let model: AppModel
+
+    public init(model: AppModel) {
+        self.model = model
+    }
+
+    public var body: some Commands {
+        CommandMenu("Library") {
+            // The groups and items keep their places, so those identify them.
+            ForEach(Array(model.libraryMenu.enumerated()), id: \.offset) { index, group in
+                if index > 0 {
+                    Divider()
+                }
+                ForEach(Array(group.enumerated()), id: \.offset) { _, item in
+                    Button(item.title) {
+                        if let control = item.control {
+                            model.perform(control)
+                        }
+                    }
+                    .keyboardShortcut(item.shortcut)
+                    .disabled(item.control.map(model.canPerform) != true)
+                }
+            }
+        }
+    }
+}
