@@ -27,3 +27,9 @@ Feature: Volume identity
     Or a local volume with a malformed UUID
     When I build the identity
     Then construction fails
+
+  @domain
+  Scenario: The same volume matches across spelling variants
+    Given a root folder on volume "nas.local/photos"
+    When I look up volume "NAS.LOCAL/Photos"
+    Then I find the same volume record

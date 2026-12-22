@@ -39,3 +39,10 @@ Feature: Catalog schema
     Then the plan uses the covering random-key index
     When I ask for the plan of a folder random page
     Then the plan uses the covering folder-random-key index
+
+  @persistence
+  Scenario: Schema v3 adds a present-by-default missing flag
+    Given a version 2 catalog with an existing media item
+    When the catalog is opened and migrated
+    Then the existing media item is present
+    And stored rows with a missing flag other than present or missing fail validation

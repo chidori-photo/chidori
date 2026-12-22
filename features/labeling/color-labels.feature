@@ -46,3 +46,9 @@ Feature: Folder and media item color labels
     Given a labeled folder and a labeled photo
     When the user clears each label
     Then both show no label
+
+  @domain
+  Scenario: Color labels use the five named colors
+    Given the default color label set
+    When I list the labels
+    Then they are red, yellow, green, blue and purple

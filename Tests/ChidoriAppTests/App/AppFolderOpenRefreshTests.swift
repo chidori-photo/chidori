@@ -6,7 +6,7 @@ import ChidoriServices
 @testable import ChidoriApp
 
 // Steps for the "refreshes only what changed" scenarios in
-// features/app/folder-rescans.feature.
+// features/app/folder-open-rescans.feature.
 
 private let photosPath = "/Volumes/Test/Library/Photos"
 private let otherPath = "/Volumes/Test/Library/Other"
