@@ -105,14 +105,42 @@ extension CatalogDatabase {
         }
     }
 
-    static let nameConflictsSQL = "SELECT 1"
-    static let pathsBelowSQL = "SELECT * FROM folders WHERE id <> ?"
-    static let respellItemsSQL = "SELECT * FROM media_items WHERE id <> ?"
+    /// Reads the folders and files that also exist in another spelling, in path
+    /// order.
+    public func nameConflicts() throws -> [NameConflict] {
+        do {
+            return try dbQueue.read { db in
+                try Row.fetchAll(db, sql: Self.nameConflictsSQL).map { row in
+                    guard let path = try? RelativePath(row["display_path"]) else {
+                        throw CatalogError.invalidStoredData
+                    }
+                    return NameConflict(
+                        kind: row["is_folder"] ? .folder : .file,
+                        path: path,
+                        otherName: row["other_name"]
+                    )
+                }
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    static let nameConflictsSQL = """
+        SELECT display_path, other_name, canonical_key, 1 AS is_folder
+        FROM folders WHERE other_name IS NOT NULL AND is_missing = 0
+        UNION ALL
+        SELECT display_path, other_name, canonical_key, 0
+        FROM media_items WHERE other_name IS NOT NULL AND is_missing = 0
+        ORDER BY canonical_key, is_folder DESC
+        """
 
     /// The columns `decodeFolder` needs, for the `SELECT` of every folder query.
     static let folderColumns = """
         id, volume_id, parent_id, display_name, display_path, canonical_key,
-        index_state, color_label, last_checked_at, failure, is_missing
+        index_state, color_label, last_checked_at, failure, is_missing, other_name
         """
 
     /// Reads all folder rows inside an existing transaction.
@@ -145,6 +173,60 @@ extension CatalogDatabase {
         )
     }
 
+    /// Saves a folder's names inside a transaction. If its path is spelled
+    /// differently now, everything below it gets the new spelling too.
+    static func saveFolderNames(_ db: Database, _ folder: Folder, isRespelled: Bool) throws {
+        try db.execute(
+            sql: "UPDATE folders SET display_name = ?, display_path = ?, other_name = ? WHERE id = ?",
+            arguments: [folder.displayName, folder.path.displayPath, folder.otherName, folder.id]
+        )
+        if isRespelled {
+            for row in try Row.fetchAll(db, sql: pathsBelowSQL, arguments: [folder.id]) {
+                let id: Int64 = row["folder_id"]
+                let path: String = row["path"]
+                try db.execute(
+                    sql: "UPDATE folders SET display_path = ? WHERE id = ?",
+                    arguments: [path, id]
+                )
+            }
+            try db.execute(sql: respellItemsSQL, arguments: [folder.id])
+        }
+    }
+
+    // Both statements find what is below the folder by its parent instead of by
+    // the start of the path, which could also match other folders.
+    // `WITH RECURSIVE` walks down the tree as in `recordFolderFailure`.
+
+    /// Builds the paths of a folder and all folders below it, from its own path
+    /// and their names.
+    static let pathsBelowSQL = """
+        WITH RECURSIVE below(folder_id, path) AS (
+            SELECT id, display_path FROM folders WHERE id = ?
+            UNION ALL
+            SELECT folders.id, below.path || '/' || folders.display_name
+            FROM folders JOIN below ON folders.parent_id = below.folder_id
+        )
+        SELECT folder_id, path FROM below
+        """
+
+    /// Rebuilds the paths of all items in a folder or below it, from the paths
+    /// of their folders and their own names. With `UPDATE ... FROM` instead of
+    /// `IN`, SQLite would read every item in the library.
+    static let respellItemsSQL = """
+        UPDATE media_items
+        SET display_path = (
+            SELECT folders.display_path FROM folders WHERE folders.id = media_items.folder_id
+        ) || '/' || display_name
+        WHERE folder_id IN (
+            WITH RECURSIVE below(folder_id) AS (
+                SELECT ?
+                UNION ALL
+                SELECT folders.id FROM folders JOIN below ON folders.parent_id = below.folder_id
+            )
+            SELECT folder_id FROM below
+        )
+        """
+
     /// Whether the catalog has any item directly in this folder.
     static func hasItems(_ db: Database, inFolder folderID: Int64) throws -> Bool {
         try Bool.fetchOne(
@@ -174,6 +256,7 @@ extension CatalogDatabase {
         let lastCheckedAt: Int64? = row["last_checked_at"]
         let failureRaw: String? = row["failure"]
         let isMissing: Bool = row["is_missing"]
+        let otherName: String? = row["other_name"]
 
         let path: RelativePath
         do {
@@ -221,7 +304,8 @@ extension CatalogDatabase {
             colorLabel: colorLabel,
             lastCheckedAt: lastCheckedAt,
             failure: failure,
-            isMissing: isMissing
+            isMissing: isMissing,
+            otherName: otherName
         )
     }
 
@@ -370,7 +454,8 @@ extension CatalogDatabase {
     /// `notIndexed`: an index job that finds it passes `.indexing` and indexes
     /// it too, unless it failed or is missing. Otherwise this inserts a new
     /// child with `indexState`. Parent existence, same-volume membership and
-    /// direct child path shape are validated before inserting.
+    /// direct child path shape are validated before inserting or before giving
+    /// an existing folder and everything below it a new spelling.
     public func upsertFolder(
         volumeID: Int64,
         parentID: Int64?,
@@ -385,6 +470,7 @@ extension CatalogDatabase {
                     volumeID: volumeID,
                     parentID: parentID,
                     path: path,
+                    otherName: otherName,
                     indexState: indexState
                 )
             }
@@ -400,6 +486,7 @@ extension CatalogDatabase {
         volumeID: Int64,
         parentID: Int64?,
         path: RelativePath,
+        otherName: String? = nil,
         indexState: IndexState
     ) throws -> Folder {
         if let row = try Row.fetchOne(
@@ -411,14 +498,16 @@ extension CatalogDatabase {
             arguments: [volumeID, path.canonicalKey]
         ) {
             var existing = try decodeFolder(row)
-            guard existing.path.hasSameDisplaySpelling(as: path) else {
-                throw CatalogError.pathCollision(
-                    volumeID: volumeID,
-                    canonicalKey: path.canonicalKey
-                )
-            }
             guard existing.parentID == parentID else {
                 throw CatalogError.invalidFolder
+            }
+            if !existing.isListed(as: path, otherName: otherName) {
+                let isRespelled = !existing.path.hasSameDisplaySpelling(as: path)
+                if isRespelled {
+                    try requireParent(db, id: parentID, of: path, volumeID: volumeID)
+                }
+                try existing.updateNames(path: path, otherName: otherName)
+                try saveFolderNames(db, existing, isRespelled: isRespelled)
             }
             if indexState == .indexing,
                existing.indexState == .notIndexed,
@@ -430,31 +519,13 @@ extension CatalogDatabase {
             return existing
         }
 
-        guard let parentID else {
-            throw CatalogError.invalidFolder
-        }
-        guard let parentRow = try Row.fetchOne(
-            db,
-            sql: """
-                SELECT \(Self.folderColumns)
-                FROM folders WHERE id = ? LIMIT 1
-                """,
-            arguments: [parentID]
-        ) else {
-            throw CatalogError.folderNotFound(parentID)
-        }
-        let parent = try decodeFolder(parentRow)
-        guard parent.volumeID == volumeID,
-              path.isDirectChild(of: parent.path) else {
-            throw CatalogError.invalidFolder
-        }
-
+        try requireParent(db, id: parentID, of: path, volumeID: volumeID)
         try db.execute(
             sql: """
                 INSERT INTO folders
                     (root_id, volume_id, parent_id, display_name, display_path,
-                     canonical_key, index_state)
-                VALUES (1, ?, ?, ?, ?, ?, ?)
+                     canonical_key, other_name, index_state)
+                VALUES (1, ?, ?, ?, ?, ?, ?, ?)
                 """,
             arguments: [
                 volumeID,
@@ -462,6 +533,7 @@ extension CatalogDatabase {
                 path.lastComponent,
                 path.displayPath,
                 path.canonicalKey,
+                otherName,
                 indexState.rawValue,
             ]
         )
@@ -470,8 +542,33 @@ extension CatalogDatabase {
             volumeID: volumeID,
             parentID: parentID,
             path: path,
-            indexState: indexState
+            indexState: indexState,
+            otherName: otherName
         )
     }
 
+    /// Throws unless the folder `id` exists on the volume and `path` is directly
+    /// inside it, in the spelling the catalog has for that folder.
+    private static func requireParent(
+        _ db: Database,
+        id: Int64?,
+        of path: RelativePath,
+        volumeID: Int64
+    ) throws {
+        guard let id else {
+            throw CatalogError.invalidFolder
+        }
+        guard let row = try Row.fetchOne(
+            db,
+            sql: "SELECT \(Self.folderColumns) FROM folders WHERE id = ?",
+            arguments: [id]
+        ) else {
+            throw CatalogError.folderNotFound(id)
+        }
+        let parent = try decodeFolder(row)
+        guard parent.volumeID == volumeID,
+              path.isDirectChild(of: parent.path) else {
+            throw CatalogError.invalidFolder
+        }
+    }
 }

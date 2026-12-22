@@ -10,6 +10,7 @@ extension FakeCatalog {
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
         var updatedItems = storedMediaItems
         var nextID = nextMediaItemID
+        var batchPaths: [String: RelativePath] = [:]
         for draft in drafts {
             guard let folder = storedFolders[draft.folderID] else {
                 throw CatalogError.folderNotFound(draft.folderID)
@@ -20,18 +21,19 @@ extension FakeCatalog {
             guard draft.path.isDirectChild(of: folder.path) else {
                 throw CatalogError.invalidMediaItem
             }
+            if let earlier = batchPaths.updateValue(draft.path, forKey: draft.path.canonicalKey),
+               !earlier.hasSameDisplaySpelling(as: draft.path) {
+                throw CatalogError.pathCollision(
+                    volumeID: draft.volumeID,
+                    canonicalKey: draft.path.canonicalKey
+                )
+            }
             let samePath = updatedItems.values.filter {
                 $0.volumeID == draft.volumeID && $0.path.canonicalKey == draft.path.canonicalKey
             }
             // A missing item can share its path with a present one, which wins.
             if let existing = samePath.first(where: { !$0.isMissing })
                 ?? samePath.max(by: { $0.id < $1.id }) {
-                guard existing.path.hasSameDisplaySpelling(as: draft.path) else {
-                    throw CatalogError.pathCollision(
-                        volumeID: draft.volumeID,
-                        canonicalKey: draft.path.canonicalKey
-                    )
-                }
                 let fingerprint: ContentFingerprint?
                 if existing.fileSize == draft.fileSize && existing.modifiedAt == draft.modifiedAt {
                     fingerprint = draft.contentFingerprint ?? existing.contentFingerprint
@@ -43,7 +45,7 @@ extension FakeCatalog {
                     volumeID: draft.volumeID,
                     folderID: draft.folderID,
                     kind: draft.kind,
-                    path: existing.path,
+                    path: draft.path,
                     randomKey: existing.randomKey,
                     metadata: draft.metadata,
                     fileSize: draft.fileSize,
@@ -51,7 +53,8 @@ extension FakeCatalog {
                     dateAdded: existing.dateAdded,
                     contentFingerprint: fingerprint,
                     isProvisional: draft.isProvisional,
-                    colorLabel: existing.colorLabel
+                    colorLabel: existing.colorLabel,
+                    otherName: draft.otherName
                 )
             } else {
                 let item = try MediaItem(
@@ -66,7 +69,8 @@ extension FakeCatalog {
                     modifiedAt: draft.modifiedAt,
                     dateAdded: draft.dateAdded,
                     contentFingerprint: draft.contentFingerprint,
-                    isProvisional: draft.isProvisional
+                    isProvisional: draft.isProvisional,
+                    otherName: draft.otherName
                 )
                 updatedItems[nextID] = item
                 nextID += 1
@@ -189,12 +193,6 @@ extension FakeCatalog {
                   provisional.path.canonicalKey == item.path.canonicalKey else {
                 throw CatalogError.invalidMediaItem
             }
-            guard provisional.path.hasSameDisplaySpelling(as: item.path) else {
-                throw CatalogError.pathCollision(
-                    volumeID: item.volumeID,
-                    canonicalKey: item.path.canonicalKey
-                )
-            }
         }
         let excludedProvisionalID = removingProvisionalID ?? -1
         if items.values.contains(where: {
@@ -242,7 +240,30 @@ extension FakeCatalog: MediaTestSeeding {
             contentFingerprint: fingerprint,
             isMissing: existing.isMissing,
             isProvisional: existing.isProvisional,
-            colorLabel: existing.colorLabel
+            colorLabel: existing.colorLabel,
+            otherName: existing.otherName
+        )
+    }
+}
+
+extension MediaItem {
+    func copy(path: RelativePath) throws -> MediaItem {
+        try MediaItem(
+            id: id,
+            volumeID: volumeID,
+            folderID: folderID,
+            kind: kind,
+            path: path,
+            randomKey: randomKey,
+            metadata: metadata,
+            fileSize: fileSize,
+            modifiedAt: modifiedAt,
+            dateAdded: dateAdded,
+            contentFingerprint: contentFingerprint,
+            isMissing: isMissing,
+            isProvisional: isProvisional,
+            colorLabel: colorLabel,
+            otherName: otherName
         )
     }
 }

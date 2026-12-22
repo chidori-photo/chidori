@@ -9,7 +9,7 @@ public struct Folder: Hashable, Sendable {
     public let id: Int64
     public let volumeID: Int64
     public let parentID: Int64?
-    public let path: RelativePath
+    public private(set) var path: RelativePath
     public private(set) var indexState: IndexState
     public private(set) var colorLabel: Label?
     /// When indexing last finished the folder, in milliseconds since the Unix
@@ -50,6 +50,23 @@ public struct Folder: Hashable, Sendable {
     /// Applies a color label change; nil clears the label.
     public mutating func setColorLabel(_ label: Label?) {
         colorLabel = label
+    }
+
+    /// Whether a listing that shows `path` and `otherName` would change nothing
+    /// about this folder's names. Unlike `==`, it tells Unicode forms apart.
+    public func isListed(as path: RelativePath, otherName: String?) -> Bool {
+        self.path.hasSameDisplaySpelling(as: path)
+            && RelativePath.isSameSpelling(self.otherName, otherName)
+    }
+
+    /// Takes over the folder's names from a listing of its parent. The path may
+    /// only be spelled differently; another path would be another folder.
+    public mutating func updateNames(path: RelativePath, otherName: String?) throws {
+        guard path.canonicalKey == self.path.canonicalKey else {
+            throw CatalogError.invalidFolder
+        }
+        self.path = path
+        self.otherName = otherName
     }
 
     /// The folder name shown in the UI: the last component of its path.

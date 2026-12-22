@@ -214,7 +214,7 @@ extension CatalogDatabase {
         // Everything decision 0017 needs, in one migration. Until the first
         // real group is indexed, change it here and give it a new name, so that
         // an older catalog is refused instead of silently differing.
-        migrator.registerMigration("v8_folder_states_and_missing_files") { db in
+        migrator.registerMigration("v8_folder_states_missing_files_and_names") { db in
             // When the last scheduled rescan finished (#111, #112).
             try db.execute(sql: "ALTER TABLE volumes ADD COLUMN last_rescan_at INTEGER")
 
@@ -335,6 +335,11 @@ extension CatalogDatabase {
             try db.execute(sql: """
                 CREATE UNIQUE INDEX idx_media_items_present_path
                 ON media_items (volume_id, canonical_key) WHERE is_missing = 0
+                """)
+            // Finds the few items with a second name (#104) without reading all.
+            try db.execute(sql: """
+                CREATE INDEX idx_media_items_other_name
+                ON media_items (canonical_key) WHERE other_name IS NOT NULL
                 """)
             // Finds items of the same size when matching moves (#109, #128).
             try db.execute(sql: """

@@ -38,11 +38,47 @@ public struct ListedPath: Sendable {
     /// Another name in the listing for the same path, if there is one.
     public let otherName: String?
 
-    /// Returns every path of one folder's listing once.
+    /// Returns every path of one folder's listing once, sorted by name.
+    ///
+    /// Of several names for one path, the catalog's spelling is used if it is
+    /// still listed, or else the first in byte order. The result doesn't depend
+    /// on the order of the listing, so a name doesn't change between checks.
+    /// Swift's `<` for strings can't decide this, because it calls two Unicode
+    /// forms of a name equal.
+    /// - Parameters:
+    ///   - paths: One path for every name in the listing.
+    ///   - catalogPath: Finds the path as the catalog spells it, if it is known.
     public static func resolve(
         _ paths: [RelativePath],
         catalogPath: (_ canonicalKey: String) -> RelativePath?
     ) -> [ListedPath] {
-        paths.indices.map { ListedPath(index: $0, path: paths[$0], otherName: nil) }
+        let sorted = paths.indices.sorted {
+            paths[$0].displayPath.utf8.lexicographicallyPrecedes(paths[$1].displayPath.utf8)
+        }
+        var result: [ListedPath] = []
+        result.reserveCapacity(paths.count)
+        var positions: [String: Int] = [:]
+        positions.reserveCapacity(paths.count)
+        for index in sorted {
+            let path = paths[index]
+            guard let position = positions[path.canonicalKey] else {
+                positions[path.canonicalKey] = result.count
+                result.append(ListedPath(index: index, path: path, otherName: nil))
+                continue
+            }
+            let used = result[position]
+            if let known = catalogPath(path.canonicalKey), known.hasSameDisplaySpelling(as: path) {
+                // The name used so far comes first in byte order, so it is the
+                // one to show next to the catalog's.
+                result[position] = ListedPath(
+                    index: index, path: path, otherName: used.path.lastComponent
+                )
+            } else if used.otherName == nil {
+                result[position] = ListedPath(
+                    index: used.index, path: used.path, otherName: path.lastComponent
+                )
+            }
+        }
+        return result
     }
 }

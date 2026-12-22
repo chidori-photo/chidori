@@ -86,11 +86,19 @@ public struct MediaItem: Hashable, Sendable {
         return copy
     }
 
+    /// Whether a listing that shows `path` and `otherName` would change nothing
+    /// about this file's names. Unlike `==`, it tells Unicode forms apart.
+    public func isListed(as path: RelativePath, otherName: String?) -> Bool {
+        self.path.hasSameDisplaySpelling(as: path)
+            && RelativePath.isSameSpelling(self.otherName, otherName)
+    }
+
     /// Whether `other` describes the same unchanged file, so a thumbnail of one
     /// also fits the other. Catalog details that say nothing about the file,
-    /// such as a color label or a fingerprint computed later, may differ.
+    /// such as a color label or a fingerprint computed later, may differ. So may
+    /// the spelling of the name, because it is still the same path.
     public func isSameFile(as other: MediaItem) -> Bool {
-        path == other.path
+        path.canonicalKey == other.path.canonicalKey
             && fileSize == other.fileSize
             && modifiedAt == other.modifiedAt
             && kind == other.kind

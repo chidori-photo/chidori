@@ -45,9 +45,10 @@ extension CatalogDatabase {
     /// fields (of the item that isn't missing, if several share the path, or
     /// else of the newest missing one, which is then no longer missing) and
     /// preserve ID, random key, date added and (while size and
-    /// modification time are unchanged) the cached quick fingerprint. A
-    /// canonical path collision with a different display spelling is rejected
-    /// instead of silently merging two files.
+    /// modification time are unchanged) the cached quick fingerprint. They take
+    /// over the draft's spelling of the path, because it is still the same path
+    /// (D4). Two spellings of one path in the same batch are rejected instead of
+    /// silently merging two files.
     public func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
         guard !drafts.isEmpty else {
             return
@@ -82,14 +83,12 @@ extension CatalogDatabase {
                     }
                 }
 
-                // Preload existing display spellings for canonical keys in this
-                // batch so a case/Unicode collision is rejected with a typed
-                // pathCollision error instead of rewriting an existing row.
+                // Find the missing items at the paths in this batch, unless a
+                // present item has taken their place.
                 //
                 // Looked up by folder, because the index on the whole path
                 // leaves out missing items. All items at one path are in the
                 // same folder.
-                var knownDisplayPaths: [CanonicalPathKey: [Unicode.Scalar]] = [:]
                 var missingIDs: [CanonicalPathKey: Int64] = [:]
                 var keysByFolder: [Int64: Set<String>] = [:]
                 for draft in drafts {
@@ -106,7 +105,7 @@ extension CatalogDatabase {
                         let rows = try Row.fetchAll(
                             db,
                             sql: """
-                                SELECT id, volume_id, canonical_key, display_path, is_missing
+                                SELECT id, volume_id, canonical_key, is_missing
                                 FROM media_items
                                 WHERE folder_id = ? AND canonical_key IN (\(placeholders))
                                 ORDER BY is_missing DESC, id
@@ -118,11 +117,9 @@ extension CatalogDatabase {
                                 volumeID: row["volume_id"],
                                 canonicalKey: row["canonical_key"]
                             )
-                            let displayPath: String = row["display_path"]
                             // Present items come last, so they win over a
                             // missing one at the same path. Assigning nil
                             // removes the key from the dictionary.
-                            knownDisplayPaths[key] = Array(displayPath.unicodeScalars)
                             missingIDs[key] = row["is_missing"] ? row["id"] : nil
                         }
                         offset += chunk.count
@@ -139,21 +136,18 @@ extension CatalogDatabase {
                     )
                 }
 
+                var batchPaths: [CanonicalPathKey: RelativePath] = [:]
                 for draft in drafts {
                     let key = CanonicalPathKey(
                         volumeID: draft.volumeID,
                         canonicalKey: draft.path.canonicalKey
                     )
-                    let draftScalars = Array(draft.path.displayPath.unicodeScalars)
-                    if let existingDisplayScalars = knownDisplayPaths[key] {
-                        guard existingDisplayScalars == draftScalars else {
-                            throw CatalogError.pathCollision(
-                                volumeID: draft.volumeID,
-                                canonicalKey: draft.path.canonicalKey
-                            )
-                        }
-                    } else {
-                        knownDisplayPaths[key] = draftScalars
+                    if let earlier = batchPaths.updateValue(draft.path, forKey: key),
+                       !earlier.hasSameDisplaySpelling(as: draft.path) {
+                        throw CatalogError.pathCollision(
+                            volumeID: draft.volumeID,
+                            canonicalKey: draft.path.canonicalKey
+                        )
                     }
                     let columns = Self.metadataColumns(for: draft.metadata)
                     try db.execute(
@@ -162,8 +156,9 @@ extension CatalogDatabase {
                                 root_id, volume_id, folder_id, kind, display_name,
                                 display_path, canonical_key, random_key, capture_date,
                                 width, height, orientation, duration_ms, codec,
-                                file_size, modified_at, date_added, is_provisional, quick_hash
-                            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                file_size, modified_at, date_added, is_provisional, quick_hash,
+                                other_name
+                            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             ON CONFLICT (volume_id, canonical_key) WHERE is_missing = 0
                             DO UPDATE SET
                                 quick_hash = CASE
@@ -175,6 +170,9 @@ extension CatalogDatabase {
                                     ELSE media_items.quick_hash
                                 END,
                                 folder_id = excluded.folder_id,
+                                display_name = excluded.display_name,
+                                display_path = excluded.display_path,
+                                other_name = excluded.other_name,
                                 kind = excluded.kind,
                                 capture_date = excluded.capture_date,
                                 width = excluded.width,
@@ -205,6 +203,7 @@ extension CatalogDatabase {
                             draft.dateAdded,
                             draft.isProvisional,
                             draft.contentFingerprint?.sha256,
+                            draft.otherName,
                         ]
                     )
                 }

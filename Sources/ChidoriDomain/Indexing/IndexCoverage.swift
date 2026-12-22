@@ -3,10 +3,11 @@
 /// Counts come from persisted folder index states plus the catalog's active
 /// index job, if any. Missing folders aren't counted. `failedFolders` are the
 /// ones indexing couldn't read; they are also counted under their state.
-/// `nameConflicts` are the names that exist in two spellings. Coverage is partial while any folder is not indexed, and
-/// complete only when every folder is indexed and no queued, running or
-/// interrupted job remains. Invalid counts, an overflowing total, or a job
-/// belonging to another root cannot be represented.
+/// `nameConflicts` are the names that exist in two spellings. Coverage is
+/// partial while any folder is not indexed, and complete only when every folder
+/// is indexed and no queued, running or interrupted job remains. Invalid counts,
+/// an overflowing total, or a job belonging to another root cannot be
+/// represented.
 public struct IndexCoverage: Equatable, Sendable {
     public let rootID: Int64
     public let indexedFolderCount: Int

@@ -7,6 +7,7 @@ import ChidoriServices
 extension CatalogDatabase {
     /// Marks existing media items missing in one transaction.
     ///
+    /// Their second names are forgotten, because no listing shows them anymore.
     /// Every ID must resolve before any change is kept; an unknown ID throws
     /// `CatalogError.mediaItemNotFound` and rolls back the whole batch.
     public func markMediaItemsMissing(ids: [Int64]) throws {
@@ -26,7 +27,7 @@ extension CatalogDatabase {
                 }
                 for id in ids {
                     try db.execute(
-                        sql: "UPDATE media_items SET is_missing = 1 WHERE id = ?",
+                        sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE id = ?",
                         arguments: [id]
                     )
                 }
@@ -76,7 +77,7 @@ extension CatalogDatabase {
                 }
                 for id in markingMissingIDs {
                     try db.execute(
-                        sql: "UPDATE media_items SET is_missing = 1 WHERE id = ?",
+                        sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE id = ?",
                         arguments: [id]
                     )
                 }
@@ -109,10 +110,7 @@ extension CatalogDatabase {
         guard let existingRow = try Row.fetchOne(
             db,
             sql: """
-                SELECT id, volume_id, folder_id, kind, display_name, display_path,
-                       canonical_key, random_key, capture_date, width, height,
-                       orientation, duration_ms, codec, file_size, modified_at,
-                       date_added, quick_hash, is_missing, is_provisional, color_label
+                SELECT \(Self.mediaItemColumns)
                 FROM media_items WHERE id = ? LIMIT 1
                 """,
             arguments: [item.id]
@@ -150,10 +148,7 @@ extension CatalogDatabase {
             guard let row = try Row.fetchOne(
                 db,
                 sql: """
-                    SELECT id, volume_id, folder_id, kind, display_name, display_path,
-                           canonical_key, random_key, capture_date, width, height,
-                           orientation, duration_ms, codec, file_size, modified_at,
-                           date_added, quick_hash, is_missing, is_provisional, color_label
+                    SELECT \(Self.mediaItemColumns)
                     FROM media_items WHERE id = ? LIMIT 1
                     """,
                 arguments: [removingProvisionalID]
@@ -163,18 +158,12 @@ extension CatalogDatabase {
             let provisional = try Self.decodeMediaItem(row)
             // A provisional row may itself have been marked missing when a
             // later folder-open rescan found the path absent; reappearance and
-            // scheduled adoption may still remove it. Only the display
-            // spelling must agree, matching D4 canonical collision rules.
+            // scheduled adoption may still remove it. Its path may be spelled
+            // differently, because that is still the same path (D4).
             guard provisional.isProvisional,
                   provisional.volumeID == item.volumeID,
                   provisional.path.canonicalKey == item.path.canonicalKey else {
                 throw CatalogError.invalidMediaItem
-            }
-            guard provisional.path.hasSameDisplaySpelling(as: item.path) else {
-                throw CatalogError.pathCollision(
-                    volumeID: item.volumeID,
-                    canonicalKey: item.path.canonicalKey
-                )
             }
         }
         let excludedProvisionalID = removingProvisionalID ?? -1
@@ -221,6 +210,7 @@ extension CatalogDatabase {
                     file_size = ?,
                     modified_at = ?,
                     quick_hash = ?,
+                    other_name = ?,
                     is_missing = 0,
                     is_provisional = 0
                 WHERE id = ?
@@ -240,6 +230,7 @@ extension CatalogDatabase {
                 item.fileSize,
                 item.modifiedAt,
                 item.contentFingerprint?.sha256,
+                item.otherName,
                 item.id,
             ]
         )
