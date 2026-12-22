@@ -13,19 +13,23 @@ public enum Shuffle {
     /// no limit on runs can lose or repeat an item.
     ///
     /// - Parameters:
-    ///   - input: The items, with groups that fit the grouping in `configuration`.
-    ///     A hierarchical shuffle needs an input made with a folder tree.
+    ///   - input: The items, made with the grouping that `configuration.grouping`
+    ///     names, and for a hierarchical shuffle also with the folder tree.
     ///   - checkCancellation: Called every few thousand steps. If it throws, the
     ///     shuffle stops and passes the error on. From a task, pass
     ///     `Task.checkCancellation`.
-    /// - Throws: `ShuffleError.missingFolderTree`, or what `checkCancellation`
-    ///   throws.
+    /// - Throws: `ShuffleError.groupingMismatch` or `.missingFolderTree`, or what
+    ///   `checkCancellation` throws.
     public static func order(
         of input: ShuffleInput,
         by configuration: ShuffleConfiguration,
         seed: ShuffleSeed,
         checkCancellation: @escaping () throws -> Void = {}
     ) throws -> [Int64] {
+        guard input.grouping == configuration.grouping else {
+            throw ShuffleError.groupingMismatch(
+                input: input.grouping, configuration: configuration.grouping)
+        }
         var cancellation = CancellationCheck(checkCancellation)
         var random = seed.generator
         let groupSizes = input.groupSizes
@@ -34,8 +38,7 @@ public enum Shuffle {
         // `_` skips the grouping: the groups themselves are in the input.
         switch configuration {
         case .uniform:
-            // By ID alone, so the groups make no difference.
-            var itemIDs = input.itemIDs.sorted()
+            var itemIDs = input.itemIDs
             try random.shuffle(&itemIDs, in: itemIDs.indices, cancellation: &cancellation)
             order = itemIDs
 
