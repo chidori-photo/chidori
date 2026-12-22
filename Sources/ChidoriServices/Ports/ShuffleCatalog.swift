@@ -4,7 +4,8 @@ import ChidoriDomain
 /// plain numbers instead of a `MediaItem` for each of millions of items.
 ///
 /// Each call reads the catalog at one moment, also while photos are being
-/// indexed. An unknown folder throws `CatalogError.folderNotFound`.
+/// indexed. All IDs are positive; any other is `CatalogError.invalidStoredData`,
+/// because nothing checks millions of them again. An unknown folder throws `CatalogError.folderNotFound`.
 ///
 /// `checkCancellation` is called every few thousand items. If it throws, the
 /// read stops and passes the error on. From a task, pass `Task.checkCancellation`.

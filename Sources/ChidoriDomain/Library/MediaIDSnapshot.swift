@@ -34,8 +34,9 @@ public struct MediaIDSnapshot: Hashable, Sendable {
         self.itemIDs = itemIDs
     }
 
-    /// Only for IDs that were already checked.
-    private init(population: Population, checkedItemIDs: [Int64]) {
+    /// Only for IDs that are known to be positive and unique, because checking
+    /// millions of them takes about as long as shuffling them.
+    init(population: Population, checkedItemIDs: [Int64]) {
         self.population = population
         itemIDs = checkedItemIDs
     }

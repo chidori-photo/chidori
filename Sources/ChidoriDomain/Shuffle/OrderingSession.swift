@@ -22,8 +22,7 @@ public struct OrderingSession: Sendable {
     /// Shuffles a population. The same items, configuration and seed always give
     /// the same order.
     ///
-    /// - Throws: `ShuffleError`, `CatalogError.invalidIDSnapshot`, or what
-    ///   `checkCancellation` throws.
+    /// - Throws: `ShuffleError`, or what `checkCancellation` throws.
     public init(
         of population: Population,
         read: PopulationInput,
@@ -36,7 +35,8 @@ public struct OrderingSession: Sendable {
         try checkCancellation()
         self.configuration = configuration
         self.seed = seed
-        snapshot = try MediaIDSnapshot(population: population, itemIDs: order)
+        // `ShuffleInput` refuses repeated IDs, and a shuffle has each exactly once.
+        snapshot = MediaIDSnapshot(population: population, checkedItemIDs: order)
         lastItemID = read.lastItemID
     }
 
@@ -90,7 +90,8 @@ public struct OrderingSession: Sendable {
         let order = try Shuffle.updatedOrder(
             snapshot.itemIDs, removing: gone, adding: Array(notShown), seed: seed,
             checkCancellation: checkCancellation)
-        snapshot = try MediaIDSnapshot(population: population, itemIDs: order)
+        // `updatedOrder` has every ID once if the order before did.
+        snapshot = MediaIDSnapshot(population: population, checkedItemIDs: order)
         if afterIndexing, !notShown.isEmpty { needsBalancing = true }
         return true
     }

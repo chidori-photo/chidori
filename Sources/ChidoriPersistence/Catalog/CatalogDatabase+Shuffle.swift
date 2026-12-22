@@ -23,6 +23,9 @@ extension CatalogDatabase: ShuffleCatalog {
             if configuration.needsFolderTree || grouping == .topLevelFolder {
                 tree = try Self.folderTree(db, of: population)
             }
+            // Has to stay in the same `read` as the items. If photos were indexed
+            // between two reads, their IDs could be below this one without being
+            // among the items, and refreshes would skip them until indexing ends.
             lastItemID = try Self.lastItemID(db)
 
             let rows = try Row.fetchCursor(
@@ -36,6 +39,7 @@ extension CatalogDatabase: ShuffleCatalog {
                 if count.isMultiple(of: Self.itemsPerCancellationCheck) { try checkCancellation() }
                 count += 1
                 let id: Int64 = row[0]
+                // Nothing checks this again: an ordering session relies on it.
                 guard id > 0 else { throw CatalogError.invalidStoredData }
                 if row[1] as Bool {
                     missingItemIDs.append(id)
@@ -105,8 +109,10 @@ extension CatalogDatabase: ShuffleCatalog {
                 if itemIDs.count.isMultiple(of: Self.itemsPerCancellationCheck) {
                     try checkCancellation()
                 }
+                guard id > 0 else { throw CatalogError.invalidStoredData }
                 itemIDs.append(id)
             }
+            // In the same `read` as the items, as in `shuffleInput`.
             return PopulationItemIDs(itemIDs: itemIDs, lastItemID: try Self.lastItemID(db))
         }
     }
