@@ -145,12 +145,21 @@ public struct Folder: Hashable, Sendable {
 
     /// Records that the user wants this folder indexed.
     public mutating func choose() {
+        isChosen = true
     }
 
     /// Records that the user abandoned indexing this folder. If it was never
     /// completely indexed, it is no longer chosen, so chidori doesn't start
     /// again by itself.
     public mutating func abandonIndexing() {
+        if lastCheckedAt == nil {
+            isChosen = false
+        }
+    }
+
+    /// Whether the user wants this folder indexed and that was never finished.
+    public var needsFirstIndexing: Bool {
+        isChosen && lastCheckedAt == nil
     }
 
     /// Records why indexing couldn't read the folder and stops indexing it.

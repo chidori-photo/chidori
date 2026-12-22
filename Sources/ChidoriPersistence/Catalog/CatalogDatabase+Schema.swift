@@ -19,7 +19,7 @@ extension CatalogDatabase {
     /// refused instead of silently differing. Afterwards, add new ones.
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
-        migrator.registerMigration("v1_names_in_folders") { db in
+        migrator.registerMigration("v1_chosen_folders") { db in
             // All tables are STRICT: SQLite rejects a TEXT or REAL value in an
             // INTEGER column instead of silently storing a mixed storage class,
             // which keeps random-key ordering and Int64 decoding sound.
@@ -68,6 +68,7 @@ extension CatalogDatabase {
         // subfolders_known: whether its subfolders were ever listed (#158).
         // other_name: the second of two names that differ only by case or
         // Unicode form (#104).
+        // is_chosen: whether the user wants it indexed (#170).
         try db.execute(sql: """
             CREATE TABLE folders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -92,6 +93,7 @@ extension CatalogDatabase {
                         AND index_state IN ('notIndexed', 'stale'))
                 ),
                 subfolders_known INTEGER NOT NULL DEFAULT 0 CHECK (subfolders_known IN (0, 1)),
+                is_chosen INTEGER NOT NULL DEFAULT 0 CHECK (is_chosen IN (0, 1)),
                 \(colorLabelColumn),
                 UNIQUE (volume_id, canonical_key),
                 UNIQUE (id, volume_id),
@@ -107,6 +109,12 @@ extension CatalogDatabase {
         // Finds a folder's direct subfolders. An index also holds the row's ID
         // as its last column, so they come in ID order without sorting.
         try db.execute(sql: "CREATE INDEX idx_folders_parent ON folders(parent_id)")
+        // Counts chosen folders by state (#188), and finds those that were never
+        // completely indexed (#170), without reading all folders.
+        try db.execute(sql: """
+            CREATE INDEX idx_folders_chosen
+            ON folders (index_state, last_checked_at) WHERE is_chosen = 1 AND is_missing = 0
+            """)
         // A catalog always keeps its single root (D2).
         try db.execute(sql: """
             CREATE TRIGGER prevent_root_folder_delete
@@ -209,12 +217,17 @@ extension CatalogDatabase {
     /// Persisted resumable indexing jobs (D19 / decision 0015). At most one job
     /// may be active at a time; completed jobs stay as history.
     private static func createIndexJobs(_ db: Database) throws {
+        // is_automatic: chidori queued it for new folders inside chosen ones
+        // (#170). Only the user can choose to index everything.
         try db.execute(sql: """
             CREATE TABLE index_jobs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 scope_kind TEXT NOT NULL CHECK (scope_kind IN ('everything', 'folders')),
                 status TEXT NOT NULL
-                    CHECK (status IN ('queued', 'running', 'interrupted', 'completed'))
+                    CHECK (status IN ('queued', 'running', 'interrupted', 'completed')),
+                is_automatic INTEGER NOT NULL DEFAULT 0 CHECK (
+                    is_automatic = 0 OR (is_automatic = 1 AND scope_kind = 'folders')
+                )
             ) STRICT
             """)
         try db.execute(sql: """

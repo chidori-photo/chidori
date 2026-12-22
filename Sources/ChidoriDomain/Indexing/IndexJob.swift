@@ -76,7 +76,56 @@ public struct IndexJob: Hashable, Sendable {
 
     /// Whether a job of the user's may take this one's place.
     public var canBeReplaced: Bool {
-        false
+        isAutomatic && status.canBeAbandoned
+    }
+
+    /// The folders this job covers. An automatic job leaves out folders that
+    /// aren't chosen, even inside its own: the user abandoned those.
+    public func coveredFolderIDs(in folders: [Folder]) throws -> Set<Int64> {
+        let covered = try scope.coveredFolderIDs(rootID: rootID, folders: folders)
+        guard isAutomatic else {
+            return covered
+        }
+        return covered.intersection(folders.filter(\.isChosen).map(\.id))
+    }
+
+    /// The folders this job must index when it starts or resumes, except those
+    /// that are already `indexing`. An automatic job only does what was never
+    /// finished; anything else is checked by rescans.
+    public func folderIDsToResume(in folders: [Folder]) throws -> Set<Int64> {
+        let unfinished = try scope.folderIDsToResume(rootID: rootID, folders: folders)
+        guard isAutomatic else {
+            return unfinished
+        }
+        return unfinished.intersection(folders.filter(\.needsFirstIndexing).map(\.id))
+    }
+
+    /// Applies the stop rule to the folders this job was still indexing, and
+    /// returns only the folders that changed.
+    /// - Parameters:
+    ///   - isAbandoned: Whether the user gave up on the job for good, so that its
+    ///     unfinished folders are no longer chosen.
+    ///   - hasItems: Whether the catalog has any item in a folder, by its ID.
+    public func foldersAfterStopping(
+        in folders: [Folder],
+        isAbandoned: Bool = false,
+        hasItems: (Int64) throws -> Bool
+    ) throws -> [Folder] {
+        let covered = try coveredFolderIDs(in: folders)
+        let abandoned = isAbandoned
+            ? try scope.folderIDsWithMissing(rootID: rootID, folders: folders)
+            : []
+        // `compactMap` leaves out the folders for which this returns nil.
+        return try folders.compactMap { folder in
+            var changed = folder
+            if folder.indexState == .indexing, covered.contains(folder.id) {
+                try changed.stopIndexing(hasItems: hasItems(folder.id))
+            }
+            if abandoned.contains(folder.id) {
+                changed.abandonIndexing()
+            }
+            return changed == folder ? nil : changed
+        }
     }
 
     /// Applies a legal job-status transition.

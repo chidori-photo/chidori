@@ -43,6 +43,10 @@ extension FakeCatalog {
             updated[change.folderID] = folder
         }
 
+        for id in plan.coveredFolderIDs {
+            updated[id]?.choose()
+        }
+
         let job = IndexJob(id: nextJobID, rootID: root.id, scope: scope, status: .queued)
         nextJobID += 1
         storedFolders = updated
@@ -101,11 +105,25 @@ extension FakeCatalog {
     }
 
     func queueAutomaticIndexJob() throws -> IndexJob? {
-        nil
+        guard try activeIndexJob() == nil, let scope = try automaticIndexScope() else {
+            return nil
+        }
+        let job = IndexJob(id: nextJobID, rootID: 1, scope: scope, status: .queued, isAutomatic: true)
+        nextJobID += 1
+        for id in try job.folderIDsToResume(in: folders()) {
+            try storedFolders[id]?.transitionIndexState(to: .indexing)
+        }
+        jobs[job.id] = job
+        return job
     }
 
     func discardAutomaticIndexJob() throws -> Bool {
-        false
+        guard let job = try activeIndexJob(), job.canBeReplaced else {
+            return false
+        }
+        storedFolders = try foldersAfterStopping(job, isAbandoned: false)
+        jobs[job.id] = nil
+        return true
     }
 
     func startNextIndexJob() throws -> IndexJob? {
@@ -118,10 +136,11 @@ extension FakeCatalog {
         }
         var updatedJob = job
         let folders = storedFolders.values.sorted { $0.id < $1.id }
-        let resumed = try job.scope.folderIDsToResume(rootID: job.rootID, folders: folders)
+        let resumed = try job.folderIDsToResume(in: folders)
         var updatedFolders = storedFolders
         for folder in folders where resumed.contains(folder.id) {
             var changed = folder
+            changed.choose()
             try changed.transitionIndexState(to: .indexing)
             updatedFolders[folder.id] = changed
         }
@@ -139,7 +158,7 @@ extension FakeCatalog {
         guard let job = running.first else {
             return nil
         }
-        let updatedFolders = try foldersAfterStopping(job)
+        let updatedFolders = try foldersAfterStopping(job, isAbandoned: false)
         var updatedJob = job
         try updatedJob.transitionStatus(to: .interrupted)
         storedFolders = updatedFolders
@@ -154,19 +173,19 @@ extension FakeCatalog {
         guard job.status.canBeAbandoned else {
             throw CatalogError.indexJobAlreadyActive
         }
-        storedFolders = try foldersAfterStopping(job)
+        storedFolders = try foldersAfterStopping(job, isAbandoned: true)
         jobs[job.id] = nil
         return job
     }
 
-    private func foldersAfterStopping(_ job: IndexJob) throws -> [Int64: Folder] {
-        let covered = try job.scope.coveredFolderIDs(
-            rootID: job.rootID,
-            folders: Array(storedFolders.values)
-        )
+    private func foldersAfterStopping(_ job: IndexJob, isAbandoned: Bool) throws -> [Int64: Folder] {
         var updatedFolders = storedFolders
-        for id in covered where storedFolders[id]?.indexState == .indexing {
-            try updatedFolders[id]?.stopIndexing(hasItems: hasItems(inFolder: id))
+        for folder in try job.foldersAfterStopping(
+            in: folders(),
+            isAbandoned: isAbandoned,
+            hasItems: hasItems
+        ) {
+            updatedFolders[folder.id] = folder
         }
         return updatedFolders
     }
@@ -184,7 +203,7 @@ extension FakeCatalog {
             return nil
         }
         let folders = storedFolders.values.sorted { $0.id < $1.id }
-        let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+        let covered = try job.coveredFolderIDs(in: folders)
         var states: [Int64: IndexState] = [:]
         for folder in folders {
             states[folder.id] = folder.indexState

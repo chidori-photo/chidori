@@ -101,6 +101,6 @@ public struct IndexCoverage: Equatable, Sendable {
     /// True when the user started the active job. An automatic one doesn't keep
     /// them from starting another.
     public var hasUserJob: Bool {
-        hasActiveJob
+        activeJob?.isAutomatic == false
     }
 }

@@ -5,27 +5,13 @@ import ChidoriServices
 
 /// Resumable index job and explicit scope persistence for `CatalogDatabase`.
 extension CatalogDatabase {
+    /// The columns `decodeIndexJob` needs, for the `SELECT` of every job query.
+    private static let indexJobColumns = "id, scope_kind, status, is_automatic"
+
     /// Returns the single active (queued, running or interrupted) index job.
     public func activeIndexJob() throws -> IndexJob? {
         do {
-            return try dbQueue.read { db in
-                let rows = try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT id, scope_kind, status
-                        FROM index_jobs
-                        WHERE status IN ('queued', 'running', 'interrupted')
-                        ORDER BY id
-                        """
-                )
-                guard rows.count <= 1 else {
-                    throw CatalogError.invalidStoredData
-                }
-                guard let row = rows.first else {
-                    return nil
-                }
-                return try Self.decodeIndexJob(db, row: row)
-            }
+            return try dbQueue.read { try Self.fetchActiveIndexJob($0) }
         } catch let error as CatalogError {
             throw error
         } catch {
@@ -33,11 +19,29 @@ extension CatalogDatabase {
         }
     }
 
+    /// Reads the active job inside an existing transaction.
+    private static func fetchActiveIndexJob(_ db: Database) throws -> IndexJob? {
+        let rows = try Row.fetchAll(
+            db,
+            sql: """
+                SELECT \(indexJobColumns)
+                FROM index_jobs
+                WHERE status IN ('queued', 'running', 'interrupted')
+                ORDER BY id
+                """
+        )
+        guard rows.count <= 1 else {
+            throw CatalogError.invalidStoredData
+        }
+        return try rows.first.map { try decodeIndexJob(db, row: $0) }
+    }
+
     /// Decodes one `index_jobs` row and reconstructs its explicit scope.
     private static func decodeIndexJob(_ db: Database, row: Row) throws -> IndexJob {
         let id: Int64 = row["id"]
         let scopeKind: String = row["scope_kind"]
         let statusRaw: String = row["status"]
+        let isAutomatic: Bool = row["is_automatic"]
         guard id > 0, let status = IndexJobStatus(rawValue: statusRaw) else {
             throw CatalogError.invalidStoredData
         }
@@ -82,7 +86,7 @@ extension CatalogDatabase {
         } catch {
             throw CatalogError.invalidStoredData
         }
-        return IndexJob(id: id, rootID: rootID, scope: scope, status: status)
+        return IndexJob(id: id, rootID: rootID, scope: scope, status: status, isAutomatic: isAutomatic)
     }
 
     /// Applies a domain-planned scope and queues its job in one transaction.
@@ -155,19 +159,42 @@ extension CatalogDatabase {
         }
     }
 
-    private static func requireNoActiveIndexJob(_ db: Database) throws {
-        let activeRows = try Row.fetchAll(
+    private static func hasActiveIndexJob(_ db: Database) throws -> Bool {
+        try Row.fetchOne(
             db,
-            sql: """
-                SELECT id, scope_kind, status
-                FROM index_jobs
-                WHERE status IN ('queued', 'running', 'interrupted')
-                LIMIT 2
-                """
-        )
-        guard activeRows.isEmpty else {
+            sql: "SELECT 1 FROM index_jobs WHERE status IN ('queued', 'running', 'interrupted')"
+        ) != nil
+    }
+
+    private static func requireNoActiveIndexJob(_ db: Database) throws {
+        guard try !hasActiveIndexJob(db) else {
             throw CatalogError.indexJobAlreadyActive
         }
+    }
+
+    /// Stores a queued job and the folders it selects.
+    private static func insertIndexJob(
+        _ db: Database,
+        rootID: Int64,
+        scope: IndexScope,
+        isAutomatic: Bool
+    ) throws -> IndexJob {
+        try db.execute(
+            sql: "INSERT INTO index_jobs (scope_kind, status, is_automatic) VALUES (?, ?, ?)",
+            arguments: [
+                scope.isEverything ? "everything" : "folders",
+                IndexJobStatus.queued.rawValue,
+                isAutomatic,
+            ]
+        )
+        let jobID = db.lastInsertedRowID
+        for folderID in scope.selectedFolderIDs.sorted() {
+            try db.execute(
+                sql: "INSERT INTO index_job_folders (job_id, folder_id) VALUES (?, ?)",
+                arguments: [jobID, folderID]
+            )
+        }
+        return IndexJob(id: jobID, rootID: rootID, scope: scope, status: .queued, isAutomatic: isAutomatic)
     }
 
     /// Applies a validated plan and queues its job inside an existing transaction.
@@ -189,29 +216,8 @@ extension CatalogDatabase {
         let folders = try fetchFolders(db)
         try plan.validate(for: scope, rootID: rootID, folders: folders)
 
-        try db.execute(
-            sql: "INSERT INTO index_jobs (scope_kind, status) VALUES (?, ?)",
-            arguments: [
-                scope.isEverything ? "everything" : "folders",
-                IndexJobStatus.queued.rawValue,
-            ]
-        )
-        let jobID = db.lastInsertedRowID
-        if !scope.isEverything {
-            for folderID in scope.selectedFolderIDs.sorted() {
-                guard try Bool.fetchOne(
-                    db,
-                    sql: "SELECT EXISTS(SELECT 1 FROM folders WHERE id = ?)",
-                    arguments: [folderID]
-                ) ?? false else {
-                    throw CatalogError.folderNotFound(folderID)
-                }
-                try db.execute(
-                    sql: "INSERT INTO index_job_folders (job_id, folder_id) VALUES (?, ?)",
-                    arguments: [jobID, folderID]
-                )
-            }
-        }
+        // `validate` has checked that every selected folder exists.
+        let job = try insertIndexJob(db, rootID: rootID, scope: scope, isAutomatic: false)
 
         for change in plan.changes {
             guard let row = try Row.fetchOne(
@@ -238,23 +244,84 @@ extension CatalogDatabase {
                 arguments: [change.to.rawValue, change.folderID]
             )
         }
-
-        return IndexJob(
-            id: jobID,
-            rootID: rootID,
-            scope: scope,
-            status: .queued
-        )
+        for folder in folders where plan.coveredFolderIDs.contains(folder.id) && !folder.isChosen {
+            try db.execute(sql: "UPDATE folders SET is_chosen = 1 WHERE id = ?", arguments: [folder.id])
+        }
+        return job
     }
 
-    static let waitingFoldersSQL = "SELECT 1"
+    /// Finds out whether any folder may need an automatic job. This runs whenever
+    /// a folder is opened, so it doesn't read all folders.
+    static let waitingFoldersSQL = """
+        SELECT 1 FROM folders
+        WHERE is_chosen = 1 AND is_missing = 0
+          AND index_state IN ('notIndexed', 'stale') AND last_checked_at IS NULL
+          AND failure IS NULL
+        LIMIT 1
+        """
 
+    /// Returns the folders that chidori should index by itself, or nil if there
+    /// are none.
+    public func automaticIndexScope() throws -> IndexScope? {
+        do {
+            return try dbQueue.read { db in
+                guard try Row.fetchOne(db, sql: Self.waitingFoldersSQL) != nil else {
+                    return nil
+                }
+                let folders = try Self.fetchFolders(db)
+                return try folders.first(where: \.isRoot).flatMap {
+                    try IndexScope.automatic(rootID: $0.id, folders: folders)
+                }
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Queues an automatic job, unless another job is active or no folder needs
+    /// one.
     public func queueAutomaticIndexJob() throws -> IndexJob? {
-        nil
+        do {
+            return try dbQueue.write { db in
+                let folders = try Self.fetchFolders(db)
+                guard try !Self.hasActiveIndexJob(db),
+                      let rootID = folders.first(where: \.isRoot)?.id,
+                      let scope = try IndexScope.automatic(rootID: rootID, folders: folders) else {
+                    return nil
+                }
+                let job = try Self.insertIndexJob(db, rootID: rootID, scope: scope, isAutomatic: true)
+                let queued = try job.folderIDsToResume(in: folders)
+                for var folder in folders where queued.contains(folder.id) {
+                    try folder.transitionIndexState(to: .indexing)
+                    try Self.saveFolderIndexState(db, folder)
+                }
+                return job
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
     }
 
+    /// Deletes an automatic job that is queued or interrupted, after applying
+    /// the stop rule to its folders.
     public func discardAutomaticIndexJob() throws -> Bool {
-        false
+        do {
+            return try dbQueue.write { db in
+                guard let job = try Self.fetchActiveIndexJob(db), job.canBeReplaced else {
+                    return false
+                }
+                try Self.deleteIndexJob(db, job, isAbandoned: false)
+                return true
+            }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
     }
 
     /// Starts the earliest queued or interrupted job. Resuming an interrupted
@@ -266,7 +333,7 @@ extension CatalogDatabase {
                 let rows = try Row.fetchAll(
                     db,
                     sql: """
-                        SELECT id, scope_kind, status
+                        SELECT \(Self.indexJobColumns)
                         FROM index_jobs
                         WHERE status IN ('queued', 'interrupted')
                         ORDER BY id
@@ -278,9 +345,11 @@ extension CatalogDatabase {
                 }
                 var job = try Self.decodeIndexJob(db, row: row)
                 let folders = try Self.fetchFolders(db)
-                let resumed = try job.scope.folderIDsToResume(rootID: job.rootID, folders: folders)
+                let resumed = try job.folderIDsToResume(in: folders)
                 for folder in folders where resumed.contains(folder.id) {
                     var updated = folder
+                    // It may have come back after the user queued the job.
+                    updated.choose()
                     try updated.transitionIndexState(to: .indexing)
                     try Self.saveFolderIndexState(db, updated)
                 }
@@ -306,7 +375,7 @@ extension CatalogDatabase {
                 let rows = try Row.fetchAll(
                     db,
                     sql: """
-                        SELECT id, scope_kind, status
+                        SELECT \(Self.indexJobColumns)
                         FROM index_jobs
                         WHERE status = 'running'
                         ORDER BY id
@@ -320,7 +389,7 @@ extension CatalogDatabase {
                     return nil
                 }
                 var job = try Self.decodeIndexJob(db, row: row)
-                try Self.stopIndexingFolders(db, of: job)
+                try Self.stopIndexingFolders(db, of: job, isAbandoned: false)
                 try job.transitionStatus(to: .interrupted)
                 try db.execute(
                     sql: "UPDATE index_jobs SET status = ? WHERE id = ?",
@@ -336,27 +405,17 @@ extension CatalogDatabase {
     }
 
     /// Deletes the queued or interrupted job after applying the stop rule to
-    /// the folders in its scope. The folders it selected are deleted with it
-    /// (`ON DELETE CASCADE`).
+    /// the folders in its scope. Those it never finished are no longer chosen.
     public func abandonActiveIndexJob() throws -> IndexJob? {
         do {
             return try dbQueue.write { db in
-                guard let row = try Row.fetchOne(
-                    db,
-                    sql: """
-                        SELECT id, scope_kind, status
-                        FROM index_jobs
-                        WHERE status IN ('queued', 'running', 'interrupted')
-                        """
-                ) else {
+                guard let job = try Self.fetchActiveIndexJob(db) else {
                     return nil
                 }
-                let job = try Self.decodeIndexJob(db, row: row)
                 guard job.status.canBeAbandoned else {
                     throw CatalogError.indexJobAlreadyActive
                 }
-                try Self.stopIndexingFolders(db, of: job)
-                try db.execute(sql: "DELETE FROM index_jobs WHERE id = ?", arguments: [job.id])
+                try Self.deleteIndexJob(db, job, isAbandoned: true)
                 return job
             }
         } catch let error as CatalogError {
@@ -366,12 +425,20 @@ extension CatalogDatabase {
         }
     }
 
+    /// Deletes a job. The list of folders it selected is deleted with it
+    /// (`ON DELETE CASCADE`), but not the folders.
+    private static func deleteIndexJob(_ db: Database, _ job: IndexJob, isAbandoned: Bool) throws {
+        try stopIndexingFolders(db, of: job, isAbandoned: isAbandoned)
+        try db.execute(sql: "DELETE FROM index_jobs WHERE id = ?", arguments: [job.id])
+    }
+
     /// Applies the stop rule to every folder a job was still indexing.
-    private static func stopIndexingFolders(_ db: Database, of job: IndexJob) throws {
-        let folders = try fetchFolders(db)
-        let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
-        for folder in folders where covered.contains(folder.id) && folder.indexState == .indexing {
-            try stopIndexing(db, folder)
+    private static func stopIndexingFolders(_ db: Database, of job: IndexJob, isAbandoned: Bool) throws {
+        let stopped = try job.foldersAfterStopping(in: fetchFolders(db), isAbandoned: isAbandoned) {
+            try hasItems(db, inFolder: $0)
+        }
+        for folder in stopped {
+            try saveFolderIndexState(db, folder)
         }
     }
 
@@ -383,7 +450,7 @@ extension CatalogDatabase {
                 let rows = try Row.fetchAll(
                     db,
                     sql: """
-                        SELECT id, scope_kind, status
+                        SELECT \(Self.indexJobColumns)
                         FROM index_jobs
                         WHERE status = 'running'
                         ORDER BY id
@@ -398,7 +465,7 @@ extension CatalogDatabase {
                 }
                 var job = try Self.decodeIndexJob(db, row: row)
                 let folders = try Self.fetchFolders(db)
-                let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+                let covered = try job.coveredFolderIDs(in: folders)
                 var states: [Int64: IndexState] = [:]
                 for folder in folders {
                     states[folder.id] = folder.indexState

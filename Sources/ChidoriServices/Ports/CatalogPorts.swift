@@ -182,7 +182,8 @@ public struct SubtreeScopeResult: Equatable, Sendable {
 public protocol CatalogWriter: Sendable {
     /// Adds the single root folder atomically and returns it in `notIndexed` state.
     func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder
-    /// Applies a domain-planned index scope and queues a job atomically.
+    /// Applies a domain-planned index scope and queues a job atomically. All
+    /// folders in the scope are chosen from then on.
     func applyIndexScopePlan(_ plan: IndexScopePlan, scope: IndexScope) throws -> IndexJob
     /// Registers missing subtree folders and queues the selected scope in one
     /// transaction, leaving the catalog unchanged if any step fails.
@@ -208,7 +209,8 @@ public protocol CatalogWriter: Sendable {
     /// (`Folder.stopIndexing`) to the folders it was still indexing.
     func interruptActiveIndexJob() throws -> IndexJob?
     /// Deletes the queued or interrupted job, applying the stop rule to its
-    /// folders. Returns the deleted job, or nil if none was active; a running
+    /// folders. Those that were never completely indexed are no longer chosen,
+    /// also if they failed or are missing. Returns the deleted job, or nil if none was active; a running
     /// job is refused with `CatalogError.indexJobAlreadyActive`.
     func abandonActiveIndexJob() throws -> IndexJob?
     /// Completes the running job once no folder in its scope is still `indexing`.
@@ -230,7 +232,8 @@ public protocol CatalogWriter: Sendable {
     /// folder keeps its state, but is no longer missing; what is inside it stays
     /// missing until it is found too. An index job (`indexState` is `.indexing`)
     /// also indexes a folder that came back or was `notIndexed`, unless it
-    /// failed.
+    /// failed, and chooses the folder, because it is in the job's scope.
+    /// Otherwise, a new folder is chosen if its parent is.
     ///
     /// `path` and `otherName` are the names in the parent's listing. If the
     /// folder is known in another spelling, it takes over the new one, and so do

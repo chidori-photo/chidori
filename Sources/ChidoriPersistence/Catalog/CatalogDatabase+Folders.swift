@@ -146,7 +146,8 @@ extension CatalogDatabase {
     /// The columns `decodeFolder` needs, for the `SELECT` of every folder query.
     static let folderColumns = """
         id, volume_id, parent_id, display_name, display_path, canonical_key,
-        index_state, color_label, last_checked_at, failure, is_missing, other_name
+        index_state, color_label, last_checked_at, failure, is_missing, other_name,
+        is_chosen
         """
 
     /// Reads all folder rows inside an existing transaction.
@@ -162,13 +163,15 @@ extension CatalogDatabase {
     }
 
     /// Persists a folder's already-validated index state, last check, failure and
-    /// whether it is missing inside a transaction. They change together, because
-    /// `CHECK`s allow the last two only with some states.
+    /// whether it is missing or chosen inside a transaction. They change
+    /// together, because `CHECK`s allow a failure or a missing folder only with
+    /// some states.
     static func saveFolderIndexState(_ db: Database, _ folder: Folder) throws {
         try db.execute(
             sql: """
                 UPDATE folders
-                SET index_state = ?, last_checked_at = ?, failure = ?, is_missing = ?
+                SET index_state = ?, last_checked_at = ?, failure = ?, is_missing = ?,
+                    is_chosen = ?
                 WHERE id = ?
                 """,
             arguments: [
@@ -176,6 +179,7 @@ extension CatalogDatabase {
                 folder.lastCheckedAt,
                 folder.failure?.rawValue,
                 folder.isMissing,
+                folder.isChosen,
                 folder.id,
             ]
         )
@@ -247,6 +251,7 @@ extension CatalogDatabase {
         let failureRaw: String? = row["failure"]
         let isMissing: Bool = row["is_missing"]
         let otherName: String? = row["other_name"]
+        let isChosen: Bool = row["is_chosen"]
 
         let path: RelativePath
         do {
@@ -295,7 +300,8 @@ extension CatalogDatabase {
             lastCheckedAt: lastCheckedAt,
             failure: failure,
             isMissing: isMissing,
-            otherName: otherName
+            otherName: otherName,
+            isChosen: isChosen
         )
     }
 
@@ -514,7 +520,7 @@ extension CatalogDatabase {
     /// indexing never resets a folder. If it was missing, it no longer is. An
     /// index job passes `.indexing`, and then also indexes a folder that came
     /// back or is `notIndexed`, unless it failed. Otherwise this inserts a new
-    /// child with `indexState`. Parent existence, same-volume membership and
+    /// child with `indexState`, which is chosen if its parent is. Parent existence, same-volume membership and
     /// direct child path shape are validated before inserting or before giving
     /// an existing folder and everything below it a new spelling.
     public func upsertFolder(
@@ -570,27 +576,32 @@ extension CatalogDatabase {
                 try existing.updateNames(path: path, otherName: otherName)
                 try saveFolderNames(db, existing, isRespelled: isRespelled)
             }
-            let cameBack = existing.isMissing
+            let known = existing
             existing.markFound()
+            if indexState == .indexing {
+                existing.choose()
+            }
             let isIndexedNow = indexState == .indexing
-                && (cameBack || existing.indexState == .notIndexed)
+                && (known.isMissing || existing.indexState == .notIndexed)
                 && existing.failure == nil
             if isIndexedNow {
                 try existing.transitionIndexState(to: .indexing)
             }
-            if cameBack || isIndexedNow {
+            if existing != known {
                 try saveFolderIndexState(db, existing)
             }
             return existing
         }
 
-        try requireParent(db, id: parentID, of: path, volumeID: volumeID)
+        let parent = try requireParent(db, id: parentID, of: path, volumeID: volumeID)
+        // A folder that an index job found is in the job's scope.
+        let isChosen = parent.isChosen || indexState == .indexing
         try db.execute(
             sql: """
                 INSERT INTO folders
                     (volume_id, parent_id, display_name, display_path,
-                     canonical_key, other_name, index_state)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                     canonical_key, other_name, index_state, is_chosen)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
             arguments: [
                 volumeID,
@@ -600,6 +611,7 @@ extension CatalogDatabase {
                 path.canonicalKey,
                 otherName,
                 indexState.rawValue,
+                isChosen,
             ]
         )
         return Folder(
@@ -608,18 +620,20 @@ extension CatalogDatabase {
             parentID: parentID,
             path: path,
             indexState: indexState,
-            otherName: otherName
+            otherName: otherName,
+            isChosen: isChosen
         )
     }
 
-    /// Throws unless the folder `id` exists on the volume and `path` is directly
-    /// inside it, in the spelling the catalog has for that folder.
+    /// Returns the folder `id`, or throws unless it exists on the volume and
+    /// `path` is directly inside it, in the spelling the catalog has for it.
+    @discardableResult
     private static func requireParent(
         _ db: Database,
         id: Int64?,
         of path: RelativePath,
         volumeID: Int64
-    ) throws {
+    ) throws -> Folder {
         guard let id else {
             throw CatalogError.invalidFolder
         }
@@ -635,5 +649,6 @@ extension CatalogDatabase {
               path.isDirectChild(of: parent.path) else {
             throw CatalogError.invalidFolder
         }
+        return parent
     }
 }
