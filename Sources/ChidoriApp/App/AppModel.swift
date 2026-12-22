@@ -143,10 +143,15 @@ public final class AppModel {
     public convenience init() {
         self.init(
             openEnvironment: { try AppEnvironment.openDefault() },
+            thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore(),
+            sortPreferenceStore: FolderSortPreferenceStore(),
             browserStateStore: BrowserStateStore()
         )
     }
 
+    /// Settings are kept in memory unless a store is passed. All test runs on
+    /// this Mac share one `UserDefaults.standard`, so a test that saved a
+    /// setting there would change the outcome of others.
     init(
         openEnvironment: @escaping Opener = { try AppEnvironment.openDefault() },
         folderPicker: any FolderPicker = OpenPanelFolderPicker(),
@@ -156,8 +161,8 @@ public final class AppModel {
         scheduledRescansEnabled: Bool = true,
         thumbnailMemoryByteLimit: Int64 = 64 * 1024 * 1024,
         thumbnailMemoryCountLimit: Int = 4096,
-        thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = ThumbnailCacheSettingsStore(),
-        sortPreferenceStore: FolderSortPreferenceStore = FolderSortPreferenceStore(),
+        thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
+        sortPreferenceStore: FolderSortPreferenceStore = .ephemeral(),
         reshuffleSeedProvider: @escaping @Sendable () -> UInt64 = {
             UInt64.random(in: UInt64.min...UInt64.max)
         },

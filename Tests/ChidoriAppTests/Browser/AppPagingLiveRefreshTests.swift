@@ -44,8 +44,11 @@ import ChidoriServices
     let ids = try #require(model.folderContents?.snapshot.itemIDs)
     #expect(model.folderContents?.items.count == 2)
 
-    model.loadItemsIfNeeded(ids: [ids[5]])
-    await waitUntil { model.folderContents?.items.contains { $0.id == ids[5] } == true }
+    // A refresh drops a read that is still running, and cells then ask again.
+    await waitUntil {
+        model.loadItemsIfNeeded(ids: [ids[5]])
+        return model.folderContents?.items.contains { $0.id == ids[5] } == true
+    }
     let selected = ids[5]
     model.selectItem(selected)
 
