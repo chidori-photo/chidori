@@ -24,7 +24,9 @@ public struct AppShellView: View {
                 StartupErrorView(title: "Can't open chidori", error: error)
             }
         }
-        .frame(minWidth: 720, minHeight: 480)
+        // Room for a full row of thumbnails, also in a folder that says why it
+        // couldn't be read while the status bar shows a problem.
+        .frame(minWidth: 720, minHeight: 500)
         .task { await model.start() }
         .task { await model.runScheduledRescans() }
         .task { await model.runScheduledCatalogBackups() }
@@ -431,12 +433,70 @@ private struct LibraryWorkspaceView: View {
             Divider()
             HSplitView {
                 LibraryFolderListView(model: model)
-                    .frame(minWidth: 210, idealWidth: 260, maxWidth: 340, maxHeight: .infinity)
+                    .frame(minWidth: 210, maxWidth: 340, maxHeight: .infinity)
+                    .background(SplitPaneOpeningWidth(width: 260))
                 FolderContentsView(model: model, snapshot: snapshot)
-                    .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+                    // Room for the widest titles of its controls.
+                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                    // Gets all the space that a larger window adds. Without it,
+                    // both panes would share that space, and the folder pane
+                    // would lose the width that the user gave it.
+                    .layoutPriority(1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Opens the first pane of the `HSplitView` around it at a width.
+///
+/// `HSplitView` ignores a pane's `idealWidth`: it shares its space evenly within
+/// the panes' limits, or gives it to the one with the higher layout priority. So
+/// a pane opens at its maximum or minimum. SwiftUI has no way to set the width,
+/// but `HSplitView` is an AppKit `NSSplitView`, which has one. If a later macOS
+/// changes that, the pane opens at its minimum and can still be resized.
+private struct SplitPaneOpeningWidth: NSViewRepresentable {
+    let width: CGFloat
+
+    func makeNSView(context: Context) -> OpeningWidthView {
+        OpeningWidthView(width: width)
+    }
+
+    func updateNSView(_ view: OpeningWidthView, context: Context) {}
+
+    /// An invisible view behind the pane that looks for the split view.
+    final class OpeningWidthView: NSView {
+        private let width: CGFloat
+        private var isDone = false
+
+        init(width: CGFloat) {
+            self.width = width
+            super.init(frame: .zero)
+        }
+
+        // `NSView` requires it for views that come from a storyboard.
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            nil
+        }
+
+        /// AppKit calls this once the view has its size, before it is drawn.
+        override func layout() {
+            super.layout()
+            guard !isDone else {
+                return
+            }
+            var ancestor = superview
+            while let view = ancestor, !(view is NSSplitView) {
+                ancestor = view.superview
+            }
+            guard let splitView = ancestor as? NSSplitView, splitView.bounds.width > 0 else {
+                return
+            }
+            // Only once: afterwards the width is the user's.
+            isDone = true
+            splitView.setPosition(width, ofDividerAt: 0)
+        }
     }
 }
 
@@ -451,6 +511,20 @@ private struct LibraryWorkspaceView: View {
 
 #Preview("Library workspace") {
     AppShellView(model: PreviewFixtures.makeModel())
+}
+
+#Preview("Smallest window", traits: .fixedLayout(width: 720, height: 500)) {
+    AppShellView(model: PreviewFixtures.makeModel())
+}
+
+#Preview("Smallest window with a problem", traits: .fixedLayout(width: 720, height: 500)) {
+    AppShellView(model: PreviewFixtures.makeFailedFoldersModel())
+}
+
+#Preview("Smallest window with nothing selected", traits: .fixedLayout(width: 720, height: 500)) {
+    let model = PreviewFixtures.makeModel()
+    model.selectedItemID = nil
+    return AppShellView(model: model)
 }
 
 #Preview("Add root folder") {

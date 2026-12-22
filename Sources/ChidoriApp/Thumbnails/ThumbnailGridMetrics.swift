@@ -8,6 +8,19 @@ enum ThumbnailGridMetrics {
     static let defaultSide: Double = 160
     static let filmstripSide: Double = 152
 
+    /// Space around the grid's cells.
+    static let gridInset: Double = 16
+    /// The filmstrip's cells with 4 points above and below.
+    static let filmstripHeight: Double = 198
+
+    /// Whether the grid still shows a full row of thumbnails when the filmstrip
+    /// is below it. Counts with the default size: moving the size slider must not
+    /// show or hide the filmstrip.
+    static func fitsFilmstrip(inHeight height: Double) -> Bool {
+        let row = cellSize(layout: .grid, requested: defaultSide).height
+        return height >= row + 2 * gridInset + filmstripHeight
+    }
+
     static func clampedSide(_ requested: Double) -> Double {
         guard requested.isFinite else {
             return defaultSide
