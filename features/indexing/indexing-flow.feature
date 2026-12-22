@@ -24,6 +24,7 @@ Feature: Start and control indexing
     When the user chooses Index Remaining
     Then only not-indexed and stale folders start indexing
     And already indexed folders are left alone
+    And the catalog no longer reports partial coverage when they finish
 
   @ui
   Scenario: Pausing indexing leaves resumable partial coverage

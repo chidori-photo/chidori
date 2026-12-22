@@ -1,7 +1,8 @@
 Feature: Folder sort orders and reshuffle
   Folder contents can be ordered by filename, capture date, date added or a
   stable random order, and random order can be reshuffled for the current
-  folder without changing item identity.
+  folder without changing item identity. Every media item keeps a persisted
+  random key, so random order stays the same across sessions.
 
   @domain
   Scenario: Each sort order has deterministic tie-breakers
@@ -40,3 +41,22 @@ Feature: Folder sort orders and reshuffle
     Then the folder snapshot and paged items use the chosen order
     And the selected item stays selected
     And the next app model loads the persisted sort order
+
+  @domain
+  Scenario: The same seed produces the same key
+    Given two SplitMix64 generators seeded with the same value
+    When each generates a random key
+    Then both keys are equal
+    And the key is 63-bit non-negative
+
+  @domain
+  Scenario: Different seeds produce different keys
+    Given two SplitMix64 generators seeded with different values
+    When each generates a random key
+    Then the keys differ
+
+  @domain
+  Scenario: A negative random key cannot exist
+    Given the value -1 as a prospective random key
+    When I try to construct a random key from it
+    Then construction fails

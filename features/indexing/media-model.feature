@@ -1,6 +1,7 @@
 Feature: Media item technical data
-  Media items keep only whitelisted technical metadata and valid identity, and
-  content fingerprints use lowercase SHA-256 digests.
+  Every indexed regular non-junk file is a photo, a video or an unsupported
+  file that stays visible. Media items keep only whitelisted technical metadata
+  and valid identity, and content fingerprints use lowercase SHA-256 digests.
 
   @domain
   Scenario: Technical metadata accepts only valid whitelisted fields
@@ -24,3 +25,9 @@ Feature: Media item technical data
     Then a non-negative size and 64 lowercase hexadecimal characters are accepted
     And a negative size, wrong length, uppercase letters or non-hex characters are rejected
     And a media item fingerprint whose size differs from the item size is rejected
+
+  @domain
+  Scenario: Every media item is a photo, video or unsupported file
+    Given the closed media kind set
+    When I list the media kinds
+    Then they are photo, video and unsupported

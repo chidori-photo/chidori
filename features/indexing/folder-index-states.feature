@@ -29,3 +29,10 @@ Feature: Folder index state
     When indexing is interrupted
     Then the folder moves to stale
     And indexing can resume from stale
+
+  @persistence
+  Scenario: Marking a folder stale follows legal index state transitions
+    Given an indexed folder
+    When I mark it stale
+    Then it is stale
+    And marking a not-indexed folder stale is rejected

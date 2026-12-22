@@ -14,6 +14,8 @@ Feature: Add root folder
     When the user confirms adding it as the root folder
     Then the root is stored with the volume identity and relative path
     And the shell shows the root folder and its Not indexed coverage
+    And the user can index everything or choose folders to index first
+    And no file is copied, moved, renamed or converted
 
   @ui
   Scenario: Cancelling the folder picker changes nothing
