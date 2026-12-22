@@ -53,7 +53,7 @@ red-first base="origin/main":
 changed-paths base="origin/main" head="HEAD":
     @bash scripts/changed-paths.sh {{quote(base)}} {{quote(head)}}
 
-# Run the macOS app shell (opens the chidori window).
+# Run a development build of the app; it never opens the real catalog.
 run:
     swift run Chidori
 

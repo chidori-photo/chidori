@@ -15,7 +15,7 @@ struct Chidori: App {
     @State private var model = AppModel()
 
     var body: some Scene {
-        Window("chidori", id: "library") {
+        Window(AppBuild.current.windowTitle, id: "library") {
             AppShellView(model: model)
         }
         .defaultSize(width: 1_440, height: 900)

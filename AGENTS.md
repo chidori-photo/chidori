@@ -46,7 +46,7 @@ Common recipes live in the root `Justfile`; run `just --list` to see them. Use t
 | `just test-scripts` | Test the CI helper scripts in `scripts/` |
 | `just red-first [base]` | Verify the branch's first commit is a `test:` commit that fails at runtime |
 | `just changed-paths [base] [head]` | Classify a commit range as docs-only (`true`) or code (`false`) |
-| `just run` | Run the macOS app shell (opens the chidori window) |
+| `just run` | Run a development build of the app (opens the chidori window); agents may use it. It has its own catalog, thumbnail cache and settings ("Chidori Dev") and never opens the real ones |
 | `just bench-m2` | Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default) |
 |`just bench-index-read`|Compare ways of reading photo metadata for indexing (release; synthetic by default)|
 
@@ -114,7 +114,7 @@ Several agents may share the repository. Each agent:
 
 - works in its own worktree under the ignored `worktrees/` directory: `git fetch origin && git worktree add --no-track -b <branch> worktrees/<slug> origin/main` (fetch first, because `origin/main` is only as new as the last fetch; don't pull in the shared main checkout), and removes it with `git worktree remove worktrees/<slug>` when done. Never commit `worktrees/` or its contents;
 - edits and runs commands only in its worktree, through absolute paths when a tool resolves them against the main checkout. Builds go to that worktree's own `.build/`;
-- points any dev or test run at its own scratch catalog, cache and backup directories, never the maintainer's real catalog, thumbnail cache or backups;
+- points tests and scripts at their own scratch catalog, cache and backup directories, never the maintainer's real ones. `just run` keeps to the development catalog, which all worktrees share: a branch with a new migration changes it for the others, and their builds then refuse it. Ask before resetting it, and never give a build the release's bundle identifier (`AppBuild`) to get around this;
 - never uses `git stash`, never runs `rm -rf` on a shared path, keeps unrelated changes out of its branch, and stops only processes it started, by PID — `pkill` and `pgrep -f` patterns match other agents' runs;
 - may delegate tasks to subagents, ones that edit code included: each editing subagent gets its own worktree, the files it owns and these rules in its task. The starter integrates the work and runs the checks that prove it.
 
