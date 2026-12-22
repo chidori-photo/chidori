@@ -1,5 +1,10 @@
 import Foundation
+import os
 import ChidoriDomain
+
+/// Writes to the system log, readable in Console.app. Never log paths or file
+/// names here; a thumbnail key is a hash and is safe.
+private let logger = Logger(subsystem: "photo.chidori", category: "thumbnails")
 
 public actor ThumbnailService {
     private struct Job {
@@ -34,6 +39,8 @@ public actor ThumbnailService {
     private var activeGenerations = 0
     private var pendingAccessKeys: [ThumbnailKey] = []
     private var pendingAccessSet: Set<ThumbnailKey> = []
+    /// Cleanup that goes on after the limit was lowered.
+    private var cleanupTask: Task<Void, Never>?
 
     public init(
         generator: any ThumbnailGenerator,
@@ -60,12 +67,18 @@ public actor ThumbnailService {
         budget
     }
 
-    /// Replaces the cache budget and immediately evicts least-recently-used
-    /// entries when the existing cache exceeds the new high-water mark. The
-    /// new budget becomes active only after eviction succeeds.
+    /// Replaces the cache budget and starts removing the least recently used
+    /// thumbnails if the cache is over the new high-water mark.
+    ///
+    /// Only the first batch is removed before this returns; the rest follow in
+    /// the background. If the first batch fails, the old budget stays.
     public func updateBudget(_ newBudget: ThumbnailCacheBudget) throws {
-        try evictIfNeeded(using: newBudget)
+        let needsMore = try removeOldestBatch(under: newBudget)
         budget = newBudget
+        cleanupTask?.cancel()
+        cleanupTask = needsMore
+            ? Task(priority: .utility) { await self.removeOldestBatches() }
+            : nil
     }
 
     /// Returns cached thumbnail bytes or generates the missing thumbnail.
@@ -190,7 +203,7 @@ public actor ThumbnailService {
                 lastAccess: now
             )
             try cacheIndex.upsert(entry)
-            try evictIfNeeded()
+            try removeOldestBatch(under: budget)
         } else {
             try recordAccess(key, at: now)
         }
@@ -308,28 +321,54 @@ public actor ThumbnailService {
             lastAccess: now
         )
         try cacheIndex.upsert(entry)
-        try evictIfNeeded()
+        try removeOldestBatch(under: budget)
         return ThumbnailResult(data: data, key: key, cacheHit: false)
     }
 
-    private func evictIfNeeded() throws {
-        try evictIfNeeded(using: budget)
-    }
-
-    private func evictIfNeeded(using candidateBudget: ThumbnailCacheBudget) throws {
-        try flushPendingAccess(at: max(0, clock.nowMilliseconds()))
-        let entries = try cacheIndex.oldestEntries(limit: .max)
-        let plan = try ThumbnailCacheEviction.evictionPlan(
-            entries: entries,
-            budget: candidateBudget
-        )
-        guard !plan.isEmpty else {
-            return
+    /// Removes one batch of the least recently used thumbnails if the cache is
+    /// over its limit, and returns whether it is still above the low-water mark.
+    ///
+    /// There is no `await` in here. An actor runs other calls only while one of
+    /// its functions is suspended at an `await`, so no request for the same key
+    /// can run between deleting a file and deleting its index row.
+    @discardableResult
+    private func removeOldestBatch(
+        under budget: ThumbnailCacheBudget,
+        alreadyCleaning: Bool = false
+    ) throws -> Bool {
+        // Ask the index every time: another copy of the app may share it.
+        let totalBytes = try cacheIndex.totalBytes()
+        guard budget.needsCleanup(totalBytes: totalBytes, alreadyCleaning: alreadyCleaning) else {
+            return false
         }
-        for key in plan {
+        // Save recent accesses first, so thumbnails just shown aren't the oldest.
+        try flushPendingAccess(at: max(0, clock.nowMilliseconds()))
+        let batch = ThumbnailCacheEviction.nextBatch(
+            oldestEntries: try cacheIndex.oldestEntries(limit: ThumbnailCacheEviction.batchSize),
+            totalBytes: totalBytes,
+            budget: budget
+        )
+        guard !batch.isEmpty else {
+            return false
+        }
+        try cacheIndex.remove(keys: batch) { key in
             try fileStore.removeThumbnail(for: key)
         }
-        try cacheIndex.remove(keys: plan)
+        return budget.needsCleanup(totalBytes: try cacheIndex.totalBytes(), alreadyCleaning: true)
+    }
+
+    /// Removes batches down to the low-water mark. `Task.yield()` between them
+    /// lets waiting thumbnail requests run first.
+    private func removeOldestBatches() async {
+        do {
+            while !Task.isCancelled,
+                  try removeOldestBatch(under: budget, alreadyCleaning: true) {
+                await Task.yield()
+            }
+        } catch {
+            // The next new thumbnail cleans up again.
+            logger.error("Thumbnail cleanup stopped: \(error, privacy: .public)")
+        }
     }
 
     private func cancelWaiter(jobID: Int, waiterID: Int) {

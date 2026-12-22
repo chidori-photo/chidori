@@ -135,14 +135,13 @@ public final class AppModel {
 
     /// Creates the production app model backed by the default local catalog.
     public convenience init() {
-        self.init(
-            openEnvironment: { try AppEnvironment.openDefault() },
-            browserStateStore: BrowserStateStore()
-        )
+        self.init(browserStateStore: BrowserStateStore())
     }
 
+    /// Without `openEnvironment`, the model opens the default local catalog with
+    /// the cache limit saved in `thumbnailCacheSettingsStore`.
     init(
-        openEnvironment: @escaping Opener = { try AppEnvironment.openDefault() },
+        openEnvironment: Opener? = nil,
         folderPicker: any FolderPicker = OpenPanelFolderPicker(),
         pollInterval: Duration = .milliseconds(400),
         scheduledRescanInterval: Duration = .seconds(24 * 60 * 60),
@@ -158,7 +157,11 @@ public final class AppModel {
         browserStateStore: BrowserStateStore? = nil,
         browserStateSaveDelay: Duration = .milliseconds(350)
     ) {
-        self.openEnvironment = openEnvironment
+        self.openEnvironment = openEnvironment ?? {
+            try AppEnvironment.openDefault(
+                thumbnailCacheSettingsStore: thumbnailCacheSettingsStore
+            )
+        }
         self.folderPicker = folderPicker
         self.pollInterval = pollInterval
         self.scheduledRescanInterval = scheduledRescanInterval

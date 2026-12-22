@@ -13,7 +13,11 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
 
     public init(path: String) throws {
         do {
-            let queue = try DatabaseQueue(path: path)
+            var configuration = Configuration()
+            // GRDB fails at once when another copy of the app is writing to
+            // this file. Wait instead: its longest write is one small batch.
+            configuration.busyMode = .timeout(2)
+            let queue = try DatabaseQueue(path: path, configuration: configuration)
             try Self.migrator.migrate(queue)
             self.dbQueue = queue
         } catch let error as ThumbnailCacheError {
@@ -42,6 +46,39 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                 table.column("last_access", .integer).notNull().check { $0 >= 0 }
             }
             try db.create(indexOn: "thumbnail_cache", columns: ["last_access", "key"])
+        }
+        // Keep the summed file size in a table with a single row, so checking
+        // the limit doesn't read every entry. Triggers run inside the
+        // transaction of the change itself, so the total stays right for every
+        // connection, including another copy of the app.
+        migrator.registerMigration("thumbnail_cache_v2_total") { db in
+            try db.execute(sql: """
+                CREATE TABLE thumbnail_cache_total (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    total_bytes INTEGER NOT NULL CHECK (total_bytes >= 0)
+                ) STRICT;
+
+                INSERT INTO thumbnail_cache_total (id, total_bytes)
+                SELECT 1, COALESCE(SUM(file_size), 0) FROM thumbnail_cache;
+
+                CREATE TRIGGER thumbnail_cache_total_insert
+                AFTER INSERT ON thumbnail_cache BEGIN
+                    UPDATE thumbnail_cache_total
+                    SET total_bytes = total_bytes + NEW.file_size;
+                END;
+
+                CREATE TRIGGER thumbnail_cache_total_update
+                AFTER UPDATE OF file_size ON thumbnail_cache BEGIN
+                    UPDATE thumbnail_cache_total
+                    SET total_bytes = total_bytes - OLD.file_size + NEW.file_size;
+                END;
+
+                CREATE TRIGGER thumbnail_cache_total_delete
+                AFTER DELETE ON thumbnail_cache BEGIN
+                    UPDATE thumbnail_cache_total
+                    SET total_bytes = total_bytes - OLD.file_size;
+                END;
+                """)
         }
         return migrator
     }
@@ -149,7 +186,9 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
                                renderer_version, edit_version, file_size, last_access
                         FROM thumbnail_cache
                         ORDER BY last_access ASC, key ASC
-                        """
+                        LIMIT ?
+                        """,
+                    arguments: [limit]
                 )
             }
             return try rows.map { try Self.decodeEntry($0) }
@@ -161,18 +200,19 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
     }
 
     public func totalBytes() throws -> Int64 {
-        // Validate rows through the same decoder used by entry/entries so a
-        // malformed row cannot contribute bogus bytes to eviction accounting.
-        let allEntries = try oldestEntries(limit: .max)
-        var total: Int64 = 0
-        for entry in allEntries {
-            let (sum, overflow) = total.addingReportingOverflow(entry.fileSize)
-            guard !overflow else {
+        do {
+            let total = try dbQueue.read { db in
+                try Int64.fetchOne(db, sql: "SELECT total_bytes FROM thumbnail_cache_total")
+            }
+            guard let total else {
                 throw ThumbnailCacheError.invalidStoredData
             }
-            total = sum
+            return total
+        } catch let error as ThumbnailCacheError {
+            throw error
+        } catch {
+            throw ThumbnailCacheError.storageFailure
         }
-        return total
     }
 
     public func remove(
@@ -183,11 +223,14 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
             return
         }
         do {
-            for key in keys {
-                try deleteFile(key)
-            }
+            // GRDB's `write` takes SQLite's write lock before running the
+            // closure and rolls every row back if the closure throws. So no
+            // other copy of the app can add a row for a file being deleted.
+            // If the app quits halfway, the rows stay and the missing files
+            // are cache misses.
             try dbQueue.write { db in
                 for key in keys {
+                    try deleteFile(key)
                     try db.execute(
                         sql: "DELETE FROM thumbnail_cache WHERE key = ?",
                         arguments: [key.hex]

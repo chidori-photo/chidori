@@ -18,10 +18,6 @@ import ChidoriServices
     )
     let defaultDirectory = try AppCacheLocation.defaultCacheDirectoryURL()
     #expect(defaultDirectory.path.hasSuffix("/Library/Caches/Chidori"))
-    let budget = try AppCacheLocation.defaultThumbnailBudget()
-    #expect(budget.highWaterBytes == 2 * 1_073_741_824)
-    #expect(budget.lowWaterBytes == 1_610_612_736)
-    #expect(budget.highWaterBytes > budget.lowWaterBytes)
     #expect(AppCacheLocation.defaultThumbnailConcurrency == 8)
 }
 

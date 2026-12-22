@@ -57,12 +57,10 @@ enum AppCatalogLocation {
     }
 }
 
-/// Location and default budget rules for the disposable thumbnail cache.
+/// Location rules for the disposable thumbnail cache.
 enum AppCacheLocation {
     static let directoryName = "Chidori"
     static let cacheIndexFileName = "thumbnail-cache.sqlite"
-    static let defaultHighWaterBytes: Int64 = ThumbnailCacheSettings.defaultCapBytes
-    static let defaultLowWaterBytes: Int64 = ThumbnailCacheSettings.default.lowWaterBytes
     static let defaultThumbnailConcurrency = 8
 
     static func cacheDirectoryURL(in cachesDirectory: URL) -> URL {
@@ -81,13 +79,6 @@ enum AppCacheLocation {
             throw AppStartupError.thumbnailCacheUnavailable
         }
         return cacheDirectoryURL(in: caches)
-    }
-
-    static func defaultThumbnailBudget() throws -> ThumbnailCacheBudget {
-        try ThumbnailCacheBudget(
-            highWaterBytes: defaultHighWaterBytes,
-            lowWaterBytes: defaultLowWaterBytes
-        )
     }
 }
 
@@ -179,7 +170,9 @@ struct AppEnvironment: Sendable {
         do {
             cacheDirectory = try thumbnailCacheDirectoryURL
                 ?? AppCacheLocation.defaultCacheDirectoryURL(fileManager: fileManager)
-            budget = try thumbnailBudget ?? AppCacheLocation.defaultThumbnailBudget()
+            // Create the service with the saved limit. Starting with the
+            // default could remove thumbnails that a larger limit allows.
+            budget = try thumbnailBudget ?? thumbnailCacheSettingsStore.load().makeBudget()
             try fileManager.createDirectory(
                 at: cacheDirectory,
                 withIntermediateDirectories: true
@@ -240,8 +233,15 @@ struct AppEnvironment: Sendable {
     }
 
     /// Opens the production catalog at the default Application Support path.
-    static func openDefault(fileManager: FileManager = .default) throws -> AppEnvironment {
+    static func openDefault(
+        thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
+        fileManager: FileManager = .default
+    ) throws -> AppEnvironment {
         let databaseURL = try AppCatalogLocation.defaultDatabaseURL(fileManager: fileManager)
-        return try open(databaseURL: databaseURL, fileManager: fileManager)
+        return try open(
+            databaseURL: databaseURL,
+            thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
+            fileManager: fileManager
+        )
     }
 }
