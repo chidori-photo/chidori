@@ -6,7 +6,8 @@ extension CatalogIndexer {
         folder: Folder,
         entries: [FileEntry],
         mountPath: String,
-        volume: Volume
+        volume: Volume,
+        run: RunToken
     ) async throws -> FolderIndexResult {
         // Sort by entry name so folder discovery and media batches are
         // deterministic even if a filesystem adapter returns unsorted results.
@@ -34,7 +35,7 @@ extension CatalogIndexer {
             }
             // Newly discovered descendants are immediately part of this job's
             // scope and must start as indexing so completion can succeed.
-            let child = try writer.upsertFolder(
+            let child = try currentWriter(for: run).upsertFolder(
                 volumeID: volume.id,
                 parentID: folder.id,
                 path: childPath,
@@ -105,10 +106,9 @@ extension CatalogIndexer {
             }
             // A decoder may ignore cancellation while a synchronous read is in
             // flight; check before reassembling/flushing so a paused job never
-            // marks the current folder indexed afterwards.
-            if Task.isCancelled {
-                throw CancellationError()
-            }
+            // marks the current folder indexed afterwards. A newer run may also
+            // have taken over during the read.
+            try checkCanContinue(run)
             for (offset, outcome) in outcomes {
                 try Task.checkCancellation()
                 let media: ResolvedMedia
@@ -133,7 +133,7 @@ extension CatalogIndexer {
                 )
                 drafts.append(draft)
                 if drafts.count >= batchSize {
-                    try writer.upsertMediaItems(drafts)
+                    try currentWriter(for: run).upsertMediaItems(drafts)
                     mediaCount += drafts.count
                     drafts.removeAll(keepingCapacity: true)
                 }
@@ -141,7 +141,7 @@ extension CatalogIndexer {
             workIndex = end
         }
         if !drafts.isEmpty {
-            try writer.upsertMediaItems(drafts)
+            try currentWriter(for: run).upsertMediaItems(drafts)
             mediaCount += drafts.count
         }
         return FolderIndexResult(mediaCount: mediaCount, discoveredFolders: discoveredFolders)
