@@ -16,8 +16,28 @@ private func contents(_ db: Database, without column: String) throws -> [String]
     }
 }
 
-/// Releases 0.0.1 to 0.0.3 have only the first migration. It is never edited,
-/// so running it alone makes the same catalog as they do.
+@Test(arguments: 1...CatalogDatabase.catalogNumber)
+func migrationsMakeTheRecordedCatalog(catalogNumber: Int) throws {
+    let queue = try DatabaseQueue()
+    let migrator = CatalogDatabase.migrator
+    try migrator.migrate(queue, upTo: migrator.migrations[catalogNumber - 1])
+
+    let made = try queue.read(RecordedCatalogs.record)
+
+    let recorded = try? RecordedCatalogs.sql(catalogNumber: catalogNumber)
+    if made != recorded {
+        let copy = FileManager.default.temporaryDirectory
+            .appendingPathComponent("catalog-v\(catalogNumber).sql")
+        try made.write(to: copy, atomically: true, encoding: .utf8)
+        Issue.record("""
+            Catalog \(catalogNumber) isn't the recorded one. If a release has it, undo the change \
+            and add a new migration. If its migration is new, compare and copy \(copy.path) \
+            to Catalog/RecordedCatalogs.
+            """)
+    }
+}
+
+/// Releases 0.0.1 to 0.0.3 have catalog number 1.
 @Test func aCatalogOfTheFirstReleasesKeepsEverything() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-first-release-\(UUID().uuidString)", isDirectory: true)
@@ -25,7 +45,7 @@ private func contents(_ db: Database, without column: String) throws -> [String]
     defer { try? FileManager.default.removeItem(at: directory) }
     let path = directory.appendingPathComponent("catalog.sqlite").path
     let queue = try DatabaseQueue(path: path)
-    try CatalogDatabase.migrator.migrate(queue, upTo: "v1_chosen_folders")
+    try queue.write { try $0.execute(sql: RecordedCatalogs.sql(catalogNumber: 1)) }
     // The job was running when chidori crashed. It had finished Indexed, and
     // Again was indexed completely once before.
     try queue.write { db in
