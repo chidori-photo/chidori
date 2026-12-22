@@ -37,6 +37,28 @@ Feature: Persisted resumable index jobs
     When every covered folder is indexed
     Then the job completes and no job is active
 
+  @services
+  Scenario Outline: Work that was stuck on the NAS doesn't disturb the indexing I started since
+    Given <earlier work> is stuck reading a file on the NAS
+    And I have since <started>
+    When the stuck read finally returns or fails
+    Then indexing carries on
+    And my folders and photos show only what it finds
+    And I see no error from the earlier work
+
+    Examples:
+      | earlier work                  | started                        |
+      | indexing that I paused        | resumed indexing               |
+      | indexing that I paused        | started indexing other folders |
+      | checking a folder for changes | started indexing that folder   |
+
+  @services
+  Scenario: Checking a folder for changes doesn't stop indexing
+    Given my folders are being indexed
+    When a folder that is already indexed is checked for changes
+    Then the check is refused and the folder stays indexed
+    And indexing carries on
+
   @persistence
   Scenario: Stored jobs with invalid folder references are treated as corrupt
     Given a catalog whose stored job references a missing folder
