@@ -29,8 +29,10 @@ products=$(swift build -c release --show-bin-path)
 # The catalog number comes from the migrations in this very build.
 number=$("$products/CatalogNumber")
 
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$products/Chidori" "$app/Contents/MacOS/Chidori"
+# Before signing, because the signature covers it.
+cp Assets/AppIcon/Chidori.icns "$app/Contents/Resources/Chidori.icns"
 sed -e "s/@VERSION@/$version/" -e "s/@COMMIT@/$commit/" -e "s/@CATALOG_NUMBER@/$number/" \
   "$template" > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
