@@ -70,8 +70,9 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 ### M4: Keywords, ratings and shortcuts (3–4 weeks)
 - Nested keywords with a closure table; keyword panel; autocomplete.
 - Ratings.
+- Loupe view for one photo at a time, with zoom and the next and previous photos loaded ahead ([#207](https://github.com/chidori-photo/chidori/issues/207)).
 - Keyboard shortcuts and batch labeling of the whole selection.
-- **Exit:** labeling a selection takes one keystroke or one typed keyword.
+- **Exit:** labeling a selection takes one keystroke or one typed keyword, and photos can be labeled one after another in Loupe view without leaving the keyboard.
 
 ### M5: MVP hardening (2–3 weeks)
 - Scheduled, versioned catalog backups to a user-set destination off the Mac (for example the NAS or an external drive), with retention and a tested restore; missed backups run when the destination is reachable again.
@@ -149,6 +150,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - On-demand thumbnails with a user-set cache cap.
 - Moves and renames limited to the same volume.
 - No offline browsing.
+- Grid and Loupe view as in Lightroom Classic, without Compare and Survey. Space opens Quick Look in the grid and zooms in Loupe view.
 - Media types, supported formats and unsupported-file behavior: [decision 0001](decisions/0001-media-handling.md).
 - Video metadata and poster frames: ffprobe/ffmpeg ([decision 0002](decisions/0002-video-metadata-backend.md)).
 - Single root folder: [decision 0003](decisions/0003-single-root-folder.md).
