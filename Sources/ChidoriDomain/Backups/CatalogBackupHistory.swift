@@ -11,14 +11,31 @@ public struct CatalogBackupHistory: Equatable, Sendable {
     /// When chidori first could have made one.
     public var firstUse: Date?
 
+    static let day: TimeInterval = 24 * 60 * 60
+
     public init(lastBackup: Date? = nil, firstUse: Date? = nil) {
         self.lastBackup = lastBackup
         self.firstUse = firstUse
     }
 
-    /// Whether it is time for the daily backup. Not implemented yet.
-    public func isDue(at now: Date) -> Bool { false }
+    /// Whether it is time for the daily backup.
+    public func isDue(at now: Date) -> Bool {
+        guard let lastBackup else {
+            return true
+        }
+        return !Self.isWithin(Self.day, since: lastBackup, at: now)
+    }
 
-    /// Whether backups have been missing for too long. Not implemented yet.
-    public func isOverdue(at now: Date) -> Bool { false }
+    /// Whether backups have been missing for so long that the user should know:
+    /// for three days, or for one day if there has never been one.
+    public func isOverdue(at now: Date) -> Bool {
+        if let lastBackup {
+            return !Self.isWithin(3 * Self.day, since: lastBackup, at: now)
+        }
+        return firstUse.map { !Self.isWithin(Self.day, since: $0, at: now) } ?? false
+    }
+
+    private static func isWithin(_ limit: TimeInterval, since start: Date, at now: Date) -> Bool {
+        (0..<limit).contains(now.timeIntervalSince(start))
+    }
 }

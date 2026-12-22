@@ -1,30 +1,99 @@
 import Foundation
 
-/// The file name of one catalog backup. Not implemented yet.
+/// The file name of one catalog backup, such as
+/// `chidori-20270105T190000Z-catalog-v1.sqlite`.
+///
+/// It holds when the copy was made, in UTC, and the catalog number. The time
+/// comes first, so sorting by name sorts by time.
+///
+/// chidori only ever removes files whose names this type recognizes, so it is
+/// strict: a name counts only if chidori would write exactly the same one.
 public struct CatalogBackupName: Hashable, Sendable {
+    /// Whole seconds, because the name holds no more than that.
     public let time: Date
     public let catalogNumber: Int
 
+    private static let format = Date.ISO8601FormatStyle(
+        dateSeparator: .omitted, timeSeparator: .omitted, timeZone: .gmt
+    )
+    private static let prefix = "chidori-"
+    private static let middle = "-catalog-v"
+    private static let suffix = ".sqlite"
+    private static let unfinishedSuffix = ".unfinished"
+
     public init(time: Date, catalogNumber: Int) {
-        self.time = time
+        self.time = Date(timeIntervalSince1970: time.timeIntervalSince1970.rounded(.down))
         self.catalogNumber = catalogNumber
     }
 
+    /// The name for a new backup. Two backups in the same second would share a
+    /// name, so the second one takes the next free second.
     public init(time: Date, catalogNumber: Int, notUsedIn existing: [CatalogBackupName]) {
-        self.init(time: time, catalogNumber: catalogNumber)
+        let used = Set(existing.map(\.time))
+        var name = CatalogBackupName(time: time, catalogNumber: catalogNumber)
+        while used.contains(name.time) {
+            name = CatalogBackupName(time: name.time + 1, catalogNumber: catalogNumber)
+        }
+        self = name
     }
 
-    public init?(fileName: String) { nil }
+    /// Returns nil unless `fileName` is the name of a complete backup.
+    public init?(fileName: String) {
+        guard fileName.hasPrefix(Self.prefix), fileName.hasSuffix(Self.suffix) else {
+            return nil
+        }
+        let parts = fileName.dropFirst(Self.prefix.count).dropLast(Self.suffix.count)
+            .components(separatedBy: Self.middle)
+        guard parts.count == 2,
+              let time = try? Self.format.parse(parts[0]),
+              let number = Int(parts[1]) else {
+            return nil
+        }
+        self.init(time: time, catalogNumber: number)
+        // Rules out other spellings of the same values, such as "v01". Compares
+        // bytes, because `==` on strings ignores some differences.
+        guard self.fileName.utf8.elementsEqual(fileName.utf8) else {
+            return nil
+        }
+    }
 
-    public var fileName: String { "\(time.timeIntervalSince1970)" }
+    public var fileName: String {
+        Self.prefix + time.formatted(Self.format) + Self.middle + "\(catalogNumber)" + Self.suffix
+    }
 
-    public func unfinishedFileName(id: UUID) -> String { fileName }
+    /// The name of a copy that hasn't fully arrived yet. Each attempt has an
+    /// `id` of its own, so a write that got stuck in an earlier one can never
+    /// end up in a newer copy.
+    public func unfinishedFileName(id: UUID) -> String {
+        "\(fileName).\(id.uuidString)\(Self.unfinishedSuffix)"
+    }
 
-    public static func isUnfinished(fileName: String) -> Bool { false }
+    /// Whether chidori gave this name to a copy that hadn't fully arrived.
+    public static func isUnfinished(fileName: String) -> Bool {
+        // Counted from the end: ".unfinished", a UUID of 36 characters and a dot.
+        let ending = 1 + 36 + unfinishedSuffix.count
+        guard fileName.hasSuffix(unfinishedSuffix), fileName.count > ending,
+              let name = CatalogBackupName(fileName: String(fileName.dropLast(ending))),
+              let id = UUID(uuidString: String(fileName.dropLast(unfinishedSuffix.count).suffix(36))) else {
+            return false
+        }
+        return name.unfinishedFileName(id: id).utf8.elementsEqual(fileName.utf8)
+    }
 
+    /// The backups to remove now that `new` is complete, so that five are left.
+    ///
+    /// `new` always stays. A backup that claims to be from later than `new` was
+    /// made before the Mac's clock was set back. How old it really is can't be
+    /// known, so those go first. Otherwise they would count as the newest until
+    /// the clock catches up, and push out every backup made since.
     public static func outdated(
         among existing: [CatalogBackupName],
         after new: CatalogBackupName,
         keeping count: Int = 5
-    ) -> [CatalogBackupName] { [] }
+    ) -> [CatalogBackupName] {
+        let newestFirst = existing.filter { $0 != new }.sorted { $0.time > $1.time }
+        let earlier = newestFirst.filter { $0.time <= new.time }
+        let later = newestFirst.filter { $0.time > new.time }
+        return Array((earlier + later).dropFirst(count - 1))
+    }
 }
