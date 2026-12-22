@@ -282,3 +282,30 @@ private final class StateSaveRecorder: @unchecked Sendable {
     #expect(model.filmstripScrollRestore?.anchor == filmstripAnchor)
     #expect(model.browserError == nil)
 }
+
+
+@MainActor
+@Test func savedStateRestoresWithoutBlockingWhenVolumeIsUnmounted() async throws {
+    let library = try await makeBrowserStateLibrary()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let b = try #require(library.itemsByName["b.jpg"])
+    let anchor = BrowserScrollAnchor(itemID: b.id, offsetX: 0, offsetY: 16)
+    let store = BrowserStateStore.ephemeral(initial: savedState(
+        library: library,
+        folderID: library.photos.id,
+        selectedItemID: b.id,
+        gridScroll: anchor
+    ))
+    let unmountedEnvironment = try makeTestEnvironment(
+        databaseURL: library.directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: FakeFileSystem([:]),
+        decoder: BrowserStateDecoder(),
+        mountResolver: FakeMountResolver(path: nil)
+    )
+    let model = makeBrowserStateModel(environment: unmountedEnvironment, store: store)
+    await model.start()
+    #expect(model.selectedFolderID == library.photos.id)
+    #expect(model.selectedItemID == b.id)
+    #expect(model.gridScrollRestore?.anchor == anchor)
+    #expect(model.browserError == nil)
+}

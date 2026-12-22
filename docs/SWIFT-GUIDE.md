@@ -229,6 +229,8 @@ Xcode's canvas renders a SwiftUI view from a `#Preview` macro without running th
 - Previews are for visual iteration; behavior, accessibility and state transitions still need the BDD scenarios and Swift Testing/AppKit tests. Keep preview-only helpers in the preview support folder, never in production types.
 - Keep UI, `AppModel` and previews in the `ChidoriApp` library target. Putting them back into the executable target breaks Xcode previews unless the executable uses Xcode's debug-dylib layout, which SwiftPM packages do not own.
 
+- Persisted browser state lives in `BrowserStateStore` as small JSON in `UserDefaults` keyed by the catalog volume identity and root canonical key; preview fixtures and tests use an ephemeral in-memory store. `AppModel` validates the saved folder against the current folder rows, drops a missing selected item or scroll anchor silently, and exposes one-shot `BrowserScrollRestore` tokens to `ThumbnailGridView`. The grid and filmstrip observe `NSView.boundsDidChangeNotification` on their clip view, report the first visible item plus its offset as a `BrowserScrollAnchor`, and restore scroll by scrolling the clip view to that item's frame minus the saved offset (clamped to content bounds). Scroll and selection changes reschedule one debounced save through a `BrowserStateWriter` actor, so rapid scrolling does not write on every tick and saves run off the main actor; the grid and filmstrip own their anchors separately.
+
 ## ImageIO, CoreGraphics and UniformTypeIdentifiers
 
 `ThumbnailSpike` uses Apple's image pipeline directly:

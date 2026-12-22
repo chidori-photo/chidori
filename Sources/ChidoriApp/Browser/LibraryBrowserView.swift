@@ -302,7 +302,8 @@ struct FolderContentsView: View {
                     accessibilityLabel: "Items in \(contents.folder.displayName)",
                     selectedItemID: model.selectedItemID,
                     layout: .grid,
-                    thumbnailSize: model.thumbnailSize
+                    thumbnailSize: model.thumbnailSize,
+                    scrollRestore: model.gridScrollRestore
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
@@ -316,7 +317,8 @@ struct FolderContentsView: View {
                     unavailableItemIDs: model.unavailableItemIDs,
                     accessibilityLabel: "Filmstrip",
                     selectedItemID: model.selectedItemID,
-                    layout: .filmstrip
+                    layout: .filmstrip,
+                    scrollRestore: model.filmstripScrollRestore
                 )
                 .frame(maxWidth: .infinity, minHeight: 198, maxHeight: 198)
             }

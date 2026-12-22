@@ -11,6 +11,7 @@ extension ThumbnailGridView {
         let layout: ThumbnailGridViewLayout
         private let imageCache = NSCache<NSString, NSImage>()
         weak var collectionView: NSCollectionView?
+        private weak var scrollView: NSScrollView?
         private var folderID: Int64?
         private var itemIDs: [Int64] = []
         private var itemsByID: [Int64: MediaItem] = [:]
@@ -24,6 +25,8 @@ extension ThumbnailGridView {
         private var snapshotRevision = 0
         private var unavailableItemIDs: Set<Int64> = []
         private var accessibilityLabel = ""
+        private var isApplyingScrollRestore = false
+        private var lastScrollRestoreToken: Int?
 
         init(model: AppModel, isHorizontal: Bool = false) {
             self.model = model
@@ -61,7 +64,7 @@ extension ThumbnailGridView {
             let folderChanged = self.folderID != folderID
             let countChanged = self.itemIDs.count != newIDs.count
             let selectionChanged = self.selectedItemID != selectedItemID
-            let layout = isHorizontal ? ThumbnailGridViewLayout.filmstrip : .grid
+            let layout = self.layout
             let newSide = ThumbnailGridMetrics.thumbnailSide(
                 layout: layout,
                 requested: thumbnailSize
@@ -89,6 +92,9 @@ extension ThumbnailGridView {
                 flowLayout.invalidateLayout()
             }
             collectionView.setAccessibilityLabel(accessibilityLabel)
+            let shouldRestoreScroll = scrollRestore.map {
+                $0.token != lastScrollRestoreToken
+            } ?? false
             if folderChanged || countChanged || revisionChanged {
                 if folderChanged {
                     prefetchedItemIDs.removeAll()
@@ -96,12 +102,29 @@ extension ThumbnailGridView {
                 }
                 collectionView.reloadData()
                 resolveSelectionIndex()
-                applySelection(to: collectionView, reveal: selectedIndexPath != nil)
+                applySelection(
+                    to: collectionView,
+                    reveal: !shouldRestoreScroll && selectedIndexPath != nil
+                )
+                if shouldRestoreScroll, let scrollRestore {
+                    lastScrollRestoreToken = scrollRestore.token
+                    applyScrollRestore(scrollRestore.anchor)
+                }
                 return
             }
             if selectionChanged {
                 resolveSelectionIndex()
-                applySelection(to: collectionView, reveal: selectedIndexPath != nil)
+                applySelection(
+                    to: collectionView,
+                    reveal: !shouldRestoreScroll && selectedIndexPath != nil
+                )
+                if shouldRestoreScroll, let scrollRestore {
+                    lastScrollRestoreToken = scrollRestore.token
+                    applyScrollRestore(scrollRestore.anchor)
+                }
+            } else if shouldRestoreScroll, let scrollRestore {
+                lastScrollRestoreToken = scrollRestore.token
+                applyScrollRestore(scrollRestore.anchor)
             }
             var missingIDs: [Int64] = []
             for indexPath in collectionView.indexPathsForVisibleItems() {
@@ -133,6 +156,72 @@ extension ThumbnailGridView {
             if !missingIDs.isEmpty {
                 requestItems(for: missingIDs)
             }
+        }
+
+        /// Starts observing bounds changes so user scrolling reports the visible
+        /// anchor to the model, where saves are debounced and coalesced.
+        func observeScroll(in scrollView: NSScrollView) {
+            self.scrollView = scrollView
+            scrollView.contentView.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(clipViewBoundsDidChange(_:)),
+                name: NSView.boundsDidChangeNotification,
+                object: scrollView.contentView
+            )
+        }
+
+        @objc private func clipViewBoundsDidChange(_ notification: Notification) {
+            guard !isApplyingScrollRestore,
+                  !itemIDs.isEmpty,
+                  let anchor = currentScrollAnchor() else {
+                return
+            }
+            model.recordScrollAnchor(anchor, for: layout)
+        }
+
+        /// Returns the first visible item and its offset from the clip view's
+        /// origin, which is stable across window resizes and item insertions.
+        private func currentScrollAnchor() -> BrowserScrollAnchor? {
+            guard let collectionView,
+                  let scrollView = collectionView.enclosingScrollView ?? self.scrollView,
+                  let first = collectionView.indexPathsForVisibleItems().min(),
+                  first.item < itemIDs.count,
+                  let attributes = collectionView.layoutAttributesForItem(at: first) else {
+                return nil
+            }
+            let origin = scrollView.contentView.bounds.origin
+            let anchor = BrowserScrollAnchor(
+                itemID: itemIDs[first.item],
+                offsetX: Double(attributes.frame.minX - origin.x),
+                offsetY: Double(attributes.frame.minY - origin.y)
+            )
+            return anchor.isValid ? anchor : nil
+        }
+
+        private func applyScrollRestore(_ anchor: BrowserScrollAnchor) {
+            guard let collectionView,
+                  let scrollView = collectionView.enclosingScrollView ?? self.scrollView,
+                  let index = itemIDs.firstIndex(of: anchor.itemID) else {
+                return
+            }
+            collectionView.layoutSubtreeIfNeeded()
+            let indexPath = IndexPath(item: index, section: 0)
+            guard let attributes = collectionView.layoutAttributesForItem(at: indexPath) else {
+                return
+            }
+            let clip = scrollView.contentView
+            var origin = clip.bounds.origin
+            origin.x = attributes.frame.minX - CGFloat(anchor.offsetX)
+            origin.y = attributes.frame.minY - CGFloat(anchor.offsetY)
+            let maxX = max(0, collectionView.frame.width - clip.bounds.width)
+            let maxY = max(0, collectionView.frame.height - clip.bounds.height)
+            origin.x = min(max(origin.x, 0), maxX)
+            origin.y = min(max(origin.y, 0), maxY)
+            isApplyingScrollRestore = true
+            clip.scroll(to: origin)
+            scrollView.reflectScrolledClipView(clip)
+            isApplyingScrollRestore = false
         }
 
         private func resolveSelectionIndex() {
@@ -198,6 +287,7 @@ extension ThumbnailGridView {
         }
 
         func tearDown() {
+            NotificationCenter.default.removeObserver(self)
             let ids = requestedItemIDs
             let model = self.model
             let ownerID = self.ownerID

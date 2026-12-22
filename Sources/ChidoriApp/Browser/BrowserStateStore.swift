@@ -36,35 +36,111 @@ struct BrowserScrollRestore: Equatable, Sendable {
     let token: Int
 }
 
-/// Persists browser state in user defaults or an in-memory slot for previews
-/// and tests.
+/// Persists browser state as small JSON data in user defaults, or an
+/// in-memory slot for previews and tests.
 struct BrowserStateStore: @unchecked Sendable {
     static let defaultsKey = "browserState"
+    private let loadValue: @Sendable () -> PersistedBrowserState?
+    private let saveValue: @Sendable (PersistedBrowserState) -> Void
+    private let clearValue: @Sendable () -> Void
 
     init(defaults: UserDefaults = .standard) {
+        // UserDefaults is thread-safe; an unchecked box lets @Sendable
+        // closures capture it under Swift 6 strict concurrency.
+        final class DefaultsBox: @unchecked Sendable {
+            let defaults: UserDefaults
+
+            init(_ defaults: UserDefaults) {
+                self.defaults = defaults
+            }
+        }
+        let box = DefaultsBox(defaults)
+        loadValue = {
+            guard let data = box.defaults.data(forKey: Self.defaultsKey),
+                  let state = try? JSONDecoder().decode(PersistedBrowserState.self, from: data),
+                  state.isValid else {
+                return nil
+            }
+            return state
+        }
+        saveValue = { state in
+            guard state.isValid,
+                  let data = try? JSONEncoder().encode(state) else {
+                return
+            }
+            box.defaults.set(data, forKey: Self.defaultsKey)
+        }
+        clearValue = {
+            box.defaults.removeObject(forKey: Self.defaultsKey)
+        }
     }
 
     init(
         load: @escaping @Sendable () -> PersistedBrowserState?,
         save: @escaping @Sendable (PersistedBrowserState) -> Void
     ) {
-        _ = load
-        _ = save
+        self.init(load: load, save: save, clear: {})
+    }
+
+    private init(
+        load: @escaping @Sendable () -> PersistedBrowserState?,
+        save: @escaping @Sendable (PersistedBrowserState) -> Void,
+        clear: @escaping @Sendable () -> Void
+    ) {
+        loadValue = load
+        saveValue = save
+        clearValue = clear
     }
 
     static func ephemeral(initial: PersistedBrowserState? = nil) -> Self {
-        _ = initial
-        return BrowserStateStore(load: { nil }, save: { _ in })
+        final class Box: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value: PersistedBrowserState?
+
+            init(_ value: PersistedBrowserState?) {
+                self.value = value
+            }
+
+            func get() -> PersistedBrowserState? {
+                lock.lock()
+                defer { lock.unlock() }
+                return value
+            }
+
+            func set(_ newValue: PersistedBrowserState?) {
+                lock.lock()
+                value = newValue
+                lock.unlock()
+            }
+        }
+        let box = Box(initial?.isValid == true ? initial : nil)
+        return BrowserStateStore(
+            load: {
+                guard let state = box.get(), state.isValid else {
+                    return nil
+                }
+                return state
+            },
+            save: { state in
+                guard state.isValid else {
+                    return
+                }
+                box.set(state)
+            },
+            clear: { box.set(nil) }
+        )
     }
 
     func load() -> PersistedBrowserState? {
-        nil
+        loadValue()
     }
 
     func save(_ state: PersistedBrowserState) {
+        saveValue(state)
     }
 
     func clear() {
+        clearValue()
     }
 }
 
@@ -77,8 +153,10 @@ actor BrowserStateWriter {
     }
 
     func save(_ state: PersistedBrowserState) {
+        store.save(state)
     }
 
     func clear() {
+        store.clear()
     }
 }

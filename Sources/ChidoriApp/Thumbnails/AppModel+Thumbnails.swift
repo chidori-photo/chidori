@@ -172,6 +172,9 @@ extension AppModel {
         pendingItemLoads.removeAll()
         unavailableItemIDs.removeAll()
         itemLoadGeneration += 1
+        gridScrollRestore = nil
+        filmstripScrollRestore = nil
+        browserScrollAnchors.removeAll()
     }
 
     /// Mirrors grid and filmstrip selection.
@@ -179,6 +182,7 @@ extension AppModel {
         selectedItemID = itemID
         mediaActionRevision += 1
         mediaActionError = nil
+        recordBrowserStateChange()
     }
 
     /// Invalidates only the thumbnails whose cataloged items changed or

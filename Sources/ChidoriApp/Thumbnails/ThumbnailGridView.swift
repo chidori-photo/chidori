@@ -102,6 +102,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         scrollView.drawsBackground = false
         scrollView.documentView = collectionView
         context.coordinator.collectionView = collectionView
+        context.coordinator.observeScroll(in: scrollView)
         collectionView.menuProvider = { [weak coordinator = context.coordinator] indexPath in
             coordinator?.makeContextMenu(for: indexPath)
         }
