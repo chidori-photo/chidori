@@ -12,7 +12,34 @@ import ChidoriDomain
 /// `indexed`. On cancellation or failure the running job is interrupted so
 /// in-progress folders become `stale` and a later call resumes unfinished
 /// folders without re-walking already indexed ones.
+///
+/// An actor runs one piece of code at a time, but only between `await`s: while
+/// a run waits for a metadata read, another call can start on the same actor.
+/// So each index run and rescan holds a `RunToken`, and only the current one
+/// may write to the catalog. A token stops being current when:
+/// - its run ends;
+/// - an index run starts. It takes over from any earlier run or rescan, even
+///   one blocked in a read that ignores cancellation;
+/// - a rescan starts. It takes over from an earlier rescan, and from an index
+///   run whose job is no longer `running` in the catalog. While the job is
+///   `running`, the rescan is refused instead, so that checking a folder for
+///   changes never stops indexing.
+///
+/// A run that lost its token writes nothing more and throws
+/// `CancellationError`, whatever its last read returned.
 public actor CatalogIndexer {
+    /// Identifies one index run or rescan. The job ID can't do that, because
+    /// resuming a paused job runs it again under the same ID.
+    struct RunToken: Equatable {
+        enum Kind {
+            case indexJob
+            case rescan
+        }
+
+        let number: UInt64
+        let kind: Kind
+    }
+
     struct FolderIndexResult {
         let mediaCount: Int
         let discoveredFolders: [Folder]
@@ -32,7 +59,8 @@ public actor CatalogIndexer {
     // Internal so the focused extension files can share actor state; the
     // actor itself still serializes all access.
     let store: any CatalogStore
-    let writer: any CatalogWriter
+    // Private so the extension files must go through `currentWriter(for:)`.
+    private let writer: any CatalogWriter
     let fileSystem: any FileSystem
     let decoder: any ImageDecoder
     let mountResolver: any VolumeMountResolver
@@ -41,6 +69,9 @@ public actor CatalogIndexer {
     let batchSize: Int
     let metadataConcurrency: Int
     var randomGenerator: SplitMix64
+    private var lastRunNumber: UInt64 = 0
+    /// The only run or rescan that may write, or nil when none is active.
+    private(set) var currentRun: RunToken?
 
     /// Creates an indexer with injected I/O, clock and deterministic random seed.
     ///
@@ -73,11 +104,45 @@ public actor CatalogIndexer {
         self.randomGenerator = SplitMix64(seed: randomSeed)
     }
 
+    /// Makes a new run current, taking over from any earlier one.
+    func beginRun(_ kind: RunToken.Kind) -> RunToken {
+        lastRunNumber += 1
+        let run = RunToken(number: lastRunNumber, kind: kind)
+        currentRun = run
+        return run
+    }
+
+    /// Forgets a finished run, unless a newer one has already taken over.
+    func endRun(_ run: RunToken) {
+        if currentRun == run {
+            currentRun = nil
+        }
+    }
+
+    /// Throws `CancellationError` if the run was canceled or lost its token.
+    func checkCanContinue(_ run: RunToken) throws {
+        try Task.checkCancellation()
+        _ = try currentWriter(for: run)
+    }
+
+    /// The catalog writer, for the current run only.
+    ///
+    /// Ask again for every write and never keep the result across an `await`,
+    /// where a newer run can take over. Nothing can run between this check and
+    /// the write itself, because neither suspends.
+    func currentWriter(for run: RunToken) throws -> any CatalogWriter {
+        guard currentRun == run else {
+            throw CancellationError()
+        }
+        return writer
+    }
+
     /// Starts and completes the next queued or interrupted job, if any.
     ///
-    /// Returns nil when there is no queued or interrupted job. A job found
-    /// already `running` is treated as an orphan and interrupted first, making
-    /// its in-progress folders stale. Before starting the job, the root
+    /// Returns nil when there is no active job. A job found already `running`
+    /// is interrupted first, making its in-progress folders stale: it is either
+    /// an orphan of a crash or belongs to an earlier run that this one takes
+    /// over from (see `CatalogIndexer`). Before starting the job, the root
     /// volume's absolute mount path is resolved; an unmounted volume throws
     /// `IndexingError.volumeUnavailable` and leaves a queued or interrupted
     /// job unchanged (an orphan stays interrupted and resumable). Errors and
@@ -88,8 +153,9 @@ public actor CatalogIndexer {
             return nil
         }
         if active.status == .running {
-            // This actor serializes runs, so a running job found before start
-            // is an orphan left by a killed/crashed process. Interrupt it so
+            // With no current run, this job is an orphan left by a killed or
+            // crashed process. Otherwise an earlier run is still blocked in a
+            // read and can't interrupt its own job. Either way, interrupt it so
             // its in-progress folders become stale and startNextIndexJob can
             // resume the scope instead of leaving the catalog wedged.
             guard let recovered = try writer.interruptActiveIndexJob(),
@@ -97,6 +163,9 @@ public actor CatalogIndexer {
                   recovered.status == .interrupted else {
                 throw IndexingError.interruptionFailed
             }
+            // The earlier run no longer has a running job, so it must stop even
+            // if this one can't start below.
+            currentRun = nil
         } else if active.status != .queued && active.status != .interrupted {
             return nil
         }
@@ -115,6 +184,10 @@ public actor CatalogIndexer {
         guard let job = try writer.startNextIndexJob() else {
             return nil
         }
+        // There is no `await` above, so no other run can start in between.
+        let run = beginRun(.indexJob)
+        // `defer` runs on every way out of the function, including `throw`.
+        defer { endRun(run) }
 
         var worklist: [Folder] = []
         var seenFolderIDs: Set<Int64> = []
@@ -149,10 +222,11 @@ public actor CatalogIndexer {
                     folder: folder,
                     entries: listed,
                     mountPath: mountPath,
-                    volume: volume
+                    volume: volume,
+                    run: run
                 )
                 try Task.checkCancellation()
-                _ = try writer.markFolderIndexed(folderID: folder.id)
+                _ = try currentWriter(for: run).markFolderIndexed(folderID: folder.id)
                 processedFolders += 1
                 mediaCount += contents.mediaCount
                 for discovered in contents.discoveredFolders where discovered.indexState == .indexing {
@@ -162,7 +236,7 @@ public actor CatalogIndexer {
                 }
             }
             try Task.checkCancellation()
-            guard let completed = try writer.completeActiveIndexJob() else {
+            guard let completed = try currentWriter(for: run).completeActiveIndexJob() else {
                 throw CatalogError.storageFailure
             }
             return IndexingReport(
@@ -171,6 +245,9 @@ public actor CatalogIndexer {
                 indexedMediaCount: mediaCount
             )
         } catch {
+            // After losing its token, this run's error no longer matters, and
+            // the running job is no longer its own to interrupt.
+            let writer = try currentWriter(for: run)
             // Persist partial progress as interrupted/stale so the next call
             // can resume without re-walking completed folders. Never hide a
             // failed interruption: the caller must know the job may still be

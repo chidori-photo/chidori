@@ -8,7 +8,10 @@ extension CatalogIndexer {
     /// Folder-open rescans never call the content hasher, so browsing does not
     /// block on sampled NAS reads; scheduled rescans backfill quick fingerprints
     /// and auto-adopt unambiguous one-to-one renames or moves. Any failure after
-    /// the folder is validated marks it `stale` without deleting catalog items.
+    /// the folder is validated marks it `stale` without deleting catalog items,
+    /// unless a newer run has taken over (see `CatalogIndexer`). While an index
+    /// job runs, it throws `CatalogError.indexJobAlreadyActive` and changes
+    /// nothing.
     public func rescanFolder(
         _ folderID: Int64,
         policy: RescanPolicy = .folderOpen
@@ -24,6 +27,12 @@ extension CatalogIndexer {
                 actual: folder.indexState
             )
         }
+        if currentRun?.kind == .indexJob,
+           try store.activeIndexJob()?.status == .running {
+            throw CatalogError.indexJobAlreadyActive
+        }
+        let run = beginRun(.rescan)
+        defer { endRun(run) }
         do {
             guard let root = try store.rootFolder() else {
                 throw CatalogError.rootFolderNotFound
@@ -39,11 +48,15 @@ extension CatalogIndexer {
                 folder: folder,
                 volume: volume,
                 mountPath: mountPath,
-                policy: policy
+                policy: policy,
+                run: run
             )
-            try Task.checkCancellation()
+            try checkCanContinue(run)
             return report
         } catch {
+            // After losing its token, this rescan's error no longer matters,
+            // and a newer run may be working on the folder.
+            let writer = try currentWriter(for: run)
             do {
                 _ = try writer.markFolderStale(folderID: folder.id)
             } catch {
@@ -64,7 +77,8 @@ extension CatalogIndexer {
         folder: Folder,
         volume: Volume,
         mountPath: String,
-        policy: RescanPolicy
+        policy: RescanPolicy,
+        run: RunToken
     ) async throws -> RescanReport {
         let listed = try listEntries(
             at: Self.absolutePath(mountPath: mountPath, relative: folder.path),
@@ -109,7 +123,7 @@ extension CatalogIndexer {
                     )
                 }
             } else {
-                _ = try writer.upsertFolder(
+                _ = try currentWriter(for: run).upsertFolder(
                     volumeID: volume.id,
                     parentID: folder.id,
                     path: childPath,
@@ -185,7 +199,7 @@ extension CatalogIndexer {
         var diskFingerprints: [String: ContentFingerprint] = [:]
         if policy == .scheduled {
             for disk in diskItems {
-                try Task.checkCancellation()
+                try checkCanContinue(run)
                 let key = disk.path.canonicalKey
                 let existing = existingByKey[key]
                 let needsHash = existing == nil
@@ -252,7 +266,7 @@ extension CatalogIndexer {
         var updated = 0
         var adopted = 0
         for disk in diskItems {
-            try Task.checkCancellation()
+            try checkCanContinue(run)
             let key = disk.path.canonicalKey
             let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
             if let matched = matchedItemByNewKey[key] {
@@ -358,17 +372,17 @@ extension CatalogIndexer {
                 added += 1
             }
             if drafts.count >= batchSize {
-                try writer.upsertMediaItems(drafts)
+                try currentWriter(for: run).upsertMediaItems(drafts)
                 drafts.removeAll(keepingCapacity: true)
             }
         }
         if !drafts.isEmpty {
-            try writer.upsertMediaItems(drafts)
+            try currentWriter(for: run).upsertMediaItems(drafts)
         }
         // Mark absent items missing and reconcile matched renames/moves in one
         // transaction so a failure cannot leave a matched item half-adopted.
         if !newlyMissingIDs.isEmpty || !adoptions.isEmpty {
-            _ = try writer.applyRenameMoveAdoptions(
+            _ = try currentWriter(for: run).applyRenameMoveAdoptions(
                 markingMissingIDs: newlyMissingIDs,
                 adoptions: adoptions
             )
