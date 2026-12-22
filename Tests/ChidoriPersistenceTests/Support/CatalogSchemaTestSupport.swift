@@ -38,39 +38,32 @@ func insertRootFolder(
 
 func insertMediaItem(
     _ db: Database,
-    volumeID: Int64 = 1,
     folderID: Int64 = 1,
     kind: String = "photo",
     displayName: String = "IMG_0001.JPG",
-    displayPath: String = "Library/IMG_0001.JPG",
-    canonicalKey: String = "library/img_0001.jpg",
+    canonicalName: String = "img_0001.jpg",
     randomKey: Int64 = 42,
-    quickHash: String? = nil
+    quickHash: Data? = nil
 ) throws {
     try db.execute(
         sql: """
             INSERT INTO media_items
-                (root_id, volume_id, folder_id, kind, display_name, display_path,
-                 canonical_key, random_key, capture_date, width, height, orientation,
-                 duration_ms, codec, file_size, modified_at, date_added, quick_hash)
-            VALUES (1, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL,
-                    1234, 1000, 1000, ?)
+                (folder_id, kind, display_name, canonical_name, random_key,
+                 file_size, modified_at, date_added, quick_hash)
+            VALUES (?, ?, ?, ?, ?, 1234, 1000, 1000, ?)
             """,
-        arguments: [
-            volumeID, folderID, kind, displayName, displayPath, canonicalKey, randomKey, quickHash
-        ]
+        arguments: [folderID, kind, displayName, canonicalName, randomKey, quickHash]
     )
 }
 
 func insertIndexJob(
     _ db: Database,
-    rootID: Int64 = 1,
     scopeKind: String = "everything",
     status: String = "queued"
 ) throws -> Int64 {
     try db.execute(
-        sql: "INSERT INTO index_jobs (root_id, scope_kind, status) VALUES (?, ?, ?)",
-        arguments: [rootID, scopeKind, status]
+        sql: "INSERT INTO index_jobs (scope_kind, status) VALUES (?, ?)",
+        arguments: [scopeKind, status]
     )
     return db.lastInsertedRowID
 }

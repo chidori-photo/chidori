@@ -128,12 +128,18 @@ extension CatalogDatabase {
         }
     }
 
+    /// `CROSS JOIN` makes SQLite start with the few items that have a second
+    /// name and look up their folders, instead of going through all folders.
     static let nameConflictsSQL = """
         SELECT display_path, other_name, canonical_key, 1 AS is_folder
         FROM folders WHERE other_name IS NOT NULL AND is_missing = 0
         UNION ALL
-        SELECT display_path, other_name, canonical_key, 0
-        FROM media_items WHERE other_name IS NOT NULL AND is_missing = 0
+        SELECT folders.display_path || '/' || media_items.display_name,
+               media_items.other_name,
+               folders.canonical_key || '/' || media_items.canonical_name,
+               0
+        FROM media_items CROSS JOIN folders ON folders.id = media_items.folder_id
+        WHERE media_items.other_name IS NOT NULL AND media_items.is_missing = 0
         ORDER BY canonical_key, is_folder DESC
         """
 
@@ -174,7 +180,8 @@ extension CatalogDatabase {
     }
 
     /// Saves a folder's names inside a transaction. If its path is spelled
-    /// differently now, everything below it gets the new spelling too.
+    /// differently now, the folders below it get the new spelling too. Items
+    /// store only their names, so they don't change.
     static func saveFolderNames(_ db: Database, _ folder: Folder, isRespelled: Bool) throws {
         try db.execute(
             sql: "UPDATE folders SET display_name = ?, display_path = ?, other_name = ? WHERE id = ?",
@@ -189,16 +196,15 @@ extension CatalogDatabase {
                     arguments: [path, id]
                 )
             }
-            try db.execute(sql: respellItemsSQL, arguments: [folder.id])
         }
     }
 
-    // Both statements find what is below the folder by its parent instead of by
-    // the start of the path, which could also match other folders.
-    // `WITH RECURSIVE` walks down the tree as in `recordFolderFailure`.
-
     /// Builds the paths of a folder and all folders below it, from its own path
     /// and their names.
+    ///
+    /// It finds them by their parent instead of by the start of the path, which
+    /// could also match other folders. `WITH RECURSIVE` walks down the tree as in
+    /// `recordFolderFailure`.
     static let pathsBelowSQL = """
         WITH RECURSIVE below(folder_id, path) AS (
             SELECT id, display_path FROM folders WHERE id = ?
@@ -207,24 +213,6 @@ extension CatalogDatabase {
             FROM folders JOIN below ON folders.parent_id = below.folder_id
         )
         SELECT folder_id, path FROM below
-        """
-
-    /// Rebuilds the paths of all items in a folder or below it, from the paths
-    /// of their folders and their own names. With `UPDATE ... FROM` instead of
-    /// `IN`, SQLite would read every item in the library.
-    static let respellItemsSQL = """
-        UPDATE media_items
-        SET display_path = (
-            SELECT folders.display_path FROM folders WHERE folders.id = media_items.folder_id
-        ) || '/' || display_name
-        WHERE folder_id IN (
-            WITH RECURSIVE below(folder_id) AS (
-                SELECT ?
-                UNION ALL
-                SELECT folders.id FROM folders JOIN below ON folders.parent_id = below.folder_id
-            )
-            SELECT folder_id FROM below
-        )
         """
 
     /// Whether the catalog has any item directly in this folder.
@@ -265,7 +253,7 @@ extension CatalogDatabase {
             throw CatalogError.invalidStoredData
         }
         // Stored columns must already be canonical and self-consistent; never
-        // silently repair malformed data read from the catalog. Schema v1 fixes
+        // silently repair malformed data read from the catalog. The schema fixes
         // the root folder to id 1 with no parent.
         guard id > 0,
               volumeID > 0,
@@ -523,9 +511,9 @@ extension CatalogDatabase {
         try db.execute(
             sql: """
                 INSERT INTO folders
-                    (root_id, volume_id, parent_id, display_name, display_path,
+                    (volume_id, parent_id, display_name, display_path,
                      canonical_key, other_name, index_state)
-                VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
             arguments: [
                 volumeID,

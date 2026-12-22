@@ -20,7 +20,8 @@ Feature: Catalog schema
   Scenario: Folders and media items belong to the root folder's volume
     Given a catalog whose root folder is on one volume
     When I add a folder or media item claiming another volume
-    Then the cross-volume row is rejected
+    Then it is rejected
+    And a media item without a known folder is rejected too
 
   @persistence
   Scenario: Folder paths are unique per volume and carry an index state
@@ -60,11 +61,10 @@ Feature: Catalog schema
     Then the plan uses the covering folder-random-key index
 
   @persistence
-  Scenario: Schema v3 adds a present-by-default missing flag
-    Given a version 2 catalog with an existing media item
-    When the catalog is opened and migrated
-    Then the existing media item is present
-    And stored rows with a missing flag other than present or missing fail validation
+  Scenario: A new media item is neither missing nor provisional
+    When I add a media item
+    Then it is neither missing nor provisional
+    And any other value for the two marks is rejected
 
   @persistence
   Scenario: A new photo can take the place of a missing one
@@ -81,11 +81,10 @@ Feature: Catalog schema
     And the root folder can never be missing
 
   @persistence
-  Scenario: Schema v8 keeps every item
-    Given a version 7 catalog with items and color labels
-    When the catalog is opened and migrated
-    Then the items keep their IDs, details and labels
-    And the ID of a deleted item is never used again
+  Scenario: The ID of a deleted media item is never used again
+    Given a catalog with a media item
+    When it is deleted and another one is added
+    Then the new one has an ID that was never used
 
   @persistence
   Scenario: A catalog with unknown changes is refused and left alone

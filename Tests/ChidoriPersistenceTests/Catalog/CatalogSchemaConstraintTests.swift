@@ -1,3 +1,4 @@
+// Covers features/catalog/catalog-schema.feature.
 import Foundation
 import GRDB
 import Testing
@@ -84,7 +85,7 @@ import ChidoriServices
     #expect(folderCount == 1)
 }
 
-@Test func foldersAndMediaItemsMustShareTheRootVolume() throws {
+@Test func foldersMustShareTheRootVolumeAndItemsNeedAFolder() throws {
     let database = try makeDatabase()
     try database.write { db in
         try insertVolume(db)
@@ -105,13 +106,7 @@ import ChidoriServices
     }
     #expect(throws: DatabaseError.self) {
         try database.write { db in
-            try insertMediaItem(
-                db,
-                volumeID: 2,
-                displayName: "other.jpg",
-                displayPath: "Other/other.jpg",
-                canonicalKey: "other/other.jpg"
-            )
+            try insertMediaItem(db, folderID: 99)
         }
     }
 }
@@ -177,6 +172,7 @@ import ChidoriServices
 }
 
 @Test func mediaItemsEnforceKindRandomKeyMetadataAndNullability() throws {
+    let sameHash = Data(repeating: 7, count: 32)
     let database = try makeDatabase()
     try database.write { db in
         try insertVolume(db)
@@ -186,25 +182,23 @@ import ChidoriServices
             db,
             kind: "video",
             displayName: "clip.mkv",
-            displayPath: "Library/clip.mkv",
-            canonicalKey: "library/clip.mkv",
+            canonicalName: "clip.mkv",
             randomKey: 0,
-            quickHash: "duplicate-hash"
+            quickHash: sameHash
         )
         try insertMediaItem(
             db,
             kind: "unsupported",
             displayName: "notes.txt",
-            displayPath: "Library/notes.txt",
-            canonicalKey: "library/notes.txt",
+            canonicalName: "notes.txt",
             randomKey: Int64.max,
-            quickHash: "duplicate-hash"
+            quickHash: sameHash
         )
     }
 
     #expect(throws: DatabaseError.self) {
         try database.write { db in
-            try insertMediaItem(db, kind: "audio", canonicalKey: "library/audio.wav")
+            try insertMediaItem(db, kind: "audio", canonicalName: "audio.wav")
         }
     }
     #expect(throws: DatabaseError.self) {
@@ -212,8 +206,7 @@ import ChidoriServices
             try insertMediaItem(
                 db,
                 displayName: "negative.jpg",
-                displayPath: "Library/negative.jpg",
-                canonicalKey: "library/negative.jpg",
+                canonicalName: "negative.jpg",
                 randomKey: -1
             )
         }
@@ -236,6 +229,14 @@ import ChidoriServices
     #expect(throws: DatabaseError.self) {
         try database.write { db in
             try db.execute(sql: "UPDATE media_items SET duration_ms = -1 WHERE id = 2")
+        }
+    }
+
+    for column in ["display_name", "canonical_name", "other_name"] {
+        #expect(throws: DatabaseError.self) {
+            try database.write { db in
+                try db.execute(sql: "UPDATE media_items SET \(column) = '' WHERE id = 1")
+            }
         }
     }
 
@@ -271,8 +272,7 @@ import ChidoriServices
         try insertMediaItem(
             db,
             displayName: "IMG_0002.JPG",
-            displayPath: "Library/IMG_0002.JPG",
-            canonicalKey: "library/img_0002.jpg"
+            canonicalName: "img_0002.jpg"
         )
         return try Int64.fetchOne(db, sql: "SELECT id FROM media_items") ?? -1
     }
@@ -347,13 +347,8 @@ import ChidoriServices
     }
     #expect(throws: DatabaseError.self) {
         try database.write { db in
-            _ = try insertIndexJob(db, rootID: 422)
-        }
-    }
-    #expect(throws: DatabaseError.self) {
-        try database.write { db in
             try db.execute(
-                sql: "INSERT INTO index_jobs (root_id, scope_kind, status) VALUES (1, 'everything', 7)"
+                sql: "INSERT INTO index_jobs (scope_kind, status) VALUES ('everything', 7)"
             )
         }
     }
@@ -374,14 +369,23 @@ import ChidoriServices
     }
 }
 
-@Test func mediaItemsReadRejectsCorruptMissingFlag() throws {
+@Test(arguments: ["is_missing", "is_provisional"])
+func mediaItemFlagsAreRefusedUnlessZeroOrOne(column: String) throws {
+    let change = "UPDATE media_items SET \(column) = 7"
     let database = try makeDatabase()
     try database.write { db in
         try insertVolume(db)
         try insertRootFolder(db)
         try insertMediaItem(db)
+    }
+    let item = try #require(try database.mediaItems(inFolder: 1).first)
+    #expect(!item.isMissing && !item.isProvisional)
+    #expect(throws: DatabaseError.self) {
+        try database.write { try $0.execute(sql: change) }
+    }
+    try database.write { db in
         try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
-        try db.execute(sql: "UPDATE media_items SET is_missing = 7 WHERE id = 1")
+        try db.execute(sql: change)
         try db.execute(sql: "PRAGMA ignore_check_constraints = OFF")
     }
     #expect(throws: CatalogError.invalidStoredData) {
@@ -416,33 +420,36 @@ import ChidoriServices
     }
 }
 
-@Test func mediaItemsReadRejectsCorruptStoredRows() throws {
-    let badHash = String(repeating: "A", count: 64)
-    let corruptions = [
-        "UPDATE media_items SET display_name = 'Wrong'",
-        "UPDATE media_items SET canonical_key = 'Library/IMG_0001.JPG'",
-        "UPDATE media_items SET display_path = '/Library/IMG_0001.JPG'",
-        "UPDATE media_items SET display_path = 'Elsewhere/IMG_0001.JPG', canonical_key = 'elsewhere/img_0001.jpg'",
-        "UPDATE media_items SET duration_ms = 5",
-        "UPDATE media_items SET kind = 'video', orientation = 6",
-        "UPDATE media_items SET kind = 'video', codec = 'bad codec'",
-        "UPDATE media_items SET kind = 'unsupported', width = 10",
-        "UPDATE media_items SET kind = 'unsupported', capture_date = 5",
-        "UPDATE media_items SET quick_hash = '\(badHash)'",
-        "UPDATE media_items SET quick_hash = 'abc'",
-    ]
-
-    for sql in corruptions {
-        let database = try makeDatabase()
-        try database.write { db in
-            try insertVolume(db)
-            try insertRootFolder(db)
-            try insertMediaItem(db)
-            try db.execute(sql: sql)
-        }
-        #expect(throws: CatalogError.invalidStoredData) {
-            _ = try database.mediaItems(inFolder: 1)
-        }
+@Test(arguments: [
+    "display_name = 'Wrong'",
+    "canonical_name = 'IMG_0001.JPG'",
+    "display_name = 'Elsewhere/IMG_0001.JPG'",
+    "display_name = 'Elsewhere/IMG_0001.JPG', canonical_name = 'elsewhere/img_0001.jpg'",
+    "display_name = 'IMG_0001.JPG/'",
+    "display_name = '..', canonical_name = '..'",
+    "duration_ms = 5",
+    "kind = 'video', orientation = 6",
+    "kind = 'video', codec = 'bad codec'",
+    "kind = 'unsupported', width = 10",
+    "kind = 'unsupported', capture_date = 5",
+    "quick_hash = zeroblob(31)",
+])
+func mediaItemsReadRejectsCorruptStoredRows(corruption: String) throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try insertMediaItem(db)
+        // The table's own checks refuse some of these, so turn them off.
+        try db.execute(sql: "PRAGMA ignore_check_constraints = ON")
+        try db.execute(sql: "UPDATE media_items SET \(corruption)")
+        try db.execute(sql: "PRAGMA ignore_check_constraints = OFF")
+    }
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.mediaItems(inFolder: 1)
+    }
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.mediaItems(ids: [1])
     }
 }
 
@@ -493,41 +500,10 @@ import ChidoriServices
     }
 }
 
-@Test func queryPlansUseCatalogIndexes() throws {
+@Test func libraryWideRandomOrderReadsOnlyItsIndex() throws {
     let database = try makeDatabase()
-    try database.write { db in
-        try insertVolume(db)
-        try insertRootFolder(db)
-        try insertMediaItem(db, randomKey: 10)
-        try insertMediaItem(
-            db,
-            displayName: "IMG_0002.JPG",
-            displayPath: "Library/IMG_0002.JPG",
-            canonicalKey: "library/img_0002.jpg",
-            randomKey: 20
-        )
+    let plan = try database.read { db in
+        try queryPlan(db, "SELECT id FROM media_items ORDER BY random_key, id LIMIT 5000")
     }
-
-    let randomPlan = try database.read { db -> String in
-        let rows = try Row.fetchAll(
-            db,
-            sql: "EXPLAIN QUERY PLAN SELECT id FROM media_items ORDER BY random_key, id LIMIT 5000"
-        )
-        return rows.map { "\($0["detail"] ?? "")" }.joined(separator: " | ").lowercased()
-    }
-    #expect(randomPlan.contains("using covering index"))
-    #expect(randomPlan.contains("idx_media_items_random_key_id"))
-
-    let folderPlan = try database.read { db -> String in
-        let rows = try Row.fetchAll(
-            db,
-            sql: """
-                EXPLAIN QUERY PLAN
-                SELECT id FROM media_items WHERE folder_id = 1 ORDER BY random_key, id LIMIT 5000
-                """
-        )
-        return rows.map { "\($0["detail"] ?? "")" }.joined(separator: " | ").lowercased()
-    }
-    #expect(folderPlan.contains("using covering index"))
-    #expect(folderPlan.contains("idx_media_items_folder_random_key_id"))
+    #expect(plan == ["SCAN media_items USING COVERING INDEX idx_media_items_random_key"])
 }

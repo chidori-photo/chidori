@@ -5,8 +5,8 @@ import ChidoriServices
 
 /// Media item reads for `CatalogDatabase`.
 extension CatalogDatabase {
-    /// Returns IDs for one folder in canonical-path then item-ID order using
-    /// the covering folder/canonical index, without decoding model objects.
+    /// Returns IDs for one folder in canonical-name then item-ID order using
+    /// the covering folder/name index, without decoding model objects.
     public func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64] {
         try mediaItemIDs(inFolder: folderID, sortedBy: .filename)
     }
@@ -17,17 +17,6 @@ extension CatalogDatabase {
         inFolder folderID: Int64,
         sortedBy order: FolderSortOrder
     ) throws -> [Int64] {
-        let ordering: String
-        switch order {
-        case .filename:
-            ordering = "ORDER BY canonical_key, id"
-        case .captureDate:
-            ordering = "ORDER BY capture_date DESC, canonical_key, id"
-        case .dateAdded:
-            ordering = "ORDER BY date_added DESC, canonical_key, id"
-        case .random:
-            ordering = "ORDER BY random_key, id"
-        }
         do {
             return try dbQueue.read { db in
                 guard let folderRow = try Row.fetchOne(
@@ -43,11 +32,7 @@ extension CatalogDatabase {
                 _ = try Self.decodeFolder(folderRow)
                 return try Int64.fetchAll(
                     db,
-                    sql: """
-                        SELECT id FROM media_items
-                        WHERE folder_id = ?
-                        \(ordering)
-                        """,
+                    sql: Self.mediaItemIDsSQL(sortedBy: order),
                     arguments: [folderID]
                 )
             }
@@ -56,6 +41,18 @@ extension CatalogDatabase {
         } catch {
             throw CatalogError.storageFailure
         }
+    }
+
+    /// Finds a folder's item IDs in one sort order. All paths in a folder start
+    /// the same, so sorting by name is the same as sorting by path.
+    static func mediaItemIDsSQL(sortedBy order: FolderSortOrder) -> String {
+        let columns = switch order {
+        case .filename: "canonical_name, id"
+        case .captureDate: "capture_date DESC, canonical_name, id"
+        case .dateAdded: "date_added DESC, canonical_name, id"
+        case .random: "random_key, id"
+        }
+        return "SELECT id FROM media_items WHERE folder_id = ? ORDER BY \(columns)"
     }
 
     /// Returns a present item's path, chosen by `randomKey`, for the connection
@@ -69,23 +66,14 @@ extension CatalogDatabase {
         near randomKey: RandomKey,
         outside folder: RelativePath?
     ) throws -> RelativePath? {
-        // Compares the start of the key instead of using LIKE, in which `_`
-        // and `%` in a folder name would match other characters.
         let excludedPrefix = folder.map { $0.canonicalKey + "/" }
-        let sql = """
-            SELECT display_path FROM media_items
-            WHERE random_key >= ? AND is_missing = 0 AND file_size > 0
-              AND kind <> 'unsupported'
-              AND (? IS NULL OR substr(canonical_key, 1, length(?)) <> ?)
-            ORDER BY random_key, id LIMIT 1
-            """
         do {
             return try dbQueue.read { db in
                 // Start again from the lowest key when there is none above.
                 for start in [randomKey.rawValue, 0] {
                     if let stored = try String.fetchOne(
                         db,
-                        sql: sql,
+                        sql: Self.presentItemPathSQL,
                         arguments: [start, excludedPrefix, excludedPrefix, excludedPrefix]
                     ) {
                         guard let path = try? RelativePath(stored) else {
@@ -102,6 +90,22 @@ extension CatalogDatabase {
             throw CatalogError.storageFailure
         }
     }
+
+    /// Finds the path of the first suitable item from a random key on. Its last
+    /// three arguments are the start of the paths to leave out, or nil.
+    ///
+    /// `CROSS JOIN` is SQLite's way to fix the order: go through the items by
+    /// random key and look up each one's folder, instead of the other way round.
+    /// It compares the start of the path instead of using LIKE, in which `_` and
+    /// `%` in a folder name would match other characters.
+    static let presentItemPathSQL = """
+        SELECT folders.display_path || '/' || media_items.display_name
+        FROM media_items CROSS JOIN folders ON folders.id = media_items.folder_id
+        WHERE media_items.random_key >= ? AND media_items.is_missing = 0
+          AND media_items.file_size > 0 AND media_items.kind <> 'unsupported'
+          AND (? IS NULL OR substr(folders.canonical_key || '/', 1, length(?)) <> ?)
+        ORDER BY media_items.random_key, media_items.id LIMIT 1
+        """
 
     /// Reads media items by catalog ID in bounded chunks, validating each
     /// row and its containing folder as stored data.
@@ -130,30 +134,7 @@ extension CatalogDatabase {
                         arguments: StatementArguments(chunk)
                     )
                     for row in rows {
-                        let item = try Self.decodeMediaItem(row)
-                        let folder: Folder
-                        if let cached = folders[item.folderID] {
-                            folder = cached
-                        } else {
-                            guard let folderRow = try Row.fetchOne(
-                                db,
-                                sql: """
-                                    SELECT \(Self.folderColumns)
-                                    FROM folders WHERE id = ? LIMIT 1
-                                    """,
-                                arguments: [item.folderID]
-                            ) else {
-                                throw CatalogError.invalidStoredData
-                            }
-                            let decoded = try Self.decodeFolder(folderRow)
-                            folders[item.folderID] = decoded
-                            folder = decoded
-                        }
-                        guard item.folderID == folder.id,
-                              item.volumeID == folder.volumeID,
-                              item.path.isDirectChild(of: folder.path) else {
-                            throw CatalogError.invalidStoredData
-                        }
+                        let item = try Self.decodeMediaItem(row, db, folders: &folders)
                         byID[item.id] = item
                     }
                     start = end
@@ -168,7 +149,7 @@ extension CatalogDatabase {
     }
 
     /// Reads every media item in a folder ordered by stable ID, validating
-    /// stored metadata/path consistency instead of repairing corrupt rows.
+    /// stored metadata/name consistency instead of repairing corrupt rows.
     public func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
         do {
             return try dbQueue.read { db in
@@ -191,16 +172,7 @@ extension CatalogDatabase {
                         """,
                     arguments: [folderID]
                 )
-                return try rows.map { row in
-                    let item = try Self.decodeMediaItem(row)
-                    // Stored items must still belong to this exact folder path;
-                    // a mismatched parent folder is corrupt stored data.
-                    guard item.folderID == folderID,
-                          item.path.isDirectChild(of: folder.path) else {
-                        throw CatalogError.invalidStoredData
-                    }
-                    return item
-                }
+                return try rows.map { try Self.decodeMediaItem($0, in: folder) }
             }
         } catch let error as CatalogError {
             throw error

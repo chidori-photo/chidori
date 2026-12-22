@@ -1,4 +1,4 @@
-// Covers schema v8 in features/catalog/catalog-schema.feature.
+// Covers features/catalog/catalog-schema.feature.
 import Foundation
 import GRDB
 import Testing
@@ -72,7 +72,7 @@ func folderRefusesFactsThatContradictItsState(change: String) throws {
     #expect(time == 1_234)
 }
 
-@Test func missingAndPresentItemsCanShareAPathButTwoPresentOnesCannot() throws {
+@Test func missingAndPresentItemsCanShareANameButTwoPresentOnesCannot() throws {
     let database = try makeLibrary()
     func markMissing(_ id: Int64) throws {
         try database.write { db in
@@ -146,83 +146,54 @@ private func draft(size: Int64) throws -> MediaItemDraft {
     #expect(items.map(\.fileSize) == [777])
 }
 
-@Test func pathAndSizeLookupsUseAnIndex() throws {
+@Test func itemLookupsByNameAndSizeUseAnIndex() throws {
     let database = try makeLibrary()
-    let queries = [
-        "SELECT id FROM media_items WHERE volume_id = 1 AND canonical_key = 'a' AND is_missing = 0":
-            "idx_media_items_present_path",
-        "SELECT id FROM media_items WHERE file_size = 5": "idx_media_items_file_size",
-        "SELECT id FROM media_items WHERE folder_id = 1 AND canonical_key IN ('a', 'b')":
-            "idx_media_items_folder_canonical_key_id",
-        """
-        SELECT display_path FROM media_items
-        WHERE random_key >= 5 AND is_missing = 0 AND file_size > 0
-        ORDER BY random_key, id LIMIT 1
-        """: "idx_media_items_random_key_id",
-    ]
-    for (sql, index) in queries {
-        let plan = try database.read { db in
-            try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql).map { $0["detail"] as String }
-        }
-        #expect(plan.contains { $0.hasPrefix("SEARCH") && $0.contains(index) }, "\(plan)")
-        #expect(!plan.contains { $0.contains("TEMP B-TREE") })
+    try database.read { db in
+        let byName = try queryPlan(
+            db,
+            CatalogDatabase.itemsByNameSQL(nameCount: 2),
+            arguments: [1, "a", "b"]
+        )
+        #expect(byName.first?.hasSuffix(
+            "INDEX idx_media_items_folder_name (folder_id=? AND canonical_name=?)"
+        ) == true, "\(byName)")
+        // Nothing looks for a size yet; matching moves will (#109).
+        let bySize = try queryPlan(db, "SELECT id FROM media_items WHERE file_size = 5")
+        #expect(bySize == [
+            "SEARCH media_items USING COVERING INDEX idx_media_items_file_size (file_size=?)",
+        ])
     }
 }
 
-@Test func rebuildingTheItemsKeepsThemAndNeverReusesAnID() throws {
-    let queue = try DatabaseQueue()
-    try CatalogDatabase.migrator.migrate(queue, upTo: "v7_folder_sort_indexes")
-    let indexes = "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'media_items' AND sql NOT NULL"
-    let before = try queue.write { db in
-        try insertVolume(db)
-        try insertRootFolder(db)
-        try insertMediaItem(db)
-        try db.execute(sql: "UPDATE media_items SET color_label = 'red', is_provisional = 1")
-        try insertMediaItem(db, displayName: "b.jpg", displayPath: "Library/b.jpg", canonicalKey: "library/b.jpg")
-        try db.execute(sql: "DELETE FROM media_items WHERE id = 2")
-        return try Row.fetchAll(db, sql: indexes)
+/// The connection check reads one file while the NAS may be failing, so finding
+/// one mustn't read the whole library.
+@Test func connectionCheckFindsAFileThroughTheRandomOrder() throws {
+    let database = try makeLibrary()
+    let plan = try database.read { db in
+        try queryPlan(db, CatalogDatabase.presentItemPathSQL, arguments: [5, "a/", "a/", "a/"])
     }
-
-    try CatalogDatabase.migrator.migrate(queue)
-
-    try queue.write { db in
-        let item = try #require(try Row.fetchOne(db, sql: "SELECT * FROM media_items"))
-        #expect(item["id"] == 1)
-        #expect(item["color_label"] == "red")
-        #expect(item["is_provisional"] == 1)
-        #expect(item["file_size"] == 1_234)
-        let after = try Row.fetchAll(db, sql: indexes)
-        #expect(before.allSatisfy { after.contains($0) })
-
-        try insertMediaItem(db, displayName: "c.jpg", displayPath: "Library/c.jpg", canonicalKey: "library/c.jpg")
-        #expect(db.lastInsertedRowID == 3)
-        // The foreign keys must survive as well.
-        #expect(throws: DatabaseError.self) {
-            try insertMediaItem(db, folderID: 99, displayName: "d.jpg", displayPath: "X/d.jpg", canonicalKey: "x/d.jpg")
-        }
-    }
+    #expect(plan == [
+        "SEARCH media_items USING INDEX idx_media_items_random_key (random_key>?)",
+        "SEARCH folders USING INTEGER PRIMARY KEY (rowid=?)",
+    ])
 }
 
 /// The window reads the pairs whenever it refreshes, so this mustn't read every
 /// photo in the library.
 @Test func nameConflictsAreFoundThroughAnIndex() throws {
     let database = try makeLibrary()
-    let plan = try database.read { db in
-        try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + CatalogDatabase.nameConflictsSQL)
-            .map { $0["detail"] as String }
-    }
-    #expect(plan.contains { $0.contains("idx_media_items_other_name") }, "\(plan)")
+    let plan = try database.read { try queryPlan($0, CatalogDatabase.nameConflictsSQL) }
+    let items = try #require(plan.firstIndex { $0.contains("media_items") })
+    #expect(plan[items] == "SCAN media_items USING INDEX idx_media_items_other_name")
+    // The folders of those few items are looked up one by one.
+    #expect(plan[items + 1] == "SEARCH folders USING INTEGER PRIMARY KEY (rowid=?)", "\(plan)")
 }
 
-/// SQLite must start at the folder. Starting at the items would read them all.
-@Test func newFolderSpellingFindsItsItemsThroughAnIndex() throws {
+@Test func newFolderSpellingFindsTheFoldersBelowThroughAnIndex() throws {
     let database = try makeLibrary()
-    for sql in [CatalogDatabase.pathsBelowSQL, CatalogDatabase.respellItemsSQL] {
-        let plan = try database.read { db in
-            try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql, arguments: [1])
-                .map { $0["detail"] as String }
-        }
-        #expect(!plan.isEmpty)
-        #expect(!plan.contains { $0.hasPrefix("SCAN media_items") || $0.hasPrefix("SCAN folders") }, "\(plan)")
+    let plan = try database.read { db in
+        try queryPlan(db, CatalogDatabase.pathsBelowSQL, arguments: [1])
     }
+    #expect(plan.contains { $0.contains("idx_folders_parent") }, "\(plan)")
+    #expect(!plan.contains { $0.hasPrefix("SCAN folders") }, "\(plan)")
 }

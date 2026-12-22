@@ -51,7 +51,7 @@ query() {
   sqlite3 -batch -noheader -list "$1" "$2"
 }
 
-# The number of a catalog's newest migration: 7 for v7_folder_sort_indexes.
+# The number of a catalog's newest migration: 1 for v1_names_in_folders.
 catalog_number() {
   query "$1" "SELECT max(CAST(substr(identifier, 2) AS INTEGER)) FROM grdb_migrations"
 }

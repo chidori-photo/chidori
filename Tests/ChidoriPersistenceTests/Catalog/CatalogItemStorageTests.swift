@@ -70,7 +70,7 @@ func itemAcceptsDetailsThatFitItsKind(change: String) throws {
 @Test func quickHashIsStoredAsExactly32Bytes() throws {
     let (catalog, trip) = try makeLibraryWithPhoto()
     let text = String(repeating: "0a", count: 32)
-    for value in ["'\(text)'", "x''", "zeroblob(31)", "zeroblob(33)"] {
+    for value in ["'\(text)'", "'\(text.prefix(32))'", "x''", "zeroblob(31)", "zeroblob(33)"] {
         #expect(throws: DatabaseError.self, "\(value)") {
             try catalog.write { try $0.execute(sql: "UPDATE media_items SET quick_hash = \(value)") }
         }

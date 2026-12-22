@@ -393,7 +393,7 @@ struct BadFolderTests {
         try catalog.database.write { db in
             try db.execute(sql: """
                 UPDATE media_items SET is_missing = 1, display_name = 'a.jpg',
-                    display_path = 'Library/A/a.jpg', canonical_key = 'library/a/a.jpg'
+                    canonical_name = 'a.jpg'
                 WHERE display_name = 'old.jpg'
                 """)
         }

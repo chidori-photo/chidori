@@ -92,9 +92,9 @@ extension CatalogDatabase {
                 try db.execute(
                     sql: """
                         INSERT INTO folders
-                            (root_id, volume_id, parent_id, display_name, display_path,
+                            (volume_id, parent_id, display_name, display_path,
                              canonical_key, index_state)
-                        VALUES (1, ?, NULL, ?, ?, ?, ?)
+                        VALUES (?, NULL, ?, ?, ?, ?)
                         """,
                     arguments: [
                         volumeID,

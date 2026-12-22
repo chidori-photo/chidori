@@ -12,10 +12,9 @@ Feature: Folder and media item color labels
     Then both report no color label
 
   @persistence
-  Scenario: Migrating from schema v5 adds optional labels without losing rows
-    Given a schema version 5 catalog with a folder and a media item
-    When the catalog opens and migrates
-    Then existing rows have no color label
+  Scenario: Labels start empty and survive reopening the catalog
+    Given a catalog with a new folder and media item
+    Then neither has a color label
     And setting folder and media item labels survives reopening the catalog
     And clearing a label persists as unlabeled
 

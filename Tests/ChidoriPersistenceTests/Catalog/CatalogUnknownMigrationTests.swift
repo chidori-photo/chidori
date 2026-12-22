@@ -72,10 +72,6 @@ private func makeNewerCatalog(in directory: URL, leaving leftovers: LeftoverFile
     if leftovers == .noneInWALMode || leftovers == .writeAheadLog {
         try queue.writeWithoutTransaction { db in
             _ = try String.fetchOne(db, sql: "PRAGMA journal_mode = WAL")
-            // After a migration renamed a table, SQLite reads the schema again
-            // before the next statement. A checkpoint can't run during that
-            // read ("database table is locked"), so let this query do it.
-            _ = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM sqlite_master")
             // Moves everything so far into catalog.sqlite itself.
             _ = try Row.fetchOne(db, sql: "PRAGMA wal_checkpoint(TRUNCATE)")
         }
