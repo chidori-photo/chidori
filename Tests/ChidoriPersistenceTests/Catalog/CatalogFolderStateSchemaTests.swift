@@ -170,12 +170,20 @@ private func draft(size: Int64) throws -> MediaItemDraft {
 @Test func connectionCheckFindsAFileThroughTheRandomOrder() throws {
     let database = try makeLibrary()
     let plan = try database.read { db in
-        try queryPlan(db, CatalogDatabase.presentItemPathSQL, arguments: [5, 1, 1, "[\"a/\"]"])
+        try queryPlan(db, CatalogDatabase.presentItemPathSQL, arguments: ["[2]", 5, 9, 1, 1])
     }
-    #expect(plan.prefix(2) == [
-        "SEARCH media_items USING INDEX idx_media_items_random_key (random_key>?)",
+    #expect(plan.first
+        == "SEARCH media_items USING INDEX idx_media_items_random_key (random_key>? AND random_key<?)")
+    // SQLite runs a "correlated" subquery again for every item. The one for the
+    // folders to leave out must run once, and only read those folders.
+    #expect(!plan.contains { $0.contains("CORRELATED") }, "\(plan)")
+    #expect(plan.filter { $0.hasPrefix("SEARCH folders") } == [
+        "SEARCH folders USING COVERING INDEX idx_folders_parent (parent_id=?)",
         "SEARCH folders USING INTEGER PRIMARY KEY (rowid=?)",
     ])
+    #expect(plan.filter { $0.hasPrefix("SCAN") }.allSatisfy {
+        $0 == "SCAN excluded" || $0.hasPrefix("SCAN json_each")
+    }, "\(plan)")
 }
 
 /// The window reads the pairs whenever it refreshes, so this mustn't read every
