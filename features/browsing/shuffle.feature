@@ -242,6 +242,12 @@ Feature: Shuffle strategies
       And those that are gone from the folder disappear
 
     @services
+    Scenario: Photos found by a rescan stay at the end
+      Given a shuffled folder where a rescan found a new photo, which followed at the end
+      When chidori indexes the folder again and finds no new photos
+      Then all photos keep their places
+
+    @services
     Scenario: One photo leaves while another arrives
       Given a shuffled folder with its subfolders
       When a rescan finds that one photo moved out and another one moved in
@@ -275,6 +281,12 @@ Feature: Shuffle strategies
       When I cancel that
       Then I still see the order from before, also after a restart
       And photos that arrived meanwhile follow at the end
+
+    @services
+    Scenario: Another view is open by the time a shuffle is there
+      Given a folder that chidori is shuffling or checking for new photos
+      When I choose another sort order or open another folder
+      Then what was worked out for the first view doesn't show up there
 
     @services
     Scenario: A shuffle that fails

@@ -140,7 +140,9 @@ public actor OrderingSessions {
     /// If an order is still being worked out, this waits for it. If a newer
     /// `start` interrupts it, it waits for that too, so what a refresh was asked
     /// to notice is never lost.
-    public func refresh(_ reason: OrderingRefresh) async throws -> OrderingUpdate? {
+    public func refresh(
+        _ reason: OrderingRefresh, of population: Population
+    ) async throws -> OrderingUpdate? {
         lastRequest += 1
         let request = lastRequest
         while true {
@@ -172,10 +174,15 @@ public actor OrderingSessions {
 
     /// Ends the session, for example because the view now shows another sort
     /// order. An unfinished request throws `CancellationError`.
-    public func close() {
+    @discardableResult
+    public func close() -> Int {
         running?.task.cancel()
         current = nil
+        return lastRevision
     }
+
+    /// Gives up the session that is being worked out. Not implemented yet.
+    public func cancel() {}
 
     // MARK: State
 

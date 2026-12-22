@@ -108,9 +108,8 @@ struct Bench {
         let catalog = try CatalogDatabase(path: path)
         let indexer = try SyntheticCatalog(path: path)
         let sessions = sessions(catalog)
-        _ = try await sessions.start(
-            Population(folderID: 1, includesSubfolders: true),
-            configuration: .stratified(by: .folder))
+        let library = Population(folderID: 1, includesSubfolders: true)
+        _ = try await sessions.start(library, configuration: .stratified(by: .folder))
         var seed = UInt64(count)
         func times(_ reason: OrderingRefresh, adding photos: Int) async throws -> String {
             var times: [Double] = []
@@ -120,7 +119,7 @@ struct Bench {
                     try indexer.add(photos, to: 3, seed: seed)
                 }
                 times.append(milliseconds(try await clock.measure {
-                    _ = try await sessions.refresh(reason)
+                    _ = try await sessions.refresh(reason, of: library)
                 }))
             }
             return String(format: "%.1f", median(times))

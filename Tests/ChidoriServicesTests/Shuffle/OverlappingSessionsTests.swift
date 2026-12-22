@@ -29,7 +29,7 @@ struct OverlappingSessionsTests {
     }
 
     private func refresh(_ reason: OrderingRefresh) -> Task<OrderingUpdate?, any Error> {
-        Task { try await sessions.refresh(reason) }
+        Task { try await sessions.refresh(reason, of: library.own) }
     }
 
     /// Starts a first session, whose read is number 1.
@@ -67,7 +67,7 @@ struct OverlappingSessionsTests {
         #expect(update.revision == 1)
         #expect(try storedSeed() == 1_000)
         gate.open()
-        #expect(try await sessions.refresh(.afterChanges)?.itemIDs == update.itemIDs)
+        #expect(try await sessions.refresh(.afterChanges, of: library.own)?.itemIDs == update.itemIDs)
     }
 
     @Test func theLastOfSeveralReshufflesCounts() async throws {
@@ -153,7 +153,7 @@ struct OverlappingSessionsTests {
         try await library.waitForRequest(3)
         gate.release(2)
         try await gate.waitForRead(3)
-        reshuffled.cancel()
+        await sessions.cancel()
         gate.open()
 
         await expectCanceled(reshuffled)
@@ -168,12 +168,12 @@ struct OverlappingSessionsTests {
         let before = try await startFirst()
         let reshuffled = start(seed: .new)
         try await gate.waitForRead(2)
-        reshuffled.cancel()
+        await sessions.cancel()
         gate.open()
 
         await expectCanceled(reshuffled)
         #expect(try storedSeed() == nil)
-        let update = try #require(try await sessions.refresh(.afterChanges))
+        let update = try #require(try await sessions.refresh(.afterChanges, of: library.own))
         #expect(update.itemIDs == before.itemIDs)
         #expect(update.revision == before.revision)
         // The seed that was given up isn't used later either.
@@ -189,7 +189,7 @@ struct OverlappingSessionsTests {
         gate.open()
 
         await #expect(throws: CancellationError.self) { _ = try await refreshed.value }
-        let update = try #require(try await sessions.refresh(.whileIndexing))
+        let update = try #require(try await sessions.refresh(.whileIndexing, of: library.own))
         #expect(update.itemIDs.count == before.itemIDs.count + 3)
     }
 
@@ -220,11 +220,47 @@ struct OverlappingSessionsTests {
         #expect(try storedSeed() == nil)
     }
 
-    @Test func theSeedOfACanceledReshuffleIsNotTakenOver() async throws {
+    /// The app cancels its old task before it starts a new one. That mustn't lose
+    /// the reshuffle, however far the old one got.
+    @Test(arguments: [true, false])
+    func cancelingTheOldTaskBeforeStartingKeepsTheNewSeed(hasStopped: Bool) async throws {
         let reshuffled = start(seed: .new)
         try await gate.waitForRead(1)
         reshuffled.cancel()
-        // The canceled one hasn't stopped yet.
+        if hasStopped {
+            gate.open()
+            await expectCanceled(reshuffled)
+            #expect(try storedSeed() == nil)
+        }
+        let stratified = start(library.whole, byFolder)
+        try await library.waitForRequest(2)
+        gate.open()
+
+        await expectCanceled(reshuffled)
+        #expect(try await stratified.value.session.seed.rawValue == 1_000)
+        #expect(try storedSeed() == 1_000)
+    }
+
+    @Test func aReshuffleCanceledBeforeItBeganStillGivesItsSeed() async throws {
+        gate.open()
+        let reshuffled = Task {
+            // Cancels itself, so that no timing is involved.
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await sessions.start(library.own, configuration: .uniform, seed: .new)
+        }
+        await expectCanceled(reshuffled)
+        #expect(try await start().value.session.seed.rawValue == 1_000)
+    }
+
+    @Test(arguments: [true, false])
+    func theSeedOfAReshuffleThatWasGivenUpIsNotTakenOver(hasStopped: Bool) async throws {
+        let reshuffled = start(seed: .new)
+        try await gate.waitForRead(1)
+        await sessions.cancel()
+        if hasStopped {
+            gate.open()
+            await expectCanceled(reshuffled)
+        }
         let next = start()
         try await library.waitForRequest(2)
         gate.open()
@@ -232,6 +268,33 @@ struct OverlappingSessionsTests {
         await expectCanceled(reshuffled)
         #expect(try await next.value.session.seed == ShuffleSeed(derivedFromFolder: library.trip.id))
         #expect(try storedSeed() == nil)
+    }
+
+    @Test func givingUpDoesNotEndARefresh() async throws {
+        let before = try await startFirst()
+        try library.add(3, to: library.trip)
+        let refreshed = refresh(.whileIndexing)
+        try await gate.waitForRead(2)
+        await sessions.cancel()
+        gate.open()
+
+        #expect(try await refreshed.value?.itemIDs.count == before.itemIDs.count + 3)
+        #expect(gate.startedCount == 2)
+    }
+
+    /// It was meant for the folder that was open before.
+    @Test func aRefreshThatWaitedForAnotherFolderDoesNothing() async throws {
+        _ = try await startFirst()
+        let other = start(Population(folderID: library.other.id))
+        try await gate.waitForRead(2)
+        let refreshed = refresh(.indexingEnded)
+        try await library.waitForRequest(3)
+        gate.open()
+
+        let shown = try await other.value
+        #expect(try await refreshed.value == nil)
+        #expect(gate.startedCount == 2)
+        #expect(shown.revision == 2)
     }
 
     /// Nothing is left to cancel then, but the order must not be shown anymore.
@@ -247,6 +310,9 @@ struct OverlappingSessionsTests {
 
         await expectCanceled(reshuffled)
         #expect(try await other.value.revision == 1)
+        // The reshuffle was complete, so its seed stays: Trip has the new order when
+        // it is opened again.
+        #expect(try storedSeed() == 1_000)
     }
 
     @Test func closingDuringARefreshThatFindsNothingEndsTheSession() async throws {
@@ -257,7 +323,7 @@ struct OverlappingSessionsTests {
         gate.open()
 
         #expect(try await refreshed.value == nil)
-        #expect(try await sessions.refresh(.afterChanges) == nil)
+        #expect(try await sessions.refresh(.afterChanges, of: library.own) == nil)
     }
 
     @Test func closingEndsWhatIsStillWorkedOut() async throws {
@@ -280,7 +346,7 @@ struct OverlappingSessionsTests {
         gate.open()
         _ = try await sessions.start(library.own, configuration: .uniform)
         try library.add(1, to: library.trip)
-        _ = try await sessions.refresh(.indexingEnded)
+        _ = try await sessions.refresh(.indexingEnded, of: library.own)
         #expect(library.gated.readsOnMainThread == [false, false, false])
     }
 }

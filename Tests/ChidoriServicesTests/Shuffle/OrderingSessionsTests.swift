@@ -92,7 +92,7 @@ func photosStayInPlaceWhileMoreAreIndexedAndAreBalancedAtTheEnd(isEmptyAtFirst: 
     var shown = first
     for (count, folder) in [(40, library.trip), (0, library.trip), (4, library.day), (30, library.trip)] {
         let added = try library.add(count, to: folder)
-        let update = try #require(try await library.sessions.refresh(.whileIndexing))
+        let update = try #require(try await library.sessions.refresh(.whileIndexing, of: library.whole))
         #expect(update.itemIDs.starts(with: shown.itemIDs))
         #expect(update.itemIDs.dropFirst(shown.itemIDs.count).sorted() == added)
         // Without new photos, there is nothing to show.
@@ -100,7 +100,7 @@ func photosStayInPlaceWhileMoreAreIndexedAndAreBalancedAtTheEnd(isEmptyAtFirst: 
         shown = update
     }
 
-    let end = try #require(try await library.sessions.refresh(.indexingEnded))
+    let end = try #require(try await library.sessions.refresh(.indexingEnded, of: library.whole))
     #expect(end.revision > shown.revision)
     #expect(end.itemIDs.sorted() == shown.itemIDs.sorted())
     #expect(end.itemIDs == (try await library.freshOrder(library.whole, byFolder)))
@@ -109,7 +109,7 @@ func photosStayInPlaceWhileMoreAreIndexedAndAreBalancedAtTheEnd(isEmptyAtFirst: 
     #expect(inDay.isSubset(of: end.itemIDs.prefix(8)))
 
     // Nothing was added since, so the end of another index run moves nothing.
-    let again = try #require(try await library.sessions.refresh(.indexingEnded))
+    let again = try #require(try await library.sessions.refresh(.indexingEnded, of: library.whole))
     #expect(again.revision == end.revision)
     #expect(again.itemIDs == end.itemIDs)
 }
@@ -125,11 +125,11 @@ func photosStayInPlaceWhileMoreAreIndexedAndAreBalancedAtTheEnd(isEmptyAtFirst: 
     try library.move(other[0], to: library.day)
     try library.move(trip[1], to: library.day)
 
-    let during = try #require(try await library.sessions.refresh(.whileIndexing))
+    let during = try #require(try await library.sessions.refresh(.whileIndexing, of: library.whole))
     #expect(during.itemIDs == first.itemIDs)
     #expect(during.revision == first.revision)
 
-    let end = try #require(try await library.sessions.refresh(.indexingEnded))
+    let end = try #require(try await library.sessions.refresh(.indexingEnded, of: library.whole))
     #expect(end.itemIDs.sorted() == (trip.dropFirst() + [other[0]]).sorted())
     #expect(end.itemIDs == (try await library.freshOrder(library.whole, byFolder)))
 }
@@ -145,16 +145,16 @@ func photosStayInPlaceWhileMoreAreIndexedAndAreBalancedAtTheEnd(isEmptyAtFirst: 
     try library.catalog.markMediaItemsMissing(ids: [trip[2]])
     _ = try library.catalog.setMediaItemColorLabels(ids: [trip[3]], label: .red)
 
-    let second = try #require(try await library.sessions.refresh(.afterChanges))
+    let second = try #require(try await library.sessions.refresh(.afterChanges, of: library.whole))
     #expect(second.itemIDs == first.itemIDs.filter { $0 != trip[0] } + [other[0]])
     #expect(second.revision > first.revision)
 
     // A photo that comes back is new to this order.
     try library.move(trip[0], to: library.trip)
-    let third = try #require(try await library.sessions.refresh(.afterChanges))
+    let third = try #require(try await library.sessions.refresh(.afterChanges, of: library.whole))
     #expect(third.itemIDs == second.itemIDs + [trip[0]])
 
-    let same = try #require(try await library.sessions.refresh(.afterChanges))
+    let same = try #require(try await library.sessions.refresh(.afterChanges, of: library.whole))
     #expect(same.revision == third.revision)
 }
 
@@ -166,7 +166,7 @@ func photosStayInPlaceWhileMoreAreIndexedAndAreBalancedAtTheEnd(isEmptyAtFirst: 
     try library.move(trip[0], to: library.other)
     try library.catalog.markMediaItemsMissing(ids: [trip[1]])
 
-    let end = try #require(try await library.sessions.refresh(.indexingEnded))
+    let end = try #require(try await library.sessions.refresh(.indexingEnded, of: library.whole))
 
     #expect(end.itemIDs == first.itemIDs.filter { $0 != trip[0] })
     // Opened again, the missing one is at the end.
@@ -177,12 +177,16 @@ func photosStayInPlaceWhileMoreAreIndexedAndAreBalancedAtTheEnd(isEmptyAtFirst: 
     let library = try ShuffledLibrary()
     try library.add(5, to: library.trip)
     for reason in [OrderingRefresh.whileIndexing, .afterChanges, .indexingEnded] {
-        #expect(try await library.sessions.refresh(reason) == nil)
+        #expect(try await library.sessions.refresh(reason, of: library.whole) == nil)
     }
 
-    _ = try await library.sessions.start(library.own, configuration: .uniform)
-    await library.sessions.close()
-    #expect(try await library.sessions.refresh(.afterChanges) == nil)
+    let shown = try await library.sessions.start(library.own, configuration: .uniform)
+    let closed = await library.sessions.close()
+    #expect(try await library.sessions.refresh(.afterChanges, of: library.own) == nil)
+    // A result from before that arrives late is older than the end of the session,
+    // and a new session is newer.
+    #expect(closed > shown.revision)
+    #expect(try await library.sessions.start(library.own, configuration: .uniform).revision > closed)
 }
 
 @Test func aShuffleThatFailsLeavesTheOneShown() async throws {
@@ -191,15 +195,58 @@ func photosStayInPlaceWhileMoreAreIndexedAndAreBalancedAtTheEnd(isEmptyAtFirst: 
     let first = try await library.sessions.start(library.whole, configuration: .uniform)
     try library.catalog.putFolder(library.trip.id, inside: library.day.id)
 
-    await #expect(throws: ShuffleError.folderCycle(library.trip.id)) {
-        _ = try await library.sessions.start(library.whole, configuration: .hierarchical(), seed: .new)
-    }
     await #expect(throws: CatalogError.folderNotFound(99)) {
         _ = try await library.sessions.start(Population(folderID: 99), configuration: .uniform)
     }
+    await #expect(throws: ShuffleError.folderCycle(library.trip.id)) {
+        _ = try await library.sessions.start(library.whole, configuration: .hierarchical(), seed: .new)
+    }
 
     #expect(try library.catalog.shuffleSeed(ofFolder: library.trip.id) == nil)
-    let update = try #require(try await library.sessions.refresh(.afterChanges))
+    let update = try #require(try await library.sessions.refresh(.afterChanges, of: library.whole))
     #expect(update.itemIDs == first.itemIDs)
     #expect(update.revision == first.revision)
+    // The seed of the one that failed isn't used later either.
+    #expect(try await library.sessions.start(library.own, configuration: .uniform)
+        .session.seed == first.session.seed)
+}
+
+@Test func photosFromARescanDontMakeTheNextIndexRunMoveTheOthers() async throws {
+    let library = try ShuffledLibrary()
+    try library.add(30, to: library.trip)
+    try library.add(30, to: library.day)
+    let first = try await library.sessions.start(library.whole, configuration: byFolder)
+    let found = try library.add(1, to: library.day)
+    let rescanned = try #require(
+        try await library.sessions.refresh(.afterChanges, of: library.whole))
+    #expect(rescanned.itemIDs == first.itemIDs + found)
+
+    // The run finds nothing new.
+    let during = try await library.sessions.refresh(.whileIndexing, of: library.whole)
+    #expect(during?.revision == rescanned.revision)
+    let end = try #require(try await library.sessions.refresh(.indexingEnded, of: library.whole))
+    #expect(end.itemIDs == rescanned.itemIDs)
+    #expect(end.revision == rescanned.revision)
+
+    // The next one does, and then everything is balanced.
+    try library.add(1, to: library.trip)
+    let balanced = try #require(
+        try await library.sessions.refresh(.indexingEnded, of: library.whole))
+    #expect(balanced.itemIDs == (try await library.freshOrder(library.whole, byFolder)))
+}
+
+@Test func aRefreshForAnotherViewDoesNothing() async throws {
+    let library = try ShuffledLibrary()
+    try library.add(5, to: library.trip)
+    let shown = try await library.sessions.start(library.whole, configuration: byFolder)
+    try library.add(3, to: library.trip)
+
+    for population in [library.own, Population(folderID: library.other.id)] {
+        #expect(try await library.sessions.refresh(.indexingEnded, of: population) == nil)
+    }
+
+    // The change is still there to be found.
+    let update = try #require(try await library.sessions.refresh(.whileIndexing, of: library.whole))
+    #expect(update.revision == shown.revision + 1)
+    #expect(update.itemIDs.starts(with: shown.itemIDs))
 }

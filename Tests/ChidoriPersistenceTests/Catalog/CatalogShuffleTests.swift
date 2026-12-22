@@ -98,3 +98,76 @@ func aReadNoticesThatItsTaskWasCanceled(inMemory: Bool) async throws {
     }
     await #expect(throws: CancellationError.self) { _ = try await read.value }
 }
+
+/// A snapshot relies on this instead of checking millions of IDs again.
+@Test func anItemWithAnImpossibleIDIsReportedAsDamage() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try insertMediaItem(db)
+        try db.execute(sql: "UPDATE media_items SET id = -1")
+    }
+    let population = Population(folderID: 1)
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.shuffleInput(of: population, for: .uniform, checkCancellation: {})
+    }
+    #expect(throws: CatalogError.invalidStoredData) {
+        _ = try database.itemIDs(of: population, newerThan: nil, checkCancellation: {})
+    }
+}
+
+/// Otherwise a refresh would skip the photo for good, because it only looks
+/// above the newest ID.
+@Test func aPhotoIndexedDuringAReadCountsAsNewAfterwards() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-write-during-read-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    // Only a catalog in a file can be written while it is read.
+    let database = try CatalogDatabase(path: directory.appendingPathComponent("catalog.sqlite").path)
+    let writes = LockedCount()
+    /// Adds a photo, on a thread of its own because this one is busy reading.
+    let addPhoto: @Sendable () -> Void = {
+        let finished = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            let number = writes.next()
+            try? database.write { db in
+                try insertMediaItem(db, displayName: "\(number)", canonicalName: "\(number)")
+            }
+            finished.signal()
+        }
+        #expect(finished.wait(timeout: .now() + 5) == .success)
+    }
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+    }
+    addPhoto()
+    let population = Population(folderID: 1)
+
+    // The check for cancellation runs after the first photo was found.
+    let ids = try database.itemIDs(of: population, newerThan: nil, checkCancellation: addPhoto)
+    #expect(ids == PopulationItemIDs(itemIDs: [1], lastItemID: 1))
+    #expect(try database.itemIDs(of: population, newerThan: 1, checkCancellation: {}).itemIDs == [2])
+
+    var isFirstCheck = true
+    let read = try database.shuffleInput(of: population, for: .uniform) {
+        if isFirstCheck { addPhoto() }
+        isFirstCheck = false
+    }
+    #expect(read.lastItemID == 2)
+    #expect(try Shuffle.order(of: read.input, by: .uniform, seed: ShuffleSeed(rawValue: 1)).sorted() == [1, 2])
+}
+
+private final class LockedCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func next() -> Int {
+        lock.withLock {
+            count += 1
+            return count
+        }
+    }
+}
