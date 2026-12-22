@@ -43,6 +43,11 @@ import ChidoriServices
     #expect(failed?.failedFolders.count == 2)
     #expect(failed?.activeJob == nil)
 
+    let conflicts = PreviewFixtures.nameConflicts()
+    #expect(conflicts.count == 3)
+    #expect(PreviewFixtures.makeFailedFoldersModel(nameConflicts: conflicts)
+        .currentSnapshot?.coverage?.nameConflicts == conflicts)
+
     let errors = PreviewFixtures.makeErrorModel()
     #expect(errors.browserError == .loadFailed)
     #expect(errors.labelError == .failed)

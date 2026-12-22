@@ -66,7 +66,7 @@ extension FolderFailure {
             self = .permissionDenied
         case IndexingError.fileSystemFailure(_, .timedOut):
             self = .timedOut
-        case IndexingError.fileSystemFailure, CatalogError.pathCollision:
+        case IndexingError.fileSystemFailure:
             self = .unreadable
         default:
             return nil

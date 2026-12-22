@@ -202,3 +202,27 @@ private func draft(size: Int64) throws -> MediaItemDraft {
         }
     }
 }
+
+/// The window reads the pairs whenever it refreshes, so this mustn't read every
+/// photo in the library.
+@Test func nameConflictsAreFoundThroughAnIndex() throws {
+    let database = try makeLibrary()
+    let plan = try database.read { db in
+        try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + CatalogDatabase.nameConflictsSQL)
+            .map { $0["detail"] as String }
+    }
+    #expect(plan.contains { $0.contains("idx_media_items_other_name") }, "\(plan)")
+}
+
+/// SQLite must start at the folder. Starting at the items would read them all.
+@Test func newFolderSpellingFindsItsItemsThroughAnIndex() throws {
+    let database = try makeLibrary()
+    for sql in [CatalogDatabase.pathsBelowSQL, CatalogDatabase.respellItemsSQL] {
+        let plan = try database.read { db in
+            try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql, arguments: [1])
+                .map { $0["detail"] as String }
+        }
+        #expect(!plan.isEmpty)
+        #expect(!plan.contains { $0.hasPrefix("SCAN media_items") || $0.hasPrefix("SCAN folders") }, "\(plan)")
+    }
+}

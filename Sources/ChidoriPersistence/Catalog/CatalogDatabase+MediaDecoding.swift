@@ -5,6 +5,14 @@ import ChidoriServices
 
 /// Stored media item decoding shared by catalog media extensions.
 extension CatalogDatabase {
+    /// The columns `decodeMediaItem` needs, for the `SELECT` of every item query.
+    static let mediaItemColumns = """
+        id, volume_id, folder_id, kind, display_name, display_path,
+        canonical_key, random_key, capture_date, width, height,
+        orientation, duration_ms, codec, file_size, modified_at,
+        date_added, quick_hash, is_missing, is_provisional, color_label, other_name
+        """
+
     /// Validates and decodes one stored media item row.
     static func decodeMediaItem(_ row: Row) throws -> MediaItem {
         let id: Int64 = row["id"]
@@ -142,7 +150,8 @@ extension CatalogDatabase {
                 contentFingerprint: fingerprint,
                 isMissing: isMissingRaw == 1,
                 isProvisional: isProvisionalRaw == 1,
-                colorLabel: colorLabel
+                colorLabel: colorLabel,
+                otherName: row["other_name"]
             )
         } catch {
             throw CatalogError.invalidStoredData

@@ -28,6 +28,9 @@ public struct MediaItem: Hashable, Sendable {
     public let isMissing: Bool
     public let isProvisional: Bool
     public private(set) var colorLabel: Label?
+    /// A second name for this file in its folder's last listing, which differs
+    /// only by case or Unicode form. Nil if there was just one.
+    public let otherName: String?
 
     public init(
         id: Int64,
@@ -43,7 +46,8 @@ public struct MediaItem: Hashable, Sendable {
         contentFingerprint: ContentFingerprint?,
         isMissing: Bool = false,
         isProvisional: Bool = false,
-        colorLabel: Label? = nil
+        colorLabel: Label? = nil,
+        otherName: String? = nil
     ) throws {
         guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0 else {
             throw CatalogError.invalidMediaItem
@@ -72,6 +76,7 @@ public struct MediaItem: Hashable, Sendable {
         self.isMissing = isMissing
         self.isProvisional = isProvisional
         self.colorLabel = colorLabel
+        self.otherName = otherName
     }
 
     /// Returns a copy carrying the supplied color label; nil clears it.
@@ -81,11 +86,19 @@ public struct MediaItem: Hashable, Sendable {
         return copy
     }
 
+    /// Whether a listing that shows `path` and `otherName` would change nothing
+    /// about this file's names. Unlike `==`, it tells Unicode forms apart.
+    public func isListed(as path: RelativePath, otherName: String?) -> Bool {
+        self.path.hasSameDisplaySpelling(as: path)
+            && RelativePath.isSameSpelling(self.otherName, otherName)
+    }
+
     /// Whether `other` describes the same unchanged file, so a thumbnail of one
     /// also fits the other. Catalog details that say nothing about the file,
-    /// such as a color label or a fingerprint computed later, may differ.
+    /// such as a color label or a fingerprint computed later, may differ. So may
+    /// the spelling of the name, because it is still the same path.
     public func isSameFile(as other: MediaItem) -> Bool {
-        path == other.path
+        path.canonicalKey == other.path.canonicalKey
             && fileSize == other.fileSize
             && modifiedAt == other.modifiedAt
             && kind == other.kind

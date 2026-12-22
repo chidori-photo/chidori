@@ -357,12 +357,14 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         volumeID: Int64,
         parentID: Int64?,
         path: RelativePath,
+        otherName: String?,
         indexState: IndexState
     ) throws -> Folder {
         try base.upsertFolder(
             volumeID: volumeID,
             parentID: parentID,
             path: path,
+            otherName: otherName,
             indexState: indexState
         )
     }
@@ -456,6 +458,10 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
         foldersCalls += 1
         lock.unlock()
         return try base.folders()
+    }
+
+    func childFolders(parentID: Int64) throws -> [Folder] {
+        try base.childFolders(parentID: parentID)
     }
 
     func folderIndexStateCounts() throws -> [IndexState: Int] {

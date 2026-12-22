@@ -1,3 +1,5 @@
+// Covers features/browsing/id-snapshot.feature, and an open folder's new name in
+// features/indexing/name-conflicts.feature.
 import AppKit
 import Foundation
 import Testing
@@ -213,4 +215,27 @@ private func withFailingMediaLookups(
     )
     #expect(coordinator.selectedIndexPath == IndexPath(item: 3, section: 0))
     coordinator.tearDown()
+}
+
+/// The folder's name got a new spelling, but the window hasn't refreshed yet.
+@MainActor
+@Test func scrollingLoadsItemsOfAFolderThatGotANewSpelling() async throws {
+    let (environment, folder, directory) = try await indexedFiveItemFolder()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = AppModel(openEnvironment: { environment })
+    await model.start()
+    await model.selectFolder(folder.id)
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    let catalog = try #require(environment.catalogStore as? any CatalogWriter)
+    _ = try catalog.upsertFolder(
+        volumeID: folder.volumeID,
+        parentID: folder.parentID,
+        path: try RelativePath("Library/PHOTOS"),
+        indexState: .notIndexed
+    )
+
+    model.loadItemsIfNeeded(ids: [ids[2]])
+    await waitUntil { model.folderContents?.items.count == 3 || !model.unavailableItemIDs.isEmpty }
+    #expect(model.folderContents?.items.last?.path.displayPath == "Library/PHOTOS/c.jpg")
+    #expect(model.unavailableItemIDs.isEmpty)
 }

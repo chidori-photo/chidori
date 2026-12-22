@@ -20,6 +20,9 @@ public protocol CatalogStore: Sendable {
     func folderIndexStateCounts() throws -> [IndexState: Int]
     /// Returns the folders that couldn't be read and aren't missing, in path order.
     func failedFolders() throws -> [Folder]
+    /// Returns the folders and files that aren't missing and whose last listing
+    /// also showed them in another spelling, in path order.
+    func nameConflicts() throws -> [NameConflict]
     /// Returns media items in a folder ordered by stable catalog ID.
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem]
     /// Returns item IDs in a folder ordered by canonical path then ID.
@@ -54,6 +57,21 @@ public extension CatalogStore {
         try folders()
             .filter { $0.failure != nil && !$0.isMissing }
             .sorted { $0.path.canonicalKey < $1.path.canonicalKey }
+    }
+
+    func nameConflicts() throws -> [NameConflict] {
+        var conflicts: [NameConflict] = []
+        for folder in try folders() {
+            if let otherName = folder.otherName, !folder.isMissing {
+                conflicts.append(NameConflict(kind: .folder, path: folder.path, otherName: otherName))
+            }
+            for item in try mediaItems(inFolder: folder.id) where !item.isMissing {
+                if let otherName = item.otherName {
+                    conflicts.append(NameConflict(kind: .file, path: item.path, otherName: otherName))
+                }
+            }
+        }
+        return conflicts.sorted { $0.path.canonicalKey < $1.path.canonicalKey }
     }
 
     func presentItemPath(
@@ -169,15 +187,23 @@ public protocol CatalogWriter: Sendable {
     /// keeps its state, except that one found `notIndexed` by an index job
     /// (`indexState` is `.indexing`) is indexed too, unless it failed or is
     /// missing.
+    ///
+    /// `path` and `otherName` are the names in the parent's listing. If the
+    /// folder is known in another spelling, it takes over the new one, and so do
+    /// the paths of all folders and items below it, in the same transaction.
     func upsertFolder(
         volumeID: Int64,
         parentID: Int64?,
         path: RelativePath,
+        otherName: String?,
         indexState: IndexState
     ) throws -> Folder
-    /// Upserts a batch of indexed media item drafts, preserving identity on known paths.
+    /// Upserts a batch of indexed media item drafts, preserving identity on known
+    /// paths, which take over the draft's spelling. One batch must not spell the
+    /// same path in two ways.
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws
-    /// Marks existing items missing in one transaction; unknown IDs fail.
+    /// Marks existing items missing in one transaction and forgets their second
+    /// names; unknown IDs fail.
     func markMediaItemsMissing(ids: [Int64]) throws
     /// Replaces a missing item's path/state/metadata with a validated present item.
     func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem
@@ -209,6 +235,24 @@ public struct RandomKeyAssignment: Hashable, Sendable {
 }
 
 public extension CatalogWriter {
+    /// Registers a folder that has only one name in its parent's listing.
+    /// Protocol requirements can't have default arguments, so this overload
+    /// stands in for `otherName: nil`.
+    func upsertFolder(
+        volumeID: Int64,
+        parentID: Int64?,
+        path: RelativePath,
+        indexState: IndexState
+    ) throws -> Folder {
+        try upsertFolder(
+            volumeID: volumeID,
+            parentID: parentID,
+            path: path,
+            otherName: nil,
+            indexState: indexState
+        )
+    }
+
     /// Sets or clears one media item's color label.
     func setMediaItemColorLabel(itemID: Int64, label: Label?) throws -> MediaItem {
         guard let item = try setMediaItemColorLabels(ids: [itemID], label: label).first else {

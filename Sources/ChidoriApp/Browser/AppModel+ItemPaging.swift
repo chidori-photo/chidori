@@ -200,7 +200,9 @@ extension AppModel {
             let validFetched = fetched.filter {
                 requested.contains($0.id)
                     && $0.folderID == folderID
-                    && $0.path.isDirectChild(of: current.folder.path)
+                    // The folder's name may have a new spelling since it was
+                    // opened. Its items still belong to it.
+                    && $0.path.isInside(current.folder.path)
             }
             let foundIDs = Set(validFetched.map(\.id))
             self.unavailableItemIDs.subtract(foundIDs)

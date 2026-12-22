@@ -1,3 +1,4 @@
+// Covers adoption in features/indexing/media-missing-state.feature.
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -185,30 +186,22 @@ private func assertProvisionalSpellingContract(_ catalog: any CatalogStore & Cat
         dateAdded: missing.dateAdded,
         contentFingerprint: nil
     )
-    #expect(throws: CatalogError.pathCollision(
-        volumeID: root.volumeID,
-        canonicalKey: "library/case.jpg"
-    )) {
-        _ = try catalog.applyRenameMoveAdoptions(
-            markingMissingIDs: [],
-            adoptions: [
-                RenameMoveAdoption(
-                    item: differentSpelling,
-                    removeProvisionalID: provisional.id
-                ),
-            ]
-        )
-    }
-    let unchanged = try catalog.mediaItems(inFolder: root.id)
-    #expect(unchanged.count == 2)
-    #expect(unchanged.first(where: { $0.id == provisional.id })?.isProvisional == true)
-    #expect(unchanged.first(where: { $0.id == missing.id })?.isMissing == true)
+    _ = try catalog.applyRenameMoveAdoptions(
+        markingMissingIDs: [],
+        adoptions: [
+            RenameMoveAdoption(item: differentSpelling, removeProvisionalID: provisional.id),
+        ]
+    )
+    let items = try catalog.mediaItems(inFolder: root.id)
+    #expect(items.map(\.id) == [missing.id])
+    #expect(items.first?.path.displayPath == "Library/case.jpg")
+    #expect(items.first?.isMissing == false)
 }
 
-@Test func fakeCatalogRejectsProvisionalSpellingCollision() throws {
+@Test func fakeCatalogAdoptsOverAProvisionalItemInAnotherSpelling() throws {
     try assertProvisionalSpellingContract(FakeCatalog())
 }
 
-@Test func grdbCatalogRejectsProvisionalSpellingCollision() throws {
+@Test func grdbCatalogAdoptsOverAProvisionalItemInAnotherSpelling() throws {
     try assertProvisionalSpellingContract(try CatalogDatabase(path: ":memory:"))
 }

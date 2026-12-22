@@ -172,7 +172,7 @@ extension AppModel {
         using environment: AppEnvironment
     ) async {
         var refresh: BrowserRefresh = []
-        if report.subfoldersAdded {
+        if report.subfoldersChanged {
             refresh.insert(.folderList)
         }
         // A folder the user has since left is read again when it is reopened.

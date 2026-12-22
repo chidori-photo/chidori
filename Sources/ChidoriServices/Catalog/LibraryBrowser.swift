@@ -196,8 +196,9 @@ public struct GetFolderContentsPage: Sendable {
         )
         let pageIDs = Array(result.snapshot.itemIDs.prefix(pageSize))
         let items = try GetMediaItems(store: store).execute(ids: pageIDs).filter {
+            // The folder's name may get a new spelling between these reads.
             $0.folderID == result.folder.id
-                && $0.path.isDirectChild(of: result.folder.path)
+                && $0.path.isInside(result.folder.path)
         }
         return FolderContents(
             folder: result.folder,
