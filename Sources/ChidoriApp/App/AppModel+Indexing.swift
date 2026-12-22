@@ -110,6 +110,8 @@ extension AppModel {
         activeIndexTask?.cancel()
     }
 
+    func dismissFinishedIndexing() {}
+
     /// Removes the indexing message at the user's request.
     func dismissIndexingError() {
         indexingError = nil

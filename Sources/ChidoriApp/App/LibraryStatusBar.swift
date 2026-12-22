@@ -23,7 +23,8 @@ struct LibraryStatus: Equatable {
         coverage: IndexCoverage,
         volume: VolumeAvailability,
         isIndexing: Bool,
-        isRescanning: Bool
+        isRescanning: Bool,
+        progress: IndexProgress? = nil
     ) {
         let job = coverage.activeJob
         let coverageText = LibrarySummaryText.coverageText(coverage)

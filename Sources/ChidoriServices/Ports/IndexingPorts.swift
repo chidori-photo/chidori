@@ -78,11 +78,20 @@ extension FolderFailure {
 public struct IndexingReport: Equatable, Sendable {
     public let jobID: Int64
     public let processedFolderCount: Int
+    /// Every stored file, including unsupported ones.
     public let indexedMediaCount: Int
+    /// Only the photos and videos among them.
+    public let photoAndVideoCount: Int
 
-    public init(jobID: Int64, processedFolderCount: Int, indexedMediaCount: Int) {
+    public init(
+        jobID: Int64,
+        processedFolderCount: Int,
+        indexedMediaCount: Int,
+        photoAndVideoCount: Int
+    ) {
         self.jobID = jobID
         self.processedFolderCount = processedFolderCount
         self.indexedMediaCount = indexedMediaCount
+        self.photoAndVideoCount = photoAndVideoCount
     }
 }

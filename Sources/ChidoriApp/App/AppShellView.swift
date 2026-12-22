@@ -153,6 +153,14 @@ enum LibrarySummaryText {
         "Indexed \(coverage.indexedFolderCount) · Indexing \(coverage.indexingFolderCount) · Stale \(coverage.staleFolderCount) · Not indexed \(coverage.notIndexedFolderCount) · Remaining \(coverage.remainingFolderCount)"
     }
 
+    static func progressText(_ progress: IndexProgress) -> String {
+        ""
+    }
+
+    static func finishedText(_ report: IndexingReport) -> String {
+        ""
+    }
+
     /// Shown instead of the contents of a folder that isn't indexed.
     static func notIndexedText(isRoot: Bool) -> String {
         isRoot

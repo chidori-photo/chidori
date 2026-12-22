@@ -12,6 +12,28 @@ Feature: Start and control indexing
     And its details show indexed, indexing and not-indexed folders
 
   @ui
+  Scenario: I can see how far indexing is
+    Given I chose a group of folders to index
+    When indexing runs
+    Then the status bar shows how many of this job's folders are done
+    And the number of photos and videos keeps growing, also inside a large folder
+    And folders outside the group aren't counted
+
+  @ui
+  Scenario: I can tell when indexing is done
+    Given indexing runs
+    When it finishes
+    Then the status bar says so, with the number of folders, photos and videos
+    And VoiceOver reads it
+    And it stays until I dismiss it or index something else
+
+  @ui
+  Scenario: Pausing isn't shown as done
+    Given indexing runs
+    When I pause it
+    Then the status bar says that it is paused, not that it is done
+
+  @ui
   Scenario: The photos keep the window
     Given indexing is idle, running or paused
     When I look at the window

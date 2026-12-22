@@ -56,6 +56,33 @@ private func status(
     #expect(paused.text == "Partial coverage: 2 of 3 folders indexed, indexing paused")
 }
 
+@Test func runningStatusCountsTheJobInsteadOfTheLibrary() throws {
+    let running = LibraryStatus(
+        coverage: try coverage(indexed: 2, notIndexed: 900, job: .running),
+        volume: .available,
+        isIndexing: true,
+        isRescanning: false,
+        progress: IndexProgress(finishedFolderCount: 12, foundFolderCount: 40, mediaCount: 8_200)
+    )
+    #expect(running.text == "Indexing: 12 of 40 folders done, \(8_200.formatted()) photos and videos so far")
+    #expect(running.controls == [.pause])
+}
+
+@Test func finishedTextNamesWhatWasIndexed() {
+    func text(_ folders: Int, _ media: Int) -> String {
+        LibrarySummaryText.finishedText(IndexingReport(
+            jobID: 1,
+            processedFolderCount: folders,
+            indexedMediaCount: media,
+            photoAndVideoCount: media
+        ))
+    }
+    #expect(text(40, 52_310)
+        == "Indexing is done: 40 folders with \(52_310.formatted()) photos and videos.")
+    #expect(text(1, 1) == "Indexing is done: 1 folder with 1 photo or video.")
+    #expect(text(2, 0) == "Indexing is done: 2 folders without photos or videos.")
+}
+
 @Test func checkingForChangesKeepsTheCoverageAndTheButtons() throws {
     let idle = status(try coverage())
     let rescanning = status(try coverage(), isRescanning: true)

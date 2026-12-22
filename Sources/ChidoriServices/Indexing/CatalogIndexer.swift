@@ -119,6 +119,9 @@ public actor CatalogIndexer {
     /// The only run or rescan that may write, or nil when none is active.
     private(set) var currentRun: RunToken?
 
+    /// How far the running index job is, or nil when none runs.
+    public private(set) var progress: IndexProgress?
+
     /// Creates an indexer with injected I/O, clock and deterministic random seed.
     ///
     /// `randomSeed` seeds SplitMix64 for new item random keys; existing items
@@ -358,7 +361,8 @@ public actor CatalogIndexer {
             return IndexingReport(
                 jobID: completed.id,
                 processedFolderCount: processedFolders,
-                indexedMediaCount: mediaCount
+                indexedMediaCount: mediaCount,
+                photoAndVideoCount: 0
             )
         } catch {
             // After losing its token, this run's error no longer matters, and
