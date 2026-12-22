@@ -54,8 +54,10 @@ extension AppModel {
                 return "That volume isn't mounted. Mount it in Finder, then choose the folders again."
             case .folderLocation(.volumeRootSelected), .folderLocation(.invalidFolderPath), .invalidSelection:
                 return "Choose folders inside the root folder, not the root folder or volume itself."
-            case .notUnderRoot, .folderMissing:
+            case .notUnderRoot:
                 return "That folder isn't inside the root folder. Choose folders inside it."
+            case .folderMissing:
+                return "That folder is marked as missing. Use Check for Changes to find it again, then choose it."
             case .volumeMismatch:
                 return "That folder is on a different volume. Choose folders on the same volume as the root folder."
             case .folderLocation(.unsupportedVolume):

@@ -180,8 +180,10 @@ extension AppModel {
                 return .volumeMismatch
             case .notUnderRoot:
                 return .notUnderRoot
-            case .noFoldersSelected, .rootFolderSelected, .folderMissing:
+            case .noFoldersSelected, .rootFolderSelected:
                 return .invalidSelection
+            case .folderMissing:
+                return .folderMissing
             }
         }
         if let indexing = error as? IndexingError {

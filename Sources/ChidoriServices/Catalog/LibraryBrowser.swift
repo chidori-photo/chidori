@@ -14,7 +14,8 @@ public struct LibraryFolderRow: Equatable, Sendable {
 /// Use case: list the known folder tree parent-first for browsing.
 ///
 /// Rows are ordered root first, then children by canonical path at each level,
-/// with each row's depth for indentation. Corrupt, duplicate, orphaned or
+/// with each row's depth for indentation. A missing folder is left out unless it
+/// or something inside it has a color label or items. Corrupt, duplicate, orphaned or
 /// cyclic stored trees throw `CatalogError.invalidStoredData`.
 public struct GetLibraryFolders: Sendable {
     private let store: any CatalogStore
@@ -86,7 +87,26 @@ public struct GetLibraryFolders: Sendable {
         guard rows.count == folders.count else {
             throw CatalogError.invalidStoredData
         }
-        return rows
+        return try removingForgottenFolders(from: rows)
+    }
+
+    /// Leaves out missing folders that hold nothing worth keeping. Everything
+    /// inside a missing folder is missing too.
+    private func removingForgottenFolders(from rows: [LibraryFolderRow]) throws -> [LibraryFolderRow] {
+        guard rows.contains(where: \.folder.isMissing) else {
+            return rows
+        }
+        // Going backward reaches every folder before its parent.
+        var kept = try store.missingFolderIDsWithItems()
+        for row in rows.reversed() where row.folder.isMissing {
+            if row.folder.colorLabel != nil {
+                kept.insert(row.folder.id)
+            }
+            if kept.contains(row.folder.id), let parentID = row.folder.parentID {
+                kept.insert(parentID)
+            }
+        }
+        return rows.filter { !$0.folder.isMissing || kept.contains($0.folder.id) }
     }
 }
 
