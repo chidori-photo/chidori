@@ -20,6 +20,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     private var listingErrors: [String: FileSystemError] = [:]
     private var lookupErrors: [String: FileSystemError] = [:]
     private var isConnected = true
+    private var captureDates: [String: Int64?] = [:]
     private var lookedUp: [String] = []
     private var listed: [String] = []
     private var afterListing: (@Sendable (String) -> Void)?
@@ -42,6 +43,11 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
 
     func addFile(_ path: String, size: Int64 = 100, modified: Int64 = 1_000, content: Character = "a") {
         lock.withLock { nodes[path] = .file(size: size, modified: modified, content: content) }
+    }
+
+    /// Sets the capture date that metadata reads return for one file.
+    func setCaptureDate(_ date: Int64?, of path: String) {
+        lock.withLock { captureDates[path] = date }
     }
 
     /// Deletes a file, or a folder with everything inside it.
@@ -171,7 +177,9 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         guard case .file = node(path) else {
             throw ImageDecodingError.unreadable
         }
-        return try PhotoMetadata(captureDate: 100, width: 100, height: 50, orientation: .up)
+        let relativePath = relative(path)
+        let captureDate = lock.withLock { captureDates[relativePath] ?? 100 }
+        return try PhotoMetadata(captureDate: captureDate, width: 100, height: 50, orientation: .up)
     }
 
     func videoMetadata(atPath path: String) throws -> VideoMetadata {

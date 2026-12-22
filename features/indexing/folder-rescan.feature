@@ -104,3 +104,67 @@ Feature: Folder rescan for external changes
       | answers        | result                                          |
       | still answers  | the rescan finishes and updates the other files |
       | doesn't answer | I see that the volume disconnected              |
+
+  @services
+  Scenario: A file moved between folders keeps its identity whichever folder is rescanned first
+    Given two indexed folders, each with a labeled and fingerprinted photo
+    When one photo is moved to the other folder outside chidori
+    And I rescan the source folder and then the destination folder for scheduled work
+    Then the photo in the destination folder keeps its ID, color label and date added
+    And the same holds when I rescan the destination folder before the source folder
+
+  @services
+  Scenario: A file moved into a folder indexed later keeps its identity
+    Given an indexed folder with a labeled and fingerprinted photo
+    And an unindexed folder
+    When the photo is moved to the unindexed folder
+    And the folder is rescanned, then the new folder is indexed and rescanned for scheduled work
+    Then the photo keeps its ID, color label and date added
+
+  @services
+  Scenario: An ambiguous move between duplicates is never matched
+    Given two missing items and two new paths with the same content fingerprint in another folder
+    When the folders are rescanned for scheduled work
+    Then neither missing item is adopted
+    And both new paths become distinct ordinary items
+
+  @services
+  Scenario: Refilling an inbox under repeated camera names keeps each label with its photo
+    Given an indexed inbox with labeled and fingerprinted photos
+    And another indexed folder
+    When the old photos are moved to the other folder under the same names and new photos with the same names and other capture dates replace them
+    And the folders are rescanned for scheduled work
+    Then each label stays with the old photo in the other folder
+    And the new photos are separate items without those labels
+
+  @services
+  Scenario: A new item with its own label is never discarded
+    Given a missing item with a color label and a new path with the same content in another folder
+    And the new item already has another color label
+    When the folders are rescanned for scheduled work
+    Then both items stay with their labels
+    And when the new item is unlabeled the missing item takes over its path and keeps its ID
+
+  @services
+  Scenario: A replaced photo that goes missing is matched by its first fingerprint
+    Given a labeled photo with a fingerprint
+    When another photo replaces it under the same name
+    And it is rescanned, then the replacement disappears and the first photo appears elsewhere
+    And the folders are rescanned for scheduled work
+    Then the label follows the first photo to its new path
+
+  @services
+  Scenario: Correcting capture dates with exiftool keeps labels off the backup
+    Given a labeled photo with a fingerprint and a capture date
+    When its capture date is corrected and a backup with the original bytes is left under the _original name
+    And the folder is rescanned for scheduled work
+    Then the label stays on the corrected photo
+    And the backup becomes an ordinary item without a label
+
+  @services
+  Scenario: Editing a photo in another app keeps its label with a copy elsewhere
+    Given a labeled photo with a fingerprint and a copy of it in another folder
+    When the photo is edited under the same name with the same capture date
+    And the folders are rescanned for scheduled work
+    Then the label stays on the edited photo
+    And the copy stays an ordinary item without a label

@@ -245,6 +245,74 @@ import ChidoriServices
     }
 }
 
+@Test func replacedFingerprintsAreStoredAsAPairAndIndexed() throws {
+    let database = try makeDatabase()
+    try database.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        try insertMediaItem(db)
+    }
+    try database.write { db in
+        try db.execute(sql: """
+            UPDATE media_items
+            SET replaced_size = 1234, replaced_hash = zeroblob(32)
+            WHERE id = 1
+            """)
+    }
+    let stored = try database.read { db in
+        try Int.fetchOne(
+            db,
+            sql: """
+                SELECT COUNT(*) FROM media_items
+                WHERE id = 1 AND replaced_size = 1234 AND replaced_hash = zeroblob(32)
+                """
+        )
+    }
+    #expect(stored == 1)
+    for corruption in [
+        "replaced_size = 1234, replaced_hash = NULL",
+        "replaced_size = NULL, replaced_hash = zeroblob(32)",
+        "replaced_size = -1, replaced_hash = zeroblob(32)",
+        "replaced_size = 1234, replaced_hash = zeroblob(31)",
+    ] {
+        #expect(throws: DatabaseError.self) {
+            try database.write { db in
+                try db.execute(sql: "UPDATE media_items SET \(corruption) WHERE id = 1")
+            }
+        }
+    }
+    try database.write { db in
+        try db.execute(sql: """
+            UPDATE media_items
+            SET is_provisional = 1, file_size = 4321, quick_hash = NULL
+            WHERE id = 1
+            """)
+        let replacedPlan = try queryPlan(
+            db,
+            "SELECT id FROM media_items WHERE replaced_size = ? AND replaced_hash = ?",
+            arguments: [1234, Data(repeating: 0, count: 32)]
+        )
+        #expect(replacedPlan.contains { $0.hasPrefix("SEARCH") }, "\(replacedPlan)")
+        let provisionalPlan = try queryPlan(
+            db,
+            "SELECT id FROM media_items WHERE is_provisional = 1 AND file_size = ?",
+            arguments: [4321]
+        )
+        #expect(provisionalPlan.contains { $0.hasPrefix("SEARCH") }, "\(provisionalPlan)")
+        let hashedProvisionalPlan = try queryPlan(
+            db,
+            "SELECT id FROM media_items WHERE is_provisional = 1 AND quick_hash IS NOT NULL"
+        )
+        #expect(hashedProvisionalPlan.contains { $0.hasPrefix("SEARCH") }, "\(hashedProvisionalPlan)")
+        let sizePlan = try queryPlan(
+            db,
+            "SELECT id FROM media_items WHERE file_size = ?",
+            arguments: [4321]
+        )
+        #expect(sizePlan.contains { $0.hasPrefix("SEARCH") }, "\(sizePlan)")
+    }
+}
+
 @Test func mediaItemIDsAreNotReusedAfterDeletion() throws {
     let database = try makeDatabase()
     let firstID = try database.write { db -> Int64 in
