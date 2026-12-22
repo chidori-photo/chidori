@@ -167,13 +167,14 @@ extension CatalogDatabase {
                 throw CatalogError.invalidMediaItem
             }
         }
+        // Missing items may share the name (decision 0017).
         let excludedProvisionalID = removingProvisionalID ?? -1
         if try Bool.fetchOne(
             db,
             sql: """
                 SELECT EXISTS(
                     SELECT 1 FROM media_items
-                    WHERE folder_id = ? AND canonical_name = ?
+                    WHERE folder_id = ? AND canonical_name = ? AND is_missing = 0
                       AND id <> ? AND id <> ?
                 )
                 """,

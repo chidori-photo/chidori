@@ -30,7 +30,7 @@ public struct KnownFile: Hashable, Sendable {
     /// since the Unix epoch, is the same one. Only whole seconds count, because
     /// not every way to copy a file back keeps the rest.
     public func isSameFile(size: Int64, modifiedAt: Int64) -> Bool {
-        fileSize == size && self.modifiedAt == modifiedAt
+        fileSize == size && Self.second(of: self.modifiedAt) == Self.second(of: modifiedAt)
     }
 
     /// Chooses the item that a file belongs to, among those with its name.
@@ -46,6 +46,19 @@ public struct KnownFile: Hashable, Sendable {
         modifiedAt: Int64,
         among known: [KnownFile]
     ) -> KnownFile? {
-        known.first { !$0.isMissing } ?? known.max { $0.itemID < $1.itemID }
+        let present = known.first { !$0.isMissing }
+        if let present, present.isSameFile(size: size, modifiedAt: modifiedAt) {
+            return present
+        }
+        let returning = known
+            .filter { $0.isMissing && $0.isSameFile(size: size, modifiedAt: modifiedAt) }
+            .max { $0.itemID < $1.itemID }
+        return returning ?? present
+    }
+
+    /// Rounds down, also before 1970, where Swift's division rounds up.
+    private static func second(of milliseconds: Int64) -> Int64 {
+        let (seconds, rest) = milliseconds.quotientAndRemainder(dividingBy: 1_000)
+        return rest < 0 ? seconds - 1 : seconds
     }
 }
