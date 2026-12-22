@@ -40,7 +40,7 @@ public struct ChooseIndexSubtrees: Sendable {
     /// - Throws: `IndexSubtreeError` for empty, root-only, cross-volume, missing
     ///   or outside-root selections, `CatalogError.rootFolderNotFound` without a
     ///   root, `CatalogError.indexJobAlreadyActive` when a job is already
-    ///   active, the writer's typed errors, or `CatalogError.invalidStoredData`
+    ///   active that isn't a queued or paused automatic one, the writer's typed errors, or `CatalogError.invalidStoredData`
     ///   when the root volume row is missing.
     public func execute(_ locations: [FolderLocation]) throws -> IndexScopePlan {
         guard !locations.isEmpty else {
@@ -53,9 +53,9 @@ public struct ChooseIndexSubtrees: Sendable {
             throw CatalogError.invalidStoredData
         }
         // Check this before registering anything: a queued, running or
-        // interrupted job would reject the scope afterwards and leave newly
+        // interrupted job of the user's would reject the scope afterwards and leave newly
         // registered folders behind.
-        guard try store.activeIndexJob() == nil else {
+        if let active = try store.activeIndexJob(), !active.canBeReplaced {
             throw CatalogError.indexJobAlreadyActive
         }
 
@@ -123,6 +123,9 @@ public struct ChooseIndexSubtrees: Sendable {
             selectedPaths.append(target)
         }
 
+        // Only now, because an invalid selection should change nothing. See
+        // `ChooseIndexScope`.
+        _ = try writer.discardAutomaticIndexJob()
         let result = try writer.registerSubtreeFoldersAndQueueScope(
             volumeID: root.volumeID,
             rootID: root.id,

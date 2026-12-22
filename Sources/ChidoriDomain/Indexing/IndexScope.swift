@@ -29,6 +29,23 @@ public struct IndexScope: Hashable, Sendable {
         return IndexScope(selection: .folders(ids))
     }
 
+    /// The folders that chidori indexes by itself, or nil if there are none:
+    /// chosen folders that were never completely indexed.
+    ///
+    /// Failed and missing folders and everything inside them are left out. A
+    /// failed folder waits for the user, and a missing one can't be read.
+    public static func automatic(rootID: Int64, folders: [Folder]) throws -> IndexScope? {
+        let tree = try validatedTree(rootID: rootID, folders: folders)
+        let failed = reachableIDs(
+            from: folders.filter { $0.failure != nil }.map(\.id),
+            children: tree.children
+        )
+        let ids = folders
+            .filter { $0.needsFirstIndexing && !tree.missing.contains($0.id) && !failed.contains($0.id) }
+            .map(\.id)
+        return ids.isEmpty ? nil : try .folders(ids)
+    }
+
     /// True when the scope covers the whole root.
     public var isEverything: Bool {
         selection == .everything
@@ -53,6 +70,16 @@ public struct IndexScope: Hashable, Sendable {
     public func coveredFolderIDs(rootID: Int64, folders: [Folder]) throws -> Set<Int64> {
         let tree = try Self.validatedTree(rootID: rootID, folders: folders)
         return try coveredIDs(in: tree)
+    }
+
+    /// Returns the known folder IDs in this scope, with missing ones. Choosing
+    /// folders and abandoning a job are about all of them, because a chosen
+    /// folder is indexed when it comes back.
+    public func folderIDsWithMissing(rootID: Int64, folders: [Folder]) throws -> Set<Int64> {
+        let tree = try Self.validatedTree(rootID: rootID, folders: folders)
+        return isEverything
+            ? tree.reachable
+            : Self.reachableIDs(from: Array(selectedFolderIDs), children: tree.children)
     }
 
     /// Returns the folders a job over this scope must index when it starts or

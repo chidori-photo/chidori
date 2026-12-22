@@ -294,7 +294,8 @@ enum PreviewFixtures {
     @MainActor
     static func makeNotIndexedModel(
         volume: VolumeAvailability = .available,
-        job: IndexJobStatus? = nil
+        job: IndexJobStatus? = nil,
+        isAutomatic: Bool = false
     ) -> AppModel {
         do {
             let environment = try makeEnvironment(includePartialFolders: false)
@@ -321,7 +322,10 @@ enum PreviewFixtures {
                     staleFolderCount: 0,
                     notIndexedFolderCount: 1,
                     activeJob: job.map {
-                        IndexJob(id: 1, rootID: root.id, scope: .everything, status: $0)
+                        IndexJob(
+                            id: 1, rootID: root.id, scope: .everything, status: $0,
+                            isAutomatic: isAutomatic
+                        )
                     }
                 ),
                 volumeStatus: VolumeStatus(
