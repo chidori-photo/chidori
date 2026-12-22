@@ -23,13 +23,14 @@ import ChidoriServices
         indexState: .indexed,
         colorLabel: .green
     )
-    let nodes = LibraryFolderOutline.nodes(from: [LibraryFolderRow(folder: folder, depth: 0)])
-    #expect(nodes.first?.detail == "Indexed · Green label")
-    #expect(nodes.first?.accessibilityLabel == "Photos, Indexed · Green label")
+    let nodes = FolderList(rows: [LibraryFolderRow(folder: folder, depth: 0)]).nodes
+    #expect(nodes.first?.detail == "Green label")
+    #expect(nodes.first?.accessibilityLabel == "Photos, Indexed, Green label")
 
     var unlabeled = folder
     unlabeled.setColorLabel(nil)
-    #expect(ColorLabelText.folderDetail(unlabeled) == "Indexed")
+    let unlabeledNodes = FolderList(rows: [LibraryFolderRow(folder: unlabeled, depth: 0)]).nodes
+    #expect(unlabeledNodes.first?.detail == nil)
 }
 
 @MainActor
@@ -120,7 +121,7 @@ private func indexedLibraryWithPhoto() async throws -> (
     #expect(model.folderRows.first?.folder.colorLabel == .red)
     #expect(model.folderContents?.folder.colorLabel == .red)
     #expect(try environment.catalogStore.folder(id: rootID)?.colorLabel == .red)
-    #expect(model.folderNodes.first?.detail == "Indexed · Red label")
+    #expect(model.folderNodes.first?.detail == "Red label")
 
     await model.setSelectedItemLabel(.blue)
     #expect(model.labelError == nil)

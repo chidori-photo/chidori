@@ -25,14 +25,6 @@ enum ColorLabelText {
         return "\(name(for: label)) label"
     }
 
-    static func folderDetail(_ folder: Folder) -> String {
-        let state = LibrarySummaryText.folderStateText(folder)
-        guard let label = folder.colorLabel else {
-            return state
-        }
-        return "\(state) · \(labelText(for: label))"
-    }
-
     /// Caption line for a grid or filmstrip cell: existing state/kind detail
     /// plus the label name when present.
     static func caption(detail: String, label: ChidoriDomain.Label?) -> String {

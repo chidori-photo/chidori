@@ -67,4 +67,16 @@ import ChidoriServices
     #expect(status.availability == .available)
 }
 
+
+/// The preview is how the maintainer looks at the marks, so it must show them all.
+@MainActor
+@Test func folderMarksPreviewShowsEveryMark() {
+    func texts(_ nodes: [OutlineNodeSnapshot<Int64>]) -> [String] {
+        nodes.flatMap { [$0.mark?.text].compactMap { $0 } + texts($0.children) }
+    }
+    #expect(Set(texts(PreviewFixtures.makeFolderMarksModel().folderNodes)) == [
+        "Not indexed", "Partly indexed", "Indexing", "Indexed",
+        "Missing", "Couldn't be read", "May have changed",
+    ])
+}
 #endif

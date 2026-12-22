@@ -87,7 +87,7 @@ private struct OpenedLibrary {
     let failed = try #require(library.coverage?.failedFolders.first)
     await library.model.selectFolder(failed.id)
     let shown = try #require(library.model.folderContents)
-    #expect(LibrarySummaryText.folderStateText(shown.folder) == "Couldn't be read")
+    #expect(library.model.openFolderMark?.text == "Couldn't be read")
     #expect(!FolderContentsView.showsItems(of: shown))
 
     library.fileSystem.setFailure(nil, at: rootPath + "/Bad2")
@@ -126,22 +126,6 @@ func failedFolderSaysWhyAndWhatToDo(failure: FolderFailure, reason: String) {
     #expect(!text.contains("earlier"))
     // Photos from an earlier time stay visible, so the notice explains them.
     #expect(LibrarySummaryText.failureNotice(failure, showsItems: true).contains("earlier"))
-}
-
-@Test func missingFolderIsNotCalledUnreadable() throws {
-    func text(isMissing: Bool) throws -> String {
-        LibrarySummaryText.folderStateText(Folder(
-            id: 2,
-            volumeID: 1,
-            parentID: 1,
-            path: try RelativePath("Library/A"),
-            indexState: .stale,
-            failure: .timedOut,
-            isMissing: isMissing
-        ))
-    }
-    #expect(try text(isMissing: true) == "Missing")
-    #expect(try text(isMissing: false) == "Couldn't be read")
 }
 
 @MainActor

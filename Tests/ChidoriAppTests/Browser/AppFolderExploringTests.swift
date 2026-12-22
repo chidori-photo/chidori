@@ -73,7 +73,7 @@ private struct NewLibrary {
     #expect(await model.listSubfolders(of: try library.id("Library")))
     #expect(library.rows == ["0 Library", "1 Library/Trip", "1 Library/Work"])
     #expect(model.folderNodes.first?.children.map(\.mayHaveChildren) == [true, true])
-    #expect(model.folderNodes.first?.children.first?.detail == "Not indexed")
+    #expect(model.folderNodes.first?.children.first?.mark?.text == "Not indexed")
 
     #expect(await model.listSubfolders(of: try library.id("Library/Trip")))
     #expect(await model.listSubfolders(of: try library.id("Library/Work")))

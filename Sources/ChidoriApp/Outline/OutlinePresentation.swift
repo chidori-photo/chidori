@@ -6,6 +6,7 @@ import SwiftUI
 final class OutlineNodeBox<ID: Hashable & Sendable> {
     let id: ID
     fileprivate(set) var title: String
+    fileprivate(set) var mark: OutlineMark?
     fileprivate(set) var detail: String?
     /// Whether it can be expanded although it has no children yet.
     fileprivate(set) var mayHaveChildren: Bool
@@ -16,6 +17,7 @@ final class OutlineNodeBox<ID: Hashable & Sendable> {
     init(node: OutlineNodeSnapshot<ID>, parent: OutlineNodeBox<ID>? = nil) {
         id = node.id
         title = node.title
+        mark = node.mark
         detail = node.detail
         mayHaveChildren = node.mayHaveChildren
         self.parent = parent
@@ -28,6 +30,7 @@ final class OutlineNodeBox<ID: Hashable & Sendable> {
     /// Takes over everything from the node except its children.
     fileprivate func update(from node: OutlineNodeSnapshot<ID>) {
         title = node.title
+        mark = node.mark
         detail = node.detail
         mayHaveChildren = node.mayHaveChildren
     }
@@ -103,7 +106,7 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
             let box = boxes[kept[nextKept]]
             let oldNode = oldNodes[kept[nextKept]]
             nextKept += 1
-            if oldNode.title != node.title || oldNode.detail != node.detail
+            if oldNode.title != node.title || oldNode.mark != node.mark || oldNode.detail != node.detail
                 || oldNode.mayHaveChildren != node.mayHaveChildren {
                 changedNodes.append((box, node))
             }
@@ -138,13 +141,35 @@ private struct OutlineUpdate<ID: Hashable & Sendable> {
     }
 }
 
-/// Reusable neutral outline row: truncating title plus optional secondary state.
+/// Reusable neutral outline row: an optional mark, a truncating title and an
+/// optional detail.
 @MainActor
 final class OutlineRowCellView: NSTableCellView {
     static let reuseIdentifier = NSUserInterfaceItemIdentifier("OutlineRowCell")
 
+    private struct Content: Equatable {
+        let title: String
+        let mark: OutlineMark?
+        let detail: String?
+        let isLoading: Bool
+        let reducesMotion: Bool
+    }
+
+    private let markView = NSImageView()
+    /// What the row shows now. Updates of the tree configure all rows in view,
+    /// and most of them don't change.
+    private var content: Content?
+    /// Only made for rows that need it.
+    private var progressIndicator: NSProgressIndicator?
     private let titleField = NSTextField(labelWithString: "")
     private let detailField = NSTextField(labelWithString: "")
+    // Only one of the two is active, so a tree without marks has no gap.
+    private lazy var titleAfterMark = titleField.leadingAnchor.constraint(
+        equalTo: markView.trailingAnchor, constant: 4
+    )
+    private lazy var titleAtEdge = titleField.leadingAnchor.constraint(
+        equalTo: leadingAnchor, constant: 2
+    )
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -156,7 +181,28 @@ final class OutlineRowCellView: NSTableCellView {
         configureSubviews()
     }
 
+    /// The user can turn on Reduce Motion while the row is in view. AppKit calls
+    /// this through its Objective-C name, which `@objc` gives it.
+    @objc private func displayOptionsChanged() {
+        guard let content else {
+            return
+        }
+        configure(
+            title: content.title,
+            mark: content.mark,
+            detail: content.detail,
+            isLoading: content.isLoading
+        )
+    }
+
     private func configureSubviews() {
+        // An observer added this way needs no removal; it ends with the view.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(displayOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil
+        )
         identifier = Self.reuseIdentifier
         titleField.translatesAutoresizingMaskIntoConstraints = false
         titleField.lineBreakMode = .byTruncatingMiddle
@@ -170,10 +216,20 @@ final class OutlineRowCellView: NSTableCellView {
         detailField.setContentCompressionResistancePriority(.required, for: .horizontal)
         detailField.setContentHuggingPriority(.required, for: .horizontal)
 
+        markView.translatesAutoresizingMaskIntoConstraints = false
+        markView.symbolConfiguration = .init(textStyle: .body, scale: .small)
+        // The row's own label says what the mark means.
+        markView.setAccessibilityElement(false)
+
+        addSubview(markView)
         addSubview(titleField)
         addSubview(detailField)
         NSLayoutConstraint.activate([
-            titleField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            markView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            markView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            markView.widthAnchor.constraint(equalToConstant: 16),
+            markView.heightAnchor.constraint(equalToConstant: 16),
+            titleAtEdge,
             titleField.centerYAnchor.constraint(equalTo: centerYAnchor),
             detailField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             detailField.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -185,21 +241,92 @@ final class OutlineRowCellView: NSTableCellView {
         titleField.stringValue
     }
 
+    /// The name of the shown symbol, or nil if there is none or something moves.
+    private(set) var symbolName: String?
+
+    var showsProgress: Bool {
+        progressIndicator?.isHidden == false
+    }
+
     var detailText: String? {
         detailField.isHidden ? nil : detailField.stringValue
     }
 
     /// - Parameter isLoading: Whether the row's children are being looked for.
-    func configure(title: String, detail: String?, isLoading: Bool = false) {
+    /// - Parameter reducesMotion: Whether the user turned on Reduce Motion.
+    func configure(
+        title: String,
+        mark: OutlineMark? = nil,
+        detail: String?,
+        isLoading: Bool = false,
+        reducesMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    ) {
+        let content = Content(
+            title: title,
+            mark: mark,
+            detail: detail,
+            isLoading: isLoading,
+            reducesMotion: reducesMotion
+        )
+        guard content != self.content else {
+            return
+        }
+        self.content = content
         titleField.stringValue = title
+        show(mark, reducesMotion: reducesMotion)
         let shownDetail = isLoading ? "Loading…" : detail ?? ""
         detailField.stringValue = shownDetail
         detailField.isHidden = shownDetail.isEmpty
-        let label = [title, detail, isLoading ? "loading subfolders" : nil]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-            .joined(separator: ", ")
-        setAccessibilityLabel(label)
+        toolTip = mark?.text
+        setAccessibilityLabel(OutlineNodeSnapshot<Int>.accessibilityLabel(
+            of: [title, mark?.text, detail, isLoading ? "loading subfolders" : nil]
+        ))
+    }
+
+    private func show(_ mark: OutlineMark?, reducesMotion: Bool) {
+        switch mark?.shape {
+        case .symbol(let name):
+            symbolName = name
+        case .progress where reducesMotion:
+            symbolName = "arrow.triangle.2.circlepath"
+        case .progress, nil:
+            symbolName = nil
+        }
+        markView.image = symbolName.flatMap {
+            NSImage(systemSymbolName: $0, accessibilityDescription: nil)
+        }
+        let moves = mark?.shape == .progress && !reducesMotion
+        if moves {
+            let indicator = progressIndicator ?? makeProgressIndicator()
+            indicator.isHidden = false
+            indicator.startAnimation(nil)
+        } else {
+            progressIndicator?.stopAnimation(nil)
+            progressIndicator?.isHidden = true
+        }
+        // Deactivate one before the other, because they contradict each other.
+        if mark == nil {
+            titleAfterMark.isActive = false
+            titleAtEdge.isActive = true
+        } else {
+            titleAtEdge.isActive = false
+            titleAfterMark.isActive = true
+        }
+    }
+
+    private func makeProgressIndicator() -> NSProgressIndicator {
+        let indicator = NSProgressIndicator()
+        indicator.style = .spinning
+        indicator.controlSize = .mini
+        indicator.setAccessibilityElement(false)
+        indicator.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(indicator)
+        NSLayoutConstraint.activate([
+            indicator.centerXAnchor.constraint(equalTo: markView.centerXAnchor),
+            indicator.centerYAnchor.constraint(equalTo: markView.centerYAnchor),
+        ])
+        progressIndicator = indicator
+        return indicator
     }
 }
 
@@ -545,7 +672,12 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     }
 
     private func configure(_ cell: OutlineRowCellView, for box: OutlineNodeBox<ID>) {
-        cell.configure(title: box.title, detail: box.detail, isLoading: loadingTasks[box.id] != nil)
+        cell.configure(
+            title: box.title,
+            mark: box.mark,
+            detail: box.detail,
+            isLoading: loadingTasks[box.id] != nil
+        )
     }
 
     /// Asks `onExpand` for the children of a node that the user expanded, unless
@@ -899,7 +1031,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
 #if DEBUG
 #Preview("Outline") {
     OutlineTreeView(
-        nodes: LibraryFolderOutline.nodes(from: PreviewFixtures.folderRows()),
+        nodes: FolderList(rows: PreviewFixtures.folderRows()).nodes,
         selection: .constant(PreviewFixtures.folderRows().first?.folder.id),
         accessibilityLabel: "Folders"
     )

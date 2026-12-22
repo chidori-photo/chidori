@@ -11,12 +11,15 @@ final class FolderList: Sendable {
     /// Parent first.
     let rows: [LibraryFolderRow]
     let nodes: [OutlineNodeSnapshot<Int64>]
+    /// How much inside each folder is indexed.
+    let marks: FolderTreeMarks
 
     /// Pass the list that is shown now as `previous`. The parts of its tree that
     /// didn't change are used again, so showing the new one takes less time.
     init(rows: [LibraryFolderRow] = [], previous: FolderList? = nil) {
         self.rows = rows
-        nodes = LibraryFolderOutline.nodes(from: rows, reusing: previous?.nodes ?? [])
+        marks = FolderTreeMarks(parentFirst: rows.lazy.map(\.folder))
+        nodes = LibraryFolderOutline.nodes(from: rows, marks: marks, reusing: previous?.nodes ?? [])
     }
 
     /// This list with another color label on one folder.

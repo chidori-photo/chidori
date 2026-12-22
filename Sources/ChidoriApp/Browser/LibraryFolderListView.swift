@@ -5,6 +5,7 @@ import ChidoriServices
 enum LibraryFolderOutline {
     static func nodes(
         from rows: [LibraryFolderRow],
+        marks: FolderTreeMarks,
         reusing previous: [OutlineNodeSnapshot<Int64>] = []
     ) -> [OutlineNodeSnapshot<Int64>] {
         let flatRows = rows.map { row in
@@ -12,7 +13,8 @@ enum LibraryFolderOutline {
                 id: row.folder.id,
                 parentID: row.folder.parentID,
                 title: row.folder.displayName,
-                detail: ColorLabelText.folderDetail(row.folder),
+                mark: marks.mark(for: row.folder).outlineMark,
+                detail: row.folder.colorLabel.map(ColorLabelText.labelText),
                 mayHaveChildren: row.folder.mayHaveMoreSubfolders
             )
         }
@@ -20,7 +22,7 @@ enum LibraryFolderOutline {
     }
 }
 
-/// The known folder tree with explicit index states, hosted by the shared
+/// The known folder tree with a mark for every folder, hosted by the shared
 /// AppKit outline presentation kit.
 struct LibraryFolderListView: View {
     let model: AppModel
@@ -96,6 +98,11 @@ struct LibraryFolderListView: View {
 
 #Preview("Folder tree") {
     LibraryFolderListView(model: PreviewFixtures.makeModel())
+        .frame(width: 280, height: 340)
+}
+
+#Preview("Folder marks") {
+    LibraryFolderListView(model: PreviewFixtures.makeFolderMarksModel())
         .frame(width: 280, height: 340)
 }
 
