@@ -8,7 +8,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failures=0
 export CHIDORI_SLOT_DIR="$work/slots" WORK="$work"
-unset CI CHIDORI_SLOT
+unset GITHUB_ACTIONS CHIDORI_SLOT
+# Agents' shells set it too, so it must not let their commands through at once.
+export CI=1
 
 check() {
   if "${@:2}"; then echo "ok: $1"; else echo "FAILED: $1"; failures=$((failures + 1)); fi
