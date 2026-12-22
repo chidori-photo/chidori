@@ -1,6 +1,6 @@
 # 0015: Explicit index scope instead of a Lightroom-style import
 
-- **Status:** Accepted — 2026-12-20. Amended 2026-12-21: see [Indexing by group](#amendment-indexing-by-group-2026-12-21). [Decision 0017](0017-folder-states-and-missing-files.md) extends the folder transitions in point 6.
+- **Status:** Accepted — 2026-12-20. Amended 2026-12-21: see [Indexing by group](#amendment-indexing-by-group-2026-12-21). [Decision 0017](0017-folder-states-and-missing-files.md) extends the folder transitions in point 6 and applies point 2 to folders added later: new folders inside a chosen one are indexed too.
 - **Date:** 2026-12-20
 - **Decides:** how the MVP controls the amount of NAS content indexed at one time, before the M1 schema and indexer are built.
 
