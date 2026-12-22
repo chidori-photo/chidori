@@ -241,6 +241,19 @@ struct OverlappingSessionsTests {
         #expect(try storedSeed() == 1_000)
     }
 
+    /// Polls go on while photos are being indexed.
+    @Test func aRefreshInBetweenKeepsTheSeedOfAnUnfinishedReshuffle() async throws {
+        _ = try await startFirst()
+        let reshuffled = start(seed: .new)
+        try await gate.waitForRead(2)
+        reshuffled.cancel()
+        gate.open()
+        await expectCanceled(reshuffled)
+        _ = try await refresh(.whileIndexing).value
+
+        #expect(try await start().value.session.seed.rawValue == 1_000)
+    }
+
     @Test func aReshuffleCanceledBeforeItBeganStillGivesItsSeed() async throws {
         gate.open()
         let reshuffled = Task {
