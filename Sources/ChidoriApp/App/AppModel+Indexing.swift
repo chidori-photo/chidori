@@ -68,6 +68,7 @@ extension AppModel {
 
     /// Removes the indexing message at the user's request.
     func dismissIndexingError() {
+        indexingError = nil
     }
 
     private func runIndexing(
@@ -78,6 +79,7 @@ extension AppModel {
         }
         isIndexing = true
         cancelRequested = false
+        let wasDisconnected = indexingError == .volumeDisconnected
         indexingError = nil
         defer {
             activeIndexTask = nil
@@ -119,7 +121,13 @@ extension AppModel {
         } catch is CancellationError {
             await loadLibrary(using: environment)
         } catch {
-            indexingError = mapIndexingError(error)
+            let mapped = mapIndexingError(error)
+            // Without a volume the job didn't resume, so the message about the
+            // earlier disconnect still applies. `.volumeUnavailable` would
+            // disappear as soon as the volume is back.
+            indexingError = wasDisconnected && mapped == .volumeUnavailable
+                ? .volumeDisconnected
+                : mapped
             await loadLibrary(using: environment)
         }
     }
