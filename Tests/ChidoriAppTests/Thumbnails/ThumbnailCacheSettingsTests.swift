@@ -156,6 +156,85 @@ private func makeSettingsDefaults() throws -> (UserDefaults, String) {
         == ThumbnailCacheSettings.minimumCapBytes)
 }
 
+@MainActor
+@Test func limitChangedBackWhileTheAppOpensIsApplied() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = ThumbnailCacheSettingsStore.ephemeral()
+    let databaseURL = directory.appendingPathComponent("Chidori/catalog.sqlite")
+    let mayReadLimit = DispatchSemaphore(value: 0)
+    let mayFinish = DispatchSemaphore(value: 0)
+    let (limitWasRead, limitRead) = AsyncStream<Void>.makeStream()
+    let model = AppModel(
+        openEnvironment: {
+            defer { limitRead.finish() }
+            mayReadLimit.wait()
+            let environment = try makeTestEnvironment(
+                databaseURL: databaseURL,
+                thumbnailCacheSettingsStore: store
+            )
+            limitRead.finish()
+            mayFinish.wait()
+            return environment
+        },
+        thumbnailCacheSettingsStore: store
+    )
+    let start = Task { await model.start() }
+    await waitUntil { model.hasStarted }
+    await model.updateThumbnailCacheCap(ThumbnailCacheSettings.minimumCapBytes)
+    mayReadLimit.signal()
+    for await _ in limitWasRead {}
+    await model.updateThumbnailCacheCap(ThumbnailCacheSettings.defaultCapBytes)
+    mayFinish.signal()
+    await start.value
+
+    let environment = try #require(model.environment)
+    #expect(await environment.thumbnailService.currentBudget
+        == (try ThumbnailCacheSettings.default.makeBudget()))
+}
+
+@MainActor
+@Test func limitChangedWhileTheOpenedAppAppliesAnotherIsApplied() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let index = BlockingThumbnailCacheIndex()
+    let service = ThumbnailService(
+        generator: NoopThumbnailGenerator(),
+        fileStore: NoopThumbnailFileStore(),
+        cacheIndex: index,
+        clock: FakeClock(value: 1),
+        budget: try ThumbnailCacheSettings.default.makeBudget()
+    )
+    let environment = withThumbnailService(
+        try makeTestEnvironment(
+            databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite")
+        ),
+        service: service
+    )
+    let saved = try ThumbnailCacheSettings(capBytes: 4 * ThumbnailCacheSettings.gigabyte)
+    let model = AppModel(
+        openEnvironment: { environment },
+        thumbnailCacheSettingsStore: .ephemeral(initial: saved)
+    )
+    index.armBlockingEntries()
+    let start = Task { await model.start() }
+    await waitUntil { index.hasStartedEntries }
+    #expect(index.hasStartedEntries)
+    // The service is applying the saved limit. Choose another one meanwhile.
+    let change = Task {
+        await model.updateThumbnailCacheCap(ThumbnailCacheSettings.minimumCapBytes)
+    }
+    await waitUntil {
+        model.thumbnailCacheSettings.capBytes == ThumbnailCacheSettings.minimumCapBytes
+    }
+    index.releaseEntries()
+    await change.value
+    await start.value
+
+    #expect(model.thumbnailCacheSettings.capBytes == ThumbnailCacheSettings.minimumCapBytes)
+    #expect(await service.currentBudget.highWaterBytes == ThumbnailCacheSettings.minimumCapBytes)
+}
+
 private struct NoopThumbnailGenerator: ThumbnailGenerator {
     func thumbnailJPEG(
         atPath path: String,

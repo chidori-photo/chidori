@@ -25,6 +25,7 @@ Feature: User-set thumbnail cache cap
     Given the app is still opening
     When I choose another cache limit in Settings
     Then the new limit applies once the app is open
+    And if I change it more than once, the last choice applies
 
   @services
   Scenario: Lowering the limit removes the oldest thumbnails
