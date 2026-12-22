@@ -285,7 +285,7 @@ func closingTheWindowLetsARunningBackupFinish() async throws {
 
     let backup = Task { await model.backUpCatalog() }
     backup.cancel()
-    await backup.value
+    _ = await backup.value
 
     #expect(model.catalogBackupStatus?.failure == nil)
     #expect(app.backupCount() == 1)

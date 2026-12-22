@@ -192,7 +192,7 @@ struct CatalogBackupsTests {
         let backup = Task { await backups.backUp() }
         try await gate.waitForBlocked(1)
         timeLimit.pass()
-        await backup.value
+        _ = await backup.value
 
         #expect(await backups.status().failure == .tookTooLong)
         #expect(try lab.backupNames() == earlier)
@@ -221,7 +221,7 @@ struct CatalogBackupsTests {
         let backup = Task { await backups.backUp() }
         try await gate.waitForBlocked(1)
         timeLimit.pass()
-        await backup.value
+        _ = await backup.value
 
         #expect(await backups.status().failure == .notConnected)
     }
@@ -238,7 +238,7 @@ struct CatalogBackupsTests {
         await backups.backUp()
         #expect(lab.files.count(of: .listFiles) == 1)
         gate.open()
-        await first.value
+        _ = await first.value
 
         #expect(try lab.backupNames().count == 1)
     }
@@ -616,7 +616,7 @@ struct CatalogBackupsTests {
         try await gate.waitForBlocked(1)
         try await backups.setFolder(other)
         gate.open()
-        await running.value
+        _ = await running.value
 
         #expect(try lab.backupNames().count == 1)
         #expect(await backups.status() == CatalogBackupStatus(folder: other))
