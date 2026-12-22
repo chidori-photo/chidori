@@ -45,5 +45,5 @@ Feature: Immutable folder ID snapshots
   Scenario: The browser lazily loads visible snapshot items
     Given the selected folder has five snapshot IDs and two loaded items
     When the grid requests two later snapshot IDs
-    Then those items are merged into the loaded page in snapshot order
+    Then those items show their details at their place in the folder's order
     And the grid data source still reports the full snapshot count

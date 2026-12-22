@@ -18,7 +18,7 @@ extension AppModel {
         if let key = anchor.itemCanonicalKey {
             browserStateItemKeys[anchor.itemID] = key
         } else if let key = browserStateItemKeys[anchor.itemID]
-            ?? folderContents?.items.first(where: { $0.id == anchor.itemID })?.path.canonicalKey {
+            ?? folderContents?.loadedItems[anchor.itemID]?.path.canonicalKey {
             browserStateItemKeys[anchor.itemID] = key
             enriched = BrowserScrollAnchor(
                 itemID: anchor.itemID,
@@ -149,7 +149,7 @@ extension AppModel {
         }
         if let selectedItemID,
            browserStateItemKeys[selectedItemID] == nil,
-           folderContents?.items.first(where: { $0.id == selectedItemID })?.path.canonicalKey == nil {
+           folderContents?.loadedItems[selectedItemID] == nil {
             fetchBrowserStateItemKey(for: selectedItemID)
         }
         guard let state = currentBrowserState() else {
@@ -195,7 +195,7 @@ extension AppModel {
             return nil
         }
         let selectedKey = selectedItemID.flatMap { id -> String? in
-            if let key = folderContents?.items.first(where: { $0.id == id })?.path.canonicalKey {
+            if let key = folderContents?.loadedItems[id]?.path.canonicalKey {
                 browserStateItemKeys[id] = key
                 return key
             }

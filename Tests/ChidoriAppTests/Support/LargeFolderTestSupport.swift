@@ -1,0 +1,304 @@
+import AppKit
+import Foundation
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+private let travelPath = "/Volumes/Test/Library/Travel"
+
+@MainActor
+extension OpenFolderContents {
+    /// The loaded items in the order of the folder. The app itself never needs
+    /// all of them, and looking up every ID would take long in a huge folder.
+    var items: [MediaItem] { snapshot.itemIDs.compactMap { loadedItems[$0] } }
+}
+
+/// The ways an open folder is refreshed.
+enum Refresh: CaseIterable {
+    case folderOpen
+    case manual
+    case scheduled
+    case reindex
+
+    static let rescans: [Refresh] = [.folderOpen, .manual, .scheduled]
+}
+
+/// Gives every file its own fingerprint, except that z.jpg has the content of
+/// e.jpg, so z.jpg can stand for e.jpg after a rename.
+private struct NameHasher: ContentHasher {
+    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
+        let fileName = path.split(separator: "/").last.map(String.init) ?? path
+        let name = fileName == "z.jpg" ? "e.jpg" : fileName
+        let hex = name.utf8.map { String(format: "%02x", $0) }.joined()
+        let padding = String(repeating: "0", count: max(0, 64 - hex.count))
+        return try ContentFingerprint(fileSize: 100, sha256: String((padding + hex).suffix(64)))
+    }
+}
+
+/// Returns different bytes on every call, so a test can tell a new thumbnail
+/// from one that was kept.
+private final class NumberedThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls: UInt8 = 0
+
+    func thumbnailJPEG(
+        atPath path: String,
+        kind: MediaKind,
+        spec: ThumbnailSpec
+    ) async throws -> Data {
+        let number = lock.withLock {
+            calls += 1
+            return calls
+        }
+        return Data([0xFF, 0xD8, 0xFF, 0xE0, number, 0xFF, 0xD9])
+    }
+}
+
+/// Reads `new.jpg` only after the gate opens, which keeps a rescan running.
+private struct GatedDecoder: ImageDecoder {
+    let gate: AppTestGate
+
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
+        if path.hasSuffix("new.jpg") {
+            gate.blockUntilOpen()
+        }
+        return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
+    }
+
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+        throw ImageDecodingError.unreadable
+    }
+}
+
+/// Photos is open and shows its first two files; Travel is empty. Both are
+/// indexed, and the page size is two.
+@MainActor
+struct LargeFolder {
+    nonisolated static let photosPath = "/Volumes/Test/Library/Photos"
+
+    nonisolated static func file(_ name: String, modifiedAt: Int64 = 1_000) -> FileEntry {
+        FileEntry(name: name, kind: .regularFile, fileSize: 100, modifiedAt: modifiedAt)
+    }
+
+    let model: AppModel
+    let environment: AppEnvironment
+    let probe: BrowserReadProbe
+    let fileSystem: FakeFileSystem
+    let photos: Folder
+    let travel: Folder
+    let directory: URL
+
+    init(
+        names: [String],
+        decoderGate: AppTestGate? = nil,
+        thumbnailGenerator: any ThumbnailGenerator = NumberedThumbnailGenerator(),
+        loadedItemLimit: Int = 5_000,
+        thumbnailLimit: Int = 4_096
+    ) async throws {
+        directory = try makeTemporaryDirectory()
+        fileSystem = FakeFileSystem([Self.photosPath: names.map { Self.file($0) }, travelPath: []])
+        let gate = decoderGate ?? AppTestGate()
+        if decoderGate == nil {
+            gate.open()
+        }
+        let base = try makeTestEnvironment(
+            databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+            fileSystem: fileSystem,
+            decoder: GatedDecoder(gate: gate),
+            hasher: NameHasher(),
+            thumbnailGenerator: thumbnailGenerator,
+            folderPageSize: 2
+        )
+        try addLibraryRoot(to: base)
+        let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+        _ = try base.chooseIndexSubtrees.execute([
+            FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
+            FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Travel")),
+        ])
+        _ = try await base.indexer.runNextJob()
+        let folders = try base.catalogStore.folders()
+        photos = try #require(folders.first { $0.path.displayPath == "Library/Photos" })
+        travel = try #require(folders.first { $0.path.displayPath == "Library/Travel" })
+
+        // Only reads of single items go through the probe, not folder pages.
+        let probe = BrowserReadProbe(base: base.catalogStore)
+        let environment = AppEnvironment(
+            catalogStore: base.catalogStore,
+            folderLocationResolver: base.folderLocationResolver,
+            addRootFolder: base.addRootFolder,
+            chooseIndexScope: base.chooseIndexScope,
+            chooseIndexSubtrees: base.chooseIndexSubtrees,
+            getIndexCoverage: base.getIndexCoverage,
+            getVolumeStatus: base.getVolumeStatus,
+            getLibrarySnapshot: base.getLibrarySnapshot,
+            getLibraryFolders: base.getLibraryFolders,
+            getFolderContents: base.getFolderContents,
+            getFolderContentsPage: base.getFolderContentsPage,
+            getMediaItems: GetMediaItems(store: probe),
+            setFolderColorLabel: base.setFolderColorLabel,
+            setMediaItemColorLabels: base.setMediaItemColorLabels,
+            reshuffleFolderOrder: base.reshuffleFolderOrder,
+            resolveMediaItemAction: base.resolveMediaItemAction,
+            mediaItemActionPerformer: base.mediaItemActionPerformer,
+            indexer: base.indexer,
+            thumbnailService: base.thumbnailService,
+            thumbnailRequestBuilder: base.thumbnailRequestBuilder
+        )
+        self.probe = probe
+        self.environment = environment
+        model = AppModel(
+            openEnvironment: { environment },
+            pollInterval: .milliseconds(5),
+            thumbnailMemoryCountLimit: thumbnailLimit,
+            loadedItemLimit: loadedItemLimit
+        )
+        await model.start()
+        await model.selectFolder(photos.id)
+    }
+
+    /// Loads every file's details and thumbnail, as scrolling to the end does.
+    /// Missing files never get a thumbnail, so a test with one says which do.
+    func scrollThroughFolder(expectingThumbnailsOf names: [String]? = nil) async throws {
+        let ids = try #require(model.folderContents?.snapshot.itemIDs)
+        model.loadItemsIfNeeded(ids: ids)
+        await waitUntil { model.folderContents?.items.count == ids.count }
+        for item in model.folderContents?.items ?? [] {
+            model.requestThumbnail(for: item)
+        }
+        let expected = items.filter { names?.contains($0.displayName) ?? true }
+        await waitUntil { expected.allSatisfy { thumbnail(of: $0.id) != nil } }
+    }
+
+    /// Scrolls through the folder and selects the file called `name`.
+    func scrollAndSelect(_ name: String) async throws -> MediaItem {
+        try await scrollThroughFolder()
+        let selected = try #require(item(named: name))
+        model.selectItem(selected.id)
+        return selected
+    }
+
+    func refresh(_ kind: Refresh) async throws {
+        switch kind {
+        case .folderOpen:
+            await model.selectFolder(photos.id)
+        case .manual:
+            // A manual refresh reads the catalog again but not the disk, so
+            // the change has to reach the catalog first.
+            _ = try await environment.indexer.rescanFolder(photos.id, policy: .folderOpen)
+            await model.refreshLibrary()
+        case .scheduled:
+            await model.rescanIndexedFolders(policy: .scheduled)
+        case .reindex:
+            await model.indexFolder(photos.id)
+        }
+    }
+
+    var items: [MediaItem] { model.folderContents?.items ?? [] }
+    var shownNames: [String] { items.map(\.displayName) }
+
+    func item(named name: String) -> MediaItem? {
+        items.first { $0.displayName == name }
+    }
+
+    func item(_ id: Int64) -> MediaItem? {
+        items.first { $0.id == id }
+    }
+
+    func thumbnail(of id: Int64) -> Data? {
+        if case .loaded(let data)? = model.thumbnailStates[id] {
+            return data
+        }
+        return nil
+    }
+
+    /// Whether every one of these photos can be shown with its name and thumbnail.
+    func showsDetailsAndThumbnails(of ids: [Int64]) -> Bool {
+        !ids.isEmpty && ids.allSatisfy { item($0) != nil && thumbnail(of: $0) != nil }
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+/// Shows the folder in a real collection view that is only tall enough for a
+/// few rows, and passes model changes on as SwiftUI would. It doesn't prefetch,
+/// so a test sees what displaying a cell does by itself.
+@MainActor
+final class SmallGrid {
+    let model: AppModel
+    let coordinator: ThumbnailGridView.Coordinator
+    let collectionView = ThumbnailCollectionView()
+    let scrollView = NSScrollView()
+    /// Never shown. AppKit only lays out cells while scrolling in a window.
+    let window: NSWindow
+
+    init(model: AppModel, layout: ThumbnailGridViewLayout = .grid) {
+        self.model = model
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: layout == .grid ? 300 : 198),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: true
+        )
+        coordinator = ThumbnailGridView.Coordinator(model: model, layout: layout)
+        let flowLayout = NSCollectionViewFlowLayout()
+        flowLayout.itemSize = NSSize(width: 168, height: 198)
+        if layout == .filmstrip {
+            flowLayout.itemSize = NSSize(width: 160, height: 190)
+            flowLayout.scrollDirection = .horizontal
+        }
+        collectionView.collectionViewLayout = flowLayout
+        collectionView.register(
+            ThumbnailCollectionItem.self,
+            forItemWithIdentifier: ThumbnailCollectionItem.identifier
+        )
+        collectionView.dataSource = coordinator
+        collectionView.delegate = coordinator
+        scrollView.documentView = collectionView
+        coordinator.collectionView = collectionView
+        window.contentView = scrollView
+    }
+
+    func update(layingOut: Bool = true) {
+        guard let contents = model.folderContents else {
+            return
+        }
+        coordinator.update(
+            folderID: contents.folder.id,
+            snapshot: contents.snapshot,
+            snapshotRevision: model.folderSnapshotRevision,
+            loadedItems: contents.loadedItems,
+            unavailableItemIDs: model.unavailableItemIDs,
+            selectedItemID: model.selectedItemID,
+            accessibilityLabel: "Items"
+        )
+        if layingOut {
+            collectionView.layoutSubtreeIfNeeded()
+        }
+    }
+
+    /// The photos in view.
+    var shownItemIDs: [Int64] {
+        let ids = model.folderContents?.snapshot.itemIDs ?? []
+        return collectionView.indexPathsForVisibleItems().map { ids[$0.item] }
+    }
+
+    /// How far down the grid is scrolled.
+    var offset: CGFloat { scrollView.contentView.bounds.origin.y }
+
+    func scrollToEnd() {
+        scroll(toOffset: collectionView.frame.height - 300)
+    }
+
+    func scrollToStart() {
+        scroll(toOffset: 0)
+    }
+
+    func scroll(toOffset y: CGFloat) {
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        collectionView.layoutSubtreeIfNeeded()
+    }
+}

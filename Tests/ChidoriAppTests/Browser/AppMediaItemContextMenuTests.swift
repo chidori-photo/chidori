@@ -50,8 +50,7 @@ private func contextMenuItem(
         folderID: 1,
         snapshot: snapshot,
         snapshotRevision: 1,
-        items: items,
-        states: [:],
+        loadedItems: LoadedMediaItems(items),
         selectedItemID: nil,
         accessibilityLabel: "Items"
     )

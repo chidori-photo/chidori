@@ -53,8 +53,7 @@ private func indexedFiveItemFolder() async throws -> (AppEnvironment, Folder, UR
     coordinator.update(
         folderID: folder.id,
         snapshot: initial.snapshot,
-        items: initial.items,
-        states: model.thumbnailStates,
+        loadedItems: initial.loadedItems,
         selectedItemID: nil,
         accessibilityLabel: "Grid"
     )
@@ -185,7 +184,7 @@ private func withFailingMediaLookups(
     await model.selectFolder(folder.id)
     let contents = try #require(model.folderContents)
     let ids = contents.snapshot.itemIDs
-    let items = try environment.getMediaItems.execute(ids: ids)
+    let items = LoadedMediaItems(try environment.getMediaItems.execute(ids: ids))
     let reversed = try MediaIDSnapshot(folderID: folder.id, itemIDs: Array(ids.reversed()))
 
     let coordinator = ThumbnailGridView.Coordinator(model: model, isHorizontal: false)
@@ -195,8 +194,7 @@ private func withFailingMediaLookups(
         folderID: folder.id,
         snapshot: contents.snapshot,
         snapshotRevision: 1,
-        items: items,
-        states: [:],
+        loadedItems: items,
         unavailableItemIDs: [],
         selectedItemID: ids[1],
         accessibilityLabel: "Grid"
@@ -207,8 +205,7 @@ private func withFailingMediaLookups(
         folderID: folder.id,
         snapshot: reversed,
         snapshotRevision: 2,
-        items: items,
-        states: [:],
+        loadedItems: items,
         unavailableItemIDs: [],
         selectedItemID: ids[1],
         accessibilityLabel: "Grid"

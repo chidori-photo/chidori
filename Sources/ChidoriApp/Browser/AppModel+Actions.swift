@@ -28,7 +28,7 @@ extension AppModel {
     /// Whether the selected item supports the action right now.
     func canPerformMediaItemAction(_ action: MediaItemBrowserAction) -> Bool {
         guard let selectedItemID,
-              let item = folderContents?.items.first(where: { $0.id == selectedItemID }) else {
+              let item = folderContents?.loadedItems[selectedItemID] else {
             return false
         }
         return canPerformMediaItemAction(action, for: item)

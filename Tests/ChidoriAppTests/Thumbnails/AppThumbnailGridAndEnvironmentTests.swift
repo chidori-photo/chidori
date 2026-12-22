@@ -167,14 +167,14 @@ import ChidoriServices
     let model = AppModel(openEnvironment: { environment })
     await model.start()
     await model.selectFolder(folder.id)
-    let items = try #require(model.folderContents?.items)
+    let contents = try #require(model.folderContents)
     let coordinator = ThumbnailGridView.Coordinator(model: model, isHorizontal: true)
     let collectionView = NSCollectionView()
     coordinator.collectionView = collectionView
     coordinator.update(
         folderID: folder.id,
-        items: items,
-        states: model.thumbnailStates,
+        snapshot: contents.snapshot,
+        loadedItems: contents.loadedItems,
         selectedItemID: nil,
         accessibilityLabel: "Filmstrip"
     )
@@ -182,7 +182,7 @@ import ChidoriServices
         collectionView,
         didSelectItemsAt: [IndexPath(item: 0, section: 0)]
     )
-    let item = items[0]
+    let item = try #require(contents.items.first)
     await waitUntil { model.selectedItemID == item.id }
     #expect(model.selectedItemID == item.id)
     coordinator.tearDown()
