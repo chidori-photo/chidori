@@ -24,11 +24,28 @@ extension AppModel {
         }
     }
 
-    /// Stub: failed folders can't be retried yet.
-    func retryFailedFolders() async {}
+    /// Queues and runs the folders that couldn't be read.
+    func retryFailedFolders() async {
+        await runIndexing { environment in
+            _ = try environment.chooseIndexScope.executeFailed()
+        }
+    }
 
-    /// Stub: jobs can't be abandoned yet.
-    func abandonIndexing() async {}
+    /// Deletes the queued or paused job, so that another one can be started.
+    /// What it has already indexed stays.
+    func abandonIndexing() async {
+        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning, let environment else {
+            return
+        }
+        // Whatever stopped the job no longer matters.
+        indexingError = nil
+        do {
+            _ = try await environment.indexer.abandonJob()
+        } catch {
+            indexingError = mapIndexingError(error)
+        }
+        await loadLibrary(using: environment)
+    }
 
     /// Queues and runs one known folder subtree.
     func indexFolder(_ folderID: Int64) async {
@@ -62,8 +79,8 @@ extension AppModel {
         }
     }
 
-    /// Asks the running index job to pause; the catalog interrupts it and marks
-    /// in-progress folders stale so it can resume later.
+    /// Asks the running index job to pause; the catalog interrupts it so it can
+    /// resume later.
     ///
     /// If the scope write is still in flight, the queued job is kept and shown
     /// as queued/resumable instead of being started.

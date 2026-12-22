@@ -174,7 +174,7 @@ struct FolderContentsView: View {
         if snapshot.coverage?.activeJob != nil, state != .indexing {
             let message = model.isIndexing
                 ? "Indexing is in progress. Index this folder after the active job finishes."
-                : "Resume or finish the active index job before indexing this folder."
+                : "Finish or abandon the active index job before indexing this folder."
             Text(message)
                 .font(.callout)
                 .foregroundStyle(.secondary)
