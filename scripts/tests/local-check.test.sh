@@ -7,6 +7,8 @@ scripts="$(cd "$(dirname "$0")/.." && pwd)"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export WORK="$work"
+# The fakes need no build slot, so don't wait for a real one.
+export CHIDORI_SLOT=held
 failures=0
 
 mkdir "$work/bin"
