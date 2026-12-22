@@ -27,7 +27,7 @@ A sampled, read-only inventory of the candidate NAS root was taken to answer thi
 2. **Videos:** supported as first-class library items alongside photos. Recognize the observed MKV plus common video containers (MP4, M4V, MOV, WebM). Videos get a grid thumbnail and can be labeled, rated and keyworded like photos. Playback opens in an external application such as IINA; the MVP has no built-in video player or editor.
 3. **Unsupported files:** every regular non-junk file that is not a supported still or video is indexed and shown as a generic unsupported tile (name and type, no thumbnail) rather than hidden. This includes RAW formats and any unrecognized container.
 4. **RAW, RAW+JPEG pairs and Live Photos:** no RAW parsing, RAW+JPEG pair logic or Live Photo grouping in the MVP. None were observed; a RAW file appears as an unsupported tile. A HEIC/HEIF still and a neighbouring MOV are indexed as separate items.
-5. **OS/NAS junk:** never index `.DS_Store`, `._*`, `@eaDir`, `#recycle`, `Thumbs.db`, `lost+found` or similar system metadata as tiles.
+5. **OS/NAS junk:** never index `@eaDir`, `#recycle`, `Thumbs.db`, `lost+found` or anything whose name starts with a dot, such as `.DS_Store`, `._*` or `.dtrash`. (Amended 2026-12-22: all hidden names, because hidden trash folders hold deleted photos.)
 6. **Indexing scope:** index only regular files; skip symlinks and other non-regular entries.
 
 ## Video metadata and poster-frame backend

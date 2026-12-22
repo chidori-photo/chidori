@@ -142,7 +142,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 - Catalog lives on the Mac's local SSD, never on the NAS. Thumbnails and caches are local; the NAS holds originals.
 - SMB volumes are identified by a normalized SMB server + share key, independent of username and mount path; mount path, `f_fsid` and `volumeIdentifier` are session data only, and a server/share rename requires manual relinking (decision [0013](decisions/0013-volume-identity-on-smb.md)).
 - Paths keep original display spelling plus an NFC + case-fold comparison key unique per volume; extension matching is case-insensitive; two names in one folder that differ only by case or Unicode form are one path and shown as a name conflict (decisions [0007](decisions/0007-path-and-keyword-normalization.md) and [0017](decisions/0017-folder-states-and-missing-files.md)).
-- Each indexed regular non-junk file is a media item with a kind: photo, video or unsupported. OS/NAS junk (`.DS_Store`, `._*`, `@eaDir`, `#recycle`, `Thumbs.db`, `lost+found`) is never indexed. Symlinks and other non-regular entries are skipped. See [decision 0001](decisions/0001-media-handling.md).
+- Each indexed regular non-junk file is a media item with a kind: photo, video or unsupported. Hidden files and folders, whose names start with a dot, and other OS/NAS junk (`@eaDir`, `#recycle`, `Thumbs.db`, `lost+found`) are never indexed. Symlinks and other non-regular entries are skipped. See [decision 0001](decisions/0001-media-handling.md).
 - Indexing is scoped: a folder is `notIndexed`, `indexing`, `indexed` or `stale`; only indexed scope is walked or added to the catalog, unindexed folders remain visible as Not indexed, and counts/search treat incomplete coverage as partial (decision [0015](decisions/0015-index-scope.md)).
 - Thumbnails live in a disposable sharded file cache with a separate cache index database, JPEG at 512 px longest side, and immutable versioned keys (decisions [0010](decisions/0010-thumbnail-storage.md)–[0012](decisions/0012-thumbnail-cache-invalidation.md)).
 - Photo files are never modified; no XMP sidecars, Finder tags or extended attributes are written. Only technical metadata may be read (photo EXIF: capture date, dimensions, orientation; video container: duration, dimensions, codec, capture date).
@@ -232,7 +232,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Photo / still | A supported still image (JPEG, PNG, GIF, WebP, PSD, HEIC/HEIF) that can produce a thumbnail. |
 | Video | A supported video container (MKV observed; MP4, M4V, MOV, WebM recognized) shown with a thumbnail and opened in an external player such as IINA. |
 | Unsupported file | A regular non-junk file that is not a supported photo or video (for example RAW or an unknown container); shown as a generic tile with no thumbnail. |
-| OS/NAS junk | Metadata files and directories that are never indexed, such as `.DS_Store`, `._*`, `@eaDir`, `#recycle`, `Thumbs.db` and `lost+found`. |
+| OS/NAS junk | Files and folders that are never indexed: hidden ones, whose names start with a dot (`.DS_Store`, `._*`, `.dtrash`), and `@eaDir`, `#recycle`, `Thumbs.db` and `lost+found`. |
 | Capture date | Technical creation time read from a photo's EXIF or a video's container metadata. |
 | Date added | When the catalog first indexed an item. |
 | Label | One of the five named color labels (red, yellow, green, blue, purple), shared by folders and media items; each is always shown with its name and never by color alone. |
