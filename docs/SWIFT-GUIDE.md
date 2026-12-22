@@ -289,6 +289,7 @@ Production catalog storage lives in `ChidoriPersistence/Catalog/Persistence.swif
 
 - `CatalogDatabase` owns a GRDB `DatabaseQueue` and applies schema migrations. GRDB types stay inside `ChidoriPersistence`, never in the domain or services.
 - `DatabaseMigrator` with `registerMigration("v1_catalog_schema") { db in ... }` runs each migration once and records it in GRDB's migrations table, so reopening an existing catalog is idempotent. Future schema changes add new named migrations rather than editing v1.
+- Before migrating, `CatalogDatabase` refuses a catalog with migrations this build doesn't know (`DatabaseMigrator.hasBeenSuperseded`) with `CatalogError.unknownMigrations`. It checks a temporary copy, because opening a SQLite file can change it or the files next to it, for example after a crash.
 - Migrations use SQLite `STRICT` tables: an `INTEGER` column rejects text/real values instead of silently storing a mixed storage class. `CHECK`, `UNIQUE`, foreign keys and triggers enforce invariants (index-state values, one root folder, cross-volume rejection, non-negative random keys).
 - `DatabaseQueue(path:configuration:)` serializes access. Production uses a single writer (`CatalogWriter` actor) later; `db.write { }` wraps a transaction and `db.read { }` runs a read.
 - `db.makeStatement(sql:)` prepares SQL once; `statement.execute(arguments:)` binds values with `?` placeholders. The argument array is variadic, including `nil` for SQL `NULL`.

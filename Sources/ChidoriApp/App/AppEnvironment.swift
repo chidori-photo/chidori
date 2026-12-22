@@ -22,8 +22,10 @@ enum AppStartupError: Error, Equatable, Sendable {
             return "Can't find the Application Support folder. Check your home folder permissions, then reopen chidori."
         case .catalogDirectoryUnavailable:
             return "Can't create the local catalog folder. Check that you can write to ~/Library/Application Support, then reopen chidori."
-        case .catalogOpenFailed, .catalogHasUnknownChanges:
+        case .catalogOpenFailed:
             return "Can't open the local catalog. Check disk space and folder permissions, then reopen chidori."
+        case .catalogHasUnknownChanges:
+            return "This catalog has changes that this version of chidori doesn't know. A newer version probably made them. The catalog wasn't changed. Open it with the newer version."
         case .catalogReadFailed:
             return "Can't read the local catalog. Reopen chidori; if it keeps failing, check the local catalog folder."
         case .thumbnailCacheUnavailable:
@@ -164,6 +166,8 @@ struct AppEnvironment: Sendable {
         let database: CatalogDatabase
         do {
             database = try CatalogDatabase(path: databaseURL.path)
+        } catch CatalogError.unknownMigrations {
+            throw AppStartupError.catalogHasUnknownChanges
         } catch {
             throw AppStartupError.catalogOpenFailed
         }
