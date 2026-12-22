@@ -43,6 +43,9 @@ public enum IndexingError: Error, Equatable, Sendable {
     /// The volume disconnected while listing a folder; the job was
     /// interrupted so indexed items are never treated as missing.
     case volumeDisconnected(folderID: Int64)
+    /// Several folders in a row couldn't be read although the volume seemed to
+    /// be connected. The job was interrupted; resuming it skips them.
+    case tooManyFolderFailures
     /// A photo/video decoder needed by the job is unavailable.
     case imageDecoderUnavailable
     /// The job's interruption could not be persisted; it may still be running.

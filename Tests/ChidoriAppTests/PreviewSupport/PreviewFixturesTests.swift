@@ -39,6 +39,10 @@ import ChidoriServices
     #expect(disconnected.indexingError == .volumeDisconnected)
     #expect(disconnected.currentSnapshot?.coverage?.activeJob?.status == .interrupted)
 
+    let failed = PreviewFixtures.makeFailedFoldersModel().currentSnapshot?.coverage
+    #expect(failed?.failedFolders.count == 2)
+    #expect(failed?.activeJob == nil)
+
     let errors = PreviewFixtures.makeErrorModel()
     #expect(errors.browserError == .loadFailed)
     #expect(errors.labelError == .failed)

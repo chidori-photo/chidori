@@ -25,6 +25,11 @@ public enum IndexJobStatus: String, CaseIterable, Hashable, Sendable {
         }
     }
 
+    /// Stub: no job can be abandoned yet.
+    public var canBeAbandoned: Bool {
+        false
+    }
+
     /// Applies `next` only when the transition is legal.
     /// - Returns: `true` if the state changed, `false` if it was refused.
     @discardableResult

@@ -35,6 +35,7 @@ extension AppModel {
         case volumeMismatch
         case volumeUnavailable
         case volumeDisconnected
+        case tooManyFolderFailures
         case decoderUnavailable
         case interruptionFailed
         case jobAlreadyActive
@@ -46,6 +47,8 @@ extension AppModel {
                 return "The volume isn't mounted. Mount it in Finder, then try again."
             case .volumeDisconnected:
                 return "The volume disconnected while indexing. Reconnect it in Finder, then resume indexing."
+            case .tooManyFolderFailures:
+                return "Indexing paused because several folders in a row couldn't be read. Check them in Finder. Resume to continue with the other folders."
             case .folderLocation(.volumeNotMounted):
                 return "That volume isn't mounted. Mount it in Finder, then choose the folders again."
             case .folderLocation(.volumeRootSelected), .folderLocation(.invalidFolderPath), .invalidSelection:

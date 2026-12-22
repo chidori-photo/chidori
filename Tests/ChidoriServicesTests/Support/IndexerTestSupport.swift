@@ -38,6 +38,55 @@ final class SwitchableMountResolver: VolumeMountResolver, @unchecked Sendable {
     }
 }
 
+/// A volume that is mounted while `mountResolver` finds it. Tests can also
+/// mount it again, or choose how reads of known files end.
+final class FakeVolumeConnection: VolumeConnection, @unchecked Sendable {
+    private let mountResolver: any VolumeMountResolver
+    private let lock = NSLock()
+    private var sessionID: UInt64 = 1
+    private var defaultResult = UncachedReadResult.succeeded
+    private var results: [String: UncachedReadResult] = [:]
+    private var paths: [String] = []
+
+    init(mountResolver: any VolumeMountResolver) {
+        self.mountResolver = mountResolver
+    }
+
+    /// The files read by connection checks so far.
+    var readPaths: [String] { lock.withLock { paths } }
+
+    /// Gives the volume a new mount, as after a disconnect that is over.
+    func remount() {
+        lock.withLock { sessionID += 1 }
+    }
+
+    /// Sets how reads end, for one path or for all paths without their own result.
+    func setResult(_ result: UncachedReadResult, atPath path: String? = nil) {
+        lock.withLock {
+            if let path {
+                results[path] = result
+            } else {
+                defaultResult = result
+            }
+        }
+    }
+
+    func currentMount(of volume: Volume) async throws -> VolumeMount? {
+        try Task.checkCancellation()
+        return mountResolver.mountPath(for: volume).map { path in
+            VolumeMount(path: path, sessionID: lock.withLock { sessionID })
+        }
+    }
+
+    func readFirstBytes(atPath path: String) async throws -> UncachedReadResult {
+        try Task.checkCancellation()
+        return lock.withLock {
+            paths.append(path)
+            return results[path] ?? defaultResult
+        }
+    }
+}
+
 final class DisconnectingDecoder: ImageDecoder, @unchecked Sendable {
     private let resolver: SwitchableMountResolver
 
@@ -70,6 +119,12 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
     private var failures: [String: FileSystemError] = [:]
     private var listed: [String] = []
     private var beforeFailure: (@Sendable (String) -> Void)?
+    private var beforeListing: (@Sendable (String) -> Void)?
+
+    /// Runs `action` at the start of every listing, with its path.
+    func setBeforeListing(_ action: @escaping @Sendable (String) -> Void) {
+        lock.withLock { beforeListing = action }
+    }
 
     func setBeforeFailure(_ action: (@Sendable (String) -> Void)?) {
         lock.lock()
@@ -96,6 +151,7 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
     }
 
     func listDirectory(atPath path: String) throws -> [FileEntry] {
+        lock.withLock { beforeListing }?(path)
         lock.lock()
         listed.append(path)
         let failure = failures[path]
@@ -210,6 +266,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     private let lock = NSLock()
     private var batches: [Int] = []
     private var interruptFailure = false
+    private var mediaFailure: CatalogError?
 
     init(base: CatalogDatabase) {
         self.base = base
@@ -225,6 +282,11 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         lock.lock()
         interruptFailure = value
         lock.unlock()
+    }
+
+    /// Makes every media write fail, as with a full disk.
+    func setMediaFailure(_ error: CatalogError?) {
+        lock.withLock { mediaFailure = error }
     }
 
     func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder {
@@ -263,12 +325,20 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         return try base.interruptActiveIndexJob()
     }
 
+    func abandonActiveIndexJob() throws -> IndexJob? {
+        try base.abandonActiveIndexJob()
+    }
+
     func completeActiveIndexJob() throws -> IndexJob? {
         try base.completeActiveIndexJob()
     }
 
-    func markFolderIndexed(folderID: Int64) throws -> Folder {
-        try base.markFolderIndexed(folderID: folderID)
+    func markFolderIndexed(folderID: Int64, checkedAt: Int64) throws -> Folder {
+        try base.markFolderIndexed(folderID: folderID, checkedAt: checkedAt)
+    }
+
+    func recordFolderFailure(folderID: Int64, failure: FolderFailure) throws -> Set<Int64> {
+        try base.recordFolderFailure(folderID: folderID, failure: failure)
     }
 
     func upsertFolder(
@@ -288,7 +358,11 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
         lock.lock()
         batches.append(drafts.count)
+        let failure = mediaFailure
         lock.unlock()
+        if let failure {
+            throw failure
+        }
         try base.upsertMediaItems(drafts)
     }
 
@@ -515,6 +589,7 @@ func makeIndexer(
     fileSystem: TestFileSystem,
     decoder: any ImageDecoder,
     mountResolver: (any VolumeMountResolver)? = nil,
+    connection: (any VolumeConnection)? = nil,
     mountPath: String? = nil,
     batchSize: Int = 200,
     metadataConcurrency: Int = 1
@@ -528,6 +603,7 @@ func makeIndexer(
         fileSystem: fileSystem,
         decoder: decoder,
         mountResolver: resolvedMountResolver,
+        connection: connection ?? FakeVolumeConnection(mountResolver: resolvedMountResolver),
         contentHasher: NoopContentHasher(),
         clock: FixedClock(value: 5_000),
         randomSeed: 7,

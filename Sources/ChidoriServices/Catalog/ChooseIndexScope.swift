@@ -29,6 +29,11 @@ public struct ChooseIndexScope: Sendable {
         return plan
     }
 
+    /// Stub: failed folders can't be retried yet.
+    public func executeFailed() throws -> IndexScopePlan? {
+        nil
+    }
+
     /// Queues a whole-root job that only indexes folders still needing work.
     ///
     /// Already indexed and indexing folders stay untouched. Returns nil without

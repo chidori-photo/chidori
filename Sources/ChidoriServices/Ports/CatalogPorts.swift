@@ -15,8 +15,11 @@ public protocol CatalogStore: Sendable {
     func folders() throws -> [Folder]
     /// Returns direct child folders of a parent ordered by ID.
     func childFolders(parentID: Int64) throws -> [Folder]
-    /// Returns counts of known folders grouped by their persisted index state.
+    /// Returns counts of folders that aren't missing, grouped by their
+    /// persisted index state.
     func folderIndexStateCounts() throws -> [IndexState: Int]
+    /// Returns the folders that couldn't be read and aren't missing, in path order.
+    func failedFolders() throws -> [Folder]
     /// Returns media items in a folder ordered by stable catalog ID.
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem]
     /// Returns item IDs in a folder ordered by canonical path then ID.
@@ -28,6 +31,14 @@ public protocol CatalogStore: Sendable {
     ) throws -> [Int64]
     /// Returns media items matching these catalog IDs.
     func mediaItems(ids: [Int64]) throws -> [MediaItem]
+    /// Returns the path of an item that isn't missing and whose file isn't
+    /// empty, or nil if there is none. A random key gives a random item.
+    ///
+    /// Items in `folder` or in any folder below it are never returned.
+    func presentItemPath(
+        near randomKey: RandomKey,
+        outside folder: RelativePath?
+    ) throws -> RelativePath?
     /// Returns the catalog's single active (queued, running or interrupted) job.
     func activeIndexJob() throws -> IndexJob?
 }
@@ -37,6 +48,17 @@ public extension CatalogStore {
     /// targeted query so rescans do not load the entire folder tree per folder.
     func childFolders(parentID: Int64) throws -> [Folder] {
         try folders().filter { $0.parentID == parentID }.sorted { $0.id < $1.id }
+    }
+
+    func failedFolders() throws -> [Folder] {
+        []
+    }
+
+    func presentItemPath(
+        near randomKey: RandomKey,
+        outside folder: RelativePath?
+    ) throws -> RelativePath? {
+        nil
     }
 
     func mediaItemIDs(
@@ -113,15 +135,29 @@ public protocol CatalogWriter: Sendable {
         newFolders: [NewFolderPath],
         selectedPaths: [RelativePath]
     ) throws -> SubtreeScopeResult
-    /// Starts the earliest queued or interrupted job, resuming stale folders.
+    /// Starts the earliest queued or interrupted job. Failed folders in its
+    /// scope, and everything inside them, stay as they are.
     func startNextIndexJob() throws -> IndexJob?
-    /// Interrupts the running job and marks its in-progress folders stale.
+    /// Interrupts the running job and applies the stop rule
+    /// (`Folder.stopIndexing`) to the folders it was still indexing.
     func interruptActiveIndexJob() throws -> IndexJob?
-    /// Completes the running job once every folder in its scope is indexed.
+    /// Deletes the queued or interrupted job, applying the stop rule to its
+    /// folders. Returns the deleted job, or nil if none was active; a running
+    /// job is refused with `CatalogError.indexJobAlreadyActive`.
+    func abandonActiveIndexJob() throws -> IndexJob?
+    /// Completes the running job once no folder in its scope is still `indexing`.
     func completeActiveIndexJob() throws -> IndexJob?
-    /// Marks a folder fully indexed through the legal `indexing -> indexed` transition.
-    func markFolderIndexed(folderID: Int64) throws -> Folder
-    /// Registers a discovered child folder idempotently, preserving existing state.
+    /// Marks a folder completely indexed at `checkedAt`, in milliseconds since
+    /// the Unix epoch.
+    func markFolderIndexed(folderID: Int64, checkedAt: Int64) throws -> Folder
+    /// Records why an `indexing` folder couldn't be read, and applies the stop
+    /// rule to it and to every folder inside it that is still `indexing`.
+    /// Returns the IDs of those folders inside it.
+    func recordFolderFailure(folderID: Int64, failure: FolderFailure) throws -> Set<Int64>
+    /// Registers a discovered child folder idempotently. An existing folder
+    /// keeps its state, except that one found `notIndexed` by an index job
+    /// (`indexState` is `.indexing`) is indexed too, unless it failed or is
+    /// missing.
     func upsertFolder(
         volumeID: Int64,
         parentID: Int64?,

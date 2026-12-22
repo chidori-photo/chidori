@@ -280,6 +280,12 @@ enum PreviewFixtures {
         }
     }
 
+    /// Stub: failed folders aren't shown yet.
+    @MainActor
+    static func makeFailedFoldersModel() -> AppModel {
+        makeModel()
+    }
+
     static func snapshot(includePartialFolders: Bool = true) -> LibrarySnapshot {
         do {
             let environment = try makeEnvironment(includePartialFolders: includePartialFolders)
@@ -336,6 +342,7 @@ enum PreviewFixtures {
             fileSystem: PreviewFileSystem(),
             decoder: decoder,
             mountResolver: mountResolver,
+            connection: PreviewVolumeConnection(),
             contentHasher: hasher,
             clock: clock,
             randomSeed: 1
@@ -396,7 +403,7 @@ enum PreviewFixtures {
         let scope = ChooseIndexScope(store: database, writer: database)
         _ = try scope.execute(.everything)
         _ = try database.startNextIndexJob()
-        _ = try database.markFolderIndexed(folderID: root.id)
+        _ = try database.markFolderIndexed(folderID: root.id, checkedAt: 1_700_000_000_000)
         _ = try database.completeActiveIndexJob()
 
         let photos = try database.upsertFolder(
@@ -690,6 +697,16 @@ enum PreviewFixtures {
 private struct PreviewMountResolver: VolumeMountResolver {
     func mountPath(for volume: Volume) -> String? {
         "/Volumes/Preview"
+    }
+}
+
+private struct PreviewVolumeConnection: VolumeConnection {
+    func currentMount(of volume: Volume) async throws -> VolumeMount? {
+        VolumeMount(path: "/Volumes/Preview", sessionID: 1)
+    }
+
+    func readFirstBytes(atPath path: String) async throws -> UncachedReadResult {
+        .succeeded
     }
 }
 

@@ -1,3 +1,4 @@
+// Covers features/indexing/media-missing-state.feature.
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -357,7 +358,7 @@ private func assertMissingStateContract(
         path: try RelativePath("Library/StaleTarget"),
         indexState: .indexing
     )
-    _ = try catalog.markFolderIndexed(folderID: staleTarget.id)
+    _ = try catalog.markFolderIndexed(folderID: staleTarget.id, checkedAt: 1_000)
     let staled = try catalog.markFolderStale(folderID: staleTarget.id)
     #expect(staled.indexState == .stale)
     let notIndexed = try catalog.upsertFolder(

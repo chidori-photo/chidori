@@ -153,8 +153,21 @@ extension CatalogDatabase {
     }
 
     /// Marks a folder fully indexed through the legal `indexing -> indexed` move.
-    public func markFolderIndexed(folderID: Int64) throws -> Folder {
+    public func markFolderIndexed(folderID: Int64, checkedAt: Int64) throws -> Folder {
         try transitionFolder(folderID: folderID, to: .indexed)
+    }
+
+    /// Stub: failures aren't recorded yet.
+    public func recordFolderFailure(
+        folderID: Int64,
+        failure: FolderFailure
+    ) throws -> Set<Int64> {
+        []
+    }
+
+    /// Stub: jobs can't be abandoned yet.
+    public func abandonActiveIndexJob() throws -> IndexJob? {
+        nil
     }
 
     /// Marks a folder stale through the legal state table (for example after

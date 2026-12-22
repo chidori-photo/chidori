@@ -54,6 +54,13 @@ public struct IndexScope: Hashable, Sendable {
         return try coveredIDs(in: tree)
     }
 
+    /// Stub with today's behavior: a job resumes with every unfinished folder.
+    public func folderIDsToResume(rootID: Int64, folders: [Folder]) throws -> Set<Int64> {
+        let covered = try coveredFolderIDs(rootID: rootID, folders: folders)
+        let unfinished = folders.filter { $0.indexState == .stale || $0.indexState == .notIndexed }
+        return covered.intersection(unfinished.map(\.id))
+    }
+
     /// Resolves this scope against the catalog's known folders.
     ///
     /// Selected folders and all their known descendants are transitioned to

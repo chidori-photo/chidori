@@ -142,6 +142,19 @@ enum LibrarySummaryText {
         }
     }
 
+    // Stubs: failed folders aren't shown yet.
+    static func failedFoldersText(count: Int) -> String {
+        ""
+    }
+
+    static func failureText(_ failure: FolderFailure) -> String {
+        ""
+    }
+
+    static func failedFolderLabel(_ folder: Folder) -> String {
+        folder.path.displayPath
+    }
+
     static func volumeText(_ status: VolumeStatus) -> String {
         switch status.availability {
         case .available:

@@ -10,6 +10,13 @@ public struct Folder: Hashable, Sendable {
     public let path: RelativePath
     public private(set) var indexState: IndexState
     public private(set) var colorLabel: Label?
+    /// When indexing last finished the folder, in milliseconds since the Unix
+    /// epoch. Nil means that it was never completely indexed.
+    public private(set) var lastCheckedAt: Int64?
+    /// Why the last attempt to read the folder failed, or nil if it didn't.
+    public private(set) var failure: FolderFailure?
+    /// Whether the folder is gone from the NAS.
+    public let isMissing: Bool
 
     public init(
         id: Int64,
@@ -17,7 +24,10 @@ public struct Folder: Hashable, Sendable {
         parentID: Int64?,
         path: RelativePath,
         indexState: IndexState,
-        colorLabel: Label? = nil
+        colorLabel: Label? = nil,
+        lastCheckedAt: Int64? = nil,
+        failure: FolderFailure? = nil,
+        isMissing: Bool = false
     ) {
         self.id = id
         self.volumeID = volumeID
@@ -25,6 +35,9 @@ public struct Folder: Hashable, Sendable {
         self.path = path
         self.indexState = indexState
         self.colorLabel = colorLabel
+        self.lastCheckedAt = lastCheckedAt
+        self.failure = failure
+        self.isMissing = isMissing
     }
 
     /// Applies a color label change; nil clears the label.
@@ -50,5 +63,18 @@ public struct Folder: Hashable, Sendable {
             throw CatalogError.invalidIndexTransition(from: indexState, to: next)
         }
         indexState = next
+    }
+
+    // Stubs with today's behavior.
+    public mutating func finishIndexing(at time: Int64) throws {
+        try transitionIndexState(to: .indexed)
+    }
+
+    public mutating func stopIndexing(hasItems: Bool) throws {
+        try transitionIndexState(to: .stale)
+    }
+
+    public mutating func failIndexing(_ failure: FolderFailure, hasItems: Bool) throws {
+        try transitionIndexState(to: .stale)
     }
 }

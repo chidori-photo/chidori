@@ -47,7 +47,7 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
 
     func folderIndexStateCounts() throws -> [IndexState: Int] {
         var counts: [IndexState: Int] = [:]
-        for folder in storedFolders.values {
+        for folder in storedFolders.values where !folder.isMissing {
             counts[folder.indexState, default: 0] += 1
         }
         return counts

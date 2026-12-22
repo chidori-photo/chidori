@@ -87,6 +87,11 @@ public struct RelativePath: Hashable, Sendable {
             && childCanonical.last == Self.canonicalComponent(childName)
     }
 
+    /// Stub: nothing asks this yet.
+    public func isInside(_ folder: RelativePath) -> Bool {
+        false
+    }
+
     /// Returns true when both paths have code-point-identical display spelling.
     ///
     /// Swift's `String ==` uses Unicode canonical equivalence, so NFC and NFD

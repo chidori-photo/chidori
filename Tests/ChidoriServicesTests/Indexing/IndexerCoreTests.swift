@@ -1,3 +1,4 @@
+// Covers features/indexing/catalog-indexer.feature.
 import Foundation
 import GRDB
 import Testing
@@ -167,7 +168,7 @@ import ChidoriServices
     #expect(try catalog.database.activeIndexJob() == nil)
 }
 
-@Test func cancellationStalesInProgressFoldersAndResumeSkipsIndexedOnes() async throws {
+@Test func cancellationStopsUnfinishedFoldersAndResumeSkipsIndexedOnes() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
     let decoder = TestDecoder()
@@ -195,8 +196,8 @@ import ChidoriServices
     let aAfterCancel = try #require(afterCancel.first(where: { $0.displayName == "A" }))
     let bAfterCancel = try #require(afterCancel.first(where: { $0.displayName == "B" }))
     #expect(rootAfterCancel.indexState == .indexed)
-    #expect(aAfterCancel.indexState == .stale)
-    #expect(bAfterCancel.indexState == .stale)
+    #expect(aAfterCancel.indexState == .notIndexed)
+    #expect(bAfterCancel.indexState == .notIndexed)
     #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).isEmpty)
     #expect(fileSystem.listedPaths == [
         absolute("Library"),
@@ -219,39 +220,6 @@ import ChidoriServices
     #expect(try catalog.database.mediaItems(inFolder: bAfterCancel.id).count == 1)
     #expect(try catalog.database.activeIndexJob() == nil)
     #expect(try jobStatus(catalog.database, id: job.id) == "completed")
-}
-
-@Test func folderListingFailureInterruptsJobWithTypedErrorAndResumes() async throws {
-    let catalog = try makeCatalog()
-    let fileSystem = TestFileSystem()
-    let decoder = TestDecoder()
-    fileSystem.set(absolute("Library"), [directory("A")])
-    fileSystem.set(absolute("Library/A"), [file("a.jpg")])
-    let job = try queueEverything(catalog)
-    fileSystem.fail(absolute("Library/A"), .permissionDenied)
-
-    let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: decoder)
-    do {
-        _ = try await indexer.runNextJob()
-        Issue.record("expected fileSystemFailure")
-    } catch let error as IndexingError {
-        let folders = try catalog.database.folders()
-        let child = try #require(folders.first(where: { $0.displayName == "A" }))
-        #expect(error == .fileSystemFailure(folderID: child.id, error: .permissionDenied))
-    }
-    let interrupted = try #require(try catalog.database.activeIndexJob())
-    #expect(interrupted.status == .interrupted)
-    let folders = try catalog.database.folders()
-    #expect(folders.first(where: { $0.id == catalog.root.id })?.indexState == .indexed)
-    #expect(folders.first(where: { $0.displayName == "A" })?.indexState == .stale)
-
-    fileSystem.clearFailure(absolute("Library/A"))
-    let report = try #require(try await indexer.runNextJob())
-    #expect(report.jobID == job.id)
-    #expect(report.processedFolderCount == 1)
-    #expect(report.indexedMediaCount == 1)
-    #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })
-    #expect(try catalog.database.activeIndexJob() == nil)
 }
 
 @Test func missingVolumeFailsWithoutStartingQueuedJob() async throws {
@@ -291,7 +259,8 @@ import ChidoriServices
     let interrupted = try #require(try catalog.database.activeIndexJob())
     #expect(interrupted.id == job.id)
     #expect(interrupted.status == .interrupted)
-    #expect(try catalog.database.folders().first?.indexState == .stale)
+    #expect(try catalog.database.folders().first?.indexState == .notIndexed)
+    #expect(try catalog.database.folders().first?.failure == nil)
     #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).isEmpty)
     #expect(decoder.videoCallPaths.count == 1)
 

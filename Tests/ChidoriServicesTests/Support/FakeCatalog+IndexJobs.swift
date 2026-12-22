@@ -110,11 +110,9 @@ extension FakeCatalog {
         }
         var updatedJob = job
         let folders = storedFolders.values.sorted { $0.id < $1.id }
-        let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
+        let resumed = try job.scope.folderIDsToResume(rootID: job.rootID, folders: folders)
         var updatedFolders = storedFolders
-        for folder in folders
-        where covered.contains(folder.id)
-            && (folder.indexState == .stale || folder.indexState == .notIndexed) {
+        for folder in folders where resumed.contains(folder.id) {
             var changed = folder
             try changed.transitionIndexState(to: .indexing)
             updatedFolders[folder.id] = changed
@@ -133,19 +131,40 @@ extension FakeCatalog {
         guard let job = running.first else {
             return nil
         }
-        let folders = storedFolders.values.sorted { $0.id < $1.id }
-        let covered = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: folders)
-        var updatedFolders = storedFolders
-        for folder in folders where covered.contains(folder.id) && folder.indexState == .indexing {
-            var changed = folder
-            try changed.transitionIndexState(to: .stale)
-            updatedFolders[folder.id] = changed
-        }
+        let updatedFolders = try foldersAfterStopping(job)
         var updatedJob = job
         try updatedJob.transitionStatus(to: .interrupted)
         storedFolders = updatedFolders
         jobs[job.id] = updatedJob
         return updatedJob
+    }
+
+    func abandonActiveIndexJob() throws -> IndexJob? {
+        guard let job = try activeIndexJob() else {
+            return nil
+        }
+        guard job.status.canBeAbandoned else {
+            throw CatalogError.indexJobAlreadyActive
+        }
+        storedFolders = try foldersAfterStopping(job)
+        jobs[job.id] = nil
+        return job
+    }
+
+    private func foldersAfterStopping(_ job: IndexJob) throws -> [Int64: Folder] {
+        let covered = try job.scope.coveredFolderIDs(
+            rootID: job.rootID,
+            folders: Array(storedFolders.values)
+        )
+        var updatedFolders = storedFolders
+        for id in covered where storedFolders[id]?.indexState == .indexing {
+            try updatedFolders[id]?.stopIndexing(hasItems: hasItems(inFolder: id))
+        }
+        return updatedFolders
+    }
+
+    private func hasItems(inFolder folderID: Int64) -> Bool {
+        storedMediaItems.values.contains { $0.folderID == folderID }
     }
 
     func completeActiveIndexJob() throws -> IndexJob? {
@@ -162,7 +181,7 @@ extension FakeCatalog {
         for folder in folders {
             states[folder.id] = folder.indexState
         }
-        guard covered.allSatisfy({ states[$0] == .indexed }) else {
+        guard !covered.contains(where: { states[$0] == .indexing }) else {
             throw CatalogError.indexScopeIncomplete
         }
         var updatedJob = job
@@ -171,12 +190,29 @@ extension FakeCatalog {
         return updatedJob
     }
 
-    func markFolderIndexed(folderID: Int64) throws -> Folder {
+    func markFolderIndexed(folderID: Int64, checkedAt: Int64) throws -> Folder {
         guard var folder = storedFolders[folderID] else {
             throw CatalogError.folderNotFound(folderID)
         }
-        try folder.transitionIndexState(to: .indexed)
+        try folder.finishIndexing(at: checkedAt)
         storedFolders[folderID] = folder
         return folder
+    }
+
+    func recordFolderFailure(folderID: Int64, failure: FolderFailure) throws -> Set<Int64> {
+        guard var folder = storedFolders[folderID] else {
+            throw CatalogError.folderNotFound(folderID)
+        }
+        try folder.failIndexing(failure, hasItems: hasItems(inFolder: folderID))
+        let inside = storedFolders.values.filter {
+            $0.path.isInside(folder.path) && $0.indexState == .indexing
+        }
+        storedFolders[folderID] = folder
+        for subfolder in inside {
+            var stopped = subfolder
+            try stopped.stopIndexing(hasItems: hasItems(inFolder: subfolder.id))
+            storedFolders[subfolder.id] = stopped
+        }
+        return Set(inside.map(\.id))
     }
 }

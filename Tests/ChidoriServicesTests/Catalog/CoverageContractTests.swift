@@ -1,3 +1,4 @@
+// Covers features/indexing/index-coverage.feature.
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -56,7 +57,7 @@ private func assertCoverageContract(
         path: try RelativePath("Library/Indexed"),
         indexState: .indexing
     )
-    _ = try catalog.markFolderIndexed(folderID: indexed.id)
+    _ = try catalog.markFolderIndexed(folderID: indexed.id, checkedAt: 1_000)
     _ = try catalog.seedFolder(
         parentID: root.id,
         path: "Library/Stale",
@@ -99,7 +100,7 @@ private func assertCoverageContract(
     #expect(running.status == .running)
     let allFolders = try catalog.folders()
     for folder in allFolders {
-        _ = try catalog.markFolderIndexed(folderID: folder.id)
+        _ = try catalog.markFolderIndexed(folderID: folder.id, checkedAt: 1_000)
     }
     let completed = try #require(try catalog.completeActiveIndexJob())
     #expect(completed.status == .completed)

@@ -1,3 +1,4 @@
+// Covers features/indexing/catalog-indexer.feature.
 import Foundation
 import GRDB
 import Testing
@@ -41,7 +42,7 @@ import ChidoriServices
     #expect(serial.batches == [5, 5, 2])
 }
 
-@Test func concurrentCancellationBeforeMarkIndexedLeavesFolderStale() async throws {
+@Test func concurrentCancellationBeforeMarkIndexedLeavesFolderNotIndexed() async throws {
     let catalog = try makeCatalog()
     let fileSystem = TestFileSystem()
     fileSystem.set(absolute("Library"), (0..<5).map { file("photo\($0).jpg") })
@@ -66,7 +67,7 @@ import ChidoriServices
     }
 
     let folder = try #require(try catalog.database.folder(id: catalog.root.id))
-    #expect(folder.indexState == .stale)
+    #expect(folder.indexState == .notIndexed)
     #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).isEmpty)
     #expect(try catalog.database.activeIndexJob()?.status == .interrupted)
 }

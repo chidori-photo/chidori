@@ -1,3 +1,4 @@
+// Covers features/indexing/index-jobs.feature.
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -58,7 +59,7 @@ private func assertQueueLifecycle(
     #expect(running.status == .running)
     #expect(try catalog.startNextIndexJob() == nil)
 
-    let indexedChild = try catalog.markFolderIndexed(folderID: child.id)
+    let indexedChild = try catalog.markFolderIndexed(folderID: child.id, checkedAt: 1_000)
     #expect(indexedChild.indexState == .indexed)
     #expect(try catalog.activeIndexJob()?.status == .running)
 
@@ -67,7 +68,7 @@ private func assertQueueLifecycle(
     }
     #expect(try catalog.activeIndexJob()?.status == .running)
 
-    let indexedGrandchild = try catalog.markFolderIndexed(folderID: grandchild.id)
+    let indexedGrandchild = try catalog.markFolderIndexed(folderID: grandchild.id, checkedAt: 1_000)
     #expect(indexedGrandchild.indexState == .indexed)
     let completed = try #require(try catalog.completeActiveIndexJob())
     #expect(completed.status == .completed)
@@ -104,7 +105,7 @@ private func assertInterruptAndResume(
     #expect(queued.scope == .everything)
 
     _ = try catalog.startNextIndexJob()
-    _ = try catalog.markFolderIndexed(folderID: child.id)
+    _ = try catalog.markFolderIndexed(folderID: child.id, checkedAt: 1_000)
 
     let interrupted = try #require(try catalog.interruptActiveIndexJob())
     #expect(interrupted.id == queued.id)
@@ -112,10 +113,11 @@ private func assertInterruptAndResume(
     #expect(try catalog.activeIndexJob()?.status == .interrupted)
     #expect(try catalog.interruptActiveIndexJob() == nil)
 
-    #expect(try folderState(root.id, in: catalog) == .stale)
+    // None of the unfinished folders was ever indexed.
+    #expect(try folderState(root.id, in: catalog) == .notIndexed)
     #expect(try folderState(child.id, in: catalog) == .indexed)
-    #expect(try folderState(grandchild.id, in: catalog) == .stale)
-    #expect(try folderState(sibling.id, in: catalog) == .stale)
+    #expect(try folderState(grandchild.id, in: catalog) == .notIndexed)
+    #expect(try folderState(sibling.id, in: catalog) == .notIndexed)
 
     let resumed = try #require(try catalog.startNextIndexJob())
     #expect(resumed.id == queued.id)
@@ -126,7 +128,7 @@ private func assertInterruptAndResume(
     #expect(try folderState(sibling.id, in: catalog) == .indexing)
 
     for id in [root.id, grandchild.id, sibling.id] {
-        _ = try catalog.markFolderIndexed(folderID: id)
+        _ = try catalog.markFolderIndexed(folderID: id, checkedAt: 1_000)
     }
     let completed = try #require(try catalog.completeActiveIndexJob())
     #expect(completed.status == .completed)
@@ -148,10 +150,10 @@ private func assertFolderMarkErrors(
     let child = try catalog.seedFolder(parentID: root.id, path: "Library/A", indexState: .notIndexed)
 
     #expect(throws: CatalogError.invalidIndexTransition(from: .notIndexed, to: .indexed)) {
-        _ = try catalog.markFolderIndexed(folderID: child.id)
+        _ = try catalog.markFolderIndexed(folderID: child.id, checkedAt: 1_000)
     }
     #expect(throws: CatalogError.folderNotFound(999_999)) {
-        _ = try catalog.markFolderIndexed(folderID: 999_999)
+        _ = try catalog.markFolderIndexed(folderID: 999_999, checkedAt: 1_000)
     }
     #expect(try folderState(child.id, in: catalog) == .notIndexed)
 }
@@ -259,8 +261,8 @@ private func assertResumeIndexesNewDescendants(
     _ = try catalog.startNextIndexJob()
     #expect(try folderState(discovered.id, in: catalog) == .indexing)
 
-    _ = try catalog.markFolderIndexed(folderID: child.id)
-    _ = try catalog.markFolderIndexed(folderID: discovered.id)
+    _ = try catalog.markFolderIndexed(folderID: child.id, checkedAt: 1_000)
+    _ = try catalog.markFolderIndexed(folderID: discovered.id, checkedAt: 1_000)
     #expect(try catalog.completeActiveIndexJob()?.status == .completed)
 
     // A descendant discovered while a queued job waits for its turn is covered too.
@@ -275,7 +277,7 @@ private func assertResumeIndexesNewDescendants(
 
     let allFolders = try catalog.folders()
     for folder in allFolders where folder.indexState == .indexing {
-        _ = try catalog.markFolderIndexed(folderID: folder.id)
+        _ = try catalog.markFolderIndexed(folderID: folder.id, checkedAt: 1_000)
     }
     #expect(try catalog.completeActiveIndexJob()?.status == .completed)
 }

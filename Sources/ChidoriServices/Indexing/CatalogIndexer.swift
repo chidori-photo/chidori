@@ -65,6 +65,7 @@ public actor CatalogIndexer {
     let fileSystem: any FileSystem
     let decoder: any ImageDecoder
     let mountResolver: any VolumeMountResolver
+    let connection: any VolumeConnection
     let contentHasher: any ContentHasher
     let clock: any CatalogClock
     let batchSize: Int
@@ -87,6 +88,7 @@ public actor CatalogIndexer {
         fileSystem: any FileSystem,
         decoder: any ImageDecoder,
         mountResolver: any VolumeMountResolver,
+        connection: any VolumeConnection,
         contentHasher: any ContentHasher,
         clock: any CatalogClock,
         randomSeed: UInt64,
@@ -98,6 +100,7 @@ public actor CatalogIndexer {
         self.fileSystem = fileSystem
         self.decoder = decoder
         self.mountResolver = mountResolver
+        self.connection = connection
         self.contentHasher = contentHasher
         self.clock = clock
         self.batchSize = max(1, batchSize)
@@ -136,6 +139,11 @@ public actor CatalogIndexer {
             throw CancellationError()
         }
         return writer
+    }
+
+    /// Stub: jobs can't be abandoned yet.
+    public func abandonJob() throws -> Bool {
+        false
     }
 
     /// Starts and completes the next queued or interrupted job, if any.
@@ -227,7 +235,10 @@ public actor CatalogIndexer {
                     run: run
                 )
                 try Task.checkCancellation()
-                _ = try currentWriter(for: run).markFolderIndexed(folderID: folder.id)
+                _ = try currentWriter(for: run).markFolderIndexed(
+                    folderID: folder.id,
+                    checkedAt: clock.nowMilliseconds()
+                )
                 processedFolders += 1
                 mediaCount += contents.mediaCount
                 for discovered in contents.discoveredFolders where discovered.indexState == .indexing {

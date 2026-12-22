@@ -1,9 +1,33 @@
+// Covers which errors mean a disconnect in features/indexing/nas-outages.feature.
 import Foundation
 import Testing
 import ChidoriServices
 @testable import ChidoriFileSystem
 
-@Test func errorMappingDistinguishesNotFoundPermissionNotDirectoryUnavailableAndIO() {
+/// Seen only during outages of the NAS (decision 0016).
+@Test(arguments: [ENOTCONN, ETIMEDOUT])
+func lostConnectionIsAlwaysADisconnect(code: Int32) {
+    let posix = NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+    let wrapped = NSError(
+        domain: NSCocoaErrorDomain,
+        code: NSFileReadUnknownError,
+        userInfo: [NSUnderlyingErrorKey: posix]
+    )
+    #expect(LocalFileSystem.mapError(posix) == .unavailable)
+    #expect(LocalFileSystem.mapError(wrapped) == .unavailable)
+    #expect(FileContentHasher.mapErrno(code) == .unavailable)
+}
+
+/// These can also mean a damaged disk or one bad folder, so the connection
+/// check has to judge them.
+@Test(arguments: [EIO, ESTALE, ENXIO, ENODEV, EHOSTUNREACH, ENETUNREACH, EHOSTDOWN, ENETDOWN, ECONNRESET])
+func otherErrorsAreNotADisconnectByThemselves(code: Int32) {
+    let posix = NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+    #expect(LocalFileSystem.mapError(posix) == .ioFailure(code))
+    #expect(FileContentHasher.mapErrno(code) == .ioFailure(code))
+}
+
+@Test func errorMappingDistinguishesNotFoundPermissionNotDirectoryAndIO() {
     #expect(
         LocalFileSystem.mapError(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT)))
             == FileSystemError.notFound
@@ -15,14 +39,6 @@ import ChidoriServices
     #expect(
         LocalFileSystem.mapError(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTDIR)))
             == FileSystemError.notDirectory
-    )
-    #expect(
-        LocalFileSystem.mapError(NSError(domain: NSPOSIXErrorDomain, code: Int(EIO)))
-            == FileSystemError.unavailable
-    )
-    #expect(
-        LocalFileSystem.mapError(NSError(domain: NSPOSIXErrorDomain, code: Int(ESTALE)))
-            == FileSystemError.unavailable
     )
     #expect(
         LocalFileSystem.mapError(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC)))

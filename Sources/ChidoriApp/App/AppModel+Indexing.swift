@@ -24,6 +24,12 @@ extension AppModel {
         }
     }
 
+    /// Stub: failed folders can't be retried yet.
+    func retryFailedFolders() async {}
+
+    /// Stub: jobs can't be abandoned yet.
+    func abandonIndexing() async {}
+
     /// Queues and runs one known folder subtree.
     func indexFolder(_ folderID: Int64) async {
         await runIndexing { environment in
@@ -171,6 +177,8 @@ extension AppModel {
                 return .volumeUnavailable
             case .volumeDisconnected:
                 return .volumeDisconnected
+            case .tooManyFolderFailures:
+                return .tooManyFolderFailures
             case .imageDecoderUnavailable:
                 return .decoderUnavailable
             case .interruptionFailed, .staleUpdateFailed:

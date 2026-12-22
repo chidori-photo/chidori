@@ -12,6 +12,7 @@ public struct IndexCoverage: Equatable, Sendable {
     public let staleFolderCount: Int
     public let notIndexedFolderCount: Int
     public let activeJob: IndexJob?
+    public let failedFolders: [Folder]
 
     public init(
         rootID: Int64,
@@ -19,7 +20,8 @@ public struct IndexCoverage: Equatable, Sendable {
         indexingFolderCount: Int,
         staleFolderCount: Int,
         notIndexedFolderCount: Int,
-        activeJob: IndexJob?
+        activeJob: IndexJob?,
+        failedFolders: [Folder] = []
     ) throws {
         guard rootID > 0,
               indexedFolderCount >= 0,
@@ -48,6 +50,7 @@ public struct IndexCoverage: Equatable, Sendable {
         self.staleFolderCount = staleFolderCount
         self.notIndexedFolderCount = notIndexedFolderCount
         self.activeJob = activeJob
+        self.failedFolders = failedFolders
     }
 
     /// Total known folders across all index states.

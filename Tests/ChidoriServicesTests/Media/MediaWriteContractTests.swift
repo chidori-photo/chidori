@@ -1,3 +1,4 @@
+// Covers features/indexing/catalog-media-writes.feature.
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -41,7 +42,7 @@ private func assertFolderUpsertContract(
     #expect(child.indexState == .indexing)
     #expect(try catalog.folder(id: child.id) == child)
 
-    let indexed = try catalog.markFolderIndexed(folderID: child.id)
+    let indexed = try catalog.markFolderIndexed(folderID: child.id, checkedAt: 1_000)
     #expect(indexed.indexState == .indexed)
     let again = try catalog.upsertFolder(
         volumeID: root.volumeID,

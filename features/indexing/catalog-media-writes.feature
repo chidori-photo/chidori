@@ -8,6 +8,7 @@ Feature: Catalog folder and media item writes for indexing
     When I register a child folder under the root
     Then the folder is stored under the root and its volume
     And registering the same path again returns the same folder without resetting its index state
+    But a folder that isn't indexed is indexed when an index job finds it
     And a missing parent folder is rejected
 
   @persistence

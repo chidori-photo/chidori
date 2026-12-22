@@ -29,8 +29,8 @@ Feature: Resumable catalog indexing
     Given a folder with more regular files than the configured batch size
     When the indexer indexes it
     Then media writes are flushed in bounded batches no larger than the batch size
-    And if decoding cancels or a folder cannot be listed the job is interrupted
-    And in-progress folders become stale while already indexed folders stay indexed
+    And if decoding cancels the job is interrupted
+    And unfinished folders without items are not indexed while already indexed folders stay indexed
     And resuming the job processes only unfinished folders and completes it
 
   @services
