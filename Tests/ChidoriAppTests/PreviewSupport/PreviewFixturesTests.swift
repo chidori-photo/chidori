@@ -29,6 +29,8 @@ import ChidoriServices
     let empty = PreviewFixtures.makeModel(selection: .emptyFolder, includePartialFolders: true)
     #expect(empty.folderContents?.folder.indexState == .indexed)
     #expect(empty.folderContents?.items.isEmpty == true)
+    let missing = PreviewFixtures.makeModel(selection: .missingFolder, includePartialFolders: true)
+    #expect(missing.folderContents?.folder.isMissing == true)
 
     let indexing = PreviewFixtures.makeIndexingModel()
     #expect(indexing.isIndexing)

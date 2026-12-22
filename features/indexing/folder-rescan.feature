@@ -12,11 +12,12 @@ Feature: Folder rescan for external changes
     Then unchanged files are skipped without decoding
     And changed files and restored missing paths keep identity and update metadata
     And new files become new items with photo, video or unsupported kinds
-    And absent catalog paths become missing without losing identity or fingerprints
+    And files that are gone from the NAS become missing without losing identity or fingerprints
     And the new child folder is registered as not indexed
     And the quick content hasher is never called
     And repeating the folder-open rescan is idempotent
 
+  # What counts as gone or restored: missing-files-and-folders.feature.
   @services
   Scenario Outline: Folder-open rescan reports what changed
     Given an indexed folder with a present and a missing catalog item

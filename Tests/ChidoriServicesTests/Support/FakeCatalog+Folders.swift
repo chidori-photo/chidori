@@ -29,14 +29,16 @@ extension FakeCatalog {
                 try respellEverything(below: existing)
             }
             // Existing discovery is idempotent and never resets index state,
-            // but an index job also indexes a folder that was only listed.
+            // but an index job also indexes a folder that was only listed or
+            // came back.
+            let cameBack = existing.isMissing
+            existing.markFound()
             if indexState == .indexing,
-               existing.indexState == .notIndexed,
-               existing.failure == nil,
-               !existing.isMissing {
+               cameBack || existing.indexState == .notIndexed,
+               existing.failure == nil {
                 try existing.transitionIndexState(to: .indexing)
-                storedFolders[existing.id] = existing
             }
+            storedFolders[existing.id] = existing
             return existing
         }
         try requireParent(id: parentID, of: path, volumeID: volumeID)
@@ -83,6 +85,21 @@ extension FakeCatalog {
         }
     }
 
+    func markFolderMissing(folderID: Int64) throws -> Set<Int64> {
+        guard let folder = storedFolders[folderID] else {
+            throw CatalogError.folderNotFound(folderID)
+        }
+        let gone = storedFolders.values.filter { $0.id == folderID || $0.path.isInside(folder.path) }
+        var updatedFolders = storedFolders
+        for folder in gone {
+            try updatedFolders[folder.id]?.markMissing(hasItems: hasItems(inFolder: folder.id))
+        }
+        let ids = Set(gone.map(\.id))
+        try markMediaItemsMissing(ids: storedMediaItems.values.filter { ids.contains($0.folderID) }.map(\.id))
+        storedFolders = updatedFolders
+        return ids
+    }
+
     func markFolderStale(folderID: Int64) throws -> Folder {
         guard var folder = storedFolders[folderID] else {
             throw CatalogError.folderNotFound(folderID)
@@ -122,24 +139,6 @@ extension FakeCatalog {
 }
 
 extension FakeCatalog: FolderTestSeeding {
-    func markFolderMissing(_ folderID: Int64) throws {
-        guard let folder = storedFolders[folderID] else {
-            throw CatalogError.folderNotFound(folderID)
-        }
-        storedFolders[folderID] = Folder(
-            id: folder.id,
-            volumeID: folder.volumeID,
-            parentID: folder.parentID,
-            path: folder.path,
-            indexState: folder.indexState,
-            colorLabel: folder.colorLabel,
-            lastCheckedAt: folder.lastCheckedAt,
-            failure: folder.failure,
-            isMissing: true,
-            otherName: folder.otherName
-        )
-    }
-
     func seedFolder(parentID: Int64?, path: String, indexState: IndexState) throws -> Folder {
         let relative = try RelativePath(path)
         let volumeID: Int64

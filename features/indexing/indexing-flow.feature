@@ -8,8 +8,22 @@ Feature: Start and control indexing
     When the user chooses Index Everything
     Then a queued job covers the whole root
     And indexing runs off the main thread while the window stays responsive
-    And the progress panel shows indexed, indexing and not-indexed folders
-    And the panel explains when coverage is partial or complete
+    And the status bar says how many folders are indexed
+    And its details show indexed, indexing and not-indexed folders
+
+  @ui
+  Scenario: The photos keep the window
+    Given indexing is idle, running or paused
+    When I look at the window
+    Then the index status takes one short bar at the top
+    And it offers what I can do next
+
+  @ui
+  Scenario: A crash while indexing isn't shown as running
+    Given chidori quit unexpectedly while indexing
+    When I open it again
+    Then the status bar says that the last run didn't finish
+    And it offers to resume
 
   @ui
   Scenario: Choose folders to index first
@@ -17,6 +31,35 @@ Feature: Start and control indexing
     When the user chooses one or more subfolders inside the root to index first
     Then those folders and their descendants are queued without indexing the rest
     And the catalog reports partial coverage
+
+  @ui
+  Scenario: Choosing folders is the suggested way to start
+    Given a catalog with a root folder and nothing indexed
+    When I look at what I can do next
+    Then choosing folders is suggested
+    And indexing the whole library is in a menu
+
+  @ui
+  Scenario: Choosing folders starts in my library
+    Given my root folder is on a mounted volume
+    When I choose folders to index
+    Then the folder picker opens in my root folder
+    And folders outside it can't be chosen
+
+  @ui
+  Scenario: The chosen folder that is indexed first opens
+    Given nothing is indexed yet
+    When I choose two folders to index
+    Then the one that is indexed first opens
+    And its photos appear while indexing runs
+    But a folder I opened in the meantime stays open
+
+  @ui
+  Scenario: Reading the whole library asks first
+    Given a catalog with a root folder
+    When I choose to index the whole library
+    Then I'm told that it can take a day or more, and that I can pause it
+    And nothing is indexed until I confirm
 
   @ui
   Scenario: Remaining folders can be indexed without redoing indexed folders
@@ -31,15 +74,16 @@ Feature: Start and control indexing
     Given an index job is running
     When the user pauses indexing
     Then indexing stops, and folders it never reached are shown as not indexed
-    And the panel offers Resume Indexing and Abandon Indexing
+    And the status bar offers Resume Indexing and Abandon Indexing
 
   @ui
   Scenario: Failed folders are shown and can be retried
     Given indexing finished, but one folder couldn't be read
-    Then the panel shows that folder and why it couldn't be read
+    Then the status bar says that a folder couldn't be read
+    And its details show that folder and the reason
     When I choose Retry Failed Folders
     Then only that folder is read again
-    And once it is indexed, the panel no longer shows it
+    And once it is indexed, the status bar no longer mentions it
 
   @ui
   Scenario: Many bad folders in a row pause indexing
@@ -65,4 +109,4 @@ Feature: Start and control indexing
     Given the root volume is not mounted
     When the user starts indexing
     Then the job is not started
-    And the panel explains how to mount the volume and try again
+    And the status bar explains how to mount the volume and try again

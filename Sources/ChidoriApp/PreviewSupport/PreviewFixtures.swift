@@ -51,6 +51,7 @@ enum PreviewFixtures {
         case videos
         case archive
         case emptyFolder
+        case missingFolder
     }
 
     // MARK: - Models
@@ -280,6 +281,61 @@ enum PreviewFixtures {
         }
     }
 
+    /// The root folder was just added and nothing is indexed.
+    @MainActor
+    static func makeNotIndexedModel(
+        volume: VolumeAvailability = .available,
+        job: IndexJobStatus? = nil
+    ) -> AppModel {
+        do {
+            let environment = try makeEnvironment(includePartialFolders: false)
+            let model = try makeModel(using: environment, selection: .emptyFolder)
+            guard let snapshot = model.currentSnapshot,
+                  let root = snapshot.rootFolder,
+                  let status = snapshot.volumeStatus,
+                  let contents = model.folderContents else {
+                throw PreviewFixtureError.missingFolder("Library")
+            }
+            let folder = Folder(
+                id: root.id,
+                volumeID: root.volumeID,
+                parentID: nil,
+                path: root.path,
+                indexState: .notIndexed
+            )
+            let notIndexed = LibrarySnapshot(
+                rootFolder: root,
+                coverage: try IndexCoverage(
+                    rootID: root.id,
+                    indexedFolderCount: 0,
+                    indexingFolderCount: 0,
+                    staleFolderCount: 0,
+                    notIndexedFolderCount: 1,
+                    activeJob: job.map {
+                        IndexJob(id: 1, rootID: root.id, scope: .everything, status: $0)
+                    }
+                ),
+                volumeStatus: VolumeStatus(
+                    volumeID: status.volumeID,
+                    identity: status.identity,
+                    availability: volume
+                )
+            )
+            model.currentSnapshot = notIndexed
+            model.libraryState = .ready(notIndexed)
+            model.folderRows = [LibraryFolderRow(folder: folder, depth: 0)]
+            model.selectedFolderID = root.id
+            model.folderContents = FolderContents(
+                folder: folder,
+                snapshot: contents.snapshot,
+                items: []
+            )
+            return model
+        } catch {
+            return makeFailureModel()
+        }
+    }
+
     /// Indexing finished, but some folders couldn't be read. Some names may also
     /// exist in two spellings.
     @MainActor
@@ -388,6 +444,7 @@ enum PreviewFixtures {
         case .videos: path = "Library/Videos"
         case .archive: path = "Library/Archive"
         case .emptyFolder: path = "Library/Photos/2024"
+        case .missingFolder: path = "Library/Old Trips"
         }
         return rows.first(where: { $0.folder.path.displayPath == path })?.folder.id
     }
@@ -509,6 +566,14 @@ enum PreviewFixtures {
                 path: try RelativePath("Library/Archive"),
                 indexState: .notIndexed
             )
+            let oldTrips = try database.upsertFolder(
+                volumeID: root.volumeID,
+                parentID: root.id,
+                path: try RelativePath("Library/Old Trips"),
+                indexState: .indexed
+            )
+            _ = try database.setFolderColorLabel(folderID: oldTrips.id, label: .green)
+            _ = try database.markFolderMissing(folderID: oldTrips.id)
         }
 
         let photoMetadata = try PhotoMetadata(
@@ -801,6 +866,10 @@ private struct PreviewFolderLocationResolver: FolderLocationResolver {
 private struct PreviewFileSystem: FileSystem {
     func listDirectory(atPath path: String) throws -> [FileEntry] {
         []
+    }
+
+    func entryKind(atPath path: String) throws -> FileEntryKind? {
+        nil
     }
 }
 

@@ -131,7 +131,7 @@ private func draft(size: Int64) throws -> MediaItemDraft {
     #expect(items.map(\.fileSize) == [777, 1_234])
 }
 
-@Test func indexingThePathOfAMissingItemBringsItBack() throws {
+@Test func newFileAtThePathOfAMissingItemGetsItsOwnItem() throws {
     let database = try makeLibrary()
     try database.write { db in
         try insertMediaItem(db)
@@ -141,9 +141,9 @@ private func draft(size: Int64) throws -> MediaItemDraft {
     try database.upsertMediaItems([draft(size: 777)])
 
     let items = try database.mediaItems(inFolder: 1)
-    #expect(items.map(\.id) == [1])
-    #expect(items.map(\.isMissing) == [false])
-    #expect(items.map(\.fileSize) == [777])
+    #expect(items.map(\.id) == [1, 2])
+    #expect(items.map(\.isMissing) == [true, false])
+    #expect(items.map(\.fileSize) == [1_234, 777])
 }
 
 @Test func itemLookupsByNameAndSizeUseAnIndex() throws {
@@ -170,12 +170,27 @@ private func draft(size: Int64) throws -> MediaItemDraft {
 @Test func connectionCheckFindsAFileThroughTheRandomOrder() throws {
     let database = try makeLibrary()
     let plan = try database.read { db in
-        try queryPlan(db, CatalogDatabase.presentItemPathSQL, arguments: [5, "a/", "a/", "a/"])
+        try queryPlan(db, CatalogDatabase.presentItemPathSQL, arguments: ["[2]", 5, 9, 1, 1])
     }
-    #expect(plan == [
-        "SEARCH media_items USING INDEX idx_media_items_random_key (random_key>?)",
+    #expect(plan.first
+        == "SEARCH media_items USING INDEX idx_media_items_random_key (random_key>? AND random_key<?)")
+    // SQLite runs a "correlated" subquery again for every item. The one for the
+    // folders to leave out must run once, and only read those folders.
+    #expect(!plan.contains { $0.contains("CORRELATED") }, "\(plan)")
+    #expect(plan.filter { $0.hasPrefix("SEARCH folders") } == [
+        "SEARCH folders USING COVERING INDEX idx_folders_parent (parent_id=?)",
         "SEARCH folders USING INTEGER PRIMARY KEY (rowid=?)",
     ])
+    #expect(plan.filter { $0.hasPrefix("SCAN") }.allSatisfy {
+        $0 == "SCAN excluded" || $0.hasPrefix("SCAN json_each")
+    }, "\(plan)")
+}
+
+/// Items below the start are only read if there is none above it, and no item
+/// is read twice.
+@Test func connectionCheckSearchesEveryRandomKeyOnce() {
+    #expect(CatalogDatabase.randomKeyRanges(startingAt: 5) == [5...Int64.max, 0...4])
+    #expect(CatalogDatabase.randomKeyRanges(startingAt: 0) == [0...Int64.max])
 }
 
 /// The window reads the pairs whenever it refreshes, so this mustn't read every

@@ -1,0 +1,166 @@
+Feature: Missing files and folders
+  When a photo or folder is gone from the NAS, chidori keeps it and everything I
+  added to it, in case it comes back. It must be sure that it is really gone:
+  during an outage, or if the NAS answers wrongly, good photos stay as they are.
+
+  @services
+  Scenario Outline: A deleted photo is shown as missing
+    Given an indexed photo with a color label
+    When it is deleted on the NAS and <check>
+    Then it is shown as missing with its color label and date added
+    And nothing else changes
+
+    Examples:
+      | check                       |
+      | its folder is indexed again |
+      | its folder is rescanned     |
+
+  @services
+  Scenario: A deleted folder takes everything inside it along
+    Given an indexed folder with 1,000 photos and a subfolder
+    When it is deleted on the NAS, and the folder above it is indexed again or rescanned
+    Then the folder, its subfolder and all photos are missing
+    And only one name was looked up on the NAS
+    When the folder is back with the same photos
+    Then everything is as before, with IDs, color labels, dates added and random order
+
+  @services
+  Scenario: Opening a deleted folder shows it as missing
+    Given an indexed folder that was deleted on the NAS
+    When I open it
+    Then the folder and its photos are shown as missing
+    And I see no error
+
+  @services
+  Scenario: A renamed folder leaves the old one behind
+    Given an indexed folder with color labels
+    When it is renamed on the NAS and the folder above it is rescanned
+    Then the old name is missing and keeps its color labels
+    And the new name is shown as not indexed
+
+  @services
+  Scenario: A file has the name of a folder, or the other way round
+    Given an indexed folder and an indexed photo
+    When something of the other kind has their names on the NAS
+    Then the old folder and the old photo are missing
+    And the new ones are shown next to them
+
+  @services
+  Scenario: A folder deleted while it is indexed doesn't hold up indexing
+    Given indexing found a folder with known folders in every state inside it
+    When the folder is deleted before indexing reaches it
+    Then it and everything inside it are missing, and nothing is shown as indexing
+    And the other folders are indexed and indexing completes
+
+  @services
+  Scenario: The root folder is never missing
+    Given the root folder can't be found
+    When it is indexed or rescanned
+    Then I see that the volume disconnected
+    And nothing is missing
+
+  @services
+  Scenario Outline: Photos that may still be there don't go missing
+    Given indexed photos
+    When their folder is indexed again or rescanned, and <problem>
+    Then no photo and no folder is missing
+    And <result>
+
+    Examples:
+      | problem                                               | result                               |
+      | the NAS lists it as empty, although the photos exist  | everything stays indexed             |
+      | the NAS disconnects before, while or after it looks   | I see that the volume disconnected   |
+      | looking up a deleted photo fails                      | the next rescan tries again          |
+      | looking up a deleted photo takes more than 5 seconds  | the next rescan tries again          |
+      | looking up a deleted photo gets no answer             | the next rescan tries again          |
+      | I pause while deleted photos are looked up            | resuming indexing finds them missing |
+      | no other photo can show that the NAS answers          | the next rescan tries again          |
+
+  @services
+  Scenario: A new photo with a repeated name doesn't get the old color label
+    Given a missing photo IMG_0001.JPG with a color label
+    When another photo with that name appears in its folder
+    Then it is shown next to the missing one, without a color label
+    When the old photo is back in its place
+    Then the old one is shown with its color label
+    And the other one is missing
+
+  @domain
+  Scenario Outline: A missing photo comes back only as the same file
+    Given a missing photo
+    When a file with its name has <difference>
+    Then it <result>
+
+    Examples:
+      | difference                                               | result               |
+      | the same size and modification time                      | is that photo again  |
+      | a modification time that differs by less than its second | is that photo again  |
+      | another size                                             | is a new photo       |
+      | another modification time                                | is a new photo       |
+
+  @services
+  Scenario: Two folders whose names differ only by case are deleted
+    Given an indexed folder that also exists in another spelling
+    When both are deleted on the NAS and a scheduled rescan runs
+    Then the folder is missing, and later rescans don't bring it back
+
+  @services
+  Scenario: A folder comes back with other contents
+    Given a missing folder with photos and subfolders
+    When it is back with one photo unchanged, one changed, one new and one gone
+    Then the unchanged photo is back with its color label
+    And the changed and the new one are new photos
+    And what is still gone stays missing
+
+  @services
+  Scenario Outline: Folders come back even if checking them was cut off
+    Given two missing folders with photos are back on the NAS
+    When <finder> finds them, but <interruption> before both are checked
+    And a later scheduled rescan runs undisturbed
+    Then both folders and their photos are back with their color labels
+
+    Examples:
+      | finder                        | interruption          |
+      | a scheduled rescan            | the NAS disconnects   |
+      | a scheduled rescan            | I open another folder |
+      | opening the folder they're in | the NAS disconnects   |
+
+  @services
+  Scenario: A folder that can't be read doesn't hold up others that are back
+    Given three missing folders are back on the NAS, but one can't be read
+    When a scheduled rescan runs
+    Then the other two are back with their photos
+    And every later scheduled rescan tries the third one once
+    When it can be read again and a scheduled rescan runs
+    Then it is back with its photos too
+
+  @services
+  Scenario: A renamed photo keeps its color label even if the NAS was slow
+    Given a photo was renamed and its old name can't be looked up
+    When a scheduled rescan runs
+    Then both names are shown
+    When the next scheduled rescan can look it up
+    Then only the new name is shown, with the color label
+
+  @ui
+  Scenario: The folder tree shows missing folders only if there is something to keep
+    Given missing folders
+    Then those that have photos or a color label, or contain a folder that does, are shown as "Missing"
+    And VoiceOver reads that too
+    And the others are hidden
+
+  @ui
+  Scenario: A missing folder can be opened but not indexed
+    Given a missing folder with photos
+    When I open it
+    Then I see its missing photos and that the folder is no longer on the NAS
+    And nothing is read from the NAS and there is no button to index it
+    And choosing it or a folder inside it for indexing tells me to check for changes first
+
+  @ui
+  Scenario: I can check for changes while my only indexed folder is missing
+    Given the only indexed folder was deleted on the NAS
+    And it is shown as "Missing"
+    When it is back
+    Then I can choose Check for Changes
+    And the folder is shown as indexed again

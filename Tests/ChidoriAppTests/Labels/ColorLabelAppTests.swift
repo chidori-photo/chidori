@@ -1,3 +1,4 @@
+// Covers features/labeling/color-labels.feature.
 import AppKit
 import Foundation
 import Testing
@@ -13,8 +14,6 @@ import ChidoriServices
     #expect(ColorLabelText.name(for: .purple) == "Purple")
     #expect(ColorLabelText.labelText(for: nil) == "No label")
     #expect(ColorLabelText.labelText(for: .red) == "Red label")
-    #expect(ColorLabelText.folderDetail(indexState: .indexed, label: nil) == "Indexed")
-    #expect(ColorLabelText.folderDetail(indexState: .indexed, label: .red) == "Indexed · Red label")
 
     let folder = Folder(
         id: 2,
@@ -27,6 +26,10 @@ import ChidoriServices
     let nodes = LibraryFolderOutline.nodes(from: [LibraryFolderRow(folder: folder, depth: 0)])
     #expect(nodes.first?.detail == "Indexed · Green label")
     #expect(nodes.first?.accessibilityLabel == "Photos, Indexed · Green label")
+
+    var unlabeled = folder
+    unlabeled.setColorLabel(nil)
+    #expect(ColorLabelText.folderDetail(unlabeled) == "Indexed")
 }
 
 @MainActor

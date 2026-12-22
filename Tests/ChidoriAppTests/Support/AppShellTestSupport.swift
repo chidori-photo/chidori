@@ -46,6 +46,22 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
         return listing[path] ?? []
     }
 
+    /// Finds what the parent's listing shows, unless listing the path itself
+    /// says that it is gone.
+    func entryKind(atPath path: String) throws -> FileEntryKind? {
+        lock.withLock {
+            onMainThread = onMainThread || Thread.isMainThread
+            switch failures[path] {
+            case .notFound: return nil
+            case .notDirectory: return .regularFile
+            default: break
+            }
+            let slash = path.lastIndex(of: "/") ?? path.startIndex
+            let name = path[path.index(after: slash)...]
+            return listing[String(path[..<slash])]?.first { $0.name == name }?.kind
+        }
+    }
+
     var listedPaths: [String] {
         lock.lock()
         defer { lock.unlock() }
@@ -234,6 +250,7 @@ final class FakeFolderPicker: FolderPicker {
     private var multipleURLs: [[URL]]
     private(set) var callCount = 0
     private(set) var multipleCallCount = 0
+    private(set) var rootURLs: [URL] = []
     private(set) var sawBusyDuringPicker = false
     var inspectBusy: (() -> Bool)?
 
@@ -251,8 +268,9 @@ final class FakeFolderPicker: FolderPicker {
         return urls.removeFirst()
     }
 
-    func chooseFolders() -> [URL] {
+    func chooseFolders(inside root: URL) -> [URL] {
         multipleCallCount += 1
+        rootURLs.append(root)
         sawBusyDuringPicker = inspectBusy?() ?? false
         guard !multipleURLs.isEmpty else {
             return []

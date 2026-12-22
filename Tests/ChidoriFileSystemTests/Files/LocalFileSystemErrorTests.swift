@@ -84,4 +84,8 @@ func otherErrorsAreNotADisconnectByThemselves(code: Int32) {
     #expect(throws: FileSystemError.permissionDenied) {
         _ = try LocalFileSystem().listDirectory(atPath: blockedURL.appendingPathComponent("child.txt").path)
     }
+    // Being refused doesn't mean that nothing is there.
+    #expect(throws: FileSystemError.permissionDenied) {
+        _ = try LocalFileSystem().entryKind(atPath: blockedURL.appendingPathComponent("child.txt").path)
+    }
 }

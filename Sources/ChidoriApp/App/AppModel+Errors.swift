@@ -32,6 +32,7 @@ extension AppModel {
         case folderLocation(FolderLocationError)
         case invalidSelection
         case notUnderRoot
+        case folderMissing
         case volumeMismatch
         case volumeUnavailable
         case volumeDisconnected
@@ -55,6 +56,8 @@ extension AppModel {
                 return "Choose folders inside the root folder, not the root folder or volume itself."
             case .notUnderRoot:
                 return "That folder isn't inside the root folder. Choose folders inside it."
+            case .folderMissing:
+                return "That folder is marked as missing. Use Check for Changes to find it again, then choose it."
             case .volumeMismatch:
                 return "That folder is on a different volume. Choose folders on the same volume as the root folder."
             case .folderLocation(.unsupportedVolume):

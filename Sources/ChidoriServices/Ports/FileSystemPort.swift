@@ -45,8 +45,16 @@ public enum FileSystemError: Error, Equatable, Sendable {
 /// Read-only filesystem port for indexing. Adapters expose no path that
 /// modifies an original (system invariant S1).
 ///
-/// Listings can block on a stalled NAS, so call them through `NASReader`.
+/// All calls can block on a stalled NAS, so make them through `NASReader`.
 public protocol FileSystem: Sendable {
     /// Returns immediate children of the directory at absolute `path`, sorted by name.
     func listDirectory(atPath path: String) throws -> [FileEntry]
+
+    /// Looks up one name and returns what is there, or nil if nothing is. A
+    /// symlink isn't followed.
+    ///
+    /// During an outage, macOS can also say that a file isn't there. So nil only
+    /// means that it is gone if the connection check passes before and after
+    /// (decision 0016). Every other failure throws.
+    func entryKind(atPath path: String) throws -> FileEntryKind?
 }

@@ -294,8 +294,8 @@ private func assertMissingStateContract(
     #expect(!storedAdopted.isMissing)
     #expect(storedAdopted.contentFingerprint == fingerprint)
 
-    // A missing item restored at the same canonical path keeps identity and
-    // its fingerprint only while file identity is unchanged.
+    // A missing item comes back with its identity and fingerprint when its file
+    // does. Another file at its path gets an item of its own.
     try catalog.markMediaItemsMissing(ids: [itemB.id])
     let itemBFingerprint = try ContentFingerprint(
         fileSize: itemB.fileSize,
@@ -341,15 +341,15 @@ private func assertMissingStateContract(
             randomKey: 88
         ),
     ])
-    let restored = try #require(
-        try catalog.mediaItems(inFolder: child.id).first(where: { $0.id == itemB.id })
-    )
-    #expect(!restored.isMissing)
-    #expect(restored.randomKey == itemB.randomKey)
-    #expect(restored.dateAdded == itemB.dateAdded)
-    #expect(restored.fileSize == 150)
-    #expect(restored.metadata == .photo(try PhotoMetadata(width: 222, height: 50)))
-    #expect(restored.contentFingerprint == nil)
+    let sameName = try catalog.mediaItems(inFolder: child.id)
+    #expect(sameName.map(\.isMissing) == [true, false])
+    #expect(sameName.first?.id == itemB.id)
+    #expect(sameName.first?.fileSize == itemB.fileSize)
+    #expect(sameName.first?.contentFingerprint == itemBFingerprint)
+    #expect(sameName.last?.fileSize == 150)
+    #expect(sameName.last?.randomKey == RandomKey(88))
+    #expect(sameName.last?.dateAdded == 9_999)
+    #expect(sameName.last?.contentFingerprint == nil)
 
     // Folder stale transition is legal from indexed and rejected from not-indexed.
     let staleTarget = try catalog.upsertFolder(

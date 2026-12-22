@@ -64,17 +64,17 @@ extension CatalogDatabase {
     /// one without permission would look like a disconnect every time.
     public func presentItemPath(
         near randomKey: RandomKey,
-        outside folder: RelativePath?
+        outside folderIDs: [Int64],
+        notDirectlyIn folderID: Int64?
     ) throws -> RelativePath? {
-        let excludedPrefix = folder.map { $0.canonicalKey + "/" }
         do {
+            let excluded = String(decoding: try JSONEncoder().encode(folderIDs), as: UTF8.self)
             return try dbQueue.read { db in
-                // Start again from the lowest key when there is none above.
-                for start in [randomKey.rawValue, 0] {
+                for keys in Self.randomKeyRanges(startingAt: randomKey.rawValue) {
                     if let stored = try String.fetchOne(
                         db,
                         sql: Self.presentItemPathSQL,
-                        arguments: [start, excludedPrefix, excludedPrefix, excludedPrefix]
+                        arguments: [excluded, keys.lowerBound, keys.upperBound, folderID, folderID]
                     ) {
                         guard let path = try? RelativePath(stored) else {
                             throw CatalogError.invalidStoredData
@@ -91,19 +91,38 @@ extension CatalogDatabase {
         }
     }
 
-    /// Finds the path of the first suitable item from a random key on. Its last
-    /// three arguments are the start of the paths to leave out, or nil.
+    /// The random keys from `start` up, and then those below it. The ranges don't
+    /// overlap, so a search that finds nothing reads every item only once.
+    static func randomKeyRanges(startingAt start: Int64) -> [ClosedRange<Int64>] {
+        start > 0 ? [start...Int64.max, 0...(start - 1)] : [0...Int64.max]
+    }
+
+    /// Finds the path of the first suitable item in a range of random keys. Its
+    /// arguments are a JSON array with the IDs of the folders to leave out, the
+    /// lowest and the highest key, and the folder whose own items to leave out,
+    /// or nil, twice. `json_each` turns the array into rows, because an SQL
+    /// argument can't be a list.
+    ///
+    /// `WITH RECURSIVE` first collects those folders and everything below them.
+    /// SQLite does that once and then looks up each item's folder in the result.
+    /// Comparing each item with every folder to leave out would take minutes if
+    /// there are many of both.
     ///
     /// `CROSS JOIN` is SQLite's way to fix the order: go through the items by
     /// random key and look up each one's folder, instead of the other way round.
-    /// It compares the start of the path instead of using LIKE, in which `_` and
-    /// `%` in a folder name would match other characters.
     static let presentItemPathSQL = """
+        WITH RECURSIVE excluded(folder_id) AS (
+            SELECT value FROM json_each(?)
+            UNION
+            SELECT folders.id FROM folders
+            JOIN excluded ON folders.parent_id = excluded.folder_id
+        )
         SELECT folders.display_path || '/' || media_items.display_name
         FROM media_items CROSS JOIN folders ON folders.id = media_items.folder_id
-        WHERE media_items.random_key >= ? AND media_items.is_missing = 0
+        WHERE media_items.random_key BETWEEN ? AND ? AND media_items.is_missing = 0
           AND media_items.file_size > 0 AND media_items.kind <> 'unsupported'
-          AND (? IS NULL OR substr(folders.canonical_key || '/', 1, length(?)) <> ?)
+          AND (? IS NULL OR media_items.folder_id <> ?)
+          AND media_items.folder_id NOT IN (SELECT folder_id FROM excluded)
         ORDER BY media_items.random_key, media_items.id LIMIT 1
         """
 

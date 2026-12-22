@@ -1,7 +1,8 @@
 /// Progress summary of catalog indexing coverage across all folders (D19).
 ///
 /// Counts come from persisted folder index states plus the catalog's active
-/// index job, if any. Missing folders aren't counted. `failedFolders` are the
+/// index job, if any. Missing folders aren't counted, `hasMissingFolders` only
+/// says whether there are any. `failedFolders` are the
 /// ones indexing couldn't read; they are also counted under their state.
 /// `nameConflicts` are the names that exist in two spellings. Coverage is
 /// partial while any folder is not indexed, and complete only when every folder
@@ -17,6 +18,7 @@ public struct IndexCoverage: Equatable, Sendable {
     public let activeJob: IndexJob?
     public let failedFolders: [Folder]
     public let nameConflicts: [NameConflict]
+    public let hasMissingFolders: Bool
 
     public init(
         rootID: Int64,
@@ -26,7 +28,8 @@ public struct IndexCoverage: Equatable, Sendable {
         notIndexedFolderCount: Int,
         activeJob: IndexJob?,
         failedFolders: [Folder] = [],
-        nameConflicts: [NameConflict] = []
+        nameConflicts: [NameConflict] = [],
+        hasMissingFolders: Bool = false
     ) throws {
         guard rootID > 0,
               indexedFolderCount >= 0,
@@ -57,6 +60,7 @@ public struct IndexCoverage: Equatable, Sendable {
         self.activeJob = activeJob
         self.failedFolders = failedFolders
         self.nameConflicts = nameConflicts
+        self.hasMissingFolders = hasMissingFolders
     }
 
     /// Total known folders across all index states.
@@ -81,6 +85,12 @@ public struct IndexCoverage: Equatable, Sendable {
     /// job (queued, running or interrupted) remains.
     public var isComplete: Bool {
         activeJob == nil && totalFolderCount > 0 && remainingFolderCount == 0
+    }
+
+    /// Whether the user can check for changes: there is an indexed folder to
+    /// rescan, or a missing one that may be back.
+    public var canCheckForChanges: Bool {
+        indexedFolderCount > 0 || hasMissingFolders
     }
 
     /// True when a queued, running or interrupted index job is present.

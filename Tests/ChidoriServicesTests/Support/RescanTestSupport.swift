@@ -53,6 +53,21 @@ final class RescanFileSystem: FileSystem, @unchecked Sendable {
         return result.sorted { $0.name < $1.name }
     }
 
+    /// Finds what the parent's listing shows, unless listing the path itself
+    /// says that it is gone.
+    func entryKind(atPath path: String) throws -> FileEntryKind? {
+        lock.withLock {
+            switch failures[path] {
+            case .notFound: return nil
+            case .notDirectory: return .regularFile
+            default: break
+            }
+            let slash = path.lastIndex(of: "/") ?? path.startIndex
+            let name = path[path.index(after: slash)...]
+            return entries[String(path[..<slash])]?.first { $0.name == name }?.kind
+        }
+    }
+
     var listedPaths: [String] {
         lock.lock()
         defer { lock.unlock() }
@@ -169,6 +184,27 @@ func makeRescanCatalog() throws -> RescanCatalog {
         indexState: .indexing
     )
     let indexed = try database.markFolderIndexed(folderID: folder.id, checkedAt: 1_000)
+    // A photo elsewhere, which the connection check can read. Without one,
+    // nothing may be marked missing (decision 0016).
+    let other = try database.upsertFolder(
+        volumeID: root.volumeID,
+        parentID: root.id,
+        path: try RelativePath("Library/Other"),
+        indexState: .indexed
+    )
+    try database.upsertMediaItems([
+        MediaItemDraft(
+            volumeID: root.volumeID,
+            folderID: other.id,
+            kind: .photo,
+            path: try RelativePath("Library/Other/known.jpg"),
+            randomKey: try #require(RandomKey(1)),
+            metadata: .photo(try PhotoMetadata(width: 100, height: 50)),
+            fileSize: 100,
+            modifiedAt: 1_000,
+            dateAdded: 5_000
+        ),
+    ])
     return RescanCatalog(database: database, root: root, folder: indexed, identity: identity)
 }
 

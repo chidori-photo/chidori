@@ -287,7 +287,7 @@ struct NameConflictIndexingTests {
 
         library.set("Library/Trips", files)
         let last = try await library.indexer.rescanFolder(folder.id)
-        #expect(last.subfoldersChanged == (names.count == 2))
+        #expect(last.updatedSubfolderCount == names.count - 1)
     }
 
     /// The missing item takes the place of a provisional one, whose name got a

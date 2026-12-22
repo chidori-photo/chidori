@@ -72,27 +72,76 @@ extension CatalogIndexer {
         return .unsupported
     }
 
-    /// Finds a folder's items by their canonical path.
-    ///
-    /// A missing item can share its path with the item that took its place
-    /// (decision 0017). The present one wins, or else the newest missing one.
-    static func itemsByPath(_ items: [MediaItem]) throws -> [String: MediaItem] {
-        var result: [String: MediaItem] = [:]
-        result.reserveCapacity(items.count)
-        for item in items {
-            let key = item.path.canonicalKey
-            guard let other = result[key] else {
-                result[key] = item
-                continue
+    /// A folder's listing next to what the catalog has. Index jobs and rescans
+    /// both start from this, so that they come to the same result.
+    struct Comparison {
+        /// The folder's items when it was listed, missing ones included.
+        let items: [MediaItem]
+        /// The same items by canonical path. A missing item can share its path
+        /// with others.
+        let itemsByPath: [String: [MediaItem]]
+        /// Direct subfolders by canonical path, missing ones included.
+        let subfolders: [String: Folder]
+        // Both are sorted by name, so results don't depend on the order in
+        // which the filesystem adapter lists them.
+        let listedFolders: [ListedEntry]
+        let listedFiles: [ListedEntry]
+
+        /// The item that a listed file belongs to, or nil if it needs a new one.
+        func item(for listed: ListedEntry) -> MediaItem? {
+            let sameName = itemsByPath[listed.path.canonicalKey] ?? []
+            let owner = KnownFile.owner(
+                ofFileWithSize: listed.fileSize,
+                modifiedAt: listed.modifiedAt,
+                among: sameName.map { KnownFile($0) }
+            )
+            return owner.flatMap { owner in sameName.first { $0.id == owner.itemID } }
+        }
+
+        /// What the catalog has as present, but the listing doesn't show.
+        var absence: Absence {
+            let folderKeys = Set(listedFolders.map(\.path.canonicalKey))
+            let fileKeys = Set(listedFiles.map(\.path.canonicalKey))
+            var absence = Absence()
+            absence.folders = subfolders.values
+                .filter { !$0.isMissing && !folderKeys.contains($0.path.canonicalKey) }
+                .sorted { $0.id < $1.id }
+            for item in items where !item.isMissing {
+                if !fileKeys.contains(item.path.canonicalKey) {
+                    absence.items.append(item)
+                } else if item.kind != .unsupported, item.fileSize > 0 {
+                    absence.readableFiles.append(item.path)
+                }
             }
-            guard item.isMissing || other.isMissing else {
+            return absence
+        }
+    }
+
+    /// Compares a folder's listing with the catalog.
+    func compare(_ entries: [FileEntry], with folder: Folder) throws -> Comparison {
+        let items = try store.mediaItems(inFolder: folder.id)
+        let itemsByPath = Dictionary(grouping: items, by: \.path.canonicalKey)
+        guard itemsByPath.values.allSatisfy({ $0.count { !$0.isMissing } <= 1 }) else {
+            throw CatalogError.invalidStoredData
+        }
+        var subfolders: [String: Folder] = [:]
+        for child in try store.childFolders(parentID: folder.id) {
+            guard subfolders.updateValue(child, forKey: child.path.canonicalKey) == nil else {
                 throw CatalogError.invalidStoredData
             }
-            if other.isMissing, !item.isMissing || item.id > other.id {
-                result[key] = item
-            }
         }
-        return result
+        return Comparison(
+            items: items,
+            itemsByPath: itemsByPath,
+            subfolders: subfolders,
+            listedFolders: Self.listedEntries(entries, of: .directory, in: folder) {
+                subfolders[$0]?.path
+            },
+            listedFiles: Self.listedEntries(entries, of: .regularFile, in: folder) { key in
+                let sameName = itemsByPath[key] ?? []
+                return (sameName.first { !$0.isMissing } ?? sameName.last)?.path
+            }
+        )
     }
 
     /// The folders or files in one listing, each path once.
@@ -120,34 +169,20 @@ extension CatalogIndexer {
         }
     }
 
-    /// Finds a folder's direct subfolders by their canonical path.
-    func subfoldersByPath(of folder: Folder) throws -> [String: Folder] {
-        var result: [String: Folder] = [:]
-        for child in try store.childFolders(parentID: folder.id) {
-            guard result.updateValue(child, forKey: child.path.canonicalKey) == nil else {
-                throw CatalogError.invalidStoredData
-            }
-        }
-        return result
-    }
-
     /// Forgets the second names of folders and files that the listing no longer
     /// shows at all. Those it still shows are saved with their current names.
     ///
+    /// Missing folders are left out, because saving a folder's names also brings
+    /// it back.
     /// Returns how many folders changed.
-    func forgetSecondNames(
-        ofSubfolders subfolders: [String: Folder],
-        items: [String: MediaItem],
-        notIn listed: [ListedEntry],
-        run: RunToken
-    ) throws -> Int {
-        let pairedFolders = subfolders.filter { $0.value.otherName != nil }
-        let pairedItems = items.filter { $0.value.otherName != nil && !$0.value.isMissing }
+    func forgetSecondNames(notIn comparison: Comparison, run: RunToken) throws -> Int {
+        let pairedFolders = comparison.subfolders.filter { $0.value.otherName != nil && !$0.value.isMissing }
+        let pairedItems = comparison.items.filter { $0.otherName != nil && !$0.isMissing }
         guard !pairedFolders.isEmpty || !pairedItems.isEmpty else {
             return 0
         }
-        let folderKeys = Set(listed.filter { $0.entry.kind == .directory }.map(\.path.canonicalKey))
-        let fileKeys = Set(listed.filter { $0.entry.kind == .regularFile }.map(\.path.canonicalKey))
+        let folderKeys = Set(comparison.listedFolders.map(\.path.canonicalKey))
+        let fileKeys = Set(comparison.listedFiles.map(\.path.canonicalKey))
         var changedFolders = 0
         for (key, folder) in pairedFolders where !folderKeys.contains(key) {
             // `.notIndexed` never changes the state of a known folder.
@@ -160,8 +195,8 @@ extension CatalogIndexer {
             changedFolders += 1
         }
         let drafts = try pairedItems
-            .filter { !fileKeys.contains($0.key) }
-            .map { try MediaItemDraft(unchanged: $0.value, path: $0.value.path, otherName: nil) }
+            .filter { !fileKeys.contains($0.path.canonicalKey) }
+            .map { try MediaItemDraft(unchanged: $0, path: $0.path, otherName: nil) }
         try currentWriter(for: run).upsertMediaItems(drafts)
         return changedFolders
     }

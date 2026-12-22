@@ -41,11 +41,11 @@ extension CatalogDatabase {
 
     /// Upserts a batch of media item drafts in one transaction.
     ///
-    /// New canonical paths get fresh IDs. Existing paths update technical
-    /// fields (of the item that isn't missing, if several share the path, or
-    /// else of the newest missing one, which is then no longer missing) and
-    /// preserve ID, random key, date added and (while size and
-    /// modification time are unchanged) the cached quick fingerprint. They take
+    /// `KnownFile.owner` decides which item a draft's file belongs to; without
+    /// one, it gets a new item with a fresh ID. A missing item that comes back
+    /// takes the place of the present one, which becomes missing. Updating an
+    /// item preserves its ID, random key, date added and (while size and
+    /// modification time are unchanged) the cached quick fingerprint. It takes
     /// over the draft's spelling of the path, because it is still the same path
     /// (D4). Two spellings of one path in the same batch are rejected instead of
     /// silently merging two files.
@@ -83,46 +83,7 @@ extension CatalogDatabase {
                     }
                 }
 
-                // Find the missing items with the names in this batch, unless a
-                // present item has taken their place.
-                var missingIDs: [Int64] = []
-                var namesByFolder: [Int64: Set<String>] = [:]
-                for draft in drafts {
-                    namesByFolder[draft.folderID, default: []].insert(Self.canonicalName(of: draft.path))
-                }
-                for (folderID, names) in namesByFolder {
-                    let sortedNames = names.sorted()
-                    var offset = 0
-                    while offset < sortedNames.count {
-                        let chunk = Array(sortedNames[offset..<min(offset + 400, sortedNames.count)])
-                        var arguments: [(any DatabaseValueConvertible)?] = [folderID]
-                        arguments.append(contentsOf: chunk)
-                        let rows = try Row.fetchAll(
-                            db,
-                            sql: Self.itemsByNameSQL(nameCount: chunk.count),
-                            arguments: StatementArguments(arguments)
-                        )
-                        var missingByName: [String: Int64] = [:]
-                        for row in rows {
-                            // Present items come last, so they win over a
-                            // missing one with the same name. Assigning nil
-                            // removes the name from the dictionary.
-                            missingByName[row["canonical_name"]] = row["is_missing"] ? row["id"] : nil
-                        }
-                        missingIDs.append(contentsOf: missingByName.values)
-                        offset += chunk.count
-                    }
-                }
-
-                // The unique name index covers only items that aren't missing,
-                // so an item that comes back must be present again before the
-                // upsert below can find it.
-                for id in missingIDs {
-                    try db.execute(
-                        sql: "UPDATE media_items SET is_missing = 0 WHERE id = ?",
-                        arguments: [id]
-                    )
-                }
+                try Self.bringBackMissingItems(db, for: drafts)
 
                 // All folders are on the root's volume, so the path is enough.
                 var batchPaths: [String: RelativePath] = [:]
@@ -196,15 +157,63 @@ extension CatalogDatabase {
         }
     }
 
-    /// Finds a folder's items by name, with missing ones first. Those aren't in
-    /// the unique name index, so this uses the one for sorting by name.
+    /// Makes missing items present again if their files are back.
+    ///
+    /// The unique name index covers only items that aren't missing, so this must
+    /// happen before an upsert can find them. For the same reason, an item that
+    /// took the place of one of them must become missing first.
+    private static func bringBackMissingItems(_ db: Database, for drafts: [MediaItemDraft]) throws {
+        for (folderID, drafts) in Dictionary(grouping: drafts, by: \.folderID) {
+            var known: [String: [KnownFile]] = [:]
+            let names = Set(drafts.map { canonicalName(of: $0.path) }).sorted()
+            for start in stride(from: 0, to: names.count, by: 400) {
+                let chunk = names[start..<min(start + 400, names.count)]
+                for row in try Row.fetchAll(
+                    db,
+                    sql: itemsByNameSQL(nameCount: chunk.count),
+                    arguments: [folderID] + StatementArguments(chunk)
+                ) {
+                    known[row["canonical_name"], default: []].append(KnownFile(
+                        itemID: row["id"],
+                        isMissing: row["is_missing"],
+                        fileSize: row["file_size"],
+                        modifiedAt: row["modified_at"]
+                    ))
+                }
+            }
+            for draft in drafts {
+                let sameName = known[canonicalName(of: draft.path)] ?? []
+                guard let owner = KnownFile.owner(
+                    ofFileWithSize: draft.fileSize,
+                    modifiedAt: draft.modifiedAt,
+                    among: sameName
+                ), owner.isMissing else {
+                    continue
+                }
+                if let replaced = sameName.first(where: { !$0.isMissing }) {
+                    try db.execute(
+                        sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE id = ?",
+                        arguments: [replaced.itemID]
+                    )
+                }
+                // The times may differ by less than a second. Taking over the
+                // new one here lets the upsert keep the fingerprint.
+                try db.execute(
+                    sql: "UPDATE media_items SET is_missing = 0, modified_at = ? WHERE id = ?",
+                    arguments: [draft.modifiedAt, owner.itemID]
+                )
+            }
+        }
+    }
+
+    /// Finds a folder's items by name. Missing ones aren't in the unique name
+    /// index, so this uses the one for sorting by name.
     static func itemsByNameSQL(nameCount: Int) -> String {
         let placeholders = Array(repeating: "?", count: nameCount).joined(separator: ",")
         return """
-            SELECT id, canonical_name, is_missing
+            SELECT id, canonical_name, is_missing, file_size, modified_at
             FROM media_items
             WHERE folder_id = ? AND canonical_name IN (\(placeholders))
-            ORDER BY is_missing DESC, id
             """
     }
 }

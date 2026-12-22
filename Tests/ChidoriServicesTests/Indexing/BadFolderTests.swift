@@ -303,23 +303,27 @@ struct BadFolderTests {
     }
 
     /// A renamed folder takes the files the job has read along. Files in other
-    /// folders still show that the NAS answers.
-    @Test func checkLooksOutsideARenamedParentFolder() async throws {
-        fileSystem.set(absolute("Library"), [directory("Other"), directory("Trips")])
-        fileSystem.set(absolute("Library/Other"), [file("other.jpg")])
-        fileSystem.set(absolute("Library/Trips"), [directory("A"), directory("B")])
+    /// folders still show that the NAS answers. Those can be right next to it.
+    @Test(arguments: ["Library", "Library/Year"])
+    func checkLooksOutsideARenamedParentFolder(parent: String) async throws {
+        fileSystem.set(absolute("Library"), [directory("Year")])
+        fileSystem.set(absolute(parent), [directory("Other"), directory("Trips")])
+        fileSystem.set(absolute(parent + "/Other"), [file("other.jpg")])
+        fileSystem.set(absolute(parent + "/Trips"), [directory("A"), directory("B")])
         // So many files that random choices alone would hardly find other.jpg.
-        fileSystem.set(absolute("Library/Trips/A"), (1...500).map { file("\($0).jpg") })
+        fileSystem.set(absolute(parent + "/Trips/A"), (1...500).map { file("\($0).jpg") })
         connection.setResult(.gone)
-        connection.setResult(.succeeded, atPath: absolute("Library/Other/other.jpg"))
-        fileSystem.fail(absolute("Library/Trips/B"), .notFound)
+        connection.setResult(.succeeded, atPath: absolute(parent + "/Other/other.jpg"))
+        fileSystem.fail(absolute(parent + "/Trips/B"), .notFound)
         _ = try queueEverything(catalog)
 
         _ = try #require(try await indexer.runNextJob())
 
-        #expect(try failures() == ["B": .unreadable])
-        #expect(connection.readPaths.count == 2)
-        #expect(connection.readPaths.last == absolute("Library/Other/other.jpg"))
+        #expect(try folder("B").isMissing)
+        #expect(try failures().isEmpty)
+        // The check after the lookup starts with the file that was there.
+        #expect(connection.readPaths.count == 3)
+        #expect(connection.readPaths.suffix(2).allSatisfy { $0 == absolute(parent + "/Other/other.jpg") })
     }
 
     /// A file that could never be read says nothing about the connection.
@@ -414,11 +418,11 @@ struct BadFolderTests {
         _ = try queueEverything(catalog)
         _ = try await indexer.runNextJob()
         let folderA = try folder("A")
-        fileSystem.fail(absolute("Library/A"), .notFound)
+        fileSystem.fail(absolute("Library/A"), .permissionDenied)
         connection.setResult(result)
 
         let expected: IndexingError = result == .succeeded
-            ? .fileSystemFailure(folderID: folderA.id, error: .notFound)
+            ? .fileSystemFailure(folderID: folderA.id, error: .permissionDenied)
             : .volumeDisconnected(folderID: folderA.id)
         await #expect(throws: expected) { try await indexer.rescanFolder(folderA.id) }
     }

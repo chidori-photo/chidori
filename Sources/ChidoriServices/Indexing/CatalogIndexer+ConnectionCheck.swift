@@ -7,8 +7,12 @@ extension CatalogIndexer {
     struct RunConnection: Sendable {
         let volume: Volume
         let mount: VolumeMount
-        /// A file this run has already read, from a folder it has finished.
+        /// A file this run has already read.
         var readFile: RelativePath?
+
+        func withReadFile(_ file: RelativePath?) -> RunConnection {
+            RunConnection(volume: volume, mount: mount, readFile: file)
+        }
     }
 
     /// Finds the volume and notes how it is mounted now, for later checks in the
@@ -27,68 +31,117 @@ extension CatalogIndexer {
         return RunConnection(volume: volume, mount: mount)
     }
 
+    /// What a listing no longer shows, and what it still does. A connection
+    /// check must not read a file that may be gone.
+    struct Absence: Sendable {
+        var items: [MediaItem] = []
+        var folders: [Folder] = []
+        /// Files in the same folder that are still listed and can be read.
+        var readableFiles: [RelativePath] = []
+
+        var isEmpty: Bool { items.isEmpty && folders.isEmpty }
+
+        func includes(_ file: RelativePath) -> Bool {
+            items.contains { $0.path.canonicalKey == file.canonicalKey }
+                || folders.contains { file.isInside($0.path) }
+        }
+    }
+
     /// Throws `IndexingError.volumeDisconnected` unless the volume is still
     /// connected, which means that an error belongs to `folder` or a file in it.
-    func requireConnection(_ run: RunConnection, after folder: Folder) async throws {
+    ///
+    /// Returns the file whose reading proved it. Nil means that there was no
+    /// file to read, because nothing suitable has been indexed yet. Then only
+    /// the mount was checked, which isn't enough to mark anything missing.
+    /// - Parameter absence: What may be gone. Without it, that is all of `folder`.
+    @discardableResult
+    func requireConnection(
+        _ run: RunConnection,
+        after folder: Folder,
+        absence: Absence? = nil
+    ) async throws -> RelativePath? {
         do {
-            guard try await isConnected(run, after: folder) else {
-                throw IndexingError.volumeDisconnected(folderID: folder.id)
-            }
+            return try await checkConnection(
+                run,
+                after: folder,
+                // A file inside the root folder does as well: if it can be
+                // read, the NAS answers.
+                absence: absence ?? Absence(folders: folder.isRoot ? [] : [folder])
+            )
         } catch NASReadError.timedOut {
             throw IndexingError.volumeDisconnected(folderID: folder.id)
         }
     }
 
     /// The volume counts as connected if it still has the same mount and a
-    /// known file outside `folder` can be read.
+    /// known file outside `absence` can be read.
     ///
     /// A file that is gone proves nothing, so up to three are tried. The gone
     /// file and `folder` may both be in a folder that was renamed, so the next
     /// one is taken from outside the folder they share, if there is one.
-    /// Without any file to try, only the mount counts: nothing has been indexed
-    /// yet.
-    private func isConnected(_ run: RunConnection, after folder: Folder) async throws -> Bool {
+    private func checkConnection(
+        _ run: RunConnection,
+        after folder: Folder,
+        absence: Absence
+    ) async throws -> RelativePath? {
         let connection = self.connection
+        let disconnected = IndexingError.volumeDisconnected(folderID: folder.id)
         let mount = try await reader.read { connection.currentMount(of: run.volume) }
         guard mount == run.mount else {
-            return false
+            throw disconnected
         }
-        // Nothing is outside the root folder. A file inside it does as well:
-        // if it can be read, the NAS answers.
-        let excluded = folder.isRoot ? nil : folder.path
-        var file = run.readFile
-        if let excluded, file?.isInside(excluded) == true {
-            file = nil
-        }
-        var sharedFolder: RelativePath?
+        let excluded = absence.folders.map(\.id)
+        // Any present item directly in the folder is either listed, and then in
+        // `readableFiles`, or absent.
+        let excludedFolderID = absence.items.isEmpty ? nil : folder.id
+        var file = run.readFile.flatMap { absence.includes($0) ? nil : $0 }
+            ?? absence.readableFiles.randomElement(using: &checkFileGenerator)
+        var sharedFolderID: Int64?
         for attempt in 0..<3 {
-            if file == nil, let sharedFolder {
+            if file == nil, let sharedFolderID {
                 file = try store.presentItemPath(
                     near: checkFileGenerator.nextRandomKey(),
-                    outside: sharedFolder
+                    outside: excluded + [sharedFolderID],
+                    notDirectlyIn: excludedFolderID
                 )
             }
             guard let path = try file ?? store.presentItemPath(
                 near: checkFileGenerator.nextRandomKey(),
-                outside: excluded
+                outside: excluded,
+                notDirectlyIn: excludedFolderID
             ) else {
-                return attempt == 0
+                guard attempt == 0 else {
+                    throw disconnected
+                }
+                return nil
             }
             let absolutePath = Self.absolutePath(mountPath: run.mount.path, relative: path)
             switch try await reader.read({ connection.readFirstBytes(atPath: absolutePath) }) {
             case .succeeded:
-                return true
+                return path
             case .failed:
-                return false
+                throw disconnected
             case .gone:
                 file = nil
-                sharedFolder = path.commonFolder(with: folder.path)
-                // Everything is inside the root folder.
-                if try sharedFolder?.canonicalKey == store.rootFolder()?.path.canonicalKey {
-                    sharedFolder = nil
-                }
+                sharedFolderID = try idOfFolder(containing: path, and: folder)
             }
         }
-        return false
+        throw disconnected
+    }
+
+    /// Returns the deepest folder that contains both `path` and `folder`, or nil
+    /// if that is the root folder. Everything is inside that one, so looking
+    /// outside it would go through the whole catalog and find nothing.
+    ///
+    /// Every folder above `folder` is in the catalog, so there always is an ID.
+    private func idOfFolder(containing path: RelativePath, and folder: Folder) throws -> Int64? {
+        var next = folder.parentID
+        while let id = next, let ancestor = try store.folder(id: id), !ancestor.isRoot {
+            if path.isInside(ancestor.path) {
+                return ancestor.id
+            }
+            next = ancestor.parentID
+        }
+        return nil
     }
 }
