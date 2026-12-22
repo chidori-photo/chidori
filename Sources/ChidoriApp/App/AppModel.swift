@@ -150,6 +150,8 @@ public final class AppModel {
     var hasStarted = false
     let thumbnailMemoryByteLimit: Int64
     let thumbnailMemoryCountLimit: Int
+    /// How many photos and videos keep their details in memory.
+    let loadedItemLimit: Int
 
     /// Creates the production app model backed by the default local catalog.
     public convenience init() {
@@ -175,6 +177,7 @@ public final class AppModel {
         scheduledRescansEnabled: Bool = true,
         thumbnailMemoryByteLimit: Int64 = 64 * 1024 * 1024,
         thumbnailMemoryCountLimit: Int = 4096,
+        loadedItemLimit: Int = 5_000,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
         sortPreferenceStore: FolderSortPreferenceStore = .ephemeral(),
         reshuffleSeedProvider: @escaping @Sendable () -> UInt64 = {
@@ -205,5 +208,6 @@ public final class AppModel {
         self.folderSortOrder = sortPreferenceStore.load()
         self.thumbnailMemoryByteLimit = thumbnailMemoryByteLimit
         self.thumbnailMemoryCountLimit = thumbnailMemoryCountLimit
+        self.loadedItemLimit = loadedItemLimit
     }
 }
