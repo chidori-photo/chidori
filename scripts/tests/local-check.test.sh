@@ -7,6 +7,8 @@ scripts="$(cd "$(dirname "$0")/.." && pwd)"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export WORK="$work"
+# The fakes need no build slot, so don't wait for a real one.
+export CHIDORI_SLOT=held
 failures=0
 
 mkdir "$work/bin"
@@ -25,6 +27,9 @@ cat > "$work/bin/just" <<'JUST'
 #!/usr/bin/env bash
 echo "just $* ffmpeg=${CHIDORI_REQUIRE_FFMPEG:-}" >> "$WORK/calls"
 if [[ -e "$WORK/changed.json" ]]; then mv "$WORK/changed.json" "$WORK/pulls.json"; fi
+# scripts/slot.sh ends like this without a slot, or after the time limit.
+if [[ -e busy ]]; then exit 75; fi
+if [[ -e slow ]]; then exit 124; fi
 [[ ! -e broken && ! -e untracked ]]
 JUST
 printf '#!/usr/bin/env bash\necho "Build version 27X1"\n' > "$work/bin/xcodebuild"
@@ -125,6 +130,13 @@ expect 1 "state=failure -f context=Local check -f description=red-first failed" 
 commit main broken
 pulls main '[{"name":"behavior"}]' > "$work/pulls.json"
 expect 1 "description=just check failed" "$check" "failing check"
+
+commit main busy
+pulls main '[]' > "$work/pulls.json"
+expect 75 "state=error -f context=Local check -f description=just check got no build slot; run it again" "$check" "no build slot isn't a failure"
+commit main slow
+pulls main '[]' > "$work/pulls.json"
+expect 124 "state=error -f context=Local check -f description=just check took too long; run it again" "$check" "the time limit isn't a failure"
 
 commit main docs/a.md
 pulls main '[]' > "$work/pulls.json"

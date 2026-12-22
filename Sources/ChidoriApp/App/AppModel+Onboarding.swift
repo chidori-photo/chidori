@@ -35,13 +35,17 @@ extension AppModel {
             let saved = savedBrowserState
             savedBrowserState = nil
             let validSaved = saved?.isValid == true ? saved : nil
+            let selectionAtStart = selectionGeneration
             let savedFolder = await loadLibrary(
                 using: environment,
                 refreshing: .everything,
                 clearBrowserError: true,
                 restoring: validSaved
             )
-            if let validSaved {
+            var openedAnotherFolder = selectionGeneration != selectionAtStart
+            if openedAnotherFolder {
+                // Shuffling took a while, and the user didn't wait for it.
+            } else if let validSaved {
                 switch savedFolder {
                 case .unknown:
                     // A missing root or volume status, or a failed read, can
@@ -55,6 +59,7 @@ extension AppModel {
                         folderID: folderID,
                         using: environment
                     )
+                    openedAnotherFolder = selectionGeneration != selectionAtStart
                 case .found:
                     // The saved folder is in the tree but failed to load;
                     // fall back to the root silently instead of showing an
@@ -69,6 +74,10 @@ extension AppModel {
                 browserStateWriter.clear()
             }
             isBrowserStateReady = true
+            if openedAnotherFolder {
+                // That one is the place to return to now.
+                recordBrowserStateChange()
+            }
             phase = .ready(environment)
         } catch let error as AppStartupError {
             phase = .failed(error)

@@ -22,6 +22,10 @@ Hosted Macs can take many minutes to start and the free plan runs only a few at 
 
 The status belongs to one commit: run it again after every push, and after adding the `behavior` label, because GitHub keeps the old result. The status is only as honest as whoever posts it, because anyone with write access can post one: post it only through `just local-check`. `CI` on `main` is the independent check.
 
+## Build slots
+
+The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots; benchmarks take all of them, so that nothing disturbs the times. A command waits up to 15 minutes for a slot and then ends with status 75. After its time limit it is stopped with every process it started, and ends with status 124. In a terminal and on hosted CI nothing waits and there is no limit.
+
 ## Additional checks
 
 - **`CI`** — `.github/workflows/ci.yml`. Builds and tests on a clean hosted Mac after each merge to `main`, every night and on demand (`gh workflow run ci.yml --ref <branch>`). A newer run on the same branch replaces an older one. It does not block merging; when it fails on `main`, fix `main` before merging anything else.
@@ -56,12 +60,10 @@ The checks run `changed-paths.sh`, `check-pr-title.sh` and `red-first.sh` from `
 
 ## Local commands
 
+[AGENTS.md](../AGENTS.md#commands) lists the everyday recipes. These check single parts of the merge gate:
+
 | Command | Does |
 |---|---|
-| `just check` | Build and test the production package |
-| `just local-check [rev]` | Check a pull request's commit and post the required `Local check` status |
-| `just check-pr-title "<title>"` | Validate a Conventional Commit PR title |
-| `just lint-workflows` | Lint GitHub Actions workflows with actionlint and zizmor |
-| `just test-scripts` | Test the scripts in `scripts/` |
-| `just red-first [base]` | Verify the branch's first commit is a runtime-failing `test:` commit |
+| `just check-pr-title "<title>"` | Validate a pull request title |
+| `just red-first [base]` | Verify that the branch's first commit is a `test:` commit that fails at run time |
 | `just changed-paths [base] [head]` | Print `true` for a docs-only commit range, else `false` |

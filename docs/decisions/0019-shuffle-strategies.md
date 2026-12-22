@@ -1,8 +1,8 @@
 # 0019: Shuffle strategies and ordering sessions
 
-- **Status:** Accepted — 2026-12-22. Being built in phases ([plan](../plans/shuffle.md)); until the browser uses it in phase 6, decision 0008 describes the app.
+- **Status:** Accepted — 2026-12-22. The browser uses it; what is left is in the [plan](../plans/shuffle.md).
 - **Date:** 2026-12-22
-- **Decides:** how random order can balance groups of photos, how an order is reproduced, and when it changes. Replaces the stored random order of [decision 0008](0008-random-order.md) once the browser uses it; the stored keys stay for the connection check only.
+- **Decides:** how random order can balance groups of photos, how an order is reproduced, and when it changes. Replaces the stored random order of [decision 0008](0008-random-order.md); the stored keys stay for the connection check only.
 
 ## Context
 
@@ -97,6 +97,8 @@ A session is one established order with its population, configuration and seed.
 | The view is opened again | Computed again from the seed: unchanged items give the same order, otherwise everything is balanced again |
 
 New items go to the end so that the photos in view don't jump while indexing adds more. The end of indexing is the exception: an order that started with the first few hundred photos would otherwise follow the order of indexing. Only items added while photos are being indexed count for that, or found by the comparison when indexing ends. The few that a rescan found before stay at the end, so an index run that finds nothing new moves nothing.
+
+A view that includes subfolders is balanced when the whole job ends. The job finds more folders as it goes, so nothing tells earlier that no more photos come. A folder on its own is balanced once it is done, even if the job goes on elsewhere.
 
 - **A refresh never starts a session.** It only adds and removes items, and passes on just those changes. Comparing the whole library every 400 ms would take about as long. If the first order is still being computed, it waits for that. So polling every 400 ms can't keep a slow computation from finishing.
 - **While photos are being indexed, a refresh only reads items above the last ID it has seen.** IDs only go up, so this finds every new item. It doesn't notice an item that left, or one that came in from another folder with its old ID. Those are noticed when indexing ends, or after a rescan, by comparing all IDs. Counting isn't enough, because one may leave while another arrives.

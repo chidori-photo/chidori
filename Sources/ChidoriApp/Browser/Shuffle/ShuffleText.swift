@@ -68,6 +68,24 @@ enum ShuffleText {
         }
     }
 
+    static let progress = "Shuffling photos…"
+
+    /// Also true if the user canceled.
+    static let progressEnded = "Shuffling has ended."
+
+    static let includesSubfolders = "Includes photos from subfolders"
+
+    /// Where a photo is, as seen from the open folder, or nil if it is directly in
+    /// it. Without this, photos from different folders would look alike.
+    static func subfolder(of item: MediaItem, in folder: Folder) -> String? {
+        // Swift counts a "/" and an accent after it as one character, so a name that
+        // starts with an accent would hide the "/". Scalars keep them apart.
+        let path = item.path.displayPath.unicodeScalars.split(separator: "/")
+        let depth = folder.path.displayPath.unicodeScalars.split(separator: "/").count
+        let folders = path.dropLast().dropFirst(depth)
+        return folders.isEmpty ? nil : folders.map { String($0) }.joined(separator: "/")
+    }
+
     static let strengthExplanation =
         "0% treats all photos alike. 100% gives every group the same chance each time."
 

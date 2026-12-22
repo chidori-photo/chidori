@@ -141,5 +141,5 @@ Grouped by release. Everything not in the MVP builds on it.
 
 ## Stack
 - Architecture: hexagonal (ports and adapters) with a pure Swift core; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the [chidori architecture whiteboard](https://claude.ai/artifact/A8GJyKZPL9F9bNoQF2JVkF)
-- AGENTS.md: agent guidance, invariants and conventions
+- [AGENTS.md](AGENTS.md): rules for coding agents
 - [DESIGN.md](DESIGN.md): directional design seed — committed visual direction and guardrails; exact colors, type and tokens to be resolved during implementation, then re-run `/impeccable document` once code exists

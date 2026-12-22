@@ -300,6 +300,16 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 - **`withTaskCancellationHandler`** passes a cancellation on. A task made with `Task { ... }` is independent, so canceling the caller doesn't cancel it by itself.
 - **After every `await`, look again:** another call may have changed the actor's state. `Task.checkCancellation()` right after the work is enough here, because whoever replaces or closes a request also cancels its task.
 
+## Random order: showing results that come late
+
+`AppModel+RandomOrder.swift` shows the orders of `OrderingSessions`. The user can do anything while one is worked out, so the model never assumes that a result is still wanted:
+
+- **Nothing changes until the order is there.** The sort order, the settings and the photos on screen are replaced together, in one step without an `await`. So canceling has nothing to undo, and no view ever sees half of a change.
+- **Each request has a number.** After every `await`, the function compares its number with that of the pending request. If a newer one took its place, it returns and leaves everything alone, also when it failed.
+- **`Task { ... }.value`** waits for a task without passing on a cancellation. When polling ends, its task is canceled, but an order it happened to wait for goes on.
+- **A queue instead of many tasks.** Refreshes run one after the other in a single task (`orderRefreshTask`), and two of the same kind in a row count once. Otherwise each poll during a slow first order would leave a task behind.
+- **`@State` with `.sheet(item:)`** shows the settings. The sheet opens when the value is set and closes when it is nil. A new `id` each time makes SwiftUI start with a new draft.
+
 ## Shuffle settings: editing a draft
 
 `ChidoriApp/Browser/Shuffle` has a form that changes nothing until the user applies it:
@@ -408,6 +418,7 @@ Media item actions are split between off-main resolution and main-actor AppKit c
 | `Sources/ChidoriDomain/Shuffle/` | Pure algorithms on compact arrays: unbiased random numbers, `inout`, typed throws, cancellation through a closure |
 | `Benchmarks/ShuffleBench/ShuffleBench.swift` | Time and peak memory of the shuffle strategies, each in a process of its own (`just bench-shuffle`) |
 | `Benchmarks/LoadedItemsBench/LoadedItemsBench.swift` | Main-thread time of the real folder view in a window off the screen, using `@testable import` in a release build (`just bench-loaded-items`) |
+| `Sources/ChidoriApp/Browser/AppModel+RandomOrder.swift` | Showing results that arrive late, or after the user chose something else |
 | `Sources/ChidoriServices/Shuffle/OrderingSessions.swift` | An actor in which the newest of several overlapping requests wins |
 | `Benchmarks/ShuffleSessionBench/` | A shuffle from the catalog to the finished order, with up to 3,500,000 made-up photos (`just bench-shuffle-sessions`) |
 | `spikes/m0/Package.swift` | SwiftPM manifest, executable targets, dependency pinning, Swift 6 mode |

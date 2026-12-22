@@ -59,8 +59,10 @@ private func addUnknownMigration(toCatalogAt url: URL) {
     #expect(sqlite3_close(connection) == SQLITE_OK)
 }
 
+private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isDirectory: true)
+
 @Test func onlyTheReleaseIdentifierMakesAReleaseBuild() {
-    #expect(AppBuild(bundleIdentifier: "io.github.chidori-photo.chidori") == .release)
+    #expect(AppBuild(bundleIdentifier: "io.github.chidori-photo.chidori", location: installedApp) == .release)
     let others: [String?] = [
         nil,
         "",
@@ -71,7 +73,24 @@ private func addUnknownMigration(toCatalogAt url: URL) {
         "IO.GitHub.chidori-photo.chidori",
     ]
     for identifier in others {
-        #expect(AppBuild(bundleIdentifier: identifier) == .development, "\(identifier ?? "nil")")
+        let build = AppBuild(bundleIdentifier: identifier, location: installedApp)
+        #expect(build == .development, "\(identifier ?? "nil")")
+    }
+}
+
+@Test func aReleaseOutsideApplicationsIsADevelopmentBuild() {
+    let others = [
+        "/tmp/check/Chidori.app",
+        "/Users/example/Applications/Chidori.app",
+        "/Users/example/Library/Application Support/Chidori Releases/0.0.1/Chidori.app",
+        "/Applications/Chidori copy.app",
+        "/Applications/Utilities/Chidori.app",
+        "/Applications",
+    ]
+    for path in others {
+        let location = URL(fileURLWithPath: path, isDirectory: true)
+        let build = AppBuild(bundleIdentifier: AppBuild.releaseBundleIdentifier, location: location)
+        #expect(build == .development, "\(path)")
     }
 }
 

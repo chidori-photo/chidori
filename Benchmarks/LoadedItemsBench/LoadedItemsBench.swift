@@ -1,12 +1,13 @@
 // Loaded items benchmark (#137): how long is the main thread busy while the user
-// scrolls through a very large folder and it is refreshed?
+// scrolls through a very large folder and it is refreshed or shuffled?
 //
 // It shows the app's own folder view, with grid and filmstrip, in a window far
 // off the screen. All photos are made up, and the catalog and thumbnail cache are
 // in a temporary directory, so nothing reads the real ones or the NAS.
 //
 // Set CHIDORI_LOADED_ITEMS_COUNTS to other numbers of photos in the folder,
-// separated by commas.
+// separated by commas, and CHIDORI_RANDOM_ORDER_ONLY to 1 to measure only that.
+// CHIDORI_NO_THUMBNAILS set to 1 leaves out decoding them, which is #140.
 //
 // `@testable import` reaches the app's internal types. A release build only
 // allows that with `-enable-testing`, which `just bench-loaded-items` passes
@@ -56,6 +57,88 @@ struct MadeUpCatalog: CatalogStore {
     func activeIndexJob() throws -> IndexJob? { nil }
 }
 
+/// A folder with photos in 1,000 subfolders, for random order. Photos can be added
+/// as an index job does.
+final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
+    private let lock = NSLock()
+    private var count: Int64
+
+    init(count: Int) { self.count = Int64(count) }
+
+    func add(_ photos: Int64) { lock.withLock { count += photos } }
+    private var last: Int64 { lock.withLock { count } }
+
+    func shuffleInput(
+        of population: Population, for configuration: ShuffleConfiguration,
+        checkCancellation: @escaping () throws -> Void
+    ) throws -> PopulationInput {
+        let last = last
+        let input = if let grouping = configuration.grouping {
+            try ShuffleInput(
+                (1...last).map { ShuffleItem(id: $0, group: .folder($0 % 1_000 + 1)) },
+                groupedBy: grouping, checkCancellation: checkCancellation)
+        } else {
+            try ShuffleInput(ungrouped: Array(1...last), checkCancellation: checkCancellation)
+        }
+        return PopulationInput(input: input, lastItemID: last)
+    }
+
+    func itemIDs(
+        of population: Population, newerThan itemID: Int64?,
+        checkCancellation: @escaping () throws -> Void
+    ) throws -> PopulationItemIDs {
+        let last = last
+        return PopulationItemIDs(itemIDs: Array((itemID ?? 0) + 1..<last + 1), lastItemID: last)
+    }
+
+    func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? { nil }
+
+    func folder(id: Int64) throws -> Folder? {
+        Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed)
+    }
+    func mediaItems(ids: [Int64]) throws -> [MediaItem] { try MadeUpCatalog().mediaItems(ids: ids) }
+    func mediaItemIDs(inFolder folderID: Int64, sortedBy order: FolderSortOrder) throws -> [Int64] {
+        Array(1...last)
+    }
+    func rootFolder() throws -> RootFolder? { nil }
+    func volume(matching identity: VolumeIdentity) throws -> Volume? { nil }
+    func volume(id: Int64) throws -> Volume? { nil }
+    func folders() throws -> [Folder] { [] }
+    func folderIndexStateCounts() throws -> [IndexState: Int] { [:] }
+    func chosenFolderIndexStateCounts() throws -> [IndexState: Int] { [:] }
+    func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] { [] }
+    func activeIndexJob() throws -> IndexJob? { nil }
+}
+
+/// The longest the main thread was busy without looking for new events, in ms of
+/// CPU time.
+///
+/// The event loop tells an observer when it wakes up and when it goes to sleep
+/// again. Between the two, the app can't react to anything.
+@MainActor
+final class LongestBlock {
+    private(set) var longest = 0.0
+    private var start = Times.cpuMilliseconds()
+
+    func watch(_ work: () -> Void) {
+        longest = 0
+        start = Times.cpuMilliseconds()
+        let activities: CFRunLoopActivity = [.afterWaiting, .beforeWaiting]
+        let observer = CFRunLoopObserverCreateWithHandler(nil, activities.rawValue, true, 0) { _, activity in
+            // The main loop calls this on the main thread.
+            MainActor.assumeIsolated {
+                if activity == .beforeWaiting {
+                    self.longest = max(self.longest, Times.cpuMilliseconds() - self.start)
+                }
+                self.start = Times.cpuMilliseconds()
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        work()
+        CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+}
+
 struct MadeUpVolume: VolumeMountResolver {
     func mountPath(for volume: Volume) -> String? { "/nonexistent/chidori-bench" }
 }
@@ -84,7 +167,13 @@ struct MadeUpThumbnails: ThumbnailGenerator {
         jpeg = data as Data
     }
 
-    func thumbnailJPEG(atPath path: String, kind: MediaKind, spec: ThumbnailSpec) async throws -> Data { jpeg }
+    func thumbnailJPEG(atPath path: String, kind: MediaKind, spec: ThumbnailSpec) async throws -> Data {
+        // Every thumbnail then counts as unavailable.
+        guard ProcessInfo.processInfo.environment["CHIDORI_NO_THUMBNAILS"] == nil else {
+            throw ImageDecodingError.unreadable
+        }
+        return jpeg
+    }
 }
 
 /// Times in ms of the same step, done many times.
@@ -158,7 +247,13 @@ struct Bench {
     }
 
     func open(limit: Int) throws -> (AppModel, NSWindow) {
-        let environment = environment
+        try Self.open(environment, librarySnapshot, limit: limit) { try show(in: $0) }
+    }
+
+    private static func open(
+        _ environment: AppEnvironment, _ librarySnapshot: LibrarySnapshot, limit: Int,
+        show: (AppModel) throws -> Void
+    ) throws -> (AppModel, NSWindow) {
         let model = AppModel(
             openEnvironment: { environment },
             scheduledRescansEnabled: false,
@@ -166,7 +261,7 @@ struct Bench {
         )
         model.environment = environment
         model.selectedFolderID = 1
-        try show(in: model)
+        try show(model)
         let window = NSWindow(
             contentRect: NSRect(x: -20_000, y: -20_000, width: 1_440, height: 900),
             styleMask: .borderless, backing: .buffered, defer: false
@@ -248,6 +343,88 @@ struct Bench {
         line("window follows a refresh", rebuild.cpuRow + "| – | –")
     }
 
+    /// The longest block of the main thread while the model shows random orders,
+    /// with the window and without it.
+    func measureRandomOrder() throws {
+        for showsWindow in [false, true] {
+            let photos = MadeUpFolder(count: count)
+            guard let writer = environment.catalogStore as? any CatalogWriter else { return }
+            var environment = environment
+            environment.shuffle = ShuffleServices(catalog: photos, writer: writer)
+            environment.getFolderContentsPage = GetFolderContentsPage(store: photos)
+            let (model, window) = try Self.open(environment, librarySnapshot, limit: 5_000) {
+                try show(in: $0)
+            }
+            defer { window.close() }
+            if !showsWindow { window.contentView = NSView() }
+            model.currentSnapshot = librarySnapshot
+            // The selected photo has to be found again in every order.
+            model.selectItem(Int64(count))
+
+            func measure(
+                _ name: String, before: () -> Void = {},
+                _ action: @escaping @MainActor (AppModel) async -> Void
+            ) {
+                var blocks: [Double] = [], waits: [Double] = []
+                let block = LongestBlock()
+                for _ in 0..<5 {
+                    before()
+                    let start = DispatchTime.now().uptimeNanoseconds
+                    var end: UInt64?
+                    block.watch {
+                        Task {
+                            await action(model)
+                            end = DispatchTime.now().uptimeNanoseconds
+                        }
+                        while end == nil { Self.runLoop(for: 0.01) }
+                        Self.runLoop(for: 0.4)
+                    }
+                    blocks.append(block.longest)
+                    waits.append(Double((end ?? start) - start) / 1e6)
+                }
+                print("| \(count) | \(showsWindow ? "yes" : "no") | \(name) | "
+                    + String(format: "%.1f | %.1f | %.0f |", blocks.sorted()[2], blocks.max() ?? 0, waits.sorted()[2]))
+            }
+            let balanced = ShuffleSettings(
+                configuration: .stratified(by: .folder), includesSubfolders: true)
+            model.selectedFolderID = 1
+            for order in [FolderSortOrder.random, .filename] {
+                measure("sort order: \(FolderSortText.name(for: order))", before: {
+                    // Back to the other one first, which isn't measured.
+                    var isDone = false
+                    Task {
+                        await model.setFolderSortOrder(order == .random ? .filename : .random)
+                        isDone = true
+                    }
+                    while !isDone { Self.runLoop(for: 0.01) }
+                    Self.runLoop(for: 0.4)
+                }) { await $0.setFolderSortOrder(order) }
+            }
+            for step in ["balanced", "uniform"] {
+                measure("other settings: \(step)") {
+                    await $0.applyShuffleSettings(ShuffleSettingsChange(
+                        settings: step == "balanced" ? balanced
+                            : ShuffleSettings(configuration: .uniform, includesSubfolders: true),
+                        // A seed of its own, or the same settings again would do nothing.
+                        seed: .new))
+                }
+            }
+            measure("reshuffle") { await $0.reshuffleCurrentFolder() }
+            measure("poll while indexing, nothing new") {
+                await $0.refreshOrder(.whileIndexing)?.value
+            }
+            measure("poll while indexing, 200 new", before: { photos.add(200) }) {
+                await $0.refreshOrder(.whileIndexing)?.value
+            }
+            measure("indexing ends, 200 new", before: { photos.add(200) }) {
+                await $0.refreshOrder(.indexingEnded)?.value
+            }
+            measure("after a rescan, 200 new", before: { photos.add(200) }) {
+                await $0.showShuffledFolder(folder, refreshing: .contents)
+            }
+        }
+    }
+
     /// Scrolls screen by screen and compares the start with the end.
     func measureScrolling(screens: Int) throws {
         let (model, window) = try open(limit: 5_000)
@@ -301,7 +478,7 @@ struct LoadedItemsBench {
             getMediaItems: GetMediaItems(store: MadeUpCatalog()),
             setFolderColorLabel: base.setFolderColorLabel,
             setMediaItemColorLabels: base.setMediaItemColorLabels,
-            reshuffleFolderOrder: base.reshuffleFolderOrder,
+            shuffle: base.shuffle,
             resolveMediaItemAction: base.resolveMediaItemAction,
             mediaItemActionPerformer: base.mediaItemActionPerformer,
             indexer: base.indexer,
@@ -323,14 +500,24 @@ struct LoadedItemsBench {
         #if DEBUG
         print("This is a debug build. Its times say nothing about the app; use `just bench-loaded-items`.\n")
         #endif
-        print("Main thread, in ms.\n")
-        print("| Photos | Loaded | Step | CPU median | CPU longest | Elapsed median | Elapsed longest |")
-        print("|---:|---:|---|---:|---:|---:|---:|")
-        for bench in benches {
-            for limit in [5_000, 200_000] {
-                try bench.measureSteps(loaded: limit)
+        let onlyRandomOrder = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_ORDER_ONLY"] != nil
+        if !onlyRandomOrder {
+            print("Main thread, in ms.\n")
+            print("| Photos | Loaded | Step | CPU median | CPU longest | Elapsed median | Elapsed longest |")
+            print("|---:|---:|---|---:|---:|---:|---:|")
+            for bench in benches {
+                for limit in [5_000, 200_000] {
+                    try bench.measureSteps(loaded: limit)
+                }
             }
         }
+        print("\nRandom order: longest time the main thread is busy at once, in ms of CPU (5 runs each).\n")
+        print("| Photos | Window | Step | Median | Longest | Until it is shown |")
+        print("|---:|---|---|---:|---:|---:|")
+        for bench in benches {
+            try bench.measureRandomOrder()
+        }
+        guard !onlyRandomOrder else { return }
         print("\nScrolling a screen at a time, CPU in ms per screen (median, longest):\n")
         print("| Photos | Scrolled to | 1st fifth | | 2nd | | 3rd | | 4th | | 5th | | Items kept | Thumbnails kept |")
         print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")

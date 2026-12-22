@@ -26,6 +26,9 @@ enum LibraryWorkspaceLoader {
     enum ContentsUpdate: Sendable {
         case unchanged
         case loaded(FolderContents?)
+        /// The folder is new or may have changed, but is shown in random order,
+        /// which comes from its ordering session and not from this load.
+        case shuffled(Folder)
     }
 
     /// What a load found out about the folder saved at the end of the last
@@ -109,6 +112,19 @@ enum LibraryWorkspaceLoader {
                 )
             }
             do {
+                if sortOrder == .random {
+                    guard let folder = try environment.catalogStore.folder(id: preferredSelection) else {
+                        throw CatalogError.folderNotFound(preferredSelection)
+                    }
+                    let isUnchanged = !refresh.contains(.contents) && folder == previousContents?.folder
+                    return LoadedWorkspace(
+                        snapshot: snapshot,
+                        folderList: nil,
+                        selection: preferredSelection,
+                        contents: isUnchanged ? .unchanged : .shuffled(folder),
+                        browserError: nil
+                    )
+                }
                 let contents = try environment.getFolderContentsPage.execute(
                     folderID: preferredSelection,
                     sortOrder: sortOrder
@@ -185,6 +201,16 @@ enum LibraryWorkspaceLoader {
                 folderList: folderList,
                 selection: selection,
                 contents: .unchanged,
+                browserError: nil,
+                savedFolder: savedFolder
+            )
+        }
+        if sortOrder == .random, let selectedFolder {
+            return LoadedWorkspace(
+                snapshot: snapshot,
+                folderList: folderList,
+                selection: selection,
+                contents: .shuffled(selectedFolder),
                 browserError: nil,
                 savedFolder: savedFolder
             )
