@@ -110,7 +110,10 @@ extension AppModel {
         activeIndexTask?.cancel()
     }
 
-    func dismissFinishedIndexing() {}
+    /// Removes the message about the finished job at the user's request.
+    func dismissFinishedIndexing() {
+        finishedIndexing = nil
+    }
 
     /// Removes the indexing message at the user's request.
     func dismissIndexingError() {
@@ -126,12 +129,14 @@ extension AppModel {
             return
         }
         isIndexing = true
+        finishedIndexing = nil
         cancelRequested = false
         let wasDisconnected = indexingError == .volumeDisconnected
         indexingError = nil
         defer {
             activeIndexTask = nil
             cancelRequested = false
+            indexProgress = nil
             isIndexing = false
         }
 
@@ -165,8 +170,9 @@ extension AppModel {
             // `loadLibrary` drops its result once a newer one has started.
             let result = await task.result
             poller.cancel()
-            _ = try result.get()
+            let report = try result.get()
             await loadLibrary(using: environment)
+            finishedIndexing = report
         } catch is CancellationError {
             await loadLibrary(using: environment)
         } catch {
@@ -192,9 +198,11 @@ extension AppModel {
                 } catch {
                     break
                 }
+                let progress = await environment.indexer.progress
                 guard !Task.isCancelled else {
                     break
                 }
+                self?.indexProgress = progress
                 await self?.loadLibrary(using: environment)
             }
         }

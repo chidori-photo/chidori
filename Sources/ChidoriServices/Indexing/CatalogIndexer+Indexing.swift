@@ -129,6 +129,7 @@ extension CatalogIndexer {
                     ))
                     if drafts.count >= batchSize {
                         try currentWriter(for: run).upsertMediaItems(drafts)
+                        reportStored(drafts, run: run)
                         mediaCount += drafts.count
                         drafts.removeAll(keepingCapacity: true)
                     }
@@ -137,6 +138,7 @@ extension CatalogIndexer {
         }
         if !drafts.isEmpty {
             try currentWriter(for: run).upsertMediaItems(drafts)
+            reportStored(drafts, run: run)
             mediaCount += drafts.count
         }
 

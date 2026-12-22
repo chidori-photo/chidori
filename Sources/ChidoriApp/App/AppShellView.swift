@@ -33,6 +33,16 @@ public struct AppShellView: View {
         .onChange(of: model.indexingError) { _, error in
             announce(error?.userMessage)
         }
+        .onChange(of: model.isIndexing) { _, isIndexing in
+            if isIndexing {
+                announce("Indexing started")
+            } else if model.finishedIndexing == nil, model.indexingError == nil {
+                announce("Indexing paused")
+            }
+        }
+        .onChange(of: model.finishedIndexing) { _, report in
+            announce(report.map(LibrarySummaryText.finishedText))
+        }
         .onChange(of: failedFolderCount) { old, new in
             if new > old {
                 announce(LibrarySummaryText.failedFoldersText(count: new))
@@ -153,12 +163,23 @@ enum LibrarySummaryText {
         "Indexed \(coverage.indexedFolderCount) · Indexing \(coverage.indexingFolderCount) · Stale \(coverage.staleFolderCount) · Not indexed \(coverage.notIndexedFolderCount) · Remaining \(coverage.remainingFolderCount)"
     }
 
+    /// `formatted()` groups digits the way this Mac's region does.
     static func progressText(_ progress: IndexProgress) -> String {
-        ""
+        "Indexing: \(progress.finishedFolderCount.formatted()) of "
+            + "\(progress.foundFolderCount.formatted()) folders done, "
+            + "\(progress.mediaCount.formatted()) photos and videos so far"
     }
 
     static func finishedText(_ report: IndexingReport) -> String {
-        ""
+        let folders = report.processedFolderCount == 1
+            ? "1 folder"
+            : "\(report.processedFolderCount.formatted()) folders"
+        let media = switch report.photoAndVideoCount {
+        case 0: "without photos or videos"
+        case 1: "with 1 photo or video"
+        default: "with \(report.photoAndVideoCount.formatted()) photos and videos"
+        }
+        return "Indexing is done: \(folders) \(media)."
     }
 
     /// Shown instead of the contents of a folder that isn't indexed.
