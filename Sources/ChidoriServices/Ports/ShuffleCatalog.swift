@@ -1,0 +1,34 @@
+import ChidoriDomain
+
+/// Read port for shuffling: what the catalog knows about a whole population, as
+/// plain numbers instead of a `MediaItem` for each of millions of items.
+///
+/// Each call reads the catalog at one moment, also while photos are being
+/// indexed. An unknown folder throws `CatalogError.folderNotFound`.
+///
+/// `checkCancellation` is called every few thousand items. If it throws, the
+/// read stops and passes the error on. From a task, pass `Task.checkCancellation`.
+public protocol ShuffleCatalog: Sendable {
+    /// Reads a population with the groups that `configuration` balances, sorted
+    /// and checked for the shuffle. Items count as missing if they or the folder
+    /// they are in are missing.
+    ///
+    /// - Throws: `ShuffleError.folderCycle` if the shuffle needs the folder tree
+    ///   and the open folder is inside itself.
+    func shuffleInput(
+        of population: Population,
+        for configuration: ShuffleConfiguration,
+        checkCancellation: @escaping () throws -> Void
+    ) throws -> PopulationInput
+
+    /// Reads the IDs of a population, missing items included: all of them, or
+    /// only those above `itemID`, which is much faster.
+    func itemIDs(
+        of population: Population,
+        newerThan itemID: Int64?,
+        checkCancellation: @escaping () throws -> Void
+    ) throws -> PopulationItemIDs
+
+    /// The seed a folder got when it was reshuffled, or nil if it never was.
+    func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed?
+}

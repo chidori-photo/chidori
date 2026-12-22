@@ -432,6 +432,10 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     func applyRandomKeys(folderID: Int64, assignments: [RandomKeyAssignment]) throws {
         try base.applyRandomKeys(folderID: folderID, assignments: assignments)
     }
+
+    func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws {
+        try base.setShuffleSeed(seed, ofFolder: folderID)
+    }
 }
 
 final class CountingStore: CatalogStore, @unchecked Sendable {

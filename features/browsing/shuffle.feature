@@ -173,3 +173,111 @@ Feature: Shuffle strategies
       Given a shuffled view that a photo has left
       When the photo comes back while the view is open
       Then it follows at the end like a new one
+
+  Rule: A shuffle can show a folder alone or with everything below it
+
+    @services
+    Scenario: Photos of subfolders are shuffled in too
+      Given a folder with photos of its own and photos in its subfolders
+      When I shuffle the folder with its subfolders
+      Then I see every photo in the folder and below it exactly once
+      And no photo from a folder next to it, even if the names start the same
+      But when I shuffle only the folder, I see just its own photos
+
+    @services
+    Scenario: Photos in a missing folder come last
+      Given a folder with a subfolder that is missing from the NAS
+      When I shuffle the folder with its subfolders
+      Then the photos of the missing subfolder follow after all others
+
+    @services
+    Scenario: A photo that has just moved out isn't shown
+      Given a shuffled folder
+      When one of its photos is moved to another folder
+      And I scroll to where the photo was
+      Then I don't see the photo there
+
+    @persistence
+    Scenario: Shuffling a small folder doesn't read the whole library
+      Given a library with millions of photos
+      When I shuffle a folder with or without its subfolders
+      Then only the photos of those folders are read, and nothing is sorted by the catalog
+
+  Rule: Each folder keeps its own shuffle
+
+    @services
+    Scenario: A shuffle is the same after a restart
+      Given a folder I shuffled
+      When I quit chidori, open it again and shuffle the same photos in the same way
+      Then I see them in the same order
+
+    @services
+    Scenario: Reshuffling a folder leaves the others alone
+      Given two folders I shuffled
+      When I reshuffle one of them
+      Then it has another order, also after a restart
+      And the other folder has the order it had
+
+    @services
+    Scenario: Another strategy keeps the seed
+      Given a folder I reshuffled
+      When I choose another strategy or show the subfolders
+      And then go back to how it was
+      Then I see the order from before
+
+  Rule: Photos stay in place while more are indexed
+
+    @services
+    Scenario: Watching a shuffled folder being indexed
+      Given I opened an empty folder in random order
+      When chidori indexes it and its subfolders
+      Then new photos follow at the end, and those already there keep their places
+      And once indexing ends, all photos are balanced as if I opened the folder now
+
+    @services
+    Scenario: Indexing that finds nothing new moves nothing
+      Given a shuffled folder
+      When chidori indexes it again and finds no new photos
+      Then the photos keep their places
+      And those that are gone from the folder disappear
+
+    @services
+    Scenario: One photo leaves while another arrives
+      Given a shuffled folder with its subfolders
+      When a rescan finds that one photo moved out and another one moved in
+      Then the first one disappears, and the other one follows at the end
+      And a photo that moved from one subfolder to another keeps its place
+
+  Rule: Only my latest choice counts
+
+    @services
+    Scenario: Reshuffling before the first order is there
+      Given a large folder that chidori is still shuffling
+      When I reshuffle it
+      Then I see only the new order, whichever was finished first
+
+    @services
+    Scenario: Choosing another strategy during a reshuffle
+      Given a large folder that chidori is still reshuffling
+      When I choose another strategy
+      Then I see the photos in the new way, with the new seed
+
+    @services
+    Scenario: Photos arrive while a folder is being shuffled
+      Given a large folder that chidori is still shuffling
+      When new photos are indexed in the meantime
+      Then the shuffle isn't started over
+      And the new photos follow at the end once it is there
+
+    @services
+    Scenario: Changing my mind about a reshuffle
+      Given a shuffled folder that chidori is reshuffling
+      When I cancel that
+      Then I still see the order from before, also after a restart
+      And photos that arrived meanwhile follow at the end
+
+    @services
+    Scenario: A shuffle that fails
+      Given a shuffled folder
+      When another way to shuffle it fails
+      Then I still see the order from before

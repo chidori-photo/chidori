@@ -71,6 +71,11 @@ public enum ShuffleConfiguration: Hashable, Sendable {
         }
     }
 
+    /// Whether the input of the shuffle needs the folder tree.
+    public var needsFolderTree: Bool {
+        if case .hierarchical = self { true } else { false }
+    }
+
     /// The version of the rules that turn a seed into an order. It goes up with
     /// every change that alters any order.
     public static let algorithmVersion = 1
