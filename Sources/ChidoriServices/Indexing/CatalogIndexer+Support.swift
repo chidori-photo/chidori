@@ -172,9 +172,11 @@ extension CatalogIndexer {
     /// Forgets the second names of folders and files that the listing no longer
     /// shows at all. Those it still shows are saved with their current names.
     ///
+    /// Missing folders are left out, because saving a folder's names also brings
+    /// it back.
     /// Returns how many folders changed.
     func forgetSecondNames(notIn comparison: Comparison, run: RunToken) throws -> Int {
-        let pairedFolders = comparison.subfolders.filter { $0.value.otherName != nil }
+        let pairedFolders = comparison.subfolders.filter { $0.value.otherName != nil && !$0.value.isMissing }
         let pairedItems = comparison.items.filter { $0.otherName != nil && !$0.isMissing }
         guard !pairedFolders.isEmpty || !pairedItems.isEmpty else {
             return 0
