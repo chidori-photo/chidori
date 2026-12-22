@@ -2,10 +2,14 @@ import SwiftUI
 import ChidoriServices
 
 /// Menu bar commands and keyboard shortcuts for the selected media item.
-struct MediaItemCommands: Commands {
+public struct MediaItemCommands: Commands {
     let model: AppModel
 
-    var body: some Commands {
+    public init(model: AppModel) {
+        self.model = model
+    }
+
+    public var body: some Commands {
         CommandMenu("Item") {
             Button("Quick Look") {
                 Task { await model.performMediaItemAction(.quickLook) }

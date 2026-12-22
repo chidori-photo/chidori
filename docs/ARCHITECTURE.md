@@ -92,7 +92,7 @@ The roadmap's five modules plus the app target map to the whiteboard layers as f
 | Adapters: persistence | `ChidoriPersistence` | GRDB schema, migrations, `CatalogStore` implementation, named queries |
 | Adapters: filesystem | `ChidoriFileSystem` | `FileManager`, hashing, volume monitor, `rename()` |
 | Adapters: imaging | `ChidoriImaging` | ImageIO, video metadata/poster backend, Core Image |
-| App | App target | AppKit/SwiftUI views, composition root, app lifecycle |
+| App | `ChidoriApp` library + `Chidori` executable | AppKit/SwiftUI views, `AppModel`, composition root, previews and preview fixtures live in the `ChidoriApp` library target; the `Chidori` executable owns only the `@main` SwiftUI scene entry point so Xcode previews run in a supported library host |
 
 Ports are protocols in `ChidoriServices`; the whiteboard draws them as a separate conceptual box, not a separate SwiftPM module. The `Chidori*` prefix matches the app name (decision [0006](decisions/0006-swiftpm-module-names.md)).
 
@@ -108,14 +108,15 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 | `Sources/ChidoriPersistence/` | `Catalog/` for `Persistence.swift` and the `CatalogDatabase+*.swift` aggregate extensions; `ThumbnailCache/` for the disposable cache database |
 | `Sources/ChidoriFileSystem/` | `Files/`, `Hashing/`, `Resolvers/`, `Thumbnails/` |
 | `Sources/ChidoriImaging/` | `Decoding/`, `Metadata/`, `Thumbnails/`, `Process/` |
-| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Onboarding/`, `Browser/`, `Thumbnails/`, `Outline/` |
+| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Onboarding/`, `Browser/`, `Thumbnails/`, `Outline/`, `PreviewSupport/` |
+| `Sources/Chidori/` | Thin `@main` executable scene entry point that wires the `ChidoriApp` library views and model |
 | `Tests/` | Mirrors the same module and bounded-context folders, with shared test doubles in `Support/`; test names carry the BDD scenario tags |
 
 `features/` stays organized by user-facing area in Given/When/Then form. New code goes in the folder of the bounded context or adapter capability that owns the rule; create a new subfolder only when it represents a real context or capability boundary.
 
 ## Dependency rules
 
-- The app depends on services and domain value types. Only the composition root imports concrete adapters.
+- The app library (`ChidoriApp`) depends on services and domain value types. Only the composition root imports concrete adapters. The `Chidori` executable depends only on `ChidoriApp` and owns no behavior or preview code.
 - Services depend on `ChidoriDomain` and port protocols. They never import GRDB, ImageIO, Core Image, AppKit or SwiftUI.
 - `ChidoriDomain` imports only the Swift standard library, Foundation where it is pure value logic, and CryptoKit for deterministic hashing. No I/O, no SQL, no async, no ambient clock or randomness.
 - Adapters depend on port protocols and domain value types. Adapters never depend on each other.

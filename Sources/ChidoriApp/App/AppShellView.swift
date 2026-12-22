@@ -4,10 +4,14 @@ import ChidoriDomain
 import ChidoriServices
 
 /// Startup shell and the first M1 workspace state (add root folder or show it).
-struct AppShellView: View {
+public struct AppShellView: View {
     let model: AppModel
 
-    var body: some View {
+    public init(model: AppModel) {
+        self.model = model
+    }
+
+    public var body: some View {
         Group {
             switch model.phase {
             case .opening:

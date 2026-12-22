@@ -6,7 +6,7 @@ import ChidoriServices
 /// Main-actor startup, onboarding and indexing state for the app shell.
 @MainActor
 @Observable
-final class AppModel {
+public final class AppModel {
     enum Phase {
         case opening
         case ready(AppEnvironment)
@@ -93,6 +93,11 @@ final class AppModel {
     var hasStarted = false
     let thumbnailMemoryByteLimit: Int64
     let thumbnailMemoryCountLimit: Int
+
+    /// Creates the production app model backed by the default local catalog.
+    public convenience init() {
+        self.init(openEnvironment: { try AppEnvironment.openDefault() })
+    }
 
     init(
         openEnvironment: @escaping Opener = { try AppEnvironment.openDefault() },

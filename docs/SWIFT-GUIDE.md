@@ -179,8 +179,12 @@ Key ideas in `GridSpike`:
 The app target now uses SwiftUI's `App` lifecycle:
 
 ```swift
+// Sources/Chidori/ChidoriApp.swift (executable target Chidori)
+import SwiftUI
+import ChidoriApp
+
 @main
-struct ChidoriApp: App {
+struct Chidori: App {
     @State private var model = AppModel()
     var body: some Scene {
         Window("chidori", id: "library") { AppShellView(model: model) }
@@ -189,7 +193,7 @@ struct ChidoriApp: App {
 }
 ```
 
-- `@main` on an `App` type marks the GUI entry point; `Window` creates one main window and `@State` keeps the model alive for the app's lifetime.
+- `@main` on an `App` type marks the GUI entry point; `Window` creates one main window and `@State` keeps the model alive for the app's lifetime. The executable target `Chidori` contains only this entry point; views, `AppModel`, previews and preview fixtures live in the `ChidoriApp` library target. Xcode previews need a library/framework host rather than an executable target that depends on `ENABLE_DEBUG_DYLIB`.
 - `AppModel` is a `@MainActor @Observable` class. SwiftUI re-renders `AppShellView` when `model.phase`, `model.libraryState` or other observed properties change because the view reads them. `@Bindable` is for two-way editing bindings when inspector controls arrive. Its state lives in `AppModel.swift` and its focused extensions: `AppModel+Onboarding.swift`, `AppModel+Indexing.swift`, `AppModel+Browser.swift` and `AppModel+Errors.swift`; off-main workspace reads live in `LibraryWorkspaceLoader.swift`.
 - `AppModel.start()` runs once. It opens the local catalog on a detached task (`Task.detached`) so disk and migration work do not block the main actor, publishes `.ready(AppEnvironment)` or `.failed(AppStartupError)`, then loads a `LibrarySnapshot` through `GetLibrarySnapshot` and publishes `.noRootFolder` or `.ready(snapshot)`.
 - `FolderPicker` wraps the native `NSOpenPanel` behind an injectable protocol. `AppModel.addRootFolder()` asks for a folder, resolves it through `FolderLocationResolver` into a `VolumeIdentity` and `RelativePath`, calls `AddRootFolder` on a detached task, and reloads the snapshot. Cancellation leaves the empty state unchanged; typed failures map to plain `RootFolderActionError.userMessage` copy. Tests inject a fake picker and resolver.
@@ -223,6 +227,7 @@ Xcode's canvas renders a SwiftUI view from a `#Preview` macro without running th
 - A preview must be self-contained: do not call `AppModel.start()`, start rescan loops or open real services. Set `hasStarted = true` on a fixture model so `AppShellView`'s `.task` is a no-op, and provide preloaded `ThumbnailState.loaded` data or no items so no background reads start; prefer previewing stable internal subviews (for example `FolderContentsView`, `LibraryFolderListView`, `LibraryWorkspaceView`) when a parent view owns long-lived tasks.
 - Add one named preview per meaningful state a view can render (ready/empty/partial/error/not indexed/stale/labeled) instead of one "everything works" preview. Use `@Previewable @State` only for preview-local interactive state.
 - Previews are for visual iteration; behavior, accessibility and state transitions still need the BDD scenarios and Swift Testing/AppKit tests. Keep preview-only helpers in the preview support folder, never in production types.
+- Keep UI, `AppModel` and previews in the `ChidoriApp` library target. Putting them back into the executable target breaks Xcode previews unless the executable uses Xcode's debug-dylib layout, which SwiftPM packages do not own.
 
 ## ImageIO, CoreGraphics and UniformTypeIdentifiers
 
@@ -331,7 +336,8 @@ Media item actions are split between off-main resolution and main-actor AppKit c
 | `Sources/ChidoriDomain/` | Pure value types grouped by bounded context (`Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Annotations/`, `Thumbnails/`, `Paths/`, `Shared/`) and invariant tests (`Rating`, `Label`, `RelativePath`, `VolumeIdentity`, `RandomKey`, `IndexState`, `MediaKind`) |
 | `Sources/ChidoriPersistence/Catalog/Persistence.swift` + `CatalogDatabase+*.swift` | Production GRDB `CatalogDatabase` core, aggregate extensions, `DatabaseMigrator`, STRICT tables and schema constraints; thumbnail cache index lives under `ThumbnailCache/` |
 | `Sources/ChidoriServices/Ports/` + `Catalog/`, `Indexing/`, `Thumbnails/` | Port protocols next to their value types, then catalog use cases, the indexer/rescan actor and thumbnail service |
-| `Sources/ChidoriApp/` | Feature subfolders: `App/` lifecycle and composition root, `Onboarding/`, `Browser/`, `Thumbnails/`, `Outline/` |
+| `Sources/ChidoriApp/` | Feature subfolders: `App/` lifecycle and composition root, `Onboarding/`, `Browser/`, `Thumbnails/`, `Outline/`, `PreviewSupport/`; library target so previews run in a supported host |
+| `Sources/Chidori/ChidoriApp.swift` | Thin executable target with the `@main` SwiftUI scene entry point |
 | `Benchmarks/M2Bench/M2Bench.swift` | Production thumbnail pipeline benchmark with concurrency, cache-cap and cancellation measurements (`just bench-m2`) |
 | `spikes/m0/Package.swift` | SwiftPM manifest, executable targets, dependency pinning, Swift 6 mode |
 | `spikes/m0/Sources/M0Bench/EnvironmentInfo.swift` | Value types, computed/static properties, conditional compilation, Foundation formatting |
