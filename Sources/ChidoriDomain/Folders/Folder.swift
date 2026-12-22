@@ -109,6 +109,7 @@ public struct Folder: Hashable, Sendable {
     public mutating func finishIndexing(at time: Int64) throws {
         try transitionIndexState(to: .indexed)
         lastCheckedAt = time
+        subfoldersKnown = true
     }
 
     /// Applies the stop rule: indexing ended before it finished the folder.
@@ -141,6 +142,7 @@ public struct Folder: Hashable, Sendable {
         }
         isMissing = true
         otherName = nil
+        subfoldersKnown = false
     }
 
     /// Records that the folder is on the NAS again.
@@ -170,12 +172,16 @@ public struct Folder: Hashable, Sendable {
     /// Records that the folder's subfolders were listed.
     /// - Throws: `CatalogError.invalidFolder` for a missing folder.
     public mutating func markSubfoldersKnown() throws {
+        guard !isMissing else {
+            throw CatalogError.invalidFolder
+        }
+        subfoldersKnown = true
     }
 
     /// Whether expanding the folder in the tree lists it on the NAS. An indexed
     /// folder is checked by rescans instead, and a missing one can't be read.
     public var isListedWhenExpanded: Bool {
-        false
+        !isMissing && !(subfoldersKnown && indexState == .indexed)
     }
 
     /// Records why indexing couldn't read the folder and stops indexing it.

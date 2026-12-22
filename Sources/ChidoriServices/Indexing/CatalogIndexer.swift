@@ -36,6 +36,10 @@ import ChidoriDomain
 ///   `running`, the rescan is refused instead, so that checking a folder for
 ///   changes never stops indexing.
 ///
+/// Following up on a folder that was expanded in the tree
+/// (`updateKnownSubfolders`) takes a token only if no other is current, so it
+/// never ends other work.
+///
 /// A run that lost its token writes nothing more and throws
 /// `CancellationError`, whatever its last read returned.
 public actor CatalogIndexer {

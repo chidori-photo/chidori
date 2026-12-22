@@ -57,10 +57,29 @@ extension FakeCatalog {
     }
 
     func addSubfolders(_ listed: [ListedSubfolder], to folderID: Int64) throws -> FolderWithSubfolders {
-        guard let folder = try folder(id: folderID) else {
+        guard var folder = storedFolders[folderID] else {
             throw CatalogError.folderNotFound(folderID)
         }
-        return FolderWithSubfolders(folder: folder, subfolders: [])
+        try folder.markSubfoldersKnown()
+        storedFolders[folderID] = folder
+        for subfolder in listed {
+            let known = try childFolders(parentID: folderID).first {
+                $0.path.canonicalKey == subfolder.path.canonicalKey
+            }
+            if known.map(\.isMissing) ?? true {
+                _ = try upsertFolder(
+                    volumeID: folder.volumeID,
+                    parentID: folderID,
+                    path: subfolder.path,
+                    otherName: subfolder.otherName,
+                    indexState: .notIndexed
+                )
+            }
+        }
+        return FolderWithSubfolders(
+            folder: folder,
+            subfolders: try childFolders(parentID: folderID).filter { !$0.isMissing }
+        )
     }
 
     @discardableResult

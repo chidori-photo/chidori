@@ -24,9 +24,7 @@ public struct ChooseIndexScope: Sendable {
     ///   `CatalogError.folderNotFound` for an unknown selected folder, or
     ///   storage errors from the adapter.
     public func execute(_ scope: IndexScope) throws -> IndexScopePlan {
-        let plan = try makeRoomAndPlan { try scope.plan(rootID: $0, folders: $1) }
-        _ = try writer.applyIndexScopePlan(plan, scope: scope)
-        return plan
+        try queue(scope, evenIfNothingChanges: true) { try scope.plan(rootID: $0, folders: $1) }
     }
 
     /// Queues a whole-root job that only indexes folders still needing work.
@@ -52,27 +50,42 @@ public struct ChooseIndexScope: Sendable {
     private func queueRemaining(of scope: IndexScope) throws -> IndexScopePlan? {
         // The scope covers every known folder in it so job completion is
         // honest, while planRemaining leaves already indexed folders untouched.
-        let plan = try makeRoomAndPlan { try scope.planRemaining(rootID: $0, folders: $1) }
-        guard !plan.changes.isEmpty else {
-            return nil
-        }
-        _ = try writer.applyIndexScopePlan(plan, scope: scope)
-        return plan
+        let plan = try queue(scope, evenIfNothingChanges: false) { try scope.planRemaining(rootID: $0, folders: $1) }
+        return plan.changes.isEmpty ? nil : plan
     }
 
-    /// Plans a job, and plans it again if an automatic one had to go, because
-    /// that changes the state of its folders. A scope that can't be planned
-    /// deletes nothing.
-    private func makeRoomAndPlan(
-        _ plan: (Int64, [Folder]) throws -> IndexScopePlan
+    /// Plans a job and queues it.
+    ///
+    /// It is planned again if the folders changed in between: when an automatic
+    /// job had to go, or when a folder that the user expanded turned out to have
+    /// new subfolders. A scope that can't be planned deletes nothing.
+    private func queue(
+        _ scope: IndexScope,
+        evenIfNothingChanges: Bool,
+        plan makePlan: (Int64, [Folder]) throws -> IndexScopePlan
     ) throws -> IndexScopePlan {
         guard let root = try store.rootFolder() else {
             throw CatalogError.rootFolderNotFound
         }
-        let first = try plan(root.id, store.folders())
-        guard try writer.discardAutomaticIndexJob() else {
-            return first
+        var folders = try store.folders()
+        var plan = try makePlan(root.id, folders)
+        if try writer.discardAutomaticIndexJob() {
+            folders = try store.folders()
+            plan = try makePlan(root.id, folders)
         }
-        return try plan(root.id, store.folders())
+        while evenIfNothingChanges || !plan.changes.isEmpty {
+            do {
+                _ = try writer.applyIndexScopePlan(plan, scope: scope)
+                break
+            } catch CatalogError.invalidIndexScopePlan {
+                let current = try store.folders()
+                guard current != folders else {
+                    throw CatalogError.invalidIndexScopePlan
+                }
+                folders = current
+                plan = try makePlan(root.id, folders)
+            }
+        }
+        return plan
     }
 }

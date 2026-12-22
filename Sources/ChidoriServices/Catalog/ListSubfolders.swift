@@ -13,7 +13,17 @@ public struct SubfolderListing: Equatable, Sendable {
 }
 
 /// Use case: find the direct subfolders of a folder that the user expands in the
-/// folder tree (#158).
+/// folder tree (#158, decision 0017 section 6).
+///
+/// It lists that one folder and reads nothing else. It isn't part of
+/// `CatalogIndexer`, because it runs next to an index job or rescan and never
+/// takes the run away from it: it has a small `NASReader` of its own, so it
+/// doesn't wait for them, and it only adds folders to the catalog. Whatever could
+/// disturb them, such as a new spelling or a deleted folder, is left to
+/// `CatalogIndexer.updateKnownSubfolders`.
+///
+/// If the listing fails, takes too long or is canceled, the catalog stays as it
+/// was.
 public struct ListSubfolders: Sendable {
     private let store: any CatalogStore
     private let writer: any CatalogWriter
@@ -35,10 +45,76 @@ public struct ListSubfolders: Sendable {
         self.reader = reader
     }
 
+    /// Lists a folder and adds the subfolders that aren't in the catalog yet.
+    ///
+    /// Returns nil without reading anything if the folder isn't listed when it is
+    /// expanded (`Folder.isListedWhenExpanded`).
+    /// - Throws: `IndexingError` if the volume or the folder can't be read, or
+    ///   `CancellationError`.
     public func execute(folderID: Int64) async throws -> SubfolderListing? {
         guard let folder = try store.folder(id: folderID) else {
             throw CatalogError.folderNotFound(folderID)
         }
-        return SubfolderListing(folder: folder, subfolders: [], renamed: [], absent: [])
+        guard folder.isListedWhenExpanded else {
+            return nil
+        }
+        guard let volume = try store.volume(id: folder.volumeID) else {
+            throw CatalogError.invalidStoredData
+        }
+        let entries = try await listEntries(of: folder, on: volume)
+        try Task.checkCancellation()
+
+        let known = Dictionary(
+            uniqueKeysWithValues: try store.childFolders(parentID: folderID).map {
+                ($0.path.canonicalKey, $0)
+            }
+        )
+        let listed = CatalogIndexer.listedEntries(entries, of: .directory, in: folder) {
+            known[$0]?.path
+        }.map { ListedSubfolder(path: $0.path, otherName: $0.otherName) }
+        let result = try writer.addSubfolders(listed, to: folderID)
+
+        let present = Dictionary(
+            uniqueKeysWithValues: result.subfolders.map { ($0.path.canonicalKey, $0) }
+        )
+        let listedKeys = Set(listed.map(\.path.canonicalKey))
+        return SubfolderListing(
+            folder: result.folder,
+            subfolders: result.subfolders,
+            renamed: listed.filter { subfolder in
+                present[subfolder.path.canonicalKey]?
+                    .isListed(as: subfolder.path, otherName: subfolder.otherName) == false
+            },
+            absent: result.subfolders.filter { !listedKeys.contains($0.path.canonicalKey) }
+        )
+    }
+
+    /// Lists the folder, and makes sure that the volume wasn't mounted anew or
+    /// unmounted meanwhile. Otherwise an empty listing could come from an outage.
+    private func listEntries(of folder: Folder, on volume: Volume) async throws -> [FileEntry] {
+        func connect() async throws -> VolumeMount {
+            try await CatalogIndexer.connect(
+                to: volume, for: folder.id, connection: connection, reader: reader
+            ).mount
+        }
+        let mount = try await connect()
+        let result: Result<[FileEntry], any Error>
+        do {
+            result = .success(try await CatalogIndexer.listEntries(
+                of: folder, mountPath: mount.path, fileSystem: fileSystem, reader: reader
+            ))
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            result = .failure(error)
+        }
+        do {
+            guard try await connect() == mount else {
+                throw IndexingError.volumeDisconnected(folderID: folder.id)
+            }
+        } catch IndexingError.volumeUnavailable {
+            throw IndexingError.volumeDisconnected(folderID: folder.id)
+        }
+        return try result.get()
     }
 }
