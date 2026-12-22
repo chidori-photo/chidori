@@ -93,6 +93,14 @@ Feature: New folders inside chosen folders
       | cut off by a crash  |
 
   @ui
+  Scenario: Automatic indexing that waits offers everything else too
+    Given chidori's own indexing of new folders is queued or paused
+    When I look at the status bar
+    Then I can resume or abandon it
+    And I can choose other folders to index, check for changes or retry failed folders
+    And the bar takes no more space than before
+
+  @ui
   Scenario: Paused indexing doesn't keep folders from being checked
     Given indexing is paused
     When I open an indexed folder, or a scheduled rescan runs

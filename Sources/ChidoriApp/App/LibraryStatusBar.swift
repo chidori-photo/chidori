@@ -18,6 +18,8 @@ struct LibraryStatus: Equatable {
     let controls: [LibraryStatusControl]
     /// Other ways to start index work, shown in a menu.
     let more: [LibraryIndexAction]
+    /// Whether the folders that couldn't be read can be tried again now.
+    let offersRetry: Bool
 
     init(
         coverage: IndexCoverage,
@@ -27,6 +29,7 @@ struct LibraryStatus: Equatable {
         progress: IndexProgress? = nil
     ) {
         let job = coverage.activeJob
+        offersRetry = !coverage.failedFolders.isEmpty && job == nil
         let coverageText = LibrarySummaryText.coverageText(coverage)
         if isIndexing {
             if let progress {

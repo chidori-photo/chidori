@@ -10,7 +10,9 @@ import ChidoriServices
 private func coverage(
     indexed: Int = 2,
     notIndexed: Int = 1,
-    job: IndexJobStatus? = nil
+    job: IndexJobStatus? = nil,
+    isAutomatic: Bool = false,
+    failedFolders: [Folder] = []
 ) throws -> IndexCoverage {
     try IndexCoverage(
         rootID: 1,
@@ -18,7 +20,10 @@ private func coverage(
         indexingFolderCount: 0,
         staleFolderCount: 0,
         notIndexedFolderCount: notIndexed,
-        activeJob: job.map { IndexJob(id: 1, rootID: 1, scope: .everything, status: $0) }
+        activeJob: job.map {
+            IndexJob(id: 1, rootID: 1, scope: .everything, status: $0, isAutomatic: isAutomatic)
+        },
+        failedFolders: failedFolders
     )
 }
 
@@ -54,6 +59,37 @@ private func status(
     #expect(paused.controls == [.resume, .abandon])
     #expect(paused.more.isEmpty)
     #expect(paused.text == "Partial coverage: 2 of 3 folders indexed, indexing paused")
+}
+
+/// Also after a crash, which leaves the job `running`.
+@Test(arguments: [IndexJobStatus.queued, .interrupted, .running])
+func automaticJobDoesNotKeepMeFromStartingMyOwn(job: IndexJobStatus) throws {
+    let idle = status(try coverage())
+    let waiting = status(try coverage(job: job, isAutomatic: true))
+    #expect(waiting.controls == [.resume, .abandon])
+    #expect(waiting.more == [.chooseFolders] + idle.more)
+    #expect(waiting.text == status(try coverage(job: job)).text)
+
+    #expect(status(try coverage(job: job)).more.isEmpty)
+    let running = status(try coverage(job: job, isAutomatic: true), isIndexing: true)
+    #expect(running.more.isEmpty)
+    let unavailable = status(try coverage(job: job, isAutomatic: true), volume: .unavailable)
+    #expect(unavailable.more.isEmpty)
+}
+
+@Test func failedFoldersCanBeRetriedUnlessMyOwnJobIsActive() throws {
+    let failed = Folder(
+        id: 2,
+        volumeID: 1,
+        parentID: 1,
+        path: try RelativePath("Library/A"),
+        indexState: .notIndexed,
+        failure: .timedOut
+    )
+    #expect(status(try coverage(failedFolders: [failed])).offersRetry)
+    #expect(status(try coverage(job: .interrupted, isAutomatic: true, failedFolders: [failed])).offersRetry)
+    #expect(!status(try coverage(job: .interrupted, failedFolders: [failed])).offersRetry)
+    #expect(!status(try coverage(job: .interrupted, isAutomatic: true)).offersRetry)
 }
 
 @Test func runningStatusCountsTheJobInsteadOfTheLibrary() throws {
@@ -168,6 +204,10 @@ private func barHeight(_ model: AppModel) throws -> CGFloat {
     #expect(try barHeight(PreviewFixtures.makeNotIndexedModel(volume: .unavailable)) <= 64)
     #expect(try barHeight(PreviewFixtures.makeModel()) <= 64)
     #expect(try barHeight(PreviewFixtures.makeIndexingModel()) <= 64)
+    // My own indexing can be started next to a paused automatic job.
+    #expect(try barHeight(PreviewFixtures.makeNotIndexedModel(
+        job: .interrupted, isAutomatic: true
+    )) <= 64)
     // The longest text next to the widest buttons.
     #expect(try barHeight(PreviewFixtures.makeNotIndexedModel(
         volume: .unavailable, job: .running
