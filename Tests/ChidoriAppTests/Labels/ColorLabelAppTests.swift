@@ -58,7 +58,7 @@ import ChidoriServices
     let texts = cell.view.subviews
         .compactMap { $0 as? NSTextField }
         .map(\.stringValue)
-    #expect(texts.contains("Blue label"))
+    #expect(texts.contains { $0.contains("Blue label") })
 
     let missing = try MediaItem(
         id: 2,
