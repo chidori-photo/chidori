@@ -58,7 +58,7 @@ extension ChidoriDomain.Label {
         }
     }
 
-    /// AppKit color of the dot in recycled grid cells.
+    /// AppKit color of the label's dot.
     var nsColor: NSColor {
         switch self {
         case .red: return .systemRed
