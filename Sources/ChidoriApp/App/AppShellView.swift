@@ -47,6 +47,14 @@ public struct AppShellView: View {
                 announce(AppModel.mediaActionMessage(for: error))
             }
         }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+        ) { _ in
+            model.flushBrowserStateSave()
+        }
+        .onDisappear {
+            model.flushBrowserStateSave()
+        }
     }
 
     private func announce(_ message: String?) {

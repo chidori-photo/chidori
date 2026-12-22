@@ -4,7 +4,7 @@ import ChidoriDomain
 import ChidoriServices
 
 /// Orientation for the recycled AppKit thumbnail collection view.
-enum ThumbnailGridViewLayout {
+enum ThumbnailGridViewLayout: Hashable, Sendable {
     case grid
     case filmstrip
 }
@@ -28,6 +28,7 @@ struct ThumbnailGridView: NSViewRepresentable {
     let layout: ThumbnailGridViewLayout
     let thumbnailSize: Double
     let accessibilityLabel: String
+    let scrollRestore: BrowserScrollRestore?
 
     init(
         model: AppModel,
@@ -40,7 +41,8 @@ struct ThumbnailGridView: NSViewRepresentable {
         accessibilityLabel: String,
         selectedItemID: Int64? = nil,
         layout: ThumbnailGridViewLayout = .grid,
-        thumbnailSize: Double = ThumbnailGridMetrics.defaultSide
+        thumbnailSize: Double = ThumbnailGridMetrics.defaultSide,
+        scrollRestore: BrowserScrollRestore? = nil
     ) {
         self.model = model
         self.folderID = folderID
@@ -53,10 +55,11 @@ struct ThumbnailGridView: NSViewRepresentable {
         self.layout = layout
         self.thumbnailSize = thumbnailSize
         self.accessibilityLabel = accessibilityLabel
+        self.scrollRestore = scrollRestore
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(model: model, isHorizontal: layout == .filmstrip)
+        Coordinator(model: model, layout: layout)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -99,6 +102,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         scrollView.drawsBackground = false
         scrollView.documentView = collectionView
         context.coordinator.collectionView = collectionView
+        context.coordinator.observeScroll(in: scrollView)
         collectionView.menuProvider = { [weak coordinator = context.coordinator] indexPath in
             coordinator?.makeContextMenu(for: indexPath)
         }
@@ -111,7 +115,8 @@ struct ThumbnailGridView: NSViewRepresentable {
             unavailableItemIDs: unavailableItemIDs,
             selectedItemID: selectedItemID,
             thumbnailSize: thumbnailSize,
-            accessibilityLabel: accessibilityLabel
+            accessibilityLabel: accessibilityLabel,
+            scrollRestore: scrollRestore
         )
         return scrollView
     }
@@ -126,7 +131,8 @@ struct ThumbnailGridView: NSViewRepresentable {
             unavailableItemIDs: unavailableItemIDs,
             selectedItemID: selectedItemID,
             thumbnailSize: thumbnailSize,
-            accessibilityLabel: accessibilityLabel
+            accessibilityLabel: accessibilityLabel,
+            scrollRestore: scrollRestore
         )
     }
 

@@ -65,6 +65,7 @@ extension AppModel {
             if nextContents.folder.indexState == .indexed {
                 await rescanFolderOnOpen(folderID, using: environment)
             }
+            recordBrowserStateChange()
         } catch {
             guard generation == selectionGeneration else {
                 return

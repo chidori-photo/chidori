@@ -51,6 +51,8 @@ public final class AppModel {
     var mediaActionError: MediaItemActionError?
     var mediaActionErrorSequence = 0
     var isPerformingMediaItemAction = false
+    var gridScrollRestore: BrowserScrollRestore?
+    var filmstripScrollRestore: BrowserScrollRestore?
 
     // Observable state and dependencies are internal so the focused AppModel
     // extension files can share them; private(set) is file-scoped in Swift,
@@ -64,6 +66,19 @@ public final class AppModel {
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
     @ObservationIgnored let sortPreferenceStore: FolderSortPreferenceStore
     @ObservationIgnored let reshuffleSeedProvider: @Sendable () -> UInt64
+    @ObservationIgnored let browserStateStore: BrowserStateStore
+    @ObservationIgnored let browserStateWriter: BrowserStateWriter
+    @ObservationIgnored let browserStateSaveDelay: Duration
+    @ObservationIgnored var savedBrowserState: PersistedBrowserState?
+    @ObservationIgnored var hasRestoredBrowserState = false
+    @ObservationIgnored var isRestoringBrowserState = false
+    @ObservationIgnored var isBrowserStateReady = false
+    @ObservationIgnored var browserStateSaveTask: Task<Void, Never>?
+    @ObservationIgnored var browserStateSaveGeneration = 0
+    @ObservationIgnored var browserStateItemKeys: [Int64: String] = [:]
+    @ObservationIgnored var browserStatePendingKeyFetches: Set<Int64> = []
+    @ObservationIgnored var browserScrollAnchors: [ThumbnailGridViewLayout: BrowserScrollAnchor] = [:]
+    @ObservationIgnored var scrollRestoreToken = 0
     @ObservationIgnored var environment: AppEnvironment?
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
@@ -96,7 +111,10 @@ public final class AppModel {
 
     /// Creates the production app model backed by the default local catalog.
     public convenience init() {
-        self.init(openEnvironment: { try AppEnvironment.openDefault() })
+        self.init(
+            openEnvironment: { try AppEnvironment.openDefault() },
+            browserStateStore: BrowserStateStore()
+        )
     }
 
     init(
@@ -112,7 +130,9 @@ public final class AppModel {
         sortPreferenceStore: FolderSortPreferenceStore = FolderSortPreferenceStore(),
         reshuffleSeedProvider: @escaping @Sendable () -> UInt64 = {
             UInt64.random(in: UInt64.min...UInt64.max)
-        }
+        },
+        browserStateStore: BrowserStateStore? = nil,
+        browserStateSaveDelay: Duration = .milliseconds(350)
     ) {
         self.openEnvironment = openEnvironment
         self.folderPicker = folderPicker
@@ -123,6 +143,11 @@ public final class AppModel {
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
         self.sortPreferenceStore = sortPreferenceStore
         self.reshuffleSeedProvider = reshuffleSeedProvider
+        let resolvedBrowserStateStore = browserStateStore ?? BrowserStateStore.ephemeral()
+        self.browserStateStore = resolvedBrowserStateStore
+        self.browserStateWriter = BrowserStateWriter(store: resolvedBrowserStateStore)
+        self.browserStateSaveDelay = browserStateSaveDelay
+        self.savedBrowserState = resolvedBrowserStateStore.load()
         self.thumbnailCacheSettings = thumbnailCacheSettingsStore.load()
         self.folderSortOrder = sortPreferenceStore.load()
         self.thumbnailMemoryByteLimit = thumbnailMemoryByteLimit
