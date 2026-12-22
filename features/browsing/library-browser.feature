@@ -45,3 +45,10 @@ Feature: Browse partial indexed results
     When the user expands "Photos" and selects "Photos/2024"
     And coverage refreshes and the folder rows are replaced
     Then the tree keeps "Photos" expanded and "Photos/2024" selected
+
+  @ui
+  Scenario: Selecting a folder reuses the folder tree
+    Given the folder tree shows folders "Photos" and "Zebras" under the root
+    When the user selects "Photos"
+    Then the folder tree isn't built again
+    And a changed color label, index state or new folder still appears in it

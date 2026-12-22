@@ -32,6 +32,10 @@ public final class AppModel {
     var indexingError: IndexingActionError?
     var rescanError: RescanActionError?
     var folderRows: [LibraryFolderRow] = []
+    /// The folder tree shown in the sidebar.
+    var folderNodes: [OutlineNodeSnapshot<Int64>] {
+        LibraryFolderOutline.nodes(from: folderRows)
+    }
     var selectedFolderID: Int64?
     var folderContents: FolderContents?
     var browserError: BrowserError?
