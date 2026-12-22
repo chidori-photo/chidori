@@ -17,7 +17,7 @@ Feature: Releases
   Scenario: Releasing a new version
     Given an installed version with a catalog
     When I release a newer version
-    Then the new version is installed
+    Then the new version is installed, with chidori's icon
     And the version it replaced is kept with a backup of the catalog
     And the commit is tagged and has a GitHub release
 

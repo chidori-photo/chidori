@@ -118,6 +118,8 @@ git remote add origin "$work/origin.git"
 mkdir -p scripts Sources/ChidoriApp/App
 cp "$root/scripts/release.sh" "$root/scripts/build-app.sh" scripts/
 cp "$root/scripts/Info.plist" scripts/ 2>/dev/null || true
+mkdir -p Assets/AppIcon
+cp "$root/Assets/AppIcon/Chidori.icns" Assets/AppIcon/
 cp "$root/Sources/ChidoriApp/App/AppBuild.swift" Sources/ChidoriApp/App/
 git add .
 git commit --quiet -m base
@@ -232,6 +234,12 @@ app_is_built() {
     called "codesign --force --sign $identity" && ! grep -q '@[A-Z_]*@' "$app/Contents/Info.plist"
 }
 check "the app says what it was built from and is signed" app_is_built
+has_icon() {
+  local name
+  name=$(plutil -extract CFBundleIconFile raw -o - "$app/Contents/Info.plist") &&
+    cmp -s "$root/Assets/AppIcon/Chidori.icns" "$app/Contents/Resources/$name.icns"
+}
+check "the app has its icon" has_icon
 
 CATALOG_NUMBER=11 start 0.0.1 0.0.2
 backup=$(ls "$releases/0.0.1/"*.sqlite 2>/dev/null || true)
