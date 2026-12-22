@@ -8,6 +8,9 @@
 	<string>en</string>
 	<key>CFBundleExecutable</key>
 	<string>Chidori</string>
+	<!-- Contents/Resources/Chidori.icns, from Assets/AppIcon. -->
+	<key>CFBundleIconFile</key>
+	<string>Chidori</string>
 	<!-- Makes this build the release: AppBuild.releaseBundleIdentifier. -->
 	<key>CFBundleIdentifier</key>
 	<string>io.github.chidori-photo.chidori</string>
