@@ -1,6 +1,6 @@
 # Swift and AppKit guide for chidori
 
-This guide explains the Swift, AppKit, SwiftUI and framework idioms used in this repository for a maintainer who knows other languages well but is new to Swift and Apple's UI frameworks. It is paired with comments in the code, starting with `spikes/m0`. When new frameworks or patterns enter the codebase, add a short section here and comments at the first use.
+This guide explains the Swift, AppKit, SwiftUI and framework idioms used in this repository for a maintainer who knows other languages well but is new to Swift and Apple's UI frameworks. It is paired with comments in the code. `GRDBSpike`, `GridSpike` and `ThumbnailSpike` in the examples are the first measurements for M0, which are only in Git's history now ([m0.md](benchmarks/m0.md#measurement-workspace)). When new frameworks or patterns enter the codebase, add a short section here and comments at the first use.
 
 ## How a Swift file reads
 
@@ -113,7 +113,7 @@ The spikes are mostly synchronous command-line benchmarks. `GridSpike` is the ex
 
 ## Swift Package Manager
 
-`Package.swift` is the manifest. Each `spikes/m0` concepts:
+`Package.swift` is the manifest. Its concepts:
 
 | Manifest term | Meaning |
 |---|---|
@@ -121,12 +121,12 @@ The spikes are mostly synchronous command-line benchmarks. `GridSpike` is the ex
 | `Package(...)` | Package definition |
 | `platforms` | Minimum Apple platform versions |
 | `products` | Executables/libraries other packages can consume |
-| `dependencies` | External packages (GRDB in the M0 spike) |
+| `dependencies` | External packages (GRDB) |
 | `targets` | Build units: `.target`, `.executableTarget`, `.testTarget` |
 | `swiftLanguageModes` | Swift language version per target (`.v6` here) |
 | `Package.resolved` | Pinned dependency versions; commit it |
 
-Commands: `swift build --package-path spikes/m0`, `swift test --package-path spikes/m0`, `swift run --package-path spikes/m0 <executable>`. Add `-c release` for benchmarks; `-c debug` (the default) adds runtime checks and is much slower.
+Commands: `just build`, `just test` and `just run` call `swift build`, `swift test` and `swift run`. Benchmarks add `-c release`; `-c debug` (the default) adds runtime checks and is much slower.
 
 SwiftPM compiles every `.swift` file recursively under `Sources/<Target>` and `Tests/<Target>Tests`, so subfolders organize files without changing targets, imports or `Package.swift`. The production subfolder layout is in [docs/ARCHITECTURE.md](ARCHITECTURE.md#source-layout).
 
@@ -427,14 +427,6 @@ Media item actions are split between off-main resolution and main-actor AppKit c
 | `Sources/ChidoriApp/Browser/AppModel+RandomOrder.swift` | Showing results that arrive late, or after the user chose something else |
 | `Sources/ChidoriServices/Shuffle/OrderingSessions.swift` | An actor in which the newest of several overlapping requests wins |
 | `Benchmarks/ShuffleSessionBench/` | A shuffle from the catalog to the finished order, with up to 3,500,000 made-up photos (`just bench-shuffle-sessions`) |
-| `spikes/m0/Package.swift` | SwiftPM manifest, executable targets, dependency pinning, Swift 6 mode |
-| `spikes/m0/Sources/M0Bench/EnvironmentInfo.swift` | Value types, computed/static properties, conditional compilation, Foundation formatting |
-| `spikes/m0/Sources/M0Bench/Bench.swift` | `rethrows`, `ContinuousClock`, `Duration` components, `Sendable` |
-| `spikes/m0/Sources/M0Spikes/main.swift` | `@main`, `static func main`, trailing closures |
-| `spikes/m0/Tests/M0BenchTests/BenchTests.swift` | Swift Testing `@Test` and `#expect` |
-| `spikes/m0/Sources/GRDBSpike/main.swift` | GRDB/SQLite transactions, prepared statements, query plans, keyset pagination |
-| `spikes/m0/Sources/ThumbnailSpike/main.swift` | ImageIO/CoreGraphics, `Process`/`Pipe`, `getrusage`, dictionary grouping |
-| `spikes/m0/Sources/GridSpike/main.swift` | AppKit window/run loop, collection view data source and custom layout, `CADisplayLink` |
 
 ## Swift glossary
 
