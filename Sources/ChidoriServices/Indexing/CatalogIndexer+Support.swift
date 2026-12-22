@@ -2,89 +2,63 @@ import ChidoriDomain
 
 /// Shared path, mount and metadata-resolution helpers for `CatalogIndexer`.
 extension CatalogIndexer {
-    /// Lists a folder, distinguishing a genuine filesystem error from a volume
-    /// that unmounted or remounted while the job was running.
-    func listEntries(
-        at path: String,
-        folderID: Int64,
-        volume: Volume,
-        mountPath: String
-    ) throws -> [FileEntry] {
+    /// Lists a folder. An error that always means a disconnect is reported as
+    /// one; any other must be judged by `requireConnection`.
+    func listEntries(of folder: Folder, mountPath: String) throws -> [FileEntry] {
         do {
-            return try fileSystem.listDirectory(atPath: path)
+            return try fileSystem.listDirectory(
+                atPath: Self.absolutePath(mountPath: mountPath, relative: folder.path)
+            )
+        } catch FileSystemError.unavailable {
+            throw IndexingError.volumeDisconnected(folderID: folder.id)
         } catch let error as FileSystemError {
-            let stillMounted = VolumeMountPath.resolve(volume, using: mountResolver) == mountPath
-            if error == .unavailable || !stillMounted {
-                throw IndexingError.volumeDisconnected(folderID: folderID)
-            }
-            throw IndexingError.fileSystemFailure(folderID: folderID, error: error)
+            throw IndexingError.fileSystemFailure(folderID: folder.id, error: error)
         }
     }
 
-    static func resolveMedia(
+    /// Reads a file's metadata, or returns nil if the file can't be decoded.
+    ///
+    /// The caller must then call `requireConnection`: a disconnected NAS makes
+    /// good files look undecodable too.
+    static func readMedia(
         entryName: String,
         absolutePath: String,
-        folderID: Int64,
-        volume: Volume,
-        mountPath: String,
-        decoder: any ImageDecoder,
-        mountResolver: any VolumeMountResolver
-    ) async throws -> ResolvedMedia {
-        switch EntryClassifier.mediaKind(forFileName: entryName) {
-        case .photo:
-            do {
+        decoder: any ImageDecoder
+    ) async throws -> ResolvedMedia? {
+        do {
+            switch EntryClassifier.mediaKind(forFileName: entryName) {
+            case .photo:
                 let metadata = try await decoder.photoMetadata(atPath: absolutePath)
                 return ResolvedMedia(kind: .photo, metadata: .photo(metadata))
-            } catch ImageDecodingError.toolUnavailable {
-                throw IndexingError.imageDecoderUnavailable
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch is ImageDecodingError {
-                try ensureStillMounted(
-                    volume: volume,
-                    mountPath: mountPath,
-                    folderID: folderID,
-                    mountResolver: mountResolver
-                )
-                // Undecodable or timed-out photos remain visible as unsupported
-                // items instead of disappearing from the catalog.
-                return ResolvedMedia(kind: .unsupported, metadata: .unsupported)
-            }
-        case .video:
-            do {
+            case .video:
                 let metadata = try await decoder.videoMetadata(atPath: absolutePath)
                 return ResolvedMedia(kind: .video, metadata: .video(metadata))
-            } catch ImageDecodingError.toolUnavailable {
-                throw IndexingError.imageDecoderUnavailable
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch is ImageDecodingError {
-                try ensureStillMounted(
-                    volume: volume,
-                    mountPath: mountPath,
-                    folderID: folderID,
-                    mountResolver: mountResolver
-                )
-                return ResolvedMedia(kind: .unsupported, metadata: .unsupported)
+            case .unsupported:
+                return .unsupported
             }
-        case .unsupported:
-            return ResolvedMedia(kind: .unsupported, metadata: .unsupported)
+        } catch ImageDecodingError.toolUnavailable {
+            throw IndexingError.imageDecoderUnavailable
+        } catch is ImageDecodingError {
+            return nil
         }
     }
 
-    /// A decode failure is only treated as an unsupported-file fallback when
-    /// the volume is still mounted at the same path; otherwise it may be a
-    /// disconnect and must interrupt the job instead of persisting a false
-    /// unsupported item.
-    static func ensureStillMounted(
-        volume: Volume,
-        mountPath: String,
-        folderID: Int64,
-        mountResolver: any VolumeMountResolver
-    ) throws {
-        guard VolumeMountPath.resolve(volume, using: mountResolver) == mountPath else {
-            throw IndexingError.volumeDisconnected(folderID: folderID)
+    /// Reads one file's metadata for a rescan.
+    func resolveMedia(
+        entryName: String,
+        absolutePath: String,
+        folder: Folder,
+        connection: RunConnection
+    ) async throws -> ResolvedMedia {
+        if let media = try await Self.readMedia(
+            entryName: entryName,
+            absolutePath: absolutePath,
+            decoder: decoder
+        ) {
+            return media
         }
+        try await requireConnection(connection, after: folder)
+        return .unsupported
     }
 
     /// Joins the volume mount path with a root-relative display path.
