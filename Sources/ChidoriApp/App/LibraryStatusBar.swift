@@ -29,7 +29,9 @@ struct LibraryStatus: Equatable {
         progress: IndexProgress? = nil
     ) {
         let job = coverage.activeJob
-        offersRetry = !coverage.failedFolders.isEmpty && job == nil
+        // Only one job can be active, and resuming one leaves failed folders
+        // out. An automatic job makes room for the user's own.
+        offersRetry = !coverage.failedFolders.isEmpty && !coverage.hasUserJob
         let coverageText = LibrarySummaryText.coverageText(coverage)
         if isIndexing {
             if let progress {
@@ -62,7 +64,10 @@ struct LibraryStatus: Equatable {
                 ? "The last indexing run didn't finish. Resume continues it safely."
                 : coverageText
             controls = [.resume, .abandon]
-            more = []
+            // An automatic job makes room for the user's own. In the narrowest
+            // window only the menu has space for starting one.
+            let actions = LibraryIndexActions(coverage: coverage)
+            more = coverage.hasUserJob ? [] : [actions.primary] + actions.more
         } else {
             let actions = LibraryIndexActions(coverage: coverage)
             // Opening a folder checks it too, so only the text changes. The
@@ -234,11 +239,7 @@ struct LibraryStatusBar: View {
     private var messages: some View {
         if let problems = snapshot.coverage.flatMap(LibrarySummaryText.problemsText) {
             StatusMessage(text: problems) {
-                if let coverage = snapshot.coverage,
-                   !coverage.failedFolders.isEmpty,
-                   // Only one job can be active, and resuming it leaves these
-                   // folders out.
-                   coverage.activeJob == nil {
+                if status?.offersRetry == true {
                     Button("Retry Failed Folders") {
                         Task { await model.retryFailedFolders() }
                     }
@@ -361,6 +362,14 @@ struct LibraryStatusDetails: View {
         error: nil
     )
     .frame(width: 720)
+}
+
+#Preview("Status bar: automatic indexing paused") {
+    let model = PreviewFixtures.makeNotIndexedModel(job: .interrupted, isAutomatic: true)
+    if let snapshot = model.currentSnapshot {
+        LibraryStatusBar(model: model, snapshot: snapshot, error: nil)
+            .frame(width: 720)
+    }
 }
 
 #Preview("Status details with problems") {
