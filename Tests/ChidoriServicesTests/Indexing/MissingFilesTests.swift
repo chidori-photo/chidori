@@ -57,7 +57,7 @@ private struct Library {
     /// with one above them are skipped, as in the app.
     func rescanEverything(_ policy: RescanPolicy = .scheduled) async throws {
         let indexed = try database.folders().filter { $0.indexState == .indexed }
-        try await indexer.rescanMissingFolders(policy: policy)
+        try await indexer.rescanMissingAndStaleFolders(policy: policy)
         for folder in indexed where try database.folder(id: folder.id)?.indexState == .indexed {
             _ = try await indexer.rescanFolder(folder.id, policy: policy)
         }
@@ -670,7 +670,7 @@ struct MissingFilesTests {
         _ = try database.markFolderMissing(folderID: trips.id)
         nas.remove("Library/Trips/Gone")
 
-        try await library.indexer.rescanMissingFolders()
+        try await library.indexer.rescanMissingAndStaleFolders()
 
         // `Gone` was looked up once, and nothing inside a missing folder was.
         #expect(Set(nas.lookups) == [
@@ -683,7 +683,7 @@ struct MissingFilesTests {
 
         nas.remove("Library/Trips")
         _ = try database.markFolderMissing(folderID: trips.id)
-        try await library.indexer.rescanMissingFolders()
+        try await library.indexer.rescanMissingAndStaleFolders()
         #expect(nas.lookups.count == 5)
     }
 
@@ -858,7 +858,7 @@ struct MissingFilesTests {
         nas.listAsEmpty("Library")
         let earlier = nas.listings.count
 
-        try await library.indexer.rescanMissingFolders()
+        try await library.indexer.rescanMissingAndStaleFolders()
 
         #expect(nas.listings.count == earlier)
         #expect(nas.lookups.sorted() == ["Library/New/Gone", "Library/Trip"])
@@ -877,7 +877,7 @@ struct MissingFilesTests {
         library.nas.setConnected(false)
 
         await #expect(throws: IndexingError.volumeDisconnected(folderID: trip.id)) {
-            try await library.indexer.rescanMissingFolders()
+            try await library.indexer.rescanMissingAndStaleFolders()
         }
         #expect(try library.folder("Library/Trip").isMissing)
     }

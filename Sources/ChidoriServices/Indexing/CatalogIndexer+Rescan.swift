@@ -57,7 +57,7 @@ extension CatalogIndexer {
             throw error
         }
         // This folder is done, so a failure in one below doesn't concern it.
-        try await rescanReturnedFolders(
+        try await bringUpToDate(
             result.returnedFolders,
             connection: connection,
             policy: policy,
@@ -66,28 +66,40 @@ extension CatalogIndexer {
         return result.report
     }
 
-    /// Looks for the missing folders on the NAS again. Call it once at the start
-    /// of every scheduled rescan of the library.
+    /// Looks for the missing folders on the NAS again, and rescans folders that
+    /// are `stale`. Call it once at the start of every scheduled rescan of the
+    /// library.
     ///
-    /// Only those are looked up whose parent isn't missing. If one is there
+    /// Folders inside a missing one are left out. If a missing folder is there
     /// again, it is no longer missing, it is rescanned if it was completely
-    /// indexed before, and what is inside it is looked for in the same way. While
-    /// an index job runs, it throws `CatalogError.indexJobAlreadyActive`.
-    public func rescanMissingFolders(policy: RescanPolicy = .scheduled) async throws {
+    /// indexed before, and what is inside it is looked for in the same way.
+    ///
+    /// A folder is `stale` if an earlier rescan of it failed or was cut off, for
+    /// example right after the folder came back. It is rescanned if it was
+    /// completely indexed before and has no recorded failure. While an index job
+    /// runs, this throws `CatalogError.indexJobAlreadyActive`.
+    public func rescanMissingAndStaleFolders(policy: RescanPolicy = .scheduled) async throws {
         try Task.checkCancellation()
         let folders = try store.folders()
         let missingIDs = Set(folders.filter(\.isMissing).map(\.id))
-        let topmost = folders.filter { folder in
-            folder.isMissing && !(folder.parentID.map(missingIDs.contains) ?? false)
+        // The root folder has no parent. `map` and `??` then give false.
+        let reachable = folders.filter { !($0.parentID.map(missingIDs.contains) ?? false) }
+        let missing = reachable.filter(\.isMissing)
+        let stale = reachable.filter { folder in
+            !folder.isMissing
+                && folder.indexState == .stale
+                && folder.lastCheckedAt != nil
+                && folder.failure == nil
         }
-        guard !topmost.isEmpty else {
+        guard !missing.isEmpty || !stale.isEmpty else {
             return
         }
         let run = try beginRescan()
         defer { endRun(run) }
         let connection = try await connectToRoot()
-        try await rescanReturnedFolders(
-            try await findAgain(topmost, connection: connection, run: run),
+        let returned = try await findAgain(missing, connection: connection, run: run)
+        try await bringUpToDate(
+            stale + returned,
             connection: connection,
             policy: policy,
             run: run
@@ -114,20 +126,30 @@ extension CatalogIndexer {
         return try await connect(to: volume, rootID: root.id)
     }
 
-    /// Brings folders up to date that are no longer missing, and everything
-    /// inside them that came back too.
+    /// Rescans folders that came back or are `stale`, and everything inside them
+    /// that comes back too.
     ///
     /// A folder that fails stays `stale`, and doesn't keep the others from being
-    /// rescanned. The next scheduled rescan looks for what is missing inside it.
-    private func rescanReturnedFolders(
+    /// rescanned. The next scheduled rescan tries it again.
+    ///
+    /// Parents come before what is inside them, so no folder is rescanned twice:
+    /// only the listing of its parent can still bring a folder back, and that
+    /// happens before its own turn.
+    private func bringUpToDate(
         _ folders: [Folder],
         connection: RunConnection,
         policy: RescanPolicy,
         run: RunToken
     ) async throws {
-        var worklist = folders
-        while let folder = worklist.popLast() {
+        // The catalog adds a parent before its subfolders, so its ID is lower.
+        // `popLast` takes folders from the end, which is why that comes last.
+        var worklist = folders.sorted { $0.id > $1.id }
+        while let next = worklist.popLast() {
             try checkCanContinue(run)
+            // Read again, because it may have gone missing with its parent.
+            guard let folder = try store.folder(id: next.id), !folder.isMissing else {
+                continue
+            }
             guard let lastCheckedAt = folder.lastCheckedAt else {
                 // Only an index job may index it, but folders inside it may have
                 // been indexed.
