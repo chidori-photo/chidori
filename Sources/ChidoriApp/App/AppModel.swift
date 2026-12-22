@@ -31,11 +31,23 @@ public final class AppModel {
     var isRescanning = false
     var indexingError: IndexingActionError?
     var rescanError: RescanActionError?
-    var folderRows: [LibraryFolderRow] = []
-    /// The folder tree shown in the sidebar.
-    var folderNodes: [OutlineNodeSnapshot<Int64>] {
-        LibraryFolderOutline.nodes(from: folderRows)
+    /// All known folders, parent first.
+    ///
+    /// `didSet` runs after every assignment, so the tree below can't get out
+    /// of step with the rows. Reloads often deliver equal rows; those keep
+    /// the tree they already have.
+    var folderRows: [LibraryFolderRow] = [] {
+        didSet {
+            guard folderRows != oldValue else {
+                return
+            }
+            folderNodes = LibraryFolderOutline.nodes(from: folderRows)
+        }
     }
+    /// The folder tree shown in the sidebar, kept because SwiftUI can update
+    /// the sidebar at any time, for example on every folder click. Building
+    /// tens of thousands of nodes each time would drop frames.
+    private(set) var folderNodes: [OutlineNodeSnapshot<Int64>] = []
     var selectedFolderID: Int64?
     var folderContents: FolderContents?
     var browserError: BrowserError?
