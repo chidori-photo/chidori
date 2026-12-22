@@ -24,7 +24,7 @@ Three numbers as in Semantic Versioning, but measured by the roadmap, because th
 | `0.x.1`, `0.x.2`, … | Everything between two roadmap releases |
 | `1.0.0` | After v0.4 and the final hardening |
 
-- `just release <version>` writes the version into the app, and the Git tag `v<version>` records it. It must be newer than the latest tag. A build made any other way calls itself a development build.
+- `just release` takes the next number, or the one it is given, writes the version into the app, and the Git tag `v<version>` records it. It must be newer than the latest tag. A build made any other way calls itself a development build.
 - A pushed tag is never moved or deleted. A bad release is replaced by the next number.
 - **The catalog has its own number:** its newest migration. The app shows both, such as "0.1.3, catalog v8". A catalog change doesn't decide the app version.
 

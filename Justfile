@@ -59,8 +59,8 @@ run:
     swift run Chidori
 
 # See docs/RELEASING.md. Agents run this only when the maintainer asks for a release.
-# Build, sign, install, tag and publish a release on this Mac, such as 0.0.1.
-release version:
+# Build, sign, install, tag and publish a release on this Mac; without a version, the next one.
+release version="":
     @bash scripts/release.sh {{quote(version)}}
 
 # Build the M0 measurement workspace (debug).
