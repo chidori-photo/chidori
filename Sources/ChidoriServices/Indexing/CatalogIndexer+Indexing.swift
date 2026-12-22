@@ -61,92 +61,96 @@ extension CatalogIndexer {
         drafts.reserveCapacity(min(batchSize, 1024))
         var mediaCount = 0
         var readFile: RelativePath?
-        // Bound in-flight metadata reads and the number resolved before a batch
-        // flush. Results are reassembled in entry order so drafts, random keys
-        // and batch boundaries stay deterministic.
-        let chunkLimit = max(1, min(metadataConcurrency, batchSize))
         let decoder = self.decoder
-        var workIndex = 0
-        while workIndex < mediaWork.count {
-            try Task.checkCancellation()
-            let end = min(workIndex + chunkLimit, mediaWork.count)
-            let chunk = Array(mediaWork[workIndex..<end])
-            // Child failures are returned as outcomes instead of throwing out
-            // of the group, so successful entries before a failure can still
-            // fill and flush a batch in entry order like serial indexing.
-            let outcomes: [(Int, Result<ResolvedMedia?, any Error>)] = await withTaskGroup(
-                of: (Int, Result<ResolvedMedia?, any Error>).self
-            ) { group in
-                for (offset, work) in chunk.enumerated() {
-                    group.addTask {
-                        do {
-                            try Task.checkCancellation()
-                            let media = try await Self.readMedia(
-                                entryName: work.listed.entry.name,
-                                absolutePath: work.absolutePath,
-                                decoder: decoder
-                            )
-                            return (offset, .success(media))
-                        } catch {
-                            return (offset, .failure(error))
-                        }
+        let reader = self.reader
+        // Reads end in any order. `finished` keeps those that ended before an
+        // earlier file, so that files are stored in entry order: batches and
+        // random keys don't depend on which read was fastest.
+        var finished: [Int: Result<ResolvedMedia?, any Error>] = [:]
+        var nextToRead = 0
+        var nextToStore = 0
+        // When the last connection check started.
+        var checkedAt: ContinuousClock.Instant?
+        // Throwing out of the group cancels the reads still in progress, and
+        // canceled reads return at once.
+        try await withThrowingTaskGroup(of: FinishedRead.self) { group in
+            func startNextRead() {
+                guard nextToRead < mediaWork.count else {
+                    return
+                }
+                let index = nextToRead
+                let work = mediaWork[index]
+                nextToRead += 1
+                // The task returns a failure instead of throwing it, so that
+                // the files before it can still be stored.
+                group.addTask {
+                    let result: Result<ResolvedMedia?, any Error>
+                    do {
+                        result = .success(try await Self.readMedia(
+                            entryName: work.listed.entry.name,
+                            absolutePath: work.absolutePath,
+                            decoder: decoder,
+                            reader: reader
+                        ))
+                    } catch {
+                        result = .failure(error)
                     }
+                    return FinishedRead(index: index, result: result, endedAt: .now)
                 }
-                var results: [(Int, Result<ResolvedMedia?, any Error>)] = []
-                results.reserveCapacity(chunk.count)
-                for await result in group {
-                    results.append(result)
-                }
-                return results.sorted { $0.0 < $1.0 }
             }
-            // A decoder may ignore cancellation while a synchronous read is in
-            // flight; check before reassembling/flushing so a paused job never
-            // marks the current folder indexed afterwards. A newer run may also
-            // have taken over during the read.
-            try checkCanContinue(run)
-            // One check after the reads covers every undecodable file of the
-            // chunk.
-            var isConnectionChecked = false
-            for (offset, outcome) in outcomes {
-                try Task.checkCancellation()
-                let work = chunk[offset]
-                let media: ResolvedMedia
-                if let resolved = try outcome.get() {
-                    media = resolved
+
+            for _ in 0..<reader.maxReads {
+                startNextRead()
+            }
+            while let read = try await group.next() {
+                // A newer run may have taken over during the read.
+                try checkCanContinue(run)
+                finished[read.index] = read.result
+                switch read.result {
+                case .success(nil):
+                    // Start nothing new until the NAS is known to answer. One
+                    // check covers every read that ended before it started.
+                    if checkedAt.map({ read.endedAt >= $0 }) ?? true {
+                        checkedAt = .now
+                        try await requireConnection(connection, after: folder)
+                    }
+                    startNextRead()
+                case .success:
+                    startNextRead()
+                case .failure:
+                    // Ends the job below, once the files before it are stored.
+                    break
+                }
+
+                while let result = finished.removeValue(forKey: nextToStore) {
+                    let work = mediaWork[nextToStore]
+                    nextToStore += 1
+                    let media = try result.get() ?? .unsupported
                     // Only a file that was read and isn't empty can later show
                     // whether the NAS still answers.
-                    if resolved.kind != .unsupported, (work.listed.entry.fileSize ?? 0) > 0 {
+                    if media.kind != .unsupported, (work.listed.entry.fileSize ?? 0) > 0 {
                         readFile = work.listed.path
                     }
-                } else {
-                    if !isConnectionChecked {
-                        try await requireConnection(connection, after: folder)
-                        try checkCanContinue(run)
-                        isConnectionChecked = true
+                    drafts.append(try MediaItemDraft(
+                        volumeID: volume.id,
+                        folderID: folder.id,
+                        kind: media.kind,
+                        path: work.listed.path,
+                        randomKey: randomGenerator.nextRandomKey(),
+                        metadata: media.metadata,
+                        fileSize: max(0, work.listed.entry.fileSize ?? 0),
+                        modifiedAt: work.listed.entry.modifiedAt ?? 0,
+                        dateAdded: clock.nowMilliseconds(),
+                        isProvisional: existingItemsByKey[work.listed.path.canonicalKey]?.isProvisional ?? false,
+                        otherName: work.listed.otherName
+                    ))
+                    if drafts.count >= batchSize {
+                        try currentWriter(for: run).upsertMediaItems(drafts)
+                        mediaCount += drafts.count
+                        drafts.removeAll(keepingCapacity: true)
                     }
-                    media = .unsupported
-                }
-                let draft = try MediaItemDraft(
-                    volumeID: volume.id,
-                    folderID: folder.id,
-                    kind: media.kind,
-                    path: work.listed.path,
-                    randomKey: randomGenerator.nextRandomKey(),
-                    metadata: media.metadata,
-                    fileSize: max(0, work.listed.entry.fileSize ?? 0),
-                    modifiedAt: work.listed.entry.modifiedAt ?? 0,
-                    dateAdded: clock.nowMilliseconds(),
-                    isProvisional: existingItemsByKey[work.listed.path.canonicalKey]?.isProvisional ?? false,
-                    otherName: work.listed.otherName
-                )
-                drafts.append(draft)
-                if drafts.count >= batchSize {
-                    try currentWriter(for: run).upsertMediaItems(drafts)
-                    mediaCount += drafts.count
-                    drafts.removeAll(keepingCapacity: true)
                 }
             }
-            workIndex = end
         }
         if !drafts.isEmpty {
             try currentWriter(for: run).upsertMediaItems(drafts)

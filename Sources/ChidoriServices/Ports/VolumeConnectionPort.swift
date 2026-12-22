@@ -22,22 +22,18 @@ public enum UncachedReadResult: Equatable, Sendable {
     /// The file isn't there or is empty now, so it can't show whether the NAS
     /// answers.
     case gone
-    /// The read failed, or took longer than the time limit.
+    /// The read failed.
     case failed
 }
 
 /// Port for the two facts of the connection check (decision 0016): which mount
 /// the volume has, and whether the NAS still answers.
 ///
-/// Both calls can block on a stalled NAS. Implementations must run them outside
-/// the main thread and Swift's shared thread pool, stop waiting after a time
-/// limit, and throw nothing but `CancellationError`, as soon as the calling
-/// task is canceled.
+/// Both calls can block on a stalled NAS, so call them through `NASReader`.
 public protocol VolumeConnection: Sendable {
-    /// The volume's current mount, or nil if it isn't mounted or the mount
-    /// table can't be read in time.
-    func currentMount(of volume: Volume) async throws -> VolumeMount?
+    /// The volume's current mount, or nil if it isn't mounted.
+    func currentMount(of volume: Volume) -> VolumeMount?
 
     /// Reads the first bytes of a file from the NAS, bypassing the Mac's cache.
-    func readFirstBytes(atPath path: String) async throws -> UncachedReadResult
+    func readFirstBytes(atPath path: String) -> UncachedReadResult
 }

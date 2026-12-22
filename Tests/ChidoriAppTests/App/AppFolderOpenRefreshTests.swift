@@ -39,7 +39,7 @@ private final class ReadGate: @unchecked Sendable {
 }
 
 /// Holds metadata reads while closed, which keeps a rescan running until the
-/// test opens it. The wait is cancellable, like a real decode.
+/// test opens it.
 private final class HeldDecoder: ImageDecoder, @unchecked Sendable {
     private let lock = NSLock()
     private var held = false
@@ -58,14 +58,14 @@ private final class HeldDecoder: ImageDecoder, @unchecked Sendable {
         }
     }
 
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         while beginWait() {
-            try await Task.sleep(for: .milliseconds(2))
+            Thread.sleep(forTimeInterval: 0.002)
         }
         return try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         throw ImageDecodingError.unreadable
     }
 }
@@ -257,6 +257,8 @@ private struct OpenedLibrary {
     defer { library.remove() }
     library.fileSystem.setListing([file("a.jpg"), file("b.jpg")], at: photosPath)
     library.decoder.setHeld(true)
+    // Canceling doesn't end the read itself.
+    defer { library.decoder.setHeld(false) }
 
     let opening = Task { await library.model.selectFolder(library.photos.id) }
     await waitUntil { library.decoder.isWaiting }

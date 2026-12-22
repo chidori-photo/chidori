@@ -15,14 +15,12 @@ private struct FakeVolumeConnection: VolumeConnection {
     let mount: VolumeMount?
     let results: [String: UncachedReadResult]
 
-    func currentMount(of volume: Volume) async throws -> VolumeMount? {
-        try Task.checkCancellation()
-        return mount
+    func currentMount(of volume: Volume) -> VolumeMount? {
+        mount
     }
 
-    func readFirstBytes(atPath path: String) async throws -> UncachedReadResult {
-        try Task.checkCancellation()
-        return results[path] ?? .gone
+    func readFirstBytes(atPath path: String) -> UncachedReadResult {
+        results[path] ?? .gone
     }
 }
 
@@ -41,44 +39,35 @@ private func assertVolumeConnectionContract(
     mounted: any VolumeConnection,
     unmounted: any VolumeConnection,
     directory: URL
-) async throws {
+) throws {
     let volume = try makeVolume()
-    let mount = try #require(try await mounted.currentMount(of: volume))
+    let mount = try #require(mounted.currentMount(of: volume))
     #expect(mount.path == "/")
     // The same mount keeps its session ID.
-    #expect(try await mounted.currentMount(of: volume) == mount)
-    #expect(try await unmounted.currentMount(of: volume) == nil)
+    #expect(mounted.currentMount(of: volume) == mount)
+    #expect(unmounted.currentMount(of: volume) == nil)
 
     func path(_ name: String) -> String { directory.appendingPathComponent(name).path }
-    #expect(try await mounted.readFirstBytes(atPath: path("photo.jpg")) == .succeeded)
-    #expect(try await mounted.readFirstBytes(atPath: path("deleted.jpg")) == .gone)
-    #expect(try await mounted.readFirstBytes(atPath: path("empty.jpg")) == .gone)
-    #expect(try await mounted.readFirstBytes(atPath: path("locked.jpg")) == .failed)
-
-    let canceled = Task {
-        while !Task.isCancelled {
-            await Task.yield()
-        }
-        return try await mounted.readFirstBytes(atPath: path("photo.jpg"))
-    }
-    canceled.cancel()
-    await #expect(throws: CancellationError.self) { try await canceled.value }
+    #expect(mounted.readFirstBytes(atPath: path("photo.jpg")) == .succeeded)
+    #expect(mounted.readFirstBytes(atPath: path("deleted.jpg")) == .gone)
+    #expect(mounted.readFirstBytes(atPath: path("empty.jpg")) == .gone)
+    #expect(mounted.readFirstBytes(atPath: path("locked.jpg")) == .failed)
 }
 
-@Test func fakeVolumeConnectionSatisfiesTheContract() async throws {
+@Test func fakeVolumeConnectionSatisfiesTheContract() throws {
     let directory = URL(fileURLWithPath: "/fake", isDirectory: true)
     let results: [String: UncachedReadResult] = [
         "/fake/photo.jpg": .succeeded,
         "/fake/locked.jpg": .failed,
     ]
-    try await assertVolumeConnectionContract(
+    try assertVolumeConnectionContract(
         mounted: FakeVolumeConnection(mount: VolumeMount(path: "/", sessionID: 7), results: results),
         unmounted: FakeVolumeConnection(mount: nil, results: results),
         directory: directory
     )
 }
 
-@Test func systemVolumeConnectionSatisfiesTheContract() async throws {
+@Test func systemVolumeConnectionSatisfiesTheContract() throws {
     let directory = try makeDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     // Shorter than one read, which must accept fewer bytes than it asked for.
@@ -88,7 +77,7 @@ private func assertVolumeConnectionContract(
     try Data([1]).write(to: locked)
     try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
 
-    try await assertVolumeConnectionContract(
+    try assertVolumeConnectionContract(
         mounted: SystemVolumeConnection(mountResolver: FixedMountResolver(path: "/")),
         unmounted: SystemVolumeConnection(mountResolver: FixedMountResolver(path: nil)),
         directory: directory
@@ -101,60 +90,4 @@ private func assertVolumeConnectionContract(
     // The mount path can still exist after the share is gone (decision 0016).
     #expect(SystemVolumeConnection.sessionID(ofMountAt: directory.path) == nil)
     #expect(SystemVolumeConnection.sessionID(ofMountAt: "/") != nil)
-}
-
-/// Blocks a read until the test ends, like a stalled NAS.
-private final class Stall: @unchecked Sendable {
-    private let semaphore = DispatchSemaphore(value: 0)
-    private let started = AsyncStream<Void>.makeStream()
-
-    /// Set by the read, before `started` announces it.
-    private(set) var ranOnMainThread = false
-
-    func read(_ path: String) -> UncachedReadResult {
-        ranOnMainThread = Thread.isMainThread
-        started.continuation.yield()
-        semaphore.wait()
-        return .succeeded
-    }
-
-    func waitUntilStarted() async {
-        for await _ in started.stream {
-            return
-        }
-    }
-
-    func end() { semaphore.signal() }
-}
-
-@Test(.timeLimit(.minutes(1)))
-func stalledReadFailsAfterTheTimeLimit() async throws {
-    let stall = Stall()
-    defer { stall.end() }
-    let connection = SystemVolumeConnection(
-        mountResolver: FixedMountResolver(path: "/"),
-        timeLimit: .milliseconds(20),
-        read: stall.read
-    )
-    #expect(try await connection.readFirstBytes(atPath: "/photo.jpg") == .failed)
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(1)))
-func cancelingEndsTheWaitForAStalledRead() async throws {
-    let stall = Stall()
-    defer { stall.end() }
-    let connection = SystemVolumeConnection(
-        mountResolver: FixedMountResolver(path: "/"),
-        timeLimit: .seconds(3_600),
-        read: stall.read
-    )
-    let check = Task { try await connection.readFirstBytes(atPath: "/photo.jpg") }
-    await stall.waitUntilStarted()
-    #expect(!stall.ranOnMainThread)
-    check.cancel()
-    await #expect(throws: CancellationError.self) { try await check.value }
-
-    // A blocked call doesn't hold up the next one.
-    #expect(try await connection.currentMount(of: try makeVolume()) != nil)
 }

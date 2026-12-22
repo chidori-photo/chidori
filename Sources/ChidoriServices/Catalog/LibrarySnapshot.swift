@@ -20,22 +20,19 @@ public struct LibrarySnapshot: Equatable, Sendable {
 /// Use case that loads the shell's root, coverage and volume status together.
 public struct GetLibrarySnapshot: Sendable {
     private let store: any CatalogStore
-    private let mountResolver: any VolumeMountResolver
+    private let getVolumeStatus: GetVolumeStatus
 
     public init(store: any CatalogStore, mountResolver: any VolumeMountResolver) {
         self.store = store
-        self.mountResolver = mountResolver
+        getVolumeStatus = GetVolumeStatus(store: store, mountResolver: mountResolver)
     }
 
-    public func execute() throws -> LibrarySnapshot {
+    public func execute() async throws -> LibrarySnapshot {
         guard let rootFolder = try store.rootFolder() else {
             return LibrarySnapshot(rootFolder: nil, coverage: nil, volumeStatus: nil)
         }
         let coverage = try GetIndexCoverage(store: store).execute()
-        let volumeStatus = try GetVolumeStatus(
-            store: store,
-            mountResolver: mountResolver
-        ).execute()
+        let volumeStatus = try await getVolumeStatus.execute()
         return LibrarySnapshot(
             rootFolder: rootFolder,
             coverage: coverage,

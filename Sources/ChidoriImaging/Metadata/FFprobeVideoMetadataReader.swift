@@ -5,19 +5,19 @@ import ChidoriServices
 
 /// Reads whitelisted technical metadata from video containers with ffprobe.
 ///
-/// The probe runs as an external process with a timeout and task-cancellation
-/// handling. Only width, height, codec name, duration and creation time are
+/// The probe runs as an external process and is ended after the timeout, which
+/// is as long as any other NAS read may take (decision 0016). Only width, height, codec name, duration and creation time are
 /// requested; container tags for user metadata are never copied.
 struct FFprobeVideoMetadataReader: Sendable {
     let executablePath: String
     let timeoutSeconds: Double
 
-    init(executablePath: String = "/opt/homebrew/bin/ffprobe", timeoutSeconds: Double = 10) {
+    init(executablePath: String = "/opt/homebrew/bin/ffprobe", timeoutSeconds: Double = 60) {
         self.executablePath = executablePath
         self.timeoutSeconds = timeoutSeconds
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         let arguments = [
             "-v", "error",
             "-select_streams", "v:0",
@@ -28,7 +28,7 @@ struct FFprobeVideoMetadataReader: Sendable {
         ]
         let output: ProcessOutput
         do {
-            output = try await ProcessRunner.run(
+            output = try ProcessRunner.runBlocking(
                 executablePath: executablePath,
                 arguments: arguments,
                 timeoutSeconds: timeoutSeconds

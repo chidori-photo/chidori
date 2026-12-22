@@ -87,7 +87,7 @@ enum PreviewFixtures {
         using environment: AppEnvironment,
         selection: FolderChoice = .photos
     ) throws -> AppModel {
-        let snapshot = try environment.getLibrarySnapshot.execute()
+        let snapshot = try snapshot(of: environment)
         let rows = try environment.getLibraryFolders.execute()
         guard let selectedID = folderID(for: selection, in: rows) else {
             throw PreviewFixtureError.missingFolder(selection.rawValue)
@@ -333,6 +333,21 @@ enum PreviewFixtures {
         }
     }
 
+    /// Previews are built without `await`, so they can't use
+    /// `GetLibrarySnapshot`, which looks up the volume in the background.
+    private static func snapshot(of environment: AppEnvironment) throws -> LibrarySnapshot {
+        let root = try environment.catalogStore.rootFolder()
+        return LibrarySnapshot(
+            rootFolder: root,
+            coverage: try environment.getIndexCoverage.execute(),
+            volumeStatus: VolumeStatus(
+                volumeID: root?.volumeID ?? 1,
+                identity: try makeVolumeIdentity(),
+                availability: .available
+            )
+        )
+    }
+
     static func nameConflicts() -> [NameConflict] {
         let pairs: [(NameConflict.Kind, String, String)] = [
             (.folder, "Library/Photos/Trip", "trip"),
@@ -351,7 +366,7 @@ enum PreviewFixtures {
     static func snapshot(includePartialFolders: Bool = true) -> LibrarySnapshot {
         do {
             let environment = try makeEnvironment(includePartialFolders: includePartialFolders)
-            return try environment.getLibrarySnapshot.execute()
+            return try snapshot(of: environment)
         } catch {
             return LibrarySnapshot(rootFolder: nil, coverage: nil, volumeStatus: nil)
         }
@@ -403,7 +418,6 @@ enum PreviewFixtures {
             writer: database,
             fileSystem: PreviewFileSystem(),
             decoder: decoder,
-            mountResolver: mountResolver,
             connection: PreviewVolumeConnection(),
             contentHasher: hasher,
             clock: clock,
@@ -763,11 +777,11 @@ private struct PreviewMountResolver: VolumeMountResolver {
 }
 
 private struct PreviewVolumeConnection: VolumeConnection {
-    func currentMount(of volume: Volume) async throws -> VolumeMount? {
+    func currentMount(of volume: Volume) -> VolumeMount? {
         VolumeMount(path: "/Volumes/Preview", sessionID: 1)
     }
 
-    func readFirstBytes(atPath path: String) async throws -> UncachedReadResult {
+    func readFirstBytes(atPath path: String) -> UncachedReadResult {
         .succeeded
     }
 }
@@ -791,7 +805,7 @@ private struct PreviewFileSystem: FileSystem {
 }
 
 private struct PreviewContentHasher: ContentHasher {
-    func quickFingerprint(atPath path: String) async throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
         try ContentFingerprint(
             fileSize: 100,
             sha256: String(repeating: "a", count: 64)
@@ -800,7 +814,7 @@ private struct PreviewContentHasher: ContentHasher {
 }
 
 private struct PreviewImageDecoder: ImageDecoder, ThumbnailGenerator {
-    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
         try PhotoMetadata(
             captureDate: 1_700_000_000_000,
             width: 4000,
@@ -809,7 +823,7 @@ private struct PreviewImageDecoder: ImageDecoder, ThumbnailGenerator {
         )
     }
 
-    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
         try VideoMetadata(
             captureDate: 1_700_100_000_000,
             width: 1920,
