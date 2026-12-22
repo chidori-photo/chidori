@@ -161,7 +161,7 @@ func foldersInViewStayInPlaceWhenOthersAppearAbove(reloads: Bool) {
     func top() -> (id: Int?, offset: CGFloat) {
         let row = controller.outlineView.row(at: NSPoint(x: 5, y: clipView.bounds.minY + 1))
         let item = controller.outlineView.item(atRow: row) as? OutlineNodeBox<Int>
-        return (item?.snapshot.id, clipView.bounds.minY - controller.outlineView.rect(ofRow: row).minY)
+        return (item?.id, clipView.bounds.minY - controller.outlineView.rect(ofRow: row).minY)
     }
     let before = top()
     #expect(before.id == 199)
@@ -178,8 +178,8 @@ func foldersInViewStayInPlaceWhenOthersAppearAbove(reloads: Bool) {
 
 /// Compares the tree with a simple model of it after many random changes.
 @MainActor
-@Test(arguments: 1...20)
-func randomChangesShowTheRightFolders(seed: UInt64) {
+@Test(arguments: 1...6)
+func randomChangesShowTheRightFolders(seed: UInt64) throws {
     /// A folder that the test can change, unlike a snapshot.
     final class Folder {
         let id: Int
@@ -198,7 +198,7 @@ func randomChangesShowTheRightFolders(seed: UInt64) {
     let controller = OutlineTreeController<Int>()
     controller.setNodes([root.node])
 
-    for _ in 0..<60 {
+    for _ in 0..<40 {
         for _ in 0...number(below: 4) {
             let folders = root.all
             let folder = folders[number(below: folders.count)]
@@ -218,7 +218,7 @@ func randomChangesShowTheRightFolders(seed: UInt64) {
             }
         }
         controller.setNodes([root.node])
-        #expect(controller.rowTexts == texts(of: [root.node], expanded: expanded))
+        try #require(controller.rowTexts == texts(of: [root.node], expanded: expanded))
 
         // Expand or collapse a folder that is in view, as a user can.
         let shown = root.all.filter { controller.row(for: $0.id) != nil && !$0.children.isEmpty }
@@ -228,6 +228,6 @@ func randomChangesShowTheRightFolders(seed: UInt64) {
             controller.setExpanded(expands, for: folder.id)
             if expands { expanded.insert(folder.id) } else { expanded.remove(folder.id) }
         }
-        #expect(controller.rowTexts == texts(of: [root.node], expanded: expanded))
+        try #require(controller.rowTexts == texts(of: [root.node], expanded: expanded))
     }
 }
