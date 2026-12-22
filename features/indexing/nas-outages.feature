@@ -35,3 +35,30 @@ Feature: NAS outages during indexing
     Then the orphan job is interrupted with its folders stale
     And it fails as volume unavailable
     And after mounting the volume, resuming completes the job
+
+  @ui
+  Scenario: The disconnect message stays after the volume comes back
+    Given the volume disconnected while indexing and came back at once
+    When the library refreshes, I open another folder, or the volume disconnects and comes back again
+    Then I still see that the volume disconnected while indexing
+
+  @ui
+  Scenario: Dismissing the disconnect message
+    Given I see that the volume disconnected while indexing
+    When I dismiss the message
+    Then the message is gone and stays gone when the library refreshes
+    And I can still resume indexing
+
+  @ui
+  Scenario: Resuming indexing removes the disconnect message
+    Given I see that the volume disconnected while indexing
+    When I resume indexing
+    Then the message is gone
+    But if the volume disconnects again, I see the message again
+
+  @ui
+  Scenario: The disconnect message stays when indexing can't resume yet
+    Given I see that the volume disconnected while indexing
+    And the volume is not mounted
+    When I try to resume indexing and the volume comes back later
+    Then I still see that the volume disconnected while indexing

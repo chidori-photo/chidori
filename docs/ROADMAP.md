@@ -143,6 +143,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - SQLite through GRDB; catalog on the Mac's local SSD, never on the NAS.
 - Hexagonal architecture with a pure core; one SwiftPM module per layer. Details in [docs/ARCHITECTURE.md](ARCHITECTURE.md).
 - Unsandboxed app; no security-scoped bookmarks.
+- Versions, local releases, and a separate catalog for development builds: [decision 0018](decisions/0018-versions-and-releases.md). The MVP is version 0.1.0.
 - Photo files are never modified; no XMP; no user metadata imported from files (technical EXIF only: capture date, dimensions, orientation).
 - On-demand thumbnails with a user-set cache cap.
 - Moves and renames limited to the same volume.

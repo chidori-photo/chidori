@@ -35,6 +35,10 @@ import ChidoriServices
     #expect(indexing.folderContents?.folder.indexState == .indexing)
     #expect(indexing.scheduledRescansEnabled == false)
 
+    let disconnected = PreviewFixtures.makeDisconnectedModel()
+    #expect(disconnected.indexingError == .volumeDisconnected)
+    #expect(disconnected.currentSnapshot?.coverage?.activeJob?.status == .interrupted)
+
     let errors = PreviewFixtures.makeErrorModel()
     #expect(errors.browserError == .loadFailed)
     #expect(errors.labelError == .failed)

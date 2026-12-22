@@ -7,6 +7,7 @@ import ChidoriServices
 final class FakeFileSystem: FileSystem, @unchecked Sendable {
     private let lock = NSLock()
     private var listing: [String: [FileEntry]]
+    private var failures: [String: FileSystemError] = [:]
     private var calls: [String] = []
     private var onMainThread = false
 
@@ -20,11 +21,21 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
         lock.unlock()
     }
 
+    /// Makes every listing of `path` throw `error`; `nil` lets it succeed again.
+    func setFailure(_ error: FileSystemError?, at path: String) {
+        lock.lock()
+        failures[path] = error
+        lock.unlock()
+    }
+
     func listDirectory(atPath path: String) throws -> [FileEntry] {
         lock.lock()
         defer { lock.unlock() }
         calls.append(path)
         onMainThread = onMainThread || Thread.isMainThread
+        if let failure = failures[path] {
+            throw failure
+        }
         return listing[path] ?? []
     }
 
