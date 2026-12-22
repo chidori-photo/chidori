@@ -9,6 +9,20 @@ Use `ffprobe` for technical video metadata (duration, dimensions, codec, capture
 
 If the app is ever distributed beyond the maintainer's Mac, bundling and licensing of the ffmpeg build must be revisited. For personal, non-commercial use the Homebrew-installed tools are accepted.
 
+### Capture date
+
+*Added 2026-12-22 ([#176](https://github.com/chidori-photo/chidori/issues/176)).* A capture date is the local clock time at capture, stored in milliseconds as if that clock showed UTC. Photos already work this way, because EXIF `DateTimeOriginal` has no time zone. A video's capture date is the first of these it has:
+
+1. the clock time in `com.apple.quicktime.creationdate`, ignoring its offset;
+2. the clock time in `creation_time`, if that has an offset other than UTC;
+3. `creation_time` in UTC, converted with the Mac's time zone and the daylight saving rule of that date.
+
+`ffprobe` is asked for these two tags only. A malformed Apple tag is ignored and the next rule applies. A malformed `creation_time` still fails the read, even if the Apple tag is fine.
+
 ## Why
 
 AVFoundation decodes MP4/M4V/MOV natively but not MKV, and MKV is the video format observed in the library. Playback opens in an external player such as IINA; the catalog only needs technical metadata and a poster frame, which ffprobe/ffmpeg provide for every recognized video container.
+
+Storing real UTC for videos put them hours away from photos taken at the same moment. Photos can't be converted to UTC, because most don't say where they were taken, so videos follow the photos.
+
+Known limits: a video from a trip that recorded only UTC gets the Mac's local time instead of the trip's, and a camera that writes local time into the UTC field stays off by the UTC offset. The conversion uses the time zone the Mac had when chidori started; capture dates already in the catalog don't change with it.
