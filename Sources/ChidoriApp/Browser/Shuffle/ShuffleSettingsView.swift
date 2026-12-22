@@ -23,6 +23,7 @@ struct ShuffleSettingsView: View {
     /// - Parameters:
     ///   - draft: Starts with the settings in use and the seed of the open folder.
     ///   - makeSeed: Returns a random seed.
+    ///   - onCancel: Closes the form. Also called for Apply if nothing changed.
     init(
         draft: ShuffleSettingsDraft,
         presets: ShufflePresets,
@@ -317,12 +318,14 @@ struct ShuffleSettingsView: View {
             Button("Apply") {
                 if let change = draft.change {
                     onApply(change)
+                } else {
+                    onCancel()
                 }
             }
             .keyboardShortcut(.defaultAction)
-            .disabled(draft.change == nil)
-            .help(draft.change == nil ? ShuffleText.seedProblem : "")
-            .accessibilityHint(draft.change == nil ? ShuffleText.seedProblem : "")
+            .disabled(draft.seed == nil)
+            .help(draft.seed == nil ? ShuffleText.seedProblem : "")
+            .accessibilityHint(draft.seed == nil ? ShuffleText.seedProblem : "")
         }
         .padding()
     }

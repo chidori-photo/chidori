@@ -83,9 +83,10 @@ struct ShuffleSettingsDraft: Equatable, Sendable {
         ShuffleSeed(typed: seedText)
     }
 
-    /// What to apply, or nil while the seed can't be used.
+    /// What to apply, or nil if nothing changed. The same settings again would
+    /// start a new ordering session, and photos added since would move.
     var change: ShuffleSettingsChange? {
-        guard let seed else { return nil }
+        guard hasChanges, let seed else { return nil }
         return ShuffleSettingsChange(
             settings: settings, seed: seed == seedInUse ? .kept : .given(seed))
     }
