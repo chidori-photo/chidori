@@ -22,7 +22,7 @@ extension CatalogDatabase {
         migrator.registerMigration("v1_chosen_folders") { db in
             // All tables are STRICT: SQLite rejects a TEXT or REAL value in an
             // INTEGER column instead of silently storing a mixed storage class,
-            // which keeps random-key ordering and Int64 decoding sound.
+            // which keeps Int64 decoding sound.
             try createVolumes(db)
             try createFolders(db)
             try createMediaItems(db)

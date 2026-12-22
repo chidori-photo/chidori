@@ -75,6 +75,14 @@ func migrationsMakeTheRecordedCatalog(catalogNumber: Int) throws {
     }
 }
 
+/// Checks that a catalog has the newest schema, and no damage.
+private func expectNewestAndSound(_ db: Database) throws {
+    #expect(try RecordedCatalogs.record(db) == RecordedCatalogs.sql(catalogNumber: CatalogDatabase.catalogNumber))
+    #expect(try Row.fetchAll(db, sql: "PRAGMA foreign_key_check").isEmpty)
+    #expect(try String.fetchAll(db, sql: "PRAGMA quick_check") == ["ok"])
+    #expect(try Bool.fetchOne(db, sql: "PRAGMA foreign_keys") == true)
+}
+
 /// Releases 0.0.1 to 0.0.3 have catalog number 1.
 @Test func aCatalogOfTheFirstReleasesKeepsEverything() throws {
     // The job was running when chidori crashed. It had finished Indexed, and
@@ -107,6 +115,7 @@ func migrationsMakeTheRecordedCatalog(catalogNumber: Int) throws {
     let catalog = try CatalogDatabase(path: old.path)
 
     #expect(try catalog.read { try contents($0, without: changed) } == before)
+    try catalog.read(expectNewestAndSound)
     #expect(try catalog.folders().filter(\.subfoldersKnown).map(\.displayName) == ["Indexed", "Stale", "Again"])
     #expect(try catalog.activeIndexJob()?.status == .running)
 }
@@ -155,10 +164,7 @@ private func expectUpgrade(of old: OldCatalog, keeping before: [String]) throws 
     let catalog = try CatalogDatabase(path: old.path)
     try catalog.read { (db: Database) throws in
         #expect(try contents(db) == before)
-        #expect(try RecordedCatalogs.record(db) == RecordedCatalogs.sql(catalogNumber: CatalogDatabase.catalogNumber))
-        #expect(try Row.fetchAll(db, sql: "PRAGMA foreign_key_check").isEmpty)
-        #expect(try String.fetchAll(db, sql: "PRAGMA quick_check") == ["ok"])
-        #expect(try Bool.fetchOne(db, sql: "PRAGMA foreign_keys") == true)
+        try expectNewestAndSound(db)
     }
     #expect(try catalog.mediaItems(ids: [1, 2, 3, 5, 8]).map(\.colorLabel) == [.red, .purple, nil, .yellow, .blue])
     #expect(try catalog.activeIndexJob()?.status == .interrupted)
