@@ -22,13 +22,17 @@ extension AppModel {
             isIndexing: isIndexing,
             isRescanning: isRescanning,
             progress: indexProgress,
-            selection: selectionIndexAction
+            selection: selectionIndexAction,
+            canStopRescan: isScheduledRescanning
         )
     }
 
-    /// Whether something runs that only one of can run at a time.
+    /// Whether something runs that only one of can run at a time. A scheduled
+    /// rescan gives way to an index job or a folder open, so it doesn't block
+    /// starting them.
     var isBusyWithIndexing: Bool {
-        isIndexing || isRescanning || isChoosingIndexFolders || isAddingRootFolder
+        isIndexing || (isRescanning && !isScheduledRescanning)
+            || isChoosingIndexFolders || isAddingRootFolder
     }
 
     /// Whether the action can be started now.
@@ -37,7 +41,7 @@ extension AppModel {
             return false
         }
         switch control {
-        case .pause, .checkVolume:
+        case .pause, .checkVolume, .stopRescan:
             return status.controls.contains(control)
         case .resume, .abandon:
             return status.controls.contains(control) && !isBusyWithIndexing
@@ -50,9 +54,13 @@ extension AppModel {
             switch action {
             case .indexFolders, .chooseFolders, .indexEverything, .reindexEverything:
                 return true
-            case .indexRemaining, .checkForChanges:
-                // Only while there is something left, or something to check.
+            case .indexRemaining:
+                // Only while there is something left.
                 return status.controls.contains(control) || status.more.contains(action)
+            case .checkForChanges:
+                // Already checking; Stop ends that first.
+                return !isRescanning
+                    && (status.controls.contains(control) || status.more.contains(action))
             }
         }
     }
@@ -69,6 +77,8 @@ extension AppModel {
         switch control {
         case .pause:
             cancelIndexing()
+        case .stopRescan:
+            Task { await stopScheduledRescan() }
         case .resume:
             Task { await resumeIndexing() }
         case .abandon:
@@ -118,6 +128,7 @@ extension AppModel {
             ],
             [
                 item(isResumable ? .resume : .pause, KeyboardShortcut("p", modifiers: [.command, .control])),
+                item(.stopRescan, KeyboardShortcut(".", modifiers: .command)),
                 item(.abandon, KeyboardShortcut(.delete, modifiers: [.command, .shift])),
             ],
             [
@@ -149,6 +160,7 @@ extension LibraryStatusControl {
         switch self {
         case .pause: return "Pause Indexing"
         case .resume: return "Resume Indexing"
+        case .stopRescan: return "Stop Checking"
         case .abandon: return "Abandon Indexing…"
         case .checkVolume: return "Check Volume Again"
         case .retryFailed: return "Retry Failed Folders"
@@ -162,6 +174,7 @@ extension LibraryStatusControl {
         switch self {
         case .abandon: return "Stop for good and keep what is already indexed (⇧⌘⌫)"
         case .retryFailed: return "Try to index these folders again (⌘R)"
+        case .stopRescan: return "Stop checking folders for changes (⌘.)"
         case .pause, .resume, .checkVolume, .start: return nil
         }
     }
@@ -172,6 +185,8 @@ extension LibraryStatusControl {
             return "Stops indexing so that you can resume it later."
         case .resume:
             return "Continues the queued or paused index job without changing its scope."
+        case .stopRescan:
+            return "Stops checking folders for changes. Folders stay as they are and fingerprints already saved stay."
         case .abandon:
             return "Removes the queued or paused index job so that you can index other folders. What is already indexed stays."
         case .checkVolume:

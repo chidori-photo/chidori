@@ -58,6 +58,40 @@ extension CatalogDatabase {
         }
     }
 
+    /// Returns when the last scheduled rescan finished or reached its hashing
+    /// limit, or nil if none has finished yet.
+    public func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
+        do {
+            return try dbQueue.read { db in
+                guard let row = try Row.fetchOne(
+                    db,
+                    sql: "SELECT last_rescan_at FROM volumes WHERE id = ? LIMIT 1",
+                    arguments: [volumeID]
+                ) else {
+                    return nil
+                }
+                let value: Int64? = row["last_rescan_at"]
+                return value
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Saves when the last scheduled rescan finished or reached its hashing limit.
+    public func recordScheduledRescan(volumeID: Int64, at time: Int64) throws {
+        do {
+            try dbQueue.write { db in
+                try db.execute(
+                    sql: "UPDATE volumes SET last_rescan_at = ? WHERE id = ?",
+                    arguments: [time, volumeID]
+                )
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
     /// Adds the single root folder atomically: reuses a matching volume or
     /// creates it, then inserts the root folder in `notIndexed` state.
     public func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder {

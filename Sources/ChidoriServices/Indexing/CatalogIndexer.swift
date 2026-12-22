@@ -115,6 +115,8 @@ public actor CatalogIndexer {
     /// of a folder an index job reads at once.
     let reader: NASReader
     let batchSize: Int
+    /// How many files one scheduled rescan may hash (decision 0017).
+    let rescanHashingLimit: Int
     var randomGenerator: SplitMix64
     /// Chooses files for connection checks. A generator of its own keeps the
     /// items' random keys independent of when checks happen.
@@ -151,7 +153,8 @@ public actor CatalogIndexer {
         clock: any CatalogClock,
         randomSeed: UInt64,
         batchSize: Int = 200,
-        reader: NASReader = NASReader()
+        reader: NASReader = NASReader(),
+        rescanHashingLimit: Int = 50_000
     ) {
         self.store = store
         self.writer = writer
@@ -162,6 +165,7 @@ public actor CatalogIndexer {
         self.clock = clock
         self.reader = reader
         self.batchSize = max(1, batchSize)
+        self.rescanHashingLimit = max(1, rescanHashingLimit)
         self.randomGenerator = SplitMix64(seed: randomSeed)
         self.checkFileGenerator = SplitMix64(seed: ~randomSeed)
     }

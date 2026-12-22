@@ -47,6 +47,9 @@ private func assertCatalogContract(_ catalog: any CatalogStore & CatalogWriter) 
     }
     #expect(try catalog.volume(matching: otherIdentity) == nil)
     #expect(try catalog.rootFolder() == root)
+    #expect(try catalog.lastScheduledRescanAt(volumeID: root.volumeID) == nil)
+    try catalog.recordScheduledRescan(volumeID: root.volumeID, at: 12_345)
+    #expect(try catalog.lastScheduledRescanAt(volumeID: root.volumeID) == 12_345)
 }
 
 private func assertLocalVolumeContract(_ catalog: any CatalogStore & CatalogWriter) throws {

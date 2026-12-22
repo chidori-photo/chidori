@@ -274,4 +274,51 @@ func scheduledRescanChecksFoldersCheckedLongestAgoFirst() async throws {
         library.absolute("Library/Z/z.jpg"),
         library.absolute("Library/A/a.jpg"),
     ])
+    #expect(try library.folder("Library/Z").lastCheckedAt == 1_234)
+    #expect(try library.folder("Library/A").lastCheckedAt == 1_234)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func userStopsScheduledRescanFromTheStatusBar() async throws {
+    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [2])
+    let library = try await RescanLibrary(
+        listing: [
+            "Library/A": [rescanEntry("a.jpg")],
+            "Library/B": [rescanEntry("b1.jpg"), rescanEntry("b2.jpg")],
+        ],
+        indexed: ["Library/A", "Library/B"],
+        hasher: hasher
+    )
+    defer {
+        hasher.openAll()
+        library.remove()
+    }
+    let folderA = try library.folder("Library/A")
+    let folderB = try library.folder("Library/B")
+    try library.setChecked(folderA, at: 100)
+    try library.setChecked(folderB, at: 200)
+
+    let rescan = Task { await library.model.rescanIndexedFolders(policy: .scheduled) }
+    await waitUntil { hasher.isBlocked(on: 2) }
+    #expect(hasher.isBlocked(on: 2))
+    let status = try #require(library.model.libraryStatus)
+    #expect(status.controls.contains(.stopRescan))
+    #expect(library.model.canPerform(.stopRescan))
+    #expect(library.model.libraryMenu.joined().contains { $0.control == .stopRescan })
+
+    library.model.perform(.stopRescan)
+    await waitUntil { !library.model.isRescanning }
+    let stateA = try library.environment.catalogStore.folder(id: folderA.id)?.indexState
+    let stateB = try library.environment.catalogStore.folder(id: folderB.id)?.indexState
+    let itemsA = try library.environment.catalogStore.mediaItems(inFolder: folderA.id)
+    hasher.openAll()
+    rescan.cancel()
+    _ = await rescan.value
+
+    #expect(!library.model.isScheduledRescanning)
+    #expect(!library.model.canPerform(.stopRescan))
+    #expect(stateA == .indexed)
+    #expect(stateB == .indexed)
+    #expect(itemsA.allSatisfy { $0.contentFingerprint != nil })
 }
