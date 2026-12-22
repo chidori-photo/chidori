@@ -19,7 +19,7 @@ At the first release macOS asks whether `codesign` may use the key. Enter your p
 
 ## The first release
 
-The first release starts with a new catalog. The one in `~/Library/Application Support/Chidori` was changed by development builds, so `just release` stops while it is there and chidori isn't installed. Check it for color labels you want to keep, then delete the folder or move it somewhere else.
+The first release starts with a new catalog. The one in `~/Library/Application Support/Chidori` was changed by development builds, so `just release` stops while it is there and chidori isn't installed. Check it for color labels you want to keep, then delete the folder or move it somewhere else. Do this only if you have never released chidori: afterwards, that folder holds your real catalog.
 
 ## Release
 
@@ -76,4 +76,6 @@ The next release needs a number that was never used, here 0.0.4. It keeps the ve
 
 ## If chidori is missing from Applications
 
-This can only happen if the Mac stopped in the middle of installing. The app is in the folder of the version you used, in `Chidori Releases`. Move it back to Applications and run the release again.
+This happens if the Mac stopped in the middle of installing, or if you deleted the app. Your catalog isn't affected, so don't delete anything.
+
+Look for the app in the folder of the version you used, in `~/Library/Application Support/Chidori Releases`, and move it back to Applications. If it isn't there, use the newest version you find there, or take it out of the Trash. Then run the release again.

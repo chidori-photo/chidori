@@ -145,7 +145,7 @@ if [[ "$version" == "$newest" ||
 fi
 
 if [[ -z "$installed" && -e "$catalog" ]]; then
-  die "chidori isn't installed, but there is a catalog at $catalog. See \"The first release\" and \"Going back\" in docs/RELEASING.md."
+  die "chidori isn't installed, but there is a catalog at $catalog. Don't delete it: it may hold your labels. See \"If chidori is missing from Applications\" in docs/RELEASING.md."
 fi
 if [[ -n "$installed" && -e "$releases/$installed/Chidori.app" ]]; then
   die "There is already a chidori $installed at $releases/$installed. Remove that copy first; the installed one will be kept there."
@@ -188,6 +188,13 @@ wait_until_closed() {
 }
 
 wait_until_closed
+# The check and the build took minutes. If another release finished meanwhile,
+# moving the app would put it inside the copy that release kept.
+now_installed=""
+if [[ -e "$app" ]]; then now_installed=$(plist_value "$app" CFBundleShortVersionString); fi
+if [[ "$now_installed" != "$installed" || (-n "$installed" && -e "$releases/$installed/Chidori.app") ]]; then
+  die "Another version of chidori was installed during the release. Start again."
+fi
 if [[ -n "$installed" ]]; then
   previous="$releases/$installed"
   mkdir -p "$previous"

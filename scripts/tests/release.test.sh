@@ -66,6 +66,16 @@ case "$1 $2" in
     ;;
 esac
 SH
+# With $EMPTY_BACKUP, a backup "works" but contains nothing.
+fake sqlite3 <<SH
+#!/usr/bin/env bash
+if [[ -n "\${EMPTY_BACKUP:-}" && "\${@: -1}" == ".backup "* ]]; then
+  last="\${@: -1}"
+  : > "\${last#.backup }"
+  exit
+fi
+exec "$(command -v sqlite3)" "\$@"
+SH
 # Hosted Linux runners have no plutil; this reads the simple plist we write.
 if ! command -v plutil >/dev/null; then
   fake plutil <<'SH'
@@ -298,6 +308,7 @@ fails "the signature is wrong" "codesign --verify*" "codesign failed"
 fails "looking for an open chidori fails" "lsappinfo*" "lsappinfo failed"
 fails "the backup fails" "sqlite3*.backup*" "sqlite3 failed"
 fails "the backup is damaged" "sqlite3*integrity_check*" "backup is damaged"
+EMPTY_BACKUP=yes refuses "the backup is empty" "backup is damaged" 0.0.5
 fails "keeping the old app fails" "mv $app *" "mv failed"
 fails "installing the new app fails" "mv $TMPDIR/*" "mv failed"
 PARTIAL=yes fails "installing the new app fails halfway" "mv $TMPDIR/*" "mv failed"
@@ -324,6 +335,25 @@ land
 printf 'closed\nopen\n' > "$work/open"
 INPUT=$'\n' run 0.0.6
 check "I open chidori again during the backup" asked_to_quit "Installed" 0.0.6
+
+# Another release of 0.0.3 finishes while 0.0.2 is being checked.
+start 0.0.1
+land
+cat > "$work/during-check" <<'SH'
+kept="$CHIDORI_RELEASE_SUPPORT/Chidori Releases/0.0.1"
+app="$CHIDORI_RELEASE_APPLICATIONS/Chidori.app"
+mkdir -p "$kept"
+cp -R "$app" "$kept/"
+sed 's/>0\.0\.1</>0.0.3</' "$kept/Chidori.app/Contents/Info.plist" > "$app/Contents/Info.plist"
+SH
+run 0.0.2
+other_release_wins() {
+  [[ $status != 0 && "$output" == *"Another version of chidori was installed"* ]] &&
+    is_installed 0.0.3 && kept 0.0.1 && [[ ! -e "$releases/0.0.1/Chidori.app/Chidori.app" ]] &&
+    ! git show-ref --quiet refs/tags/v0.0.2 && nothing_left
+}
+check "another release finishes during this one" other_release_wins
+rm "$work/during-check"
 
 # --- Finishing a release ----------------------------------------------------
 
