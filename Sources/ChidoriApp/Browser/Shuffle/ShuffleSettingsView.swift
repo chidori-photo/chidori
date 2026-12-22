@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import ChidoriDomain
 
@@ -19,6 +18,7 @@ struct ShuffleSettingsView: View {
     @State private var draft: ShuffleSettingsDraft
     @State private var naming: PresetNaming?
     @State private var isConfirmingDelete = false
+    @State private var isEnteringSeed = false
 
     /// - Parameters:
     ///   - draft: Starts with the settings in use and the seed of the open folder.
@@ -61,11 +61,15 @@ struct ShuffleSettingsView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Shuffle Settings")
         .sheet(item: $naming) { naming in
-            ShufflePresetNameView(
+            ShuffleTextEntryView(
                 title: naming.title,
-                name: naming.currentName,
-                problem: { presets.nameProblem($0, renaming: naming.presetID) },
-                onSave: { name in
+                label: "Name",
+                text: naming.currentName,
+                action: "Save",
+                problem: { name in
+                    presets.nameProblem(name, renaming: naming.presetID).map(ShuffleText.problem)
+                },
+                onEnter: { name in
                     savePreset(naming, as: name)
                     self.naming = nil
                 },
@@ -255,48 +259,45 @@ struct ShuffleSettingsView: View {
 
     // MARK: - Seed
 
+    /// Shows the seed as text and not in a field, because a sheet starts in its first
+    /// text field, where a stray key would replace the number.
     private var seedSection: some View {
         Section {
             VStack(alignment: .leading) {
-                TextField("Seed", text: $draft.seedText)
-                    // A form shows a plain number otherwise, which doesn't look editable.
-                    .textFieldStyle(.roundedBorder)
-                    .monospacedDigit()
-                    .accessibilityLabel("Seed")
-                    .accessibilityHint(
-                        draft.seed == nil ? ShuffleText.seedProblem : ShuffleText.seedExplanation)
-                if draft.seed == nil {
-                    Label(ShuffleText.seedProblem, systemImage: "exclamationmark.triangle")
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    note(ShuffleText.seedExplanation)
+                LabeledContent("Seed") {
+                    Text(String(draft.seed.rawValue))
+                        .monospacedDigit()
+                        .textSelection(.enabled)
+                        .accessibilityLabel("Seed")
+                        .accessibilityValue(String(draft.seed.rawValue))
                 }
+                note(ShuffleText.seedExplanation)
             }
             HStack {
                 Button("New Seed") {
-                    draft.use(makeSeed())
+                    draft.seed = makeSeed()
                 }
-                .accessibilityHint("Fills in a random number. It counts once you apply it.")
-                Button("Copy Seed") {
-                    copySeed()
+                .accessibilityHint("Picks a random number. It counts once you apply it.")
+                Button("Enter Seed…") {
+                    isEnteringSeed = true
                 }
-                .disabled(draft.seed == nil)
+                .sheet(isPresented: $isEnteringSeed) {
+                    ShuffleTextEntryView(
+                        title: "Enter Seed",
+                        label: "Seed",
+                        // Selected at first, so ⌘C copies it and typing replaces it.
+                        text: String(draft.seed.rawValue),
+                        action: "Use Seed",
+                        problem: { ShuffleSeed(typed: $0) == nil ? ShuffleText.seedProblem : nil },
+                        onEnter: { text in
+                            draft.seed = ShuffleSeed(typed: text) ?? draft.seed
+                            isEnteringSeed = false
+                        },
+                        onCancel: { isEnteringSeed = false }
+                    )
+                }
             }
         }
-        // VoiceOver doesn't notice text that appears elsewhere, so read it out.
-        .onChange(of: draft.seed == nil) { _, isInvalid in
-            if isInvalid {
-                AccessibilityNotification.Announcement(ShuffleText.seedProblem).post()
-            }
-        }
-    }
-
-    private func copySeed() {
-        guard let seed = draft.seed else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(String(seed.rawValue), forType: .string)
-        AccessibilityNotification.Announcement("Seed copied").post()
     }
 
     // MARK: - Buttons
@@ -320,9 +321,6 @@ struct ShuffleSettingsView: View {
                 }
             }
             .keyboardShortcut(.defaultAction)
-            .disabled(draft.seed == nil)
-            .help(draft.seed == nil ? ShuffleText.seedProblem : "")
-            .accessibilityHint(draft.seed == nil ? ShuffleText.seedProblem : "")
         }
         .padding()
     }
@@ -360,49 +358,58 @@ private enum PresetNaming: Identifiable {
     }
 }
 
-/// Asks for the name of a preset. A small sheet of its own, so that Return and
-/// Escape belong to the name while it is typed and not to the settings behind it.
-struct ShufflePresetNameView: View {
+/// Asks for one short text, such as the name of a preset or a seed. A small sheet
+/// of its own, so that Return and Escape belong to the text while it is typed and
+/// not to the settings behind it.
+struct ShuffleTextEntryView: View {
     let title: String
-    let problem: (String) -> ShufflePresetNameProblem?
-    let onSave: (String) -> Void
+    let label: String
+    /// The button that takes over the text.
+    let action: String
+    /// Says why a text can't be used, or nil if it can.
+    let problem: (String) -> String?
+    let onEnter: (String) -> Void
     let onCancel: () -> Void
 
-    @State private var name: String
+    @State private var text: String
 
     init(
         title: String,
-        name: String,
-        problem: @escaping (String) -> ShufflePresetNameProblem?,
-        onSave: @escaping (String) -> Void,
+        label: String,
+        text: String,
+        action: String,
+        problem: @escaping (String) -> String?,
+        onEnter: @escaping (String) -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.title = title
+        self.label = label
+        self.action = action
         self.problem = problem
-        self.onSave = onSave
+        self.onEnter = onEnter
         self.onCancel = onCancel
-        _name = State(initialValue: name)
+        _text = State(initialValue: text)
     }
 
     var body: some View {
-        let problem = problem(name)
+        let problem = problem(text)
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            TextField("Name", text: $name)
-                .accessibilityLabel("Name")
-                .accessibilityHint(problem.map(ShuffleText.problem) ?? "")
+            TextField(label, text: $text)
+                .monospacedDigit()
+                .accessibilityLabel(label)
+                .accessibilityHint(problem ?? "")
             // Always takes up its line, so the buttons don't move while typing.
-            Group {
-                switch problem {
-                case let problem?:
-                    Label(ShuffleText.problem(problem), systemImage: "exclamationmark.triangle")
-                        // An empty field isn't a mistake yet.
-                        .labelStyle(NameProblemStyle(showsIcon: problem != .empty))
-                case nil:
-                    Text(" ").accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                // An empty field isn't a mistake yet.
+                if problem != nil, !text.isEmpty {
+                    Image(systemName: "exclamationmark.triangle")
+                        .accessibilityHidden(true)
                 }
+                Text(problem ?? " ")
+                    .accessibilityHidden(problem == nil)
             }
             .font(.callout)
             .fixedSize(horizontal: false, vertical: true)
@@ -410,30 +417,20 @@ struct ShufflePresetNameView: View {
                 Spacer()
                 Button("Cancel", role: .cancel, action: onCancel)
                     .keyboardShortcut(.cancelAction)
-                Button("Save") {
-                    onSave(name)
+                Button(action) {
+                    onEnter(text)
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(problem != nil)
             }
         }
         .padding()
-        .frame(width: 360)
+        .frame(width: 400)
+        // VoiceOver doesn't notice text that appears elsewhere, so read it out.
         .onChange(of: problem) { _, problem in
             if let problem {
-                AccessibilityNotification.Announcement(ShuffleText.problem(problem)).post()
+                AccessibilityNotification.Announcement(problem).post()
             }
-        }
-    }
-}
-
-private struct NameProblemStyle: LabelStyle {
-    let showsIcon: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            if showsIcon { configuration.icon }
-            configuration.title
         }
     }
 }
@@ -462,7 +459,15 @@ private struct NameProblemStyle: LabelStyle {
 }
 
 #Preview("Invalid seed") {
-    ShuffleSettingsPreview(.uniform, seedText: "twelve")
+    ShuffleTextEntryView(
+        title: "Enter Seed",
+        label: "Seed",
+        text: "twelve",
+        action: "Use Seed",
+        problem: { ShuffleSeed(typed: $0) == nil ? ShuffleText.seedProblem : nil },
+        onEnter: { _ in },
+        onCancel: {}
+    )
 }
 
 #Preview("Named presets") {
@@ -472,11 +477,13 @@ private struct NameProblemStyle: LabelStyle {
 }
 
 #Preview("Preset name that is taken") {
-    ShufflePresetNameView(
+    ShuffleTextEntryView(
         title: "Save as Preset",
-        name: "trips",
-        problem: { PreviewFixtures.shufflePresets().nameProblem($0) },
-        onSave: { _ in },
+        label: "Name",
+        text: "trips",
+        action: "Save",
+        problem: { PreviewFixtures.shufflePresets().nameProblem($0).map(ShuffleText.problem) },
+        onEnter: { _ in },
         onCancel: {}
     )
 }

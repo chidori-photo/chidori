@@ -34,15 +34,12 @@ struct ShuffleSettingsPreview: View {
     init(
         _ configuration: ShuffleConfiguration,
         includesSubfolders: Bool = false,
-        seedText: String? = nil,
         presets: ShufflePresets = ShufflePresets()
     ) {
-        var draft = ShuffleSettingsDraft(
+        draft = ShuffleSettingsDraft(
             settings: ShuffleSettings(
                 configuration: configuration, includesSubfolders: includesSubfolders),
             seed: ShuffleSeed(rawValue: 13_402_847_659_871_236_011))
-        if let seedText { draft.seedText = seedText }
-        self.draft = draft
         _presets = State(initialValue: presets)
     }
 
