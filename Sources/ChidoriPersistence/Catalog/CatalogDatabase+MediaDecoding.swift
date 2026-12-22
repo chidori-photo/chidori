@@ -10,7 +10,8 @@ extension CatalogDatabase {
         id, folder_id, kind, display_name, canonical_name,
         capture_date, width, height,
         orientation, duration_ms, codec, file_size, modified_at,
-        date_added, quick_hash, is_missing, is_provisional, color_label, other_name
+        date_added, quick_hash, is_missing, is_provisional, color_label, other_name,
+        replaced_size, replaced_hash
         """
 
     /// Decodes an item whose folder isn't known yet. It reads each folder only
@@ -54,6 +55,8 @@ extension CatalogDatabase {
         let modifiedAt: Int64 = row["modified_at"]
         let dateAdded: Int64 = row["date_added"]
         let quickHash: Data? = row["quick_hash"]
+        let replacedSize: Int64? = row["replaced_size"]
+        let replacedHash: Data? = row["replaced_hash"]
         let isMissingValue: DatabaseValue = row["is_missing"]
         guard let isMissingRaw = Int.fromDatabaseValue(isMissingValue),
               isMissingRaw == 0 || isMissingRaw == 1 else {
@@ -153,6 +156,22 @@ extension CatalogDatabase {
         } else {
             fingerprint = nil
         }
+        let replacedFingerprint: ContentFingerprint?
+        switch (replacedSize, replacedHash) {
+        case (nil, nil):
+            replacedFingerprint = nil
+        case let (size?, hash?) where size >= 0:
+            do {
+                replacedFingerprint = try ContentFingerprint(
+                    fileSize: size,
+                    sha256: hexText(hash)
+                )
+            } catch {
+                throw CatalogError.invalidStoredData
+            }
+        default:
+            throw CatalogError.invalidStoredData
+        }
 
         do {
             return try MediaItem(
@@ -169,7 +188,8 @@ extension CatalogDatabase {
                 isMissing: isMissingRaw == 1,
                 isProvisional: isProvisionalRaw == 1,
                 colorLabel: colorLabel,
-                otherName: row["other_name"]
+                otherName: row["other_name"],
+                replacedFingerprint: replacedFingerprint
             )
         } catch {
             throw CatalogError.invalidStoredData

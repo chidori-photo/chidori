@@ -103,8 +103,8 @@ extension CatalogDatabase {
                                 capture_date,
                                 width, height, orientation, duration_ms, codec,
                                 file_size, modified_at, date_added, is_provisional, quick_hash,
-                                other_name
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                other_name, replaced_size, replaced_hash
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             ON CONFLICT (folder_id, canonical_name) WHERE is_missing = 0
                             DO UPDATE SET
                                 quick_hash = CASE
@@ -126,7 +126,9 @@ extension CatalogDatabase {
                                 codec = excluded.codec,
                                 file_size = excluded.file_size,
                                 modified_at = excluded.modified_at,
-                                is_provisional = excluded.is_provisional
+                                is_provisional = excluded.is_provisional,
+                                replaced_size = excluded.replaced_size,
+                                replaced_hash = excluded.replaced_hash
                             """,
                         arguments: [
                             draft.folderID,
@@ -145,6 +147,8 @@ extension CatalogDatabase {
                             draft.isProvisional,
                             Self.quickHash(of: draft.contentFingerprint),
                             draft.otherName,
+                            draft.replacedFingerprint?.fileSize,
+                            Self.quickHash(of: draft.replacedFingerprint),
                         ]
                     )
                 }

@@ -59,6 +59,14 @@ public protocol CatalogStore: Sendable {
     /// Returns when the last scheduled rescan finished or reached its hashing
     /// limit, or nil if none has completed yet (#111, #112).
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64?
+    /// Returns all media items of a file size, across the whole library, for
+    /// move matching (#109, #128). Uses the file size index.
+    func mediaItems(fileSize: Int64) throws -> [MediaItem]
+    /// Returns all provisional items across the library, for move matching.
+    func provisionalMediaItems() throws -> [MediaItem]
+    /// Returns present items that remember an earlier fingerprint, for
+    /// following replaced photos.
+    func mediaItems(withReplacedFingerprint fingerprint: ContentFingerprint) throws -> [MediaItem]
 }
 
 public extension CatalogStore {
@@ -66,6 +74,29 @@ public extension CatalogStore {
     /// the time with the volume.
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
         nil
+    }
+
+    /// Default for lightweight fakes and test stores; the real catalog queries
+    /// by file size and provisional state.
+    func mediaItems(fileSize: Int64) throws -> [MediaItem] {
+        try folders()
+            .flatMap { try mediaItems(inFolder: $0.id) }
+            .filter { $0.fileSize == fileSize }
+            .sorted { $0.id < $1.id }
+    }
+
+    func provisionalMediaItems() throws -> [MediaItem] {
+        try folders()
+            .flatMap { try mediaItems(inFolder: $0.id) }
+            .filter(\.isProvisional)
+            .sorted { $0.id < $1.id }
+    }
+
+    func mediaItems(withReplacedFingerprint fingerprint: ContentFingerprint) throws -> [MediaItem] {
+        try folders()
+            .flatMap { try mediaItems(inFolder: $0.id) }
+            .filter { $0.replacedFingerprint == fingerprint }
+            .sorted { $0.id < $1.id }
     }
 
     /// Default for lightweight fakes and test stores; adapters override with a
@@ -315,6 +346,12 @@ public protocol CatalogWriter: Sendable {
         markingMissingIDs: [Int64],
         adoptions: [RenameMoveAdoption]
     ) throws -> [MediaItem]
+    /// Swaps a labeled present item with a provisional item in one transaction
+    /// when a replacement photo under the same name was matched with the old
+    /// photo's earlier fingerprint. The labeled item takes the provisional
+    /// item's place, keeping its ID, label and date added. The provisional
+    /// item takes the replacement's place and stays provisional.
+    func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws
     /// Transitions a folder to `stale` through the legal state table.
     func markFolderStale(folderID: Int64) throws -> Folder
     /// Sets or clears a folder's color label.

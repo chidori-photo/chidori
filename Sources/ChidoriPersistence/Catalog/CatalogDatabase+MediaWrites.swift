@@ -26,10 +26,7 @@ extension CatalogDatabase {
                     }
                 }
                 for id in ids {
-                    try db.execute(
-                        sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE id = ?",
-                        arguments: [id]
-                    )
+                    try Self.markMediaItemMissing(db, id: id)
                 }
             }
         } catch let error as CatalogError {
@@ -76,10 +73,7 @@ extension CatalogDatabase {
                     }
                 }
                 for id in markingMissingIDs {
-                    try db.execute(
-                        sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE id = ?",
-                        arguments: [id]
-                    )
+                    try Self.markMediaItemMissing(db, id: id)
                 }
                 var results: [MediaItem] = []
                 results.reserveCapacity(adoptions.count)
@@ -192,6 +186,17 @@ extension CatalogDatabase {
         }
 
         let columns = Self.metadataColumns(for: item.metadata)
+        // The adopted item is the same catalog identity, so any user color
+        // label survives a rename/move adoption. If the new item has the only
+        // label, the kept identity takes it over. Two different labels are
+        // never merged (D17). An earlier fingerprint belongs to the missing
+        // identity too, unless the adopted item carries a newer one.
+        if let existingLabel = existing.colorLabel, let incomingLabel = item.colorLabel,
+           existingLabel != incomingLabel {
+            throw CatalogError.invalidMediaItem
+        }
+        let label = existing.colorLabel ?? item.colorLabel
+        let replaced = item.replacedFingerprint ?? existing.replacedFingerprint
         try db.execute(
             sql: """
                 UPDATE media_items SET
@@ -209,6 +214,9 @@ extension CatalogDatabase {
                     modified_at = ?,
                     quick_hash = ?,
                     other_name = ?,
+                    replaced_size = ?,
+                    replaced_hash = ?,
+                    color_label = ?,
                     is_missing = 0,
                     is_provisional = 0
                 WHERE id = ?
@@ -228,11 +236,38 @@ extension CatalogDatabase {
                 item.modifiedAt,
                 quickHash(of: item.contentFingerprint),
                 item.otherName,
+                replaced?.fileSize,
+                quickHash(of: replaced),
+                label?.rawValue,
                 item.id,
             ]
         )
-        // The adopted item is the same catalog identity, so any user color
-        // label survives a rename/move adoption.
-        return item.withColorLabel(existing.colorLabel)
+        return item
+            .withColorLabel(label)
+            .withReplacedFingerprintWithoutClearingLabel(replaced)
+    }
+
+    /// Marks one item missing. An item that remembers an earlier fingerprint
+    /// takes it back as its own, so matching can follow its photo.
+    static func markMediaItemMissing(_ db: Database, id: Int64) throws {
+        try db.execute(
+            sql: """
+                UPDATE media_items SET
+                    file_size = CASE
+                        WHEN replaced_hash IS NOT NULL THEN replaced_size
+                        ELSE file_size
+                    END,
+                    quick_hash = CASE
+                        WHEN replaced_hash IS NOT NULL THEN replaced_hash
+                        ELSE quick_hash
+                    END,
+                    replaced_size = NULL,
+                    replaced_hash = NULL,
+                    is_missing = 1,
+                    other_name = NULL
+                WHERE id = ?
+                """,
+            arguments: [id]
+        )
     }
 }

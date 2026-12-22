@@ -143,6 +143,10 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     }
 
     func entryKind(atPath path: String) throws -> FileEntryKind? {
+        try entry(atPath: path)?.kind
+    }
+
+    func entry(atPath path: String) throws -> FileEntry? {
         let name = relative(path)
         lock.withLock { beforeLookup }?(name)
         let error = lock.withLock {
@@ -152,10 +156,12 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         if let error {
             throw error
         }
+        let fileName = String(name.split(separator: "/").last ?? "")
         switch node(path) {
         case nil: return nil
-        case .folder: return .directory
-        case .file: return .regularFile
+        case .folder: return FileEntry(name: fileName, kind: .directory)
+        case .file(let size, let modified, _):
+            return FileEntry(name: fileName, kind: .regularFile, fileSize: size, modifiedAt: modified)
         }
     }
 

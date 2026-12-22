@@ -564,8 +564,10 @@ struct MissingFilesTests {
         #expect(both.map(\.colorLabel) == [.red, nil])
         #expect(both.map(\.fileSize) == [100, 200])
 
-        // The old photo is back, so the file of the new one is gone.
-        let lookups = library.nas.lookups.count
+        // The old photo is back, so the file of the new one is gone. It needs
+        // no lookup of its own; whole-library matching may still look up
+        // present items while comparing a provisional one.
+        let pathLookups = library.nas.lookups.filter { $0 == path }.count
         library.nas.addFile(path, size: 100, modified: 1_000)
         try await library.run(check)
 
@@ -574,7 +576,7 @@ struct MissingFilesTests {
         #expect(swapped.map(\.isMissing) == [false, true])
         #expect(swapped.map(\.colorLabel) == [.red, nil])
         #expect(swapped.map(\.fileSize) == [100, 200])
-        #expect(library.nas.lookups.count == lookups)
+        #expect(library.nas.lookups.filter { $0 == path }.count == pathLookups)
     }
 
     @Test(arguments: FolderCheck.allCases, [Int64(1_999), 2_000])

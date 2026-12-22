@@ -1,5 +1,6 @@
-// Covers listings in features/indexing/entry-classification.feature and lookups in
-// features/indexing/missing-files-and-folders.feature.
+// Covers listings in features/indexing/entry-classification.feature and lookups
+// in features/indexing/missing-files-and-folders.feature and
+// features/indexing/folder-rescan.feature.
 import Darwin
 import Foundation
 import Testing
@@ -83,14 +84,18 @@ private final class InMemoryFileSystem: FileSystem, @unchecked Sendable {
         throw FileSystemError.notFound
     }
 
-    func entryKind(atPath path: String) throws -> FileEntryKind? {
+    func entry(atPath path: String) throws -> FileEntry? {
         let slash = path.lastIndex(of: "/") ?? path.startIndex
         let parent = String(path[..<slash])
         guard !nonDirectoryPaths.contains(parent) else {
             throw FileSystemError.notDirectory
         }
         let name = path[path.index(after: slash)...]
-        return entries[parent]?.first { $0.name == name }?.kind
+        return entries[parent]?.first { $0.name == name }
+    }
+
+    func entryKind(atPath path: String) throws -> FileEntryKind? {
+        try entry(atPath: path)?.kind
     }
 }
 
@@ -167,6 +172,16 @@ private func assertFileSystemContract(_ fixture: any FileSystemContractFixture) 
     }
     #expect(lookedUp == [.directory, .regularFile, .symlink, .symlink, .other, .regularFile])
     #expect(try fixture.fileSystem.entryKind(atPath: fixture.rootPath + "/missing") == nil)
+    let photoEntry = try fixture.fileSystem.entry(atPath: fixture.rootPath + "/photo.JPG")
+    #expect(photoEntry?.name == "photo.JPG")
+    #expect(photoEntry?.kind == .regularFile)
+    #expect(photoEntry?.fileSize == 5)
+    #expect(photoEntry?.modifiedAt == photoModifiedAt)
+    #expect(try fixture.fileSystem.entry(atPath: fixture.rootPath + "/link.jpg")?.kind == .symlink)
+    #expect(try fixture.fileSystem.entry(atPath: fixture.rootPath + "/missing") == nil)
+    #expect(throws: FileSystemError.notDirectory) {
+        _ = try fixture.fileSystem.entry(atPath: fixture.rootPath + "/photo.JPG/below")
+    }
     // Nothing can be below a file, but this says nothing about the name itself.
     #expect(throws: FileSystemError.notDirectory) {
         _ = try fixture.fileSystem.entryKind(atPath: fixture.rootPath + "/photo.JPG/below")

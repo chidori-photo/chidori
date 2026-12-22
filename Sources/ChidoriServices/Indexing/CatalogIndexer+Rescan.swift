@@ -1,16 +1,20 @@
 import ChidoriDomain
 
 /// How much hashing one scheduled rescan has done and when it has to stop.
-private struct RescanPass {
+struct RescanPass {
     let limit: Int
     private(set) var hashAttempts = 0
+    /// Paths whose hashing was tried in this pass, including failed attempts.
+    /// An unhashed provisional item that was tried doesn't hold up matching.
+    private(set) var attemptedPaths: Set<String> = []
 
     var reachedLimit: Bool {
         hashAttempts >= limit
     }
 
-    mutating func countHashAttempt() {
+    mutating func countHashAttempt(pathKey: String) {
         hashAttempts += 1
+        attemptedPaths.insert(pathKey)
     }
 }
 
@@ -63,10 +67,34 @@ extension CatalogIndexer {
         let run = try beginRescan()
         defer { endRun(run) }
         var pass = RescanPass(limit: rescanHashingLimit)
+        var summaries: [MoveMatchSummary] = []
         let connection: RunConnection
-        let result: FolderRescan
         do {
             connection = try await connectToRoot()
+            if policy == .scheduled {
+                summaries.append(try await matchAcrossLibrary(
+                    connection: connection,
+                    run: run,
+                    pass: pass
+                ))
+                try checkCanContinue(run)
+            }
+        } catch is CancellationError {
+            if policy == .folderOpen, currentRun == run {
+                _ = try? currentWriter(for: run).markFolderStale(folderID: folder.id)
+            }
+            throw CancellationError()
+        } catch {
+            let writer = try currentWriter(for: run)
+            do {
+                _ = try writer.markFolderStale(folderID: folder.id)
+            } catch {
+                throw IndexingError.staleUpdateFailed
+            }
+            throw error
+        }
+        let result: FolderRescan
+        do {
             do {
                 result = try await rescanFolderContents(
                     folder: folder,
@@ -78,20 +106,31 @@ extension CatalogIndexer {
             } catch is RescanHashingLimitReached {
                 try checkCanContinue(run)
                 if policy == .scheduled {
+                    summaries.append(try await matchAcrossLibrary(
+                        connection: connection,
+                        run: run,
+                        pass: pass
+                    ))
                     try currentWriter(for: run).recordScheduledRescan(
                         volumeID: connection.volume.id,
                         at: clock.nowMilliseconds()
                     )
                 }
-                return RescanReport(
+                return adjustedReport(
+                    RescanReport(
+                        folderID: folder.id,
+                        addedItemCount: 0,
+                        updatedItemCount: 0,
+                        newlyMissingItemCount: 0,
+                        adoptedRenameMoveCount: 0,
+                        addedSubfolderCount: 0,
+                        updatedSubfolderCount: 0,
+                        missingSubfolderCount: 0
+                    ),
                     folderID: folder.id,
-                    addedItemCount: 0,
-                    updatedItemCount: 0,
-                    newlyMissingItemCount: 0,
-                    adoptedRenameMoveCount: 0,
-                    addedSubfolderCount: 0,
-                    updatedSubfolderCount: 0,
-                    missingSubfolderCount: 0
+                    addedKeys: [],
+                    newlyMissingIDs: [],
+                    summaries: summaries
                 )
             }
             try checkCanContinue(run)
@@ -131,6 +170,11 @@ extension CatalogIndexer {
             )
             try checkCanContinue(run)
             if policy == .scheduled {
+                summaries.append(try await matchAcrossLibrary(
+                    connection: connection,
+                    run: run,
+                    pass: pass
+                ))
                 try currentWriter(for: run).recordScheduledRescan(
                     volumeID: connection.volume.id,
                     at: clock.nowMilliseconds()
@@ -139,6 +183,11 @@ extension CatalogIndexer {
         } catch is RescanHashingLimitReached {
             try checkCanContinue(run)
             if policy == .scheduled {
+                summaries.append(try await matchAcrossLibrary(
+                    connection: connection,
+                    run: run,
+                    pass: pass
+                ))
                 try currentWriter(for: run).recordScheduledRescan(
                     volumeID: connection.volume.id,
                     at: clock.nowMilliseconds()
@@ -147,7 +196,53 @@ extension CatalogIndexer {
         } catch is CancellationError {
             throw CancellationError()
         }
-        return result.report
+        return adjustedReport(
+            result.report,
+            folderID: folder.id,
+            addedKeys: result.addedKeys,
+            newlyMissingIDs: result.newlyMissingIDs,
+            summaries: summaries
+        )
+    }
+
+    /// Adjusts a folder rescan report for identities that whole-library
+    /// matching adopted or swapped during the same scheduled rescan.
+    private func adjustedReport(
+        _ report: RescanReport,
+        folderID: Int64,
+        addedKeys: Set<String>,
+        newlyMissingIDs: Set<Int64>,
+        summaries: [MoveMatchSummary]
+    ) -> RescanReport {
+        guard !report.isFolderMissing else {
+            return report
+        }
+        var added = report.addedItemCount
+        var missing = report.newlyMissingItemCount
+        var adopted = report.adoptedRenameMoveCount
+        for summary in summaries {
+            for (key, destination) in summary.destinationFolderByProvisionalKey
+            where destination == folderID {
+                if addedKeys.contains(key) {
+                    added -= 1
+                }
+                adopted += 1
+            }
+            for (itemID, original) in summary.originalFolderByItemID
+            where original == folderID && newlyMissingIDs.contains(itemID) {
+                missing -= 1
+            }
+        }
+        return RescanReport(
+            folderID: report.folderID,
+            addedItemCount: max(0, added),
+            updatedItemCount: report.updatedItemCount,
+            newlyMissingItemCount: max(0, missing),
+            adoptedRenameMoveCount: adopted,
+            addedSubfolderCount: report.addedSubfolderCount,
+            updatedSubfolderCount: report.updatedSubfolderCount,
+            missingSubfolderCount: report.missingSubfolderCount
+        )
     }
 
     /// Looks for the missing folders on the NAS again, and rescans folders that
@@ -185,6 +280,10 @@ extension CatalogIndexer {
         defer { endRun(run) }
         let connection = try await connectToRoot()
         var pass = RescanPass(limit: rescanHashingLimit)
+        if policy == .scheduled {
+            _ = try await matchAcrossLibrary(connection: connection, run: run, pass: pass)
+            try checkCanContinue(run)
+        }
         do {
             let returned = try await findAgain(missing, connection: connection, run: run)
             try await bringUpToDate(
@@ -195,6 +294,8 @@ extension CatalogIndexer {
                 pass: &pass
             )
             if policy == .scheduled {
+                _ = try await matchAcrossLibrary(connection: connection, run: run, pass: pass)
+                try checkCanContinue(run)
                 try currentWriter(for: run).recordScheduledRescan(
                     volumeID: connection.volume.id,
                     at: clock.nowMilliseconds()
@@ -203,6 +304,7 @@ extension CatalogIndexer {
         } catch is RescanHashingLimitReached {
             if policy == .scheduled {
                 try checkCanContinue(run)
+                _ = try await matchAcrossLibrary(connection: connection, run: run, pass: pass)
                 try currentWriter(for: run).recordScheduledRescan(
                     volumeID: connection.volume.id,
                     at: clock.nowMilliseconds()
@@ -244,6 +346,8 @@ extension CatalogIndexer {
         defer { endRun(run) }
         let connection = try await connectToRoot()
         var pass = RescanPass(limit: rescanHashingLimit)
+        _ = try await matchAcrossLibrary(connection: connection, run: run, pass: pass)
+        try checkCanContinue(run)
         do {
             let returned = try await findAgain(missing, connection: connection, run: run)
             try await bringUpToDate(
@@ -255,12 +359,14 @@ extension CatalogIndexer {
                 oldestFirst: true
             )
             try checkCanContinue(run)
+            _ = try await matchAcrossLibrary(connection: connection, run: run, pass: pass)
             try currentWriter(for: run).recordScheduledRescan(
                 volumeID: connection.volume.id,
                 at: clock.nowMilliseconds()
             )
         } catch is RescanHashingLimitReached {
             try checkCanContinue(run)
+            _ = try await matchAcrossLibrary(connection: connection, run: run, pass: pass)
             try currentWriter(for: run).recordScheduledRescan(
                 volumeID: connection.volume.id,
                 at: clock.nowMilliseconds()
@@ -412,6 +518,25 @@ extension CatalogIndexer {
         let report: RescanReport
         /// Subfolders that were missing and are listed again.
         var returnedFolders: [Folder] = []
+        /// New item paths created by this scan, for adjusting the report when
+        /// whole-library matching adopts them right away.
+        var addedKeys: Set<String> = []
+        /// Items that became missing in this scan.
+        var newlyMissingIDs: Set<Int64> = []
+    }
+
+    /// How whole-library matching changed identities, for rescan reports.
+    struct MoveMatchSummary {
+        /// Folder that received an adopted identity.
+        var destinationFolderByProvisionalKey: [String: Int64] = [:]
+        /// Folder of an adopted missing item.
+        var originalFolderByItemID: [Int64: Int64] = [:]
+        /// Provisional item IDs adopted or swapped in this match.
+        var matchedProvisionalIDs: Set<Int64> = []
+        /// Swapped labeled items and the folder they left.
+        var swappedOldFolders: [Int64] = []
+        /// Missing candidates whose earlier fingerprint was moved back to own.
+        var movedFromReplacedIDs: Set<Int64> = []
     }
 
     private func rescanFolderContents(
@@ -542,7 +667,7 @@ extension CatalogIndexer {
                         )
                         throw RescanHashingLimitReached()
                     }
-                    pass.countHashAttempt()
+                    pass.countHashAttempt(pathKey: key)
                     let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
                     guard let fingerprint = try await rescanFingerprint(
                         atPath: absolutePath,
@@ -660,100 +785,19 @@ extension CatalogIndexer {
             }
         }
 
-        var matches: [RenameMoveMatch] = []
-        if isHashing, !missingItems.isEmpty {
-            var newPathCandidates: [NewPathCandidate] = []
-            for disk in comparison.listedFiles {
-                let key = disk.path.canonicalKey
-                let existing = existingByKey[key]
-                guard existing == nil || existing?.isProvisional == true else {
-                    continue
-                }
-                let fingerprint: ContentFingerprint?
-                if let computed = diskFingerprints[key] {
-                    fingerprint = computed
-                } else if let existing, existing.isProvisional,
-                          existing.fileSize == disk.fileSize,
-                          existing.modifiedAt == disk.modifiedAt {
-                    // A stopped pass saved this provisional item with its
-                    // fingerprint; compare it without hashing it again.
-                    fingerprint = existing.contentFingerprint
-                } else {
-                    fingerprint = nil
-                }
-                newPathCandidates.append(try NewPathCandidate(
-                    path: disk.path,
-                    fileSize: disk.fileSize,
-                    fingerprint: fingerprint
-                ))
-            }
-            matches = try RenameMoveMatcher.match(
-                missingItems: missingItems.values.map { item in
-                    try MissingMediaCandidate(
-                        itemID: item.id,
-                        fileSize: item.fileSize,
-                        fingerprint: item.contentFingerprint
-                    )
-                },
-                newPaths: newPathCandidates
-            )
-        }
-        var matchedItemByNewKey: [String: MediaItem] = [:]
-        var matchedProvisionalIDByNewKey: [String: Int64] = [:]
-        var matchedItemIDs: Set<Int64> = []
-        for match in matches {
-            guard let item = missingItems[match.itemID] else {
-                throw CatalogError.invalidStoredData
-            }
-            let key = match.newPath.canonicalKey
-            matchedItemByNewKey[key] = item
-            matchedItemIDs.insert(match.itemID)
-            if let existingAtNewPath = existingByKey[key] {
-                guard existingAtNewPath.isProvisional else {
-                    throw CatalogError.invalidStoredData
-                }
-                matchedProvisionalIDByNewKey[key] = existingAtNewPath.id
-            }
-        }
-
+        // Move matching is not done inside one folder. The caller runs it for
+        // the whole library at the start and end of a scheduled pass, or
+        // around a single-folder scheduled rescan.
+        var addedKeys: Set<String> = []
         var drafts: [MediaItemDraft] = []
         drafts.reserveCapacity(min(batchSize, 1024))
-        var adoptions: [RenameMoveAdoption] = []
-        adoptions.reserveCapacity(matches.count)
         var added = 0
         var updated = 0
-        var adopted = 0
+        let adopted = 0
         for disk in comparison.listedFiles {
             try checkCanContinue(run)
             let key = disk.path.canonicalKey
             let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
-            if let matched = matchedItemByNewKey[key] {
-                let resolved = try await resolveMedia(
-                    entryName: disk.entry.name,
-                    absolutePath: absolutePath,
-                    folder: folder,
-                    connection: connection
-                )
-                let candidate = try MediaItem(
-                    id: matched.id,
-                    volumeID: matched.volumeID,
-                    folderID: folder.id,
-                    kind: resolved.kind,
-                    path: disk.path,
-                    metadata: resolved.metadata,
-                    fileSize: disk.fileSize,
-                    modifiedAt: disk.modifiedAt,
-                    dateAdded: matched.dateAdded,
-                    contentFingerprint: matched.contentFingerprint,
-                    otherName: disk.otherName
-                )
-                adoptions.append(RenameMoveAdoption(
-                    item: candidate,
-                    removeProvisionalID: matchedProvisionalIDByNewKey[key]
-                ))
-                adopted += 1
-                continue
-            }
             if let existing = existingByKey[key] {
                 let changed = existing.isMissing
                     || existing.fileSize != disk.fileSize
@@ -778,6 +822,14 @@ extension CatalogIndexer {
                     }
                 }
                 if let resolved, changed || resolved.kind != .unsupported {
+                    let newFingerprint = diskFingerprints[key]
+                    let replaced = Self.replacedFingerprintForUpdate(
+                        existing: existing,
+                        kind: resolved.kind,
+                        newCaptureDate: Self.captureDate(of: resolved.metadata),
+                        ownFingerprint: newFingerprint ?? (changed ? nil : existing.contentFingerprint),
+                        unchangedFile: !changed
+                    )
                     drafts.append(try MediaItemDraft(
                         volumeID: volume.id,
                         folderID: folder.id,
@@ -787,11 +839,19 @@ extension CatalogIndexer {
                         fileSize: disk.fileSize,
                         modifiedAt: disk.modifiedAt,
                         dateAdded: existing.dateAdded,
-                        contentFingerprint: diskFingerprints[key],
-                        isProvisional: existing.isProvisional && diskFingerprints[key] == nil,
-                        otherName: disk.otherName
+                        contentFingerprint: newFingerprint,
+                        isProvisional: existing.isProvisional
+                            && (newFingerprint == nil || policy == .scheduled),
+                        otherName: disk.otherName,
+                        replacedFingerprint: replaced
                     ))
-                    updated += 1
+                    let restoredSameProvisional = policy == .scheduled
+                        && existing.isProvisional && existing.isMissing
+                        && existing.fileSize == disk.fileSize
+                        && existing.modifiedAt == disk.modifiedAt
+                    if !restoredSameProvisional {
+                        updated += 1
+                    }
                 } else {
                     let isRenamed = !existing.isListed(as: disk.path, otherName: disk.otherName)
                     // Hashed above only if the item still needed it. An item
@@ -808,14 +868,41 @@ extension CatalogIndexer {
                     } else {
                         savedFingerprint = nil
                     }
-                    if isRenamed || clearsProvisional
+                    let replaced = Self.replacedFingerprintForUpdate(
+                        existing: existing,
+                        kind: existing.kind,
+                        newCaptureDate: existing.captureDate,
+                        ownFingerprint: savedFingerprint,
+                        unchangedFile: true
+                    )
+                    if isRenamed || clearsProvisional || replaced != existing.replacedFingerprint
                         || (fingerprint != nil && !savedFingerprintKeys.contains(key)) {
-                        drafts.append(try MediaItemDraft(
-                            unchanged: existing,
-                            path: disk.path,
-                            otherName: disk.otherName,
-                            contentFingerprint: savedFingerprint
-                        ))
+                        if existing.isProvisional, policy == .scheduled {
+                            // Stay provisional until whole-library matching has
+                            // compared it in this pass.
+                            drafts.append(try MediaItemDraft(
+                                volumeID: existing.volumeID,
+                                folderID: existing.folderID,
+                                kind: existing.kind,
+                                path: disk.path,
+                                metadata: existing.metadata,
+                                fileSize: existing.fileSize,
+                                modifiedAt: existing.modifiedAt,
+                                dateAdded: existing.dateAdded,
+                                contentFingerprint: savedFingerprint,
+                                isProvisional: true,
+                                otherName: disk.otherName,
+                                replacedFingerprint: replaced
+                            ))
+                        } else {
+                            drafts.append(try MediaItemDraft(
+                                unchanged: existing,
+                                path: disk.path,
+                                otherName: disk.otherName,
+                                contentFingerprint: savedFingerprint,
+                                replacedFingerprint: replaced
+                            ))
+                        }
                     }
                     if isRenamed {
                         updated += 1
@@ -846,10 +933,14 @@ extension CatalogIndexer {
                     modifiedAt: disk.modifiedAt,
                     dateAdded: dateAdded,
                     contentFingerprint: diskFingerprints[key],
-                    isProvisional: policy == .folderOpen || diskFingerprints[key] == nil,
+                    // Every new non-empty item stays provisional until
+                    // whole-library matching has compared it. Empty files
+                    // are never provisional.
+                    isProvisional: disk.fileSize > 0,
                     otherName: disk.otherName
                 ))
                 added += 1
+                addedKeys.insert(key)
             }
             if drafts.count >= batchSize {
                 try currentWriter(for: run).upsertMediaItems(drafts)
@@ -859,26 +950,70 @@ extension CatalogIndexer {
         if !drafts.isEmpty {
             try currentWriter(for: run).upsertMediaItems(drafts)
         }
-        // Mark absent items missing and reconcile matched renames/moves in one
-        // transaction so a failure cannot leave a matched item half-adopted.
-        // Replaced items became missing with the upserts above.
-        if !confirmedIDs.isEmpty || !adoptions.isEmpty {
+        // Absent items are marked missing in one transaction.
+        if !newlyMissingIDs.isEmpty {
             _ = try currentWriter(for: run).applyRenameMoveAdoptions(
-                markingMissingIDs: confirmedIDs.sorted(),
-                adoptions: adoptions
+                markingMissingIDs: newlyMissingIDs.sorted(),
+                adoptions: []
             )
         }
         let report = RescanReport(
             folderID: folder.id,
             addedItemCount: added,
             updatedItemCount: updated,
-            newlyMissingItemCount: newlyMissingIDs.subtracting(matchedItemIDs).count,
+            newlyMissingItemCount: newlyMissingIDs.count,
             adoptedRenameMoveCount: adopted,
             addedSubfolderCount: addedSubfolders,
             updatedSubfolderCount: updatedSubfolders,
             missingSubfolderCount: gone.folders.count
         )
-        return FolderRescan(report: report, returnedFolders: returnedFolders)
+        return FolderRescan(
+            report: report,
+            returnedFolders: returnedFolders,
+            addedKeys: addedKeys,
+            newlyMissingIDs: newlyMissingIDs
+        )
+    }
+
+    /// The capture date stored in technical metadata, or nil when unavailable.
+    static func captureDate(of metadata: TechnicalMetadata) -> Int64? {
+        switch metadata {
+        case .photo(let photo): return photo.captureDate
+        case .video(let video): return video.captureDate
+        case .unsupported: return nil
+        }
+    }
+
+    /// Decides whether an updated item remembers its earlier fingerprint.
+    ///
+    /// A labeled item whose file changed to another capture date may be a
+    /// different photo under a repeated camera name, so the earlier
+    /// fingerprint is kept. Its first earlier fingerprint stays through
+    /// several replacements. When the item's own file has that fingerprint
+    /// again, the memory is forgotten (decision 0017).
+    static func replacedFingerprintForUpdate(
+        existing: MediaItem,
+        kind: MediaKind,
+        newCaptureDate: Int64?,
+        ownFingerprint: ContentFingerprint?,
+        unchangedFile: Bool
+    ) -> ContentFingerprint? {
+        var replaced = existing.replacedFingerprint
+        if !unchangedFile,
+           !existing.isMissing,
+           existing.colorLabel != nil,
+           existing.kind == kind,
+           let oldCapture = existing.captureDate,
+           let newCapture = newCaptureDate,
+           oldCapture != newCapture,
+           let oldFingerprint = existing.contentFingerprint,
+           replaced == nil {
+            replaced = oldFingerprint
+        }
+        if let replaced, let ownFingerprint, ownFingerprint == replaced {
+            return nil
+        }
+        return replaced
     }
 
     /// Writes fingerprints for items whose file didn't change in one batch.

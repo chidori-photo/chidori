@@ -63,7 +63,11 @@ extension CatalogDatabase {
                 }
                 for item in updated {
                     try db.execute(
-                        sql: "UPDATE media_items SET color_label = ? WHERE id = ?",
+                        sql: """
+                            UPDATE media_items
+                            SET color_label = ?, replaced_size = NULL, replaced_hash = NULL
+                            WHERE id = ?
+                            """,
                         arguments: [label?.rawValue, item.id]
                     )
                 }

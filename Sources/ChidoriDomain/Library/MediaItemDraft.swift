@@ -20,6 +20,8 @@ public struct MediaItemDraft: Hashable, Sendable {
     public let isProvisional: Bool
     /// A second name for this file in the listing, if there was one.
     public let otherName: String?
+    /// The earlier fingerprint of a labeled photo that another photo replaced.
+    public let replacedFingerprint: ContentFingerprint?
 
     public init(
         volumeID: Int64,
@@ -32,7 +34,8 @@ public struct MediaItemDraft: Hashable, Sendable {
         dateAdded: Int64,
         contentFingerprint: ContentFingerprint? = nil,
         isProvisional: Bool = false,
-        otherName: String? = nil
+        otherName: String? = nil,
+        replacedFingerprint: ContentFingerprint? = nil
     ) throws {
         guard volumeID > 0, folderID > 0, fileSize >= 0 else {
             throw CatalogError.invalidMediaItem
@@ -58,6 +61,7 @@ public struct MediaItemDraft: Hashable, Sendable {
         self.contentFingerprint = contentFingerprint
         self.isProvisional = isProvisional
         self.otherName = otherName
+        self.replacedFingerprint = replacedFingerprint
     }
 
     /// Describes an item whose file didn't change, but whose name is spelled
@@ -79,7 +83,33 @@ public struct MediaItemDraft: Hashable, Sendable {
             dateAdded: item.dateAdded,
             contentFingerprint: contentFingerprint,
             isProvisional: item.isProvisional && contentFingerprint == nil,
-            otherName: otherName
+            otherName: otherName,
+            replacedFingerprint: item.replacedFingerprint
+        )
+    }
+
+    /// The same, with an explicit earlier fingerprint, for example to forget
+    /// one when the item's own file has that fingerprint again.
+    public init(
+        unchanged item: MediaItem,
+        path: RelativePath,
+        otherName: String?,
+        contentFingerprint: ContentFingerprint? = nil,
+        replacedFingerprint: ContentFingerprint?
+    ) throws {
+        try self.init(
+            volumeID: item.volumeID,
+            folderID: item.folderID,
+            kind: item.kind,
+            path: path,
+            metadata: item.metadata,
+            fileSize: item.fileSize,
+            modifiedAt: item.modifiedAt,
+            dateAdded: item.dateAdded,
+            contentFingerprint: contentFingerprint,
+            isProvisional: item.isProvisional && contentFingerprint == nil,
+            otherName: otherName,
+            replacedFingerprint: replacedFingerprint
         )
     }
 

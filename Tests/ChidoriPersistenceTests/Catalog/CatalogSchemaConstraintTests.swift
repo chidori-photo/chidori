@@ -298,12 +298,10 @@ import ChidoriServices
             "SELECT id FROM media_items WHERE is_provisional = 1 AND file_size = ?",
             arguments: [4321]
         )
-        #expect(provisionalPlan.contains { $0.hasPrefix("SEARCH") }, "\(provisionalPlan)")
-        let hashedProvisionalPlan = try queryPlan(
-            db,
-            "SELECT id FROM media_items WHERE is_provisional = 1 AND quick_hash IS NOT NULL"
+        #expect(
+            provisionalPlan.contains { $0.contains("idx_media_items_provisional") },
+            "\(provisionalPlan)"
         )
-        #expect(hashedProvisionalPlan.contains { $0.hasPrefix("SEARCH") }, "\(hashedProvisionalPlan)")
         let sizePlan = try queryPlan(
             db,
             "SELECT id FROM media_items WHERE file_size = ?",

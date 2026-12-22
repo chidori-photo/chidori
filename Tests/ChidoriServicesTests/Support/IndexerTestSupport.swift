@@ -180,15 +180,21 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
     /// Finds what the parent's listing shows, unless listing the path itself
     /// says that it is gone.
     func entryKind(atPath path: String) throws -> FileEntryKind? {
+        try entry(atPath: path)?.kind
+    }
+
+    func entry(atPath path: String) throws -> FileEntry? {
         lock.withLock {
             switch failures[path] {
             case .notFound: return nil
-            case .notDirectory: return .regularFile
+            case .notDirectory:
+                let name = String(path.split(separator: "/").last ?? "")
+                return FileEntry(name: name, kind: .regularFile)
             default: break
             }
             let slash = path.lastIndex(of: "/") ?? path.startIndex
             let name = path[path.index(after: slash)...]
-            return entries[String(path[..<slash])]?.first { $0.name == name }?.kind
+            return entries[String(path[..<slash])]?.first { $0.name == name }
         }
     }
 
@@ -443,6 +449,13 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         )
     }
 
+    func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws {
+        try base.swapReplacedMediaItems(
+            oldItemID: oldItemID,
+            provisionalItemID: provisionalItemID
+        )
+    }
+
     func markFolderStale(folderID: Int64) throws -> Folder {
         try base.markFolderStale(folderID: folderID)
     }
@@ -524,6 +537,18 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
 
     func activeIndexJob() throws -> IndexJob? {
         try base.activeIndexJob()
+    }
+
+    func mediaItems(fileSize: Int64) throws -> [MediaItem] {
+        try base.mediaItems(fileSize: fileSize)
+    }
+
+    func provisionalMediaItems() throws -> [MediaItem] {
+        try base.provisionalMediaItems()
+    }
+
+    func mediaItems(withReplacedFingerprint fingerprint: ContentFingerprint) throws -> [MediaItem] {
+        try base.mediaItems(withReplacedFingerprint: fingerprint)
     }
 }
 

@@ -340,6 +340,36 @@ func inboxRefillKeepsLabelsWithOldPhotos(inboxFirst: Bool) async throws {
     #expect(try library.missingPaths().isEmpty)
 }
 
+@Test func matchingWaitsForAnotherSameSizeProvisionalItemToBeHashed() async throws {
+    let library = try MoveLibrary()
+    let nas = library.nas
+    nas.addFolders("Library/Src", "Library/Dst", "Library/Third")
+    nas.addFile("Library/Src/a.jpg", content: "a")
+    try await library.indexEverything()
+    try await library.rescanAll()
+    try library.label("Library/Src/a.jpg", .red)
+    let original = try library.item("Library/Src/a.jpg")
+
+    nas.move("Library/Src/a.jpg", to: "Library/Dst/a.jpg")
+    _ = try await library.rescan("Library/Src")
+    nas.addFile("Library/Third/other.jpg", size: 100, content: "z")
+    _ = try await library.rescan("Library/Third", policy: .folderOpen)
+    _ = try await library.rescan("Library/Dst", policy: .scheduled)
+
+    // Third's provisional item has the same size and is still without a
+    // fingerprint, so Dst's item must wait before taking the identity.
+    #expect(try library.item("Library/Dst/a.jpg").isProvisional)
+    #expect(try library.item("Library/Src/a.jpg").isMissing)
+
+    _ = try await library.rescan("Library/Third", policy: .scheduled)
+
+    let moved = try library.item("Library/Dst/a.jpg")
+    #expect(moved.id == original.id)
+    #expect(moved.colorLabel == .red)
+    #expect(!moved.isProvisional)
+    #expect(try library.items("Library/Src/a.jpg").isEmpty)
+}
+
 @Test func stoppedPassFinishesMoveMatchingOnNextPass() async throws {
     let nas = FakeNAS()
     let clock = AdjustableClock()

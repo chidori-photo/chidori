@@ -109,7 +109,9 @@ private func expectNewestAndSound(_ db: Database) throws {
         INSERT INTO index_job_folders (job_id, folder_id) VALUES (1, 2), (1, 5), (1, 6);
         """)
     defer { old.remove() }
-    let changed: Set = ["subfolders_known", "random_key"]
+    let changed: Set = [
+        "subfolders_known", "random_key", "replaced_size", "replaced_hash",
+    ]
     let before = try old.read { try contents($0, without: changed) }
 
     let catalog = try CatalogDatabase(path: old.path)
@@ -163,7 +165,7 @@ private let contentOfRelease4 = """
 private func expectUpgrade(of old: OldCatalog, keeping before: [String]) throws {
     let catalog = try CatalogDatabase(path: old.path)
     try catalog.read { (db: Database) throws in
-        #expect(try contents(db) == before)
+        #expect(try contents(db, without: ["replaced_size", "replaced_hash"]) == before)
         try expectNewestAndSound(db)
     }
     #expect(try catalog.mediaItems(ids: [1, 2, 3, 5, 8]).map(\.colorLabel) == [.red, .purple, nil, .yellow, .blue])
@@ -173,7 +175,7 @@ private func expectUpgrade(of old: OldCatalog, keeping before: [String]) throws 
 @Test func aCatalogOfRelease4KeepsEverythingButTheOldRandomOrder() throws {
     let old = try OldCatalog(catalogNumber: 2, content: contentOfRelease4)
     defer { old.remove() }
-    let before = try old.read { try contents($0, without: ["random_key"]) }
+    let before = try old.read { try contents($0, without: ["random_key", "replaced_size", "replaced_hash"]) }
 
     try expectUpgrade(of: old, keeping: before)
 }
@@ -199,7 +201,7 @@ private func expectUpgrade(of old: OldCatalog, keeping before: [String]) throws 
     try change("DELETE FROM index_job_folders WHERE folder_id = 99")
     #expect(try old.read(RecordedCatalogs.record) == RecordedCatalogs.sql(catalogNumber: 2))
     #expect(try old.read { try contents($0) } == before)
-    try expectUpgrade(of: old, keeping: old.read { try contents($0, without: ["random_key"]) })
+    try expectUpgrade(of: old, keeping: old.read { try contents($0, without: ["random_key", "replaced_size", "replaced_hash"]) })
 }
 
 /// Copies the catalog's files right before every commit, as a crash at that
@@ -227,6 +229,7 @@ private final class CrashCopies: TransactionObserver {
     let old = try OldCatalog(catalogNumber: 2, content: contentOfRelease4)
     defer { old.remove() }
     let before = try old.read { try contents($0) }
+    let beforeWithoutRandomKey = try old.read { try contents($0, without: ["random_key"]) }
     // Like the app, with a write-ahead log. A tiny page cache makes SQLite write
     // changed pages to it before the commit.
     let pool = try DatabasePool(path: old.path)
@@ -246,8 +249,19 @@ private final class CrashCopies: TransactionObserver {
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))
         #expect(log.count > 100_000)
-        #expect(try copy.read(RecordedCatalogs.record) == RecordedCatalogs.sql(catalogNumber: 2))
-        #expect(try copy.read { try contents($0) } == before)
-        try expectUpgrade(of: copy, keeping: copy.read { try contents($0, without: ["random_key"]) })
+        let recorded = try copy.read(RecordedCatalogs.record)
+        let atCatalog2 = try RecordedCatalogs.sql(catalogNumber: 2)
+        let atCatalog3 = try RecordedCatalogs.sql(catalogNumber: 3)
+        if recorded == atCatalog2 {
+            #expect(try copy.read { try contents($0) } == before)
+        } else {
+            // The crash came after the random-key removal was committed and
+            // before the newest migration, so the catalog is at catalog 3.
+            #expect(recorded == atCatalog3)
+            #expect(try copy.read { try contents($0) } == beforeWithoutRandomKey)
+        }
+        try expectUpgrade(of: copy, keeping: copy.read {
+            try contents($0, without: ["random_key", "replaced_size", "replaced_hash"])
+        })
     }
 }

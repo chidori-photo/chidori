@@ -57,4 +57,18 @@ public protocol FileSystem: Sendable {
     /// means that it is gone if the connection check passes before and after
     /// (decision 0016). Every other failure throws.
     func entryKind(atPath path: String) throws -> FileEntryKind?
+
+    /// Looks up one name with its size and modification time, or nil if
+    /// nothing is there. A symlink isn't followed. The default asks only for
+    /// the kind, which is enough for callers that don't compare file details.
+    func entry(atPath path: String) throws -> FileEntry?
+}
+
+public extension FileSystem {
+    func entry(atPath path: String) throws -> FileEntry? {
+        guard let kind = try entryKind(atPath: path) else {
+            return nil
+        }
+        return FileEntry(name: String(path.split(separator: "/").last ?? ""), kind: kind)
+    }
 }

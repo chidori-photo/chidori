@@ -371,6 +371,9 @@ struct StalledReadTests {
         check: UncachedReadResult
     ) async throws {
         try addFolders(["A", "B"])
+        // Another size, so the provisional item in B doesn't make matching wait
+        // for it while A is checked alone.
+        fileSystem.set(absolute("Library/B"), [file("photo.jpg", size: 200)])
         _ = try queueEverything(catalog)
         _ = try await makeIndexer(decoder: TestDecoder()).runNextJob()
         let folderA = try folder("A")
