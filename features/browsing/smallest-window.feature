@@ -1,0 +1,39 @@
+Feature: Browse photos in a small window
+  The photos keep most of the window, however small it is. The controls around
+  them take little space, stay readable and don't move while I browse.
+
+  @ui
+  Scenario: The smallest window shows a full row of photos
+    Given the window is as small as it gets and thumbnails have their default size
+    When I open a folder with photos
+    Then I see at least one full row of thumbnails
+    And I still do while the status bar tells me about a problem
+    And I still do when the folder is stale or couldn't be read this time
+
+  @ui
+  Scenario: The filmstrip makes room for the photos in a short window
+    Given a photo is selected
+    When I make the window too short for a row of photos and the filmstrip
+    Then the filmstrip is hidden and the photos take its place
+    When I make the window taller again
+    Then the filmstrip is back and shows the selected photo
+
+  @ui
+  Scenario: Titles of buttons are readable in the narrowest window
+    Given the window is as small as it gets
+    When I look at the buttons for the folder and the selected photo
+    Then no title is cut off, also with the longest color label and sort order
+    And I can still do everything that I can do in a wide window
+
+  @ui
+  Scenario: Nothing moves when I select a photo
+    Given a folder with photos and videos is open
+    When I select a photo or a video, or deselect it
+    Then the photos and the thumbnail size slider stay where they are
+
+  @ui
+  Scenario: The folder pane keeps the width I give it
+    When I open chidori
+    Then the folder pane leaves most of the window to the photos
+    When I drag its edge and then resize the window
+    Then the pane keeps the width I gave it
