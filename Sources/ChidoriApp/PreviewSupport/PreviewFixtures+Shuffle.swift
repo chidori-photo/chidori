@@ -3,6 +3,24 @@ import SwiftUI
 import ChidoriDomain
 
 extension PreviewFixtures {
+    /// The Photos folder with its subfolders in random order. The order is made up
+    /// here, because previews can't wait for an ordering session.
+    @MainActor
+    static func makeShuffledModel() -> AppModel {
+        let model = makeModel(includePartialFolders: false)
+        model.folderSortOrder = .random
+        model.shuffleSettings = BuiltInShufflePreset.balancedFolders.settings
+        if let contents = model.folderContents,
+           let snapshot = try? MediaIDSnapshot(
+               population: Population(folderID: contents.folder.id, includesSubfolders: true),
+               itemIDs: contents.snapshot.itemIDs.reversed()
+           ) {
+            model.folderContents = OpenFolderContents(
+                folder: contents.folder, snapshot: snapshot, loadedItems: contents.loadedItems)
+        }
+        return model
+    }
+
     // `!` can't fail here, because both numbers are in range.
     static let shuffleStrength = ShuffleStrength(0.3)!
     static let shuffleRunLimit = ShuffleRunLimit(3)!

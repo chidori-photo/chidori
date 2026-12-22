@@ -110,7 +110,7 @@ struct FolderContentsView: View {
                     if contents.folder.isMissing {
                         missingNotice
                     } else {
-                        stateNotice(contents.folder)
+                        stateNotice(contents)
                         activeJobNotice(for: contents.folder.indexState)
                     }
                     if Self.showsItems(of: contents) {
@@ -138,11 +138,19 @@ struct FolderContentsView: View {
     }
 
     /// A folder that was never indexed isn't shown as an empty one, and neither
-    /// is a missing one that has no items.
+    /// is a missing one that has no items. It may still show items of subfolders.
     static func showsItems(of contents: OpenFolderContents) -> Bool {
-        contents.folder.isMissing
-            ? !contents.snapshot.isEmpty
-            : contents.folder.indexState != .notIndexed
+        if contents.folder.isMissing || showsOnlySubfolders(contents) {
+            return !contents.snapshot.isEmpty
+        }
+        return contents.folder.indexState != .notIndexed
+    }
+
+    /// Whether the folder isn't indexed itself, but items of its subfolders are shown.
+    static func showsOnlySubfolders(_ contents: OpenFolderContents) -> Bool {
+        contents.folder.indexState == .notIndexed
+            && contents.snapshot.population.includesSubfolders
+            && !contents.snapshot.isEmpty
     }
 
     /// Indexing reads the folder on the NAS, so a missing one can't be indexed.
@@ -219,6 +227,11 @@ struct FolderContentsView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                if contents.snapshot.population.includesSubfolders {
+                    Label(ShuffleText.includesSubfolders, systemImage: "folder")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer()
             Text(LibrarySummaryText.folderStateText(contents.folder))
@@ -285,10 +298,12 @@ struct FolderContentsView: View {
     }
 
     @ViewBuilder
-    private func stateNotice(_ folder: Folder) -> some View {
+    private func stateNotice(_ contents: OpenFolderContents) -> some View {
+        let folder = contents.folder
         switch folder.indexState {
         case .notIndexed:
-            Text(LibrarySummaryText.notIndexedText(isRoot: folder.isRoot))
+            Text(LibrarySummaryText.notIndexedText(
+                isRoot: folder.isRoot, showsSubfolders: Self.showsOnlySubfolders(contents)))
                 .font(.callout)
                 .padding(16)
         case .stale:
@@ -310,20 +325,25 @@ struct FolderContentsView: View {
 
     @ViewBuilder
     private func itemList(_ contents: OpenFolderContents) -> some View {
+        let includesSubfolders = contents.snapshot.population.includesSubfolders
         if contents.snapshot.isEmpty {
-            Text(contents.folder.indexState == .indexed
-                ? "No supported media items in this folder."
-                : "No items indexed yet.")
+            let message = contents.folder.indexState != .indexed
+                ? "No items indexed yet."
+                : includesSubfolders
+                    ? "No supported media items in this folder or its indexed subfolders."
+                    : "No supported media items in this folder."
+            Text(message)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(16)
-                .accessibilityLabel(contents.folder.indexState == .indexed
-                    ? "No supported media items in this folder."
-                    : "No items indexed yet.")
+                .accessibilityLabel(message)
         } else {
             VStack(spacing: 0) {
                 if let selected = selectedItem(in: contents) {
-                    selectedItemLabelBar(selected)
+                    selectedItemLabelBar(
+                        selected,
+                        subfolder: includesSubfolders
+                            ? ShuffleText.subfolder(of: selected, in: contents.folder) : nil)
                     Divider()
                 }
                 thumbnailSizeControl
@@ -335,7 +355,8 @@ struct FolderContentsView: View {
                     snapshotRevision: model.folderSnapshotRevision,
                     loadedItems: contents.loadedItems,
                     unavailableItemIDs: model.unavailableItemIDs,
-                    accessibilityLabel: "Items in \(contents.folder.displayName)",
+                    accessibilityLabel: "Items in \(contents.folder.displayName)"
+                        + (includesSubfolders ? " and its subfolders" : ""),
                     selectedItemID: model.selectedItemID,
                     layout: .grid,
                     thumbnailSize: model.thumbnailSize,
@@ -367,13 +388,22 @@ struct FolderContentsView: View {
         return contents.loadedItems[selectedItemID]
     }
 
-    private func selectedItemLabelBar(_ item: MediaItem) -> some View {
+    private func selectedItemLabelBar(_ item: MediaItem, subfolder: String?) -> some View {
         HStack(spacing: 8) {
             Text(item.displayName)
                 .font(.callout)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .foregroundStyle(.secondary)
+            if let subfolder {
+                Label(subfolder, systemImage: "folder")
+                    .font(.callout)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .foregroundStyle(.secondary)
+                    .help(item.path.displayPath)
+                    .accessibilityLabel("In subfolder \(subfolder)")
+            }
             Spacer()
             Button("Quick Look") {
                 Task { await model.performMediaItemAction(.quickLook, forItemID: item.id) }
@@ -440,6 +470,14 @@ struct FolderContentsView: View {
 #Preview("Folder contents") {
     FolderContentsView(
         model: PreviewFixtures.makeModel(includePartialFolders: false),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: false)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Random order with subfolders") {
+    FolderContentsView(
+        model: PreviewFixtures.makeShuffledModel(),
         snapshot: PreviewFixtures.snapshot(includePartialFolders: false)
     )
     .frame(width: 1000, height: 720)

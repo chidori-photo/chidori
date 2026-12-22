@@ -68,7 +68,15 @@ enum ShuffleText {
         }
     }
 
-    static func subfolder(of item: MediaItem, in folder: Folder) -> String? { nil }
+    static let includesSubfolders = "Includes photos from subfolders"
+
+    /// Where a photo is, as seen from the open folder, or nil if it is directly in
+    /// it. Without this, photos from different folders would look alike.
+    static func subfolder(of item: MediaItem, in folder: Folder) -> String? {
+        let path = item.path.displayPath.split(separator: "/")
+        let folders = path.dropLast().dropFirst(folder.path.displayPath.split(separator: "/").count)
+        return folders.isEmpty ? nil : folders.joined(separator: "/")
+    }
 
     static let strengthExplanation =
         "0% treats all photos alike. 100% gives every group the same chance each time."
