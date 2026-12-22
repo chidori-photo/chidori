@@ -1,0 +1,128 @@
+# 0019: Shuffle strategies and ordering sessions
+
+- **Status:** Accepted — 2026-12-22. Being built in phases ([plan](../plans/shuffle.md)); until phase 5 lands, decision 0008 describes the app.
+- **Date:** 2026-12-22
+- **Decides:** how random order can balance groups of photos, how an order is reproduced, and when it changes. Replaces the stored random order of [decision 0008](0008-random-order.md) once phase 5 of [the plan](../plans/shuffle.md) lands; the stored keys stay for the connection check only.
+
+## Context
+
+- The browser shows the items directly in one folder. Grouping by folder needs a population that spans folders.
+- The catalog knows each item's folder, capture date, color label and kind. It has no keywords, ratings, collections or camera data.
+- An open folder is read again every 400 ms while it is being indexed.
+- Every item has a stored random key. Reshuffling rewrites the key of every item in the folder, which doesn't scale to a view of the whole library.
+
+## Decision
+
+### 1. Four separate questions
+
+| Question | Answered by |
+|---|---|
+| Which items? | The population: the items the catalog has in a folder, or in the folder and everything below it |
+| Grouped how? | The grouping criterion |
+| Ordered how? | The shuffle strategy |
+| Until when? | The ordering session |
+
+The strategies are pure functions in `ChidoriDomain`. They receive item IDs and a group for each, and know nothing about folders, the catalog or the browser.
+
+**Missing items** aren't shuffled in. They follow at the end, shuffled among themselves, so that a renamed folder's old entries don't fill the first screen with empty tiles.
+
+### 2. Strategies
+
+`N` is the number of items, `G` the number of groups and `D` the depth of the hierarchy.
+
+| Strategy | What it does | Time |
+|---|---|---|
+| Uniform (default) | Fisher–Yates; with an ideal random source, every order is equally likely | O(N) |
+| Stratified | Rounds: one random item from every group that isn't exhausted, with the groups in a new random order each round | O(N) |
+| Weighted | Picks a group with weight `remaining ^ (1 - strength)`, then one of its items at random | O(N log G) |
+| Distributed | Spreads each group over the whole order | O(N log N) |
+| Hierarchical | Stratified at every level of a folder tree | O(N · D) |
+
+All need O(N + G) memory. The times for stratified and hierarchical hold because an exhausted group leaves the list that is shuffled for each round.
+
+- **Equal early representation isn't equal probability.** Stratified guarantees one item per group and round. Weighted with strength 1 only gives every group the same chance at each pick. Distributed guarantees neither: a small group may first appear late.
+- **Weighted:** weights are integers, because sums of fractions drift after many changes: the remaining count at strength 0, 1 at strength 1, and otherwise the formula times 2²⁰, rounded, but at least 1. An exhausted group weighs 0. A Fenwick tree holds the weights, so a pick doesn't visit every group.
+- **Distributed:** item `k` of a group with `n` items, already shuffled, gets the position `(k + u) / n`, with `u` random in `0..<1` and drawn again for each item. Sorting by position gives the order; ties go by the group's place in canonical order, then by `k`. On this scale any two neighbors in a group are less than `2 / n` apart, and no stretch of length `1 / n` holds more than two. The place in the final order follows that scale only approximately.
+- **Hierarchical:** the branches of a folder are its subfolders plus, if it has any, its own items as one more branch. Each level runs its own rounds over the branches that aren't exhausted. Branches without eligible items don't take part. The tree starts at the open folder.
+
+### 3. Grouping criteria
+
+| Criterion | Groups | Without a value |
+|---|---|---|
+| Folder | Each folder on its own, or each top-level branch below the open folder | Can't happen |
+| Capture year, month or day | From the local capture time | "No date" |
+| Color label | The five labels | "No label" |
+| Kind | Photo, video, unsupported | Can't happen |
+
+Items without a value form a group of their own, so they are never left out. Hierarchical shuffle always uses the folder tree. For the top-level grouping, the open folder's own items are one group.
+
+Ratings, keywords, collections and camera data are added with the features that bring them. A new criterion supplies a group per item and changes no strategy.
+
+**Overlapping groups.** Folder, date, label and kind each give an item exactly one group. Keywords and collections won't. The rule for them is **exclusive assignment**: an item with several groups counts for one of them, chosen at random from the seed, so that no group is favored by its place in a list. Only that group counts the item, so an overlapping group may look underrepresented.
+
+### 4. Limit on runs
+
+An optional limit prefers no more than `L` consecutive items from the same group. For a hierarchical shuffle, that is the item's own folder.
+
+- It follows the strategy's order and takes the next item of another group when the limit is reached.
+- It also looks at what is left. With `m` items in the largest remaining group and `r` in all others, it takes from the largest group while `m > L · r`. Otherwise the others would be used up early and the order would end in one long run.
+- If the limit can't be held, it becomes `⌈m / (r + 1)⌉`.
+- It never drops or repeats an item, and takes O(log G) per item.
+
+It isn't offered for uniform shuffle, because the result would no longer be uniform, and it weakens the guarantees of the other strategies: a round may overlap the next one.
+
+### 5. Reproducibility
+
+- The same item IDs, groups, configuration, seed and **algorithm version** give the same order. The order in which the catalog returns items or groups doesn't matter: items are sorted by ID and groups by their key first.
+- Randomness comes from the existing `SplitMix64`. Numbers in a range are drawn without modulo bias. Neither Swift's `Hasher` nor the order of a `Set` or `Dictionary` is used.
+- This holds across launches on one Mac. For a weighted strength between 0 and 1, `pow` may round differently in another version of macOS. After the catalog is rebuilt, items have new IDs, so the order changes.
+- A change that alters any result raises the algorithm version. Only the current version is implemented; an order saved with an older one is made anew with the same seed.
+- With other items, the same seed gives another order.
+
+### 6. Ordering sessions
+
+A session is one established order with its population, configuration and seed.
+
+| Event | Effect |
+|---|---|
+| Scrolling, loading details, thumbnails | None |
+| Reshuffle | New seed, new session |
+| Other strategy, criterion, strength or run limit | New session, same seed |
+| Subfolders shown or hidden | New session, same seed |
+| Items added while the view is open | They follow at the end, shuffled uniformly among themselves |
+| Items that leave the population while the view is open | They disappear; the others stay in order |
+| An item's date, label, missing state or folder changes within the population | None |
+| Indexing of a folder in the population ends | Computed once more from the seed, if items were added |
+| The view is opened again | Computed again from the seed: unchanged items give the same order, otherwise everything is balanced again |
+
+New items go to the end so that the photos in view don't jump while indexing adds more. The end of indexing is the exception: an order that started with the first few hundred photos would otherwise follow the order of indexing.
+
+- **A refresh never starts a session.** It only adds and removes items. If the first order is still being computed, it waits for that. So polling every 400 ms can't keep a slow computation from finishing.
+- The whole order is computed once, off the main thread, and paging reads from it. A newer request cancels an older one, whose result is dropped.
+- **Seeds:** each folder has its own, so reshuffling one leaves the others alone. The catalog stores the seed of a folder that was reshuffled; the others derive theirs from the folder's ID.
+- **Configuration:** one for the app, like the sort order today, with named presets. Both are kept in the settings as versioned JSON. An unreadable one falls back to uniform.
+
+### 7. Stored random keys no longer order anything
+
+Uniform shuffle replaces `random_key` for ordering, so a reshuffle stores one seed instead of rewriting every item, and the index for random order in a folder goes away.
+
+The key and its library-wide index stay for the connection check (decision 0016), which has to pick a random known file. A random ID wouldn't do: the items of one folder have neighboring IDs, so several tries could all lead to the same file.
+
+### 8. Subfolders belong to the shuffle settings
+
+Showing the photos of all subfolders is offered with random order only. Filename and date order across folders would need their own rules and indexes, and nobody has asked for them.
+
+## What this gives up
+
+- **A date or label changed while a view is open** doesn't move the item until the view is opened again.
+- **Reopening a folder that gained photos** changes the whole order, where stored keys only inserted the new ones.
+- **A renamed folder counts as a new one,** so its order changes and a seed chosen for it is lost.
+- **Balancing is only as good as the metadata.** A camera with a wrong clock makes a wrong year.
+
+## Alternatives not chosen
+
+- **Computing pages lazily.** Weighted and hierarchical shuffles depend on every earlier pick, so a page in the middle would need them all anyway.
+- **Saving every order in the catalog.** Seed and configuration are enough, and one order of the whole library is millions of rows.
+- **Shuffling again whenever the population changes.** The grid would change every 400 ms during indexing.
+- **Keeping stored keys for uniform and computing the rest.** Two mechanisms for one menu, with different rules for new photos and reshuffling.
+- **Shared credit or deficit-based membership.** Nothing in the catalog overlaps yet.
