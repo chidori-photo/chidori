@@ -245,6 +245,41 @@ enum PreviewFixtures {
         }
     }
 
+    /// A disconnect interrupted indexing and the volume is already back.
+    @MainActor
+    static func makeDisconnectedModel() -> AppModel {
+        do {
+            let environment = try makeEnvironment(includePartialFolders: true)
+            let model = try makeModel(using: environment, selection: .photos)
+            guard let snapshot = model.currentSnapshot, let root = snapshot.rootFolder else {
+                throw PreviewFixtureError.missingFolder("Photos")
+            }
+            let interrupted = LibrarySnapshot(
+                rootFolder: root,
+                coverage: try IndexCoverage(
+                    rootID: root.id,
+                    indexedFolderCount: 2,
+                    indexingFolderCount: 0,
+                    staleFolderCount: 2,
+                    notIndexedFolderCount: 1,
+                    activeJob: IndexJob(
+                        id: 1,
+                        rootID: root.id,
+                        scope: .everything,
+                        status: .interrupted
+                    )
+                ),
+                volumeStatus: snapshot.volumeStatus
+            )
+            model.currentSnapshot = interrupted
+            model.libraryState = .ready(interrupted)
+            model.indexingError = .volumeDisconnected
+            return model
+        } catch {
+            return makeFailureModel()
+        }
+    }
+
     static func snapshot(includePartialFolders: Bool = true) -> LibrarySnapshot {
         do {
             let environment = try makeEnvironment(includePartialFolders: includePartialFolders)

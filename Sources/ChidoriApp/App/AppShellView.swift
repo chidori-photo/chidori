@@ -329,11 +329,21 @@ private struct LibrarySummaryPane: View {
                     .accessibilityLabel(error.userMessage)
             }
             if let indexingError = model.indexingError {
-                Text(indexingError.userMessage)
-                    .font(.callout)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: 560, alignment: .leading)
-                    .accessibilityLabel(indexingError.userMessage)
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(indexingError.userMessage)
+                        .font(.callout)
+                        .multilineTextAlignment(.leading)
+                        .accessibilityLabel(indexingError.userMessage)
+                    Button("Dismiss") {
+                        model.dismissIndexingError()
+                    }
+                    // `.cancelAction` is the Escape key. Tab reaches buttons
+                    // only when Keyboard Navigation is on in System Settings.
+                    .keyboardShortcut(.cancelAction)
+                    .help("Dismiss this message (Esc)")
+                    .accessibilityLabel("Dismiss Indexing Message")
+                }
+                .frame(maxWidth: 560, alignment: .leading)
             }
             if let rescanError = model.rescanError {
                 Text(rescanError.userMessage)
@@ -468,5 +478,9 @@ private struct LibrarySummaryPane: View {
 
 #Preview("Indexing in progress") {
     AppShellView(model: PreviewFixtures.makeIndexingModel())
+}
+
+#Preview("Indexing stopped by a disconnect") {
+    AppShellView(model: PreviewFixtures.makeDisconnectedModel())
 }
 #endif
