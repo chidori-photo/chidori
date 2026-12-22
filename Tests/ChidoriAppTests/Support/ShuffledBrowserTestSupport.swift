@@ -15,6 +15,7 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
     private var held = 0
     private var orders = 0
     private var failure: (any Error)?
+    private var failuresLeft = 0
 
     init(base: any ShuffleCatalog) {
         self.base = base
@@ -34,8 +35,21 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
 
     func release() { hold() }
 
+    /// Makes orders fail, but not forever: if the app tried again without end, the
+    /// test would never finish and fill the memory. This way it goes on and fails.
     func setOrderFailure(_ error: (any Error)?) {
-        lock.withLock { failure = error }
+        lock.withLock {
+            failure = error
+            failuresLeft = 20
+        }
+    }
+
+    private func nextFailure() -> (any Error)? {
+        lock.withLock {
+            guard failuresLeft > 0 else { return nil }
+            failuresLeft -= 1
+            return failure
+        }
     }
 
     private func wait(
@@ -43,11 +57,15 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
     ) throws {
         lock.withLock { held += 1 }
         defer { lock.withLock { held -= 1 } }
-        // A forgotten release makes the test fail instead of hanging it.
+        // A forgotten release makes the test fail instead of hanging it. It also
+        // ends the hold, so that an app that tries again without end gets its order.
         let deadline = ContinuousClock.now + .seconds(20)
         while isHeld() {
             try checkCancellation()
-            guard ContinuousClock.now < deadline else { throw UnexpectedFailure() }
+            guard ContinuousClock.now < deadline else {
+                release()
+                throw UnexpectedFailure()
+            }
             Thread.sleep(forTimeInterval: 0.001)
         }
     }
@@ -57,7 +75,7 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
         for configuration: ShuffleConfiguration,
         checkCancellation: @escaping () throws -> Void
     ) throws -> PopulationInput {
-        if let failure = lock.withLock({ failure }) { throw failure }
+        if let failure = nextFailure() { throw failure }
         let read = try base.shuffleInput(
             of: population, for: configuration, checkCancellation: checkCancellation)
         lock.withLock { orders += 1 }
@@ -113,6 +131,8 @@ final class ShuffledBrowser {
     private(set) var catalog: GatedShuffleCatalog
     /// Sees the reads of a folder's order and first page.
     private(set) var pages: BrowserReadProbe
+    /// Sees the reads of the open folder alone, when a refresh leaves the tree out.
+    private(set) var store: BrowserReadProbe
     /// Sees the reads of single photos.
     private(set) var items: BrowserReadProbe
     private(set) var model: AppModel
@@ -149,7 +169,7 @@ final class ShuffledBrowser {
         trip = try find("Library/Trip")
         day = try find("Library/Trip/Day")
         other = try find("Library/Other")
-        (environment, catalog, pages, items) = opened
+        (environment, catalog, store, pages, items) = opened
         model = Self.makeModel(
             opened.environment, sortStore, settingsStore, stateStore, progressDelay, pollInterval)
         await model.start()
@@ -157,8 +177,8 @@ final class ShuffledBrowser {
     }
 
     private typealias Opened = (
-        environment: AppEnvironment, catalog: GatedShuffleCatalog, pages: BrowserReadProbe,
-        items: BrowserReadProbe)
+        environment: AppEnvironment, catalog: GatedShuffleCatalog, store: BrowserReadProbe,
+        pages: BrowserReadProbe, items: BrowserReadProbe)
 
     nonisolated static func folder(_ name: String) -> FileEntry {
         FileEntry(name: name, kind: .directory, fileSize: 0, modifiedAt: 1_000)
@@ -184,11 +204,13 @@ final class ShuffledBrowser {
         let catalog = GatedShuffleCatalog(base: database)
         let seeds = SeedCounter()
         environment.shuffle = ShuffleServices(catalog: catalog, writer: database) { seeds.next() }
+        let store = BrowserReadProbe(base: database)
+        environment.catalogStore = store
         let pages = BrowserReadProbe(base: database)
         environment.getFolderContentsPage = GetFolderContentsPage(store: pages, pageSize: 2)
         let items = BrowserReadProbe(base: database)
         environment.getMediaItems = GetMediaItems(store: items)
-        return (environment, catalog, pages, items)
+        return (environment, catalog, store, pages, items)
     }
 
     private static func makeModel(
@@ -207,7 +229,8 @@ final class ShuffledBrowser {
     /// started yet.
     func quit(progressDelay: Duration = .seconds(60)) throws {
         model.flushBrowserStateSave()
-        (environment, catalog, pages, items) = try Self.open(directory, fileSystem, lateGate, mount)
+        (environment, catalog, store, pages, items) = try Self.open(
+            directory, fileSystem, lateGate, mount)
         model = Self.makeModel(environment, sortStore, settingsStore, stateStore, progressDelay)
     }
 
@@ -264,7 +287,7 @@ final class ShuffledBrowser {
             try fileSystem.listDirectory(atPath: new) + [FileEntry(
                 name: name, kind: .regularFile, fileSize: item.fileSize, modifiedAt: item.modifiedAt)],
             at: new)
-        let writer = try #require(environment.catalogStore as? any CatalogWriter)
+        let writer = try #require(store.base as? any CatalogWriter)
         _ = try writer.applyRenameMoveAdoptions(markingMissingIDs: [id], adoptions: [
             RenameMoveAdoption(item: try MediaItem(
                 id: id, volumeID: item.volumeID, folderID: folder.id, kind: item.kind,

@@ -96,7 +96,7 @@ enum AppCacheLocation {
 /// opens on the Mac's local SSD, and all catalog mutations go through the same
 /// `CatalogDatabase` instance as both store and writer.
 struct AppEnvironment: Sendable {
-    let catalogStore: any CatalogStore
+    var catalogStore: any CatalogStore
     let folderLocationResolver: any FolderLocationResolver
     let addRootFolder: AddRootFolder
     let chooseIndexScope: ChooseIndexScope

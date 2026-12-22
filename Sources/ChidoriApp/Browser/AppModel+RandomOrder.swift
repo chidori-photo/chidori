@@ -384,7 +384,7 @@ extension AppModel {
 
     /// Remembers the newest result, whichever call it came from. Two results can
     /// reach the main actor in the wrong order.
-    private func noteOrder(_ update: OrderingUpdate) {
+    func noteOrder(_ update: OrderingUpdate) {
         if update.revision > newestOrder?.revision ?? 0 {
             newestOrder = update
         }
@@ -392,7 +392,7 @@ extension AppModel {
 
     /// Shows the newest result of a refresh, unless a new order is about to come or
     /// it has been overtaken.
-    private func showNewestOrder() {
+    func showNewestOrder() {
         guard pendingOrder == nil, shownOrder != nil,
               let newestOrder, newestOrder.revision > shownOrderRevision,
               let contents = folderContents,
