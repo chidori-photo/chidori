@@ -26,6 +26,7 @@ This never relaxes the invariants, the protection of originals, or the accessibi
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Hexagonal architecture, module map, dependency rules, concurrency, media/storage rules, domain model, system/domain invariants and the ubiquitous-language glossary |
 | [docs/SWIFT-GUIDE.md](docs/SWIFT-GUIDE.md) | Swift, SwiftPM, AppKit/SwiftUI, ImageIO, GRDB and concurrency orientation for the maintainer; read before changing Swift code |
 | [docs/CI.md](docs/CI.md) | Required checks, the local merge gate, GitHub Actions, docs-only paths, red-first label and Tangled mirror |
+| [docs/RELEASING.md](docs/RELEASING.md) | How to release, set up the signing certificate once, and go back to an earlier version |
 
 Each fact lives in one file. Link to it rather than copying it. Keep PRODUCT.md and the roadmap current with what is built. Record each settled open decision in `docs/decisions/NN-<slug>.md` by the deadline the roadmap gives, with the reasoning, not just the choice.
 
@@ -43,16 +44,17 @@ Common recipes live in the root `Justfile`; run `just --list` to see them. Use t
 | `just local-check [rev]` | Check a pull request's pushed commit in a clean worktree and post the required `Local check` status |
 | `just check-pr-title "<title>"` | Validate a pull request title as a Conventional Commit |
 | `just lint-workflows` | Lint GitHub Actions workflows with actionlint and zizmor |
-| `just test-scripts` | Test the CI helper scripts in `scripts/` |
+| `just test-scripts` | Test the scripts in `scripts/` |
 | `just red-first [base]` | Verify the branch's first commit is a `test:` commit that fails at runtime |
 | `just changed-paths [base] [head]` | Classify a commit range as docs-only (`true`) or code (`false`) |
 | `just run` | Run a development build of the app (opens the chidori window). It has its own catalog, thumbnail cache and settings ("Chidori Dev") and never opens the real ones |
+| `just release <version>` | Build, sign, install, tag and publish a release on this Mac ([docs/RELEASING.md](docs/RELEASING.md)). Run it only when the maintainer asks for a release |
 | `just bench-m2` | Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default) |
 |`just bench-index-read`|Compare ways of reading photo metadata for indexing (release; synthetic by default)|
 
 M0 spike recipes (`spikes-build`, `spikes-test`, `spikes-probe`, `spikes-grdb`, `spikes-thumbnail`, `spikes-grid`) live in the same `Justfile`; run `just --list` for the full list.
 
-Scenario runner: `features/**/*.feature` files are the behavior spec in ubiquitous language; while no Gherkin runner dependency is adopted, Swift Testing suites in `Tests/` mirror them. A test file that covers scenarios names its feature file in a comment at the top; add it when you next change the file. Tags in feature files say which tests cover a scenario: `@domain` scenarios are covered by pure domain tests now, `@persistence` scenarios by GRDB tests against a temporary SQLite database, `@filesystem` scenarios by filesystem adapter tests against temporary directories, `@imaging` scenarios by imaging adapter tests using synthetic stills, EXIF and ffprobe fixtures, and `@services` scenarios by service/actor tests through fake I/O ports and a temporary or in-memory catalog; `@ui` and real-app/integration tags are added when those runners land.
+Scenario runner: `features/**/*.feature` files are the behavior spec in ubiquitous language; while no Gherkin runner dependency is adopted, Swift Testing suites in `Tests/` mirror them. A test file that covers scenarios names its feature file in a comment at the top; add it when you next change the file. Tags in feature files say which tests cover a scenario: `@domain` scenarios are covered by pure domain tests now, `@persistence` scenarios by GRDB tests against a temporary SQLite database, `@filesystem` scenarios by filesystem adapter tests against temporary directories, `@imaging` scenarios by imaging adapter tests using synthetic stills, EXIF and ffprobe fixtures, and `@services` scenarios by service/actor tests through fake I/O ports and a temporary or in-memory catalog, and `@scripts` scenarios by the tests in `scripts/tests/`; `@ui` and real-app/integration tags are added when those runners land.
 
 The active developer directory is `/Applications/Xcode-27.3.0.app/Contents/Developer` (Xcode 27.3, Swift 6.4.4), switched on 2026-12-20; plain `swift` and `xcodebuild` work. If the default is ever switched back to `/Library/Developer/CommandLineTools`, prefix commands with `DEVELOPER_DIR=/Applications/Xcode-27.3.0.app/Contents/Developer`. Record benchmark results under `docs/benchmarks/`: `m0.md` (M0), `m2.md` (M2) and `index-reads.md` (indexing's NAS reads). Keep the production package's exact build, test and lint commands current here, and use them rather than raw `swift` or `xcodebuild` invocations. Never say a check passed unless you ran it and can quote its result; a summary or a subagent's report is a claim, not evidence.
 

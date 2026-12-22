@@ -1,0 +1,79 @@
+# Releasing chidori
+
+How to install a new version on this Mac, and how to go back. The reasons and the version numbers are in [decision 0018](decisions/0018-versions-and-releases.md).
+
+## Once: create the signing certificate
+
+macOS remembers permissions, such as access to the NAS, for the certificate that signed an app. So every release uses the same one. It only has to exist on this Mac.
+
+1. Open Keychain Access and choose Keychain Access > Certificate Assistant > Create a Certificate.
+2. Enter a name, such as `chidori release`. Choose the identity type "Self Signed Root" and the certificate type "Code Signing".
+3. Select "Let me override defaults", because the default certificate is only valid for a year. Set the validity period to 7300 days and keep the other defaults.
+4. Tell the release script its name, in the main checkout or any worktree. Git keeps this setting in `.git/config`, which all worktrees share and which is never committed:
+
+   ```sh
+   git config chidori.signingIdentity "chidori release"
+   ```
+
+At the first release macOS asks whether `codesign` may use the key. Enter your password and choose Always Allow. The certificate doesn't have to be trusted. Keep it: with a new one, macOS asks for the permissions again.
+
+## The first release
+
+The first release starts with a new catalog. The one in `~/Library/Application Support/Chidori` was changed by development builds, so `just release` stops while it is there and chidori isn't installed. Check it for color labels you want to keep, then delete the folder or move it somewhere else.
+
+## Release
+
+From a clean checkout or worktree of the latest `origin/main`:
+
+```sh
+just release 0.0.1
+```
+
+It runs `just check`, builds and signs the app, asks you to quit chidori if it is open, backs up the catalog, installs the app in Applications, and creates the tag and the GitHub release.
+
+- **It stops before "Installed chidori":** nothing has changed. Fix what it names and run it again.
+- **It stops after "Installed chidori":** the new version is installed and only the tag or the GitHub release is missing. Run the same command again from the same commit, even if `main` has moved on.
+- **macOS says that your terminal was prevented from modifying apps:** allow it under System Settings > Privacy & Security > App Management, then run it again.
+
+The three previous versions are in `~/Library/Application Support/Chidori Releases`, one folder each. A folder holds the app and the backup of its catalog from when it was replaced, for example `chidori-0.0.2-catalog-v7-20270105T190000Z.sqlite`. Older ones are removed.
+
+## Go back
+
+This example goes back from 0.0.3 to 0.0.2. Quit chidori first.
+
+```sh
+cd ~/Library/"Application Support"/"Chidori Releases"
+mkdir -p 0.0.3
+mv /Applications/Chidori.app 0.0.3/
+mv 0.0.2/Chidori.app /Applications/
+```
+
+Open chidori. If it shows your library, you are done, and no labels are lost.
+
+If it says that the catalog has changes it doesn't know, it needs a backup too. Labels added since that backup are then only in the folder set aside here, so if it isn't urgent, fixing the problem in a new release is better.
+
+1. Choose the newest backup with a catalog number this version knows. The number is the `v7` in its name. The About window shows the version's own number, and so does this command:
+
+   ```sh
+   plutil -extract ChidoriCatalogNumber raw /Applications/Chidori.app/Contents/Info.plist
+   ls */*.sqlite
+   ```
+
+2. Quit chidori and move the whole catalog folder aside. Never copy a backup over the catalog: after a crash, SQLite could apply leftover changes to it, and your newer labels would be gone.
+
+   ```sh
+   mv ../Chidori "../Chidori 0.0.3 set aside"
+   ```
+
+3. Put the backup into a new, empty folder:
+
+   ```sh
+   mkdir ../Chidori
+   cp 0.0.2/chidori-0.0.2-catalog-v7-20270105T190000Z.sqlite ../Chidori/catalog.sqlite
+   ```
+
+The next release needs a number that was never used, here 0.0.4. It keeps the version you went back to.
+
+## If chidori is missing from Applications
+
+This can only happen if the Mac stopped in the middle of installing. The app is in the folder of the version you used, in `Chidori Releases`. Move it back to Applications and run the release again.
