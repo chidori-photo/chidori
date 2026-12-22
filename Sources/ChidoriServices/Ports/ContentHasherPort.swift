@@ -4,6 +4,7 @@ import ChidoriDomain
 public enum ContentHashingError: Error, Equatable, Sendable {
     case notFound
     case permissionDenied
+    /// The volume disconnected, as for `FileSystemError.unavailable`.
     case unavailable
     case notRegularFile
     case ioFailure(Int32)

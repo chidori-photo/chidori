@@ -169,8 +169,8 @@ public struct FileContentHasher: ContentHasher, Sendable {
             return .permissionDenied
         case ELOOP, EFTYPE, EOPNOTSUPP:
             return .notRegularFile
-        case ENODEV, ENXIO, ENOTCONN, ESTALE, EIO, ETIMEDOUT,
-             EHOSTUNREACH, ENETUNREACH, EHOSTDOWN:
+        // As in `LocalFileSystem`: the connection check judges all others.
+        case ENOTCONN, ETIMEDOUT:
             return .unavailable
         default:
             return .ioFailure(code)
