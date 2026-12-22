@@ -547,7 +547,7 @@ private struct LibrarySummaryPane: View {
                 .disabled(actionsDisabled)
                 .accessibilityLabel("Choose Folders")
                 .accessibilityHint("Choose one or more folders inside the root folder to index first.")
-                if coverage.indexedFolderCount > 0 {
+                if coverage.canCheckForChanges {
                     Button("Check for Changes") {
                         Task { await model.rescanIndexedFolders(policy: .scheduled) }
                     }

@@ -397,6 +397,17 @@ extension CatalogDatabase {
         ).map { try decodeFolder($0) }
     }
 
+    /// Reads whether any folder is missing.
+    public func hasMissingFolders() throws -> Bool {
+        do {
+            return try dbQueue.read { db in
+                try Row.fetchOne(db, sql: "SELECT 1 FROM folders WHERE is_missing = 1 LIMIT 1") != nil
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
     /// Reads which missing folders have items directly inside them.
     public func missingFolderIDsWithItems() throws -> Set<Int64> {
         do {

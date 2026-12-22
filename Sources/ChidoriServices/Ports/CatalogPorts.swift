@@ -44,6 +44,8 @@ public protocol CatalogStore: Sendable {
         outside folderIDs: [Int64],
         notDirectlyIn folderID: Int64?
     ) throws -> RelativePath?
+    /// Returns whether any folder is missing.
+    func hasMissingFolders() throws -> Bool
     /// Returns the IDs of missing folders that have items directly inside them.
     func missingFolderIDsWithItems() throws -> Set<Int64>
     /// Returns the catalog's single active (queued, running or interrupted) job.
@@ -94,6 +96,10 @@ public extension CatalogStore {
             }
             .sorted { ($0.randomKey, $0.id) < ($1.randomKey, $1.id) }
         return (items.first { $0.randomKey >= randomKey } ?? items.first)?.path
+    }
+
+    func hasMissingFolders() throws -> Bool {
+        try folders().contains(where: \.isMissing)
     }
 
     func missingFolderIDsWithItems() throws -> Set<Int64> {
