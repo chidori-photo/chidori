@@ -131,8 +131,7 @@ extension CatalogDatabase {
         guard let folderRow = try Row.fetchOne(
             db,
             sql: """
-                SELECT id, volume_id, parent_id, display_name, display_path,
-                       canonical_key, index_state, color_label
+                SELECT \(Self.folderColumns)
                 FROM folders WHERE id = ? LIMIT 1
                 """,
             arguments: [item.folderID]

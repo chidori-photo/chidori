@@ -12,8 +12,7 @@ extension CatalogDatabase {
                 let row = try Row.fetchOne(
                     db,
                     sql: """
-                        SELECT id, volume_id, parent_id, display_name, display_path,
-                               canonical_key, index_state, color_label
+                        SELECT \(Self.folderColumns)
                         FROM folders WHERE parent_id IS NULL LIMIT 1
                         """
                 )
@@ -82,13 +81,18 @@ extension CatalogDatabase {
         }
     }
 
+    /// The columns `decodeFolder` needs, for the `SELECT` of every folder query.
+    static let folderColumns = """
+        id, volume_id, parent_id, display_name, display_path, canonical_key,
+        index_state, color_label
+        """
+
     /// Reads all folder rows inside an existing transaction.
     static func fetchFolders(_ db: Database) throws -> [Folder] {
         let rows = try Row.fetchAll(
             db,
             sql: """
-                SELECT id, volume_id, parent_id, display_name, display_path,
-                       canonical_key, index_state, color_label
+                SELECT \(Self.folderColumns)
                 FROM folders ORDER BY id
                 """
         )
@@ -182,8 +186,7 @@ extension CatalogDatabase {
                 guard let row = try Row.fetchOne(
                     db,
                     sql: """
-                        SELECT id, volume_id, parent_id, display_name, display_path,
-                               canonical_key, index_state, color_label
+                        SELECT \(Self.folderColumns)
                         FROM folders WHERE id = ? LIMIT 1
                         """,
                     arguments: [folderID]
@@ -209,8 +212,7 @@ extension CatalogDatabase {
                 guard let row = try Row.fetchOne(
                     db,
                     sql: """
-                        SELECT id, volume_id, parent_id, display_name, display_path,
-                               canonical_key, index_state, color_label
+                        SELECT \(Self.folderColumns)
                         FROM folders WHERE id = ? LIMIT 1
                         """,
                     arguments: [id]
@@ -234,8 +236,7 @@ extension CatalogDatabase {
                 let rows = try Row.fetchAll(
                     db,
                     sql: """
-                        SELECT id, volume_id, parent_id, display_name, display_path,
-                               canonical_key, index_state, color_label
+                        SELECT \(Self.folderColumns)
                         FROM folders WHERE parent_id = ? ORDER BY id
                         """,
                     arguments: [parentID]
@@ -288,8 +289,7 @@ extension CatalogDatabase {
         if let row = try Row.fetchOne(
             db,
             sql: """
-                SELECT id, volume_id, parent_id, display_name, display_path,
-                       canonical_key, index_state, color_label
+                SELECT \(Self.folderColumns)
                 FROM folders WHERE volume_id = ? AND canonical_key = ? LIMIT 1
                 """,
             arguments: [volumeID, path.canonicalKey]
@@ -313,8 +313,7 @@ extension CatalogDatabase {
         guard let parentRow = try Row.fetchOne(
             db,
             sql: """
-                SELECT id, volume_id, parent_id, display_name, display_path,
-                       canonical_key, index_state, color_label
+                SELECT \(Self.folderColumns)
                 FROM folders WHERE id = ? LIMIT 1
                 """,
             arguments: [parentID]
