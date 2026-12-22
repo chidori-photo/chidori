@@ -69,6 +69,10 @@ extension CatalogDatabase {
         }
     }
 
+    public func chosenFolderIndexStateCounts() throws -> [IndexState: Int] {
+        [:]
+    }
+
     /// Groups the index states of all folders that aren't missing into counts
     /// without loading rows.
     public func folderIndexStateCounts() throws -> [IndexState: Int] {

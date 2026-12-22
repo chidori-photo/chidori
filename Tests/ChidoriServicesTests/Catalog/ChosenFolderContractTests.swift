@@ -405,3 +405,30 @@ func onlyTheUsersOwnJobIsReportedAsTheirs(kind: CatalogKind) throws {
     #expect(try coverage.execute().hasActiveJob)
     #expect(try !coverage.execute().hasUserJob)
 }
+
+@Test(arguments: CatalogKind.allCases)
+func coverageIsCompleteWhenWhatIChoseIsIndexed(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let chosen = try library.find("Library/A")
+    let inside = try library.find("Library/A/B", in: chosen)
+    try library.find("Library/C")
+    let coverage = GetIndexCoverage(store: library.catalog)
+    #expect(try library.catalog.chosenFolderIndexStateCounts().isEmpty)
+    #expect(try !coverage.execute().isComplete)
+
+    try library.queue(chosen)
+    #expect(try library.catalog.chosenFolderIndexStateCounts() == [.indexing: 2])
+    try library.finishJob()
+    #expect(try library.catalog.chosenFolderIndexStateCounts() == [.indexed: 2])
+    // The root folder and "C" aren't indexed.
+    #expect(try coverage.execute().isComplete)
+    #expect(try coverage.execute().notIndexedFolderCount == 2)
+
+    // A folder found inside a chosen one has yet to be indexed.
+    try library.find("Library/A/New", in: chosen)
+    #expect(try library.catalog.chosenFolderIndexStateCounts() == [.indexed: 2, .notIndexed: 1])
+    #expect(try !coverage.execute().isComplete)
+
+    _ = try library.catalog.markFolderMissing(folderID: inside)
+    #expect(try library.catalog.chosenFolderIndexStateCounts() == [.indexed: 1, .notIndexed: 1])
+}

@@ -374,6 +374,10 @@ private final class FailingRootStore: CatalogStore, @unchecked Sendable {
     func folderIndexStateCounts() throws -> [IndexState: Int] {
         try base.folderIndexStateCounts()
     }
+
+    func chosenFolderIndexStateCounts() throws -> [IndexState: Int] {
+        try base.chosenFolderIndexStateCounts()
+    }
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
         try base.mediaItems(inFolder: folderID)
     }
@@ -404,6 +408,10 @@ private final class FailFirstMediaItemsStore: CatalogStore, @unchecked Sendable 
     func folders() throws -> [Folder] { try base.folders() }
     func folderIndexStateCounts() throws -> [IndexState: Int] {
         try base.folderIndexStateCounts()
+    }
+
+    func chosenFolderIndexStateCounts() throws -> [IndexState: Int] {
+        try base.chosenFolderIndexStateCounts()
     }
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
         try base.mediaItems(inFolder: folderID)

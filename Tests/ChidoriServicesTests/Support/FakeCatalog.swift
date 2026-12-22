@@ -54,6 +54,14 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
         return counts
     }
 
+    func chosenFolderIndexStateCounts() throws -> [IndexState: Int] {
+        var counts: [IndexState: Int] = [:]
+        for folder in storedFolders.values where folder.isChosen && !folder.isMissing {
+            counts[folder.indexState, default: 0] += 1
+        }
+        return counts
+    }
+
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
         storedMediaItems.values
             .filter { $0.folderID == folderID }

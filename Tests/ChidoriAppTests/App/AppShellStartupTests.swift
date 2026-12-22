@@ -247,86 +247,51 @@ import ChidoriServices
     #expect(after.rootFolder?.path == (try RelativePath("Library")))
 }
 
-@Test func librarySummaryTextShowsHonestPartialCoverageAndRecovery() throws {
-    let notIndexed = try IndexCoverage(
-        rootID: 1,
-        indexedFolderCount: 0,
-        indexingFolderCount: 0,
-        staleFolderCount: 0,
-        notIndexedFolderCount: 1,
-        activeJob: nil
-    )
-    #expect(LibrarySummaryText.coverageText(notIndexed) == "Not indexed yet")
-
-    let indexing = try IndexCoverage(
-        rootID: 1,
-        indexedFolderCount: 0,
-        indexingFolderCount: 1,
-        staleFolderCount: 0,
-        notIndexedFolderCount: 0,
-        activeJob: nil
-    )
-    #expect(LibrarySummaryText.coverageText(indexing).contains("Partial coverage"))
-    #expect(LibrarySummaryText.coverageText(indexing).contains("indexing in progress"))
-
-    let partialWithIndexing = try IndexCoverage(
-        rootID: 1,
-        indexedFolderCount: 5,
-        indexingFolderCount: 1,
-        staleFolderCount: 0,
-        notIndexedFolderCount: 0,
-        activeJob: nil
-    )
-    #expect(LibrarySummaryText.coverageText(partialWithIndexing).contains("Partial coverage"))
-    #expect(LibrarySummaryText.coverageText(partialWithIndexing).contains("5 of 6"))
-
-    let partialNotIndexed = try IndexCoverage(
-        rootID: 1,
-        indexedFolderCount: 5,
-        indexingFolderCount: 0,
-        staleFolderCount: 0,
-        notIndexedFolderCount: 1,
-        activeJob: nil
-    )
-    #expect(LibrarySummaryText.coverageText(partialNotIndexed).contains("Partial coverage"))
-
-    let staleOnly = try IndexCoverage(
-        rootID: 1,
-        indexedFolderCount: 0,
-        indexingFolderCount: 0,
-        staleFolderCount: 1,
-        notIndexedFolderCount: 0,
-        activeJob: nil
-    )
-    #expect(LibrarySummaryText.coverageText(staleOnly) == "Partial coverage: 0 of 1 folders indexed")
-
-    for (status, expectedSuffix) in [
-        (IndexJobStatus.queued, "indexing queued"),
-        (.running, "indexing in progress"),
-        (.interrupted, "indexing paused"),
-    ] {
-        let job = IndexJob(id: 1, rootID: 1, scope: .everything, status: status)
-        let coverageWithJob = try IndexCoverage(
+@Test func coverageTextMeasuresWhatIChose() throws {
+    // Hundreds of folders I never chose don't make the library look unfinished.
+    func text(_ chosen: [IndexState: Int], job: IndexJobStatus? = nil) throws -> String {
+        LibrarySummaryText.coverageText(try IndexCoverage(
             rootID: 1,
-            indexedFolderCount: 0,
-            indexingFolderCount: 0,
-            staleFolderCount: 0,
-            notIndexedFolderCount: 1,
-            activeJob: job
-        )
-        #expect(LibrarySummaryText.coverageText(coverageWithJob).hasSuffix(expectedSuffix))
+            indexedFolderCount: chosen[.indexed] ?? 0,
+            indexingFolderCount: chosen[.indexing] ?? 0,
+            staleFolderCount: chosen[.stale] ?? 0,
+            notIndexedFolderCount: 900,
+            activeJob: job.map { IndexJob(id: 1, rootID: 1, scope: .everything, status: $0) },
+            chosenFolderCounts: chosen
+        ))
     }
+    #expect(try text([:]) == "Not indexed yet")
+    #expect(try text([.indexed: 40]) == "Everything you chose is indexed (40 folders)")
+    #expect(try text([.indexed: 1]) == "Everything you chose is indexed (1 folder)")
+    #expect(try text([.indexed: 37, .stale: 2, .notIndexed: 1])
+        == "37 of 40 chosen folders indexed, 2 stale")
+    #expect(try text([.indexed: 39, .notIndexed: 1]) == "39 of 40 chosen folders indexed")
+    #expect(try text([.notIndexed: 1]) == "0 of 1 chosen folder indexed")
+    #expect(try text([.indexed: 5, .indexing: 1]) == "5 of 6 chosen folders indexed, indexing in progress")
 
-    let complete = try IndexCoverage(
+    // Pausing makes folders stale, so the job's state says enough.
+    #expect(try text([.indexed: 5, .stale: 1], job: .interrupted)
+        == "5 of 6 chosen folders indexed, indexing paused")
+    #expect(try text([.indexed: 6], job: .queued) == "6 of 6 chosen folders indexed, indexing queued")
+    #expect(try text([.indexing: 6], job: .running)
+        == "0 of 6 chosen folders indexed, indexing in progress")
+}
+
+@Test func detailsCountTheWholeLibrary() throws {
+    let coverage = try IndexCoverage(
         rootID: 1,
-        indexedFolderCount: 2,
+        indexedFolderCount: 5,
         indexingFolderCount: 0,
         staleFolderCount: 0,
-        notIndexedFolderCount: 0,
-        activeJob: nil
+        notIndexedFolderCount: 900,
+        activeJob: nil,
+        chosenFolderCounts: [.indexed: 5]
     )
-    #expect(LibrarySummaryText.coverageText(complete) == "2 of 2 folders indexed")
+    #expect(LibrarySummaryText.coverageDetails(coverage).contains("Indexed 5"))
+    #expect(LibrarySummaryText.coverageDetails(coverage).contains("Not indexed 900"))
+}
 
+@Test func volumeAndRootFolderTextSaysWhatToDo() {
     #expect(LibrarySummaryText.volumeText(.available) == "Volume available")
     #expect(LibrarySummaryText.volumeText(.unavailable).contains("Mount it in Finder"))
     #expect(LibrarySummaryText.volumeText(.unavailable).contains("Check Volume Again"))
@@ -334,8 +299,6 @@ import ChidoriServices
     #expect(AppModel.RootFolderActionError.failed.userMessage.contains("permissions"))
     #expect(AppModel.RootFolderActionError.rootAlreadyExists.userMessage.contains("shown below"))
 
-    #expect(LibrarySummaryText.coverageDetails(partialWithIndexing).contains("Indexed 5"))
-    #expect(LibrarySummaryText.coverageDetails(partialWithIndexing).contains("Remaining 1"))
     #expect(LibrarySummaryText.folderStateText(.notIndexed) == "Not indexed")
     #expect(LibrarySummaryText.folderStateText(.indexing) == "Indexing")
     #expect(LibrarySummaryText.folderStateText(.indexed) == "Indexed")

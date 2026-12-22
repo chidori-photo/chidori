@@ -103,6 +103,7 @@ private struct CorruptIDStore: CatalogStore {
     }
     func folders() throws -> [Folder] { [] }
     func folderIndexStateCounts() throws -> [IndexState: Int] { [:] }
+    func chosenFolderIndexStateCounts() throws -> [IndexState: Int] { [:] }
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] { [] }
     func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64] { ids }
     func activeIndexJob() throws -> IndexJob? { nil }

@@ -18,6 +18,8 @@ public protocol CatalogStore: Sendable {
     /// Returns counts of folders that aren't missing, grouped by their
     /// persisted index state.
     func folderIndexStateCounts() throws -> [IndexState: Int]
+    /// Returns the same counts for chosen folders only.
+    func chosenFolderIndexStateCounts() throws -> [IndexState: Int]
     /// Returns the folders that couldn't be read and aren't missing, in path order.
     func failedFolders() throws -> [Folder]
     /// Returns the folders and files that aren't missing and whose last listing
