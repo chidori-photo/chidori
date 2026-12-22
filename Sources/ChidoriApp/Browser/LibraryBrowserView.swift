@@ -3,15 +3,19 @@ import ChidoriDomain
 import ChidoriServices
 
 enum LibraryFolderOutline {
-    static func nodes(from rows: [LibraryFolderRow]) -> [OutlineNodeSnapshot<Int64>] {
-        OutlineNodeSnapshot.makeTree(from: rows.map { row in
+    static func nodes(
+        from rows: [LibraryFolderRow],
+        reusing previous: [OutlineNodeSnapshot<Int64>] = []
+    ) -> [OutlineNodeSnapshot<Int64>] {
+        let flatRows = rows.map { row in
             OutlineFlatRow(
                 id: row.folder.id,
                 parentID: row.folder.parentID,
                 title: row.folder.displayName,
                 detail: ColorLabelText.folderDetail(row.folder)
             )
-        })
+        }
+        return OutlineNodeSnapshot.makeTree(from: flatRows, reusing: previous)
     }
 }
 

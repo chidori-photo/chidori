@@ -49,7 +49,21 @@ struct OutlineFlatRow<ID: Hashable & Sendable>: Equatable {
 }
 
 extension OutlineNodeSnapshot {
-    static func makeTree(from rows: [OutlineFlatRow<ID>]) -> [OutlineNodeSnapshot<ID>] {
+    /// Builds the tree. Parts that are equal in `previous` are taken from there,
+    /// so that the controller can skip them without comparing them; see
+    /// `sharesStorage(_:_:)`.
+    static func makeTree(
+        from rows: [OutlineFlatRow<ID>],
+        reusing previous: [OutlineNodeSnapshot<ID>] = []
+    ) -> [OutlineNodeSnapshot<ID>] {
+        var previousByID: [ID: OutlineNodeSnapshot<ID>] = [:]
+        previousByID.reserveCapacity(previous.isEmpty ? 0 : rows.count)
+        func remember(_ node: OutlineNodeSnapshot<ID>) {
+            previousByID[node.id] = node
+            node.children.forEach(remember)
+        }
+        previous.forEach(remember)
+
         var uniqueRows: [OutlineFlatRow<ID>] = []
         var allIDs = Set<ID>()
         uniqueRows.reserveCapacity(rows.count)
@@ -80,14 +94,33 @@ extension OutlineNodeSnapshot {
                 return nil
             }
             let children = (childrenByParent[row.id] ?? []).compactMap(build)
-            return OutlineNodeSnapshot(
+            let node = OutlineNodeSnapshot(
                 id: row.id,
                 title: row.title,
                 detail: row.detail,
                 children: children
             )
+            // Children are built first. So equal ones share their storage by
+            // now, and comparing the node doesn't go through its whole subtree.
+            if let previousNode = previousByID[row.id], previousNode == node {
+                return previousNode
+            }
+            return node
         }
         return roots.compactMap(build)
+    }
+}
+
+/// Whether both arrays are unmodified copies of the same one, and so are equal.
+///
+/// Copying an array in Swift copies only a reference to its elements until one
+/// of the copies changes. This tells at once that nothing below two nodes
+/// differs, while `==` would go through all elements of two equal arrays.
+func sharesStorage<Element>(_ first: [Element], _ second: [Element]) -> Bool {
+    first.withUnsafeBufferPointer { first in
+        second.withUnsafeBufferPointer { second in
+            first.baseAddress == second.baseAddress && first.count == second.count
+        }
     }
 }
 
