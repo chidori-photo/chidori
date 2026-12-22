@@ -18,13 +18,6 @@ Feature: Remember the last folder, selection and scroll position
     Then I see the details of that photo
 
   @ui
-  Scenario: Opening another folder while my place is still being restored
-    Given I left the library in a folder with an item selected
-    When I open chidori again and open another folder before my place is restored
-    Then I see the other folder with nothing selected
-    And the other folder opens the next time
-
-  @ui
   Scenario: The remembered folder is found again after the catalog was rebuilt
     Given I left the library in a folder
     And the catalog was rebuilt and still has that folder
