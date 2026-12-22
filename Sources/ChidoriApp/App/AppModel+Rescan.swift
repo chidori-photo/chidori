@@ -11,6 +11,10 @@ extension AppModel {
     /// rescans never hash. Rescan work runs through the actor service, off the
     /// main actor, and the browser refreshes afterward so additions, renames
     /// and missing items appear without reopening the folder.
+    ///
+    /// Then new folders inside chosen ones are indexed, without waiting for
+    /// that. A queued or paused index job doesn't keep folders from being
+    /// checked, only one that is running.
     @discardableResult
     func rescanIndexedFolders(policy: RescanPolicy) async -> Bool {
         guard !isRescanning,
@@ -20,8 +24,7 @@ extension AppModel {
               let environment,
               let snapshot = currentSnapshot,
               snapshot.rootFolder != nil,
-              snapshot.volumeStatus?.availability != .unavailable,
-              snapshot.coverage?.activeJob == nil else {
+              snapshot.volumeStatus?.availability != .unavailable else {
             return false
         }
         isRescanning = true
@@ -58,13 +61,14 @@ extension AppModel {
         }
         isRescanning = false
         await drainPendingFolderOpenRescan(using: environment)
+        await indexNewChosenFolders(using: environment)
         return !failedForVolume
     }
 
     /// Runs periodic scheduled rescans while the library window is active.
     ///
-    /// A due rescan that is skipped because a folder-open rescan, an index job
-    /// or an unavailable volume is blocking it retries shortly instead of
+    /// A due rescan that is skipped because a folder-open rescan, a running
+    /// index job or an unavailable volume is blocking it retries shortly instead of
     /// waiting another full interval.
     func runScheduledRescans() async {
         guard scheduledRescansEnabled else {
@@ -111,12 +115,12 @@ extension AppModel {
     /// refreshes only what the rescan changed.
     ///
     /// If another rescan is already running, the newest folder request is
-    /// remembered and handled when that rescan finishes.
+    /// remembered and handled when that rescan finishes. Afterwards, new
+    /// folders inside chosen ones are indexed, without waiting for that.
     func rescanFolderOnOpen(_ folderID: Int64, using environment: AppEnvironment) async {
         guard let snapshot = currentSnapshot,
               snapshot.rootFolder != nil,
               snapshot.volumeStatus?.availability != .unavailable,
-              snapshot.coverage?.activeJob == nil,
               !isIndexing,
               !isChoosingIndexFolders,
               !isAddingRootFolder else {
@@ -172,6 +176,7 @@ extension AppModel {
             pendingFolderOpenRescanID = nil
         }
         isRescanning = false
+        await indexNewChosenFolders(using: environment)
     }
 
     /// Refreshes the parts of the browser that a finished folder-open rescan

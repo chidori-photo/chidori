@@ -48,6 +48,9 @@ public protocol CatalogStore: Sendable {
     func hasMissingFolders() throws -> Bool
     /// Returns the IDs of missing folders that have items directly inside them.
     func missingFolderIDsWithItems() throws -> Set<Int64>
+    /// Returns the folders that chidori should index by itself, or nil if there
+    /// are none (`IndexScope.automatic`).
+    func automaticIndexScope() throws -> IndexScope?
     /// Returns the catalog's single active (queued, running or interrupted) job.
     func activeIndexJob() throws -> IndexJob?
 }
@@ -96,6 +99,13 @@ public extension CatalogStore {
             }
             .sorted { ($0.randomKey, $0.id) < ($1.randomKey, $1.id) }
         return (items.first { $0.randomKey >= randomKey } ?? items.first)?.path
+    }
+
+    func automaticIndexScope() throws -> IndexScope? {
+        let folders = try folders()
+        return try folders.first(where: \.isRoot).flatMap {
+            try IndexScope.automatic(rootID: $0.id, folders: folders)
+        }
     }
 
     func hasMissingFolders() throws -> Bool {
@@ -172,7 +182,9 @@ public struct SubtreeScopeResult: Equatable, Sendable {
 public protocol CatalogWriter: Sendable {
     /// Adds the single root folder atomically and returns it in `notIndexed` state.
     func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder
-    /// Applies a domain-planned index scope and queues a job atomically.
+    /// Applies a domain-planned index scope and queues a job atomically. All
+    /// folders in the scope are chosen from then on, and so are missing ones
+    /// inside it, although the job leaves those out.
     func applyIndexScopePlan(_ plan: IndexScopePlan, scope: IndexScope) throws -> IndexJob
     /// Registers missing subtree folders and queues the selected scope in one
     /// transaction, leaving the catalog unchanged if any step fails.
@@ -182,6 +194,15 @@ public protocol CatalogWriter: Sendable {
         newFolders: [NewFolderPath],
         selectedPaths: [RelativePath]
     ) throws -> SubtreeScopeResult
+    /// Queues an automatic job for the folders in `IndexScope.automatic`, in one
+    /// transaction. Returns nil without changing anything if there are none, or
+    /// if any other job is active.
+    func queueAutomaticIndexJob() throws -> IndexJob?
+    /// Deletes the active job if it is automatic and queued or interrupted, to
+    /// make room for the user's own. The stop rule applies to its folders, which
+    /// stay chosen, so that they are queued again later. Returns whether there
+    /// was such a job; any other stays as it is.
+    func discardAutomaticIndexJob() throws -> Bool
     /// Starts the earliest queued or interrupted job. Failed folders in its
     /// scope, and everything inside them, stay as they are.
     func startNextIndexJob() throws -> IndexJob?
@@ -189,7 +210,8 @@ public protocol CatalogWriter: Sendable {
     /// (`Folder.stopIndexing`) to the folders it was still indexing.
     func interruptActiveIndexJob() throws -> IndexJob?
     /// Deletes the queued or interrupted job, applying the stop rule to its
-    /// folders. Returns the deleted job, or nil if none was active; a running
+    /// folders. Those that were never completely indexed are no longer chosen,
+    /// also if they failed or are missing. Returns the deleted job, or nil if none was active; a running
     /// job is refused with `CatalogError.indexJobAlreadyActive`.
     func abandonActiveIndexJob() throws -> IndexJob?
     /// Completes the running job once no folder in its scope is still `indexing`.
@@ -211,7 +233,7 @@ public protocol CatalogWriter: Sendable {
     /// folder keeps its state, but is no longer missing; what is inside it stays
     /// missing until it is found too. An index job (`indexState` is `.indexing`)
     /// also indexes a folder that came back or was `notIndexed`, unless it
-    /// failed.
+    /// failed. A new folder is chosen if its parent is.
     ///
     /// `path` and `otherName` are the names in the parent's listing. If the
     /// folder is known in another spelling, it takes over the new one, and so do

@@ -16,7 +16,8 @@ extension CatalogIndexer {
     ///
     /// If the folder itself is gone, it is marked missing and the report says so.
     /// Missing subfolders that are listed again come back, and those that were
-    /// completely indexed before are rescanned as well.
+    /// completely indexed before are rescanned as well, unless they wait for the
+    /// active index job.
     public func rescanFolder(
         _ folderID: Int64,
         policy: RescanPolicy = .folderOpen
@@ -76,7 +77,8 @@ extension CatalogIndexer {
     ///
     /// A folder is `stale` if an earlier rescan of it failed or was cut off, for
     /// example right after the folder came back. It is rescanned if it was
-    /// completely indexed before and has no recorded failure. While an index job
+    /// completely indexed before and has no recorded failure. Folders that wait
+    /// for a queued or paused index job are left to it. While an index job
     /// runs, this throws `CatalogError.indexJobAlreadyActive`.
     public func rescanMissingAndStaleFolders(policy: RescanPolicy = .scheduled) async throws {
         try Task.checkCancellation()
@@ -85,11 +87,13 @@ extension CatalogIndexer {
         // The root folder has no parent. `map` and `??` then give false.
         let reachable = folders.filter { !($0.parentID.map(missingIDs.contains) ?? false) }
         let missing = reachable.filter(\.isMissing)
+        let waiting = try foldersWaitingForActiveJob()
         let stale = reachable.filter { folder in
             !folder.isMissing
                 && folder.indexState == .stale
                 && folder.lastCheckedAt != nil
                 && folder.failure == nil
+                && !waiting.contains(folder.id)
         }
         guard !missing.isEmpty || !stale.isEmpty else {
             return
@@ -104,6 +108,19 @@ extension CatalogIndexer {
             policy: policy,
             run: run
         )
+    }
+
+    /// The folders that the active index job will index when it starts or is
+    /// resumed. A rescan must not mark them `indexed`: the job would then skip
+    /// them, but only an index job reads every file again.
+    ///
+    /// Without a job it doesn't read the folders, because a rescan asks again
+    /// whenever missing folders came back, which can be thousands of times.
+    private func foldersWaitingForActiveJob() throws -> Set<Int64> {
+        guard let job = try store.activeIndexJob() else {
+            return []
+        }
+        return try job.folderIDsToResume(in: store.folders())
     }
 
     /// Starts a rescan, unless an index job is running.
@@ -127,7 +144,8 @@ extension CatalogIndexer {
     }
 
     /// Rescans folders that came back or are `stale`, and everything inside them
-    /// that comes back too.
+    /// that comes back too. Those that wait for the active index job are only
+    /// found again, not rescanned.
     ///
     /// A folder that fails stays `stale`, and doesn't keep the others from being
     /// rescanned. The next scheduled rescan tries it again.
@@ -144,17 +162,24 @@ extension CatalogIndexer {
         // The catalog adds a parent before its subfolders, so its ID is lower.
         // `popLast` takes folders from the end, which is why that comes last.
         var worklist = folders.sorted { $0.id > $1.id }
+        // A job never covers missing folders, so this is looked up again
+        // whenever some came back.
+        var waiting = try foldersWaitingForActiveJob()
         while let next = worklist.popLast() {
             try checkCanContinue(run)
             // Read again, because it may have gone missing with its parent.
             guard let folder = try store.folder(id: next.id), !folder.isMissing else {
                 continue
             }
-            guard let lastCheckedAt = folder.lastCheckedAt else {
+            guard let lastCheckedAt = folder.lastCheckedAt, !waiting.contains(folder.id) else {
                 // Only an index job may index it, but folders inside it may have
                 // been indexed.
                 let missing = try store.childFolders(parentID: folder.id).filter(\.isMissing)
-                worklist += try await findAgain(missing, connection: connection, run: run)
+                let returned = try await findAgain(missing, connection: connection, run: run)
+                if !returned.isEmpty {
+                    worklist += returned
+                    waiting = try foldersWaitingForActiveJob()
+                }
                 continue
             }
             do {
@@ -172,7 +197,10 @@ extension CatalogIndexer {
                         checkedAt: policy == .scheduled ? clock.nowMilliseconds() : lastCheckedAt
                     )
                 }
-                worklist += result.returnedFolders
+                if !result.returnedFolders.isEmpty {
+                    worklist += result.returnedFolders
+                    waiting = try foldersWaitingForActiveJob()
+                }
             } catch where FolderFailure(indexingError: error) != nil {
                 continue
             }
@@ -212,7 +240,8 @@ extension CatalogIndexer {
         let comparison = try compare(listed, with: folder)
 
         // Register newly discovered direct child folders as notIndexed so they
-        // stay honestly unindexed until a later explicit scope includes them.
+        // stay honestly unindexed until a job covers them: the user's, or an
+        // automatic one if this folder is chosen.
         // Known ones keep their state and take over a new spelling. Missing ones
         // come back.
         var returnedFolders: [Folder] = []

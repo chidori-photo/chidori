@@ -32,7 +32,7 @@ Feature: Rescan a folder when it is opened
     Given an indexed folder with cataloged items
     And a new subfolder appears on disk outside chidori
     When I open the folder
-    Then the new subfolder appears in the folder tree as not indexed
+    Then the new subfolder appears in the folder tree and is indexed
     And the coverage counts the new subfolder
     And my selection, scroll position and loaded thumbnails stay as they are
 

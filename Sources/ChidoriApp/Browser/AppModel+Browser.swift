@@ -96,7 +96,11 @@ extension AppModel {
     /// Parts that aren't requested still reload when the snapshot shows they
     /// changed; see `LibraryWorkspaceLoader.load`. A result is dropped when a
     /// newer load started, its contents are dropped when the user opened
-    /// another folder, and a changed sort order starts the load over.
+    /// another folder, and a changed sort order or folder label starts the load
+    /// over. Color labels set on photos while it was reading are kept.
+    ///
+    /// A progress poll doesn't reload a changed folder list more often than every
+    /// `folderListInterval`.
     ///
     /// `start` passes the state saved by the last session as `savedState` so
     /// the same load selects its folder. The returned value says whether that
@@ -107,13 +111,20 @@ extension AppModel {
         using environment: AppEnvironment,
         refreshing refresh: BrowserRefresh = [],
         clearBrowserError: Bool = false,
-        restoring savedState: PersistedBrowserState? = nil
+        restoring savedState: PersistedBrowserState? = nil,
+        isProgressPoll: Bool = false
     ) async -> LibraryWorkspaceLoader.SavedFolderMatch {
         loadGeneration += 1
         let generation = loadGeneration
+        // Labels set until now are in the catalog, so this load reads them.
+        itemsLabeledDuringLoad.removeAll()
+        foldersLabeledDuringLoad.removeAll()
         let preferredSelection = selectedFolderID
         let selectionGenerationAtStart = selectionGeneration
-        let previousSnapshot = currentSnapshot
+        let previousList = folderList
+        let listSnapshot = folderListSnapshot
+        let postponesList = isProgressPoll
+            && ContinuousClock.now - folderListReadAt < folderListInterval
         let previousContents = folderContents
         let sortOrder = folderSortOrder
         let sortRevisionAtStart = sortRevision
@@ -122,7 +133,9 @@ extension AppModel {
                 try await LibraryWorkspaceLoader.load(
                     using: environment,
                     preferredSelection: preferredSelection,
-                    previousSnapshot: previousSnapshot,
+                    previousFolderList: previousList,
+                    folderListSnapshot: listSnapshot,
+                    postponingFolderList: postponesList,
                     previousContents: previousContents,
                     sortOrder: sortOrder,
                     refreshing: refresh,
@@ -132,20 +145,24 @@ extension AppModel {
             guard generation == loadGeneration else {
                 return .unknown
             }
-            guard sortRevision == sortRevisionAtStart else {
-                // The items are in an order the user just changed. Load again
-                // instead of dropping the result: a later rescan finds nothing
-                // new, so it wouldn't bring back what this refresh had to show.
+            guard sortRevision == sortRevisionAtStart,
+                  workspace.folderList == nil || folderList === previousList else {
+                // The items are in an order the user just changed, or the folder
+                // list may lack a label the user just set. Load again instead of
+                // dropping the result: a later rescan finds nothing new, so it
+                // wouldn't bring back what this refresh had to show.
                 return await loadLibrary(
                     using: environment,
                     refreshing: refresh,
                     clearBrowserError: clearBrowserError,
-                    restoring: savedState
+                    restoring: savedState,
+                    isProgressPoll: isProgressPoll
                 )
             }
             if workspace.snapshot.volumeStatus?.availability == .available {
                 // `.volumeDisconnected` stays: it explains why indexing stopped,
-                // which is still true after the volume comes back.
+                // which is still true after the volume comes back. It goes when a
+                // job has finished.
                 if indexingError == .volumeUnavailable {
                     indexingError = nil
                 }
@@ -159,9 +176,10 @@ extension AppModel {
                 : .ready(workspace.snapshot)
             let selectionStillCurrent = selectedFolderID == preferredSelection
                 && selectionGeneration == selectionGenerationAtStart
-            guard let rows = workspace.rows else {
-                // The folder list is unchanged: either nothing changed, or
-                // only the selected folder's contents were reloaded.
+            guard let loadedList = workspace.folderList else {
+                // The folder list wasn't read: nothing changed, only the
+                // selected folder's contents were reloaded, or a poll left the
+                // list for later.
                 if selectionStillCurrent {
                     if let loadedError = workspace.browserError {
                         browserError = loadedError
@@ -173,7 +191,12 @@ extension AppModel {
                 }
                 return workspace.savedFolder
             }
-            folderRows = rows
+            // Assigning the same list again would still update the sidebar.
+            if loadedList !== folderList {
+                folderList = loadedList
+            }
+            folderListSnapshot = workspace.snapshot
+            folderListReadAt = .now
             if workspace.snapshot.rootFolder == nil {
                 selectedFolderID = nil
                 setFolderContents(nil)
@@ -217,7 +240,8 @@ extension AppModel {
             }
             currentSnapshot = nil
             libraryState = .failed(.catalogReadFailed)
-            folderRows = []
+            folderList = FolderList()
+            folderListSnapshot = nil
             selectedFolderID = nil
             setFolderContents(nil)
             browserError = nil
@@ -237,7 +261,7 @@ extension AppModel {
             setFolderContents(nil)
             return
         }
-        showFolderContents(loaded)
+        showFolderContents(withLabelsSetDuringLoad(loaded))
         if refresh.contains(.contents) {
             clearUnavailableThumbnailStates()
         }

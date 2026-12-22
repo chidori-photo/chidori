@@ -81,6 +81,12 @@ Feature: Catalog schema
     And the root folder can never be missing
 
   @persistence
+  Scenario: Chosen folders can be counted without reading all folders
+    Given a catalog with chosen and other folders
+    When I count the chosen folders by index state
+    Then only an index is read
+
+  @persistence
   Scenario: The ID of a deleted media item is never used again
     Given a catalog with a media item
     When it is deleted and another one is added

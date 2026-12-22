@@ -247,10 +247,10 @@ import ChidoriServices
 
 @Test func cancellingActiveSoleWaiterCancelsJob() async throws {
     let clock = TestClock(10)
-    let gate = TestGate()
+    // Ends only when the service cancels the job, which happens a moment after
+    // the request was cancelled.
     let generator = TestGenerator { _, _, _ in
-        await gate.wait()
-        try Task.checkCancellation()
+        try await Task.sleep(for: .seconds(60))
         return jpeg(tag: 6)
     }
     let store = TestFileStore()
@@ -266,7 +266,6 @@ import ChidoriServices
     let task = Task { try await service.requestThumbnail(for: item) }
     await generator.waitUntilStarted("/Volumes/library/active.jpg")
     task.cancel()
-    gate.open()
     do {
         _ = try await task.value
         Issue.record("expected cancellation")

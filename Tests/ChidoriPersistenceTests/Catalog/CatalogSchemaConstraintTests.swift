@@ -352,6 +352,20 @@ import ChidoriServices
             )
         }
     }
+    // Only the user can choose to index everything.
+    for (scopeKind, isAutomatic, isValid) in [("folders", 1, true), ("everything", 1, false), ("folders", 2, false)] {
+        let error = #expect(throws: DatabaseError.self) {
+            try database.write { db in
+                try db.execute(
+                    sql: "INSERT INTO index_jobs (scope_kind, status, is_automatic) VALUES (?, 'completed', ?)",
+                    arguments: [scopeKind, isAutomatic]
+                )
+                // Undoes a valid row too.
+                throw DatabaseError(message: "accepted")
+            }
+        }
+        #expect((error?.message == "accepted") == isValid)
+    }
     #expect(throws: DatabaseError.self) {
         try database.write { db in
             try db.execute(

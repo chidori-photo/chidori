@@ -35,11 +35,17 @@ extension AppModel {
             let updated = try await Task.detached(priority: .userInitiated) {
                 try service.execute(folderID: folderID, label: label)
             }.value
-            folderRows = folderRows.map { row in
-                row.folder.id == updated.id
-                    ? LibraryFolderRow(folder: updated, depth: row.depth)
-                    : row
-            }
+            foldersLabeledDuringLoad[updated.id] = updated
+            // Start over if a refresh replaced the list in the meantime.
+            var list: FolderList
+            var labeledList: FolderList
+            repeat {
+                list = folderList
+                labeledList = await Task.detached(priority: .userInitiated) { [list] in
+                    list.settingColorLabel(updated.colorLabel, of: updated.id)
+                }.value
+            } while list !== folderList
+            folderList = labeledList
             if let contents = folderContents, contents.folder.id == updated.id {
                 folderContents = OpenFolderContents(
                     folder: updated,
@@ -76,9 +82,11 @@ extension AppModel {
             let updated = try await Task.detached(priority: .userInitiated) {
                 try service.execute(ids: [itemID], label: label)
             }.value
-            if let updatedItem = updated.first,
-               folderContents?.loadedItems[updatedItem.id] != nil {
-                showReadItems([updatedItem])
+            if let updatedItem = updated.first {
+                itemsLabeledDuringLoad[updatedItem.id] = updatedItem
+                if folderContents?.loadedItems[updatedItem.id] != nil {
+                    showReadItems([updatedItem])
+                }
             }
             labelError = nil
         } catch let error as CatalogError {
@@ -91,6 +99,39 @@ extension AppModel {
         } catch {
             setLabelError(.failed)
         }
+    }
+
+    /// Returns contents that a library load read, with the color labels that
+    /// were set since it started.
+    ///
+    /// Reading again instead, as `selectFolder` does, could go on for as long as
+    /// the user keeps labeling photos. Only labels need this: everything else
+    /// that changes in the catalog comes from a rescan or an index job, and
+    /// those load the library again when they are done.
+    func withLabelsSetDuringLoad(_ contents: FolderContents) -> FolderContents {
+        guard !itemsLabeledDuringLoad.isEmpty || !foldersLabeledDuringLoad.isEmpty else {
+            return contents
+        }
+        return FolderContents(
+            folder: withLabelSetDuringLoad(contents.folder),
+            snapshot: contents.snapshot,
+            items: contents.items.map { item in
+                guard let labeled = itemsLabeledDuringLoad[item.id] else {
+                    return item
+                }
+                return item.withColorLabel(labeled.colorLabel)
+            }
+        )
+    }
+
+    private func withLabelSetDuringLoad(_ folder: Folder) -> Folder {
+        guard let labeled = foldersLabeledDuringLoad[folder.id] else {
+            return folder
+        }
+        // `Folder` is a struct, so this changes a copy.
+        var folder = folder
+        folder.setColorLabel(labeled.colorLabel)
+        return folder
     }
 
     /// Records a failure and advances the announcement token so repeating the
