@@ -100,6 +100,13 @@ Feature: Catalog schema
     And only folders that were never completely indexed look as if they may have unknown subfolders
 
   @persistence
+  Scenario: An update that is cut short leaves my catalog as it was
+    Given a catalog of the release before
+    When chidori crashes or fails while it updates the catalog
+    Then the catalog is still the one of the release before, with everything in it
+    And opening it again finishes the update
+
+  @persistence
   Scenario: A catalog with unknown changes is refused and left alone
     Given a catalog that a newer version of chidori changed
     And that version was closed normally or stopped by a crash

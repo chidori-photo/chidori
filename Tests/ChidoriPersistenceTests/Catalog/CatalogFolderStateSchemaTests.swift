@@ -195,6 +195,54 @@ private func draft(size: Int64) throws -> MediaItemDraft {
     #expect(CatalogDatabase.randomKeyRanges(startingAt: 0) == [0...Int64.max])
 }
 
+/// Adds items with these IDs to the folder A.
+private func addItems(_ ids: some Sequence<Int64>, to database: CatalogDatabase, isMissing: Bool = false) throws {
+    try database.write { db in
+        for id in ids {
+            try insertMediaItem(db, folderID: 2, displayName: "\(id).jpg", canonicalName: "\(id).jpg")
+            try db.execute(
+                sql: "UPDATE media_items SET id = ?, is_missing = ? WHERE id = ?",
+                arguments: [id, isMissing, db.lastInsertedRowID]
+            )
+        }
+    }
+}
+
+/// Files in a renamed folder are gone together and have neighboring IDs. If one
+/// of them came up most of the time, the three tries of a connection check could
+/// all fail although the NAS answers.
+@Test func connectionCheckDoesNotFavorTheFileAfterManyUnusableIDs() throws {
+    let database = try makeLibrary()
+    try addItems(1...50, to: database)
+    try addItems(4_001...5_000, to: database, isMissing: true)
+    try addItems(9_951...10_000, to: database)
+
+    var random = SplitMix64(seed: 1)
+    var counts: [String: Int] = [:]
+    for _ in 0..<500 {
+        let path = try #require(
+            try database.randomPresentItemPath(using: &random, outside: [], notDirectlyIn: nil))
+        counts[path.lastComponent, default: 0] += 1
+    }
+
+    // Each of the 100 files is due 5 times.
+    #expect(counts.count > 80)
+    #expect(counts.values.allSatisfy { $0 < 20 }, "\(counts)")
+}
+
+@Test(arguments: [1, 500_000, 1_000_000] as [Int64])
+func connectionCheckFindsTheOnlyFileAmongAMillionIDs(id: Int64) throws {
+    let database = try makeLibrary()
+    try addItems([1, 500_000, 1_000_000].filter { $0 != id }, to: database, isMissing: true)
+    try addItems([id], to: database)
+
+    var random = SplitMix64(seed: 1)
+    for _ in 0..<10 {
+        #expect(try database.randomPresentItemPath(using: &random, outside: [], notDirectlyIn: nil)?
+            .lastComponent == "\(id).jpg")
+    }
+}
+
 /// The window reads the pairs whenever it refreshes, so this mustn't read every
 /// photo in the library.
 @Test func nameConflictsAreFoundThroughAnIndex() throws {

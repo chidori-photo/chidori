@@ -5,14 +5,52 @@ import Testing
 import ChidoriDomain
 @testable import ChidoriPersistence
 
-/// Every row of the tables that hold the library, as text. The column that the
-/// migration under test changes is left out.
-private func contents(_ db: Database, without column: String) throws -> [String] {
-    try ["volumes", "folders", "media_items", "index_jobs", "index_job_folders"].flatMap { table in
+/// Every row of the tables that hold the library, as text, and the highest ID
+/// that each table ever gave out. Columns that a migration changes are left out.
+private func contents(_ db: Database, without columns: Set<String> = []) throws -> [String] {
+    let tables = [
+        "volumes", "folders", "media_items", "index_jobs", "index_job_folders", "sqlite_sequence",
+    ]
+    return try tables.flatMap { table in
         // `rowid` is SQLite's own number for a row, and gives a fixed order.
         try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY rowid").map { row in
-            "\(table): \(row.filter { $0.0 != column })"
+            "\(table): \(row.filter { !columns.contains($0.0) })"
         }
+    }
+}
+
+/// A catalog that a release left behind, in a temporary folder.
+private struct OldCatalog {
+    let directory: URL
+    var path: String { directory.appendingPathComponent("catalog.sqlite").path }
+
+    init(directory: URL) {
+        self.directory = directory
+    }
+
+    init(catalogNumber: Int, content: String) throws {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chidori-old-catalog-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let queue = try DatabaseQueue(path: path)
+        try queue.write { db in
+            try db.execute(sql: RecordedCatalogs.sql(catalogNumber: catalogNumber))
+            try insertVolume(db)
+            try insertRootFolder(db)
+            try db.execute(sql: content)
+        }
+        try queue.close()
+    }
+
+    /// Reads the catalog as it is, without upgrading it.
+    func read<Value>(_ body: (Database) throws -> Value) throws -> Value {
+        let queue = try DatabaseQueue(path: path)
+        defer { try? queue.close() }
+        return try queue.read(body)
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: directory)
     }
 }
 
@@ -39,46 +77,166 @@ func migrationsMakeTheRecordedCatalog(catalogNumber: Int) throws {
 
 /// Releases 0.0.1 to 0.0.3 have catalog number 1.
 @Test func aCatalogOfTheFirstReleasesKeepsEverything() throws {
-    let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("chidori-first-release-\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let path = directory.appendingPathComponent("catalog.sqlite").path
-    let queue = try DatabaseQueue(path: path)
-    try queue.write { try $0.execute(sql: RecordedCatalogs.sql(catalogNumber: 1)) }
     // The job was running when chidori crashed. It had finished Indexed, and
     // Again was indexed completely once before.
-    try queue.write { db in
-        try insertVolume(db)
-        try insertRootFolder(db)
-        try db.execute(sql: """
-            INSERT INTO folders
-                (id, volume_id, parent_id, display_name, display_path, canonical_key,
-                 index_state, last_checked_at, failure, is_missing, is_chosen, color_label)
-            VALUES
-                (2, 1, 1, 'Indexed', 'Library/Indexed', 'library/indexed', 'indexed', 5, NULL, 0, 1, 'red'),
-                (3, 1, 1, 'Stale', 'Library/Stale', 'library/stale', 'stale', 5, 'timedOut', 0, 1, NULL),
-                (4, 1, 1, 'New', 'Library/New', 'library/new', 'notIndexed', NULL, NULL, 0, 0, 'blue'),
-                (5, 1, 1, 'First', 'Library/First', 'library/first', 'indexing', NULL, NULL, 0, 1, NULL),
-                (6, 1, 1, 'Again', 'Library/Again', 'library/again', 'indexing', 5, NULL, 0, 1, NULL),
-                (7, 1, 1, 'Gone', 'Library/Gone', 'library/gone', 'stale', 5, NULL, 1, 1, 'green');
-            INSERT INTO media_items
-                (folder_id, kind, display_name, canonical_name, random_key, file_size,
-                 modified_at, date_added, is_missing, color_label)
-            VALUES
-                (2, 'photo', 'a.jpg', 'a.jpg', 1, 10, 1, 1, 0, 'red'),
-                (2, 'photo', 'b.jpg', 'b.jpg', 2, 10, 1, 1, 1, 'purple'),
-                (7, 'photo', 'c.jpg', 'c.jpg', 3, 10, 1, 1, 1, 'yellow');
-            INSERT INTO index_jobs (id, scope_kind, status) VALUES (1, 'folders', 'running');
-            INSERT INTO index_job_folders (job_id, folder_id) VALUES (1, 2), (1, 5), (1, 6);
-            """)
-    }
-    let before = try queue.read { try contents($0, without: "subfolders_known") }
-    try queue.close()
+    let old = try OldCatalog(catalogNumber: 1, content: """
+        INSERT INTO folders
+            (id, volume_id, parent_id, display_name, display_path, canonical_key,
+             index_state, last_checked_at, failure, is_missing, is_chosen, color_label)
+        VALUES
+            (2, 1, 1, 'Indexed', 'Library/Indexed', 'library/indexed', 'indexed', 5, NULL, 0, 1, 'red'),
+            (3, 1, 1, 'Stale', 'Library/Stale', 'library/stale', 'stale', 5, 'timedOut', 0, 1, NULL),
+            (4, 1, 1, 'New', 'Library/New', 'library/new', 'notIndexed', NULL, NULL, 0, 0, 'blue'),
+            (5, 1, 1, 'First', 'Library/First', 'library/first', 'indexing', NULL, NULL, 0, 1, NULL),
+            (6, 1, 1, 'Again', 'Library/Again', 'library/again', 'indexing', 5, NULL, 0, 1, NULL),
+            (7, 1, 1, 'Gone', 'Library/Gone', 'library/gone', 'stale', 5, NULL, 1, 1, 'green');
+        INSERT INTO media_items
+            (folder_id, kind, display_name, canonical_name, random_key, file_size,
+             modified_at, date_added, is_missing, color_label)
+        VALUES
+            (2, 'photo', 'a.jpg', 'a.jpg', 1, 10, 1, 1, 0, 'red'),
+            (2, 'photo', 'b.jpg', 'b.jpg', 2, 10, 1, 1, 1, 'purple'),
+            (7, 'photo', 'c.jpg', 'c.jpg', 3, 10, 1, 1, 1, 'yellow');
+        INSERT INTO index_jobs (id, scope_kind, status) VALUES (1, 'folders', 'running');
+        INSERT INTO index_job_folders (job_id, folder_id) VALUES (1, 2), (1, 5), (1, 6);
+        """)
+    defer { old.remove() }
+    let changed: Set = ["subfolders_known", "random_key"]
+    let before = try old.read { try contents($0, without: changed) }
 
-    let catalog = try CatalogDatabase(path: path)
+    let catalog = try CatalogDatabase(path: old.path)
 
-    #expect(try catalog.read { try contents($0, without: "subfolders_known") } == before)
+    #expect(try catalog.read { try contents($0, without: changed) } == before)
     #expect(try catalog.folders().filter(\.subfoldersKnown).map(\.displayName) == ["Indexed", "Stale", "Again"])
     #expect(try catalog.activeIndexJob()?.status == .running)
+}
+
+/// Release 0.0.4 has catalog number 2. Every column is used by some row. The
+/// newest item was deleted, so only `sqlite_sequence` still knows its ID. The
+/// many items in Large don't fit into a small page cache.
+private let contentOfRelease4 = """
+    INSERT INTO folders
+        (id, volume_id, parent_id, display_name, display_path, canonical_key, other_name,
+         index_state, last_checked_at, failure, is_missing, subfolders_known, is_chosen,
+         shuffle_seed, color_label)
+    VALUES
+        (2, 1, 1, 'Trips', 'Library/Trips', 'library/trips', 'TRIPS', 'indexed', 5, NULL, 0, 1, 1, -7, 'red'),
+        (3, 1, 2, 'Bad', 'Library/Trips/Bad', 'library/trips/bad', NULL, 'stale', 5, 'timedOut', 0, 1, 1, NULL, NULL),
+        (4, 1, 1, 'Gone', 'Library/Gone', 'library/gone', NULL, 'stale', 5, NULL, 1, 1, 1, NULL, 'green'),
+        (5, 1, 1, 'Next', 'Library/Next', 'library/next', NULL, 'indexing', NULL, NULL, 0, 0, 1, NULL, NULL),
+        (6, 1, 1, 'Large', 'Library/Large', 'library/large', NULL, 'indexed', 5, NULL, 0, 1, 1, NULL, NULL);
+    INSERT INTO media_items
+        (id, folder_id, kind, display_name, canonical_name, other_name, random_key, capture_date,
+         width, height, orientation, duration_ms, codec, file_size, modified_at, date_added,
+         quick_hash, is_missing, is_provisional, color_label)
+    VALUES
+        (1, 2, 'photo', 'A.jpg', 'a.jpg', 'a.JPG', 9, 100, 40, 30, 6, NULL, NULL, 10, 1, 2,
+         zeroblob(32), 0, 0, 'red'),
+        (2, 2, 'video', 'b.mov', 'b.mov', NULL, 9, 200, 40, 30, NULL, 5000, 'hvc1', 11, 1, 3,
+         NULL, 0, 1, 'purple'),
+        (3, 2, 'unsupported', 'c.raw', 'c.raw', NULL, 0, NULL, NULL, NULL, NULL, NULL, NULL, 12, 1, 4,
+         NULL, 0, 0, NULL),
+        (5, 2, 'photo', 'a.jpg', 'a.jpg', NULL, 3, 100, 40, 30, 1, NULL, NULL, 13, 1, 5,
+         NULL, 1, 0, 'yellow'),
+        (8, 4, 'photo', 'd.jpg', 'd.jpg', NULL, 9223372036854775807, NULL, NULL, NULL, NULL, NULL, NULL,
+         14, 1, 6, NULL, 1, 0, 'blue');
+    WITH RECURSIVE numbers(n) AS (SELECT 100 UNION ALL SELECT n + 1 FROM numbers WHERE n < 5000)
+    INSERT INTO media_items
+        (id, folder_id, kind, display_name, canonical_name, random_key, file_size, modified_at, date_added)
+    SELECT n, 6, 'photo', n || '.jpg', n || '.jpg', n * 7919 % 5000, 1, 1, 1 FROM numbers;
+    DELETE FROM media_items WHERE id = 5000;
+    INSERT INTO index_jobs (id, scope_kind, status, is_automatic)
+    VALUES (1, 'everything', 'completed', 0), (2, 'folders', 'interrupted', 1);
+    INSERT INTO index_job_folders (job_id, folder_id) VALUES (2, 2), (2, 5);
+    """
+
+/// Checks that opening `old` upgrades it completely and keeps `before`.
+private func expectUpgrade(of old: OldCatalog, keeping before: [String]) throws {
+    let catalog = try CatalogDatabase(path: old.path)
+    try catalog.read { (db: Database) throws in
+        #expect(try contents(db) == before)
+        #expect(try RecordedCatalogs.record(db) == RecordedCatalogs.sql(catalogNumber: 3))
+        #expect(try Row.fetchAll(db, sql: "PRAGMA foreign_key_check").isEmpty)
+        #expect(try String.fetchAll(db, sql: "PRAGMA quick_check") == ["ok"])
+        #expect(try Bool.fetchOne(db, sql: "PRAGMA foreign_keys") == true)
+    }
+    #expect(try catalog.mediaItems(ids: [1, 2, 3, 5, 8]).map(\.colorLabel) == [.red, .purple, nil, .yellow, .blue])
+    #expect(try catalog.activeIndexJob()?.status == .interrupted)
+}
+
+@Test func aCatalogOfRelease4KeepsEverythingButTheOldRandomOrder() throws {
+    let old = try OldCatalog(catalogNumber: 2, content: contentOfRelease4)
+    defer { old.remove() }
+    let before = try old.read { try contents($0, without: ["random_key"]) }
+
+    try expectUpgrade(of: old, keeping: before)
+}
+
+/// The view makes SQLite refuse to drop the column, after the indexes are gone.
+@Test func anErrorDuringTheUpgradeLeavesTheOldCatalogUsable() throws {
+    let old = try OldCatalog(catalogNumber: 2, content: contentOfRelease4)
+    defer { old.remove() }
+    let before = try old.read { try contents($0) }
+    let queue = try DatabaseQueue(path: old.path)
+    try queue.write { try $0.execute(sql: "CREATE VIEW obstacle AS SELECT random_key FROM media_items") }
+    try queue.close()
+
+    #expect(throws: DatabaseError.self) { _ = try CatalogDatabase(path: old.path) }
+
+    let queueAfter = try DatabaseQueue(path: old.path)
+    try queueAfter.write { try $0.execute(sql: "DROP VIEW obstacle") }
+    try queueAfter.close()
+    #expect(try old.read(RecordedCatalogs.record) == RecordedCatalogs.sql(catalogNumber: 2))
+    #expect(try old.read { try contents($0) } == before)
+    try expectUpgrade(of: old, keeping: old.read { try contents($0, without: ["random_key"]) })
+}
+
+/// Copies the catalog's files right before every commit, as a crash at that
+/// moment would leave them.
+private final class CrashCopies: TransactionObserver {
+    let source: URL
+    private(set) var copies: [URL] = []
+
+    init(of source: URL) {
+        self.source = source
+    }
+
+    func observes(eventsOfKind eventKind: DatabaseEventKind) -> Bool { false }
+    func databaseDidChange(with event: DatabaseEvent) {}
+    func databaseWillCommit() throws {
+        let copy = source.appendingPathExtension("crash-\(copies.count)")
+        try FileManager.default.copyItem(at: source, to: copy)
+        copies.append(copy)
+    }
+    func databaseDidCommit(_ db: Database) {}
+    func databaseDidRollback(_ db: Database) {}
+}
+
+@Test func aCrashDuringTheUpgradeLeavesTheOldCatalogUsable() throws {
+    let old = try OldCatalog(catalogNumber: 2, content: contentOfRelease4)
+    defer { old.remove() }
+    let before = try old.read { try contents($0) }
+    // Like the app, with a write-ahead log. A tiny page cache makes SQLite write
+    // changed pages to it before the commit.
+    let pool = try DatabasePool(path: old.path)
+    try pool.writeWithoutTransaction { db in
+        try db.execute(sql: "PRAGMA cache_size = 1; PRAGMA cache_spill = 1")
+    }
+    let crash = CrashCopies(of: old.directory)
+    pool.add(transactionObserver: crash)
+    defer { crash.copies.forEach { try? FileManager.default.removeItem(at: $0) } }
+
+    try CatalogDatabase.migrator.migrate(pool)
+    try pool.close()
+
+    #expect(!crash.copies.isEmpty)
+    for directory in crash.copies {
+        let copy = OldCatalog(directory: directory)
+        // The log already has most of the change, which was never committed.
+        let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))
+        #expect(log.count > 100_000)
+        #expect(try copy.read(RecordedCatalogs.record) == RecordedCatalogs.sql(catalogNumber: 2))
+        #expect(try copy.read { try contents($0) } == before)
+        try expectUpgrade(of: copy, keeping: copy.read { try contents($0, without: ["random_key"]) })
+    }
 }

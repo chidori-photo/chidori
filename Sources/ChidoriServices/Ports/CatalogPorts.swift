@@ -46,6 +46,17 @@ public protocol CatalogStore: Sendable {
         outside folderIDs: [Int64],
         notDirectlyIn folderID: Int64?
     ) throws -> RelativePath?
+    /// Returns the path of a random photo or video that isn't missing and whose
+    /// file isn't empty, or nil if there is none.
+    ///
+    /// Items anywhere below the folders `folderIDs`, or directly in the folder
+    /// `folderID`, are never returned. `inout` lets this function advance the
+    /// caller's random numbers.
+    func randomPresentItemPath(
+        using random: inout SplitMix64,
+        outside folderIDs: [Int64],
+        notDirectlyIn folderID: Int64?
+    ) throws -> RelativePath?
     /// Returns whether any folder is missing.
     func hasMissingFolders() throws -> Bool
     /// Returns the IDs of missing folders that have items directly inside them.
@@ -101,6 +112,14 @@ public extension CatalogStore {
             }
             .sorted { ($0.randomKey, $0.id) < ($1.randomKey, $1.id) }
         return (items.first { $0.randomKey >= randomKey } ?? items.first)?.path
+    }
+
+    func randomPresentItemPath(
+        using random: inout SplitMix64,
+        outside folderIDs: [Int64],
+        notDirectlyIn folderID: Int64?
+    ) throws -> RelativePath? {
+        nil
     }
 
     func automaticIndexScope() throws -> IndexScope? {

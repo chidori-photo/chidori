@@ -278,7 +278,7 @@ func missingFolderIsNeitherIndexedNorListedAsFailed(kind: CatalogKind) throws {
 }
 
 @Test(arguments: CatalogKind.allCases)
-func fileForTheConnectionCheckIsPresentNotEmptyAndOutsideTheFolder(kind: CatalogKind) throws {
+func fileNearAKeyIsPresentNotEmptyAndOutsideTheFolder(kind: CatalogKind) throws {
     let library = try Library(kind)
     let catalog = library.catalog
     // Everything below a folder is left out with it, but not one whose name
@@ -324,4 +324,50 @@ func fileForTheConnectionCheckIsPresentNotEmptyAndOutsideTheFolder(kind: Catalog
         .lastComponent == "first.jpg")
     #expect(try catalog.presentItemPath(near: #require(RandomKey(8)), outside: [similar, deep], notDirectlyIn: nil)?
         .lastComponent == "inside.jpg")
+}
+
+/// Every name that a random choice finds, in so many tries that it finds all.
+private func namesForTheConnectionCheck(
+    _ catalog: any CatalogStore, outside: [Int64] = [], notDirectlyIn: Int64? = nil
+) throws -> Set<String> {
+    var random = SplitMix64(seed: 1)
+    return Set(try (0..<200).compactMap { _ in
+        try catalog.randomPresentItemPath(using: &random, outside: outside, notDirectlyIn: notDirectlyIn)?
+            .lastComponent
+    })
+}
+
+@Test(arguments: CatalogKind.allCases)
+func fileForTheConnectionCheckIsPresentNotEmptyAndOutsideTheFolder(kind: CatalogKind) throws {
+    let library = try Library(kind)
+    let catalog = library.catalog
+    // Everything below a folder is left out with it, but not one whose name
+    // only starts the same.
+    let bad = try library.add("Library/Bad")
+    let deep = try library.add("Library/Bad/A", in: bad)
+    let deeper = try library.add("Library/Bad/A/B", in: deep)
+    let similar = try library.add("Library/Bad 2")
+    #expect(try namesForTheConnectionCheck(catalog) == [])
+
+    try library.addItem("empty.jpg", in: similar, size: 0)
+    try library.addItem("never-read.jpg", in: similar, isPhoto: false)
+    try library.addItem("gone.jpg", in: similar)
+    let gone = try #require(
+        try catalog.mediaItems(inFolder: similar).first { $0.displayName == "gone.jpg" }
+    )
+    try catalog.markMediaItemsMissing(ids: [gone.id])
+    try library.addItem("inside.jpg", in: bad)
+    try library.addItem("deep.jpg", in: deep)
+    try library.addItem("deeper.jpg", in: deeper)
+    #expect(try namesForTheConnectionCheck(catalog, outside: [bad]) == [])
+    #expect(try namesForTheConnectionCheck(catalog) == ["inside.jpg", "deep.jpg", "deeper.jpg"])
+
+    try library.addItem("first.jpg", in: similar)
+    try library.addItem("second.jpg", in: similar)
+    #expect(try namesForTheConnectionCheck(catalog, outside: [bad]) == ["first.jpg", "second.jpg"])
+    #expect(try namesForTheConnectionCheck(catalog, outside: [deep], notDirectlyIn: similar) == ["inside.jpg"])
+    #expect(try namesForTheConnectionCheck(catalog, outside: [bad], notDirectlyIn: similar) == [])
+    // Leaving out several folders, one of them inside another.
+    #expect(try namesForTheConnectionCheck(catalog, outside: [deeper, bad]) == ["first.jpg", "second.jpg"])
+    #expect(try namesForTheConnectionCheck(catalog, outside: [bad, similar]) == [])
 }
