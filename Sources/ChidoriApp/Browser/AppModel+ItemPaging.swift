@@ -115,6 +115,23 @@ extension AppModel {
         )
     }
 
+    /// The items whose cells the grid and the filmstrip show now.
+    var visibleItemIDs: Set<Int64> {
+        var ids: Set<Int64> = []
+        for visibleIDs in visibleItemIDsByView.values {
+            ids.formUnion(visibleIDs())
+        }
+        return ids
+    }
+
+    /// Notes that a cell shows this item, so its thumbnail is released later
+    /// than others.
+    func noteItemShown(_ id: Int64) {
+        if case .loaded = thumbnailStates[id] {
+            thumbnailRecency.use(id)
+        }
+    }
+
     /// Requests item metadata for snapshot IDs that are not yet loaded, or
     /// that were loaded before the last refresh and may be out of date.
     /// Calls made close together are coalesced into one catalog lookup.

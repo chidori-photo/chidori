@@ -132,7 +132,8 @@ public final class AppModel {
     @ObservationIgnored var thumbnailOwners: [Int64: [UUID: ThumbnailPriority]] = [:]
     @ObservationIgnored var thumbnailPriorities: [Int64: ThumbnailPriority] = [:]
     @ObservationIgnored var thumbnailGenerations: [Int64: Int] = [:]
-    @ObservationIgnored var thumbnailLoadedOrder: [Int64] = []
+    /// The items with a loaded thumbnail, by when it was last shown.
+    @ObservationIgnored var thumbnailRecency = RecencyList()
     @ObservationIgnored var thumbnailLoadedBytes: Int64 = 0
     @ObservationIgnored var nextThumbnailGeneration = 0
     @ObservationIgnored var pendingItemLoads: Set<Int64> = []
@@ -146,6 +147,9 @@ public final class AppModel {
     @ObservationIgnored var pendingThumbnailCacheCapBytes: Int64?
     @ObservationIgnored var sortRevision = 0
     @ObservationIgnored var itemPositionCache: (snapshot: MediaIDSnapshot, positions: [Int64: Int])?
+    /// Asks each grid and filmstrip which items it shows now. Asking when it
+    /// matters is safer than keeping a list that every scroll has to update.
+    @ObservationIgnored var visibleItemIDsByView: [UUID: @MainActor () -> [Int64]] = [:]
     @ObservationIgnored var mediaActionRevision = 0
     var hasStarted = false
     let thumbnailMemoryByteLimit: Int64

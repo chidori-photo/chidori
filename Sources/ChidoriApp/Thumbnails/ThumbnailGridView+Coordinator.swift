@@ -16,6 +16,9 @@ extension ThumbnailGridView {
         private var itemIDs: [Int64] = []
         private var itemsByID: [Int64: MediaItem] = [:]
         private var states: [Int64: ThumbnailState] = [:]
+        /// What was in view before `reloadData`. Until the next layout, the
+        /// collection view has no cells and says that nothing is visible.
+        private var itemIDsBeforeReload: [Int64] = []
         private var selectedItemID: Int64?
         private(set) var selectedIndexPath: IndexPath?
         private var isApplyingSelection = false
@@ -31,11 +34,8 @@ extension ThumbnailGridView {
         private var lastScrollRestoreToken: Int?
         private var pendingScrollRestore: BrowserScrollRestore?
 
-        init(model: AppModel, isHorizontal: Bool = false) {
-            self.model = model
-            self.isHorizontal = isHorizontal
-            self.layout = isHorizontal ? .filmstrip : .grid
-            imageCache.totalCostLimit = 64 * 1024 * 1024
+        convenience init(model: AppModel, isHorizontal: Bool = false) {
+            self.init(model: model, layout: isHorizontal ? .filmstrip : .grid)
         }
 
         init(model: AppModel, layout: ThumbnailGridViewLayout) {
@@ -43,6 +43,20 @@ extension ThumbnailGridView {
             self.layout = layout
             self.isHorizontal = layout == .filmstrip
             imageCache.totalCostLimit = 64 * 1024 * 1024
+            super.init()
+            model.visibleItemIDsByView[ownerID] = { [weak self] in
+                self?.visibleItemIDs ?? []
+            }
+        }
+
+        private var visibleItemIDs: [Int64] {
+            guard let collectionView else {
+                return []
+            }
+            let visible = collectionView.indexPathsForVisibleItems().compactMap {
+                $0.item < itemIDs.count ? itemIDs[$0.item] : nil
+            }
+            return visible.isEmpty ? itemIDsBeforeReload : visible
         }
 
         func update(
@@ -65,7 +79,12 @@ extension ThumbnailGridView {
                 newItemsByID[item.id] = item
             }
             let folderChanged = self.folderID != folderID
-            let countChanged = self.itemIDs.count != newIDs.count
+            let countChanged = itemIDs.count != newIDs.count
+            let reloads = folderChanged || countChanged || revisionChanged
+            if reloads {
+                // The visible positions still belong to the old order here.
+                itemIDsBeforeReload = folderChanged ? [] : visibleItemIDs
+            }
             let selectionChanged = self.selectedItemID != selectedItemID
             let layout = self.layout
             let newSide = ThumbnailGridMetrics.thumbnailSide(
@@ -106,7 +125,7 @@ extension ThumbnailGridView {
             let hasPendingRestore = pendingScrollRestore.map {
                 $0.token != lastScrollRestoreToken
             } ?? false
-            if folderChanged || countChanged || revisionChanged {
+            if reloads {
                 if folderChanged {
                     prefetchedItemIDs.removeAll()
                     requestedItemIDs.removeAll()
@@ -390,6 +409,7 @@ extension ThumbnailGridView {
                     }
                 }
             }
+            model.visibleItemIDsByView.removeValue(forKey: ownerID)
             requestedItemIDs.removeAll()
             prefetchedItemIDs.removeAll()
             imageCache.removeAllObjects()
@@ -419,6 +439,7 @@ extension ThumbnailGridView {
             }
             let itemID = itemIDs[indexPath.item]
             if let item = itemsByID[itemID] {
+                model.noteItemShown(itemID)
                 cell.configure(
                     item: item,
                     state: states[item.id],

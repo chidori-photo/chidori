@@ -160,7 +160,7 @@ extension AppModel {
         thumbnailOwners.removeAll()
         thumbnailPriorities.removeAll()
         thumbnailGenerations.removeAll()
-        thumbnailLoadedOrder.removeAll()
+        thumbnailRecency.removeAll()
         thumbnailLoadedBytes = 0
         thumbnailStates.removeAll()
         selectedItemID = nil
@@ -259,21 +259,26 @@ extension AppModel {
     /// Retains loaded thumbnail bytes in a bounded in-memory LRU window so
     /// scrolling a huge folder cannot grow memory without limit. Evicted
     /// states are re-requested from the disk cache when they become visible.
+    /// Thumbnails that are visible now are never evicted, or their cells would
+    /// request them again and evict each other without end.
     private func storeLoadedThumbnail(_ data: Data, for itemID: Int64) {
         removeLoadedThumbnailAccounting(for: itemID)
         thumbnailStates[itemID] = .loaded(data)
-        thumbnailLoadedOrder.append(itemID)
+        thumbnailRecency.use(itemID)
         thumbnailLoadedBytes += Int64(data.count)
         trimLoadedThumbnails()
     }
 
     private func trimLoadedThumbnails() {
-        while thumbnailLoadedBytes > thumbnailMemoryByteLimit
-            || thumbnailLoadedOrder.count > thumbnailMemoryCountLimit {
-            guard !thumbnailLoadedOrder.isEmpty else {
-                break
-            }
-            let oldest = thumbnailLoadedOrder.removeFirst()
+        func isOverLimit() -> Bool {
+            thumbnailLoadedBytes > thumbnailMemoryByteLimit
+                || thumbnailRecency.count > thumbnailMemoryCountLimit
+        }
+        guard isOverLimit() else {
+            return
+        }
+        let visible = visibleItemIDs
+        while isOverLimit(), let oldest = thumbnailRecency.removeOldest(keeping: visible) {
             if case .loaded(let data)? = thumbnailStates[oldest] {
                 thumbnailLoadedBytes = max(0, thumbnailLoadedBytes - Int64(data.count))
                 thumbnailStates.removeValue(forKey: oldest)
@@ -285,6 +290,6 @@ extension AppModel {
         if case .loaded(let previous)? = thumbnailStates[itemID] {
             thumbnailLoadedBytes = max(0, thumbnailLoadedBytes - Int64(previous.count))
         }
-        thumbnailLoadedOrder.removeAll { $0 == itemID }
+        thumbnailRecency.remove(itemID)
     }
 }
