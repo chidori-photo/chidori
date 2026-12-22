@@ -293,6 +293,7 @@ private struct LibrarySummaryPane: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
     let error: AppModel.RootFolderActionError?
+    @State private var isConfirmingAbandon = false
 
     private var volumeAvailable: Bool {
         snapshot.volumeStatus?.availability != .unavailable
@@ -433,8 +434,15 @@ private struct LibrarySummaryPane: View {
                 .accessibilityHint("Continues the queued or paused index job without changing its scope.")
                 // Works without the volume too, because it only changes the
                 // catalog.
-                Button("Abandon Indexing") {
-                    Task { await model.abandonIndexing() }
+                Button("Abandon Indexing…") {
+                    isConfirmingAbandon = true
+                }
+                .confirmationDialog("Abandon indexing?", isPresented: $isConfirmingAbandon) {
+                    Button("Abandon Indexing", role: .destructive) {
+                        Task { await model.abandonIndexing() }
+                    }
+                } message: {
+                    Text("You can't resume this job afterwards. What is already indexed stays.")
                 }
                 .controlSize(.large)
                 .keyboardShortcut(.delete, modifiers: [.command, .shift])

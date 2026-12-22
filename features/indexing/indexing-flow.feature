@@ -50,7 +50,7 @@ Feature: Start and control indexing
   @ui
   Scenario: Abandoning a paused job
     Given indexing is paused
-    When I choose Abandon Indexing
+    When I choose Abandon Indexing and confirm it
     Then what is already indexed stays
     And I can index another folder
 
