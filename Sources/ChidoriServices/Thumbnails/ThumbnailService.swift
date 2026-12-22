@@ -25,6 +25,8 @@ public actor ThumbnailService {
     private let spec: ThumbnailSpec
     private let maxConcurrentGenerations: Int
     private let accessBatchSize: Int
+    /// How many batches of access times are kept while saving them fails.
+    private static let maxPendingAccessBatches = 8
 
     /// Maximum number of thumbnail generations allowed in flight.
     public var currentConcurrencyLimit: Int {
@@ -39,6 +41,7 @@ public actor ThumbnailService {
     private var activeGenerations = 0
     private var pendingAccessKeys: [ThumbnailKey] = []
     private var pendingAccessSet: Set<ThumbnailKey> = []
+    private var accessesSinceFlush = 0
     /// Cleanup that goes on after the limit was lowered.
     private var cleanupTask: Task<Void, Never>?
 
@@ -181,41 +184,64 @@ public actor ThumbnailService {
     ) throws -> ThumbnailResult? {
         guard let data = try fileStore.readThumbnail(for: key) else {
             // A file that vanished or was corrupt leaves a stale index row;
-            // remove it so eviction planning does not count bytes that no
-            // longer exist on disk.
-            if try cacheIndex.entry(for: key) != nil {
-                try cacheIndex.remove(keys: [key])
+            // remove it so the cache size doesn't count bytes that no longer
+            // exist on disk.
+            logFailure(of: "removing a stale cache entry") {
+                if try cacheIndex.entry(for: key) != nil {
+                    try cacheIndex.remove(keys: [key])
+                }
             }
             pendingAccessKeys.removeAll { $0 == key }
             pendingAccessSet.remove(key)
             return nil
         }
-        let now = max(0, clock.nowMilliseconds())
-        if try cacheIndex.entry(for: key) == nil {
-            // A disposable index can be cleared while files survive; rebuild
-            // the missing row so LRU accounting still sees this file.
-            let entry = try ThumbnailCacheEntry(
-                key: key,
-                itemID: request.itemID,
-                spec: spec,
-                editVersion: request.editVersion,
-                fileSize: Int64(data.count),
-                lastAccess: now
-            )
-            try cacheIndex.upsert(entry)
-            try removeOldestBatch(under: budget)
-        } else {
-            try recordAccess(key, at: now)
+        logFailure(of: "updating the cache index") {
+            if try cacheIndex.entry(for: key) == nil {
+                // A disposable index can be cleared while files survive; rebuild
+                // the missing row so LRU accounting still sees this file.
+                let entry = try ThumbnailCacheEntry(
+                    key: key,
+                    itemID: request.itemID,
+                    spec: spec,
+                    editVersion: request.editVersion,
+                    fileSize: Int64(data.count),
+                    lastAccess: max(0, clock.nowMilliseconds())
+                )
+                try cacheIndex.upsert(entry)
+                try removeOldestBatch(under: budget)
+            } else {
+                recordAccess(key)
+            }
         }
         return ThumbnailResult(data: data, key: key, cacheHit: true)
     }
 
-    private func recordAccess(_ key: ThumbnailKey, at timestamp: Int64) throws {
-        if pendingAccessSet.insert(key).inserted {
-            pendingAccessKeys.append(key)
+    /// Runs cache upkeep that must not hide a thumbnail: a failure is logged,
+    /// and a later request tries again.
+    private func logFailure(of action: String, _ body: () throws -> Void) {
+        do {
+            try body()
+        } catch {
+            logger.error("Failed \(action, privacy: .public): \(error, privacy: .public)")
         }
-        if pendingAccessKeys.count >= accessBatchSize {
-            try flushPendingAccess(at: timestamp)
+    }
+
+    /// Notes that a cached thumbnail was shown. Access times are saved in
+    /// batches; after a failure the most recent ones are kept and tried again
+    /// with the next batch.
+    private func recordAccess(_ key: ThumbnailKey) {
+        guard pendingAccessSet.insert(key).inserted else {
+            return
+        }
+        pendingAccessKeys.append(key)
+        if pendingAccessKeys.count > accessBatchSize * Self.maxPendingAccessBatches {
+            pendingAccessSet.remove(pendingAccessKeys.removeFirst())
+        }
+        accessesSinceFlush += 1
+        if accessesSinceFlush >= accessBatchSize {
+            logFailure(of: "saving access times") {
+                try flushPendingAccess(at: max(0, clock.nowMilliseconds()))
+            }
         }
     }
 
@@ -223,8 +249,9 @@ public actor ThumbnailService {
         guard !pendingAccessKeys.isEmpty else {
             return
         }
-        let keys = pendingAccessKeys
-        try cacheIndex.touch(keys: keys, at: timestamp)
+        // Reset before trying, so a failure waits for another full batch.
+        accessesSinceFlush = 0
+        try cacheIndex.touch(keys: pendingAccessKeys, at: timestamp)
         pendingAccessKeys.removeAll(keepingCapacity: true)
         pendingAccessSet.removeAll(keepingCapacity: true)
     }
@@ -310,19 +337,41 @@ public actor ThumbnailService {
             throw ThumbnailServiceError.invalidThumbnailData
         }
 
-        let now = max(0, clock.nowMilliseconds())
-        try fileStore.writeThumbnail(data, for: key)
-        let entry = try ThumbnailCacheEntry(
-            key: key,
-            itemID: request.itemID,
-            spec: spec,
-            editVersion: request.editVersion,
-            fileSize: Int64(data.count),
-            lastAccess: now
-        )
-        try cacheIndex.upsert(entry)
-        try removeOldestBatch(under: budget)
+        cache(data, for: request, key: key, spec: spec)
         return ThumbnailResult(data: data, key: key, cacheHit: false)
+    }
+
+    /// Saves a new thumbnail and makes room for it. The thumbnail is good even
+    /// if the cache can't keep it, so failures are only logged.
+    private func cache(
+        _ data: Data,
+        for request: ThumbnailRequest,
+        key: ThumbnailKey,
+        spec: ThumbnailSpec
+    ) {
+        do {
+            try fileStore.writeThumbnail(data, for: key)
+            try cacheIndex.upsert(
+                try ThumbnailCacheEntry(
+                    key: key,
+                    itemID: request.itemID,
+                    spec: spec,
+                    editVersion: request.editVersion,
+                    fileSize: Int64(data.count),
+                    lastAccess: max(0, clock.nowMilliseconds())
+                )
+            )
+        } catch {
+            logger.error("Failed caching a thumbnail: \(error, privacy: .public)")
+            // A file without an index row isn't counted toward the limit.
+            logFailure(of: "removing an uncounted thumbnail") {
+                try fileStore.removeThumbnail(for: key)
+            }
+            return
+        }
+        logFailure(of: "cleaning up the cache") {
+            try removeOldestBatch(under: budget)
+        }
     }
 
     /// Removes one batch of the least recently used thumbnails if the cache is
@@ -342,7 +391,9 @@ public actor ThumbnailService {
             return false
         }
         // Save recent accesses first, so thumbnails just shown aren't the oldest.
-        try flushPendingAccess(at: max(0, clock.nowMilliseconds()))
+        logFailure(of: "saving access times") {
+            try flushPendingAccess(at: max(0, clock.nowMilliseconds()))
+        }
         let batch = ThumbnailCacheEviction.nextBatch(
             oldestEntries: try cacheIndex.oldestEntries(limit: ThumbnailCacheEviction.batchSize),
             totalBytes: totalBytes,
@@ -352,7 +403,11 @@ public actor ThumbnailService {
             return false
         }
         try cacheIndex.remove(keys: batch) { key in
-            try fileStore.removeThumbnail(for: key)
+            // Drop the row even if its file can't be deleted. Otherwise every
+            // cleanup would try the same file again and remove nothing else.
+            logFailure(of: "deleting cached file \(key.hex)") {
+                try fileStore.removeThumbnail(for: key)
+            }
         }
         return budget.needsCleanup(totalBytes: try cacheIndex.totalBytes(), alreadyCleaning: true)
     }
@@ -360,14 +415,16 @@ public actor ThumbnailService {
     /// Removes batches down to the low-water mark. `Task.yield()` between them
     /// lets waiting thumbnail requests run first.
     private func removeOldestBatches() async {
-        do {
-            while !Task.isCancelled,
-                  try removeOldestBatch(under: budget, alreadyCleaning: true) {
-                await Task.yield()
+        while !Task.isCancelled {
+            var needsMore = false
+            // After a failure, the next new thumbnail cleans up again.
+            logFailure(of: "cleaning up the cache") {
+                needsMore = try removeOldestBatch(under: budget, alreadyCleaning: true)
             }
-        } catch {
-            // The next new thumbnail cleans up again.
-            logger.error("Thumbnail cleanup stopped: \(error, privacy: .public)")
+            guard needsMore else {
+                return
+            }
+            await Task.yield()
         }
     }
 
