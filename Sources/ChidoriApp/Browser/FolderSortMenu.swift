@@ -38,8 +38,8 @@ struct FolderSortMenu: View {
             Divider()
             Button("Shuffle Settings…") {
                 Task {
-                    if let (folderID, draft) = await model.makeShuffleSettingsDraft() {
-                        settingsSheet = ShuffleSettingsSheet(folderID: folderID, draft: draft)
+                    if let draft = await model.makeShuffleSettingsDraft() {
+                        settingsSheet = ShuffleSettingsSheet(draft: draft)
                     }
                 }
             }
@@ -68,7 +68,7 @@ struct FolderSortMenu: View {
                 onPresetsChange: { model.saveShufflePresets($0) },
                 onApply: { change in
                     settingsSheet = nil
-                    Task { await model.applyShuffleSettings(change, folderID: sheet.folderID) }
+                    Task { await model.applyShuffleSettings(change) }
                 },
                 onCancel: { settingsSheet = nil }
             )
@@ -95,7 +95,6 @@ struct FolderSortMenu: View {
 /// a new ID each time makes SwiftUI start with the new draft.
 private struct ShuffleSettingsSheet: Identifiable {
     let id = UUID()
-    let folderID: Int64
     let draft: ShuffleSettingsDraft
 }
 

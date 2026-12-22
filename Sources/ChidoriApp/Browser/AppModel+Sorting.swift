@@ -68,14 +68,6 @@ extension AppModel {
             // Only the latest choice counts.
             endPendingOrder()
             await environment.shuffle.sessions.cancel()
-            if folderContents?.folder.id != folderID {
-                // The folder isn't open yet, so it opens in this order.
-                folderSortOrder = order
-                sortPreferenceStore.save(order)
-                await closeRandomOrder()
-                await selectFolder(folderID)
-                return
-            }
             if order == folderSortOrder {
                 // The view still shows this order.
                 sortPreferenceStore.save(order)

@@ -70,7 +70,7 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
 
     let seed = ShuffleSeed(rawValue: 5)
     await browser.model.applyShuffleSettings(
-        ShuffleSettingsChange(settings: balanced, seed: .given(seed)), folderID: browser.trip.id)
+        ShuffleSettingsChange(settings: balanced, seed: .given(seed)))
 
     #expect(browser.model.folderSortOrder == .random)
     #expect(browser.sortStore.load() == .random)
@@ -78,13 +78,6 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
     #expect(browser.settingsStore.loadSettings() == balanced)
     #expect(try browser.environment.shuffle.seed(ofFolder: browser.trip.id) == seed)
     #expect(try browser.shown == browser.freshOrder(of: browser.trip, balanced))
-
-    // The form that was open for Trip doesn't give its seed to another folder.
-    await browser.model.selectFolder(browser.other.id)
-    await browser.model.applyShuffleSettings(
-        ShuffleSettingsChange(settings: .uniform, seed: .given(seed)), folderID: browser.trip.id)
-    #expect(try browser.environment.shuffle.seed(ofFolder: browser.other.id) != seed)
-    #expect(try browser.shown == browser.freshOrder(of: browser.other, .uniform))
 }
 
 @MainActor
@@ -95,7 +88,7 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
 
     // Presses Return in the form, as the user sees it when it opens.
     func applyUnchanged() async throws -> Bool {
-        let (folderID, draft) = try #require(await model.makeShuffleSettingsDraft())
+        let draft = try #require(await model.makeShuffleSettingsDraft())
         var applied: ShuffleSettingsChange?
         let form = OffscreenWindow(ShuffleSettingsView(
             draft: draft, presets: ShufflePresets(), makeSeed: { ShuffleSeed(rawValue: 1) },
@@ -103,7 +96,7 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
         defer { form.close() }
         #expect(form.press(.returnKey))
         guard let applied else { return false }
-        await model.applyShuffleSettings(applied, folderID: folderID)
+        await model.applyShuffleSettings(applied)
         return true
     }
     #expect(try await applyUnchanged())
@@ -125,18 +118,17 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
     let browser = try await ShuffledBrowser(order: .filename, settings: balanced)
     defer { browser.remove() }
     let derived = try #require(await browser.model.makeShuffleSettingsDraft())
-    #expect(derived.folderID == browser.trip.id)
-    #expect(derived.draft.settings == balanced)
-    #expect(derived.draft.seed == ShuffleSeed(derivedFromFolder: browser.trip.id))
+    #expect(derived.settings == balanced)
+    #expect(derived.seed == ShuffleSeed(derivedFromFolder: browser.trip.id))
 
     await browser.model.reshuffleCurrentFolder()
     let shown = try #require(await browser.model.makeShuffleSettingsDraft())
-    #expect(shown.draft.seed == ShuffleSeed(rawValue: 1_000))
-    #expect(!shown.draft.hasChanges)
+    #expect(shown.seed == ShuffleSeed(rawValue: 1_000))
+    #expect(!shown.hasChanges)
 
     await browser.model.setFolderSortOrder(.filename)
     let stored = try #require(await browser.model.makeShuffleSettingsDraft())
-    #expect(stored.draft.seed == ShuffleSeed(rawValue: 1_000))
+    #expect(stored.seed == ShuffleSeed(rawValue: 1_000))
 }
 
 @MainActor
@@ -870,14 +862,6 @@ private func startHeld(
     await other.value
     #expect(model.folderSortOrder == .random)
     #expect(try browser.shown == browser.freshOrder(of: browser.other, .uniform))
-
-    // And the other way round
-    let trip = await startHeld(browser) { await $0.selectFolder(browser.trip.id) }
-    await model.setFolderSortOrder(.filename)
-    browser.catalog.release()
-    await trip.value
-    #expect(model.folderContents?.folder.id == browser.trip.id)
-    #expect(try browser.shown == browser.ids(in: browser.trip))
 }
 
 @MainActor

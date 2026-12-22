@@ -50,9 +50,9 @@ extension AppModel {
 
     /// Shuffles the open folder with these settings and keeps them for all folders.
     ///
-    /// - Parameter folderID: The folder that a seed in `change` was entered for.
-    ///   Another one that has been opened since keeps its own seed.
-    func applyShuffleSettings(_ change: ShuffleSettingsChange, folderID: Int64? = nil) async {
+    /// The settings form closes when another folder opens, so a seed in `change` is
+    /// always for the open one.
+    func applyShuffleSettings(_ change: ShuffleSettingsChange) async {
         guard !isUpdatingSort else {
             return
         }
@@ -61,14 +61,13 @@ extension AppModel {
             sortError = nil
             return
         }
-        let seed = folderID == nil || folderID == openFolderID ? change.seed : .kept
         guard requestedSortOrder != .random
                 || requestedShuffleSettings != change.settings
-                || seed != .kept else {
+                || change.seed != .kept else {
             sortError = nil
             return
         }
-        await showRandomOrder(of: openFolderID, settings: change.settings, seed: seed)
+        await showRandomOrder(of: openFolderID, settings: change.settings, seed: change.seed)
     }
 
     /// Gives the open folder a new seed and shows it in random order.
@@ -100,7 +99,7 @@ extension AppModel {
 
     /// What the shuffle settings start with: the settings chosen last and the seed
     /// of the open folder. Nil if no folder is open or its seed can't be read.
-    func makeShuffleSettingsDraft() async -> (folderID: Int64, draft: ShuffleSettingsDraft)? {
+    func makeShuffleSettingsDraft() async -> ShuffleSettingsDraft? {
         guard let environment, let folderID = openFolderID else {
             return nil
         }
@@ -118,7 +117,7 @@ extension AppModel {
                 return nil
             }
         }
-        return (folderID, ShuffleSettingsDraft(settings: requestedShuffleSettings, seed: seed))
+        return ShuffleSettingsDraft(settings: requestedShuffleSettings, seed: seed)
     }
 
     // MARK: - A new order
@@ -164,11 +163,6 @@ extension AppModel {
                 Result { try page.execute(showing: update.session.snapshot) }
             }.value
             guard pendingOrder?.request == request else {
-                return false
-            }
-            guard openFolderID == folderID else {
-                // The library was closed or its folder is gone.
-                endPendingOrder()
                 return false
             }
             switch read {
