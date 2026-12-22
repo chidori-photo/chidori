@@ -41,6 +41,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
 | `OrderingSessions` | The random order of the open view: starting, reshuffling, refreshing and canceling (decision [0019](decisions/0019-shuffle-strategies.md)). Not used by the app yet | M3 |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
+| `CatalogBackups` | Copies the catalog to the NAS once a day or on request, checks what arrived and keeps the five newest (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
 | `Editing` | Crop, rotate and flip stored non-destructively | v0.4 |
 
 ### Domain — pure, no I/O
@@ -68,6 +69,9 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `ThumbnailGenerator` | Thumbnail JPEG bytes for stills and videos at the versioned spec | `ChidoriImageDecoder` with ImageIO stills and ffmpeg video poster frames |
 | `Renderer` | Rendered previews with edits applied | Core Image |
 | `VolumeConnection` | A volume's current mount and an uncached read of a known file, for the connection check (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeConnection` |
+| `CatalogCopier` | A checked copy of the open catalog in one file | GRDB + SQLite's backup function |
+| `BackupFileStore` | The temporary copy on the Mac and the backup folder on the NAS | `SystemBackupFileStore` |
+| `CatalogBackupHistoryStore` | When the last backup was made | `UserDefaults`, in the app target |
 | `VolumeMonitor` | Mount, unmount and disconnect events for NAS volumes | `NSWorkspace` mount notifications |
 | `Clock` | Current time for date-added, cache access times and tests | System clock; fake clock in tests |
 
@@ -75,13 +79,14 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 
 | Adapter | Implements |
 |---|---|
-| GRDB + SQLite (WAL) | `CatalogStore`, `ShuffleCatalog` / the persistence side of `CatalogWriter` |
+| GRDB + SQLite (WAL) | `CatalogStore`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
 | `FileManager` and `rename()` | `FileSystem` |
 | `SystemFolderLocationResolver` | `FolderLocationResolver` using mounted-volume identities |
 | ImageIO | `ImageDecoder` and `ThumbnailGenerator` for stills |
 | ffprobe/ffmpeg | Video metadata and poster frames in `ChidoriImaging` (decision [0002](decisions/0002-video-metadata-backend.md)) |
 | Core Image | `Renderer` |
 | `SystemVolumeConnection` | `VolumeConnection` using the mount table and `F_NOCACHE` reads |
+| `SystemBackupFileStore` | `BackupFileStore`; each call checks that it reaches the NAS and not a folder left at its mount path |
 | `NSWorkspace` mount events | `VolumeMonitor` |
 | In-memory fakes for tests | Every port, including a fake filesystem with crash injection and a fake clock |
 
@@ -108,12 +113,12 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 
 | Target | Subfolders |
 |---|---|
-| `Sources/ChidoriDomain/` | `Shared/` (cross-context helpers), `Paths/`, `Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Shuffle/`, `Annotations/`, `Thumbnails/`; `CatalogError.swift` sits at the target root |
-| `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, `NASReads/` for `NASReader`, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer` and rescans), `Shuffle/` and `Thumbnails/` |
+| `Sources/ChidoriDomain/` | `Shared/` (cross-context helpers), `Paths/`, `Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Shuffle/`, `Annotations/`, `Backups/`, `Thumbnails/`; `CatalogError.swift` sits at the target root |
+| `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, `NASReads/` for `NASReader`, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer` and rescans), `Backups/`, `Shuffle/` and `Thumbnails/` |
 | `Sources/ChidoriPersistence/` | `Catalog/` for `Persistence.swift` and the `CatalogDatabase+*.swift` aggregate extensions; `ThumbnailCache/` for the disposable cache database |
-| `Sources/ChidoriFileSystem/` | `Files/`, `Hashing/`, `Resolvers/`, `Thumbnails/` |
+| `Sources/ChidoriFileSystem/` | `Backups/`, `Files/`, `Hashing/`, `Resolvers/`, `Thumbnails/` |
 | `Sources/ChidoriImaging/` | `Decoding/`, `Metadata/`, `Thumbnails/`, `Process/` |
-| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Onboarding/`, `Browser/`, `Thumbnails/`, `Outline/`, `PreviewSupport/` |
+| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Backups/`, `Onboarding/`, `Browser/`, `Thumbnails/`, `Outline/`, `PreviewSupport/` |
 | `Sources/Chidori/` | Thin `@main` executable scene entry point that wires the `ChidoriApp` library views and model |
 | `Tests/` | Mirrors the same module and bounded-context folders, with shared test doubles in `Support/`; test names carry the BDD scenario tags |
 
@@ -133,7 +138,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 
 - Swift 6 strict concurrency from the start; actors for shared mutable services (`CatalogWriter`, `Indexer`, `OrderingSessions`, `Thumbnails`, `FileOperations`, `Editing`). The domain stays pure and synchronous.
 - The main actor is reserved for UI. No NAS or slow file I/O runs on the main thread; NAS stalls and disconnects are detected and shown without hanging the interface.
-- `NASReader` runs every NAS call of index jobs and rescans on threads of its own, never on Swift's shared pool: mount lookups, listings, lookups of single names, metadata, fingerprints and the connection check. It allows 16 reads at once, gives up after 60 s or when the job is paused, and limits the stuck reads this leaves behind (decision [0016](decisions/0016-nas-connection-checks.md)). The volume status shown in the app has an instance of its own and uses the last known answer while a lookup is slow. Thumbnails will get another (planned, #135).
+- `NASReader` runs every NAS call of index jobs and rescans on threads of its own, never on Swift's shared pool: mount lookups, listings, lookups of single names, metadata, fingerprints and the connection check. It allows 16 reads at once, gives up after 60 s or when the job is paused, and limits the stuck reads this leaves behind (decision [0016](decisions/0016-nas-connection-checks.md)). The volume status shown in the app has an instance of its own and uses the last known answer while a lookup is slow. So do catalog backups, at a low priority; they send the catalog in parts, so that the time limit applies to each part. Thumbnails will get another (planned, #135).
 - `Thumbnails` prioritizes visible cells, prefetches a band ahead, cancels work for cells that scroll away, and shares in-flight jobs for the same item and edit version.
 - `Indexer` works only within an explicit index scope (the whole root or selected folders), keeps 16 metadata reads going inside each folder while catalog writes stay serialized, inserts in batches, keeps partial results browsable while indexing continues, and supports cancellation, resume and abandoning. A folder that can't be read is recorded with the reason and skipped, unless the connection check shows a disconnect (decisions [0016](decisions/0016-nas-connection-checks.md) and [0017](decisions/0017-folder-states-and-missing-files.md)). Unselected folders are not walked or indexed, but expanding one in the tree lists its direct subfolders (planned, #158); uncovered counts and results are marked as partial (decision [0015](decisions/0015-index-scope.md)). `ChooseIndexSubtrees` registers picked folders inside the root (creating missing ancestors as `notIndexed`) and queues only the selected subtrees; `IndexScope.planRemaining` queues only `notIndexed` and `stale` folders so Index Remaining never rewalks already indexed subtrees. `GetLibraryFolders` and `GetFolderContents` feed the shell's folder list and partial-result browser, which labels `notIndexed`, `stale` and `indexing` folders explicitly instead of showing them as empty indexed folders.
 - NAS concurrency is a measured choice, not an assumption: the initial inventory measured ~305 files/s for cold serial directory listing and ~59 files/s with 16 parallel readers on the SMB share. Tune concurrency and batching in M0 against the real NAS.
@@ -229,6 +234,8 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Folder | A directory in the root-folder tree; subfolders can appear as tiles before media items in the grid. Unindexed folders are shown as Not indexed, not as empty folders. |
 | Folder location | A selected folder expressed as its containing volume identity plus a `RelativePath` from that volume's mount root; the display spelling is preserved. |
 | Catalog | The local SQLite database on the Mac's SSD; the source of truth for everything the user adds. Never stored on the NAS. |
+| Catalog backup | A complete, checked copy of the catalog in the backup folder, named after its time and catalog number. |
+| Backup folder | `chidori backups` at the top of the volume that holds the library. chidori only removes files there that it made. |
 | Release | A version of chidori installed with `just release`. Only a release opens the real catalog, thumbnail cache and settings (decision [0018](decisions/0018-versions-and-releases.md)). |
 | Development build | Any build that isn't a release, such as `just run`, the tests or a preview. It has its own catalog, thumbnail cache and settings, and says "Development build" in the window title. |
 | Catalog number | The number of the newest migration in a catalog, or of the newest one a version of chidori knows. Shown as "catalog v1". Independent of the version. |
