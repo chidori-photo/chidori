@@ -272,11 +272,16 @@ public protocol CatalogWriter: Sendable {
     ) throws -> Folder
     /// Adds the subfolders that a listing of a folder shows, and remembers that
     /// its subfolders are known, in one transaction. New ones are `notIndexed`,
-    /// and chosen if the folder is. Missing ones are found again.
+    /// and chosen if the folder is.
     ///
-    /// Nothing else about known folders changes, not even their names, so this
-    /// is safe while an index job or rescan works on them. A missing folder is
-    /// refused with `CatalogError.invalidFolder`.
+    /// If a `notIndexed` one has no subfolders except missing ones, those are no
+    /// longer known. Otherwise a folder that was empty once would look empty in
+    /// the folder tree for good, because only expanding it lists it again.
+    ///
+    /// Nothing else about known folders changes, not even their names, and missing
+    /// ones stay missing. So this is safe while an index job or rescan works on
+    /// them, and a listing that arrives late can't undo what they found out. A
+    /// missing folder is refused with `CatalogError.invalidFolder`.
     func addSubfolders(_ listed: [ListedSubfolder], to folderID: Int64) throws -> FolderWithSubfolders
     /// Upserts a batch of indexed media item drafts, preserving identity on known
     /// paths, which take over the draft's spelling. `KnownFile.owner` decides

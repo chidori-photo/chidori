@@ -178,6 +178,11 @@ public struct Folder: Hashable, Sendable {
         subfoldersKnown = true
     }
 
+    /// Records that the folder may have got subfolders that nobody listed yet.
+    public mutating func forgetSubfolders() {
+        subfoldersKnown = false
+    }
+
     /// Whether expanding the folder in the tree lists it on the NAS. An indexed
     /// folder is checked by rescans instead, and a missing one can't be read.
     public var isListedWhenExpanded: Bool {

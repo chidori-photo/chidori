@@ -5,21 +5,22 @@ public struct SubfolderListing: Equatable, Sendable {
     public let folder: Folder
     /// All subfolders the catalog has now, except missing ones.
     public let subfolders: [Folder]
-    /// Known subfolders whose name is spelled differently now, or whose second
-    /// name appeared or went away.
-    public let renamed: [ListedSubfolder]
+    /// Known subfolders that the listing shows and that were missing, are spelled
+    /// differently now, or whose second name appeared or went away. They have the
+    /// names from the listing.
+    public let changed: [Folder]
     /// Known subfolders that the listing doesn't show. They may be gone.
     public let absent: [Folder]
 
     public init(
         folder: Folder,
         subfolders: [Folder],
-        renamed: [ListedSubfolder],
+        changed: [Folder],
         absent: [Folder]
     ) {
         self.folder = folder
         self.subfolders = subfolders
-        self.renamed = renamed
+        self.changed = changed
         self.absent = absent
     }
 }
@@ -31,8 +32,8 @@ public struct SubfolderListing: Equatable, Sendable {
 /// `CatalogIndexer`, because it runs next to an index job or rescan and never
 /// takes the run away from it: it has a small `NASReader` of its own, so it
 /// doesn't wait for them, and it only adds folders to the catalog. Whatever could
-/// disturb them, such as a new spelling or a deleted folder, is left to
-/// `CatalogIndexer.updateKnownSubfolders`.
+/// disturb them, such as a new spelling or a folder that was deleted or came
+/// back, is left to `CatalogIndexer.updateKnownSubfolders`.
 ///
 /// If the listing fails, takes too long or is canceled, the catalog stays as it
 /// was.
@@ -93,9 +94,15 @@ public struct ListSubfolders: Sendable {
         return SubfolderListing(
             folder: result.folder,
             subfolders: result.subfolders,
-            renamed: listed.filter { subfolder in
-                present[subfolder.path.canonicalKey]?
-                    .isListed(as: subfolder.path, otherName: subfolder.otherName) == false
+            changed: try listed.compactMap { subfolder in
+                let key = subfolder.path.canonicalKey
+                // One that isn't present now is missing, so it was known before.
+                guard var folder = present[key] ?? known[key],
+                      present[key]?.isListed(as: subfolder.path, otherName: subfolder.otherName) != true else {
+                    return nil
+                }
+                try folder.updateNames(path: subfolder.path, otherName: subfolder.otherName)
+                return folder
             },
             absent: result.subfolders.filter { !listedKeys.contains($0.path.canonicalKey) }
         )

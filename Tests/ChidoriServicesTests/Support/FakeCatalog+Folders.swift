@@ -61,12 +61,20 @@ extension FakeCatalog {
             throw CatalogError.folderNotFound(folderID)
         }
         try folder.markSubfoldersKnown()
-        storedFolders[folderID] = folder
-        for subfolder in listed {
-            let known = try childFolders(parentID: folderID).first {
-                $0.path.canonicalKey == subfolder.path.canonicalKey
+        // Like the transaction of the real catalog: all of it or nothing.
+        let foldersBefore = storedFolders
+        let nextFolderIDBefore = nextFolderID
+        do {
+            storedFolders[folderID] = folder
+            let known = try childFolders(parentID: folderID)
+            for var child in known where child.indexState == .notIndexed {
+                if try childFolders(parentID: child.id).allSatisfy(\.isMissing) {
+                    child.forgetSubfolders()
+                    storedFolders[child.id] = child
+                }
             }
-            if known.map(\.isMissing) ?? true {
+            let knownKeys = Set(known.map(\.path.canonicalKey))
+            for subfolder in listed where !knownKeys.contains(subfolder.path.canonicalKey) {
                 _ = try upsertFolder(
                     volumeID: folder.volumeID,
                     parentID: folderID,
@@ -75,6 +83,10 @@ extension FakeCatalog {
                     indexState: .notIndexed
                 )
             }
+        } catch {
+            storedFolders = foldersBefore
+            nextFolderID = nextFolderIDBefore
+            throw error
         }
         return FolderWithSubfolders(
             folder: folder,

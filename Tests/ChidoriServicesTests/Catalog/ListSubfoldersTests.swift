@@ -118,6 +118,10 @@ struct ListSubfoldersTests {
         #expect(try library.folder("Library/GONE").colorLabel == .red)
         #expect(try library.folder("Library/GONE").subfoldersKnown == false)
         #expect(try library.folder("Library/GONE/Day").isMissing)
+
+        library.nas.addFolders("Library/new")
+        try await library.expand("Library")
+        #expect(try library.folder("Library/New").otherName == "new")
     }
 
     /// Decision 0016: without a file that can be read, a wrong answer and a

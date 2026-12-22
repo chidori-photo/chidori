@@ -567,8 +567,8 @@ extension CatalogDatabase {
     }
 
     /// Adds the subfolders that a listing of a folder shows, and remembers that
-    /// its subfolders are known. Known ones stay as they are, except that missing
-    /// ones are found again.
+    /// its subfolders are known. Known ones stay as they are, except that those
+    /// that were empty may be listed again.
     public func addSubfolders(
         _ listed: [ListedSubfolder],
         to folderID: Int64
@@ -586,12 +586,21 @@ extension CatalogDatabase {
                 try folder.markSubfoldersKnown()
                 try Self.saveFolderIndexState(db, folder)
 
-                let present = Set(
-                    try Self.fetchChildFolders(db, parentID: folderID)
-                        .filter { !$0.isMissing }
-                        .map(\.path.canonicalKey)
+                try db.execute(
+                    sql: """
+                        UPDATE folders SET subfolders_known = 0
+                        WHERE parent_id = ? AND index_state = 'notIndexed' AND subfolders_known = 1
+                          AND NOT EXISTS (
+                            SELECT 1 FROM folders AS inside
+                            WHERE inside.parent_id = folders.id AND inside.is_missing = 0
+                          )
+                        """,
+                    arguments: [folderID]
                 )
-                for subfolder in listed where !present.contains(subfolder.path.canonicalKey) {
+                let known = Set(
+                    try Self.fetchChildFolders(db, parentID: folderID).map(\.path.canonicalKey)
+                )
+                for subfolder in listed where !known.contains(subfolder.path.canonicalKey) {
                     _ = try Self.upsertFolder(
                         db,
                         volumeID: folder.volumeID,

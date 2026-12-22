@@ -99,6 +99,7 @@ Matching covers the whole library instead of one folder. It runs at the start of
 **Finding subfolders.** Expanding a folder stores its subfolders as `notIndexed`, and that its subfolders are known (#158). Index jobs and rescans store the same when they list a folder.
 
 - Expanding shows the stored subfolders at once and lists the folder again in the background, following sections 3 and 5.
+- It also forgets that the subfolders are known of each `notIndexed` folder directly inside it that has none. Such a folder may have got some since, and can be expanded again.
 - A failed listing changes nothing.
 - Marking a folder missing forgets that its subfolders are known.
 

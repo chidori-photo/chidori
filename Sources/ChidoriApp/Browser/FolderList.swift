@@ -35,7 +35,8 @@ final class FolderList: Sendable {
     /// if it shows all of them already.
     ///
     /// Folders that are shown already keep their state, because this list may have
-    /// been read after the listing.
+    /// been read after the listing. Only their triangle comes back if they may
+    /// have subfolders by now.
     func showing(_ listing: SubfolderListing) -> FolderList {
         guard let index = rows.firstIndex(where: { $0.folder.id == listing.folder.id }) else {
             return self
@@ -66,8 +67,11 @@ final class FolderList: Sendable {
                 changed.append(LibraryFolderRow(folder: next, depth: depth + 1))
                 new.removeFirst()
             }
-            let found = row.folder.isMissing ? listed[row.folder.id] : nil
-            changed.append(LibraryFolderRow(folder: found ?? row.folder, depth: row.depth))
+            var shown = row.folder
+            if shown.indexState == .notIndexed, listed[shown.id]?.subfoldersKnown == false {
+                shown.forgetSubfolders()
+            }
+            changed.append(LibraryFolderRow(folder: shown, depth: row.depth))
         }
         changed += new.map { LibraryFolderRow(folder: $0, depth: depth + 1) }
         changed += rows[inside.endIndex...]

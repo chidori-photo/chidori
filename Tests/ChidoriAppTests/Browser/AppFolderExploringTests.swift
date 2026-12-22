@@ -335,7 +335,7 @@ private struct NewLibrary {
             try folder(7, "Library/F", .notIndexed),
             try folder(8, "Library/G", .notIndexed, isKnown: true),
         ],
-        renamed: [],
+        changed: [],
         absent: []
     ))
     #expect(shown.rows.map(\.folder.displayName) == ["Library", "A", "B", "C", "D", "E", "F", "G"])
