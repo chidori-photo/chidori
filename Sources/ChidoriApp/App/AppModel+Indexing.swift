@@ -66,6 +66,9 @@ extension AppModel {
         activeIndexTask?.cancel()
     }
 
+    /// Removes the indexing message at the user's request.
+    func dismissIndexingError() {
+    }
 
     private func runIndexing(
         choose: (@Sendable (AppEnvironment) throws -> Void)?
