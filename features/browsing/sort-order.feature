@@ -34,6 +34,12 @@ Feature: Folder sort orders and reshuffle
     And item identity and the other folder's keys stay unchanged
     And an invalid random-key assignment rolls back every change
 
+  @services
+  Scenario: Reshuffling while new photos arrive
+    Given chidori is adding a new photo to the open folder
+    When I reshuffle the folder
+    Then all its photos are shuffled, including the new one
+
   @ui
   Scenario: The app changes sort order, persists it and reshuffles
     Given an open folder with items sorted by filename and a selected item

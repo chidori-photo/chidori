@@ -419,6 +419,7 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     private let base: CatalogDatabase
     private let lock = NSLock()
     private var foldersCalls = 0
+    private var afterReadingItems: (@Sendable () throws -> Void)?
     private var beforeFolderLookup: (@Sendable () -> Void)?
 
     /// Runs `action` at the start of every lookup of one folder.
@@ -428,6 +429,12 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
 
     init(base: CatalogDatabase) {
         self.base = base
+    }
+
+    /// Runs `body` once, right after the next read of a folder's items, as if
+    /// something else changed the catalog at that moment.
+    func setAfterReadingItems(_ body: @escaping @Sendable () throws -> Void) {
+        lock.withLock { afterReadingItems = body }
     }
 
     var foldersCallCount: Int {
@@ -469,7 +476,13 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     }
 
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
-        try base.mediaItems(inFolder: folderID)
+        let items = try base.mediaItems(inFolder: folderID)
+        let body = lock.withLock {
+            defer { afterReadingItems = nil }
+            return afterReadingItems
+        }
+        try body?()
+        return items
     }
 
     func activeIndexJob() throws -> IndexJob? {
