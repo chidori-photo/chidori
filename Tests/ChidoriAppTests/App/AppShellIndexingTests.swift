@@ -317,7 +317,7 @@ import ChidoriServices
 
     let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
     await model.start()
-    await model.indexFolder(photos.id)
+    await model.indexFolders([photos.id], again: true)
     #expect(model.indexingError == nil)
     #expect(fileSystem.listedPaths == ["/Volumes/Test/Library/Photos"])
     guard case .ready(let snapshot) = model.libraryState else {

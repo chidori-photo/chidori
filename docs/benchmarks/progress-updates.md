@@ -14,6 +14,8 @@ Command: `just bench-progress`. It takes about three minutes.
 
 With everything expanded, the window first lists the 40 folders below the root, as if the user had expanded them (#158). The benchmark waits for that, because it isn't part of indexing. The marks and triangles that #158 added to the tree changed the results by less than the runs differ: the longest blocks were 40.9 and 41.7 ms.
 
+Selecting several folders and indexing them from the tree (#158) was measured once. All targets are met, with longest blocks of 39.8 and 42.0 ms. Some single tree updates took longer than in the table: all folders changed 39.0 and 41.2 ms, a branch removed with everything expanded 19.5 ms, and the reload with everything expanded 283.0 ms. One run doesn't show whether that is more than chance. The window in the benchmark holds only the tree, so the status bar and the Library menu aren't measured.
+
 `CHIDORI_PROGRESS_FOLDERS`, `CHIDORI_PROGRESS_SECONDS`, `CHIDORI_PROGRESS_ROUNDS` and `CHIDORI_PROGRESS_ROUND_FOLDERS` change the sizes. The benchmark fails if a target is missed.
 
 ## Results

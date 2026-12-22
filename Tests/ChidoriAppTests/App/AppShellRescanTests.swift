@@ -399,7 +399,7 @@ func appModelScheduledRescanRetriesAfterVolumeReturns() async throws {
     await model.start()
     let selectingA = Task { await model.selectFolder(folderA.id) }
     await waitUntil { model.isRescanning }
-    await model.indexFolder(folderB.id)
+    await model.indexFolders([folderB.id])
     #expect(try environment.catalogStore.activeIndexJob() == nil)
     await model.selectFolder(folderB.id)
     #expect(model.selectedFolderID == folderB.id)

@@ -27,14 +27,11 @@ enum LibraryFolderOutline {
 struct LibraryFolderListView: View {
     let model: AppModel
 
-    private var selection: Binding<Int64?> {
+    private var selection: Binding<[Int64]> {
         Binding(
-            get: { model.selectedFolderID },
-            set: { newValue in
-                guard let newValue else {
-                    return
-                }
-                Task { await model.selectFolder(newValue) }
+            get: { model.selectedFolderIDs },
+            set: { folderIDs in
+                Task { await model.selectFolders(folderIDs) }
             }
         )
     }
@@ -59,7 +56,8 @@ struct LibraryFolderListView: View {
                     nodes: model.folderNodes,
                     selection: selection,
                     accessibilityLabel: "Folders",
-                    onExpand: { await model.listSubfolders(of: $0) }
+                    onExpand: { await model.listSubfolders(of: $0) },
+                    menuItems: { model.folderMenu(for: $0) }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -103,7 +101,8 @@ struct LibraryFolderListView: View {
 
 #Preview("Folder marks") {
     LibraryFolderListView(model: PreviewFixtures.makeFolderMarksModel())
-        .frame(width: 280, height: 340)
+        // As wide as the pane when the app opens.
+        .frame(width: 260, height: 340)
 }
 
 #Preview("Empty folder tree") {

@@ -211,7 +211,7 @@ private struct NewLibrary {
         }
     }
     let workID = try library.id("Library/Work")
-    let job = Task { await model.indexFolder(workID) }
+    let job = Task { await model.indexFolders([workID]) }
     await waitUntil { blocked.value == 1 }
 
     #expect(await model.listSubfolders(of: try library.id("Library/Trip")))
@@ -261,7 +261,7 @@ private struct NewLibrary {
     let model = library.model
     #expect(await model.listSubfolders(of: try library.id("Library")))
     // A known photo, so that a folder can go missing at all.
-    await model.indexFolder(try library.id("Library/Work"))
+    await model.indexFolders([try library.id("Library/Work")])
 
     library.fileSystem.setListing([folder("Work")], at: libraryPath)
     let gate = AppTestGate()

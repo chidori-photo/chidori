@@ -381,7 +381,7 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
     let reads = browser.catalog.orderReads
     addPhotosToTrip(browser)
 
-    let job = Task { await model.indexFolder(browser.trip.id) }
+    let job = Task { await model.indexFolders([browser.trip.id], again: true) }
     await waitUntil { browser.shown.count == before.count + 2 }
     #expect(browser.shown.count == before.count + 2)
     #expect(Array(browser.shown.prefix(before.count)) == before)
@@ -407,7 +407,7 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
     let browser = try await ShuffledBrowser()
     defer { browser.remove() }
     addPhotosToTrip(browser)
-    let job = Task { await browser.model.indexFolder(browser.trip.id) }
+    let job = Task { await browser.model.indexFolders([browser.trip.id], again: true) }
     let count = browser.shown.count
     await waitUntil {
         browser.shown.count == count + 2
@@ -426,7 +426,7 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
     defer { browser.remove() }
     let model = browser.model
     addPhotosToTrip(browser)
-    let job = Task { await model.indexFolder(browser.trip.id) }
+    let job = Task { await model.indexFolders([browser.trip.id], again: true) }
     await waitUntil { browser.shown.count == 19 }
     browser.catalog.hold(refreshes: true)
     // One refresh is reading and the next one waits.
@@ -447,7 +447,7 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
     defer { browser.remove() }
     let before = browser.shown
     addPhotosToTrip(browser)
-    let job = Task { await browser.model.indexFolder(browser.trip.id) }
+    let job = Task { await browser.model.indexFolders([browser.trip.id], again: true) }
     await waitUntil { (try? browser.ids(in: browser.trip).count) == 14 }
     await browser.model.refreshLibrary()
     #expect(Array(browser.shown.prefix(before.count)) == before)
@@ -464,7 +464,7 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
     defer { browser.remove() }
     let before = browser.shown
     addPhotosToTrip(browser)
-    let job = Task { await browser.model.indexFolder(browser.trip.id) }
+    let job = Task { await browser.model.indexFolders([browser.trip.id], again: true) }
     await waitUntil { browser.shown.count == before.count + 2 }
     browser.catalog.setOrderFailure(CatalogError.storageFailure)
     browser.lateGate.open()
@@ -874,7 +874,7 @@ private func startHeld(
     let opening = await startHeld(browser) { await $0.selectFolder(browser.trip.id) }
     let reads = browser.catalog.orderReads
     addPhotosToTrip(browser)
-    let job = Task { await model.indexFolder(browser.trip.id) }
+    let job = Task { await model.indexFolders([browser.trip.id], again: true) }
     // Many polls later, the new photos are in the catalog.
     let polls = model.loadGeneration
     await waitUntil { model.loadGeneration > polls + 10 && (try? browser.ids(in: browser.trip).count) == 14 }

@@ -51,7 +51,7 @@ private func texts(of nodes: [Node], expanded: Set<Int>) -> [String] {
     let controller = OutlineTreeController<Int>()
     controller.setNodes([node(1, "Indexing", [node(2, "Indexing", [node(3)]), node(4)])])
     controller.setExpanded(true, for: 2)
-    controller.syncSelectionFromBinding(3)
+    controller.syncSelectionFromBinding([3])
     var callbacks = 0
     controller.onSelectionChange = { _ in callbacks += 1 }
     let before = controller.rowItems
@@ -62,7 +62,7 @@ private func texts(of nodes: [Node], expanded: Set<Int>) -> [String] {
 
     #expect(controller.rowItems == before)
     #expect(controller.rowTexts == texts(of: changed, expanded: [1, 2]))
-    #expect(controller.selectedID == 3)
+    #expect(controller.selectedIDs == [3])
     #expect(callbacks == 0)
 }
 
@@ -85,7 +85,7 @@ private func texts(of nodes: [Node], expanded: Set<Int>) -> [String] {
     let controller = OutlineTreeController<Int>()
     controller.setNodes([node(1, "", [node(10, "", [node(11)]), node(20), node(30, "", [node(31)])])])
     controller.setExpanded(true, for: 10)
-    controller.syncSelectionFromBinding(30)
+    controller.syncSelectionFromBinding([30])
     var callbacks = 0
     controller.onSelectionChange = { _ in callbacks += 1 }
     let itemsByID = Dictionary(uniqueKeysWithValues: [1, 10, 11, 20, 30].compactMap { id in
@@ -102,7 +102,7 @@ private func texts(of nodes: [Node], expanded: Set<Int>) -> [String] {
     controller.setNodes(grown)
 
     #expect(controller.rowTexts == texts(of: grown, expanded: [1, 10]))
-    #expect(controller.selectedID == 30)
+    #expect(controller.selectedIDs == [30])
     #expect(callbacks == 0)
     for (id, item) in itemsByID {
         #expect(controller.row(for: id).map { controller.rowItems[$0] } == item)
@@ -206,14 +206,14 @@ func trianglesOutOfViewFollowToo(isUnlistedAfterwards: Bool) async {
     controller.setNodes([node(1, "", [node(2, "", [node(3)]), node(4, "", [node(5)]), node(6)])])
     controller.setExpanded(true, for: 2)
     controller.setExpanded(true, for: 4)
-    controller.setSelection(3)
+    controller.setSelection([3])
     let lastItem = controller.rowItems.last
 
     let smaller = [node(1, "", [node(4), node(6)])]
     controller.setNodes(smaller)
 
     #expect(controller.rowTexts == texts(of: smaller, expanded: [1]))
-    #expect(controller.selectedID == nil)
+    #expect(controller.selectedIDs.isEmpty)
     #expect(controller.rowItems.last == lastItem)
 }
 

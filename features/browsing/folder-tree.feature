@@ -176,6 +176,14 @@ Feature: Explore folders before they are indexed
     Then I learn what its mark means in words
 
   @ui
+  Scenario: Rows fit the folder pane
+    Given the folder pane is as wide as when chidori opens
+    And a folder six levels below the root folder has a mark, a long name and a color label
+    When I look at its row
+    Then I see its mark, enough of its name and the whole name of its color label
+    And I don't have to scroll sideways
+
+  @ui
   Scenario: Nothing moves with Reduce Motion
     Given a folder is being indexed
     When Reduce Motion is on in System Settings, or I turn it on
@@ -186,3 +194,64 @@ Feature: Explore folders before they are indexed
     Given indexing is running in a large library, where the tree follows a few seconds later
     When the folder I opened has been indexed
     Then its header no longer says that it is being indexed
+
+  @ui
+  Scenario Outline: Index a folder from the tree
+    Given a folder that isn't indexed, with folders inside it
+    When I select it in the folder tree and choose Index Folder <where>
+    Then it and everything inside it are indexed, and nothing else
+
+    Examples:
+      | where                                                |
+      | in the menu that a right-click on the row opens      |
+      | in the Library menu                                  |
+      | with the keyboard shortcut                           |
+      | in the status bar                                    |
+
+  @ui
+  Scenario: Index several folders at once
+    Given I selected three folders in the tree
+    When I choose Index 3 Folders
+    Then all three are indexed in one go, which I can pause, resume or abandon as one
+
+  @ui
+  Scenario: The open folder stays while I select others
+    Given a folder is open
+    When I add other folders to the selection
+    Then the grid still shows the open folder
+    When I take the open folder out of the selection
+    Then the topmost folder that is still selected opens
+    When I collapse a folder that hides the open one
+    Then the grid still shows it
+
+  @ui
+  Scenario: A right-click on another row is about that row
+    Given I selected two folders in the tree
+    When I right-click a folder that isn't selected
+    Then the menu is only about that folder, and my selection stays
+    When I right-click one of the selected folders
+    Then the menu is about both
+
+  @ui
+  Scenario Outline: Index Folder does what is left to do
+    Given a selected folder where <inside>
+    Then the menu offers <title>
+    And choosing it reads <what>
+
+    Examples:
+      | inside                                         | title          | what                            |
+      | nothing is indexed                             | Index Folder   | everything inside               |
+      | some folders are indexed and others are not    | Index Folder   | only the folders that are left  |
+      | everything is indexed                          | Reindex Folder | everything inside again         |
+
+  @ui
+  Scenario: Indexing the root folder from the tree asks first
+    Given the root folder is selected
+    When I choose Index Folder…
+    Then I'm told that it can take a day or more
+    And nothing is indexed until I confirm
+
+  @ui
+  Scenario: A missing folder can't be indexed
+    Given a missing folder is selected
+    Then Index Folder is disabled

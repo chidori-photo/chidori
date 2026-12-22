@@ -65,11 +65,17 @@ extension AppModel {
         await loadLibrary(using: environment)
     }
 
-    /// Queues and runs one known folder subtree.
-    func indexFolder(_ folderID: Int64) async {
+    /// Queues and runs one job for known folders and everything inside them.
+    /// - Parameter again: Whether folders that are indexed already are read again.
+    ///   Otherwise only what is left in them is indexed.
+    func indexFolders(_ folderIDs: [Int64], again: Bool = false) async {
         await runIndexing { environment in
-            let scope = try IndexScope.folders([folderID])
-            _ = try environment.chooseIndexScope.execute(scope)
+            let scope = try IndexScope.folders(folderIDs)
+            if again {
+                _ = try environment.chooseIndexScope.execute(scope)
+            } else {
+                _ = try environment.chooseIndexScope.executeRemaining(scope)
+            }
             return nil
         }
     }
