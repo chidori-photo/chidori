@@ -78,11 +78,11 @@ The next release gets a number that was never used, here 0.0.4. It keeps the ver
 
 ## Restore a backup from the NAS
 
-chidori backs up the catalog once a day to `chidori backups`, at the top of the NAS volume that holds the library, and keeps the five newest. Settings shows when the last one was made. Use one if the catalog is lost or damaged. Changes made after it are lost.
+chidori backs up the catalog once a day to the backup folder on the NAS and keeps the five newest. Settings shows the folder and when the last backup was made. If chidori doesn't open or its settings are lost too, look for files named like the one below in the folder you chose. Use one if the catalog is lost or damaged. Changes made after it are lost.
 
 Do this before you use chidori with a new, empty catalog: that one is backed up every day too, and after five days no older backup is left. If you need more time, copy the backup somewhere else first.
 
-1. In Finder, open `chidori backups` on the NAS and choose the newest backup from before the problem. The time in its name is in UTC: `chidori-20270105T190000Z-catalog-v1.sqlite` was made on January 5, 2027 at 19:00 UTC. Leave out files that end in `.unfinished`. The number after `catalog-v` must not be higher than the one in the About window.
+1. In Finder, open the backup folder and choose the newest backup from before the problem. The time in its name is in UTC: `chidori-20270105T190000Z-catalog-v1.sqlite` was made on January 5, 2027 at 19:00 UTC. Leave out files that end in `.unfinished`. The number after `catalog-v` must not be higher than the one in the About window.
 
 2. Quit chidori and move the whole catalog folder aside, if there is one. Never copy a backup over the catalog: SQLite could apply leftover changes to it.
 
@@ -95,10 +95,10 @@ Do this before you use chidori with a new, empty catalog: that one is backed up 
 
    ```sh
    mkdir Chidori
-   cp "/Volumes/<share>/chidori backups/chidori-20270105T190000Z-catalog-v1.sqlite" Chidori/catalog.sqlite
+   cp "/Volumes/<share>/<backup folder>/chidori-20270105T190000Z-catalog-v1.sqlite" Chidori/catalog.sqlite
    ```
 
-4. Open chidori and check your labels. Keep `Chidori set aside` until you are sure that you don't need it. Then choose Check for Changes to pick up what changed on the NAS since the backup.
+4. Open chidori and check your labels. If the status bar asks for a backup folder, choose it again. Keep `Chidori set aside` until you are sure that you don't need it. Then choose Check for Changes to pick up what changed on the NAS since the backup.
 
 ## If chidori is missing from Applications
 

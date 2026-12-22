@@ -70,8 +70,8 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `Renderer` | Rendered previews with edits applied | Core Image |
 | `VolumeConnection` | A volume's current mount and an uncached read of a known file, for the connection check (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeConnection` |
 | `CatalogCopier` | A checked copy of the open catalog in one file | GRDB + SQLite's backup function |
-| `BackupFileStore` | The temporary copy on the Mac and the backup folder on the NAS | `SystemBackupFileStore` |
-| `CatalogBackupHistoryStore` | When the last backup was made | `UserDefaults`, in the app target |
+| `BackupFileStore` | The temporary copy on the Mac and the files in the backup folder on the NAS | `SystemBackupFileStore` |
+| `CatalogBackupSettingsStore` | The backup folder, and when the last backup was made | `UserDefaults`, in the app target |
 | `VolumeMonitor` | Mount, unmount and disconnect events for NAS volumes | `NSWorkspace` mount notifications |
 | `Clock` | Current time for date-added, cache access times and tests | System clock; fake clock in tests |
 
@@ -235,7 +235,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Folder location | A selected folder expressed as its containing volume identity plus a `RelativePath` from that volume's mount root; the display spelling is preserved. |
 | Catalog | The local SQLite database on the Mac's SSD; the source of truth for everything the user adds. Never stored on the NAS. |
 | Catalog backup | A complete, checked copy of the catalog in the backup folder, named after its time and catalog number. |
-| Backup folder | `chidori backups` at the top of the volume that holds the library. chidori only removes files there that it made. |
+| Backup folder | An existing folder on the NAS that the user chose for catalog backups, outside the library and possibly on another share. chidori never creates it and only removes files there that it made. |
 | Release | A version of chidori installed with `just release`. Only a release opens the real catalog, thumbnail cache and settings (decision [0018](decisions/0018-versions-and-releases.md)). |
 | Development build | Any build that isn't a release, such as `just run`, the tests or a preview. It has its own catalog, thumbnail cache and settings, and says "Development build" in the window title. |
 | Catalog number | The number of the newest migration in a catalog, or of the newest one a version of chidori knows. Shown as "catalog v1". Independent of the version. |

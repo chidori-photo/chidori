@@ -16,15 +16,19 @@
 
 Added on 2026-12-22 with [#210](https://github.com/chidori-photo/chidori/issues/210).
 
-- **Folder:** `chidori backups` at the top of the volume that holds the library. The library is always a folder inside that volume, never its top, so backups are never indexed.
+- **Folder:** an existing folder on the NAS that the user chooses once in Settings. It can be on another share than the library, so chidori finds it through its own volume. The app's settings on the Mac hold it as volume identity ([decision 0013](0013-volume-identity-on-smb.md)) and path. Without a folder no backup is made, and the status bar asks for one.
+- **chidori never creates the folder.** If it is missing, it was renamed, moved or deleted, and a new one would hide that.
+- **Refused folders:** one that isn't on an SMB share, because it would be lost together with the Mac, and one inside the library, because backups would be indexed. The second is checked again before each backup.
+- **Another folder** starts a new history: its first backup is due at once. The files in the earlier folder stay, also the backups.
+- **Connection check** ([decision 0016](0016-nas-connection-checks.md)): on a share without the library there is no known photo to read, so chidori reads the start of the newest backup instead. It is the only file there that chidori knows. Before the first backup only the mount is checked. A wrong answer changes just the reason shown and when chidori tries again; nothing is marked or removed because of it.
 - **A backup is complete or doesn't look like one.** chidori copies the open catalog with SQLite's backup function to a temporary file on the Mac, checks it with `PRAGMA quick_check` and compares its migrations. It sends the copy under a name ending in `.unfinished`, reads it back from the NAS past the Mac's cache, compares SHA-256 checksums and only then renames it.
 - **Names** hold the time in UTC and the catalog number: `chidori-20270105T190000Z-catalog-v1.sqlite`. The time comes first, so they sort by time. chidori only removes files with exactly such names.
-- **When:** a minute after launch and then every five minutes, chidori checks whether the last backup is a day old. So a missed one is made within minutes after the NAS is back. After any other failure it waits an hour, because each attempt copies the whole catalog.
+- **When:** a minute after launch and then every five minutes, chidori checks whether the last backup is a day old. So a missed one is made within minutes after the NAS is back. A missing folder is looked for just as often. After any other failure chidori waits an hour, because each attempt copies the whole catalog.
 - **The time of the last backup is remembered on the Mac**, because it matters most while the NAS is away. If the backups are deleted from the NAS, chidori notices nothing and makes the next one a day after the last.
 - **A clock that was set back** leaves backups with a time in the future. They count as the oldest, or they would push out every new one.
 - **Only a release backs up** ([decision 0018](0018-versions-and-releases.md)).
 
-Five versions are five days. A catalog that was replaced or damaged by mistake pushes out the last good backup after that, so copy a backup you need out of the folder first ([how to restore](../RELEASING.md#restore-a-backup-from-the-nas)).
+Five versions are five days. A catalog that was replaced or damaged by mistake pushes out the last good backup after that, so copy a backup you need to another folder first ([how to restore](../RELEASING.md#restore-a-backup-from-the-nas)).
 
 ## Why
 
