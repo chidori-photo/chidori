@@ -268,3 +268,36 @@ private struct NewLibrary {
     #expect(await model.listSubfolders(of: try library.id("Library")))
     #expect(library.rows == ["0 Library", "1 Library/Work"])
 }
+
+/// While indexing runs, the shown list may have been read after the listing.
+@MainActor
+@Test func listingDoesNotTurnBackWhatTheTreeShows() throws {
+    func folder(_ id: Int64, _ path: String, _ state: IndexState, isMissing: Bool = false) throws -> Folder {
+        Folder(
+            id: id, volumeID: 1, parentID: id == 1 ? nil : 1, path: try RelativePath(path),
+            indexState: state, isMissing: isMissing
+        )
+    }
+    let list = FolderList(rows: [
+        LibraryFolderRow(folder: try folder(1, "Library", .indexed), depth: 0),
+        LibraryFolderRow(folder: try folder(2, "Library/B", .indexed), depth: 1),
+        LibraryFolderRow(folder: try folder(3, "Library/D", .stale, isMissing: true), depth: 1),
+    ])
+    let shown = list.showing(SubfolderListing(
+        folder: try folder(1, "Library", .indexing),
+        subfolders: [
+            try folder(2, "Library/B", .indexing),
+            try folder(3, "Library/D", .stale),
+            try folder(4, "Library/A", .notIndexed),
+            try folder(5, "Library/C", .notIndexed),
+            try folder(6, "Library/E", .notIndexed),
+        ],
+        renamed: [],
+        absent: []
+    ))
+    #expect(shown.rows.map(\.folder.displayName) == ["Library", "A", "B", "C", "D", "E"])
+    #expect(shown.rows.map(\.folder.indexState)
+        == [.indexed, .notIndexed, .indexed, .notIndexed, .stale, .notIndexed])
+    #expect(shown.rows.allSatisfy { !$0.folder.isMissing })
+    #expect(shown.rows.first?.folder.subfoldersKnown == true)
+}

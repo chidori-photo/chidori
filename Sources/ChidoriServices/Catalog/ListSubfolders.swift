@@ -10,6 +10,18 @@ public struct SubfolderListing: Equatable, Sendable {
     public let renamed: [ListedSubfolder]
     /// Known subfolders that the listing doesn't show. They may be gone.
     public let absent: [Folder]
+
+    public init(
+        folder: Folder,
+        subfolders: [Folder],
+        renamed: [ListedSubfolder],
+        absent: [Folder]
+    ) {
+        self.folder = folder
+        self.subfolders = subfolders
+        self.renamed = renamed
+        self.absent = absent
+    }
 }
 
 /// Use case: find the direct subfolders of a folder that the user expands in the

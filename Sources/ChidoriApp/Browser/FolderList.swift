@@ -33,6 +33,9 @@ final class FolderList: Sendable {
 
     /// This list with the subfolders that a listing found. Returns the same list
     /// if it shows all of them already.
+    ///
+    /// Folders that are shown already keep their state, because this list may have
+    /// been read after the listing.
     func showing(_ listing: SubfolderListing) -> FolderList {
         guard let index = rows.firstIndex(where: { $0.folder.id == listing.folder.id }) else {
             return self
@@ -49,7 +52,11 @@ final class FolderList: Sendable {
 
         var changed = Array(rows[..<index])
         changed.reserveCapacity(rows.count + new.count)
-        changed.append(LibraryFolderRow(folder: listing.folder, depth: depth))
+        var folder = rows[index].folder
+        // Fails only if the folder has gone missing since, and then it has no
+        // known subfolders.
+        try? folder.markSubfoldersKnown()
+        changed.append(LibraryFolderRow(folder: folder, depth: depth))
         for row in inside {
             guard row.depth == depth + 1 else {
                 changed.append(row)
@@ -59,7 +66,8 @@ final class FolderList: Sendable {
                 changed.append(LibraryFolderRow(folder: next, depth: depth + 1))
                 new.removeFirst()
             }
-            changed.append(LibraryFolderRow(folder: listed[row.folder.id] ?? row.folder, depth: row.depth))
+            let found = row.folder.isMissing ? listed[row.folder.id] : nil
+            changed.append(LibraryFolderRow(folder: found ?? row.folder, depth: row.depth))
         }
         changed += new.map { LibraryFolderRow(folder: $0, depth: depth + 1) }
         changed += rows[inside.endIndex...]
