@@ -165,7 +165,7 @@ func refusingACatalogWithUnknownMigrationsChangesNoFile(leftovers: LeftoverFiles
 
 /// The migrations before #177, which one new first migration replaced. They
 /// were never released, so those catalogs aren't converted.
-private let replacedMigrations = [
+private let migrationsBeforeTheNewSchema = [
     "v1_catalog_schema",
     "v2_index_jobs",
     "v3_media_item_missing",
@@ -176,15 +176,20 @@ private let replacedMigrations = [
     "v8_folder_states_missing_files_and_names",
 ]
 
-@Test(arguments: [1, 8])
-func aCatalogFromBeforeTheNewSchemaIsRefusedUnchanged(migrationCount: Int) throws {
+/// Editing the first migration gives it a new name (#102).
+@Test(arguments: [
+    Array(migrationsBeforeTheNewSchema.prefix(1)),
+    migrationsBeforeTheNewSchema,
+    ["v1_names_in_folders"],
+])
+func aCatalogFromBeforeTheNewSchemaIsRefusedUnchanged(migrations: [String]) throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-older-catalog-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let path = directory.appendingPathComponent("catalog.sqlite").path
     var older = DatabaseMigrator()
-    for identifier in replacedMigrations.prefix(migrationCount) {
+    for identifier in migrations {
         older.registerMigration(identifier) { _ in }
     }
     let queue = try DatabaseQueue(path: path)

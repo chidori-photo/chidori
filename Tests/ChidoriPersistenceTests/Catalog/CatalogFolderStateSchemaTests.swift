@@ -26,6 +26,7 @@ private func makeLibrary() throws -> CatalogDatabase {
     "is_missing = 1, index_state = 'notIndexed'",
     "is_missing = 1, index_state = 'stale'",
     "subfolders_known = 1, other_name = 'a', last_checked_at = 5",
+    "is_chosen = 1",
 ])
 func folderAcceptsFactsThatFitItsState(change: String) throws {
     let database = try makeLibrary()
@@ -43,6 +44,7 @@ func folderAcceptsFactsThatFitItsState(change: String) throws {
     "is_missing = 1, index_state = 'indexing'",
     "is_missing = 1, index_state = 'indexed'",
     "subfolders_known = 2",
+    "is_chosen = 2",
     "other_name = ''",
 ])
 func folderRefusesFactsThatContradictItsState(change: String) throws {
@@ -202,6 +204,28 @@ private func draft(size: Int64) throws -> MediaItemDraft {
     #expect(plan[items] == "SCAN media_items USING INDEX idx_media_items_other_name")
     // The folders of those few items are looked up one by one.
     #expect(plan[items + 1] == "SEARCH folders USING INTEGER PRIMARY KEY (rowid=?)", "\(plan)")
+}
+
+/// The window counts them whenever it refreshes (#188).
+@Test func chosenFoldersAreCountedByStateFromAnIndexAlone() throws {
+    let database = try makeLibrary()
+    let plan = try database.read { db in
+        try queryPlan(db, """
+            SELECT index_state, COUNT(*) FROM folders
+            WHERE is_chosen = 1 AND is_missing = 0
+            GROUP BY index_state
+            """)
+    }
+    #expect(plan == ["SCAN folders USING COVERING INDEX idx_folders_chosen"])
+}
+
+/// chidori looks for new folders whenever a folder is opened.
+@Test func foldersWaitingForTheirFirstIndexingAreFoundThroughAnIndex() throws {
+    let database = try makeLibrary()
+    let plan = try database.read { try queryPlan($0, CatalogDatabase.waitingFoldersSQL) }
+    #expect(plan.contains {
+        $0 == "SEARCH folders USING INDEX idx_folders_chosen (index_state=? AND last_checked_at=?)"
+    }, "\(plan)")
 }
 
 @Test func newFolderSpellingFindsTheFoldersBelowThroughAnIndex() throws {

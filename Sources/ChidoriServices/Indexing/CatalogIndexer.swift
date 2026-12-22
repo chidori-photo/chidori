@@ -259,6 +259,23 @@ public actor CatalogIndexer {
         return true
     }
 
+    /// Whether there are new folders inside chosen ones to index, and no other
+    /// job to wait for.
+    public func hasNewChosenFolders() throws -> Bool {
+        false
+    }
+
+    /// Queues an automatic job for new folders inside chosen ones, and returns
+    /// it. Returns nil if there are none or another job is active.
+    public func queueAutomaticJob() throws -> IndexJob? {
+        nil
+    }
+
+    /// Interrupts an automatic job that a crash left `running`, so that the
+    /// user's own job can replace it. Does nothing while a run works on it.
+    public func interruptLeftoverAutomaticJob() throws {
+    }
+
     /// Starts and completes the next queued or interrupted job, if any.
     ///
     /// Returns nil when there is no active job. A job found already `running`

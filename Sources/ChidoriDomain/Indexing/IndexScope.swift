@@ -29,6 +29,15 @@ public struct IndexScope: Hashable, Sendable {
         return IndexScope(selection: .folders(ids))
     }
 
+    /// The folders that chidori indexes by itself, or nil if there are none:
+    /// chosen folders that were never completely indexed.
+    ///
+    /// Failed and missing folders and everything inside them are left out. A
+    /// failed folder waits for the user, and a missing one can't be read.
+    public static func automatic(rootID: Int64, folders: [Folder]) throws -> IndexScope? {
+        nil
+    }
+
     /// True when the scope covers the whole root.
     public var isEverything: Bool {
         selection == .everything

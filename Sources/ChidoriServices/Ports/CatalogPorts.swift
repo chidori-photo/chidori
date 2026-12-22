@@ -48,6 +48,9 @@ public protocol CatalogStore: Sendable {
     func hasMissingFolders() throws -> Bool
     /// Returns the IDs of missing folders that have items directly inside them.
     func missingFolderIDsWithItems() throws -> Set<Int64>
+    /// Returns the folders that chidori should index by itself, or nil if there
+    /// are none (`IndexScope.automatic`).
+    func automaticIndexScope() throws -> IndexScope?
     /// Returns the catalog's single active (queued, running or interrupted) job.
     func activeIndexJob() throws -> IndexJob?
 }
@@ -96,6 +99,13 @@ public extension CatalogStore {
             }
             .sorted { ($0.randomKey, $0.id) < ($1.randomKey, $1.id) }
         return (items.first { $0.randomKey >= randomKey } ?? items.first)?.path
+    }
+
+    func automaticIndexScope() throws -> IndexScope? {
+        let folders = try folders()
+        return try folders.first(where: \.isRoot).flatMap {
+            try IndexScope.automatic(rootID: $0.id, folders: folders)
+        }
     }
 
     func hasMissingFolders() throws -> Bool {
@@ -182,6 +192,15 @@ public protocol CatalogWriter: Sendable {
         newFolders: [NewFolderPath],
         selectedPaths: [RelativePath]
     ) throws -> SubtreeScopeResult
+    /// Queues an automatic job for the folders in `IndexScope.automatic`, in one
+    /// transaction. Returns nil without changing anything if there are none, or
+    /// if any other job is active.
+    func queueAutomaticIndexJob() throws -> IndexJob?
+    /// Deletes the active job if it is automatic and queued or interrupted, to
+    /// make room for the user's own. The stop rule applies to its folders, which
+    /// stay chosen, so that they are queued again later. Returns whether there
+    /// was such a job; any other stays as it is.
+    func discardAutomaticIndexJob() throws -> Bool
     /// Starts the earliest queued or interrupted job. Failed folders in its
     /// scope, and everything inside them, stay as they are.
     func startNextIndexJob() throws -> IndexJob?

@@ -100,6 +100,14 @@ extension FakeCatalog {
         }
     }
 
+    func queueAutomaticIndexJob() throws -> IndexJob? {
+        nil
+    }
+
+    func discardAutomaticIndexJob() throws -> Bool {
+        false
+    }
+
     func startNextIndexJob() throws -> IndexJob? {
         guard let job = jobs.values
             .filter({ $0.status == .queued || $0.status == .interrupted })

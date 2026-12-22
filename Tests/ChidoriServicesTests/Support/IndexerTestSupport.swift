@@ -338,6 +338,14 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         )
     }
 
+    func queueAutomaticIndexJob() throws -> IndexJob? {
+        try base.queueAutomaticIndexJob()
+    }
+
+    func discardAutomaticIndexJob() throws -> Bool {
+        try base.discardAutomaticIndexJob()
+    }
+
     func startNextIndexJob() throws -> IndexJob? {
         try base.startNextIndexJob()
     }

@@ -247,6 +247,16 @@ extension CatalogDatabase {
         )
     }
 
+    static let waitingFoldersSQL = "SELECT 1"
+
+    public func queueAutomaticIndexJob() throws -> IndexJob? {
+        nil
+    }
+
+    public func discardAutomaticIndexJob() throws -> Bool {
+        false
+    }
+
     /// Starts the earliest queued or interrupted job. Resuming an interrupted
     /// job moves the folders it still has to index back to `indexing`; folders
     /// that are already `indexed`, failed or inside a failed one stay untouched.

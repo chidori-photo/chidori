@@ -56,12 +56,27 @@ public struct IndexJob: Hashable, Sendable {
     public let rootID: Int64
     public let scope: IndexScope
     public private(set) var status: IndexJobStatus
+    /// Whether chidori queued the job by itself, for new folders inside chosen
+    /// ones. It works like any other, but the user's own jobs replace it.
+    public let isAutomatic: Bool
 
-    public init(id: Int64, rootID: Int64, scope: IndexScope, status: IndexJobStatus) {
+    public init(
+        id: Int64,
+        rootID: Int64,
+        scope: IndexScope,
+        status: IndexJobStatus,
+        isAutomatic: Bool = false
+    ) {
         self.id = id
         self.rootID = rootID
         self.scope = scope
         self.status = status
+        self.isAutomatic = isAutomatic
+    }
+
+    /// Whether a job of the user's may take this one's place.
+    public var canBeReplaced: Bool {
+        false
     }
 
     /// Applies a legal job-status transition.
