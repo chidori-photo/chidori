@@ -33,6 +33,7 @@ Feature: User-set thumbnail cache cap
     When I choose a lower limit
     Then the thumbnails I haven't looked at for longest are removed
     And I can keep browsing cached thumbnails during the cleanup
+    And new thumbnails don't wait for removals of their own
 
   @services
   Scenario: Raising the limit again stops the cleanup

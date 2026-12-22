@@ -42,7 +42,7 @@ public actor ThumbnailService {
     private var pendingAccessKeys: [ThumbnailKey] = []
     private var pendingAccessSet: Set<ThumbnailKey> = []
     private var accessesSinceFlush = 0
-    /// Cleanup that goes on after the limit was lowered.
+    /// Cleanup that goes on after the limit was lowered; nil when none runs.
     private var cleanupTask: Task<Void, Never>?
 
     public init(
@@ -208,7 +208,7 @@ public actor ThumbnailService {
                     lastAccess: max(0, clock.nowMilliseconds())
                 )
                 try cacheIndex.upsert(entry)
-                try removeOldestBatch(under: budget)
+                try makeRoom()
             } else {
                 recordAccess(key)
             }
@@ -370,8 +370,18 @@ public actor ThumbnailService {
             return
         }
         logFailure(of: "cleaning up the cache") {
-            try removeOldestBatch(under: budget)
+            try makeRoom()
         }
+    }
+
+    /// Removes one batch if a new entry put the cache over its limit. While the
+    /// background cleanup runs, it is left to that, so requests don't also wait
+    /// for each other's batches.
+    private func makeRoom() throws {
+        guard cleanupTask == nil else {
+            return
+        }
+        try removeOldestBatch(under: budget)
     }
 
     /// Removes one batch of the least recently used thumbnails if the cache is
@@ -418,14 +428,20 @@ public actor ThumbnailService {
 
     /// Removes batches down to the low-water mark. `Task.yield()` between them
     /// lets waiting thumbnail requests run first.
+    ///
+    /// Only `updateBudget` cancels a run, and it replaces `cleanupTask` in the
+    /// same step. So a cancelled run must leave `cleanupTask` alone: it may
+    /// already belong to a newer run. Any other run clears it when it ends, with
+    /// no `await` since the check that it isn't cancelled.
     private func removeOldestBatches() async {
         while !Task.isCancelled {
             var needsMore = false
-            // After a failure, the next new thumbnail cleans up again.
+            // A failure ends the run; the next new thumbnail cleans up again.
             logFailure(of: "cleaning up the cache") {
                 needsMore = try removeOldestBatch(under: budget, alreadyCleaning: true)
             }
             guard needsMore else {
+                cleanupTask = nil
                 return
             }
             await Task.yield()

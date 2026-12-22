@@ -61,11 +61,24 @@ private struct CacheFixture {
         var shown = 0
         for item in items {
             clock.advance(1)
-            if (try? await service.requestThumbnail(for: item)) != nil {
+            let result = await ThumbnailRequestScope.$isActive.withValue(true) {
+                try? await service.requestThumbnail(for: item)
+            }
+            if result != nil {
                 shown += 1
             }
         }
         return shown
+    }
+}
+
+extension ThumbnailService {
+    /// Changes the limit several times in a row. There is no `await` in here,
+    /// so no cleanup or request runs in between.
+    fileprivate func updateBudgets(_ budgets: [ThumbnailCacheBudget]) throws {
+        for budget in budgets {
+            try updateBudget(budget)
+        }
     }
 }
 
@@ -96,33 +109,119 @@ private struct CacheFixture {
 }
 
 @Test func cachedThumbnailIsShownWhileALowerLimitCleansUp() async throws {
-    let count = 40 * batchSize
     let fixture = try CacheFixture(
-        cached: count,
+        cached: 10 * batchSize,
         budget: try budget(high: 1_000_000, low: 750_000)
     )
-    let lower = try budget(high: 100 * thumbnailBytes, low: 80 * thumbnailBytes)
+    // The two marks are more than one batch apart, so a cleanup that stops at
+    // the upper one is noticed.
+    let lower = try budget(high: 200 * thumbnailBytes, low: 80 * thumbnailBytes)
     let newest = try #require(fixture.cached.last)
-
-    let gate = fixture.store.holdNextRemoval()
-    let update = Task { try await fixture.service.updateBudget(lower) }
-    try await waitUntil { fixture.store.isHoldingRemoval }
-    let shown = Task {
-        gate.signal()
-        let result = try await fixture.service.requestThumbnail(for: newest)
-        return (result.cacheHit, fixture.store.removals)
+    let service = fixture.service
+    let store = fixture.store
+    let (shown, report) = AsyncStream<(cacheHit: Bool, removals: Int)>.makeStream()
+    store.onRemoval { removals in
+        // The first removal of the first background batch.
+        guard removals == batchSize + 1 else { return }
+        // This runs on the service actor. A task created there with the actor's
+        // isolation joins its queue at once, so the request is certainly
+        // waiting before this batch ends.
+        service.assumeIsolated { service in
+            _ = Task(priority: .userInitiated) {
+                let result = try? await service.requestThumbnail(for: newest)
+                report.yield((result?.cacheHit == true, store.removals))
+                report.finish()
+            }
+        }
     }
-    let (cacheHit, removedWhenShown) = try await shown.value
-    try await update.value
-    #expect(cacheHit)
-    #expect(removedWhenShown < count - 80)
+
+    try await service.updateBudget(lower)
+    let first = try #require(await shown.first { _ in true })
+    #expect(first.cacheHit)
+    // Only the batch that was already running came first.
+    #expect(first.removals == 2 * batchSize)
 
     // Cleanup goes on without further requests, down to the low-water mark.
     try await waitUntil { try fixture.index.totalBytes() <= lower.lowWaterBytes }
     #expect(fixture.index.batches.allSatisfy { $0 <= batchSize })
     #expect(try fixture.index.totalBytes() == lower.lowWaterBytes)
-    #expect(fixture.store.keys().count == 80)
-    #expect(fixture.store.contains(try key(for: newest)))
+    #expect(store.keys().count == 80)
+    #expect(store.contains(try key(for: newest)))
+}
+
+/// With two changes, the first cleanup is cancelled and ends while the second
+/// one runs. It must not look as if no cleanup were running.
+@Test(arguments: [1, 2])
+func newThumbnailLeavesRemovalsToTheRunningCleanup(limitChanges: Int) async throws {
+    let fixture = try CacheFixture(
+        cached: 4 * batchSize,
+        budget: try budget(high: 1_000_000, low: 750_000)
+    )
+    let lower = try budget(high: 20 * thumbnailBytes, low: 10 * thumbnailBytes)
+    let item = try fixture.newItem(0)
+    let itemKey = try key(for: item)
+    let store = fixture.store
+    // Put the oldest entries back before each batch until the new thumbnail is
+    // saved, so the cleanup can't finish before that. The deadline only ends a
+    // run that is already failing, because requests never get a turn.
+    let oldest = try fixture.index.oldestEntries(limit: batchSize)
+    let deadline = ContinuousClock.now + .seconds(20)
+    fixture.index.beforeEachRead { index in
+        guard !store.contains(itemKey), ContinuousClock.now < deadline else { return }
+        for entry in oldest {
+            try index.upsert(entry)
+        }
+    }
+
+    // Each change removes one batch itself. One more means that the last
+    // cleanup is running and a cancelled one before it has ended.
+    try await fixture.service.updateBudgets(Array(repeating: lower, count: limitChanges))
+    try await waitUntil { fixture.index.batches.count > limitChanges }
+    #expect(await fixture.shownThumbnails([item]) == 1)
+    #expect(fixture.index.requestBatches == 0)
+
+    // Once the cleanup is done, new thumbnails make room themselves again.
+    try await waitUntil { try fixture.index.totalBytes() <= lower.lowWaterBytes }
+    let more = try (1...11).map { try fixture.newItem($0) }
+    #expect(await fixture.shownThumbnails(more) == 11)
+    #expect(fixture.index.requestBatches == 1)
+    #expect(try fixture.index.totalBytes() <= lower.highWaterBytes)
+}
+
+@Test func newThumbnailsMakeRoomAgainAfterTheCleanupFails() async throws {
+    let fixture = try CacheFixture(
+        cached: 4 * batchSize,
+        budget: try budget(high: 1_000_000, low: 750_000)
+    )
+    let index = fixture.index
+    // Let the first batch succeed and the first background batch fail.
+    fixture.store.onRemoval { removals in
+        if removals == batchSize { index.fail(.remove) }
+    }
+    try await fixture.service.updateBudget(
+        try budget(high: 20 * thumbnailBytes, low: 10 * thumbnailBytes)
+    )
+    try await waitUntil { index.failedRemovals == 1 }
+    index.fail()
+
+    #expect(await fixture.shownThumbnails([try fixture.newItem(0)]) == 1)
+    #expect(index.requestBatches == 1)
+}
+
+@Test func newThumbnailsMakeRoomAgainAfterTheCleanupIsCancelled() async throws {
+    let fixture = try CacheFixture(
+        cached: 4 * batchSize,
+        budget: try budget(high: 1_000_000, low: 750_000)
+    )
+    // The higher limit is exactly what the lower one's first batch leaves.
+    let remaining = Int64(3 * batchSize) * thumbnailBytes
+    try await fixture.service.updateBudgets([
+        try budget(high: 20 * thumbnailBytes, low: 10 * thumbnailBytes),
+        try budget(high: remaining, low: remaining / 2),
+    ])
+
+    #expect(await fixture.shownThumbnails([try fixture.newItem(0)]) == 1)
+    #expect(fixture.index.requestBatches == 1)
 }
 
 @Test func raisingTheLimitStopsARunningCleanup() async throws {

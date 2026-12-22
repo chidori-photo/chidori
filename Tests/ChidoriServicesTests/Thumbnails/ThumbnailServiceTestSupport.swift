@@ -177,6 +177,7 @@ final class TestFileStore: ThumbnailFileStore, @unchecked Sendable {
     private var removedCount = 0
     private var firstRemovalGate: DispatchSemaphore?
     private var isHoldingFirstRemoval = false
+    private var removalObserver: (@Sendable (Int) -> Void)?
 
     func readThumbnail(for key: ThumbnailKey) throws -> Data? {
         lock.lock()
@@ -206,13 +207,25 @@ final class TestFileStore: ThumbnailFileStore, @unchecked Sendable {
         lock.unlock()
         gate?.wait()
 
+        let observe = try {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !undeletableKeys.contains(key) else {
+                throw ThumbnailCacheError.storageFailure
+            }
+            removedCount += 1
+            files.removeValue(forKey: key.hex)
+            return { [removalObserver, removedCount] in removalObserver?(removedCount) }
+        }()
+        observe()
+    }
+
+    /// Calls `observer` after each removal with the number of removals so far.
+    /// It runs on the service actor, in the middle of a batch.
+    func onRemoval(_ observer: @escaping @Sendable (Int) -> Void) {
         lock.lock()
-        defer { lock.unlock() }
-        guard !undeletableKeys.contains(key) else {
-            throw ThumbnailCacheError.storageFailure
-        }
-        removedCount += 1
-        files.removeValue(forKey: key.hex)
+        removalObserver = observer
+        lock.unlock()
     }
 
     func makeUndeletable(_ key: ThumbnailKey) {
@@ -376,6 +389,12 @@ final class TestCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
     }
 }
 
+/// Marks work done for a thumbnail request. A task-local value is passed on to
+/// every `Task` started while it is set, so it also reaches the service's jobs.
+enum ThumbnailRequestScope {
+    @TaskLocal static var isActive = false
+}
+
 /// Wraps the real cache index, records how much each call reads or removes, and
 /// fails the operations a test names.
 final class ObservedCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
@@ -389,6 +408,9 @@ final class ObservedCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
     private var recordedReads: [Int] = []
     private var recordedBatches: [Int] = []
     private var recordedTouches: [Int] = []
+    private var recordedRequestBatches = 0
+    private var recordedFailedRemovals = 0
+    private var beforeRead: (@Sendable (any ThumbnailCacheIndex) throws -> Void)?
 
     init(_ base: any ThumbnailCacheIndex) {
         self.base = base
@@ -407,6 +429,14 @@ final class ObservedCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
     var batches: [Int] { locked { recordedBatches } }
     /// Number of access times in each attempted update.
     var touches: [Int] { locked { recordedTouches } }
+    /// Batches removed inside a thumbnail request, not by the background cleanup.
+    var requestBatches: Int { locked { recordedRequestBatches } }
+    var failedRemovals: Int { locked { recordedFailedRemovals } }
+
+    /// Runs `action` on the wrapped index before each read of the oldest entries.
+    func beforeEachRead(_ action: @escaping @Sendable (any ThumbnailCacheIndex) throws -> Void) {
+        locked { beforeRead = action }
+    }
 
     private func locked<T>(_ body: () -> T) -> T {
         lock.lock()
@@ -437,6 +467,7 @@ final class ObservedCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
     }
 
     func oldestEntries(limit: Int) throws -> [ThumbnailCacheEntry] {
+        try locked { beforeRead }?(base)
         let entries = try base.oldestEntries(limit: limit)
         locked { recordedReads.append(entries.count) }
         return entries
@@ -450,9 +481,19 @@ final class ObservedCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
         keys: [ThumbnailKey],
         deletingFile deleteFile: (ThumbnailKey) throws -> Void
     ) throws {
-        try check(.remove)
+        do {
+            try check(.remove)
+        } catch {
+            locked { recordedFailedRemovals += 1 }
+            throw error
+        }
         try base.remove(keys: keys, deletingFile: deleteFile)
-        locked { recordedBatches.append(keys.count) }
+        locked {
+            recordedBatches.append(keys.count)
+            if ThumbnailRequestScope.isActive {
+                recordedRequestBatches += 1
+            }
+        }
     }
 }
 
