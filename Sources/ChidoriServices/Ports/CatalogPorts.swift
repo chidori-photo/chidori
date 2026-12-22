@@ -36,16 +36,6 @@ public protocol CatalogStore: Sendable {
     ) throws -> [Int64]
     /// Returns media items matching these catalog IDs.
     func mediaItems(ids: [Int64]) throws -> [MediaItem]
-    /// Returns the path of a photo or video that isn't missing and whose file
-    /// isn't empty, or nil if there is none. A random key gives a random item.
-    ///
-    /// Items anywhere below the folders `folderIDs`, or directly in the folder
-    /// `folderID`, are never returned.
-    func presentItemPath(
-        near randomKey: RandomKey,
-        outside folderIDs: [Int64],
-        notDirectlyIn folderID: Int64?
-    ) throws -> RelativePath?
     /// Returns the path of a random photo or video that isn't missing and whose
     /// file isn't empty, or nil if there is none.
     ///
@@ -96,30 +86,21 @@ public extension CatalogStore {
         return conflicts.sorted { $0.path.canonicalKey < $1.path.canonicalKey }
     }
 
-    func presentItemPath(
-        near randomKey: RandomKey,
+    func randomPresentItemPath(
+        using random: inout SplitMix64,
         outside folderIDs: [Int64],
         notDirectlyIn folderID: Int64?
     ) throws -> RelativePath? {
         let folders = try folders()
         let excluded = folders.filter { folderIDs.contains($0.id) }.map(\.path)
-        let items = try folders
+        return try folders
             .flatMap { try mediaItems(inFolder: $0.id) }
             .filter { item in
                 !item.isMissing && item.fileSize > 0 && item.kind != .unsupported
                     && item.folderID != folderID
                     && !excluded.contains { item.path.isInside($0) }
             }
-            .sorted { ($0.randomKey, $0.id) < ($1.randomKey, $1.id) }
-        return (items.first { $0.randomKey >= randomKey } ?? items.first)?.path
-    }
-
-    func randomPresentItemPath(
-        using random: inout SplitMix64,
-        outside folderIDs: [Int64],
-        notDirectlyIn folderID: Int64?
-    ) throws -> RelativePath? {
-        nil
+            .randomElement(using: &random)?.path
     }
 
     func automaticIndexScope() throws -> IndexScope? {

@@ -277,55 +277,6 @@ func missingFolderIsNeitherIndexedNorListedAsFailed(kind: CatalogKind) throws {
 
 }
 
-@Test(arguments: CatalogKind.allCases)
-func fileNearAKeyIsPresentNotEmptyAndOutsideTheFolder(kind: CatalogKind) throws {
-    let library = try Library(kind)
-    let catalog = library.catalog
-    // Everything below a folder is left out with it, but not one whose name
-    // only starts the same.
-    let bad = try library.add("Library/Bad")
-    let deep = try library.add("Library/Bad/A", in: bad)
-    let deeper = try library.add("Library/Bad/A/B", in: deep)
-    let similar = try library.add("Library/Bad 2")
-    let low = try #require(RandomKey(0))
-    let high = try #require(RandomKey(50))
-    #expect(try catalog.presentItemPath(near: low, outside: [], notDirectlyIn: nil) == nil)
-
-    try library.addItem("empty.jpg", in: similar, size: 0, key: 5)
-    try library.addItem("never-read.jpg", in: similar, key: 4, isPhoto: false)
-    try library.addItem("gone.jpg", in: similar, key: 6)
-    let gone = try #require(
-        try catalog.mediaItems(inFolder: similar).first { $0.displayName == "gone.jpg" }
-    )
-    try catalog.markMediaItemsMissing(ids: [gone.id])
-    try library.addItem("inside.jpg", in: bad, key: 7)
-    try library.addItem("deep.jpg", in: deep, key: 8)
-    try library.addItem("deeper.jpg", in: deeper, key: 9)
-    #expect(try catalog.presentItemPath(near: low, outside: [bad], notDirectlyIn: nil) == nil)
-    #expect(try catalog.presentItemPath(near: low, outside: [], notDirectlyIn: nil)?.lastComponent == "inside.jpg")
-
-    try library.addItem("first.jpg", in: similar, key: 10)
-    try library.addItem("second.jpg", in: similar, key: 60)
-    #expect(try catalog.presentItemPath(near: low, outside: [bad], notDirectlyIn: nil)?.lastComponent == "first.jpg")
-    #expect(try catalog.presentItemPath(near: high, outside: [bad], notDirectlyIn: nil)?.lastComponent == "second.jpg")
-    #expect(try catalog.presentItemPath(near: low, outside: [], notDirectlyIn: similar)?
-        .lastComponent == "inside.jpg")
-    #expect(try catalog.presentItemPath(near: low, outside: [bad], notDirectlyIn: similar) == nil)
-    // Leaving out several folders, one of them inside another.
-    #expect(try catalog.presentItemPath(near: low, outside: [deeper, bad], notDirectlyIn: nil)?
-        .lastComponent == "first.jpg")
-    #expect(try catalog.presentItemPath(near: low, outside: [bad, similar], notDirectlyIn: nil) == nil)
-    // Above the highest key, the search starts again from the lowest.
-    let highest = try #require(RandomKey(.max))
-    #expect(try catalog.presentItemPath(near: highest, outside: [bad], notDirectlyIn: nil)?.lastComponent == "first.jpg")
-    // It also finds an item right below the key it started at.
-    let above = try #require(RandomKey(61))
-    #expect(try catalog.presentItemPath(near: above, outside: [bad, deep], notDirectlyIn: nil)?
-        .lastComponent == "first.jpg")
-    #expect(try catalog.presentItemPath(near: #require(RandomKey(8)), outside: [similar, deep], notDirectlyIn: nil)?
-        .lastComponent == "inside.jpg")
-}
-
 /// Every name that a random choice finds, in so many tries that it finds all.
 private func namesForTheConnectionCheck(
     _ catalog: any CatalogStore, outside: [Int64] = [], notDirectlyIn: Int64? = nil

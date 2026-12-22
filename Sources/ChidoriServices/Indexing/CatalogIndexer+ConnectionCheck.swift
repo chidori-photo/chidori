@@ -109,14 +109,14 @@ extension CatalogIndexer {
         var sharedFolderID: Int64?
         for attempt in 0..<3 {
             if file == nil, let sharedFolderID {
-                file = try store.presentItemPath(
-                    near: checkFileGenerator.nextRandomKey(),
+                file = try store.randomPresentItemPath(
+                    using: &checkFileGenerator,
                     outside: excluded + [sharedFolderID],
                     notDirectlyIn: excludedFolderID
                 )
             }
-            guard let path = try file ?? store.presentItemPath(
-                near: checkFileGenerator.nextRandomKey(),
+            guard let path = try file ?? store.randomPresentItemPath(
+                using: &checkFileGenerator,
                 outside: excluded,
                 notDirectlyIn: excludedFolderID
             ) else {

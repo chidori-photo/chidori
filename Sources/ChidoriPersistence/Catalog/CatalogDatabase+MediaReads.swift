@@ -55,34 +55,60 @@ extension CatalogDatabase {
         return "SELECT id FROM media_items WHERE folder_id = ? ORDER BY \(columns)"
     }
 
-    /// Returns a present item's path, chosen by `randomKey`, for the connection
-    /// check to read.
+    /// How many random IDs the connection check tries at once. If only one ID in
+    /// 200 belongs to a suitable item, that still finds one 99 % of the time.
+    private static let triedIDCount = 1_000
+
+    /// Returns the path of a random present item, for the connection check to
+    /// read.
     ///
-    /// The random-key index gives the first item at or after the key, so this
-    /// doesn't read the whole table. Empty files are left out because reading
-    /// one proves nothing, and unsupported ones because they may be unreadable:
-    /// one without permission would look like a disconnect every time.
-    public func presentItemPath(
-        near randomKey: RandomKey,
+    /// It draws many IDs between the lowest and the highest one, and takes the
+    /// first that belongs to a suitable item. So each such item is equally likely,
+    /// whatever gaps the IDs have. Taking the next item after a single random ID
+    /// instead would favor the one after a gap or after many missing items. Only
+    /// if none of the IDs fits, because almost no item is suitable, it does that.
+    ///
+    /// Empty files are left out because reading one proves nothing, and
+    /// unsupported ones because they may be unreadable: one without permission
+    /// would look like a disconnect every time.
+    public func randomPresentItemPath(
+        using random: inout SplitMix64,
         outside folderIDs: [Int64],
         notDirectlyIn folderID: Int64?
     ) throws -> RelativePath? {
         do {
-            let excluded = String(decoding: try JSONEncoder().encode(folderIDs), as: UTF8.self)
+            let excluded = try Self.json(folderIDs)
+            // One read for everything, so the catalog can't change in between.
             return try dbQueue.read { db in
-                for keys in Self.randomKeyRanges(startingAt: randomKey.rawValue) {
-                    if let stored = try String.fetchOne(
-                        db,
-                        sql: Self.presentItemPathSQL,
-                        arguments: [excluded, keys.lowerBound, keys.upperBound, folderID, folderID]
-                    ) {
-                        guard let path = try? RelativePath(stored) else {
-                            throw CatalogError.invalidStoredData
-                        }
-                        return path
-                    }
+                // Two subqueries, because SQLite uses the order of the IDs only
+                // for a query with a single MIN or MAX.
+                guard let bounds = try Row.fetchOne(db, sql: """
+                    SELECT (SELECT MIN(id) FROM media_items) AS low, (SELECT MAX(id) FROM media_items) AS high
+                    """), let low: Int64 = bounds["low"], let high: Int64 = bounds["high"] else {
+                    return nil
                 }
-                return nil
+                let ids = (0..<Self.triedIDCount).map { _ in Int64.random(in: low...high, using: &random) }
+                let start = Int64.random(in: low...high, using: &random)
+                let stored = try String.fetchOne(
+                    db,
+                    sql: Self.presentItemPathSQL(amongIDs: true),
+                    arguments: [excluded, Self.json(ids), folderID, folderID]
+                ) ?? String.fetchOne(
+                    db,
+                    sql: Self.presentItemPathSQL(amongIDs: false),
+                    arguments: [excluded, start, high, folderID, folderID]
+                ) ?? String.fetchOne(
+                    db,
+                    sql: Self.presentItemPathSQL(amongIDs: false),
+                    // From the lowest one again. No item is read twice.
+                    arguments: [excluded, low, start - 1, folderID, folderID]
+                )
+                return try stored.map { stored in
+                    guard let path = try? RelativePath(stored) else {
+                        throw CatalogError.invalidStoredData
+                    }
+                    return path
+                }
             }
         } catch let error as CatalogError {
             throw error
@@ -91,26 +117,26 @@ extension CatalogDatabase {
         }
     }
 
-    /// The random keys from `start` up, and then those below it. The ranges don't
-    /// overlap, so a search that finds nothing reads every item only once.
-    static func randomKeyRanges(startingAt start: Int64) -> [ClosedRange<Int64>] {
-        start > 0 ? [start...Int64.max, 0...(start - 1)] : [0...Int64.max]
+    /// An SQL argument can't be a list, so a list of IDs is passed as a JSON
+    /// array, which `json_each` turns into rows.
+    private static func json(_ ids: [Int64]) throws -> String {
+        String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
     }
 
-    /// Finds the path of the first suitable item in a range of random keys. Its
-    /// arguments are a JSON array with the IDs of the folders to leave out, the
-    /// lowest and the highest key, and the folder whose own items to leave out,
-    /// or nil, twice. `json_each` turns the array into rows, because an SQL
-    /// argument can't be a list.
+    /// Finds the path of a suitable item. Its arguments are a JSON array with the
+    /// IDs of the folders to leave out, where to look, and the folder whose own
+    /// items to leave out, or nil, twice. Where to look is a JSON array of item
+    /// IDs, or the lowest and the highest ID for the first item in between.
     ///
     /// `WITH RECURSIVE` first collects those folders and everything below them.
     /// SQLite does that once and then looks up each item's folder in the result.
     /// Comparing each item with every folder to leave out would take minutes if
     /// there are many of both.
     ///
-    /// `CROSS JOIN` is SQLite's way to fix the order: go through the items by
-    /// random key and look up each one's folder, instead of the other way round.
-    static let presentItemPathSQL = """
+    /// `CROSS JOIN` is SQLite's way to fix the order: go through the items by ID
+    /// and look up each one's folder, instead of the other way round.
+    static func presentItemPathSQL(amongIDs: Bool) -> String {
+        """
         WITH RECURSIVE excluded(folder_id) AS (
             SELECT value FROM json_each(?)
             UNION
@@ -118,13 +144,15 @@ extension CatalogDatabase {
             JOIN excluded ON folders.parent_id = excluded.folder_id
         )
         SELECT folders.display_path || '/' || media_items.display_name
-        FROM media_items CROSS JOIN folders ON folders.id = media_items.folder_id
-        WHERE media_items.random_key BETWEEN ? AND ? AND media_items.is_missing = 0
+        FROM \(amongIDs ? "json_each(?) AS tried CROSS JOIN media_items ON media_items.id = tried.value" : "media_items")
+        CROSS JOIN folders ON folders.id = media_items.folder_id
+        WHERE \(amongIDs ? "" : "media_items.id BETWEEN ? AND ? AND") media_items.is_missing = 0
           AND media_items.file_size > 0 AND media_items.kind <> 'unsupported'
           AND (? IS NULL OR media_items.folder_id <> ?)
           AND media_items.folder_id NOT IN (SELECT folder_id FROM excluded)
-        ORDER BY media_items.random_key, media_items.id LIMIT 1
+        \(amongIDs ? "" : "ORDER BY media_items.id") LIMIT 1
         """
+    }
 
     /// Reads media items by catalog ID in bounded chunks, validating each
     /// row and its containing folder as stored data.

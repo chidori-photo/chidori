@@ -169,13 +169,16 @@ private func draft(size: Int64) throws -> MediaItemDraft {
 
 /// The connection check reads one file while the NAS may be failing, so finding
 /// one mustn't read the whole library.
-@Test func connectionCheckFindsAFileThroughTheRandomOrder() throws {
+@Test(arguments: [
+    (true, ["[2]", "[5, 9]", 1, 1], "SEARCH media_items USING INTEGER PRIMARY KEY (rowid=?)"),
+    (false, ["[2]", 5, 9, 1, 1], "SEARCH media_items USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)"),
+] as [(Bool, StatementArguments, String)])
+func connectionCheckFindsAFileByItsID(amongIDs: Bool, arguments: StatementArguments, search: String) throws {
     let database = try makeLibrary()
     let plan = try database.read { db in
-        try queryPlan(db, CatalogDatabase.presentItemPathSQL, arguments: ["[2]", 5, 9, 1, 1])
+        try queryPlan(db, CatalogDatabase.presentItemPathSQL(amongIDs: amongIDs), arguments: arguments)
     }
-    #expect(plan.first
-        == "SEARCH media_items USING INDEX idx_media_items_random_key (random_key>? AND random_key<?)")
+    #expect(plan.filter { $0.contains("media_items") } == [search])
     // SQLite runs a "correlated" subquery again for every item. The one for the
     // folders to leave out must run once, and only read those folders.
     #expect(!plan.contains { $0.contains("CORRELATED") }, "\(plan)")
@@ -184,15 +187,9 @@ private func draft(size: Int64) throws -> MediaItemDraft {
         "SEARCH folders USING INTEGER PRIMARY KEY (rowid=?)",
     ])
     #expect(plan.filter { $0.hasPrefix("SCAN") }.allSatisfy {
-        $0 == "SCAN excluded" || $0.hasPrefix("SCAN json_each")
+        $0 == "SCAN excluded" || $0.hasPrefix("SCAN json_each") || $0.hasPrefix("SCAN tried")
     }, "\(plan)")
-}
-
-/// Items below the start are only read if there is none above it, and no item
-/// is read twice.
-@Test func connectionCheckSearchesEveryRandomKeyOnce() {
-    #expect(CatalogDatabase.randomKeyRanges(startingAt: 5) == [5...Int64.max, 0...4])
-    #expect(CatalogDatabase.randomKeyRanges(startingAt: 0) == [0...Int64.max])
+    #expect(!plan.contains { $0.contains("TEMP B-TREE") }, "\(plan)")
 }
 
 /// Adds items with these IDs to the folder A.
