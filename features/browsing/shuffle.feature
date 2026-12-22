@@ -167,3 +167,9 @@ Feature: Shuffle strategies
       Given a shuffled view
       When some of its photos are gone
       Then the others stay in the same order
+
+    @domain
+    Scenario: A photo that comes back follows at the end
+      Given a shuffled view that a photo has left
+      When the photo comes back while the view is open
+      Then it follows at the end like a new one

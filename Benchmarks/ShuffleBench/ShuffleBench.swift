@@ -136,21 +136,30 @@ func measure(strategy: Int, shape: Shape, count: Int) throws {
                 milliseconds(pause.pause), memory))
 }
 
-/// The rule for an open view, where 1% of the photos are new and 1% are gone.
+/// The rule for an open view: with 200 new photos, as in a refresh while photos
+/// are being indexed, and with 1% of the photos new and 1% gone.
 func measureUpdate(count: Int) throws {
-    let changed = Int64(count / 100)
     let established = Array(1...Int64(count))
-    let population = Set((changed + 1)...(Int64(count) + changed))
+    let onePercent = Int64(count / 100)
+    let changes: [(removed: Set<Int64>, added: Int64)] = [
+        ([], 200), (Set((0..<onePercent).map { $0 * 100 + 1 }), onePercent),
+    ]
     let clock = ContinuousClock()
-    var times: [Double] = []
-    for run in 0..<5 {
-        let time = try clock.measure {
-            _ = try Shuffle.updatedOrder(
-                established, population: population, seed: ShuffleSeed(rawValue: UInt64(run)))
+    var medians: [String] = []
+    for change in changes {
+        let added = Array(Int64(count) + 1...Int64(count) + change.added)
+        var times: [Double] = []
+        for run in 0..<5 {
+            let time = try clock.measure {
+                _ = try Shuffle.updatedOrder(
+                    established, removing: change.removed, adding: added,
+                    seed: ShuffleSeed(rawValue: UInt64(run)))
+            }
+            times.append(milliseconds(time))
         }
-        times.append(milliseconds(time))
+        medians.append(String(format: "%.1f", times.sorted()[2]))
     }
-    print("| \(count) | " + String(format: "%.1f |", times.sorted()[2]))
+    print("| \(count) | " + medians.joined(separator: " | ") + " |")
 }
 
 @main
@@ -184,9 +193,9 @@ enum ShuffleBench {
                 }
             }
         }
-        print("\nUpdating an open view (1% new, 1% gone):\n")
-        print("| Photos | ms |")
-        print("|---:|---:|")
+        print("\nUpdating an open view, in ms:\n")
+        print("| Photos | 200 new | 1% new, 1% gone |")
+        print("|---:|---:|---:|")
         for count in sizes { try measureUpdate(count: count) }
     }
 }

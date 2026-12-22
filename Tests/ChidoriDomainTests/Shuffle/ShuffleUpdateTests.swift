@@ -5,56 +5,86 @@ import ChidoriDomain
 
 private let seed = ShuffleSeed(rawValue: 2_026)
 
+private func updated(
+    _ order: [Int64], removing removed: Set<Int64> = [], adding added: [Int64] = []
+) throws -> [Int64] {
+    try Shuffle.updatedOrder(order, removing: removed, adding: added, seed: seed)
+}
+
 @Test func anUnchangedPopulationKeepsItsOrder() throws {
-    #expect(try Shuffle.updatedOrder([5, 3, 9], population: [3, 5, 9], seed: seed) == [5, 3, 9])
-    #expect(try Shuffle.updatedOrder([], population: [], seed: seed) == [])
+    #expect(try updated([5, 3, 9]) == [5, 3, 9])
+    #expect(try updated([]) == [])
 }
 
 @Test func photosThatAreGoneLeaveTheOthersInOrder() throws {
-    #expect(try Shuffle.updatedOrder([5, 3, 9, 1, 7], population: [1, 3, 7], seed: seed) == [3, 1, 7])
-    #expect(try Shuffle.updatedOrder([5, 3], population: [], seed: seed) == [])
+    #expect(try updated([5, 3, 9, 1, 7], removing: [5, 9]) == [3, 1, 7])
+    #expect(try updated([5, 3], removing: [3, 5]) == [])
+    // Never was in this order.
+    #expect(try updated([5, 3], removing: [8]) == [5, 3])
 }
 
 @Test func newPhotosFollowAtTheEndShuffled() throws {
     let established = Array(Int64(1)...100).reversed() as [Int64]
     let arrivals = Array(Int64(200)...260)
-    let updated = try Shuffle.updatedOrder(
-        established, population: Set(established + arrivals), seed: seed)
-    #expect(Array(updated.prefix(100)) == established)
-    #expect(updated.dropFirst(100).sorted() == arrivals)
-    #expect(Array(updated.dropFirst(100)) != arrivals)
-    let again = try Shuffle.updatedOrder(
-        established, population: Set(established + arrivals), seed: seed)
-    #expect(updated == again)
+    let order = try updated(established, adding: arrivals)
+    #expect(Array(order.prefix(100)) == established)
+    #expect(order.dropFirst(100).sorted() == arrivals)
+    #expect(Array(order.dropFirst(100)) != arrivals)
+    // Neither the order of the new ones nor a repeated one makes a difference.
+    #expect(try updated(established, adding: arrivals.reversed() + [200, 230]) == order)
 }
 
-@Test func asManyPhotosArriveAsLeave() throws {
-    // Counting them alone would miss this change. Golden order of version 1.
-    let updated = try Shuffle.updatedOrder(
-        [5, 3, 9, 1, 7], population: [1, 3, 5, 7, 10, 11, 12, 14], seed: seed)
-    #expect(updated == [5, 3, 1, 7, 12, 11, 10, 14])
-    #expect(try Shuffle.updatedOrder([5, 3], population: [5, 8], seed: seed) == [5, 8])
+/// Golden orders of version 1, from the same Python model as those of the
+/// strategies.
+@Test func updatesOfVersionOneNeverChange() throws {
+    #expect(try updated([5, 3, 9, 1, 7], removing: [9], adding: [10, 11, 12, 14]) == [5, 3, 1, 7, 14, 11, 10, 12])
+    #expect(
+        try updated([5, 3, 9, 1, 7], removing: [9, 3], adding: [12, 3, 11, 1, 10, 12, 14]) == [5, 1, 7, 10, 3, 12, 14, 11])
 }
 
-@Test func everyBatchOfNewPhotosHasAnOrderOfItsOwn() throws {
-    // While a folder is indexed, photos arrive in many batches of similar size.
-    // Compares the pattern of two batches of 50, not their IDs.
-    var order: [Int64] = []
-    var patterns: [[Int64]] = []
-    for batch in Int64(0)..<2 {
-        let first = batch * 50 + 1
-        order = try Shuffle.updatedOrder(
-            order, population: Set(order + Array(first..<first + 50)), seed: seed)
-        patterns.append(order.suffix(50).map { $0 - first })
-    }
-    #expect(patterns[0] != patterns[1])
+@Test func anAddedPhotoThatIsAlreadyThereKeepsItsPlace() throws {
+    #expect(try updated([5, 3, 9], adding: [3]) == [5, 3, 9])
+    #expect(try updated([5, 3, 9], adding: [3, 8]) == [5, 3, 9, 8])
+}
+
+@Test func aPhotoThatComesBackFollowsAtTheEnd() throws {
+    let without = try updated([5, 3, 9], removing: [3])
+    #expect(try updated(without, adding: [3]) == [5, 9, 3])
+    // The same if both happened since the last look.
+    #expect(try updated([5, 3, 9], removing: [3], adding: [3]) == [5, 9, 3])
+}
+
+/// Where the items of a batch went, as places in the sorted batch.
+private func pattern(_ batch: [Int64], in order: [Int64]) -> [Int?] {
+    let sorted = batch.sorted()
+    return order.suffix(batch.count).map { sorted.firstIndex(of: $0) }
+}
+
+@Test func everyBatchOfNewPhotosHasAPatternOfItsOwn() throws {
+    // While a folder is indexed, photos arrive in many batches of the same size.
+    let established = Array(Int64(1)...99)
+    let first = Array(Int64(100)..<150)
+    let second = Array(Int64(200)..<250)
+    var order = try updated(established, adding: first)
+    let firstPattern = pattern(first, in: order)
+    order = try updated(order, adding: second)
+    #expect(pattern(second, in: order) != firstPattern)
+
+    // Photo 100 leaves and comes back with 49 others. So the batch starts with the
+    // same ID as the first one, and has the same size.
+    let third = [100] + Array(Int64(300)..<349)
+    order = try updated(order, removing: [100])
+    order = try updated(order, adding: third)
+    #expect(pattern(third, in: order) != firstPattern)
+    // Also if the order is as long as it was before the first batch.
+    #expect(pattern(third, in: try updated(established, adding: third)) != firstPattern)
 }
 
 @Test func everyNewPhotoIsEquallyLikelyToComeFirst() throws {
     var counts: [Int64: Int] = [:]
     for seed in UInt64(0)..<4_000 {
         let order = try Shuffle.updatedOrder(
-            [1], population: [1, 2, 3, 4, 5], seed: ShuffleSeed(rawValue: seed))
+            [1], removing: [], adding: [2, 3, 4, 5], seed: ShuffleSeed(rawValue: seed))
         counts[order[1], default: 0] += 1
     }
     for id in Int64(2)...5 {
