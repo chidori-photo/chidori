@@ -56,8 +56,15 @@ public actor OrderingSessions {
     private struct Start {
         let population: Population
         let configuration: ShuffleConfiguration
-        /// Set if this is a reshuffle, or replaced one that wasn't finished.
+        /// Set if this is a reshuffle, or follows one that wasn't finished.
         let newSeed: ShuffleSeed?
+    }
+
+    /// A new seed whose order isn't complete yet.
+    private struct UnfinishedReshuffle {
+        let request: Int
+        let folderID: Int64
+        let seed: ShuffleSeed
     }
 
     /// The request that is being worked on.
@@ -74,6 +81,8 @@ public actor OrderingSessions {
     /// Replaced only by a newer `start`, and otherwise set to nil by the request
     /// itself, before its task ends.
     private var running: Running?
+    /// Kept when its request is canceled, because another one usually follows.
+    private var unfinishedReshuffle: UnfinishedReshuffle?
     private var current: OrderingUpdate?
     /// The request that started the current session.
     private var currentRequest = 0
@@ -96,10 +105,13 @@ public actor OrderingSessions {
     /// Starts a new session, and returns it once its order is complete. Until
     /// then, and if it fails, the current session stays.
     ///
-    /// Cancel the calling task to stop it. The seed of a reshuffle is stored only
-    /// after its order is complete. A request for the same folder that replaces an
-    /// unfinished reshuffle takes over its seed, because the user already asked
-    /// for another order.
+    /// The seed of a reshuffle is stored only after its order is complete. If
+    /// another request for the same folder comes before that, it takes over the
+    /// seed, because the user already asked for another order.
+    ///
+    /// Canceling the calling task stops the work, but doesn't mean that the user
+    /// gave up. So an app can cancel its old task and start a new one as usual, and
+    /// a reshuffle isn't lost. If the user gives up, call `cancel()`.
     ///
     /// - Throws: `CancellationError` also if a newer request replaced this one.
     ///   Otherwise `CatalogError` or `ShuffleError`.
@@ -108,15 +120,21 @@ public actor OrderingSessions {
         configuration: ShuffleConfiguration,
         seed: SeedChoice = .kept
     ) async throws -> OrderingUpdate {
-        try Task.checkCancellation()
+        let folderID = population.folderID
         let newSeed: ShuffleSeed? = switch seed {
-        case .kept: unfinishedSeed(ofFolder: population.folderID)
+        case .kept: unfinishedReshuffle?.folderID == folderID ? unfinishedReshuffle?.seed : nil
         case .new: makeSeed()
         case let .given(given): given
         }
         let start = Start(population: population, configuration: configuration, newSeed: newSeed)
         lastRequest += 1
         let request = lastRequest
+        // `map` makes nil from nil: a request for another folder forgets the seed.
+        unfinishedReshuffle = newSeed.map {
+            UnfinishedReshuffle(request: request, folderID: folderID, seed: $0)
+        }
+        // Only now, so that a reshuffle canceled before it began isn't lost either.
+        try Task.checkCancellation()
         let previous = running?.task
         previous?.cancel()
         // Nothing else can run in the actor until the next `await`, so `running`
@@ -179,25 +197,21 @@ public actor OrderingSessions {
     /// order. An unfinished request throws `CancellationError`.
     @discardableResult
     public func close() -> Int {
+        cancel()
         running?.task.cancel()
         current = nil
         return lastRevision
     }
 
-    /// Gives up the session that is being worked out. Not implemented yet.
-    public func cancel() {}
+    /// Gives up the session that is being worked out, because the user canceled it.
+    /// Its request throws `CancellationError`, the current session stays, and the
+    /// seed of a reshuffle is forgotten. A refresh isn't affected.
+    public func cancel() {
+        unfinishedReshuffle = nil
+        if let running, running.start != nil { running.task.cancel() }
+    }
 
     // MARK: State
-
-    /// The seed of a reshuffle of this folder that is still being worked out,
-    /// unless its caller gave it up.
-    private func unfinishedSeed(ofFolder folderID: Int64) -> ShuffleSeed? {
-        guard let running, !running.task.isCancelled,
-              let start = running.start, start.population.folderID == folderID else {
-            return nil
-        }
-        return start.newSeed
-    }
 
     /// Runs the work of a request, and marks it as finished before its task ends.
     /// So a waiting call never sees a request that is over as still running.
@@ -208,6 +222,10 @@ public actor OrderingSessions {
         // `defer` runs when the function ends, also when it throws.
         defer {
             if running?.request == request { running = nil }
+            // Complete or failed. After a cancellation, another request may follow.
+            if !Task.isCancelled, unfinishedReshuffle?.request == request {
+                unfinishedReshuffle = nil
+            }
         }
         do {
             return try await work()
