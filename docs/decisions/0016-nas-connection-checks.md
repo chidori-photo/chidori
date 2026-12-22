@@ -1,0 +1,53 @@
+# 0016: NAS connection checks and time limits
+
+- **Status:** Accepted — 2026-12-21.
+- **Date:** 2026-12-21
+- **Decides:** how chidori tells a disconnected or stalled NAS from a missing file or a bad folder (system invariant S5, domain invariant D19, [issue #127](https://github.com/chidori-photo/chidori/issues/127)).
+
+## Context
+
+Tested on the one Mac and NAS chidori is for: Wi-Fi turned off, SMB traffic blocked by a firewall rule with the network up, and a NAS restart. Each was run once. Sleep wasn't tested on its own, because the maintainer doesn't put this Mac to sleep.
+
+| Question | Result |
+|---|---|
+| Errors during an outage | `ENOTCONN`, `ETIMEDOUT`, `EACCES` and `ENOENT`, almost certainly including one `ENOENT` while the share was still mounted |
+| How long a blocked call lasted | 10 to 12 s after losing Wi-Fi; 30 s in the stall, when macOS ended it |
+| Slowest healthy calls | 17 s for the first listing of the largest folders (about 10,000 files); 19 s for a small read while the NAS was busy after its restart |
+| Mount table | In the stall, the share stayed listed for 55 s after the NAS stopped answering |
+| Mount path | Can exist without the share: `statfs` succeeds and opening it returns `EACCES` |
+| Checks that can mislead | `statfs`, opening the root and looking up a missing name can be answered from the Mac's cache. A port can answer while the share doesn't work: macOS can use port 445 or 139, and after the restart port 445 answered 36 s before the share was mounted |
+| A check that worked | Reading a file with `F_NOCACHE` failed in each outage where the share was mounted. On a healthy connection, repeated reads of the same file always took longer than a round trip to the NAS |
+| Notifications | `didUnmount` and `didMount` arrived in all three tests; `willUnmount` didn't arrive in the stall |
+| After reconnecting | Mounted once, at the same path and with the same server and share, including over port 139 |
+| Snapshot folders | None at the top level of the root or the share |
+
+Not known: whether a listing can come back empty or cut short without an error, and which errors a failing disk returns. Neither was seen, so the design must not depend on the answer.
+
+## Decision
+
+**Connection check.** The volume counts as connected only if both are true:
+
+1. The mount table lists the volume's server and share with the same `f_fsid` as when the job or rescan started or was last resumed. It changes with every mount, so a remount in between counts as a disconnect. This is session data only and never identifies the volume ([decision 0013](0013-volume-identity-on-smb.md)).
+2. Reading the first bytes of a known file outside the failed folder succeeds with `F_NOCACHE`, within the same 60 s limit as other reads. Use a file this job or rescan has already read, or else one chosen at random from the catalog. If the file is gone, choose another at random, up to three in all. A fixed choice could fail forever after a folder is renamed.
+
+**Errors.**
+
+- `ENOTCONN` and `ETIMEDOUT` always mean a disconnect: stop starting new reads, and leave the job resumable.
+- After any other error, or when our own time limit passes, run the check. If it fails, report a disconnect. If it passes, the error belongs to that file or folder and the job continues.
+- If several folders fail in a row, interrupt the job even if the check passes.
+- Before the first file is indexed there is nothing to read, so only the mount table is checked. Nothing can be marked missing yet, and failed folders can be retried.
+
+**Missing files and folders.** Being absent from a listing never marks anything missing by itself. Each absent file or folder needs its own lookup that returns `ENOENT`, and the check must pass both before and after those lookups. One check before and one after can cover all the lookups of a folder. A lookup that takes longer than 5 s doesn't count, because the connection may have dropped and recovered meanwhile; try again on the next rescan.
+
+**Time limits.** Pause never waits for a blocked call. Each listing or read gets a limit of 60 s, as a safety net in case macOS doesn't end it sooner. A shorter limit could fail healthy folders.
+
+**Where it runs.** Listings, reads and `statfs` can all block, so none of them runs on the main thread or Swift's shared thread pool.
+
+**Noticing changes.** Refresh the volume status on `didMount` and `didUnmount`, and whenever the check fails. Don't rely on `willUnmount`.
+
+## Consequences
+
+- In a stall, a job shows the disconnect once a blocked call ends: after 30 s in the test, and after 60 s plus the check at most.
+- While the app is idle, a stall shows only when macOS unmounts the share, which took 55 s in the test.
+- To simulate a stall, block ports 445 and 139 with a firewall rule on the Mac. Blocking only 445 lets the share come back over 139.
+- Sleep and wake get no special handling.
