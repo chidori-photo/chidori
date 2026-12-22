@@ -52,6 +52,7 @@ Common recipes live in the root `Justfile`; run `just --list` to see them. Use t
 | `just bench-m2` | Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default) |
 |`just bench-index-read`|Compare ways of reading photo metadata for indexing (release; synthetic by default)|
 |`just bench-shuffle`|Time the shuffle strategies with up to 1,000,000 photos (release; synthetic)|
+|`just bench-shuffle-sessions`|Time reading, starting and refreshing a shuffle on synthetic catalogs with 1,000,000 and 3,500,000 photos (release)|
 
 M0 spike recipes (`spikes-build`, `spikes-test`, `spikes-probe`, `spikes-grdb`, `spikes-thumbnail`, `spikes-grid`) live in the same `Justfile`; run `just --list` for the full list.
 

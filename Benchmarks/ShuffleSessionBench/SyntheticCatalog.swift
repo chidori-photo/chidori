@@ -1,0 +1,132 @@
+import Foundation
+import GRDB
+import ChidoriDomain
+import ChidoriPersistence
+
+/// A made-up catalog. The production code makes the schema; the rows are written
+/// with SQL, because indexing millions of files one by one would take hours.
+struct SyntheticCatalog {
+    static let folderCount = 50_000
+    /// Each folder has up to 12 subfolders, so there are five levels.
+    private static let subfoldersPerFolder = 12
+
+    /// A folder in the second level, with about a thirteenth of the library.
+    static let middleFolderID: Int64 = 5
+
+    private let queue: DatabaseQueue
+
+    init(path: String) throws {
+        // Opening it applies the migrations.
+        _ = try CatalogDatabase(path: path)
+        queue = try DatabaseQueue(path: path)
+        // Losing this catalog in a power cut doesn't matter.
+        try queue.writeWithoutTransaction { db in
+            try db.execute(sql: "PRAGMA synchronous = OFF; PRAGMA cache_size = -1000000")
+        }
+    }
+
+    func fill(photoCount: Int) throws {
+        var random = SplitMix64(seed: 7)
+        try queue.write { db in
+            try db.execute(sql: "INSERT INTO volumes (identity_key, kind) VALUES ('server/share', 'network')")
+            var paths = ["", "library"]
+            for id in 1...Self.folderCount {
+                let parent = id == 1 ? nil : (id - 2) / Self.subfoldersPerFolder + 1
+                let name = id == 1 ? "library" : "holiday album \(id)"
+                if let parent { paths.append(paths[parent] + "/" + name) }
+                try db.execute(
+                    sql: """
+                        INSERT INTO folders (volume_id, parent_id, display_name, display_path,
+                            canonical_key, index_state) VALUES (1, ?, ?, ?, ?, 'indexed')
+                        """,
+                    arguments: [parent, name, paths[id], paths[id]])
+            }
+        }
+        // In a random order of folders, so that the IDs don't follow the tree.
+        var folders = Array(1...Self.folderCount)
+        Self.shuffle(&folders, &random)
+        var sizes = Self.folderSizes(photoCount: photoCount)
+        Self.shuffle(&sizes, &random)
+        try queue.write { db in
+            for (folderID, size) in zip(folders, sizes) {
+                try Self.add(size, to: Int64(folderID), db, &random)
+            }
+        }
+        try queue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
+    }
+
+    /// Adds photos as one batch of an index job does.
+    func add(_ count: Int, to folderID: Int64, seed: UInt64) throws {
+        var random = SplitMix64(seed: seed)
+        try queue.write { db in
+            try Self.add(count, to: folderID, db, &random, prefix: "new \(seed)")
+        }
+    }
+
+    /// The size of the index for shuffles and of the whole catalog, in MB.
+    func sizes() throws -> (index: Int, catalog: Int) {
+        try queue.read { db in
+            func size(_ condition: String) throws -> Int {
+                try Int.fetchOne(db, sql: "SELECT SUM(pgsize) FROM dbstat \(condition)") ?? 0
+            }
+            return (try size("WHERE name = 'idx_media_items_shuffle'") / 1_048_576, try size("") / 1_048_576)
+        }
+    }
+
+    private static func add(
+        _ count: Int, to folderID: Int64, _ db: Database, _ random: inout SplitMix64,
+        prefix: String = "img"
+    ) throws {
+        let statement = try db.cachedStatement(sql: """
+            INSERT INTO media_items (folder_id, kind, display_name, canonical_name, random_key,
+                capture_date, width, height, file_size, modified_at, date_added, quick_hash,
+                is_missing, color_label)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """)
+        // The photos of a folder are from the same three weeks in twenty years.
+        let start = 1_100_000_000_000 + Int64(random.next() % 630_000_000_000)
+        for number in 0..<count {
+            let dice = random.next()
+            let kind: MediaKind = switch dice % 100 {
+            case ..<92: .photo
+            case ..<98: .video
+            default: .unsupported
+            }
+            let hasDetails = kind != .unsupported
+            let date = hasDetails && (dice >> 8) % 100 >= 3 ? start + Int64((dice >> 16) % 2_000_000_000) : nil
+            let label = (dice >> 32) % 20 == 0 ? Label.allCases[Int((dice >> 40) % 5)] : nil
+            let name = "\(prefix)_20190304_\(100_000 + number).jpg"
+            try statement.execute(arguments: [
+                folderID, kind.rawValue, name, name, random.nextRandomKey().rawValue, date,
+                hasDetails ? 4_032 : nil, hasDetails ? 3_024 : nil, Int64(1_000_000 + dice % 9_000_000),
+                start, start, Data(repeating: UInt8(dice % 256), count: 32), (dice >> 24) % 200 == 0,
+                label?.rawValue,
+            ])
+        }
+    }
+
+    /// Few large folders and many small ones: 10,000 photos in the largest, and
+    /// fewer by a power of the rank in the others, at least 1.
+    private static func folderSizes(photoCount: Int) -> [Int] {
+        func sizes(_ power: Double) -> [Int] {
+            (1...folderCount).map { max(1, Int(10_000 * pow(Double($0), -power))) }
+        }
+        // Halve the range of powers until the sizes add up to almost the count.
+        var low = 0.0
+        var high = 5.0
+        for _ in 0..<50 {
+            let middle = (low + high) / 2
+            if sizes(middle).reduce(0, +) > photoCount { low = middle } else { high = middle }
+        }
+        var result = sizes(high)
+        let rest = photoCount - result.reduce(0, +)
+        for index in 0..<max(0, rest) { result[index % folderCount] += 1 }
+        return result
+    }
+
+    private static func shuffle(_ numbers: inout [Int], _ random: inout SplitMix64) {
+        for place in stride(from: numbers.count - 1, to: 0, by: -1) {
+            numbers.swapAt(place, Int(random.next() % UInt64(place + 1)))
+        }
+    }
+}

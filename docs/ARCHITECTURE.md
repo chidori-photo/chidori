@@ -39,6 +39,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `CatalogWriter` | The single SQL writer; serializes catalog mutations | M1 |
 | `FileOperations` | Plan, journal, execute, commit moves and renames; undo is planning the inverse | v0.3 |
 | `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
+| `OrderingSessions` | The random order of the open view: starting, reshuffling, refreshing and canceling (decision [0019](decisions/0019-shuffle-strategies.md)). Not used by the app yet | M3 |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
 | `Editing` | Crop, rotate, flip and Quick Develop–style adjustments stored non-destructively | v0.4 |
 
@@ -62,6 +63,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `FileSystem` | Directory walking, stat, hashing, rename/move; fakeable for crash tests | `FileManager` and `rename()` |
 | `FolderLocationResolver` | Maps a selected folder path to a volume identity and volume-relative path | `SystemFolderLocationResolver` |
 | `CatalogStore` | Named catalog reads and writes; no SQL leaks to the core | GRDB + SQLite (WAL) |
+| `ShuffleCatalog` | Reads a whole population as numbers for a shuffle, and the seeds of folders | GRDB + SQLite (WAL) |
 | `ImageDecoder` | Technical image metadata and video metadata via ImageIO/ffprobe | ImageIO; ffprobe |
 | `ThumbnailGenerator` | Thumbnail JPEG bytes for stills and videos at the versioned spec | `ChidoriImageDecoder` with ImageIO stills and ffmpeg video poster frames |
 | `Renderer` | Rendered previews with edits applied | Core Image |
@@ -73,7 +75,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 
 | Adapter | Implements |
 |---|---|
-| GRDB + SQLite (WAL) | `CatalogStore` / the persistence side of `CatalogWriter` |
+| GRDB + SQLite (WAL) | `CatalogStore`, `ShuffleCatalog` / the persistence side of `CatalogWriter` |
 | `FileManager` and `rename()` | `FileSystem` |
 | `SystemFolderLocationResolver` | `FolderLocationResolver` using mounted-volume identities |
 | ImageIO | `ImageDecoder` and `ThumbnailGenerator` for stills |
@@ -106,8 +108,8 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 
 | Target | Subfolders |
 |---|---|
-| `Sources/ChidoriDomain/` | `Shared/` (cross-context helpers), `Paths/`, `Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Annotations/`, `Thumbnails/`; `CatalogError.swift` sits at the target root |
-| `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, `NASReads/` for `NASReader`, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer` and rescans) and `Thumbnails/` |
+| `Sources/ChidoriDomain/` | `Shared/` (cross-context helpers), `Paths/`, `Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Shuffle/`, `Annotations/`, `Thumbnails/`; `CatalogError.swift` sits at the target root |
+| `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, `NASReads/` for `NASReader`, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer` and rescans), `Shuffle/` and `Thumbnails/` |
 | `Sources/ChidoriPersistence/` | `Catalog/` for `Persistence.swift` and the `CatalogDatabase+*.swift` aggregate extensions; `ThumbnailCache/` for the disposable cache database |
 | `Sources/ChidoriFileSystem/` | `Files/`, `Hashing/`, `Resolvers/`, `Thumbnails/` |
 | `Sources/ChidoriImaging/` | `Decoding/`, `Metadata/`, `Thumbnails/`, `Process/` |
@@ -129,7 +131,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 
 ## Concurrency and threading
 
-- Swift 6 strict concurrency from the start; actors for shared mutable services (`CatalogWriter`, `Indexer`, `Thumbnails`, `FileOperations`, `Editing`). The domain stays pure and synchronous.
+- Swift 6 strict concurrency from the start; actors for shared mutable services (`CatalogWriter`, `Indexer`, `OrderingSessions`, `Thumbnails`, `FileOperations`, `Editing`). The domain stays pure and synchronous.
 - The main actor is reserved for UI. No NAS or slow file I/O runs on the main thread; NAS stalls and disconnects are detected and shown without hanging the interface.
 - `NASReader` runs every NAS call of index jobs and rescans on threads of its own, never on Swift's shared pool: mount lookups, listings, lookups of single names, metadata, fingerprints and the connection check. It allows 16 reads at once, gives up after 60 s or when the job is paused, and limits the stuck reads this leaves behind (decision [0016](decisions/0016-nas-connection-checks.md)). The volume status shown in the app has an instance of its own and uses the last known answer while a lookup is slow. Thumbnails will get another (planned, #135).
 - `Thumbnails` prioritizes visible cells, prefetches a band ahead, cancels work for cells that scroll away, and shares in-flight jobs for the same item and edit version.
@@ -158,7 +160,7 @@ The bounded contexts and aggregates that own the domain invariants. Components f
 | Folder tree | `Folder`, `RelativePath`, `IndexState` | M1 |
 | Library | `MediaItem`, `MediaIDSnapshot`, `MediaKind`, `TechnicalMetadata`, `ContentFingerprint`, `ThumbnailSpec`, `ThumbnailKey`, `ThumbnailCacheEntry`, `ThumbnailCacheBudget` | M1/M2 |
 | Labeling | `Label`, `Rating`, `Keyword`, `KeywordTree`, item/folder annotation links | M3/M4 |
-| Browsing order | `RandomKey` | M1/M3 |
+| Browsing order | `RandomKey`, `Population`, `ShuffleConfiguration`, `ShuffleSeed`, `OrderingSession` | M1/M3 |
 | File operations | `OperationPlan`, `PlannedMove`, `JournalEntry`, journal state machine | v0.3 |
 | Collections | `Collection`, `SmartCollection`, `RuleTree` | v0.2 |
 | Editing | `Edit`, `EditVersion` | v0.4 |
@@ -246,7 +248,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Grouping criterion | (Being built) What a shuffle balances, such as folder, capture year, color label or kind. |
 | Stratum | (Being built) The items of a population that share one value of the grouping criterion. Called a group in the app. |
 | Shuffle configuration | (Being built) A strategy with its criterion and settings. A saved one with a name is a shuffle preset. |
-| Shuffle seed | (Being built) The number that makes a shuffle repeatable. |
+| Shuffle seed | (Being built) The number that makes a shuffle repeatable. Each folder has its own: a stored one after a reshuffle, or else one derived from its ID. |
 | Ordering session | (Being built) One established random order with its population, configuration and seed. It lasts until the user or a listed event replaces it. |
 | Random key | A deterministic 63-bit non-negative SplitMix64 key stored per item for stable random order (`ORDER BY random_key, id`); reshuffle regenerates the current result set. |
 | Thumbnail | An on-demand JPEG preview (512 px longest side) cached as a sharded local file within the user-set size cap, keyed by an immutable versioned cache key. Disposable; never in the catalog or backups. |
