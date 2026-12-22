@@ -118,6 +118,16 @@ extension AppModel {
         isBackingUpCatalog = false
     }
 
+    /// Back Up Now. Returns what VoiceOver says afterwards, because its user
+    /// wouldn't notice otherwise that it worked, or nil for nothing.
+    func backUpCatalogNow() async -> String? {
+        await backUpCatalog()
+        guard let status = catalogBackupStatus else {
+            return nil
+        }
+        return status.failure.map { CatalogBackupText.failureText($0, status) } ?? "The catalog is backed up."
+    }
+
     func refreshCatalogBackupStatus() async {
         guard let backups = environment?.catalogBackups else {
             return

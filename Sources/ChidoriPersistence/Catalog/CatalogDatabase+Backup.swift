@@ -6,13 +6,15 @@ import ChidoriServices
 /// Copies the open catalog for a backup.
 extension CatalogDatabase: CatalogCopier {
     public func copyCatalog(toFileAtPath path: String) throws -> Int {
-        try copyCatalog(toFileAtPath: path, preparingCopy: { _ in })
+        try copyCatalog(toFileAtPath: path, beforeCopyEnds: nil)
     }
 
-    /// Test hook: `preparingCopy` runs when the new file is opened.
+    /// Test hooks: `preparingCopy` runs when the new file is opened, and
+    /// `beforeCopyEnds` while the read that the copy is made in is still open.
     func copyCatalog(
         toFileAtPath path: String,
-        preparingCopy: @escaping @Sendable (Database) throws -> Void
+        preparingCopy: @escaping @Sendable (Database) throws -> Void = { _ in },
+        beforeCopyEnds: ((DatabaseBackupProgress) -> Void)? = nil
     ) throws -> Int {
         do {
             var configuration = Configuration()
@@ -21,7 +23,7 @@ extension CatalogDatabase: CatalogCopier {
             // SQLite's backup function. It runs inside one read of the pool, so
             // it sees the catalog as it was at one moment, while the app goes on
             // writing to it.
-            try dbQueue.backup(to: copy)
+            try dbQueue.backup(to: copy, progress: beforeCopyEnds)
             try copy.writeWithoutTransaction(Self.finishCopy)
             try copy.close()
             // macOS's SQLite can leave these behind although they no longer mean

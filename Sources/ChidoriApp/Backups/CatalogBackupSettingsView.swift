@@ -99,11 +99,7 @@ struct CatalogBackupButton: View {
     var body: some View {
         Button("Back Up Now") {
             Task {
-                await model.backUpCatalog()
-                // Without this, a VoiceOver user wouldn't notice that it worked.
-                if let status = model.catalogBackupStatus {
-                    let result = status.failure.map { CatalogBackupText.failureText($0, status) }
-                        ?? "The catalog is backed up."
+                if let result = await model.backUpCatalogNow() {
                     AccessibilityNotification.Announcement(result).post()
                 }
             }

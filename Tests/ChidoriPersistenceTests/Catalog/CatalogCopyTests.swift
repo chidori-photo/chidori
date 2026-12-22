@@ -88,6 +88,29 @@ func theCopyShowsOneMomentWhileTheCatalogIsWrittenTo() async throws {
     #expect(try await writer.value > 1)
 }
 
+/// If the copy locked the catalog, the label would have to wait until it ends.
+@Test func aLabelSetDuringTheCopyIsSavedBeforeTheCopyEnds() throws {
+    let folder = try CatalogFolder()
+    let catalog = folder.catalog
+    let isSaved = DispatchSemaphore(value: 0)
+    func labelCount(_ db: Database) throws -> Int? {
+        try Int.fetchOne(db, sql: "SELECT COUNT(color_label) FROM media_items")
+    }
+
+    _ = try catalog.copyCatalog(toFileAtPath: folder.copyURL.path, beforeCopyEnds: { _ in
+        Thread.detachNewThread {
+            try? catalog.write { try $0.execute(sql: "UPDATE media_items SET color_label = 'red'") }
+            isSaved.signal()
+        }
+        // The limit only ends a test that fails.
+        #expect(isSaved.wait(timeout: .now() + 10) == .success)
+    })
+
+    #expect(try catalog.read(labelCount) == 10)
+    // The copy still shows the moment at which it began.
+    #expect(try DatabaseQueue(path: folder.copyURL.path).read(labelCount) == 0)
+}
+
 @Test func aFullDiskOnTheMacIsReported() throws {
     let folder = try CatalogFolder(itemCount: 5_000)
 

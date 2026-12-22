@@ -19,7 +19,9 @@ final class OffscreenWindow {
             contentRect: NSRect(x: 0, y: 0, width: width, height: height),
             styleMask: .borderless, backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: view)
+        // SwiftUI describes its controls to assistive apps only while one is
+        // running. This makes it do so here too.
+        window.contentView = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
         window.layoutIfNeeded()
     }
 
@@ -32,6 +34,26 @@ final class OffscreenWindow {
             charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.rawValue)
         else { return false }
         return window.performKeyEquivalent(with: event)
+    }
+
+    /// What VoiceOver finds, by role: the names of the controls, and the texts.
+    func spokenNames(_ role: NSAccessibility.Role) -> [String] {
+        window.layoutIfNeeded()
+        var found: [String] = []
+        // SwiftUI's accessibility elements only answer Objective-C messages, so
+        // they are asked by name.
+        func collect(_ element: NSObject) {
+            if element.value(forKey: "accessibilityRole") as? String == role.rawValue {
+                let names = ["accessibilityLabel", "accessibilityValue", "accessibilityTitle"].compactMap {
+                    element.value(forKey: $0) as? String
+                }
+                found.append(names.first { !$0.isEmpty } ?? "")
+            }
+            let children = element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []
+            children.forEach(collect)
+        }
+        window.contentView.map(collect)
+        return found
     }
 
     func close() {

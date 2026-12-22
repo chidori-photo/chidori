@@ -20,6 +20,7 @@ Feature: Catalog backups
     When I choose a folder on this Mac, a whole share, or a folder inside my library
     Then I am told why it can't be used
     And the backup folder stays the one it was
+    And warnings about missing backups are still shown
 
   @services
   Scenario: The backup folder is on another share than my library
@@ -41,6 +42,13 @@ Feature: Catalog backups
     When I choose another folder
     Then a backup is made there at once
     And everything in the first folder stays
+
+  @ui
+  Scenario: I choose another backup folder while a backup is made
+    Given a backup to one folder is running
+    When I choose another folder
+    Then a backup is made there as soon as the running one ends
+    And I am told that the catalog is backed up only if the chosen folder has a backup
 
   @domain @services
   Scenario: chidori backs up the catalog every day
@@ -103,6 +111,13 @@ Feature: Catalog backups
     Then I see when the last backup was made
     When I choose Back Up Now
     Then a backup is made and its time is shown
+
+  @ui
+  Scenario: I open the Settings window before the catalog is open
+    When I open the Settings window while chidori is still starting
+    Then it says that the catalog isn't open yet
+    And it shows the backup folder once the catalog is open
+    But if the catalog can't be opened, it says that it isn't backed up
 
   @ui
   Scenario: A backup failed

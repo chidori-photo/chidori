@@ -20,6 +20,9 @@ public struct VolumeIdentity: Hashable, Sendable {
     public let kind: Kind
     public let canonicalKey: String
 
+    /// The identity as people see it.
+    public var displayName: String { canonicalKey }
+
     /// Creates an SMB identity from server and share names.
     /// Returns nil unless both components are non-empty and contain no `/` or NUL.
     public init?(networkServer server: String, share: String) {
