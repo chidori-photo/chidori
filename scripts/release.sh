@@ -1,3 +1,237 @@
 #!/usr/bin/env bash
-echo "Not implemented yet." >&2
-exit 1
+# Build, install, tag and publish a release of chidori on this Mac
+# (docs/decisions/0018-versions-and-releases.md, docs/RELEASING.md).
+#
+# Usage: scripts/release.sh VERSION    (for example 0.0.1)
+#
+# Everything that can fail does so before the installed app changes. If only
+# tagging or publishing failed, running it again from the same commit finishes
+# the release without installing twice.
+set -euo pipefail
+
+# The tests replace both folders. The catalog's path is the one in
+# AppCatalogLocation for a release.
+applications=${CHIDORI_RELEASE_APPLICATIONS:-/Applications}
+support=${CHIDORI_RELEASE_SUPPORT:-$HOME/Library/Application Support}
+app="$applications/Chidori.app"
+catalog="$support/Chidori/catalog.sqlite"
+# One folder per previous version, with its app and the backups of its catalog.
+releases="$support/Chidori Releases"
+
+die() {
+  echo "$*" >&2
+  exit 1
+}
+
+version_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+version=${1:-}
+if (($# != 1)) || ! [[ "$version" =~ $version_pattern ]]; then
+  echo "usage: $0 VERSION (three numbers, such as 0.0.1)" >&2
+  exit 2
+fi
+
+# Print the versions on standard input oldest first, without any other lines.
+sort_versions() {
+  { grep -E "$version_pattern" || true; } | sort -t . -k 1,1n -k 2,2n -k 3,3n
+}
+
+kept_versions() {
+  if [[ -d "$releases" ]]; then
+    find "$releases" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort_versions
+  fi
+}
+
+# plist_value APP KEY
+plist_value() {
+  plutil -extract "$2" raw -o - "$1/Contents/Info.plist"
+}
+
+# query DATABASE SQL — the options undo any settings in ~/.sqliterc.
+query() {
+  sqlite3 -batch -noheader -list "$1" "$2"
+}
+
+# The number of a catalog's newest migration: 7 for v7_folder_sort_indexes.
+catalog_number() {
+  query "$1" "SELECT max(CAST(substr(identifier, 2) AS INTEGER)) FROM grdb_migrations"
+}
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/chidori-release.XXXXXX")
+previous="" # The installed version's folder in $releases, once it is needed.
+backup=""
+publishing=no
+cleanup() {
+  local status=$?
+  set +e
+  # A second Ctrl-C must not stop this halfway.
+  trap '' INT TERM HUP
+  if [[ -n "$previous" ]]; then
+    if [[ -e "$previous/Chidori.app" && ! -e "$app" ]]; then
+      mv "$previous/Chidori.app" "$app" ||
+        echo "The installed app is now at $previous/Chidori.app. Move it back to $app." >&2
+    fi
+    # Without its app there, the old version is still installed.
+    if [[ ! -e "$previous/Chidori.app" ]]; then
+      if [[ -n "$backup" ]]; then rm -f "$backup" "$backup-journal"; fi
+      rmdir "$previous" 2>/dev/null
+    fi
+  fi
+  rm -rf "$tmp"
+  if [[ $status != 0 && $publishing == yes ]]; then
+    echo "chidori $version is installed, but not fully published. Run \`just release $version\` again from commit $commit to finish." >&2
+  fi
+}
+trap cleanup EXIT
+
+# --- 1. Check ---------------------------------------------------------------
+
+cd "$(dirname "$0")/.."
+commit=$(git rev-parse HEAD)
+changes=$(git status --porcelain)
+if [[ -n "$changes" ]]; then
+  die "This checkout has uncommitted changes. Commit or remove them first."
+fi
+git fetch --quiet --tags origin "+refs/heads/main:refs/remotes/origin/main"
+
+installed=""
+if [[ -e "$app" ]]; then
+  installed=$(plist_value "$app" CFBundleShortVersionString) || die "Can't read the version of $app."
+  # It becomes a folder name below.
+  [[ "$installed" =~ $version_pattern ]] || die "$app has an unknown version: $installed"
+fi
+
+# --- 5. Tag and publish -----------------------------------------------------
+
+# Do whatever is still missing. This is defined here because a release that was
+# already installed skips the steps in between.
+publish() {
+  publishing=yes
+  local tag="v$version" number repo
+  number=$(plist_value "$app" ChidoriCatalogNumber)
+  if ! git show-ref --verify --quiet "refs/tags/$tag"; then
+    git tag --annotate --message "chidori $version, catalog v$number" "$tag" "$commit"
+  fi
+  if [[ "$(git rev-parse "$tag^{commit}")" != "$commit" ]]; then
+    die "The tag $tag exists for another commit."
+  fi
+  git push --quiet origin "refs/tags/$tag"
+  repo=$(gh repo view "$(git remote get-url origin)" --json nameWithOwner --jq .nameWithOwner)
+  if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+    gh release create "$tag" --repo "$repo" --verify-tag --title "chidori $version" \
+      --notes "Catalog v$number." --generate-notes
+  fi
+  echo "Released chidori $version, catalog v$number."
+}
+
+if [[ "$installed" == "$version" ]]; then
+  built_from=$(plist_value "$app" ChidoriCommit)
+  if [[ "$built_from" != "$commit" ]]; then
+    die "chidori $version is already installed, from another commit ($built_from). Check that commit out to finish its release, or use a newer version."
+  fi
+  echo "chidori $version is already installed. Only publishing it."
+  publish
+  exit
+fi
+
+if [[ "$commit" != "$(git rev-parse refs/remotes/origin/main)" ]]; then
+  die "This commit isn't the latest origin/main. Check that out first."
+fi
+
+# Installed and kept versions count too: one whose tag failed has no tag.
+newest=$({ git tag --list 'v*' | sed 's/^v//'; kept_versions; echo "$installed"; } | sort_versions | tail -n 1)
+if [[ "$version" == "$newest" ||
+  "$(printf '%s\n' "$version" "$newest" | sort_versions | tail -n 1)" != "$version" ]]; then
+  die "$version isn't newer than $newest."
+fi
+
+if [[ -z "$installed" && -e "$catalog" ]]; then
+  die "chidori isn't installed, but there is a catalog at $catalog. See \"The first release\" and \"Going back\" in docs/RELEASING.md."
+fi
+if [[ -n "$installed" && -e "$releases/$installed/Chidori.app" ]]; then
+  die "There is already a chidori $installed at $releases/$installed. Remove that copy first; the installed one will be kept there."
+fi
+
+if ! identity=$(git config chidori.signingIdentity) || [[ -z "$identity" ]]; then
+  die "No signing certificate is set. Run: git config chidori.signingIdentity \"<certificate name>\" (docs/RELEASING.md)"
+fi
+# macOS keeps permissions such as NAS access only for the same certificate.
+identities=$(security find-identity -p codesigning)
+if [[ "$identities" != *"\"$identity\""* ]]; then
+  die "No signing certificate is named \"$identity\". See docs/RELEASING.md."
+fi
+
+# A missing ffmpeg must fail the video tests, never skip them.
+CHIDORI_REQUIRE_FFMPEG=1 just check
+
+# --- 2. Build and sign ------------------------------------------------------
+
+bash scripts/build-app.sh "$version" "$commit" "$identity" "$tmp/Chidori.app"
+identifier=$(plist_value "$tmp/Chidori.app" CFBundleIdentifier)
+
+# The check and the build take minutes and read the files of this checkout.
+changes=$(git status --porcelain)
+if [[ -n "$changes" || "$(git rev-parse HEAD)" != "$commit" ]]; then
+  die "The checkout changed during the release. Start again."
+fi
+
+# --- 3. Back up the catalog -------------------------------------------------
+
+wait_until_closed() {
+  local running
+  while true; do
+    # Separate from the test below, so that a failure here stops the release.
+    running=$(lsappinfo find "bundleid=$identifier")
+    if [[ -z "$running" ]]; then return; fi
+    echo "chidori is open. Quit it, then press Return."
+    read -r || die "chidori is still open. Quit it, then start again."
+  done
+}
+
+wait_until_closed
+if [[ -n "$installed" ]]; then
+  previous="$releases/$installed"
+  mkdir -p "$previous"
+  if [[ -e "$catalog" ]]; then
+    number=$(catalog_number "$catalog")
+    name="chidori-$installed-catalog-v$number-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
+    backup="$previous/$name"
+    echo "Backing up the catalog..."
+    # From inside the folder, so its path needs no quoting for SQLite.
+    (cd "$previous" && query "$catalog" ".backup $name")
+    # An empty database passes the integrity check, so compare the number too.
+    if [[ "$(query "$backup" "PRAGMA integrity_check")" != ok ||
+      "$(catalog_number "$backup")" != "$number" ]]; then
+      die "The backup is damaged. Nothing was installed."
+    fi
+  else
+    echo "There is no catalog yet, so there is nothing to back up."
+  fi
+fi
+
+# --- 4. Install -------------------------------------------------------------
+
+wait_until_closed
+# Both moves only rename a folder, because all of these are on the Mac's own
+# disk. If the second one fails, `cleanup` moves the old app back.
+if [[ -n "$installed" ]]; then
+  mv "$app" "$previous/Chidori.app"
+fi
+if ! mv "$tmp/Chidori.app" "$app"; then
+  rm -rf "$app"
+  die "Can't install the new app."
+fi
+echo "Installed chidori $version."
+
+# Keep the version just replaced, even if it is an old one I went back to, and
+# the two newest others. Remove only what a release put there.
+if [[ -n "$installed" ]]; then
+  kept_versions |
+    awk -v replaced="$installed" '$0 != replaced { v[++n] = $0 } END { for (i = 1; i <= n - 2; i++) print v[i] }' |
+    while read -r old; do
+      rm -rf "$releases/$old/Chidori.app"
+      rm -f "$releases/$old/chidori-$old-catalog-v"*.sqlite
+      rmdir "$releases/$old" || echo "Left your own files in $releases/$old."
+    done || echo "Couldn't remove an old version from $releases. The next release tries again." >&2
+fi
+
+publish

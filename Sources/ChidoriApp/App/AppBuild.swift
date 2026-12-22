@@ -35,6 +35,9 @@ public enum AppBuild: Equatable, Sendable {
     }
 
     /// The build's folder under both Application Support and Caches.
+    ///
+    /// `scripts/release.sh` backs up the release's catalog from this folder, so
+    /// change both together.
     var directoryName: String {
         switch self {
         case .release: "Chidori"

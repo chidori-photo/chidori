@@ -58,6 +58,11 @@ changed-paths base="origin/main" head="HEAD":
 run:
     swift run Chidori
 
+# See docs/RELEASING.md. Agents run this only when the maintainer asks for a release.
+# Build, sign, install, tag and publish a release on this Mac, such as 0.0.1.
+release version:
+    @bash scripts/release.sh {{quote(version)}}
+
 # Build the M0 measurement workspace (debug).
 spikes-build:
     swift build --package-path spikes/m0

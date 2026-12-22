@@ -47,21 +47,23 @@ fake security <<'SH'
 #!/usr/bin/env bash
 echo '  1) 0123456789ABCDEF "chidori test" (CSSMERR_TP_NOT_TRUSTED)'
 SH
-# chidori is open while $WORK/open has lines; each look takes one away.
+# Each look at whether chidori is open takes the next line, "open" or "closed",
+# from $WORK/open. Without one it is closed.
 fake lsappinfo <<'SH'
 #!/usr/bin/env bash
-if [[ -s "$WORK/open" ]]; then
-  echo 'ASN:0x0-0x1-"chidori":'
-  sed 1d "$WORK/open" > "$WORK/open.next"
-  cat "$WORK/open.next" > "$WORK/open"
-fi
+if [[ "$(head -n 1 "$WORK/open")" == open ]]; then echo 'ASN:0x0-0x1-"chidori":'; fi
+sed 1d "$WORK/open" > "$WORK/open.next"
+cat "$WORK/open.next" > "$WORK/open"
 SH
 fake gh <<'SH'
 #!/usr/bin/env bash
 case "$1 $2" in
   "repo view") echo owner/repo ;;
   "release view") grep -Fxq "$3" "$WORK/published" ;;
-  "release create") echo "$3" >> "$WORK/published" ;;
+  "release create")
+    if grep -Fxq "$3" "$WORK/published"; then exit 1; fi
+    echo "$3" >> "$WORK/published"
+    ;;
 esac
 SH
 # Hosted Linux runners have no plutil; this reads the simple plist we write.
@@ -314,8 +316,14 @@ refuses "chidori stays open" "still open" 0.0.5
 
 echo open > "$work/open"
 INPUT=$'\n' run 0.0.5
-asked_to_quit() { [[ $status == 0 && "$output" == *"Quit it"* ]] && is_installed 0.0.5; }
-check "chidori is open until I quit it" asked_to_quit
+asked_to_quit() {
+  [[ $status == 0 && "$output" == *"Quit it"*"$1"* ]] && is_installed "$2" && called .backup
+}
+check "chidori is open until I quit it" asked_to_quit "Backing up" 0.0.5
+land
+printf 'closed\nopen\n' > "$work/open"
+INPUT=$'\n' run 0.0.6
+check "I open chidori again during the backup" asked_to_quit "Installed" 0.0.6
 
 # --- Finishing a release ----------------------------------------------------
 
@@ -349,6 +357,19 @@ before=$(snapshot)
 run 0.0.2
 check "finishing a release after main moved on" only_published
 git reset --quiet --hard "$(git ls-remote origin refs/heads/main | cut -f 1)"
+
+start 0.0.1
+land
+FAIL="git tag --annotate*" run 0.0.5
+git tag v0.0.5 HEAD~1
+refuses "the tag belongs to another commit" "another commit" 0.0.5
+git tag --delete v0.0.5 >/dev/null
+land
+refuses "a version older than an installed one without a tag" "0.0.5" 0.0.3
+mkdir "$releases/0.0.5"
+mv "$app" "$releases/0.0.5/"
+mv "$releases/0.0.1/Chidori.app" "$app"
+refuses "a version older than a kept one without a tag" "0.0.5" 0.0.3
 
 # --- Kept versions ----------------------------------------------------------
 
