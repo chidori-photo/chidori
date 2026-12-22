@@ -34,6 +34,7 @@ public final class NASReader: @unchecked Sendable {
     /// 16 at once were fastest (docs/benchmarks/index-reads.md).
     public let maxReads: Int
     private let maxThreads: Int
+    private let qualityOfService: QualityOfService
     private let afterTimeLimit: @Sendable (@escaping @Sendable () -> Void) -> Void
 
     private let lock = NSLock()
@@ -41,13 +42,18 @@ public final class NASReader: @unchecked Sendable {
     private var running = 0
     private var stuck = 0
 
+    /// - Parameter qualityOfService: How important the work is to macOS.
+    ///   `.utility` lets everything the user waits for go first.
     public convenience init(
         maxReads: Int = 16,
         maxThreads: Int = 64,
+        qualityOfService: QualityOfService = .userInitiated,
         timeLimit: DispatchTimeInterval = .seconds(60)
     ) {
         let timer = DispatchQueue(label: "chidori.nas-reader.time-limit", qos: .userInitiated)
-        self.init(maxReads: maxReads, maxThreads: maxThreads) { action in
+        self.init(
+            maxReads: maxReads, maxThreads: maxThreads, qualityOfService: qualityOfService
+        ) { action in
             timer.asyncAfter(deadline: .now() + timeLimit, execute: action)
         }
     }
@@ -57,10 +63,12 @@ public final class NASReader: @unchecked Sendable {
     init(
         maxReads: Int,
         maxThreads: Int,
+        qualityOfService: QualityOfService = .userInitiated,
         afterTimeLimit: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void
     ) {
         self.maxReads = max(1, maxReads)
         self.maxThreads = max(1, maxThreads)
+        self.qualityOfService = qualityOfService
         self.afterTimeLimit = afterTimeLimit
     }
 
@@ -129,7 +137,7 @@ public final class NASReader: @unchecked Sendable {
                 read.run { finish(read) }
             }
             thread.name = "chidori.nas-reader"
-            thread.qualityOfService = .userInitiated
+            thread.qualityOfService = qualityOfService
             thread.start()
         }
     }
