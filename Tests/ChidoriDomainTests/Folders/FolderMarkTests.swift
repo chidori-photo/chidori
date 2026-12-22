@@ -86,11 +86,13 @@ private struct Tree {
     }
 }
 
-@Test func folderThatWasOnlyPartlyIndexedMakesTheOneAbovePartlyIndexed() throws {
+/// Indexing it was paused or abandoned halfway. Nothing changed on the NAS, so it
+/// isn't a problem to look at.
+@Test func folderThatWasNeverFinishedIsPartlyIndexed() throws {
     var tree = Tree()
     try tree.add("L", .indexed)
     try tree.add("L/A", .stale)
-    #expect(tree.marks == ["L": .partlyIndexed, "L/A": .needsALook(.mayHaveChanged)])
+    #expect(tree.marks == ["L": .partlyIndexed, "L/A": .partlyIndexed])
 }
 
 @Test func triangleWinsOverWhatIsInside() throws {

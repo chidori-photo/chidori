@@ -181,7 +181,28 @@ final class OutlineRowCellView: NSTableCellView {
         configureSubviews()
     }
 
+    /// The user can turn on Reduce Motion while the row is in view. AppKit calls
+    /// this through its Objective-C name, which `@objc` gives it.
+    @objc private func displayOptionsChanged() {
+        guard let content else {
+            return
+        }
+        configure(
+            title: content.title,
+            mark: content.mark,
+            detail: content.detail,
+            isLoading: content.isLoading
+        )
+    }
+
     private func configureSubviews() {
+        // An observer added this way needs no removal; it ends with the view.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(displayOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil
+        )
         identifier = Self.reuseIdentifier
         titleField.translatesAutoresizingMaskIntoConstraints = false
         titleField.lineBreakMode = .byTruncatingMiddle

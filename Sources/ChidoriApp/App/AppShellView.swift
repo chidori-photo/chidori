@@ -228,6 +228,13 @@ enum LibrarySummaryText {
         }
     }
 
+    /// Shown above the photos of a `stale` folder, in the words of its mark.
+    static func staleText(wasFinished: Bool) -> String {
+        wasFinished
+            ? "May have changed. The photos below were indexed earlier. Index the folder again to refresh them."
+            : "Partly indexed. Index the folder again to see the rest."
+    }
+
     /// Shown instead of the contents of a folder that isn't indexed.
     static func notIndexedText(isRoot: Bool, showsSubfolders: Bool = false) -> String {
         if showsSubfolders {

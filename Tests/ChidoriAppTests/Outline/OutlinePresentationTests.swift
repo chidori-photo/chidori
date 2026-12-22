@@ -70,7 +70,8 @@ import ChidoriServices
                 volumeID: 1,
                 parentID: 2,
                 path: try RelativePath("Library/Photos/2024"),
-                indexState: .stale
+                indexState: .stale,
+                lastCheckedAt: 1
             ),
             depth: 2
         ),
@@ -321,6 +322,27 @@ import ChidoriServices
     #expect(cell.symbolName == nil)
     #expect(!cell.showsProgress)
     #expect(cell.toolTip == nil)
+}
+
+/// Also for rows that are in view already.
+@MainActor
+@Test func turningOnReduceMotionChangesTheRowsInView() {
+    let isReduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    let cell = OutlineRowCellView(frame: .zero)
+    // As if the setting had been the other one when the row was made.
+    cell.configure(
+        title: "Trips",
+        mark: OutlineMark(shape: .progress, text: "Indexing"),
+        detail: "Red label",
+        reducesMotion: !isReduced
+    )
+    #expect(cell.showsProgress == isReduced)
+    NSWorkspace.shared.notificationCenter.post(
+        name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+        object: NSWorkspace.shared
+    )
+    #expect(cell.showsProgress == !isReduced)
+    #expect(cell.detailText == "Red label")
 }
 
 private extension FolderMark {

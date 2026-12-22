@@ -145,6 +145,7 @@ Feature: Explore folders before they are indexed
       | nothing is indexed                                        | an empty circle     | Not indexed      |
       | the folder is indexed, but a folder deep inside is not    | a half circle       | Partly indexed   |
       | only a folder deep inside is indexed                      | a half circle       | Partly indexed   |
+      | I paused or abandoned indexing halfway                    | a half circle       | Partly indexed   |
       | a folder deep inside is being indexed                     | a moving indicator  | Indexing         |
       | the folder and everything known inside are indexed        | a filled circle     | Indexed          |
 
@@ -153,7 +154,7 @@ Feature: Explore folders before they are indexed
     Given an indexed library where one folder <problem>
     When I look at the folder tree
     Then that folder has a triangle and is read out as <words>
-    And the folders above it keep the mark they had
+    And the folders above it don't get a triangle
 
     Examples:
       | problem           | words             |
@@ -176,8 +177,8 @@ Feature: Explore folders before they are indexed
 
   @ui
   Scenario: Nothing moves with Reduce Motion
-    Given Reduce Motion is on in System Settings
-    When a folder is being indexed
+    Given a folder is being indexed
+    When Reduce Motion is on in System Settings, or I turn it on
     Then its mark is a symbol of its own that doesn't move
 
   @ui

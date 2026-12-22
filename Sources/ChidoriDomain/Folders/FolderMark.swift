@@ -5,7 +5,7 @@ public enum FolderMark: Hashable, Sendable {
         case missing
         /// The last attempt to read it failed.
         case unreadable
-        /// It is `stale`.
+        /// It was completely indexed once, but is `stale` now.
         case mayHaveChanged
     }
 
@@ -81,7 +81,8 @@ public struct FolderTreeMarks: Sendable {
         if folder.failure != nil {
             return .needsALook(.unreadable)
         }
-        if folder.indexState == .stale {
+        // Without a complete check, it was only never finished.
+        if folder.indexState == .stale, folder.lastCheckedAt != nil {
             return .needsALook(.mayHaveChanged)
         }
         let contents = Contents(folder).union(inside[folder.id] ?? [])

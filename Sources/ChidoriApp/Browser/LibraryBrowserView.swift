@@ -320,12 +320,11 @@ struct FolderContentsView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
         case .stale:
-            Text("Stale. Cataloged items are shown, but the folder may have external changes. Index it again to refresh.")
+            Text(LibrarySummaryText.staleText(wasFinished: folder.lastCheckedAt != nil))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .accessibilityLabel("Stale. Cataloged items are shown, but the folder may have external changes. Index it again to refresh.")
         case .indexing:
             Text("Indexing. Partial results are shown and update while indexing continues.")
                 .font(.callout)

@@ -375,7 +375,7 @@ enum PreviewFixtures {
                         path: try RelativePath(path),
                         indexState: state,
                         colorLabel: label,
-                        lastCheckedAt: state == .indexed ? 1_700_000_000_000 : nil,
+                        lastCheckedAt: state == .indexed || state == .stale ? 1_700_000_000_000 : nil,
                         failure: failure,
                         isMissing: isMissing,
                         subfoldersKnown: state != .notIndexed
