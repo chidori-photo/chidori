@@ -23,7 +23,8 @@ private func coverage(
         activeJob: job.map {
             IndexJob(id: 1, rootID: 1, scope: .everything, status: $0, isAutomatic: isAutomatic)
         },
-        failedFolders: failedFolders
+        failedFolders: failedFolders,
+        chosenFolderCounts: [.indexed: indexed, .notIndexed: notIndexed]
     )
 }
 
@@ -49,7 +50,8 @@ private func status(
     let running = status(try coverage(job: .running), isIndexing: true)
     #expect(running.controls == [.pause])
     #expect(running.more.isEmpty)
-    #expect(running.text == "Partial coverage: 2 of 3 folders indexed, indexing in progress")
+    // Until the first progress arrives.
+    #expect(running.text == "Starting to index")
     // The job is saved a moment after indexing starts.
     let starting = status(try coverage(), isIndexing: true)
     #expect(starting.controls == [.pause])
@@ -58,7 +60,7 @@ private func status(
     let paused = status(try coverage(job: .interrupted))
     #expect(paused.controls == [.resume, .abandon])
     #expect(paused.more.isEmpty)
-    #expect(paused.text == "Partial coverage: 2 of 3 folders indexed, indexing paused")
+    #expect(paused.text == "2 of 3 chosen folders indexed, indexing paused")
 }
 
 /// Also after a crash, which leaves the job `running`.

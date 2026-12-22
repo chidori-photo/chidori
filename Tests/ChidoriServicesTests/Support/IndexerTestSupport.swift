@@ -513,6 +513,10 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
         try base.folderIndexStateCounts()
     }
 
+    func chosenFolderIndexStateCounts() throws -> [IndexState: Int] {
+        try base.chosenFolderIndexStateCounts()
+    }
+
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
         let items = try base.mediaItems(inFolder: folderID)
         let body = lock.withLock {

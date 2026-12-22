@@ -112,6 +112,10 @@ private final class MissingVolumeStore: CatalogStore, @unchecked Sendable {
         [:]
     }
 
+    func chosenFolderIndexStateCounts() throws -> [IndexState: Int] {
+        [:]
+    }
+
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
         []
     }

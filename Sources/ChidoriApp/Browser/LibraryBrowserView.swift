@@ -109,10 +109,6 @@ struct FolderContentsView: View {
                             .padding(.vertical, 8)
                         Divider()
                     }
-                    // A folder that isn't indexed shows no results to qualify.
-                    if contents.folder.indexState != .notIndexed {
-                        partialCoverageBanner
-                    }
                     if contents.folder.isMissing {
                         missingNotice
                     } else {
@@ -288,20 +284,6 @@ struct FolderContentsView: View {
             }
         }
         .padding(16)
-    }
-
-    @ViewBuilder
-    private var partialCoverageBanner: some View {
-        if let coverage = snapshot.coverage, coverage.isPartial {
-            Text("Partial coverage: results and counts cover indexed folders only.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.25), in: Rectangle())
-                .accessibilityLabel("Partial coverage. Results and counts cover indexed folders only.")
-        }
     }
 
     private var missingNotice: some View {
@@ -507,7 +489,7 @@ struct FolderContentsView: View {
     .frame(width: 1000, height: 720)
 }
 
-#Preview("Partial coverage") {
+#Preview("Indexed folder in a partly indexed library") {
     FolderContentsView(
         model: PreviewFixtures.makeModel(includePartialFolders: true),
         snapshot: PreviewFixtures.snapshot(includePartialFolders: true)

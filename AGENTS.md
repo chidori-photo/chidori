@@ -48,7 +48,7 @@ Common recipes live in the root `Justfile`; run `just --list` to see them. Use t
 | `just red-first [base]` | Verify the branch's first commit is a `test:` commit that fails at runtime |
 | `just changed-paths [base] [head]` | Classify a commit range as docs-only (`true`) or code (`false`) |
 | `just run` | Run a development build of the app (opens the chidori window). It has its own catalog, thumbnail cache and settings ("Chidori Dev") and never opens the real ones |
-| `just release <version>` | Build, sign, install, tag and publish a release on this Mac ([docs/RELEASING.md](docs/RELEASING.md)). Run it only when the maintainer asks for a release |
+| `just release [version]` | Build, sign, install, tag and publish a release on this Mac, by default with the next number ([docs/RELEASING.md](docs/RELEASING.md)). Run it only when the maintainer asks for a release |
 | `just bench-m2` | Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default) |
 |`just bench-index-read`|Compare ways of reading photo metadata for indexing (release; synthetic by default)|
 |`just bench-shuffle`|Time the shuffle strategies with up to 1,000,000 photos (release; synthetic)|

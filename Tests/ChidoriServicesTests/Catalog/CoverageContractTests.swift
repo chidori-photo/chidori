@@ -166,6 +166,10 @@ private struct MismatchedJobStore: CatalogStore {
         [.indexed: 1]
     }
 
+    func chosenFolderIndexStateCounts() throws -> [IndexState: Int] {
+        [.indexed: 1]
+    }
+
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
         []
     }

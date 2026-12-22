@@ -135,35 +135,38 @@ public struct AppShellView: View {
 
 /// Plain summary copy shared by the shell and tests.
 enum LibrarySummaryText {
+    /// Measures what the user chose to index, not the whole library, because it
+    /// is indexed in groups of folders (decision 0015).
     static func coverageText(_ coverage: IndexCoverage) -> String {
-        let total = coverage.totalFolderCount
-        if !coverage.isPartial {
-            return "\(coverage.indexedFolderCount) of \(total) folders indexed"
+        let chosen = coverage.chosenFolderCount
+        if coverage.isComplete {
+            return "Everything you chose is indexed (\(foldersText(chosen)))"
         }
-        if coverage.indexedFolderCount == 0
-            && coverage.indexingFolderCount == 0
-            && coverage.staleFolderCount == 0
-            && coverage.notIndexedFolderCount > 0
-            && coverage.activeJob == nil {
+        // With a job, all its folders can still have gone missing.
+        guard chosen > 0 || coverage.activeJob != nil else {
             return "Not indexed yet"
         }
-        let summary = "Partial coverage: \(coverage.indexedFolderCount) of \(total) folders indexed"
-        if let job = coverage.activeJob {
-            switch job.status {
-            case .running:
-                return "\(summary), indexing in progress"
-            case .queued:
-                return "\(summary), indexing queued"
-            case .interrupted:
-                return "\(summary), indexing paused"
-            case .completed:
-                break
-            }
+        let summary = chosen == 0
+            ? "The folders you chose are missing"
+            : "\(coverage.chosenIndexedFolderCount.formatted()) of \(chosen.formatted()) chosen "
+                + "\(chosen == 1 ? "folder" : "folders") indexed"
+        switch coverage.activeJob?.status {
+        case .running:
+            return "\(summary), indexing in progress"
+        case .queued:
+            return "\(summary), indexing queued"
+        case .interrupted:
+            return "\(summary), indexing paused"
+        case .completed, nil:
+            break
         }
         if coverage.indexingFolderCount > 0 {
             return "\(summary), indexing in progress"
         }
-        return summary
+        // Folders that couldn't be read have their own line below the status.
+        return coverage.chosenStaleFolderCount > 0
+            ? "\(summary), \(coverage.chosenStaleFolderCount.formatted()) stale"
+            : summary
     }
 
     static func coverageDetails(_ coverage: IndexCoverage) -> String {

@@ -1,3 +1,4 @@
+// Covers features/indexing/index-coverage.feature.
 import Testing
 @testable import ChidoriDomain
 
@@ -27,7 +28,76 @@ import Testing
     #expect(complete.totalFolderCount == 5)
     #expect(complete.remainingFolderCount == 0)
     #expect(!complete.isPartial)
+}
+
+@Test func coverageIsCompleteWhenEveryChosenFolderIsIndexed() throws {
+    func coverage(_ chosen: [IndexState: Int], job: IndexJob? = nil) throws -> IndexCoverage {
+        try IndexCoverage(
+            rootID: 1,
+            indexedFolderCount: 4,
+            indexingFolderCount: 0,
+            staleFolderCount: 1,
+            notIndexedFolderCount: 900,
+            activeJob: job,
+            chosenFolderCounts: chosen
+        )
+    }
+    let complete = try coverage([.indexed: 4])
     #expect(complete.isComplete)
+    // The rest of the library still isn't covered by results.
+    #expect(complete.isPartial)
+
+    let unfinished = try coverage([.indexed: 4, .stale: 1, .notIndexed: 2, .indexing: 3])
+    #expect(!unfinished.isComplete)
+    #expect(unfinished.chosenFolderCount == 10)
+    #expect(unfinished.chosenIndexedFolderCount == 4)
+    #expect(unfinished.chosenStaleFolderCount == 1)
+
+    #expect(try !coverage([:]).isComplete)
+    let job = IndexJob(id: 9, rootID: 1, scope: .everything, status: .interrupted)
+    #expect(try !coverage([.indexed: 4], job: job).isComplete)
+}
+
+@Test func failedFoldersAreNotCountedAsStaleToo() throws {
+    let failed = Folder(
+        id: 2,
+        volumeID: 1,
+        parentID: 1,
+        path: try RelativePath("Library/A"),
+        indexState: .stale,
+        failure: .timedOut,
+        isChosen: true
+    )
+    let coverage = try IndexCoverage(
+        rootID: 1,
+        indexedFolderCount: 0,
+        indexingFolderCount: 0,
+        staleFolderCount: 2,
+        notIndexedFolderCount: 0,
+        activeJob: nil,
+        failedFolders: [failed],
+        chosenFolderCounts: [.stale: 2]
+    )
+    #expect(coverage.chosenStaleFolderCount == 1)
+    #expect(coverage.staleFolderCount == 2)
+}
+
+@Test(arguments: [
+    [IndexState.indexed: -1],
+    [.indexed: Int.max, .stale: 1],
+])
+func coverageRejectsInvalidChosenCounts(chosen: [IndexState: Int]) {
+    #expect(throws: CatalogError.invalidIndexCoverage) {
+        _ = try IndexCoverage(
+            rootID: 1,
+            indexedFolderCount: 1,
+            indexingFolderCount: 0,
+            staleFolderCount: 0,
+            notIndexedFolderCount: 0,
+            activeJob: nil,
+            chosenFolderCounts: chosen
+        )
+    }
 }
 
 @Test func coverageWithActiveJobIsNotCompleteEvenWhenAllFoldersAreIndexed() throws {
@@ -38,7 +108,8 @@ import Testing
         indexingFolderCount: 0,
         staleFolderCount: 0,
         notIndexedFolderCount: 0,
-        activeJob: job
+        activeJob: job,
+        chosenFolderCounts: [.indexed: 2]
     )
     #expect(coverage.remainingFolderCount == 0)
     #expect(!coverage.isPartial)

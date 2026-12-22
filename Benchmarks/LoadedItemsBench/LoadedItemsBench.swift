@@ -51,6 +51,7 @@ struct MadeUpCatalog: CatalogStore {
     func folder(id: Int64) throws -> Folder? { nil }
     func folders() throws -> [Folder] { [] }
     func folderIndexStateCounts() throws -> [IndexState: Int] { [:] }
+    func chosenFolderIndexStateCounts() throws -> [IndexState: Int] { [:] }
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] { [] }
     func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64] { [] }
     func activeIndexJob() throws -> IndexJob? { nil }
@@ -104,6 +105,7 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
     func volume(id: Int64) throws -> Volume? { nil }
     func folders() throws -> [Folder] { [] }
     func folderIndexStateCounts() throws -> [IndexState: Int] { [:] }
+    func chosenFolderIndexStateCounts() throws -> [IndexState: Int] { [:] }
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] { [] }
     func activeIndexJob() throws -> IndexJob? { nil }
 }

@@ -234,7 +234,8 @@ enum PreviewFixtures {
                     rootID: root.id,
                     scope: .everything,
                     status: .running
-                )
+                ),
+                chosenFolderCounts: [.indexed: 2, .indexing: 1, .stale: 1, .notIndexed: 1]
             )
             let snapshotWithJob = LibrarySnapshot(
                 rootFolder: root,
@@ -277,7 +278,8 @@ enum PreviewFixtures {
                         rootID: root.id,
                         scope: .everything,
                         status: .interrupted
-                    )
+                    ),
+                    chosenFolderCounts: [.indexed: 2, .stale: 2, .notIndexed: 1]
                 ),
                 volumeStatus: snapshot.volumeStatus
             )
@@ -326,7 +328,8 @@ enum PreviewFixtures {
                             id: 1, rootID: root.id, scope: .everything, status: $0,
                             isAutomatic: isAutomatic
                         )
-                    }
+                    },
+                    chosenFolderCounts: job == nil ? [:] : [.notIndexed: 1]
                 ),
                 volumeStatus: VolumeStatus(
                     volumeID: status.volumeID,
@@ -369,7 +372,8 @@ enum PreviewFixtures {
                     notIndexedFolderCount: 1,
                     activeJob: nil,
                     failedFolders: failedFolders(),
-                    nameConflicts: nameConflicts
+                    nameConflicts: nameConflicts,
+                    chosenFolderCounts: [.indexed: 3, .stale: 1]
                 ),
                 volumeStatus: snapshot.volumeStatus
             )

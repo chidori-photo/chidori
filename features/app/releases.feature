@@ -17,7 +17,7 @@ Feature: Releases
   Scenario: Releasing a new version
     Given an installed version with a catalog
     When I release a newer version
-    Then the new version is installed
+    Then the new version is installed, with chidori's icon
     And the version it replaced is kept with a backup of the catalog
     And the commit is tagged and has a GitHub release
 
@@ -26,6 +26,13 @@ Feature: Releases
     Given chidori isn't installed and there is no catalog
     When I release version 0.0.1
     Then it is installed without a backup
+
+  @scripts
+  Scenario: Releasing without choosing a number
+    Given the newest version is 0.0.9
+    When I release without a number
+    Then version 0.0.10 is installed
+    And releasing again without a new commit installs nothing
 
   @scripts
   Scenario: Something isn't ready for a release

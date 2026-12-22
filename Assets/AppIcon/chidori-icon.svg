@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4A4E86"/>
+      <stop offset="1" stop-color="#2C2F5C"/>
+    </linearGradient>
+    <clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185" ry="185"/></clipPath>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
+      <feOffset dy="12"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.35"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#shadow)">
+    <rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="url(#bg)"/>
+  </g>
+  <g clip-path="url(#sq)">
+    <!-- sun -->
+    <circle cx="700" cy="330" r="96" fill="#E8542A"/>
+    <!-- waves -->
+    <path d="M100 760 C 180 700, 260 700, 320 760 C 380 700, 460 700, 520 760 C 580 700, 660 700, 720 760 C 780 700, 860 700, 924 760 L 924 924 L 100 924 Z" fill="#8EC3DA"/>
+    <path d="M100 830 C 180 770, 260 770, 320 830 C 380 770, 460 770, 520 830 C 580 770, 660 770, 720 830 C 780 770, 860 770, 924 830 L 924 924 L 100 924 Z" fill="#6FA9C6"/>
+  </g>
+  <!-- plover -->
+  <g fill="#FBF6EA">
+    <path d="M 318 557 L 354 541 C 362 486, 440 470, 476 512 C 548 508, 640 520, 724 584 L 772 606 L 708 620 C 640 690, 460 700, 404 636 C 380 612, 356 590, 352 572 Z"/>
+    <path d="M 466 545 C 500 420, 570 330, 676 290 C 640 352, 630 390, 636 428 C 680 392, 740 370, 800 372 C 736 444, 660 512, 590 534 Z"/>
+  </g>
+  <circle cx="398" cy="540" r="11" fill="#2C2F5C"/>
+</svg>

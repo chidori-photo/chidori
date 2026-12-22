@@ -26,8 +26,10 @@ The first release starts with a new catalog. The one in `~/Library/Application S
 From a clean checkout or worktree of the latest `origin/main`:
 
 ```sh
-just release 0.0.1
+just release
 ```
+
+This takes the next number: 0.0.1 the first time, and 0.0.10 after 0.0.9. For a bigger step, such as the MVP, give the number: `just release 0.1.0`.
 
 It runs `just check`, builds and signs the app, asks you to quit chidori if it is open, backs up the catalog, installs the app in Applications, and creates the tag and the GitHub release.
 
@@ -72,7 +74,7 @@ If it says that the catalog has changes it doesn't know, it needs a backup too. 
    cp 0.0.2/chidori-0.0.2-catalog-v1-20270105T190000Z.sqlite ../Chidori/catalog.sqlite
    ```
 
-The next release needs a number that was never used, here 0.0.4. It keeps the version you went back to.
+The next release gets a number that was never used, here 0.0.4. It keeps the version you went back to.
 
 ## If chidori is missing from Applications
 
