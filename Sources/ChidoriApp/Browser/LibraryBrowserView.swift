@@ -98,7 +98,10 @@ struct FolderContentsView: View {
                     }
                     header(contents)
                     Divider()
-                    partialCoverageBanner
+                    // A folder that isn't indexed shows no results to qualify.
+                    if contents.folder.indexState != .notIndexed {
+                        partialCoverageBanner
+                    }
                     if contents.folder.isMissing {
                         missingNotice
                     } else {

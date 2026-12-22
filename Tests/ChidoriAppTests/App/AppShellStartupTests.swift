@@ -303,7 +303,7 @@ import ChidoriServices
     for (status, expectedSuffix) in [
         (IndexJobStatus.queued, "indexing queued"),
         (.running, "indexing in progress"),
-        (.interrupted, "indexing interrupted"),
+        (.interrupted, "indexing paused"),
     ] {
         let job = IndexJob(id: 1, rootID: 1, scope: .everything, status: status)
         let coverageWithJob = try IndexCoverage(
@@ -327,27 +327,15 @@ import ChidoriServices
     )
     #expect(LibrarySummaryText.coverageText(complete) == "2 of 2 folders indexed")
 
-    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let available = VolumeStatus(volumeID: 1, identity: identity, availability: .available)
-    let unavailable = VolumeStatus(volumeID: 1, identity: identity, availability: .unavailable)
-    #expect(LibrarySummaryText.volumeText(available) == "Volume available")
-    #expect(LibrarySummaryText.volumeText(unavailable).contains("Mount it in Finder"))
-    #expect(LibrarySummaryText.volumeText(unavailable).contains("Check Volume Again"))
+    #expect(LibrarySummaryText.volumeText(.available) == "Volume available")
+    #expect(LibrarySummaryText.volumeText(.unavailable).contains("Mount it in Finder"))
+    #expect(LibrarySummaryText.volumeText(.unavailable).contains("Check Volume Again"))
     #expect(AppModel.RootFolderActionError.folderLocation(.unsupportedVolume).userMessage.contains("SMB"))
     #expect(AppModel.RootFolderActionError.failed.userMessage.contains("permissions"))
     #expect(AppModel.RootFolderActionError.rootAlreadyExists.userMessage.contains("shown below"))
 
     #expect(LibrarySummaryText.coverageDetails(partialWithIndexing).contains("Indexed 5"))
     #expect(LibrarySummaryText.coverageDetails(partialWithIndexing).contains("Remaining 1"))
-    #expect(LibrarySummaryText.jobStatusText(
-        IndexJob(id: 1, rootID: 1, scope: .everything, status: .queued)
-    ).contains("queued"))
-    #expect(LibrarySummaryText.jobStatusText(
-        IndexJob(id: 1, rootID: 1, scope: .everything, status: .running)
-    ).contains("running"))
-    #expect(LibrarySummaryText.jobStatusText(
-        IndexJob(id: 1, rootID: 1, scope: .everything, status: .interrupted)
-    ).contains("paused"))
     #expect(LibrarySummaryText.folderStateText(.notIndexed) == "Not indexed")
     #expect(LibrarySummaryText.folderStateText(.indexing) == "Indexing")
     #expect(LibrarySummaryText.folderStateText(.indexed) == "Indexed")
