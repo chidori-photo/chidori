@@ -1,0 +1,152 @@
+// Covers features/app/development-builds.feature.
+import Foundation
+import SQLite3
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+/// Points Application Support and Caches at a temporary folder, so these tests
+/// go through the app's real path rules without touching the user's folders.
+private final class TemporaryLibraryFileManager: FileManager, @unchecked Sendable {
+    let library: URL
+
+    init(library: URL) {
+        self.library = library
+        super.init()
+    }
+
+    override func urls(
+        for directory: FileManager.SearchPathDirectory,
+        in domainMask: FileManager.SearchPathDomainMask
+    ) -> [URL] {
+        switch directory {
+        case .applicationSupportDirectory:
+            [library.appendingPathComponent("Application Support", isDirectory: true)]
+        case .cachesDirectory:
+            [library.appendingPathComponent("Caches", isDirectory: true)]
+        default:
+            []
+        }
+    }
+}
+
+/// Every file below `directory` with its contents, keyed by relative path.
+private func files(below directory: URL) throws -> [String: Data] {
+    var contents: [String: Data] = [:]
+    for path in try FileManager.default.subpathsOfDirectory(atPath: directory.path) {
+        let url = directory.appendingPathComponent(path)
+        if try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
+            contents[path] = try Data(contentsOf: url)
+        }
+    }
+    return contents
+}
+
+/// Records a migration that no version of chidori has, as a newer one would.
+/// The app tests don't link GRDB, so this uses the SQLite C library directly.
+private func addUnknownMigration(toCatalogAt url: URL) {
+    var connection: OpaquePointer?
+    #expect(sqlite3_open(url.path, &connection) == SQLITE_OK)
+    let sql = "INSERT INTO grdb_migrations (identifier) VALUES ('v999_from_a_newer_version')"
+    #expect(sqlite3_exec(connection, sql, nil, nil, nil) == SQLITE_OK)
+    #expect(sqlite3_close(connection) == SQLITE_OK)
+}
+
+@Test func onlyTheReleaseIdentifierMakesAReleaseBuild() {
+    #expect(AppBuild(bundleIdentifier: "io.github.chidori-photo.chidori") == .release)
+    let others: [String?] = [
+        nil,
+        "",
+        "Chidori",
+        "com.apple.dt.xctest.tool",
+        "io.github.chidori-photo",
+        "io.github.chidori-photo.chidori.dev",
+        "IO.GitHub.chidori-photo.chidori",
+    ]
+    for identifier in others {
+        #expect(AppBuild(bundleIdentifier: identifier) == .development, "\(identifier ?? "nil")")
+    }
+}
+
+@Test func thisTestProcessIsADevelopmentBuild() {
+    #expect(AppBuild.current == .development)
+}
+
+@Test func eachBuildHasItsOwnCatalogAndCacheFolders() {
+    let support = URL(fileURLWithPath: "/Users/example/Library/Application Support", isDirectory: true)
+    let caches = URL(fileURLWithPath: "/Users/example/Library/Caches", isDirectory: true)
+
+    #expect(AppCatalogLocation.databaseURL(in: support, build: .release).path
+        == "/Users/example/Library/Application Support/Chidori/catalog.sqlite")
+    #expect(AppCacheLocation.cacheDirectoryURL(in: caches, build: .release).path
+        == "/Users/example/Library/Caches/Chidori")
+    #expect(AppCatalogLocation.databaseURL(in: support, build: .development).path
+        == "/Users/example/Library/Application Support/Chidori Dev/catalog.sqlite")
+    #expect(AppCacheLocation.cacheDirectoryURL(in: caches, build: .development).path
+        == "/Users/example/Library/Caches/Chidori Dev")
+}
+
+@Test func aDevelopmentBuildLeavesTheReleaseCatalogAndCacheAlone() throws {
+    let library = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: library) }
+    let fileManager = TemporaryLibraryFileManager(library: library)
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+
+    do {
+        let release = try AppEnvironment.openDefault(build: .release, fileManager: fileManager)
+        _ = try release.addRootFolder.execute(
+            AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+        )
+    }
+    let before = try files(below: library)
+    #expect(Set(before.keys) == [
+        "Application Support/Chidori/catalog.sqlite",
+        "Caches/Chidori/thumbnail-cache.sqlite",
+    ])
+
+    let development = try AppEnvironment.openDefault(build: .development, fileManager: fileManager)
+    #expect(try development.catalogStore.rootFolder() == nil)
+    _ = try development.addRootFolder.execute(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Samples"))
+    )
+
+    let after = try files(below: library)
+    #expect(after.filter { before.keys.contains($0.key) } == before)
+    #expect(Set(after.keys).subtracting(before.keys) == [
+        "Application Support/Chidori Dev/catalog.sqlite",
+        "Caches/Chidori Dev/thumbnail-cache.sqlite",
+    ])
+}
+
+@Test func onlyADevelopmentBuildSaysSoInItsWindowTitle() {
+    #expect(AppBuild.release.windowTitle == "chidori")
+    #expect(AppBuild.development.windowTitle == "chidori – Development build")
+}
+
+@MainActor
+@Test func aCatalogWithUnknownChangesIsExplainedAndLeftAlone() async throws {
+    let library = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: library) }
+    let fileManager = TemporaryLibraryFileManager(library: library)
+    _ = try AppEnvironment.openDefault(build: .release, fileManager: fileManager)
+    addUnknownMigration(
+        toCatalogAt: try AppCatalogLocation.defaultDatabaseURL(build: .release, fileManager: fileManager)
+    )
+    let before = try files(below: library)
+
+    let model = AppModel(
+        openEnvironment: { try AppEnvironment.openDefault(build: .release, fileManager: fileManager) },
+        thumbnailCacheSettingsStore: .ephemeral(),
+        sortPreferenceStore: .ephemeral()
+    )
+    await model.start()
+
+    guard case .failed(let error) = model.phase else {
+        Issue.record("expected the catalog to be refused")
+        return
+    }
+    #expect(error == .catalogHasUnknownChanges)
+    #expect(error.userMessage == "This catalog has changes that this version of chidori doesn't know. A newer version probably made them. The catalog wasn't changed. Open it with the newer version.")
+    #expect(try files(below: library) == before)
+}

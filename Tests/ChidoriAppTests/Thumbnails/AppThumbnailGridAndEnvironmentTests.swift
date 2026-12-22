@@ -1,3 +1,4 @@
+// Covers features/thumbnails/thumbnail-app-integration.feature.
 import AppKit
 import Foundation
 import Testing
@@ -5,19 +6,7 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-@Test func thumbnailCacheLocationPointsUnderCachesDirectory() throws {
-    let base = URL(
-        fileURLWithPath: "/Users/example/Library/Caches",
-        isDirectory: true
-    )
-    let directory = AppCacheLocation.cacheDirectoryURL(in: base)
-    #expect(directory.path == "/Users/example/Library/Caches/Chidori")
-    #expect(
-        AppCacheLocation.cacheIndexURL(in: directory).path
-            == "/Users/example/Library/Caches/Chidori/thumbnail-cache.sqlite"
-    )
-    let defaultDirectory = try AppCacheLocation.defaultCacheDirectoryURL()
-    #expect(defaultDirectory.path.hasSuffix("/Library/Caches/Chidori"))
+@Test func thumbnailCacheHasADefaultBudgetAndConcurrency() throws {
     let budget = try AppCacheLocation.defaultThumbnailBudget()
     #expect(budget.highWaterBytes == 2 * 1_073_741_824)
     #expect(budget.lowWaterBytes == 1_610_612_736)

@@ -46,3 +46,17 @@ Feature: Catalog schema
     When the catalog is opened and migrated
     Then the existing media item is present
     And stored rows with a missing flag other than present or missing fail validation
+
+  @persistence
+  Scenario: A catalog with unknown changes is refused and left alone
+    Given a catalog that a newer version of chidori changed
+    And that version was closed normally or stopped by a crash
+    When I open the catalog with this version
+    Then it is refused because of the unknown changes
+    And the catalog and the files next to it stay exactly as they were
+
+  @persistence
+  Scenario: A catalog change that never finished doesn't lock me out
+    Given a newer version of chidori crashed while it was changing the catalog
+    When I open the catalog with this version
+    Then the unfinished change is undone and the catalog opens
