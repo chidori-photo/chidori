@@ -48,7 +48,6 @@ struct Options {
     let photosPerSetting: Int
     let rounds: Int
     let seed: UInt64
-    let libraryPhotos: Int?
 
     static func fromEnvironment() -> Options {
         let environment = ProcessInfo.processInfo.environment
@@ -60,8 +59,7 @@ struct Options {
             foldersFile: folders,
             photosPerSetting: number("CHIDORI_INDEX_PHOTOS") ?? (folders == nil ? 200 : 10_000),
             rounds: number("CHIDORI_INDEX_ROUNDS") ?? 4,
-            seed: UInt64(number("CHIDORI_INDEX_SEED") ?? 130),
-            libraryPhotos: number("CHIDORI_INDEX_LIBRARY_PHOTOS")
+            seed: UInt64(number("CHIDORI_INDEX_SEED") ?? 130)
         )
     }
 }
@@ -89,6 +87,21 @@ struct Totals {
     var roundRates: [Double] = []
 }
 
+/// Time spent listing folders of one size class.
+struct Listing {
+    var folders = 0
+    var entries = 0
+    var wall = 0.0
+
+    var perFolder: Double { wall / Double(max(folders, 1)) }
+
+    mutating func add(entries count: Int, wall seconds: Double) {
+        folders += 1
+        entries += count
+        wall += seconds
+    }
+}
+
 struct ReadOutcome: Sendable {
     let metadata: PhotoMetadata?
     let seconds: Double
@@ -100,13 +113,17 @@ func seconds(_ duration: Duration) -> Double {
     return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
 }
 
-/// Total bytes received on all network interfaces. Other traffic on the Mac
-/// counts too, so this is an upper limit.
-func receivedNetworkBytes() -> UInt64 {
+/// Bytes received on all network interfaces. Other traffic on the Mac counts
+/// too, so a difference between two values is an upper limit.
+///
+/// macOS keeps these counters in 32 bits, so they start again at 0 after
+/// 4 GB. `&+` and `&-` are Swift's operators that wrap around the same way
+/// instead of crashing, which keeps differences below 4 GB correct.
+func receivedNetworkBytes() -> UInt32 {
     var list: UnsafeMutablePointer<ifaddrs>?
     guard getifaddrs(&list) == 0 else { return 0 }
     defer { freeifaddrs(list) }
-    var total: UInt64 = 0
+    var total: UInt32 = 0
     var next = list
     while let entry = next {
         next = entry.pointee.ifa_next
@@ -114,7 +131,7 @@ func receivedNetworkBytes() -> UInt64 {
               address.pointee.sa_family == UInt8(AF_LINK),
               String(cString: entry.pointee.ifa_name).hasPrefix("en"),
               let data = entry.pointee.ifa_data else { continue }
-        total += UInt64(data.assumingMemoryBound(to: if_data.self).pointee.ifi_ibytes)
+        total = total &+ data.assumingMemoryBound(to: if_data.self).pointee.ifi_ibytes
     }
     return total
 }
@@ -419,8 +436,8 @@ struct IndexReadBench {
         print("source: \(options.foldersFile == nil ? "synthetic" : "library sample"), "
             + "\(sample.count) folders, \(options.rounds) rounds")
         var totals = Dictionary(uniqueKeysWithValues: settings.map { ($0, Totals()) })
-        var listingWall = 0.0
-        var listedEntries = 0
+        var largeListing = Listing()
+        var otherListing = Listing()
         var listingFailures = 0
         var headerPaths: [String] = []
 
@@ -439,8 +456,12 @@ struct IndexReadBench {
                     if listingFailures >= 3 { throw BenchError("three folders couldn't be listed") }
                     continue
                 }
-                listingWall += seconds(ContinuousClock.now - start)
-                listedEntries += entries.count
+                let wall = seconds(ContinuousClock.now - start)
+                if folder.photoCount >= largeFolderSize {
+                    largeListing.add(entries: entries.count, wall: wall)
+                } else {
+                    otherListing.add(entries: entries.count, wall: wall)
+                }
                 var photos = entries.filter {
                     $0.kind == .regularFile && !EntryClassifier.isJunk(name: $0.name)
                         && EntryClassifier.mediaKind(forFileName: $0.name) == .photo
@@ -484,7 +505,7 @@ struct IndexReadBench {
                         headerPaths += block.photoPaths.prefix(200 - headerPaths.count)
                     }
                 }
-                total.receivedBytes += receivedNetworkBytes() &- bytesBefore
+                total.receivedBytes += UInt64(receivedNetworkBytes() &- bytesBefore)
                 total.photos += roundPhotos
                 total.readWall += roundWall
                 if roundWall > 0 { total.roundRates.append(Double(roundPhotos) / roundWall) }
@@ -502,47 +523,43 @@ struct IndexReadBench {
             if header.width == full.width, header.height == full.height,
                header.orientation == full.orientation { matching += 1 }
         }
-        report(
-            totals, listingPerEntry: listingWall / Double(max(listedEntries, 1)),
-            listedEntries: listedEntries, folders: sample.count - listingFailures,
-            listingWall: listingWall, options: options
-        )
+        report(totals, library: library, large: largeListing, other: otherListing, options: options)
         print("size and orientation from one read match ImageIO: \(matching) of \(compared)")
     }
 
     static func report(
         _ totals: [Setting: Totals],
-        listingPerEntry: Double,
-        listedEntries: Int,
-        folders: Int,
-        listingWall: Double,
+        library: [SourceFolder],
+        large: Listing,
+        other: Listing,
         options: Options
     ) {
         func f(_ value: Double, _ digits: Int = 1) -> String { String(format: "%.\(digits)f", value) }
-        print("\nlisting: \(listedEntries) files in \(folders) folders, "
-            + "\(f(listingPerEntry * 1000, 2)) ms per file, "
-            + "\(f(listingWall / Double(max(folders, 1)) * 1000, 0)) ms per folder\n")
+        // Small folders take much longer to list per photo than large ones,
+        // so each size counts as often as it occurs in the whole library.
+        let largeFolders = library.filter { $0.photoCount >= largeFolderSize }.count
+        let libraryPhotos = library.reduce(0) { $0 + $1.photoCount }
+        let listingHours = (large.perFolder * Double(largeFolders)
+            + other.perFolder * Double(library.count - largeFolders)) / 3600
+        print("\nlisting: \(f(large.perFolder, 1)) s per large folder (\(large.folders) listed), "
+            + "\(f(other.perFolder * 1000, 0)) ms per other folder (\(other.folders) listed), "
+            + "\(f(listingHours)) h for all folders with photos\n")
         print("| Setting | Photos | Photos/s, reads only | Slowest-fastest round | Read, median / 95% | "
-            + "Readers busy | Received per photo | Database per photo | Unreadable | Total per photo |"
-            + (options.libraryPhotos == nil ? "" : " Full library |"))
-        print("|---|---|---|---|---|---|---|---|---|---|" + (options.libraryPhotos == nil ? "" : "---|"))
+            + "Readers busy | Received per photo | Database per photo | Unreadable | All photos and folders |")
+        print("|---|---|---|---|---|---|---|---|---|---|")
         for setting in Setting.allCases {
             guard let total = totals[setting], total.photos > 0 else { continue }
             let photos = Double(total.photos)
             let sorted = total.latencies.sorted()
             func percentile(_ p: Double) -> Double { sorted[Int(Double(sorted.count - 1) * p)] * 1000 }
             let busy = total.latencies.reduce(0, +) / total.slotSeconds * 100
-            let perPhoto = listingPerEntry + (total.readWall + total.databaseWall) / photos
-            var row = "| \(setting.rawValue) | \(total.photos) | \(f(photos / total.readWall)) | "
+            let perPhoto = (total.readWall + total.databaseWall) / photos
+            print("| \(setting.rawValue) | \(total.photos) | \(f(photos / total.readWall)) | "
                 + "\(f(total.roundRates.min() ?? 0))-\(f(total.roundRates.max() ?? 0)) | "
                 + "\(f(percentile(0.5))) / \(f(percentile(0.95))) ms | \(f(busy, 0))% | "
                 + "\(f(Double(total.receivedBytes) / photos / 1024, 0)) KB | "
                 + "\(f(total.databaseWall / photos * 1000, 3)) ms | \(total.failures) | "
-                + "\(f(perPhoto * 1000)) ms |"
-            if let library = options.libraryPhotos {
-                row += " \(f(perPhoto * Double(library) / 3600)) h |"
-            }
-            print(row)
+                + "\(f(perPhoto * Double(libraryPhotos) / 3600 + listingHours)) h |")
             if total.fallbacks > 0 {
                 print("  (\(total.fallbacks) photos needed ImageIO after the single read)")
             }
