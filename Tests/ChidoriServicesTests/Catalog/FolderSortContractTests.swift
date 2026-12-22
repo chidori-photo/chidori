@@ -1,3 +1,4 @@
+// Covers features/browsing/sort-order.feature.
 import GRDB
 import Testing
 import ChidoriDomain
@@ -215,6 +216,37 @@ private func assertSortContract(_ catalog: any CatalogStore & CatalogWriter) thr
     )
     #expect(try ReshuffleFolderOrder(store: catalog, writer: catalog)
         .execute(folderID: empty.id, seed: 1).isEmpty)
+}
+
+@Test func reshuffleIncludesAnItemThatARescanAddsMeanwhile() throws {
+    let catalog = try makeCatalog()
+    let root = catalog.root
+    let addItem: @Sendable (String) throws -> Void = { [database = catalog.database] name in
+        try database.upsertMediaItems([
+            MediaItemDraft(
+                volumeID: root.volumeID,
+                folderID: root.id,
+                kind: .unsupported,
+                path: RelativePath(root.path.displayPath + "/" + name),
+                randomKey: #require(RandomKey(5)),
+                metadata: .unsupported,
+                fileSize: 1,
+                modifiedAt: 1,
+                dateAdded: 1
+            ),
+        ])
+    }
+    try addItem("a.txt")
+    let store = CountingStore(base: catalog.database)
+    store.setAfterReadingItems { try addItem("b.txt") }
+
+    let order = try ReshuffleFolderOrder(store: store, writer: catalog.database)
+        .execute(folderID: root.id, seed: 42)
+
+    let items = try catalog.database.mediaItems(inFolder: root.id)
+    #expect(Set(order) == Set(items.map(\.id)))
+    #expect(items.count == 2)
+    #expect(items.allSatisfy { $0.randomKey != RandomKey(5) })
 }
 
 @Test func fakeCatalogSatisfiesFolderSortContract() throws {

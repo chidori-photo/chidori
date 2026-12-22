@@ -21,15 +21,21 @@ public struct ReshuffleFolderOrder: Sendable {
         guard try store.folder(id: folderID) != nil else {
             throw CatalogError.folderNotFound(folderID)
         }
-        let ids = try store.mediaItemIDs(inFolder: folderID, sortedBy: .filename)
-        if ids.isEmpty {
-            return []
+        do {
+            try assignKeys(folderID: folderID, seed: seed)
+        } catch CatalogError.invalidRandomKeyAssignment {
+            // A rescan added or removed items after they were read. The write
+            // waited for it, so the items are up to date now.
+            try assignKeys(folderID: folderID, seed: seed)
         }
+        return try store.mediaItemIDs(inFolder: folderID, sortedBy: .random)
+    }
+
+    private func assignKeys(folderID: Int64, seed: UInt64) throws {
         var generator = SplitMix64(seed: seed)
-        let assignments = ids.map { id in
+        let assignments = try store.mediaItemIDs(inFolder: folderID, sortedBy: .filename).map { id in
             RandomKeyAssignment(itemID: id, randomKey: generator.nextRandomKey())
         }
         try writer.applyRandomKeys(folderID: folderID, assignments: assignments)
-        return try store.mediaItemIDs(inFolder: folderID, sortedBy: .random)
     }
 }
