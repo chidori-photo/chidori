@@ -175,48 +175,39 @@ public struct ThumbnailCacheBudget: Hashable, Sendable {
         self.highWaterBytes = highWaterBytes
         self.lowWaterBytes = lowWaterBytes
     }
+
+    /// Whether a cache of this size needs a batch of removals. Cleanup starts
+    /// above the high-water mark; once running, it goes on to the low one.
+    public func needsCleanup(totalBytes: Int64, alreadyCleaning: Bool = false) -> Bool {
+        totalBytes > (alreadyCleaning ? lowWaterBytes : highWaterBytes)
+    }
 }
 
 /// Pure LRU eviction decisions for the disposable thumbnail cache.
 public enum ThumbnailCacheEviction {
-    /// Returns the keys to evict, oldest access first, until the cache fits the
-    /// low-water mark. Nothing is evicted while the total is at or below the
-    /// high-water mark.
-    public static func evictionPlan(
-        entries: [ThumbnailCacheEntry],
-        budget: ThumbnailCacheBudget
-    ) throws -> [ThumbnailKey] {
-        var seen: Set<ThumbnailKey> = []
-        var totalBytes: Int64 = 0
-        for entry in entries {
-            guard seen.insert(entry.key).inserted else {
-                throw CatalogError.invalidThumbnailCacheEntry
-            }
-            let (sum, overflow) = totalBytes.addingReportingOverflow(entry.fileSize)
-            guard !overflow else {
-                throw CatalogError.invalidThumbnailCacheEntry
-            }
-            totalBytes = sum
-        }
-        guard totalBytes > budget.highWaterBytes else {
-            return []
-        }
+    /// The most entries one cleanup step removes, so a request that finds the
+    /// cache full waits only briefly.
+    public static let batchSize = 64
 
-        let ordered = entries.sorted { lhs, rhs in
-            if lhs.lastAccess != rhs.lastAccess {
-                return lhs.lastAccess < rhs.lastAccess
-            }
-            return lhs.key.hex < rhs.key.hex
-        }
+    /// Returns the keys to remove next: from the front of `oldestEntries`, only
+    /// as many as it takes to reach the low-water mark, and at most `batchSize`.
+    ///
+    /// `oldestEntries` must be ordered least recently used first. `totalBytes`
+    /// is the size of the whole cache, not just of these entries.
+    public static func nextBatch(
+        oldestEntries: [ThumbnailCacheEntry],
+        totalBytes: Int64,
+        budget: ThumbnailCacheBudget
+    ) -> [ThumbnailKey] {
         var remaining = totalBytes
-        var evicted: [ThumbnailKey] = []
-        for entry in ordered {
+        var batch: [ThumbnailKey] = []
+        for entry in oldestEntries.prefix(batchSize) {
             guard remaining > budget.lowWaterBytes else {
                 break
             }
-            evicted.append(entry.key)
+            batch.append(entry.key)
             remaining -= entry.fileSize
         }
-        return evicted
+        return batch
     }
 }

@@ -866,10 +866,13 @@ private final class PreviewThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked 
         }
     }
 
-    func entries() throws -> [ThumbnailCacheEntry] {
+    func oldestEntries(limit: Int) throws -> [ThumbnailCacheEntry] {
         lock.lock()
         defer { lock.unlock() }
-        return Array(rows.values)
+        let sorted = rows.values.sorted {
+            ($0.lastAccess, $0.key.hex) < ($1.lastAccess, $1.key.hex)
+        }
+        return Array(sorted.prefix(limit))
     }
 
     func totalBytes() throws -> Int64 {
@@ -878,12 +881,18 @@ private final class PreviewThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked 
         return rows.values.reduce(0) { $0 + $1.fileSize }
     }
 
-    func remove(keys: [ThumbnailKey]) throws {
+    func remove(
+        keys: [ThumbnailKey],
+        deletingFile deleteFile: (ThumbnailKey) throws -> Void
+    ) throws {
         lock.lock()
+        defer { lock.unlock() }
+        for key in keys {
+            try deleteFile(key)
+        }
         for key in keys {
             rows.removeValue(forKey: key.hex)
         }
-        lock.unlock()
     }
 }
 

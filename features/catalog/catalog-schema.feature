@@ -11,6 +11,12 @@ Feature: Catalog schema
     And deleting the root folder is refused
 
   @persistence
+  Scenario: The catalog number is the number of its newest migration
+    When this version of chidori opens a new catalog
+    Then the catalog's migrations are numbered from 1 without gaps
+    And the last one has the catalog number that this version shows
+
+  @persistence
   Scenario: Folders and media items belong to the root folder's volume
     Given a catalog whose root folder is on one volume
     When I add a folder or media item claiming another volume

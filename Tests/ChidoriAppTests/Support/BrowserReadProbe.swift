@@ -2,8 +2,9 @@ import Foundation
 import ChidoriDomain
 import ChidoriServices
 
-/// Counts the browser's reads of the whole folder list and can run a hook
-/// after one read. Reads by the rescan itself don't go through this store.
+/// Records the browser's reads of the whole folder list and of single items,
+/// and can run a hook after one read or make item reads fail. Reads by the
+/// rescan itself don't go through this store.
 final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     typealias Hook = @Sendable () -> Void
 
@@ -12,6 +13,9 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     private var listReads = 0
     private var folderListHook: Hook?
     private var itemIDsHook: Hook?
+    private var itemReads: [[Int64]] = []
+    private var itemsHook: Hook?
+    private var itemReadsFail = false
 
     init(base: any CatalogStore) {
         self.base = base
@@ -31,6 +35,22 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
 
     func afterNextItemIDsRead(_ hook: @escaping Hook) {
         lock.withLock { itemIDsHook = hook }
+    }
+
+    var itemReadCount: Int { lock.withLock { itemReads.count } }
+
+    var readItemIDs: Set<Int64> { lock.withLock { Set(itemReads.joined()) } }
+
+    func resetItemReads() {
+        lock.withLock { itemReads.removeAll() }
+    }
+
+    func setItemReadsFail(_ fail: Bool) {
+        lock.withLock { itemReadsFail = fail }
+    }
+
+    func afterNextItemsRead(_ hook: @escaping Hook) {
+        lock.withLock { itemsHook = hook }
     }
 
     func folders() throws -> [Folder] {
@@ -69,6 +89,18 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] {
         try base.mediaItems(inFolder: folderID)
     }
-    func mediaItems(ids: [Int64]) throws -> [MediaItem] { try base.mediaItems(ids: ids) }
+    func mediaItems(ids: [Int64]) throws -> [MediaItem] {
+        let (hook, fails) = lock.withLock {
+            itemReads.append(ids)
+            defer { itemsHook = nil }
+            return (itemsHook, itemReadsFail)
+        }
+        guard !fails else {
+            throw CatalogError.storageFailure
+        }
+        let result = try base.mediaItems(ids: ids)
+        hook?()
+        return result
+    }
     func activeIndexJob() throws -> IndexJob? { try base.activeIndexJob() }
 }

@@ -1,3 +1,4 @@
+// Covers features/thumbnails/thumbnail-cache-key.feature.
 import Testing
 @testable import ChidoriDomain
 
@@ -269,55 +270,51 @@ private func entry(
     _ = validSpec
 }
 
-@Test func lruEvictionIsInactiveAtHighThresholdAndStopsAtLowThreshold() throws {
-    let keys = try [validHexA, validHexB, String(repeating: "c", count: 64)].map {
-        try ThumbnailKey(hex: $0)
-    }
-    let entries = try [
-        entry(key: keys[0], itemID: 1, fileSize: 100, lastAccess: 100),
-        entry(key: keys[1], itemID: 2, fileSize: 100, lastAccess: 300),
-        entry(key: keys[2], itemID: 3, fileSize: 100, lastAccess: 200),
-    ]
-    let atHigh = try ThumbnailCacheBudget(highWaterBytes: 300, lowWaterBytes: 150)
-    #expect(try ThumbnailCacheEviction.evictionPlan(entries: entries, budget: atHigh).isEmpty)
+@Test func cleanupStartsAboveTheHighMarkAndRunsToTheLowMark() throws {
+    let budget = try ThumbnailCacheBudget(highWaterBytes: 300, lowWaterBytes: 150)
+    #expect(!budget.needsCleanup(totalBytes: 300))
+    #expect(budget.needsCleanup(totalBytes: 301))
+    #expect(budget.needsCleanup(totalBytes: 151, alreadyCleaning: true))
+    #expect(!budget.needsCleanup(totalBytes: 150, alreadyCleaning: true))
+}
 
-    let overHigh = try ThumbnailCacheBudget(highWaterBytes: 250, lowWaterBytes: 100)
+@Test func evictionBatchTakesTheOldestEntriesDownToTheLowMark() throws {
+    let entries = try (1...4).map { number in
+        try entry(
+            key: try ThumbnailKey(hex: String(repeating: "\(number)", count: 64)),
+            itemID: Int64(number),
+            fileSize: 100,
+            lastAccess: Int64(number)
+        )
+    }
+    let budget = try ThumbnailCacheBudget(highWaterBytes: 350, lowWaterBytes: 250)
     #expect(
-        try ThumbnailCacheEviction.evictionPlan(entries: entries, budget: overHigh)
-            == [keys[0], keys[2]]
+        ThumbnailCacheEviction.nextBatch(oldestEntries: entries, totalBytes: 400, budget: budget)
+            == [entries[0].key, entries[1].key]
+    )
+    #expect(
+        ThumbnailCacheEviction.nextBatch(oldestEntries: entries, totalBytes: 250, budget: budget)
+            .isEmpty
+    )
+    #expect(
+        ThumbnailCacheEviction.nextBatch(oldestEntries: [], totalBytes: 400, budget: budget)
+            .isEmpty
     )
 }
 
-@Test func lruEvictionBreaksAccessTiesByKeyAndCanEvictASingleLargeEntry() throws {
-    let lowKey = try ThumbnailKey(hex: String(repeating: "1", count: 64))
-    let highKey = try ThumbnailKey(hex: String(repeating: "f", count: 64))
-    let entries = try [
-        entry(key: highKey, itemID: 1, fileSize: 100, lastAccess: 50),
-        entry(key: lowKey, itemID: 2, fileSize: 100, lastAccess: 50),
-    ]
-    let budget = try ThumbnailCacheBudget(highWaterBytes: 150, lowWaterBytes: 100)
+@Test func evictionBatchIsLimitedHoweverFullTheCacheIs() throws {
+    let entries = try (1...100).map { number in
+        try entry(
+            key: try makeKey(path: "Library/\(number).jpg"),
+            itemID: Int64(number),
+            lastAccess: Int64(number)
+        )
+    }
+    let budget = try ThumbnailCacheBudget(highWaterBytes: 1, lowWaterBytes: 0)
     #expect(
-        try ThumbnailCacheEviction.evictionPlan(entries: entries, budget: budget)
-            == [lowKey]
-    )
-
-    let large = try entry(key: lowKey, itemID: 3, fileSize: 500, lastAccess: 1)
-    let largeBudget = try ThumbnailCacheBudget(highWaterBytes: 400, lowWaterBytes: 50)
-    #expect(
-        try ThumbnailCacheEviction.evictionPlan(entries: [large], budget: largeBudget)
-            == [lowKey]
-    )
-    let empty = try ThumbnailCacheEviction.evictionPlan(entries: [], budget: largeBudget)
-    #expect(empty.isEmpty)
-
-    let minimum = try ThumbnailCacheBudget(highWaterBytes: 1, lowWaterBytes: 0)
-    let tiny = try [
-        entry(key: lowKey, itemID: 1, fileSize: 1, lastAccess: 0),
-        entry(key: highKey, itemID: 2, fileSize: 1, lastAccess: 0),
-    ]
-    #expect(
-        try ThumbnailCacheEviction.evictionPlan(entries: tiny, budget: minimum)
-            == [lowKey, highKey]
+        ThumbnailCacheEviction.nextBatch(
+            oldestEntries: entries, totalBytes: 1_000_000, budget: budget
+        ) == entries.prefix(ThumbnailCacheEviction.batchSize).map(\.key)
     )
 }
 
@@ -327,24 +324,4 @@ private func entry(
     #expect(plain != newline)
     #expect(plain.hex.count == 64)
     #expect(newline.hex.count == 64)
-}
-
-@Test func lruEvictionRejectsDuplicateKeysAndOverflow() throws {
-    let key = try ThumbnailKey(hex: validHexA)
-    let budget = try ThumbnailCacheBudget(highWaterBytes: 1000, lowWaterBytes: 500)
-    let duplicate = try [
-        entry(key: key, itemID: 1, fileSize: 100, lastAccess: 1),
-        entry(key: key, itemID: 2, fileSize: 100, lastAccess: 2),
-    ]
-    #expect(throws: CatalogError.invalidThumbnailCacheEntry) {
-        _ = try ThumbnailCacheEviction.evictionPlan(entries: duplicate, budget: budget)
-    }
-    let key2 = try ThumbnailKey(hex: validHexB)
-    let overflow = try [
-        entry(key: key, itemID: 1, fileSize: Int64.max, lastAccess: 1),
-        entry(key: key2, itemID: 2, fileSize: 1, lastAccess: 2),
-    ]
-    #expect(throws: CatalogError.invalidThumbnailCacheEntry) {
-        _ = try ThumbnailCacheEviction.evictionPlan(entries: overflow, budget: budget)
-    }
 }

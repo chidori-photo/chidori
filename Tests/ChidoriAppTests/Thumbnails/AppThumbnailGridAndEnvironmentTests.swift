@@ -6,14 +6,6 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-@Test func thumbnailCacheHasADefaultBudgetAndConcurrency() throws {
-    let budget = try AppCacheLocation.defaultThumbnailBudget()
-    #expect(budget.highWaterBytes == 2 * 1_073_741_824)
-    #expect(budget.lowWaterBytes == 1_610_612_736)
-    #expect(budget.highWaterBytes > budget.lowWaterBytes)
-    #expect(AppCacheLocation.defaultThumbnailConcurrency == 8)
-}
-
 @MainActor
 @Test func environmentUsesProductionThumbnailConcurrency() async throws {
     let directory = try makeTemporaryDirectory()

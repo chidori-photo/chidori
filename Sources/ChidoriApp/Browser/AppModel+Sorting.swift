@@ -63,7 +63,7 @@ extension AppModel {
             sortRevision += 1
             folderSortOrder = order
             sortPreferenceStore.save(order)
-            applySortedContents(contents)
+            showFolderContents(contents)
             sortError = nil
         } catch {
             guard generation == selectionGeneration else {
@@ -112,7 +112,7 @@ extension AppModel {
             sortRevision += 1
             folderSortOrder = .random
             sortPreferenceStore.save(.random)
-            applySortedContents(contents)
+            showFolderContents(contents)
             sortError = nil
         } catch {
             guard generation == selectionGeneration else {
@@ -124,15 +124,6 @@ extension AppModel {
             } else {
                 sortError = .failed
             }
-        }
-    }
-
-    private func applySortedContents(_ contents: FolderContents) {
-        let nextContents = preservingLoadedPages(in: contents)
-        setFolderContents(nextContents)
-        if let selectedItemID,
-           !nextContents.snapshot.itemIDs.contains(selectedItemID) {
-            self.selectedItemID = nil
         }
     }
 }

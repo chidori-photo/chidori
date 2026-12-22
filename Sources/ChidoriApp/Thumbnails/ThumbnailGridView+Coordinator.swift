@@ -23,6 +23,8 @@ extension ThumbnailGridView {
         private var prefetchedItemIDs: [Int: Int64] = [:]
         private var thumbnailSide: Double = ThumbnailGridMetrics.filmstripSide
         private var snapshotRevision = 0
+        /// The sort change that the displayed order includes.
+        private var sortRevision = 0
         private var unavailableItemIDs: Set<Int64> = []
         private var accessibilityLabel = ""
         private var isApplyingScrollRestore = false
@@ -109,11 +111,17 @@ extension ThumbnailGridView {
                     prefetchedItemIDs.removeAll()
                     requestedItemIDs.removeAll()
                 }
+                let sortChanged = sortRevision != model.sortRevision
+                sortRevision = model.sortRevision
+                // `reloadData` forgets the collection view's selection, so it
+                // is always set again. Scrolling to it is only right after the
+                // user did something: a refresh must not undo their scrolling.
                 collectionView.reloadData()
                 resolveSelectionIndex()
                 applySelection(
                     to: collectionView,
                     reveal: !hasPendingRestore && selectedIndexPath != nil
+                        && (folderChanged || selectionChanged || sortChanged)
                 )
                 attemptPendingScrollRestore()
                 return
@@ -420,6 +428,9 @@ extension ThumbnailGridView {
                 if states[item.id] == nil {
                     requestThumbnail(item, priority: .visible)
                 }
+                if model.outdatedItemIDs.contains(itemID) {
+                    requestItems(for: [itemID])
+                }
             } else if unavailableItemIDs.contains(itemID) {
                 cell.configureUnavailable(itemID: itemID, thumbnailSide: thumbnailSide)
             } else {
@@ -451,6 +462,9 @@ extension ThumbnailGridView {
                 prefetchedItemIDs[indexPath.item] = itemID
                 if let item = itemsByID[itemID] {
                     requestThumbnail(item, priority: .prefetch)
+                    if model.outdatedItemIDs.contains(itemID) {
+                        missingIDs.append(itemID)
+                    }
                 } else if !unavailableItemIDs.contains(itemID) {
                     missingIDs.append(itemID)
                 }
