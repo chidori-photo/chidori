@@ -85,6 +85,21 @@ finish() {
   exit 0
 }
 
+# judge STATUS PART — goes on if the part passed. A part that got no build slot or
+# was stopped by its time limit (scripts/slot.sh) says nothing about the commit.
+judge() {
+  local reason
+  case $1 in
+    0) return ;;
+    75) reason="$2 got no build slot; run it again" ;;
+    124) reason="$2 took too long; run it again" ;;
+    *) finish failure "$2 failed" ;;
+  esac
+  post error "$reason"
+  echo "Local check for $sha: no result ($reason)" >&2
+  exit "$1"
+}
+
 # True when the commit changes only docs, compared with the ref $1.
 docs_only() {
   [[ "$(bash "$tmp/changed-paths.sh" "$1" "$sha")" == true ]]
@@ -96,12 +111,16 @@ if docs_only "$refs/base" && docs_only "$refs/main"; then
   result="docs only, no build"
 else
   # A missing ffmpeg must fail the video tests, never skip them.
-  (cd "$tree" && CHIDORI_REQUIRE_FFMPEG=1 just check) || finish failure "just check failed"
+  status=0
+  (cd "$tree" && CHIDORI_REQUIRE_FFMPEG=1 just check) || status=$?
+  judge "$status" "just check"
   result="just check passed with Xcode $(xcodebuild -version | awk '/^Build version/ { print $3 }')"
 fi
 
 if [[ "$labels" == *,behavior,* ]]; then
-  (cd "$tree" && bash "$slot" 900 bash "$tmp/red-first.sh" "$refs/base") || finish failure "red-first failed"
+  status=0
+  (cd "$tree" && bash "$slot" 900 bash "$tmp/red-first.sh" "$refs/base") || status=$?
+  judge "$status" "red-first"
   result="$result; red-first passed"
 fi
 
