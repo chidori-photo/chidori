@@ -1,0 +1,157 @@
+import Foundation
+import ChidoriDomain
+import ChidoriServices
+import Testing
+
+/// NAS reads that block their thread until the test releases them, like reads
+/// of a stalled NAS. Canceling the calling task doesn't end them.
+///
+/// Reads are numbered from 1 in the order they start. `block()` can also stand
+/// for any other call, such as a listing. A forgotten read ends by itself after
+/// 10 seconds, so that a failing test can't block the others forever.
+final class StalledReads: ImageDecoder, ContentHasher, @unchecked Sendable {
+    // A lock that can also wait: `wait` gives the lock up until another thread
+    // calls `broadcast`.
+    private let condition = NSCondition()
+    private let blocks: @Sendable (String) -> Bool
+    private var started = 0
+    private var ended = 0
+    private var blocked: Set<Int> = []
+    private var errors: [Int: any Error] = [:]
+    private var mostBlocked = 0
+    private var newReadsPass = false
+    private var paths: [String] = []
+
+    /// `blocks` chooses by path which photo and fingerprint reads block.
+    init(blocks: @escaping @Sendable (String) -> Bool = { _ in true }) {
+        self.blocks = blocks
+    }
+
+    var startedCount: Int { condition.withLock { started } }
+    var blockedCount: Int { condition.withLock { blocked.count } }
+    /// The most reads that were blocked at the same time so far.
+    var maxBlockedCount: Int { condition.withLock { mostBlocked } }
+    var allEnded: Bool { condition.withLock { ended == started } }
+    /// The files read so far.
+    var readPaths: [String] { condition.withLock { paths } }
+
+    func waitForRead(_ number: Int) async throws {
+        try await waitUntil { self.startedCount >= number }
+    }
+
+    func waitForBlocked(_ count: Int) async throws {
+        try await waitUntil { self.blockedCount == count }
+    }
+
+    /// Ends one blocked read, which then succeeds or throws `error`.
+    func release(_ number: Int, throwing error: (any Error)? = nil) {
+        condition.withLock {
+            errors[number] = error
+            blocked.remove(number)
+            condition.broadcast()
+        }
+    }
+
+    /// Ends the blocked read that started last.
+    func releaseNewest() {
+        if let newest = condition.withLock({ blocked.max() }) {
+            release(newest)
+        }
+    }
+
+    /// Stops blocking new reads. Those already blocked stay blocked.
+    func letNewReadsPass() {
+        condition.withLock { newReadsPass = true }
+    }
+
+    /// Ends every blocked read and stops blocking new ones.
+    func open() {
+        condition.withLock {
+            newReadsPass = true
+            blocked.removeAll()
+            condition.broadcast()
+        }
+    }
+
+    func block() throws {
+        condition.lock()
+        defer {
+            ended += 1
+            condition.unlock()
+        }
+        started += 1
+        guard !newReadsPass else {
+            return
+        }
+        let number = started
+        blocked.insert(number)
+        mostBlocked = max(mostBlocked, blocked.count)
+        let end = Date(timeIntervalSinceNow: 10)
+        while blocked.contains(number), condition.wait(until: end) {}
+        blocked.remove(number)
+        if let error = errors.removeValue(forKey: number) {
+            throw error
+        }
+    }
+
+    private func read(_ path: String) throws {
+        condition.withLock { paths.append(path) }
+        if blocks(path) {
+            try block()
+        }
+    }
+
+    /// The width depends on the name, so a test notices swapped results.
+    func photoMetadata(atPath path: String) throws -> PhotoMetadata {
+        try read(path)
+        if path.hasSuffix("broken.jpg") {
+            throw ImageDecodingError.unreadable
+        }
+        let width = path.utf8.reduce(1) { $0 + Int($1) }
+        return try PhotoMetadata(captureDate: 100, width: width, height: 50, orientation: .up)
+    }
+
+    func videoMetadata(atPath path: String) throws -> VideoMetadata {
+        throw ImageDecodingError.unreadable
+    }
+
+    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
+        try read(path)
+        return try fingerprint("a")
+    }
+}
+
+/// Lets a test decide when the time limit of the reads in progress passes.
+final class ManualTimeLimit: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting: [@Sendable () -> Void] = []
+
+    func schedule(_ action: @escaping @Sendable () -> Void) {
+        lock.withLock { waiting.append(action) }
+    }
+
+    /// Ends the time limit of every read that has started or is waiting. Reads
+    /// that start later get a new one.
+    func pass() {
+        let actions = lock.withLock {
+            defer { waiting.removeAll() }
+            return waiting
+        }
+        for action in actions {
+            action()
+        }
+    }
+}
+
+struct WaitTimedOut: Error {}
+
+/// Returns once `condition` is true, and throws if that takes far too long.
+func waitUntil(_ condition: @escaping @Sendable () -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(20)
+    while !condition() {
+        guard ContinuousClock.now < deadline else {
+            throw WaitTimedOut()
+        }
+        try await Task.sleep(for: .milliseconds(2))
+    }
+}

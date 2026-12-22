@@ -131,6 +131,7 @@ struct AppEnvironment: Sendable {
         mountResolver: any VolumeMountResolver = SystemVolumeMountResolver(),
         connection: (any VolumeConnection)? = nil,
         contentHasher: any ContentHasher = FileContentHasher(),
+        indexingReader: NASReader = NASReader(),
         clock: any CatalogClock = SystemCatalogClock(),
         folderLocationResolver: any FolderLocationResolver = SystemFolderLocationResolver(),
         randomSeed: UInt64 = UInt64.random(in: UInt64.min...UInt64.max),
@@ -174,7 +175,8 @@ struct AppEnvironment: Sendable {
             connection: connection ?? SystemVolumeConnection(mountResolver: mountResolver),
             contentHasher: contentHasher,
             clock: clock,
-            randomSeed: randomSeed
+            randomSeed: randomSeed,
+            reader: indexingReader
         )
         let budget: ThumbnailCacheBudget
         do {

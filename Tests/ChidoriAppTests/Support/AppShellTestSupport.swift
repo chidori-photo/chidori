@@ -10,6 +10,12 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
     private var failures: [String: FileSystemError] = [:]
     private var calls: [String] = []
     private var onMainThread = false
+    private var beforeListing: (@Sendable (String) -> Void)?
+
+    /// Runs `action` at the start of every listing, with its path.
+    func setBeforeListing(_ action: @escaping @Sendable (String) -> Void) {
+        lock.withLock { beforeListing = action }
+    }
 
     init(_ listing: [String: [FileEntry]]) {
         self.listing = listing
@@ -29,6 +35,7 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
     }
 
     func listDirectory(atPath path: String) throws -> [FileEntry] {
+        lock.withLock { beforeListing }?(path)
         lock.lock()
         defer { lock.unlock() }
         calls.append(path)

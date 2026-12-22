@@ -1,0 +1,331 @@
+// Covers stalled reads, time limits and Pause in
+// features/indexing/nas-outages.feature.
+import Testing
+import ChidoriDomain
+@testable import ChidoriServices
+@testable import ChidoriPersistence
+
+/// The call that is blocked when the user pauses.
+enum BlockedCall: CaseIterable, Sendable {
+    case mountLookup
+    case listing
+    case metadata
+}
+
+// The time limit only ends a test that would otherwise wait forever.
+@Suite(.timeLimit(.minutes(1)))
+struct StalledReadTests {
+    private let catalog: TestCatalog
+    private let fileSystem = TestFileSystem()
+    private let connection = FakeVolumeConnection(
+        mountResolver: SwitchableMountResolver(path: testMountPath)
+    )
+    private let timeLimit = ManualTimeLimit()
+
+    init() throws {
+        catalog = try makeCatalog()
+    }
+
+    // MARK: - Pause
+
+    @Test(arguments: BlockedCall.allCases)
+    func pauseTakesEffectWhileTheCallIsStillBlocked(call: BlockedCall) async throws {
+        let stall = StalledReads(blocks: { _ in call == .metadata })
+        defer { stall.open() }
+        fileSystem.set(absolute("Library"), [file("a.jpg")])
+        switch call {
+        case .mountLookup: connection.setBeforeMountLookup { try? stall.block() }
+        case .listing: fileSystem.setBeforeListing { _ in try? stall.block() }
+        case .metadata: break
+        }
+        let indexer = makeIndexer(decoder: stall)
+        let job = try queueEverything(catalog)
+
+        let run = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(1)
+        run.cancel()
+        await #expect(throws: CancellationError.self) { try await run.value }
+        #expect(stall.blockedCount == 1)
+        #expect(try catalog.database.activeIndexJob()?.status
+            == (call == .mountLookup ? .queued : .interrupted))
+
+        // Everything else works while that call is still blocked.
+        stall.letNewReadsPass()
+        #expect(try await indexer.runNextJob()?.jobID == job.id)
+        _ = try await indexer.rescanFolder(catalog.root.id)
+        #expect(stall.blockedCount == 1)
+        #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).map(\.kind) == [.photo])
+
+        // Its late result changes nothing, not even for a job started since.
+        fileSystem.set(absolute("Library"), [file("a.jpg"), file("b.jpg")])
+        let newJob = try queueEverything(catalog)
+        let before = try CatalogState(catalog.database)
+        stall.open()
+        try await waitUntil { stall.allEnded }
+        #expect(try CatalogState(catalog.database) == before)
+        #expect(try await indexer.runNextJob()?.jobID == newJob.id)
+        #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).count == 2)
+    }
+
+    @Test func stuckReadsStayWithinTheirLimitOverSeveralPauses() async throws {
+        let stall = StalledReads()
+        defer { stall.open() }
+        fileSystem.set(absolute("Library"), (0..<10).map { file("\($0).jpg") })
+        let indexer = makeIndexer(decoder: stall, maxReads: 2, maxThreads: 5)
+        let job = try queueEverything(catalog)
+
+        for round in 1...4 {
+            let run = Task { try await indexer.runNextJob() }
+            try await stall.waitForBlocked(min(round * 2, 5))
+            run.cancel()
+            await #expect(throws: CancellationError.self) { try await run.value }
+        }
+        #expect(stall.maxBlockedCount == 5)
+
+        stall.open()
+        #expect(try await indexer.runNextJob()?.jobID == job.id)
+        #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).count == 10)
+    }
+
+    // MARK: - Sixteen reads at once
+
+    @Test func nextReadStartsAsSoonAsOneOfSixteenEnds() async throws {
+        let stall = StalledReads()
+        defer { stall.open() }
+        fileSystem.set(absolute("Library"), (0..<20).map { file("\($0).jpg") })
+        // The reader the app uses, with its default limits.
+        let indexer = ChidoriServicesTests.makeIndexer(
+            catalog: catalog,
+            fileSystem: fileSystem,
+            decoder: stall,
+            connection: connection,
+            reader: NASReader()
+        )
+        _ = try queueEverything(catalog)
+        let run = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(16)
+        stall.release(5)
+        try await stall.waitForRead(17)
+        try await stall.waitForBlocked(16)
+
+        stall.open()
+        #expect(try await run.value?.indexedMediaCount == 20)
+        #expect(stall.maxBlockedCount == 16)
+    }
+
+    /// Also covers files that can't be decoded: the connection check they need
+    /// must not change the random keys.
+    @Test func orderAndRandomKeysDoNotDependOnWhichReadEndsFirst() async throws {
+        let names = (0..<40).map { $0 % 7 == 3 ? "\($0)-broken.jpg" : "\($0).jpg" }
+
+        func run(maxReads: Int) async throws -> ([MediaItem], [Int]) {
+            let catalog = try makeCatalog()
+            fileSystem.set(absolute("Library"), names.map { file($0) })
+            _ = try queueEverything(catalog)
+            let stall = StalledReads()
+            defer { stall.open() }
+            let indexer = ChidoriServicesTests.makeIndexer(
+                catalog: catalog,
+                fileSystem: fileSystem,
+                decoder: stall,
+                batchSize: 15,
+                reader: NASReader(maxReads: maxReads)
+            )
+            let run = Task { try await indexer.runNextJob() }
+            for left in (1...names.count).reversed() {
+                try await stall.waitForBlocked(min(maxReads, left))
+                stall.releaseNewest()
+            }
+            _ = try await run.value
+            return (
+                try catalog.database.mediaItems(inFolder: catalog.root.id),
+                catalog.writer.batchSizes
+            )
+        }
+
+        let oneByOne = try await run(maxReads: 1)
+        let sixteen = try await run(maxReads: 16)
+        #expect(oneByOne.0.count == 40)
+        #expect(oneByOne.1 == [15, 15, 10])
+        #expect(sixteen.0 == oneByOne.0)
+        #expect(sixteen.1 == oneByOne.1)
+    }
+
+    // MARK: - The time limit
+
+    @Test func oneSlowFileIsUnsupportedAndIndexingContinues() async throws {
+        let stall = StalledReads(blocks: { $0.hasSuffix("slow.jpg") })
+        defer { stall.open() }
+        try addFolders(["A", "B"])
+        fileSystem.set(absolute("Library/A"), [file("1.jpg"), file("slow.jpg"), file("z.jpg")])
+        let reader = makeReader()
+        let indexer = makeIndexer(decoder: stall, reader: reader)
+        let job = try queueEverything(catalog)
+
+        let run = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(1)
+        try await waitUntil { reader.runningCount == 1 }
+        timeLimit.pass()
+
+        #expect(try await run.value?.jobID == job.id)
+        #expect(stall.blockedCount == 1)
+        let items = try catalog.database.mediaItems(inFolder: folder("A").id)
+        #expect(items.map(\.displayName) == ["1.jpg", "slow.jpg", "z.jpg"])
+        #expect(items.map(\.kind) == [.photo, .unsupported, .photo])
+        #expect(try catalog.database.folders().allSatisfy { $0.indexState == .indexed })
+    }
+
+    @Test func oneSlowFolderIsShownAsTooSlowAndIndexingContinues() async throws {
+        let stall = StalledReads(blocks: { _ in false })
+        defer { stall.open() }
+        try addFolders(["A", "B", "C"])
+        fileSystem.setBeforeListing { path in
+            if path.hasSuffix("/B") {
+                try? stall.block()
+            }
+        }
+        let indexer = makeIndexer(decoder: stall)
+        let job = try queueEverything(catalog)
+
+        let run = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(1)
+        timeLimit.pass()
+
+        #expect(try await run.value?.jobID == job.id)
+        #expect(stall.blockedCount == 1)
+        #expect(try folder("B").failure == .timedOut)
+        #expect(try folder("B").indexState == .notIndexed)
+        #expect(try folder("A").indexState == .indexed)
+        #expect(try folder("C").indexState == .indexed)
+        #expect(try jobStatus(catalog.database, id: job.id) == "completed")
+    }
+
+    /// `B` is stalled: either its listing, or the metadata of its 40 photos.
+    @Test(arguments: [BlockedCall.listing, .metadata])
+    func stalledVolumeIsADisconnectAndNoMoreReadsStart(call: BlockedCall) async throws {
+        let stall = StalledReads(blocks: { call == .metadata && $0.contains("/B/") })
+        defer { stall.open() }
+        try addFolders(["A", "B", "C"])
+        fileSystem.set(absolute("Library/B"), (0..<40).map { file("\($0).jpg") })
+        if call == .listing {
+            fileSystem.setBeforeListing { path in
+                if path.hasSuffix("/B") {
+                    try? stall.block()
+                }
+            }
+        }
+        connection.setBeforeRead { try? stall.block() }
+        let indexer = makeIndexer(decoder: stall)
+        _ = try queueEverything(catalog)
+
+        let run = Task { try await indexer.runNextJob() }
+        let blocked = call == .listing ? 1 : 16
+        try await stall.waitForBlocked(blocked)
+        timeLimit.pass()
+        // The connection check reads a known file, which is stalled as well.
+        try await stall.waitForBlocked(blocked + 1)
+        timeLimit.pass()
+
+        let folderB = try folder("B")
+        await #expect(throws: IndexingError.volumeDisconnected(folderID: folderB.id)) {
+            try await run.value
+        }
+        #expect(stall.startedCount == blocked + 1)
+        #expect(stall.blockedCount == blocked + 1)
+        #expect(try catalog.database.activeIndexJob()?.status == .interrupted)
+        #expect(try catalog.database.folders().allSatisfy { $0.failure == nil })
+        #expect(try catalog.database.mediaItems(inFolder: folderB.id).isEmpty)
+        #expect(try folder("A").indexState == .indexed)
+    }
+
+    @Test func mountLookupThatNeverAnswersIsADisconnect() async throws {
+        let stall = StalledReads()
+        defer { stall.open() }
+        connection.setBeforeMountLookup { try? stall.block() }
+        let indexer = makeIndexer(decoder: stall)
+        _ = try queueEverything(catalog)
+
+        let run = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(1)
+        timeLimit.pass()
+
+        await #expect(throws: IndexingError.volumeDisconnected(folderID: catalog.root.id)) {
+            try await run.value
+        }
+        #expect(try catalog.database.activeIndexJob()?.status == .queued)
+    }
+
+    // MARK: - Rescans
+
+    @Test(arguments: [UncachedReadResult.succeeded, .failed])
+    func slowFingerprintCountsAgainstItsFileOnlyWhileTheNASAnswers(
+        check: UncachedReadResult
+    ) async throws {
+        try addFolders(["A", "B"])
+        _ = try queueEverything(catalog)
+        _ = try await makeIndexer(decoder: TestDecoder()).runNextJob()
+        let folderA = try folder("A")
+        fileSystem.set(absolute("Library/A"), [file("photo.jpg"), file("slow.jpg")])
+        connection.setResult(check)
+        let stall = StalledReads(blocks: { $0.hasSuffix("slow.jpg") })
+        defer { stall.open() }
+        let indexer = makeIndexer(decoder: TestDecoder(), hasher: stall)
+
+        let rescan = Task { try await indexer.rescanFolder(folderA.id, policy: .scheduled) }
+        try await stall.waitForBlocked(1)
+        timeLimit.pass()
+
+        if check == .succeeded {
+            #expect(try await rescan.value.addedItemCount == 1)
+            let items = try catalog.database.mediaItems(inFolder: folderA.id)
+            #expect(items.map(\.displayName) == ["photo.jpg", "slow.jpg"])
+            #expect(items.map { $0.contentFingerprint == nil } == [false, true])
+            #expect(items.map(\.isProvisional) == [false, true])
+        } else {
+            await #expect(throws: IndexingError.volumeDisconnected(folderID: folderA.id)) {
+                try await rescan.value
+            }
+        }
+        #expect(stall.blockedCount == 1)
+    }
+
+    // MARK: - Helpers
+
+    private func makeReader(maxReads: Int = 16, maxThreads: Int = 64) -> NASReader {
+        NASReader(
+            maxReads: maxReads,
+            maxThreads: maxThreads,
+            afterTimeLimit: { [timeLimit] in timeLimit.schedule($0) }
+        )
+    }
+
+    /// An indexer whose reads pass their time limit only when the test says so.
+    private func makeIndexer(
+        decoder: any ImageDecoder,
+        hasher: any ContentHasher = NoopContentHasher(),
+        maxReads: Int = 16,
+        maxThreads: Int = 64,
+        reader: NASReader? = nil
+    ) -> CatalogIndexer {
+        ChidoriServicesTests.makeIndexer(
+            catalog: catalog,
+            fileSystem: fileSystem,
+            decoder: decoder,
+            connection: connection,
+            contentHasher: hasher,
+            reader: reader ?? makeReader(maxReads: maxReads, maxThreads: maxThreads)
+        )
+    }
+
+    /// Puts folders with one photo each below Library on the NAS.
+    private func addFolders(_ names: [String]) throws {
+        fileSystem.set(absolute("Library"), names.map { directory($0) })
+        for name in names {
+            fileSystem.set(absolute("Library/" + name), [file("photo.jpg")])
+        }
+    }
+
+    private func folder(_ name: String) throws -> Folder {
+        try #require(try catalog.database.folders().first { $0.displayName == name })
+    }
+}

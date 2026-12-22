@@ -19,7 +19,7 @@ enum LateRead: CaseIterable, Sendable {
 }
 
 /// Everything a late run could change, compared before and after it ends.
-private struct CatalogState: Equatable {
+struct CatalogState: Equatable {
     let folders: [Folder]
     let items: [MediaItem]
     let job: IndexJob?

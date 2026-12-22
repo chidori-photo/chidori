@@ -108,7 +108,8 @@ public actor CatalogIndexer {
         clock: any CatalogClock,
         randomSeed: UInt64,
         batchSize: Int = 200,
-        metadataConcurrency: Int = 8
+        metadataConcurrency: Int = 8,
+        reader: NASReader = NASReader()
     ) {
         self.store = store
         self.writer = writer

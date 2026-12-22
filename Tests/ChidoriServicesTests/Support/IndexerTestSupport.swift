@@ -47,6 +47,8 @@ final class FakeVolumeConnection: VolumeConnection, @unchecked Sendable {
     private var defaultResult = UncachedReadResult.succeeded
     private var results: [String: UncachedReadResult] = [:]
     private var paths: [String] = []
+    private var beforeMountLookup: (@Sendable () -> Void)?
+    private var beforeRead: (@Sendable () -> Void)?
 
     init(mountResolver: any VolumeMountResolver) {
         self.mountResolver = mountResolver
@@ -54,6 +56,16 @@ final class FakeVolumeConnection: VolumeConnection, @unchecked Sendable {
 
     /// The files read by connection checks so far.
     var readPaths: [String] { lock.withLock { paths } }
+
+    /// Runs `action` at the start of every mount lookup, for example to block it.
+    func setBeforeMountLookup(_ action: @escaping @Sendable () -> Void) {
+        lock.withLock { beforeMountLookup = action }
+    }
+
+    /// Runs `action` at the start of every read of a known file.
+    func setBeforeRead(_ action: @escaping @Sendable () -> Void) {
+        lock.withLock { beforeRead = action }
+    }
 
     /// Gives the volume a new mount, as after a disconnect that is over.
     func remount() {
@@ -71,15 +83,15 @@ final class FakeVolumeConnection: VolumeConnection, @unchecked Sendable {
         }
     }
 
-    func currentMount(of volume: Volume) async throws -> VolumeMount? {
-        try Task.checkCancellation()
+    func currentMount(of volume: Volume) -> VolumeMount? {
+        lock.withLock { beforeMountLookup }?()
         return mountResolver.mountPath(for: volume).map { path in
             VolumeMount(path: path, sessionID: lock.withLock { sessionID })
         }
     }
 
-    func readFirstBytes(atPath path: String) async throws -> UncachedReadResult {
-        try Task.checkCancellation()
+    func readFirstBytes(atPath path: String) -> UncachedReadResult {
+        lock.withLock { beforeRead }?()
         return lock.withLock {
             paths.append(path)
             return results[path] ?? defaultResult
@@ -592,7 +604,9 @@ func makeIndexer(
     connection: (any VolumeConnection)? = nil,
     mountPath: String? = nil,
     batchSize: Int = 200,
-    metadataConcurrency: Int = 1
+    metadataConcurrency: Int = 1,
+    contentHasher: any ContentHasher = NoopContentHasher(),
+    reader: NASReader? = nil
 ) -> CatalogIndexer {
     let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? TestMountResolver(
         paths: [catalog.identity.canonicalKey: mountPath ?? testMountPath]
@@ -604,11 +618,12 @@ func makeIndexer(
         decoder: decoder,
         mountResolver: resolvedMountResolver,
         connection: connection ?? FakeVolumeConnection(mountResolver: resolvedMountResolver),
-        contentHasher: NoopContentHasher(),
+        contentHasher: contentHasher,
         clock: FixedClock(value: 5_000),
         randomSeed: 7,
         batchSize: batchSize,
-        metadataConcurrency: metadataConcurrency
+        metadataConcurrency: reader == nil ? metadataConcurrency : 8,
+        reader: reader ?? NASReader()
     )
 }
 

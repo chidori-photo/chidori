@@ -76,3 +76,30 @@ Feature: Folder rescan for external changes
     When I rescan it
     Then it fails as volume unavailable and the folder is marked stale without losing items
     And case-only path collisions fail as path collisions and mark the folder stale
+
+  @services
+  Scenario: A photo that couldn't be read is tried again
+    Given a photo shown as an unsupported file because reading it failed once
+    When it can be read again and a scheduled rescan runs
+    Then it is shown as a photo with its details
+    And it keeps its place in the random order and its date added
+
+  @services
+  Scenario: A damaged photo stays visible without slowing down browsing
+    Given a damaged photo shown as an unsupported file
+    When I open its folder
+    Then the photo isn't read again
+    When a scheduled rescan runs
+    Then it is read once and still shown as an unsupported file
+
+  @services
+  Scenario Outline: One damaged file isn't a disconnect
+    Given a file whose content can't be read
+    And the NAS <answers>
+    When a scheduled rescan runs
+    Then <result>
+
+    Examples:
+      | answers        | result                                          |
+      | still answers  | the rescan finishes and updates the other files |
+      | doesn't answer | I see that the volume disconnected              |
