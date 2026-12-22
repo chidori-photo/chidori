@@ -117,6 +117,8 @@ The key and its library-wide index stay for the connection check (decision 0016)
 
 Showing the photos of all subfolders is offered with random order only. Filename and date order across folders would need their own rules and indexes, and nobody has asked for them.
 
+A preset saves this choice too, because balancing folders only makes sense with subfolders. If they are off, all photos are in one group and the result is like a uniform shuffle. The settings say so, but neither forbid it nor turn subfolders on by themselves.
+
 ## What this gives up
 
 - **A date or label changed while a view is open** doesn't move the item until the view is opened again.

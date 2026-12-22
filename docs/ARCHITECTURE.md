@@ -248,7 +248,9 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Shuffle strategy | (Being built) How a population is put in random order: uniform, stratified, weighted, distributed or hierarchical (decision [0019](decisions/0019-shuffle-strategies.md)). |
 | Grouping criterion | (Being built) What a shuffle balances, such as folder, capture year, color label or kind. |
 | Stratum | (Being built) The items of a population that share one value of the grouping criterion. Called a group in the app. |
-| Shuffle configuration | (Being built) A strategy with its criterion and settings. A saved one with a name is a shuffle preset. |
+| Shuffle configuration | (Being built) A strategy with its criterion and options. |
+| Shuffle settings | (Being built) What the user chose for the whole app: a shuffle configuration, and whether photos of subfolders are included. |
+| Shuffle preset | (Being built) Shuffle settings with a name: one that comes with chidori, or one the user saved. The seed isn't part of it. |
 | Shuffle seed | (Being built) The number that makes a shuffle repeatable. Each folder has its own: a stored one after a reshuffle, or else one derived from its ID. |
 | Ordering session | (Being built) One established random order with its population, configuration and seed. It lasts until the user or a listed event replaces it. |
 | Random key | A deterministic 63-bit non-negative SplitMix64 key stored per item for stable random order (`ORDER BY random_key, id`); reshuffle regenerates the current result set. |
