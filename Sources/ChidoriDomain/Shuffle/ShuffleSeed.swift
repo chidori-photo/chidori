@@ -1,0 +1,43 @@
+/// The number a shuffle starts from. The same photos, configuration and seed
+/// always give the same order; another seed gives another one.
+///
+/// `RawRepresentable` with `Codable` saves it as the plain number.
+public struct ShuffleSeed: RawRepresentable, Hashable, Codable, Sendable {
+    public let rawValue: UInt64
+
+    public init(rawValue: UInt64) {
+        self.rawValue = rawValue
+    }
+
+    /// What random numbers are used for besides the order itself. Each purpose
+    /// has numbers of its own, so one can't echo in another.
+    enum Purpose: UInt64 {
+        /// Shuffling photos that arrived while a view is open.
+        case arrivals = 1
+        /// Choosing one of several groups for an item.
+        case groupChoice = 2
+    }
+
+    /// The random numbers for the order itself.
+    var generator: SplitMix64 {
+        SplitMix64(seed: rawValue)
+    }
+
+    /// Random numbers for another purpose. `itemID` tells apart the many times
+    /// that a purpose needs its own numbers.
+    func generator(for purpose: Purpose, itemID: Int64) -> SplitMix64 {
+        // Each step scrambles the seed together with one more value.
+        var scrambled = SplitMix64(seed: rawValue).firstNumber
+        scrambled = SplitMix64(seed: scrambled ^ purpose.rawValue).firstNumber
+        // `bitPattern` keeps the 64 bits as they are, so no ID can overflow.
+        scrambled = SplitMix64(seed: scrambled ^ UInt64(bitPattern: itemID)).firstNumber
+        return SplitMix64(seed: scrambled)
+    }
+}
+
+private extension SplitMix64 {
+    var firstNumber: UInt64 {
+        var copy = self
+        return copy.next()
+    }
+}
