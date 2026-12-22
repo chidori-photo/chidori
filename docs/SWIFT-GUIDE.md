@@ -230,7 +230,7 @@ Xcode's canvas renders a SwiftUI view from a `#Preview` macro without running th
 #endif
 ```
 
-- `#Preview("Name") { ... }` is a free-standing Swift macro that expands to preview-registration code; it compiles into debug builds on macOS 14+, so `just build` and `just test` type-check every preview. Wrap previews in `#if DEBUG` so release builds contain no preview registration.
+- `#Preview("Name") { ... }` is a free-standing Swift macro that expands to preview-registration code; it compiles into debug builds, so `just build` and `just test` type-check every preview. Wrap previews in `#if DEBUG` so release builds contain no preview registration.
 - Put synthetic fixtures in `Sources/ChidoriApp/PreviewSupport/` behind `#if DEBUG`: sample folders, media items, metadata, coverage, thumbnails and a preview `AppModel`. Never use a real catalog path, mounted volume, NAS data, standard `UserDefaults` or the default thumbnail cache in a preview.
 - A preview must be self-contained: do not call `AppModel.start()`, start rescan loops or open real services. Set `hasStarted = true` on a fixture model so `AppShellView`'s `.task` is a no-op, and provide preloaded `ThumbnailState.loaded` data or no items so no background reads start; prefer previewing stable internal subviews (for example `FolderContentsView`, `LibraryFolderListView`, `LibraryWorkspaceView`) when a parent view owns long-lived tasks.
 - Add one named preview per meaningful state a view can render (ready/empty/partial/error/not indexed/stale/labeled) instead of one "everything works" preview. Use `@Previewable @State` only for preview-local interactive state.
