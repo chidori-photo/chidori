@@ -33,6 +33,14 @@ public struct AppShellView: View {
         .onChange(of: model.indexingError) { _, error in
             announce(error?.userMessage)
         }
+        .onChange(of: model.isIndexing) { _, isIndexing in
+            announce(LibrarySummaryText.indexingAnnouncement(
+                isIndexing: isIndexing,
+                finished: model.finishedIndexing,
+                hasError: model.indexingError != nil,
+                job: model.currentSnapshot?.coverage?.activeJob?.status
+            ))
+        }
         .onChange(of: failedFolderCount) { old, new in
             if new > old {
                 announce(LibrarySummaryText.failedFoldersText(count: new))
@@ -151,6 +159,56 @@ enum LibrarySummaryText {
 
     static func coverageDetails(_ coverage: IndexCoverage) -> String {
         "Indexed \(coverage.indexedFolderCount) · Indexing \(coverage.indexingFolderCount) · Stale \(coverage.staleFolderCount) · Not indexed \(coverage.notIndexedFolderCount) · Remaining \(coverage.remainingFolderCount)"
+    }
+
+    /// A resumed job counts only what an earlier run left.
+    static func progressText(_ progress: IndexProgress) -> String {
+        let start = progress.isResumed ? "Indexing the rest" : "Indexing"
+        return "\(start): \(progress.finishedFolderCount.formatted()) of "
+            + "\(foldersText(progress.foundFolderCount)) done, "
+            + "\(mediaText(progress.mediaCount)) so far"
+    }
+
+    static func finishedText(_ report: IndexingReport) -> String {
+        let media = report.photoAndVideoCount == 0
+            ? "without photos or videos"
+            : "with \(mediaText(report.photoAndVideoCount))"
+        let start = report.isResumed ? "Indexing is done. Since you resumed" : "Indexing is done"
+        return "\(start): \(foldersText(report.processedFolderCount)) \(media)."
+    }
+
+    /// `formatted()` groups digits the way this Mac's region does.
+    private static func foldersText(_ count: Int) -> String {
+        count == 1 ? "1 folder" : "\(count.formatted()) folders"
+    }
+
+    private static func mediaText(_ count: Int) -> String {
+        count == 1 ? "1 photo or video" : "\(count.formatted()) photos and videos"
+    }
+
+    /// What VoiceOver says when indexing starts or ends, or nil for nothing.
+    /// `job` is the job that is left after indexing ended.
+    static func indexingAnnouncement(
+        isIndexing: Bool,
+        finished: IndexingReport?,
+        hasError: Bool,
+        job: IndexJobStatus?
+    ) -> String? {
+        if isIndexing {
+            return "Indexing started"
+        }
+        if let finished {
+            return finishedText(finished)
+        }
+        // Errors have their own announcement.
+        guard !hasError else {
+            return nil
+        }
+        switch job {
+        case .interrupted: return "Indexing paused"
+        case .queued: return "Indexing queued"
+        case .running, .completed, nil: return nil
+        }
     }
 
     /// Shown instead of the contents of a folder that isn't indexed.

@@ -322,12 +322,13 @@ private func makeIndexedFolderEnvironment(
     let scheduler = Task { await model.runScheduledRescans() }
     defer { scheduler.cancel() }
 
-    // Wait until the first due tick has been attempted while offline.
-    await waitUntil { model.scheduledRescanAttempts > 0 }
-    #expect(model.scheduledRescanAttempts > 0)
+    // Ten attempts while offline take ten seconds without the short retries,
+    // twice as long as `waitUntil` waits.
+    await waitUntil { model.scheduledRescanAttempts >= 10 }
+    #expect(model.scheduledRescanAttempts >= 10)
     #expect(hasher.calls == 0)
     mountResolver.setPath("/Volumes/Test")
-    await waitUntil(timeout: .milliseconds(400)) { hasher.calls > 0 }
+    await waitUntil { hasher.calls > 0 }
     #expect(hasher.calls > 0)
     #expect(model.rescanError == nil)
     scheduler.cancel()

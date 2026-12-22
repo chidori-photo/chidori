@@ -1,0 +1,94 @@
+// Covers the job's progress in features/indexing/indexing-flow.feature.
+import Testing
+import ChidoriDomain
+@testable import ChidoriServices
+@testable import ChidoriPersistence
+
+// The time limit only ends a test that would otherwise wait forever.
+@Suite(.timeLimit(.minutes(1)))
+struct IndexProgressTests {
+    private let catalog: TestCatalog
+    private let fileSystem = TestFileSystem()
+
+    init() throws {
+        catalog = try makeCatalog()
+    }
+
+    @Test func progressGrowsInsideAFolderAndWithNewFolders() async throws {
+        fileSystem.set(absolute("Library"), [
+            directory("Trip"), file("a.jpg"), file("b.jpg"), file("notes.txt"), file("z.jpg"),
+        ])
+        fileSystem.set(absolute("Library/Trip"), [file("c.jpg")])
+        // Only the last photo of the root and the one in Trip wait.
+        let stall = StalledReads(blocks: { $0.hasSuffix("z.jpg") || $0.hasSuffix("c.jpg") })
+        defer { stall.open() }
+        let indexer = makeIndexer(
+            catalog: catalog, fileSystem: fileSystem, decoder: stall, batchSize: 1
+        )
+        _ = try queueEverything(catalog)
+        #expect(indexer.progress == nil)
+
+        let run = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(1)
+        try await untilProgress(of: indexer, is: IndexProgress(
+            finishedFolderCount: 0, foundFolderCount: 1, mediaCount: 2
+        ))
+        stall.release(1)
+        try await stall.waitForRead(2)
+        try await untilProgress(of: indexer, is: IndexProgress(
+            finishedFolderCount: 1, foundFolderCount: 2, mediaCount: 3
+        ))
+        stall.open()
+        let report = try #require(try await run.value)
+        #expect(report.processedFolderCount == 2)
+        #expect(report.photoAndVideoCount == 4)
+        #expect(report.indexedMediaCount == 5)
+        #expect(!report.isResumed)
+        #expect(indexer.progress == nil)
+    }
+
+    @Test func aFolderThatCannotBeReadCountsAsDone() async throws {
+        fileSystem.set(absolute("Library"), [directory("Bad"), directory("Good")])
+        fileSystem.fail(absolute("Library/Bad"), .permissionDenied)
+        fileSystem.set(absolute("Library/Good"), [file("c.jpg")])
+        let stall = StalledReads()
+        defer { stall.open() }
+        let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: stall)
+        _ = try queueEverything(catalog)
+
+        let run = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(1)
+        #expect(indexer.progress == IndexProgress(
+            finishedFolderCount: 2, foundFolderCount: 3, mediaCount: 0
+        ))
+        stall.open()
+        #expect(try await run.value?.processedFolderCount == 2)
+    }
+
+    @Test func aPausedJobHasNoProgress() async throws {
+        fileSystem.set(absolute("Library"), [file("a.jpg")])
+        let stall = StalledReads()
+        defer { stall.open() }
+        let indexer = makeIndexer(catalog: catalog, fileSystem: fileSystem, decoder: stall)
+        _ = try queueEverything(catalog)
+
+        let run = Task { try await indexer.runNextJob() }
+        try await stall.waitForBlocked(1)
+        #expect(indexer.progress != nil)
+        run.cancel()
+        await #expect(throws: CancellationError.self) { try await run.value }
+        #expect(indexer.progress == nil)
+
+        stall.letNewReadsPass()
+        #expect(try await indexer.runNextJob()?.isResumed == true)
+    }
+
+    /// Storing a read file happens a moment after its read ended.
+    private func untilProgress(of indexer: CatalogIndexer, is expected: IndexProgress) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while indexer.progress != expected, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(indexer.progress == expected)
+    }
+}

@@ -56,6 +56,65 @@ private func status(
     #expect(paused.text == "Partial coverage: 2 of 3 folders indexed, indexing paused")
 }
 
+@Test func runningStatusCountsTheJobInsteadOfTheLibrary() throws {
+    let running = LibraryStatus(
+        coverage: try coverage(indexed: 2, notIndexed: 900, job: .running),
+        volume: .available,
+        isIndexing: true,
+        isRescanning: false,
+        progress: IndexProgress(finishedFolderCount: 12, foundFolderCount: 40, mediaCount: 8_200)
+    )
+    #expect(running.text == "Indexing: 12 of 40 folders done, \(8_200.formatted()) photos and videos so far")
+    #expect(running.controls == [.pause])
+
+    #expect(LibrarySummaryText.progressText(IndexProgress(
+        finishedFolderCount: 0, foundFolderCount: 1, mediaCount: 1, isResumed: true
+    )) == "Indexing the rest: 0 of 1 folder done, 1 photo or video so far")
+}
+
+private func report(_ folders: Int, _ media: Int, isResumed: Bool = false) -> IndexingReport {
+    IndexingReport(
+        jobID: 1,
+        processedFolderCount: folders,
+        // Unsupported files must not be counted as photos.
+        indexedMediaCount: media + 90,
+        photoAndVideoCount: media,
+        isResumed: isResumed
+    )
+}
+
+@Test func onlyTheRightEndIsAnnounced() {
+    func announcement(
+        _ isIndexing: Bool,
+        finished: IndexingReport? = nil,
+        hasError: Bool = false,
+        job: IndexJobStatus? = nil
+    ) -> String? {
+        LibrarySummaryText.indexingAnnouncement(
+            isIndexing: isIndexing, finished: finished, hasError: hasError, job: job
+        )
+    }
+    #expect(announcement(true) == "Indexing started")
+    #expect(announcement(false, finished: report(2, 5))
+        == LibrarySummaryText.finishedText(report(2, 5)))
+    #expect(announcement(false, job: .interrupted) == "Indexing paused")
+    #expect(announcement(false, job: .queued) == "Indexing queued")
+    #expect(announcement(false, hasError: true, job: .interrupted) == nil)
+    #expect(announcement(false) == nil)
+}
+
+@Test func finishedTextNamesWhatWasIndexed() {
+    func text(_ folders: Int, _ media: Int) -> String {
+        LibrarySummaryText.finishedText(report(folders, media))
+    }
+    #expect(LibrarySummaryText.finishedText(report(10, 8, isResumed: true))
+        == "Indexing is done. Since you resumed: 10 folders with 8 photos and videos.")
+    #expect(text(40, 52_310)
+        == "Indexing is done: 40 folders with \(52_310.formatted()) photos and videos.")
+    #expect(text(1, 1) == "Indexing is done: 1 folder with 1 photo or video.")
+    #expect(text(2, 0) == "Indexing is done: 2 folders without photos or videos.")
+}
+
 @Test func checkingForChangesKeepsTheCoverageAndTheButtons() throws {
     let idle = status(try coverage())
     let rescanning = status(try coverage(), isRescanning: true)

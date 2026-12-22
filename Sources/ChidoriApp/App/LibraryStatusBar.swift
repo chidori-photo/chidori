@@ -23,13 +23,19 @@ struct LibraryStatus: Equatable {
         coverage: IndexCoverage,
         volume: VolumeAvailability,
         isIndexing: Bool,
-        isRescanning: Bool
+        isRescanning: Bool,
+        progress: IndexProgress? = nil
     ) {
         let job = coverage.activeJob
         let coverageText = LibrarySummaryText.coverageText(coverage)
         if isIndexing {
-            // The job isn't in the catalog yet when indexing has just started.
-            text = job == nil ? "\(coverageText), indexing in progress" : coverageText
+            if let progress {
+                text = LibrarySummaryText.progressText(progress)
+            } else {
+                // Indexing has just started, so the job may not be in the
+                // catalog yet.
+                text = job == nil ? "\(coverageText), indexing in progress" : coverageText
+            }
             controls = [.pause]
             more = []
         } else if volume == .unavailable {
@@ -111,7 +117,8 @@ struct LibraryStatusBar: View {
                 coverage: $0,
                 volume: volume,
                 isIndexing: model.isIndexing,
-                isRescanning: model.isRescanning
+                isRescanning: model.isRescanning,
+                progress: model.indexProgress
             )
         }
     }
@@ -239,6 +246,19 @@ struct LibraryStatusBar: View {
                 }
             }
         }
+        if let report = model.finishedIndexing {
+            StatusMessage(
+                text: LibrarySummaryText.finishedText(report),
+                symbol: "checkmark.circle"
+            ) {
+                Button("Dismiss") {
+                    model.dismissFinishedIndexing()
+                }
+                .keyboardShortcut(.cancelAction)
+                .help("Dismiss this message (Esc)")
+                .accessibilityLabel("Dismiss Indexing Message")
+            }
+        }
         if let error {
             StatusMessage(text: error.userMessage) {}
         }
@@ -263,15 +283,16 @@ struct LibraryStatusBar: View {
     }
 }
 
-/// One problem below the status, with an optional button that deals with it.
+/// One message below the status, with an optional button that deals with it.
 private struct StatusMessage<Actions: View>: View {
     let text: String
+    var symbol = "exclamationmark.triangle"
     // `@ViewBuilder` lets the caller list views in a closure, or none.
     @ViewBuilder let actions: Actions
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle")
+            Image(systemName: symbol)
                 .accessibilityHidden(true)
             Text(text)
                 .monospacedDigit()
@@ -321,6 +342,22 @@ struct LibraryStatusDetails: View {
         LibraryStatusBar(model: model, snapshot: snapshot, error: nil)
             .frame(width: 720)
     }
+}
+
+#Preview("Status bar: indexing is done") {
+    let model = PreviewFixtures.makeModel()
+    model.finishedIndexing = IndexingReport(
+        jobID: 1,
+        processedFolderCount: 40,
+        indexedMediaCount: 52_400,
+        photoAndVideoCount: 52_310
+    )
+    return LibraryStatusBar(
+        model: model,
+        snapshot: PreviewFixtures.snapshot(),
+        error: nil
+    )
+    .frame(width: 720)
 }
 
 #Preview("Status details with problems") {

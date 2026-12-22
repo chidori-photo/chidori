@@ -117,7 +117,20 @@ public actor CatalogIndexer {
     var checkFileGenerator: SplitMix64
     private var lastRunNumber: UInt64 = 0
     /// The only run or rescan that may write, or nil when none is active.
-    private(set) var currentRun: RunToken?
+    private(set) var currentRun: RunToken? {
+        // `didSet` runs after every change. The numbers of an earlier run would
+        // be wrong for the next one.
+        didSet { progressStore.value = nil }
+    }
+
+    private let progressStore = IndexProgressStore()
+
+    /// How far the running index job is, or nil when none runs. The app asks for
+    /// it several times a second, so it never reads the catalog and, being
+    /// `nonisolated`, never waits for this actor.
+    public nonisolated var progress: IndexProgress? {
+        progressStore.value
+    }
 
     /// Creates an indexer with injected I/O, clock and deterministic random seed.
     ///
@@ -168,6 +181,32 @@ public actor CatalogIndexer {
     func checkCanContinue(_ run: RunToken) throws {
         try Task.checkCancellation()
         _ = try currentWriter(for: run)
+    }
+
+    /// Reports the folders `run` is done with and those it has found.
+    private func reportFolders(finished: Int, found: Int, isResumed: Bool, run: RunToken) {
+        guard currentRun == run else {
+            return
+        }
+        progressStore.value = IndexProgress(
+            finishedFolderCount: finished,
+            foundFolderCount: found,
+            mediaCount: progress?.mediaCount ?? 0,
+            isResumed: isResumed
+        )
+    }
+
+    /// Adds the photos and videos among `drafts`, which `run` just stored.
+    func reportStored(_ drafts: [MediaItemDraft], run: RunToken) {
+        guard currentRun == run, let progress else {
+            return
+        }
+        progressStore.value = IndexProgress(
+            finishedFolderCount: progress.finishedFolderCount,
+            foundFolderCount: progress.foundFolderCount,
+            mediaCount: progress.mediaCount + drafts.count { $0.kind != .unsupported },
+            isResumed: progress.isResumed
+        )
     }
 
     /// The catalog writer, for the current run only.
@@ -265,6 +304,8 @@ public actor CatalogIndexer {
             return nil
         }
 
+        // Only a job that never ran is still queued.
+        let isResumed = active.status != .queued
         var worklist: [Folder] = []
         var seenFolderIDs: Set<Int64> = []
         var skippedFolderIDs: Set<Int64> = []
@@ -288,6 +329,12 @@ public actor CatalogIndexer {
             var nextFolderIndex = 0
             while nextFolderIndex < worklist.count {
                 try Task.checkCancellation()
+                reportFolders(
+                    finished: nextFolderIndex,
+                    found: worklist.count,
+                    isResumed: isResumed,
+                    run: run
+                )
                 let folderID = worklist[nextFolderIndex].id
                 nextFolderIndex += 1
                 guard !skippedFolderIDs.contains(folderID) else {
@@ -358,7 +405,9 @@ public actor CatalogIndexer {
             return IndexingReport(
                 jobID: completed.id,
                 processedFolderCount: processedFolders,
-                indexedMediaCount: mediaCount
+                indexedMediaCount: mediaCount,
+                photoAndVideoCount: progress?.mediaCount ?? 0,
+                isResumed: isResumed
             )
         } catch {
             // After losing its token, this run's error no longer matters, and
