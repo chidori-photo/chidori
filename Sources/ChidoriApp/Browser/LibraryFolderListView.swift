@@ -12,7 +12,8 @@ enum LibraryFolderOutline {
                 id: row.folder.id,
                 parentID: row.folder.parentID,
                 title: row.folder.displayName,
-                detail: ColorLabelText.folderDetail(row.folder)
+                detail: ColorLabelText.folderDetail(row.folder),
+                mayHaveChildren: !row.folder.subfoldersKnown && !row.folder.isMissing
             )
         }
         return OutlineNodeSnapshot.makeTree(from: flatRows, reusing: previous)
@@ -55,15 +56,44 @@ struct LibraryFolderListView: View {
                 OutlineTreeView(
                     nodes: model.folderNodes,
                     selection: selection,
-                    accessibilityLabel: "Folders"
+                    accessibilityLabel: "Folders",
+                    onExpand: { await model.listSubfolders(of: $0) }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            if let error = model.folderListingError {
+                Divider()
+                listingMessage(error)
+            }
         }
+    }
+
+    private func listingMessage(_ error: AppModel.FolderListingError) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(error.userMessage)
+                .font(.callout)
+                // Wraps onto more lines instead of being cut off.
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Dismiss") {
+                model.dismissFolderListingError()
+            }
+            .controlSize(.small)
+            .accessibilityLabel("Dismiss Folder Message")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .accessibilityElement(children: .contain)
     }
 }
 
 #if DEBUG
+#Preview("Folder that couldn't be listed") {
+    let model = PreviewFixtures.makeNotIndexedModel()
+    model.folderListingError = .init(folderName: "Trips", reason: .permissionDenied)
+    return LibraryFolderListView(model: model)
+        .frame(width: 280, height: 340)
+}
+
 #Preview("Folder tree") {
     LibraryFolderListView(model: PreviewFixtures.makeModel())
         .frame(width: 280, height: 340)

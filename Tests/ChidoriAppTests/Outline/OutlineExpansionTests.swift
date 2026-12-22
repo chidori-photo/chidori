@@ -203,6 +203,23 @@ private struct Tree {
     tree.listings.finish(1)
 }
 
+/// Otherwise they would look empty, because Option-click lists only one folder.
+@MainActor
+@Test func optionClickLeavesUnlistedFoldersInsideClosed() async {
+    let tree = Tree([node(1, [node(2, [node(3, [node(4)]), node(5, unlisted: true)])])])
+    let outline = tree.controller.outlineView
+    outline.expandItem(outline.item(atRow: 1), expandChildren: true)
+    #expect(tree.controller.isExpanded(3))
+    #expect(!tree.controller.isExpanded(5))
+    await tree.waitForListings([2])
+    tree.listings.finish(2)
+    await waitUntil { !tree.isLoading(2) }
+
+    tree.click(5)
+    await tree.waitForListings([2, 5])
+    tree.listings.finish(5)
+}
+
 @MainActor
 @Test func unlistedRootIsNotShownAsAnEmptyOne() async {
     let tree = Tree([node(1, unlisted: true)])

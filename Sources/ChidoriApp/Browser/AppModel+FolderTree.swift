@@ -18,15 +18,103 @@ extension AppModel {
         let folderName: String
         let reason: Reason
 
-        var userMessage: String { "" }
+        var userMessage: String {
+            switch reason {
+            case .volumeUnavailable:
+                return "The volume isn't mounted. Mount it in Finder, then expand “\(folderName)” again."
+            case .volumeDisconnected:
+                return "The volume disconnected while opening “\(folderName)”. Reconnect it in Finder, then expand the folder again."
+            case .permissionDenied:
+                return "No permission to open “\(folderName)”. Check it in Finder, then expand it again."
+            case .timedOut:
+                return "“\(folderName)” took too long to answer. Expand it again to try once more."
+            case .notFound:
+                return "“\(folderName)” wasn't found on the NAS. If it is still there in Finder, expand it again."
+            case .failed:
+                return "Couldn't look inside “\(folderName)”. Expand it again to try once more."
+            }
+        }
     }
 
-    /// Finds the subfolders of a folder the user expanded, and shows them.
-    /// Returns false if that failed.
+    /// Finds the subfolders of a folder the user expanded, and shows them. Known
+    /// ones are in the tree already.
+    ///
+    /// Works at any time, also while indexing or a rescan runs: neither waits for
+    /// the other (`ListSubfolders`). Canceling the calling task gives up on it.
+    /// - Returns: False if it failed, so that the tree lets the user try again.
     func listSubfolders(of folderID: Int64) async -> Bool {
-        true
+        guard let environment else {
+            return false
+        }
+        folderListingError = nil
+        do {
+            // `execute` isn't bound to an actor, so it leaves the main thread.
+            guard let listing = try await environment.listSubfolders.execute(folderID: folderID) else {
+                return true
+            }
+            let listBefore = folderList
+            await changeFolderList { $0.showing(listing) }
+            let foundNew = folderList !== listBefore
+            // Its own failure doesn't matter here: the listing worked, and
+            // expanding the folder again checks the others again.
+            let updatedKnown = try? await environment.indexer.updateKnownSubfolders(from: listing)
+            if foundNew || updatedKnown == true {
+                // Also updates the folder counts.
+                await loadLibrary(
+                    using: environment,
+                    refreshing: updatedKnown == true ? .folderList : []
+                )
+            }
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            let name = folderRows.first { $0.folder.id == folderID }?.folder.displayName
+            folderListingError = FolderListingError(
+                folderName: name ?? "folder",
+                reason: Self.listingFailure(error)
+            )
+            return false
+        }
     }
 
+    /// Removes the message about a folder that couldn't be listed.
     func dismissFolderListingError() {
+        folderListingError = nil
+    }
+
+    /// Replaces the folder list with a changed copy, which is built off the main
+    /// actor.
+    func changeFolderList(_ change: @escaping @Sendable (FolderList) -> FolderList) async {
+        var list: FolderList
+        var changed: FolderList
+        // Start over if a refresh replaced the list in the meantime.
+        repeat {
+            list = folderList
+            changed = await Task.detached(priority: .userInitiated) { [list] in
+                change(list)
+            }.value
+        } while list !== folderList
+        // Assigning the same list again would still update the sidebar.
+        if changed !== list {
+            folderList = changed
+        }
+    }
+
+    private static func listingFailure(_ error: any Error) -> FolderListingError.Reason {
+        switch error {
+        case IndexingError.volumeUnavailable:
+            return .volumeUnavailable
+        case IndexingError.volumeDisconnected:
+            return .volumeDisconnected
+        case IndexingError.fileSystemFailure(_, .permissionDenied):
+            return .permissionDenied
+        case IndexingError.fileSystemFailure(_, .timedOut):
+            return .timedOut
+        case IndexingError.fileSystemFailure(_, .notFound), IndexingError.fileSystemFailure(_, .notDirectory):
+            return .notFound
+        default:
+            return .failed
+        }
     }
 }
