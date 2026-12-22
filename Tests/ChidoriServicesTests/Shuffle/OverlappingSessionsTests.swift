@@ -1,0 +1,246 @@
+// Covers "Only my latest choice counts" in features/browsing/shuffle.feature.
+import Testing
+import ChidoriDomain
+@testable import ChidoriServices
+@testable import ChidoriPersistence
+
+/// Each test decides when a read of the catalog ends. A waiting read blocks one
+/// of Swift's shared threads, so these tests run one after another.
+@Suite(.serialized)
+struct OverlappingSessionsTests {
+    private let library: ShuffledLibrary
+    private var sessions: OrderingSessions { library.sessions }
+    private var gate: StalledReads { library.gated.gate }
+    private let byFolder = ShuffleConfiguration.stratified(by: .folder)
+
+    /// Swift Testing makes a new instance for every test.
+    init() throws {
+        library = try ShuffledLibrary(isGated: true)
+        try library.add(20, to: library.trip)
+        try library.add(5, to: library.other)
+    }
+
+    private func start(
+        _ population: Population? = nil, _ configuration: ShuffleConfiguration = .uniform,
+        seed: SeedChoice = .kept
+    ) -> Task<OrderingUpdate, any Error> {
+        let population = population ?? library.own
+        return Task { try await sessions.start(population, configuration: configuration, seed: seed) }
+    }
+
+    private func refresh(_ reason: OrderingRefresh) -> Task<OrderingUpdate?, any Error> {
+        Task { try await sessions.refresh(reason) }
+    }
+
+    /// Starts a first session, whose read is number 1.
+    private func startFirst() async throws -> OrderingUpdate {
+        let first = start()
+        try await gate.waitForRead(1)
+        gate.release(1)
+        return try await first.value
+    }
+
+    private func storedSeed() throws -> UInt64? {
+        try library.catalog.shuffleSeed(ofFolder: library.trip.id)?.rawValue
+    }
+
+    private func expectCanceled(_ task: Task<OrderingUpdate, any Error>) async {
+        await #expect(throws: CancellationError.self) { _ = try await task.value }
+    }
+
+    @Test func reshufflingReplacesAFirstOrderThatIsStillWorkedOut() async throws {
+        let first = start()
+        try await gate.waitForRead(1)
+        let reshuffled = start(seed: .new)
+        try await library.waitForRequest(2)
+        // The new order waits until the old one has stopped, so that memory for
+        // millions of photos is needed only once.
+        #expect(gate.startedCount == 1)
+
+        gate.release(1)
+        await expectCanceled(first)
+        try await gate.waitForRead(2)
+        gate.release(2)
+
+        let update = try await reshuffled.value
+        #expect(update.session.seed.rawValue == 1_000)
+        #expect(update.revision == 1)
+        #expect(try storedSeed() == 1_000)
+        gate.open()
+        #expect(try await sessions.refresh(.afterChanges)?.itemIDs == update.itemIDs)
+    }
+
+    @Test func theLastOfSeveralReshufflesCounts() async throws {
+        let tasks = [start(seed: .given(ShuffleSeed(rawValue: 1)))]
+        try await gate.waitForRead(1)
+        let second = start(seed: .given(ShuffleSeed(rawValue: 2)))
+        try await library.waitForRequest(2)
+        let third = start(seed: .given(ShuffleSeed(rawValue: 3)))
+        try await library.waitForRequest(3)
+        gate.open()
+
+        await expectCanceled(tasks[0])
+        await expectCanceled(second)
+        #expect(try await third.value.session.seed.rawValue == 3)
+        #expect(try storedSeed() == 3)
+        // The second one had nothing left to do, so it never read the catalog.
+        #expect(gate.startedCount == 2)
+    }
+
+    @Test func aRefreshWaitsForTheFirstOrder() async throws {
+        let first = start()
+        try await gate.waitForRead(1)
+        let added = try library.add(3, to: library.trip)
+        let refreshed = refresh(.whileIndexing)
+        try await library.waitForRequest(2)
+        #expect(gate.startedCount == 1)
+        gate.open()
+
+        let before = try await first.value
+        #expect(before.itemIDs.count == 20)
+        let update = try #require(try await refreshed.value)
+        #expect(update.itemIDs.starts(with: before.itemIDs))
+        #expect(update.itemIDs.suffix(3).sorted() == added)
+        #expect(update.revision == before.revision + 1)
+    }
+
+    @Test func aRefreshWaitsForAReshuffle() async throws {
+        let before = try await startFirst()
+        let reshuffled = start(seed: .new)
+        try await gate.waitForRead(2)
+        let added = try library.add(3, to: library.trip)
+        let refreshed = refresh(.whileIndexing)
+        try await library.waitForRequest(3)
+        gate.open()
+
+        let order = try await reshuffled.value
+        #expect(order.itemIDs != before.itemIDs)
+        let update = try #require(try await refreshed.value)
+        #expect(update.itemIDs.starts(with: order.itemIDs))
+        #expect(update.itemIDs.suffix(3).sorted() == added)
+        #expect(update.session.seed.rawValue == 1_000)
+    }
+
+    @Test(arguments: [nil, CatalogError.storageFailure])
+    func aReshuffleReplacesARefresh(lateError: CatalogError?) async throws {
+        _ = try await startFirst()
+        let added = try library.add(3, to: library.trip)
+        let refreshed = refresh(.whileIndexing)
+        try await gate.waitForRead(2)
+        let reshuffled = start(seed: .new)
+        try await library.waitForRequest(3)
+        gate.release(2, throwing: lateError)
+        try await gate.waitForRead(3)
+        gate.release(3)
+
+        // Both show the new order, which already has the added photos. The
+        // refresh doesn't read the catalog again.
+        let update = try await reshuffled.value
+        #expect(Set(added).isSubset(of: update.itemIDs))
+        #expect(!update.session.hasArrivals)
+        let refresh = try #require(try await refreshed.value)
+        #expect(refresh.revision == update.revision)
+        #expect(refresh.itemIDs == update.itemIDs)
+        #expect(gate.startedCount == 3)
+    }
+
+    @Test func aRefreshIsMadeUpForIfTheReshuffleThatReplacedItIsCanceled() async throws {
+        let before = try await startFirst()
+        let added = try library.add(3, to: library.trip)
+        let refreshed = refresh(.indexingEnded)
+        try await gate.waitForRead(2)
+        let reshuffled = start(seed: .new)
+        try await library.waitForRequest(3)
+        gate.release(2)
+        try await gate.waitForRead(3)
+        reshuffled.cancel()
+        gate.open()
+
+        await expectCanceled(reshuffled)
+        let update = try #require(try await refreshed.value)
+        #expect(Set(update.itemIDs) == Set(before.itemIDs + added))
+        #expect(update.session.seed == before.session.seed)
+        #expect(!update.session.hasArrivals)
+        #expect(try storedSeed() == nil)
+    }
+
+    @Test func cancelingAReshuffleKeepsTheOrderAndSeed() async throws {
+        let before = try await startFirst()
+        let reshuffled = start(seed: .new)
+        try await gate.waitForRead(2)
+        reshuffled.cancel()
+        gate.open()
+
+        await expectCanceled(reshuffled)
+        #expect(try storedSeed() == nil)
+        let update = try #require(try await sessions.refresh(.afterChanges))
+        #expect(update.itemIDs == before.itemIDs)
+        #expect(update.revision == before.revision)
+        // The seed that was given up isn't used later either.
+        #expect(try await start().value.session.seed == before.session.seed)
+    }
+
+    @Test func cancelingARefreshLeavesTheSession() async throws {
+        let before = try await startFirst()
+        try library.add(3, to: library.trip)
+        let refreshed = refresh(.whileIndexing)
+        try await gate.waitForRead(2)
+        refreshed.cancel()
+        gate.open()
+
+        await #expect(throws: CancellationError.self) { _ = try await refreshed.value }
+        let update = try #require(try await sessions.refresh(.whileIndexing))
+        #expect(update.itemIDs.count == before.itemIDs.count + 3)
+    }
+
+    @Test func anotherStrategyKeepsTheSeedOfAnUnfinishedReshuffle() async throws {
+        let reshuffled = start(seed: .new)
+        try await gate.waitForRead(1)
+        let stratified = start(library.whole, byFolder)
+        try await library.waitForRequest(2)
+        gate.open()
+
+        await expectCanceled(reshuffled)
+        let update = try await stratified.value
+        #expect(update.session.seed.rawValue == 1_000)
+        #expect(update.session.configuration == byFolder)
+        #expect(try storedSeed() == 1_000)
+    }
+
+    @Test func anotherFolderDoesNotTakeOverTheSeedOfAnUnfinishedReshuffle() async throws {
+        let reshuffled = start(seed: .new)
+        try await gate.waitForRead(1)
+        let other = start(Population(folderID: library.other.id))
+        try await library.waitForRequest(2)
+        gate.open()
+
+        await expectCanceled(reshuffled)
+        #expect(try await other.value.session.seed == ShuffleSeed(derivedFromFolder: library.other.id))
+        #expect(try library.catalog.shuffleSeed(ofFolder: library.other.id) == nil)
+        #expect(try storedSeed() == nil)
+    }
+
+    @Test func closingEndsWhatIsStillWorkedOut() async throws {
+        _ = try await startFirst()
+        let reshuffled = start(seed: .new)
+        try await gate.waitForRead(2)
+        let refreshed = refresh(.afterChanges)
+        try await library.waitForRequest(3)
+        await sessions.close()
+        gate.open()
+
+        await expectCanceled(reshuffled)
+        #expect(try await refreshed.value == nil)
+        #expect(try storedSeed() == nil)
+        #expect(try await start().value.itemIDs.count == 20)
+    }
+
+    @MainActor
+    @Test func readingNeverRunsOnTheMainThread() async throws {
+        gate.open()
+        _ = try await sessions.start(library.own, configuration: .uniform)
+        try library.add(1, to: library.trip)
+        _ = try await sessions.refresh(.indexingEnded)
+        #expect(library.gated.readsOnMainThread == [false, false, false])
+    }
+}
