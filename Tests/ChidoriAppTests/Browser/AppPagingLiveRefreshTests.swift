@@ -43,6 +43,8 @@ import ChidoriServices
             && model.folderContents?.snapshot.itemIDs.count == 200
     }
     let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    // Reading ids[5] below would otherwise crash all tests, not fail this one.
+    try #require(ids.count == 200)
     #expect(model.folderContents?.items.count == 2)
 
     // A refresh drops a read that is still running, and cells then ask again.
