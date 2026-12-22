@@ -53,6 +53,14 @@ func recordedLocalTimeWinsOverUTC(offset: String) throws {
     #expect(try date == photoDate("2024:07:01 19:00:00"))
 }
 
+@Test func recordedLocalTimeWinsOverACreationTimeWithAnOffset() throws {
+    let date = try videoDate([
+        appleTag: "2024-07-01T19:00:00+0900",
+        "creation_time": "2024-07-01T12:00:00+02:00",
+    ])
+    #expect(try date == photoDate("2024:07:01 19:00:00"))
+}
+
 @Test func recordedLocalTimeKeepsAnHourTheMacsTimeZoneSkips() throws {
     // 02:30 never happened in New York that night, but it did in Tokyo.
     let date = try videoDate([appleTag: "2024-03-10T02:30:00+0900"])
