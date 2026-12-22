@@ -194,7 +194,7 @@ struct LargeFolder {
         case .scheduled:
             await model.rescanIndexedFolders(policy: .scheduled)
         case .reindex:
-            await model.indexFolder(photos.id)
+            await model.indexFolders([photos.id], again: true)
         }
     }
 

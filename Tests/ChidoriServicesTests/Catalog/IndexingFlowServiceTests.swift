@@ -63,6 +63,20 @@ private func seedFolder(
     #expect(try choose.executeRemaining() == nil)
 }
 
+@Test func remainingFoldersOfASelectionLeaveTheOthersAlone() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
+    let root = try makeRoot(catalog)
+    let trip = try seedFolder(catalog, parentID: root.id, path: "Library/Trip", state: .indexed)
+    let day = try seedFolder(catalog, parentID: trip.id, path: "Library/Trip/Day")
+    let other = try seedFolder(catalog, parentID: root.id, path: "Library/Other")
+    let choose = ChooseIndexScope(store: catalog, writer: catalog)
+
+    let plan = try #require(try choose.executeRemaining(.folders([trip.id])))
+    #expect(plan.changes.map(\.folderID) == [day.id])
+    #expect(try catalog.activeIndexJob()?.scope == .folders([trip.id]))
+    #expect(try catalog.folder(id: other.id)?.isChosen == false)
+}
+
 @Test func executeRemainingWithoutRootFailsAndWhenCompleteReturnsNil() throws {
     let catalog = try CatalogDatabase(path: ":memory:")
     let choose = ChooseIndexScope(store: catalog, writer: catalog)

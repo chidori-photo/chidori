@@ -388,7 +388,7 @@ enum PreviewFixtures {
                 try row(2, "Library/Archive", .notIndexed),
                 try row(3, "Library/Changed", .stale),
                 try row(4, "Library/Deleted", .stale, label: .red, isMissing: true),
-                try row(5, "Library/Family", .indexed, label: .green),
+                try row(5, "Library/Family holidays at the lake 2024", .indexed, label: .green),
                 try row(6, "Library/Locked", .notIndexed, failure: .permissionDenied),
                 try row(7, "Library/Trips", .indexing),
                 try row(8, "Library/Work", .indexed),

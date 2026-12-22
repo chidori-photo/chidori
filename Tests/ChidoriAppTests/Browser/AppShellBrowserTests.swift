@@ -151,7 +151,7 @@ import ChidoriServices
     #expect(model.folderContents?.folder.indexState == .notIndexed)
     #expect(model.folderContents?.items.isEmpty == true)
 
-    await model.indexFolder(photos.id)
+    await model.indexFolders([photos.id])
     #expect(model.indexingError == nil)
     #expect(model.selectedFolderID == photos.id)
     #expect(model.folderContents?.folder.indexState == .indexed)
@@ -243,7 +243,7 @@ import ChidoriServices
 
     decoder.setDelay(10)
     fileSystem.resetCalls()
-    let task = Task { await model.indexFolder(photos.id) }
+    let task = Task { await model.indexFolders([photos.id], again: true) }
     await waitUntil { fileSystem.listedPaths.contains("/Volumes/Test/Library/Photos") }
     model.cancelIndexing()
     await task.value

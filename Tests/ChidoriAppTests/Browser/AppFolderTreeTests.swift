@@ -53,7 +53,7 @@ private func storageAddress(of nodes: [OutlineNodeSnapshot<Int64>]) -> UnsafeRaw
     #expect(model.folderNodes.first?.mark?.text == "Partly indexed")
 
     let addedID = try #require(model.folderNodes.first?.children.first?.id)
-    await model.indexFolder(addedID)
+    await model.indexFolders([addedID])
     #expect(model.folderNodes.first?.children.first?.mark?.text == "Indexed")
     #expect(model.folderNodes.first?.mark?.text == "Indexed")
 }

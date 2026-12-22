@@ -28,7 +28,9 @@ extension AppModel {
     /// The selection is published immediately so a concurrent poll captures
     /// the new folder; a failed selection restores the previous folder and
     /// reports the typed error.
-    func selectFolder(_ folderID: Int64) async {
+    /// - Parameter selection: All folders that are selected in the tree then, or nil
+    ///   for only this one.
+    func selectFolder(_ folderID: Int64, among selection: [Int64]? = nil) async {
         guard let environment else {
             return
         }
@@ -44,6 +46,7 @@ extension AppModel {
         let previousContents = folderContents
         let sortOrder = requestedSortOrder
         let sortRevisionAtStart = sortRevision
+        selectedFolderIDs = selection ?? [folderID]
         selectedFolderID = folderID
         if sortOrder == .random {
             // If this fails, it goes back to the folder from before by itself.
@@ -100,6 +103,22 @@ extension AppModel {
             await rescanFolderOnOpen(folder.id, using: environment)
         }
         recordBrowserStateChange()
+    }
+
+    /// Takes over the folders selected in the tree, from top to bottom.
+    ///
+    /// The grid shows only one of them. The open folder stays open as long as it
+    /// is selected, so adding others to the selection never moves the photos
+    /// away. Otherwise the topmost one opens.
+    func selectFolders(_ folderIDs: [Int64]) async {
+        guard let first = folderIDs.first else {
+            return
+        }
+        if let selectedFolderID, folderIDs.contains(selectedFolderID) {
+            selectedFolderIDs = folderIDs
+        } else {
+            await selectFolder(first, among: folderIDs)
+        }
     }
 
     /// Reloads the library snapshot plus the parts of the browser in `refresh`.

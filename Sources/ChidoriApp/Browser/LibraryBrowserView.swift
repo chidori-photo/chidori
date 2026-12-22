@@ -7,21 +7,6 @@ import ChidoriServices
 struct FolderContentsView: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
-    @State private var actionToConfirm: LibraryIndexAction?
-
-    private var volumeAvailable: Bool {
-        snapshot.volumeStatus?.availability != .unavailable
-    }
-
-    private var actionsDisabled: Bool {
-        model.isIndexing
-            || model.isRescanning
-            || model.isChoosingIndexFolders
-            || model.isAddingRootFolder
-            // The user's own job replaces one that chidori started by itself.
-            || snapshot.coverage?.hasUserJob == true
-            || !volumeAvailable
-    }
 
     var body: some View {
         Group {
@@ -255,26 +240,17 @@ struct FolderContentsView: View {
     @ViewBuilder
     private func indexButton(_ contents: OpenFolderContents) -> some View {
         // A folder that couldn't be read has Try Again below.
-        if Self.canIndex(contents.folder), contents.folder.failure == nil {
-            let isNew = contents.folder.indexState == .notIndexed
-            // Indexing the root folder reads everything.
-            let isRoot = contents.folder.isRoot
-            let actionTitle = isNew ? "Index Folder" : "Reindex Folder"
-            Button(isRoot ? "\(actionTitle)…" : actionTitle) {
-                if isRoot {
-                    actionToConfirm = isNew ? .indexEverything : .reindexEverything
-                } else {
-                    Task { await model.indexFolder(contents.folder.id) }
-                }
+        if Self.canIndex(contents.folder), contents.folder.failure == nil,
+           let action = model.folderList.indexAction(for: [contents.folder.id]) {
+            Button(action.folderTitle) {
+                model.perform(.start(action))
             }
-            .disabled(actionsDisabled)
-            .confirmsWholeLibrary($actionToConfirm, model: model)
-            .accessibilityLabel("\(actionTitle) \(contents.folder.displayName)")
-            .accessibilityHint(
-                contents.folder.indexState == .notIndexed
-                    ? "Indexes this folder and its subfolders."
-                    : "Indexes this folder and its subfolders again."
+            .disabled(!model.canPerform(.start(action)))
+            // Without the "…", which VoiceOver would read before the name.
+            .accessibilityLabel(
+                "\(action.folderTitle.replacing("…", with: "")) \(contents.folder.displayName)"
             )
+            .accessibilityHint(action.accessibilityHint)
         }
     }
 
@@ -291,7 +267,10 @@ struct FolderContentsView: View {
             Button("Try Again") {
                 Task { await model.retryFolder(contents.folder.id) }
             }
-            .disabled(actionsDisabled)
+            // It starts a job, like indexing the folder.
+            .disabled(!model.canPerform(.start(.indexFolders(FoldersToIndex(
+                ids: [contents.folder.id], hasUnfinished: true
+            )))))
             .accessibilityLabel("Try Again to Read \(contents.folder.displayName)")
             .accessibilityHint("Indexes this folder and what was skipped inside it.")
         }
