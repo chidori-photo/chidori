@@ -58,6 +58,10 @@ func labelIsBelowThePhotoAndNextToItsName(place: CellPlace, shape: PhotoShape) t
         let background = picture[0, dot.midY]
         let afterDot = CGRect(x: dot.maxX + 1, y: dot.minY, width: 7, height: dot.height)
         #expect(picture.bounds(in: afterDot) { $0.contrast(to: background) > 2 } != nil, "\(label)")
+        // Dot and name are centered together.
+        let line = CGRect(x: 0, y: dot.minY, width: place.cellSize.width, height: dot.height)
+        let words = try #require(picture.bounds(in: line) { $0.contrast(to: background) > 1.3 })
+        #expect(abs(words.midX - place.cellSize.width / 2) <= 2, "\(label): \(words)")
         let caption = try texts(of: shown.cell).caption
         #expect(caption.stringValue.contains(ColorLabelText.name(for: label)))
     }
@@ -85,7 +89,11 @@ func labelIsBelowThePhotoAndNextToItsName(place: CellPlace, shape: PhotoShape) t
         let nameRange = try #require(text.range(of: name))
         let stateRange = try #require(text.range(of: "Unsupported"))
         #expect(nameRange.upperBound < stateRange.lowerBound, "\(text)")
-        #expect(caption.lineBreakMode == .byTruncatingTail)
+        // As much of the state as fits is shown, not just the name.
+        let picture = try shown.picture()
+        let line = CGRect(x: 0, y: CellPlace.smallestInGrid.cellSize.height - 11, width: 104, height: 11)
+        let words = try #require(picture.bounds(in: line) { $0.contrast(to: picture[0, 0]) > 1.3 })
+        #expect(words.width > 80, "\(text): \(words)")
     }
 }
 

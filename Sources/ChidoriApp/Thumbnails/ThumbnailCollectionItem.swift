@@ -75,7 +75,6 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         nameLabel.setAccessibilityElement(false)
 
         stateLabel.translatesAutoresizingMaskIntoConstraints = false
-        stateLabel.lineBreakMode = .byTruncatingTail
         stateLabel.setAccessibilityElement(false)
 
         root.addSubview(thumbnailView)
