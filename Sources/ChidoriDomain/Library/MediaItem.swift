@@ -81,6 +81,17 @@ public struct MediaItem: Hashable, Sendable {
         return copy
     }
 
+    /// Whether `other` describes the same unchanged file, so a thumbnail of one
+    /// also fits the other. Catalog details that say nothing about the file,
+    /// such as a color label or a fingerprint computed later, may differ.
+    public func isSameFile(as other: MediaItem) -> Bool {
+        path == other.path
+            && fileSize == other.fileSize
+            && modifiedAt == other.modifiedAt
+            && kind == other.kind
+            && isMissing == other.isMissing
+    }
+
     /// The file name shown in the UI: the last component of the display path.
     public var displayName: String {
         path.lastComponent

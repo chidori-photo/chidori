@@ -420,6 +420,9 @@ extension ThumbnailGridView {
                 if states[item.id] == nil {
                     requestThumbnail(item, priority: .visible)
                 }
+                if model.outdatedItemIDs.contains(itemID) {
+                    requestItems(for: [itemID])
+                }
             } else if unavailableItemIDs.contains(itemID) {
                 cell.configureUnavailable(itemID: itemID, thumbnailSide: thumbnailSide)
             } else {
@@ -451,6 +454,9 @@ extension ThumbnailGridView {
                 prefetchedItemIDs[indexPath.item] = itemID
                 if let item = itemsByID[itemID] {
                     requestThumbnail(item, priority: .prefetch)
+                    if model.outdatedItemIDs.contains(itemID) {
+                        missingIDs.append(itemID)
+                    }
                 } else if !unavailableItemIDs.contains(itemID) {
                     missingIDs.append(itemID)
                 }

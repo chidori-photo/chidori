@@ -124,6 +124,9 @@ public final class AppModel {
     @ObservationIgnored var thumbnailLoadedBytes: Int64 = 0
     @ObservationIgnored var nextThumbnailGeneration = 0
     @ObservationIgnored var pendingItemLoads: Set<Int64> = []
+    /// Loaded items kept from before the last refresh, so their details may be
+    /// old. They are read again when they are shown; see `loadItemsIfNeeded`.
+    @ObservationIgnored var outdatedItemIDs: Set<Int64> = []
     @ObservationIgnored var queuedItemLoadIDs: Set<Int64> = []
     @ObservationIgnored var itemLoadFlushTask: Task<Void, Never>?
     @ObservationIgnored var itemLoadGeneration = 0
