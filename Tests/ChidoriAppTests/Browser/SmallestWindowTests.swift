@@ -305,13 +305,24 @@ private final class HostedApp {
         await app.resize(to: NSSize(width: width, height: 900))
         // Red and purple.
         try await app.select("beach.jpg")
-        let slider = try app.controls(["AXSlider"])["Thumbnail size"]
+        let slider = try #require(try app.controls(["AXSlider"])["Thumbnail size"])
         try await app.select("clip.mkv")
         #expect(
             try app.controls(["AXSlider"])["Thumbnail size"] == slider,
             "photo label in a window of \(width)"
         )
     }
+}
+
+@MainActor
+@Test func selectedItemThatCannotBeReadIsNotCalledLoading() {
+    func text(_ name: String?, selected: Int64?) -> String {
+        FolderContentsView.itemNameText(name, selectedID: selected, unavailableIDs: [2])
+    }
+    #expect(text(nil, selected: nil) == "Nothing selected")
+    #expect(text("beach.jpg", selected: 1) == "beach.jpg")
+    #expect(text(nil, selected: 1) == "Loading…")
+    #expect(text(nil, selected: 2) == "Unavailable")
 }
 
 @MainActor

@@ -461,18 +461,38 @@ struct FolderContentsView: View {
                 }
                 .fixedSize()
                 .disabled(item == nil)
-                .accessibilityLabel(item.map { "Actions for \($0.displayName)" } ?? "Actions")
-                thumbnailSizeSlider
-                    .frame(width: 90)
+                .accessibilityLabel(item.map { "Actions for \($0.displayName)" } ?? "Actions, nothing selected")
+                // The symbol says what the slider does where its title has no room.
+                HStack(spacing: 4) {
+                    Image(systemName: "photo")
+                        .imageScale(.small)
+                        .foregroundStyle(.secondary)
+                        // The slider has a label.
+                        .accessibilityHidden(true)
+                    thumbnailSizeSlider
+                }
+                .frame(width: 90)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
     }
 
+    /// The details of a selected item can still be on their way, or couldn't be
+    /// read. Its cell says the same.
+    static func itemNameText(_ name: String?, selectedID: Int64?, unavailableIDs: Set<Int64>) -> String {
+        guard let selectedID else {
+            return "Nothing selected"
+        }
+        return name ?? (unavailableIDs.contains(selectedID) ? "Unavailable" : "Loading…")
+    }
+
     private func itemName(_ item: MediaItem?) -> some View {
-        // The details of a selected item can still be on their way.
-        Text(item?.displayName ?? (model.selectedItemID == nil ? "Nothing selected" : "Loading…"))
+        Text(Self.itemNameText(
+            item?.displayName,
+            selectedID: model.selectedItemID,
+            unavailableIDs: model.unavailableItemIDs
+        ))
             .font(.callout)
             .lineLimit(1)
             .truncationMode(.middle)
@@ -487,7 +507,7 @@ struct FolderContentsView: View {
         ColorLabelMenu(
             label: item?.colorLabel,
             isDisabled: item == nil || model.isUpdatingLabel,
-            accessibilityName: item.map { "Color label for \($0.displayName)" } ?? "Item color label",
+            accessibilityName: item.map { "Color label for \($0.displayName)" } ?? "Item color label, nothing selected",
             onSelect: { label in
                 Task { await model.setSelectedItemLabel(label) }
             }
@@ -498,18 +518,25 @@ struct FolderContentsView: View {
 
     /// Buttons in a wide window and items of the Actions menu in a narrow one.
     /// SwiftUI draws a `Button` inside a `Menu` as a menu item.
-    @ViewBuilder
     private func itemActions(_ item: MediaItem?) -> some View {
-        let name = item?.displayName ?? "Item"
-        itemButton("Quick Look", .quickLook, item)
-            .accessibilityLabel("Quick Look \(name)")
-            .accessibilityHint("Opens a system preview of this item.")
-        itemButton("Reveal in Finder", .revealInFinder, item)
-            .accessibilityLabel("Reveal \(name) in Finder")
-            .accessibilityHint("Shows this file in Finder without changing it.")
-        itemButton("Open in Player", .openVideoExternally, item)
-            .accessibilityLabel("Open \(name) in external player")
-            .accessibilityHint("Opens this video in an installed player or the default video app.")
+        // Every action there is, so that none can be missing in one of the two.
+        ForEach(MediaItemBrowserAction.allCases, id: \.self) { action in
+            let text = Self.itemActionText(action)
+            itemButton(text.title, action, item)
+                .accessibilityLabel("\(text.title): \(item?.displayName ?? "nothing selected")")
+                .accessibilityHint(text.hint)
+        }
+    }
+
+    private static func itemActionText(_ action: MediaItemBrowserAction) -> (title: String, hint: String) {
+        switch action {
+        case .quickLook:
+            ("Quick Look", "Opens a system preview of this item.")
+        case .revealInFinder:
+            ("Reveal in Finder", "Shows this file in Finder without changing it.")
+        case .openVideoExternally:
+            ("Open in Player", "Opens a video in an installed player or the default video app. Not for photos.")
+        }
     }
 
     private func itemButton(
