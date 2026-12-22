@@ -13,7 +13,10 @@ let package = Package(
         .library(name: "ChidoriPersistence", targets: ["ChidoriPersistence"]),
         .library(name: "ChidoriFileSystem", targets: ["ChidoriFileSystem"]),
         .library(name: "ChidoriImaging", targets: ["ChidoriImaging"]),
-        .executable(name: "Chidori", targets: ["ChidoriApp"]),
+        // The app's views, model and previews are a library target so Xcode
+        // previews run in a supported host; the executable only owns @main.
+        .library(name: "ChidoriApp", targets: ["ChidoriApp"]),
+        .executable(name: "Chidori", targets: ["Chidori"]),
         .executable(name: "M2Bench", targets: ["M2Bench"]),
     ],
     dependencies: [
@@ -36,8 +39,10 @@ let package = Package(
         ),
         .target(name: "ChidoriFileSystem", dependencies: ["ChidoriDomain", "ChidoriServices"]),
         .target(name: "ChidoriImaging", dependencies: ["ChidoriDomain", "ChidoriServices"]),
-        // App target: AppKit/SwiftUI views, composition root and lifecycle.
-        .executableTarget(
+        // App library: AppKit/SwiftUI views, composition root and preview
+        // fixtures. Keeping these in a library target lets Xcode previews run
+        // without executable debug-dylib build settings.
+        .target(
             name: "ChidoriApp",
             dependencies: [
                 "ChidoriDomain",
@@ -46,6 +51,12 @@ let package = Package(
                 "ChidoriFileSystem",
                 "ChidoriImaging",
             ]
+        ),
+        // Thin executable entry point that owns only the SwiftUI App scene.
+        .executableTarget(
+            name: "Chidori",
+            dependencies: ["ChidoriApp"],
+            path: "Sources/Chidori"
         ),
         // Standalone M2 thumbnail pipeline benchmark; not imported by production modules.
         .executableTarget(

@@ -1,10 +1,14 @@
 import SwiftUI
 
 /// Settings pane for the user-set local thumbnail cache cap.
-struct ThumbnailCacheSettingsView: View {
+public struct ThumbnailCacheSettingsView: View {
     let model: AppModel
 
-    var body: some View {
+    public init(model: AppModel) {
+        self.model = model
+    }
+
+    public var body: some View {
         Form {
             Section("Thumbnails") {
                 Picker(

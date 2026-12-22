@@ -1,12 +1,17 @@
 import SwiftUI
+import ChidoriApp
 
 /// SwiftUI lifecycle entry point for the chidori macOS app.
 ///
+/// The executable target is deliberately only this composition entry point.
+/// Views, `AppModel`, previews and synthetic preview fixtures live in the
+/// `ChidoriApp` library target so Xcode previews run in a supported library
+/// host instead of depending on executable debug-dylib build settings.
 /// The app owns one main window plus the standard macOS Settings scene; the
 /// composition root creates the local catalog and services in `AppModel`, off
 /// the main actor.
 @main
-struct ChidoriApp: App {
+struct Chidori: App {
     @State private var model = AppModel()
 
     var body: some Scene {
