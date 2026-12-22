@@ -27,12 +27,24 @@ public final class AppModel {
     var isAddingRootFolder = false
     var rootFolderError: RootFolderActionError?
     var isIndexing = false
+    /// How far the running job is, or nil before its first update.
+    var indexProgress: IndexProgress?
+    /// The job that just finished. It stays until the user dismisses it or
+    /// starts another one.
+    var finishedIndexing: IndexingReport?
     var isChoosingIndexFolders = false
     var isRescanning = false
     /// Why indexing stopped or couldn't start. It stays until the user dismisses
     /// it or starts or resumes indexing. Only `.volumeUnavailable` also goes
     /// away once the volume is back, because it says no more than that.
-    var indexingError: IndexingActionError?
+    var indexingError: IndexingActionError? {
+        didSet {
+            // Only one of the two messages is shown, and both close with Escape.
+            if indexingError != nil {
+                finishedIndexing = nil
+            }
+        }
+    }
     var rescanError: RescanActionError?
     /// All known folders, parent first.
     ///

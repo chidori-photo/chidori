@@ -240,6 +240,11 @@ enum PreviewFixtures {
             model.currentSnapshot = snapshotWithJob
             model.libraryState = .ready(snapshotWithJob)
             model.isIndexing = true
+            model.indexProgress = IndexProgress(
+                finishedFolderCount: 2,
+                foundFolderCount: 5,
+                mediaCount: 8_200
+            )
             return model
         } catch {
             return makeFailureModel()

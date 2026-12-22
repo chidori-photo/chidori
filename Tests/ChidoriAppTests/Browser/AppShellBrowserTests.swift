@@ -274,10 +274,11 @@ import ChidoriServices
     }
     entries.append(FileEntry(name: "slow.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000))
     let fileSystem = FakeFileSystem(["/Volumes/Test/Library": entries])
+    let decoder = BatchedSlowDecoder()
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
         fileSystem: fileSystem,
-        decoder: BatchedSlowDecoder()
+        decoder: decoder
     )
     try addLibraryRoot(to: environment)
     let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
@@ -294,6 +295,7 @@ import ChidoriServices
     await model.selectFolder(999)
     #expect(model.browserError == .folderNotFound)
     #expect(model.selectedFolderID == selectedID)
+    decoder.releaseSecondBatch()
     await waitUntil {
         model.folderContents?.folder.indexState == .indexing
             && model.folderContents?.items.count == 400
