@@ -7,8 +7,8 @@
 
 - **Ratings:** an integer from 0 to 5 stars, where 0 means unrated. Values outside 0...5 cannot be constructed.
 - **Color labels:** the default set of five named colors — red, yellow, green, blue and purple. Folders and media items share the same set. Each folder or media item has at most one color label; UI always shows the name (and a shape/position where space allows), never color alone.
-- **Keywords:** duplicate sibling names are allowed under the same or different parents. Keywords are identified by stable ID, never by name alone, so autocomplete, rename, merge and deletion operate on IDs; item/keyword links remain unique. The keyword hierarchy remains acyclic.
+- **Keywords:** two keywords under the same parent can't have the same name, compared as in [decision 0007](0007-path-and-keyword-normalization.md); under different parents they can. (Amended 2026-12-22: duplicates were only allowed so that an existing vocabulary could be imported, and there is none.) Keywords are identified by stable ID, never by name alone, so autocomplete, rename, merge and deletion operate on IDs; item/keyword links remain unique. The keyword hierarchy remains acyclic.
 
 ## Why
 
-0–5 stars matches Lightroom habits. Five named colors are the familiar default and a shared set keeps folder and media labeling consistent. Allowing duplicate keyword names lets the existing library's vocabulary be imported without pre-renaming; ID-based operations keep the ambiguity safe.
+0–5 stars matches Lightroom habits. Five named colors are the familiar default and a shared set keeps folder and media labeling consistent. Unique names under one parent keep typos and double entries out of autocomplete; IDs keep the same name under different parents safe.

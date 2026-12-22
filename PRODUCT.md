@@ -29,7 +29,7 @@ Make it fast and safe to browse, label and organize millions of photos where the
 - Labeling a selection takes one keystroke or one short typed keyword.
 - Every move or rename in the app matches the disk exactly, survives a crash, and can be undone.
 - Photo files are never modified.
-- The app is used daily for labeling within about 4–6½ months of starting development (MVP release).
+- The app is used daily for labeling once the MVP is released.
 
 ## Brand Personality
 Quiet, fast and trustworthy. A tool that stays out of the way of the photos.
@@ -92,17 +92,17 @@ Grouped by release. Everything not in the MVP builds on it.
 - Loupe view: one photo large, with zoom, the filmstrip and the labeling panels
 - Quick Look, Reveal in Finder, remember last folder, selection and scroll position
 - Nested keywords with autocomplete; folder, photo and video color labels; ratings
-- Keyboard shortcuts and batch labeling
-- Scheduled, versioned catalog backups stored off the Mac
+- Selecting several items, keyboard shortcuts and batch labeling, all with undo
+- Filter the open folder by label, rating and keyword
+- Daily, versioned catalog backups on the NAS
 - Lightroom Classic–style Library layout in a single workspace
 
 ### v0.2: Find and organize
 - Collections and smart collections
-- Filter bar (label, rating, keyword, text)
+- Filter bar for the whole library (label, rating, keyword, capture date, text)
 - Text search over filenames, folder paths and keywords
-- Keyword management: rename, move, merge, delete
+- Move and merge keywords
 - Photo counts in the folder tree and keyword list
-- Plain export of catalog data (JSON or CSV)
 
 ### v0.3: File operations
 - Move folders and photos, with the matching move on disk
@@ -112,28 +112,27 @@ Grouped by release. Everything not in the MVP builds on it.
 - Missing-file handling: list, relink, remove from catalog
 - Catalog check that compares the database to the disk
 
-### v0.4: Edit
+### v0.4: Rotate, flip and crop
 - Non-destructive crop, rotate and flip (crop as a mode in Loupe view)
-- Quick Develop–style adjustments: sliders for one photo, relative nudges for several
-- Copy/paste and reset of edits; before/after toggle
+- Reset of edits
 - Thumbnails rendered with edits
 
 ### Later
-- Exact and near-duplicate detection
-- Pin thumbnails for collections or folders
-- Keep random-order browsing from pushing other thumbnails out of the cache
+- Live Photos as one item instead of two
+- Finding exact duplicates
+- Quick Develop–style adjustments
 
 ## Deviations from Lightroom Classic
 - One Library workspace instead of separate modules; crop is a mode in Loupe view.
 - The grid shows subfolders as tiles before photos, like Finder.
-- Quick Develop has sliders when one photo is selected.
+- No Quick Develop panel.
 - "Add root folder" plus an explicit index scope replaces the Import dialog. No files are copied, moved, renamed or converted.
 - Stable random order is a built-in sort option.
 - No XMP read or write.
 
 ## Boundaries
 - Not an editor: no masking, healing, presets, profiles, curves or local adjustments.
-- Not an exporter: no rendered output files. (Exporting catalog data as JSON or CSV in v0.2 is allowed.)
+- Not an exporter: no rendered output files.
 - Not a backup tool for photos, and not a sync or sharing service.
 - Not cross-platform: macOS only.
 - Not multi-user: one user, one Mac, one catalog.
