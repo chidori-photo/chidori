@@ -44,15 +44,24 @@ private func status(
     let running = status(try coverage(job: .running), isIndexing: true)
     #expect(running.controls == [.pause])
     #expect(running.more.isEmpty)
+    #expect(running.text == "Partial coverage: 2 of 3 folders indexed, indexing in progress")
+    // The job is saved a moment after indexing starts.
+    let starting = status(try coverage(), isIndexing: true)
+    #expect(starting.controls == [.pause])
+    #expect(starting.text == running.text)
 
     let paused = status(try coverage(job: .interrupted))
     #expect(paused.controls == [.resume, .abandon])
     #expect(paused.more.isEmpty)
+    #expect(paused.text == "Partial coverage: 2 of 3 folders indexed, indexing paused")
+}
 
+@Test func checkingForChangesKeepsTheCoverageAndTheButtons() throws {
+    let idle = status(try coverage())
     let rescanning = status(try coverage(), isRescanning: true)
-    #expect(rescanning.controls.isEmpty)
-    #expect(rescanning.more.isEmpty)
-    #expect(rescanning.text == "Checking folders for changes")
+    #expect(rescanning.text == idle.text + ", checking for changes")
+    #expect(rescanning.controls == idle.controls)
+    #expect(rescanning.more == idle.more)
 }
 
 @Test func statusWithoutTheVolumeOffersToCheckAgain() throws {
@@ -64,6 +73,19 @@ private func status(
     // Abandoning only changes the catalog, so it works without the volume.
     let paused = status(try coverage(job: .interrupted), volume: .unavailable)
     #expect(paused.controls == [.checkVolume, .abandon])
+}
+
+@Test func statusWithoutTheVolumeStillMentionsTheJob() throws {
+    let cases: [(IndexJobStatus, String)] = [
+        (.running, "didn't finish"),
+        (.interrupted, "paused"),
+        (.queued, "queued"),
+    ]
+    for (job, word) in cases {
+        let text = status(try coverage(job: job), volume: .unavailable).text
+        #expect(text.contains(word))
+        #expect(text.contains("Mount the volume in Finder"))
+    }
 }
 
 @Test func statusAfterACrashDoesNotClaimThatIndexingRuns() throws {
@@ -87,6 +109,10 @@ private func barHeight(_ model: AppModel) throws -> CGFloat {
     #expect(try barHeight(PreviewFixtures.makeNotIndexedModel(volume: .unavailable)) <= 64)
     #expect(try barHeight(PreviewFixtures.makeModel()) <= 64)
     #expect(try barHeight(PreviewFixtures.makeIndexingModel()) <= 64)
+    // The longest text next to the widest buttons.
+    #expect(try barHeight(PreviewFixtures.makeNotIndexedModel(
+        volume: .unavailable, job: .running
+    )) <= 80)
     // One more line for a problem.
     #expect(try barHeight(PreviewFixtures.makeDisconnectedModel()) <= 112)
     #expect(try barHeight(PreviewFixtures.makeFailedFoldersModel(

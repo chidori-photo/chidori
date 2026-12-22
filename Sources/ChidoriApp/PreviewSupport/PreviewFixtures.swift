@@ -282,7 +282,10 @@ enum PreviewFixtures {
 
     /// The root folder was just added and nothing is indexed.
     @MainActor
-    static func makeNotIndexedModel(volume: VolumeAvailability = .available) -> AppModel {
+    static func makeNotIndexedModel(
+        volume: VolumeAvailability = .available,
+        job: IndexJobStatus? = nil
+    ) -> AppModel {
         do {
             let environment = try makeEnvironment(includePartialFolders: false)
             let model = try makeModel(using: environment, selection: .emptyFolder)
@@ -307,7 +310,9 @@ enum PreviewFixtures {
                     indexingFolderCount: 0,
                     staleFolderCount: 0,
                     notIndexedFolderCount: 1,
-                    activeJob: nil
+                    activeJob: job.map {
+                        IndexJob(id: 1, rootID: root.id, scope: .everything, status: $0)
+                    }
                 ),
                 volumeStatus: VolumeStatus(
                     volumeID: status.volumeID,

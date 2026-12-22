@@ -26,16 +26,23 @@ struct LibraryStatus: Equatable {
         isRescanning: Bool
     ) {
         let job = coverage.activeJob
+        let coverageText = LibrarySummaryText.coverageText(coverage)
         if isIndexing {
-            text = LibrarySummaryText.coverageText(coverage)
+            // The job isn't in the catalog yet when indexing has just started.
+            text = job == nil ? "\(coverageText), indexing in progress" : coverageText
             controls = [.pause]
             more = []
-        } else if isRescanning {
-            text = "Checking folders for changes"
-            controls = []
-            more = []
         } else if volume == .unavailable {
-            text = LibrarySummaryText.volumeText(.unavailable)
+            text = switch job?.status {
+            case .running:
+                "The last indexing run didn't finish. Mount the volume in Finder to resume it."
+            case .interrupted:
+                "Indexing is paused. Mount the volume in Finder to resume it."
+            case .queued:
+                "Indexing is queued. Mount the volume in Finder to start it."
+            case .completed, nil:
+                LibrarySummaryText.volumeText(.unavailable)
+            }
             // Abandoning works without the volume, because it only changes the
             // catalog.
             controls = job == nil ? [.checkVolume] : [.checkVolume, .abandon]
@@ -44,12 +51,14 @@ struct LibraryStatus: Equatable {
             // Nothing runs right now, so a running job is left from a crash.
             text = job.status == .running
                 ? "The last indexing run didn't finish. Resume continues it safely."
-                : LibrarySummaryText.coverageText(coverage)
+                : coverageText
             controls = [.resume, .abandon]
             more = []
         } else {
             let actions = LibraryIndexActions(coverage: coverage)
-            text = LibrarySummaryText.coverageText(coverage)
+            // Opening a folder checks it too, so only the text changes. The
+            // buttons stay in place and are disabled meanwhile.
+            text = isRescanning ? "\(coverageText), checking for changes" : coverageText
             controls = [.start(actions.primary)]
             more = actions.more
         }
@@ -87,6 +96,7 @@ struct LibraryStatusBar: View {
                     actions(for: coverage)
                 }
             }
+            .confirmsWholeLibrary($actionToConfirm, model: model)
             messages
         }
         .padding(.horizontal, 16)
@@ -124,8 +134,8 @@ struct LibraryStatusBar: View {
                     Text(status.text)
                         .font(.callout)
                         .monospacedDigit()
-                        .lineLimit(2)
-                        .help(status.text)
+                        // Wraps onto more lines instead of being cut off.
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -159,7 +169,6 @@ struct LibraryStatusBar: View {
                 .fixedSize()
                 .disabled(isBusy)
                 .accessibilityLabel("More Index Actions")
-                .confirmsWholeLibrary($actionToConfirm, model: model)
             }
         }
     }
