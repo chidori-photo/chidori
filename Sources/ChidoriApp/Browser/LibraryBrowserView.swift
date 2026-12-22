@@ -215,8 +215,8 @@ struct FolderContentsView: View {
             FolderSortMenu(model: model)
             if contents.folder.indexState != .indexing {
                 let isNew = contents.folder.indexState == .notIndexed
-                // The root folder has no parent. Indexing it reads everything.
-                let isRoot = contents.folder.parentID == nil
+                // Indexing the root folder reads everything.
+                let isRoot = contents.folder.isRoot
                 let actionTitle = isNew ? "Index Folder" : "Reindex Folder"
                 Button(isRoot ? "\(actionTitle)…" : actionTitle) {
                     if isRoot {
@@ -256,7 +256,7 @@ struct FolderContentsView: View {
     private func stateNotice(_ folder: Folder) -> some View {
         switch folder.indexState {
         case .notIndexed:
-            Text(LibrarySummaryText.notIndexedText(isRoot: folder.parentID == nil))
+            Text(LibrarySummaryText.notIndexedText(isRoot: folder.isRoot))
                 .font(.callout)
                 .padding(16)
         case .stale:

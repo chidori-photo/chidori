@@ -153,14 +153,10 @@ enum LibrarySummaryText {
         "Indexed \(coverage.indexedFolderCount) · Indexing \(coverage.indexingFolderCount) · Stale \(coverage.staleFolderCount) · Not indexed \(coverage.notIndexedFolderCount) · Remaining \(coverage.remainingFolderCount)"
     }
 
-    /// Asked before an action that may read the whole library. The time comes
-    /// from docs/benchmarks/index-reads.md.
-    static let wholeLibraryWarning = "This reads every folder in the root folder. With millions of photos on a NAS, that can take a day or more. You can pause at any time, and what is already indexed stays."
-
     /// Shown instead of the contents of a folder that isn't indexed.
     static func notIndexedText(isRoot: Bool) -> String {
         isRoot
-            ? "Not indexed yet. Choose the folders to index first. Their photos appear here while indexing runs."
+            ? "Not indexed yet. Choose folders to index. The first one opens here, and its photos appear as they are indexed."
             : "Not indexed yet. Index this folder to see its photos."
     }
 

@@ -33,17 +33,18 @@ Feature: Start and control indexing
     And folders outside it can't be chosen
 
   @ui
-  Scenario: The first folder I chose opens
+  Scenario: The chosen folder that is indexed first opens
     Given nothing is indexed yet
     When I choose two folders to index
-    Then the first one opens
+    Then the one that is indexed first opens
     And its photos appear while indexing runs
+    But a folder I opened in the meantime stays open
 
   @ui
   Scenario: Reading the whole library asks first
     Given a catalog with a root folder
     When I choose to index the whole library
-    Then I'm told that it can take more than a day, and that I can pause it
+    Then I'm told that it can take a day or more, and that I can pause it
     And nothing is indexed until I confirm
 
   @ui

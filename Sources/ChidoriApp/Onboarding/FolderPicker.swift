@@ -34,6 +34,23 @@ enum IndexFolderPosition: Equatable {
             self = folder.count == root.count ? .root : .above
         }
     }
+
+    /// Folders above the root folder stay enabled, because they lead back to it.
+    var isEnabledInPicker: Bool {
+        self != .outside
+    }
+
+    /// Why the folder can't be indexed, or nil when it can.
+    var problem: AppModel.IndexingActionError? {
+        switch self {
+        case .inside:
+            return nil
+        case .root:
+            return .invalidSelection
+        case .above, .outside:
+            return .notUnderRoot
+        }
+    }
 }
 
 /// Live AppKit folder picker for choosing the library root folder.
@@ -80,23 +97,16 @@ private final class IndexFolderPanelDelegate: NSObject, NSOpenSavePanelDelegate 
         self.root = root
     }
 
-    /// Dims folders that can't be chosen. Folders above the root folder stay
-    /// enabled, because they lead back to it.
+    /// Dims folders for which this returns false.
     func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
-        IndexFolderPosition(of: url, root: root) != .outside
+        IndexFolderPosition(of: url, root: root).isEnabledInPicker
     }
 
     /// Runs when the user confirms. Throwing shows the message on the panel and
     /// keeps it open.
     func panel(_ sender: Any, validate url: URL) throws {
-        let problem: AppModel.IndexingActionError
-        switch IndexFolderPosition(of: url, root: root) {
-        case .inside:
+        guard let problem = IndexFolderPosition(of: url, root: root).problem else {
             return
-        case .root:
-            problem = .invalidSelection
-        case .above, .outside:
-            problem = .notUnderRoot
         }
         throw NSError(
             domain: "chidori.folder-picker",

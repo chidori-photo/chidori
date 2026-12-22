@@ -74,7 +74,8 @@ private func openLibrary(
 @Test func firstChosenFolderOpensSoItsPhotosAppear() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    // Not in alphabetical order: the first one chosen is indexed first.
+    // Folders new to the catalog are indexed in the order the picker returns
+    // them, not in alphabetical order.
     let (model, _) = try await openLibrary(in: directory, choosing: ["Trip", "Archive"])
     #expect(model.folderContents?.folder.displayName == "Library")
 
@@ -82,6 +83,74 @@ private func openLibrary(
     #expect(model.indexingError == nil)
     #expect(model.folderContents?.folder.displayName == "Trip")
     #expect(model.folderContents?.items.map(\.displayName) == ["Trip.jpg"])
+}
+
+/// Holds up the scope choice until the test calls `finish`.
+private final class HeldLocationResolver: FolderLocationResolver, Sendable {
+    let started = DispatchSemaphore(value: 0)
+    private let gate = DispatchSemaphore(value: 0)
+    private let result: FolderLocation
+
+    init(_ result: FolderLocation) {
+        self.result = result
+    }
+
+    func finish() {
+        gate.signal()
+    }
+
+    func location(forFolderAtPath path: String) throws -> FolderLocation {
+        started.signal()
+        gate.wait()
+        return result
+    }
+}
+
+@MainActor
+@Test func folderOpenedInTheMeantimeStaysOpen() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let resolver = HeldLocationResolver(FolderLocation(
+        volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
+        relativePath: try RelativePath("Library/Trip")
+    ))
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: FakeFileSystem(["\(rootPath)/Trip": [photo("Trip.jpg")]]),
+        folderLocationResolver: resolver
+    )
+    try addLibraryRoot(to: environment)
+    let picker = FakeFolderPicker(multiple: [
+        [URL(fileURLWithPath: "\(rootPath)/Trip", isDirectory: true)],
+    ])
+    let model = AppModel(
+        openEnvironment: { environment },
+        folderPicker: picker,
+        pollInterval: .milliseconds(5)
+    )
+    await model.start()
+    let rootID = try #require(model.selectedFolderID)
+
+    let choosing = Task { await model.chooseFoldersToIndex() }
+    await waitUntil { resolver.started.wait(timeout: .now()) == .success }
+    await model.selectFolder(rootID)
+    resolver.finish()
+    await choosing.value
+    #expect(model.indexingError == nil)
+    #expect(model.folderRows.contains { $0.folder.displayName == "Trip" })
+    #expect(model.folderContents?.folder.id == rootID)
+}
+
+@Test func pickerKeepsTheWayBackToTheRootOpen() {
+    #expect(IndexFolderPosition.inside.isEnabledInPicker)
+    #expect(IndexFolderPosition.root.isEnabledInPicker)
+    #expect(IndexFolderPosition.above.isEnabledInPicker)
+    #expect(!IndexFolderPosition.outside.isEnabledInPicker)
+
+    #expect(IndexFolderPosition.inside.problem == nil)
+    #expect(IndexFolderPosition.root.problem == .invalidSelection)
+    #expect(IndexFolderPosition.above.problem == .notUnderRoot)
+    #expect(IndexFolderPosition.outside.problem == .notUnderRoot)
 }
 
 @Test func onlyFoldersInsideTheRootCanBeChosen() {
