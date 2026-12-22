@@ -2,7 +2,9 @@
 # Build, install, tag and publish a release of chidori on this Mac
 # (docs/decisions/0018-versions-and-releases.md, docs/RELEASING.md).
 #
-# Usage: scripts/release.sh VERSION    (for example 0.0.1)
+# Usage: scripts/release.sh [VERSION]    (for example 0.0.1)
+#
+# Without a version it takes the next one: 0.0.10 after 0.0.9.
 #
 # Everything that can fail does so before the installed app changes. If only
 # tagging or publishing failed, running it again from the same commit finishes
@@ -25,8 +27,8 @@ die() {
 
 version_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 version=${1:-}
-if (($# != 1)) || ! [[ "$version" =~ $version_pattern ]]; then
-  echo "usage: $0 VERSION (three numbers, such as 0.0.1)" >&2
+if (($# > 1)) || [[ -n "$version" && ! "$version" =~ $version_pattern ]]; then
+  echo "usage: $0 [VERSION] (three numbers, such as 0.0.1)" >&2
   exit 2
 fi
 
@@ -100,6 +102,22 @@ if [[ -e "$app" ]]; then
   [[ "$installed" =~ $version_pattern ]] || die "$app has an unknown version: $installed"
 fi
 
+# Installed and kept versions count too: one whose tag failed has no tag.
+newest=$({ git tag --list 'v*' | sed 's/^v//'; kept_versions; echo "$installed"; } | sort_versions | tail -n 1)
+
+if [[ -z "$version" ]]; then
+  if [[ -n "$installed" && "$(plist_value "$app" ChidoriCommit)" == "$commit" ]]; then
+    # Nothing is new since the installed version, but publishing it may have failed.
+    version=$installed
+  elif [[ -z "$newest" ]]; then
+    version=0.0.1
+  else
+    # Everything up to the last dot, and the number after it plus one.
+    version="${newest%.*}.$((${newest##*.} + 1))"
+  fi
+  echo "No version given, so this is $version."
+fi
+
 # --- 5. Tag and publish -----------------------------------------------------
 
 # Do whatever is still missing. This is defined here because a release that was
@@ -137,8 +155,6 @@ if [[ "$commit" != "$(git rev-parse refs/remotes/origin/main)" ]]; then
   die "This commit isn't the latest origin/main. Check that out first."
 fi
 
-# Installed and kept versions count too: one whose tag failed has no tag.
-newest=$({ git tag --list 'v*' | sed 's/^v//'; kept_versions; echo "$installed"; } | sort_versions | tail -n 1)
 if [[ "$version" == "$newest" ||
   "$(printf '%s\n' "$version" "$newest" | sort_versions | tail -n 1)" != "$version" ]]; then
   die "$version isn't newer than $newest."
