@@ -290,8 +290,19 @@ private func makeIndexedFolderEnvironment(
     #expect(try environment.catalogStore.folder(id: photos.id)?.indexState == .indexed)
 }
 
+/// Returns once `condition` is true, however long a busy Mac takes. If it never
+/// is, the test's `.timeLimit` cancels the test, which makes the sleep throw.
 @MainActor
-@Test func appModelScheduledRescanRetriesAfterVolumeReturns() async throws {
+private func waitForState(_ condition: () -> Bool) async throws {
+    while !condition() {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+}
+
+// The time limit only ends a run that hangs; the test doesn't measure with it.
+@MainActor
+@Test(.timeLimit(.minutes(2)))
+func appModelScheduledRescanRetriesAfterVolumeReturns() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
@@ -312,24 +323,38 @@ private func makeIndexedFolderEnvironment(
     ])
     _ = try await environment.indexer.runNextJob()
     mountResolver.setPath(nil)
+    let fullInterval = Duration.seconds(2)
     let model = AppModel(
         openEnvironment: { environment },
         pollInterval: .milliseconds(5),
-        scheduledRescanInterval: .seconds(1),
+        scheduledRescanInterval: fullInterval,
         scheduledRescanRetryInterval: .milliseconds(20)
     )
     await model.start()
     let scheduler = Task { await model.runScheduledRescans() }
     defer { scheduler.cancel() }
 
-    // Ten attempts while offline take ten seconds without the short retries,
-    // twice as long as `waitUntil` waits.
-    await waitUntil { model.scheduledRescanAttempts >= 10 }
-    #expect(model.scheduledRescanAttempts >= 10)
+    // Between the next two attempts lies one whole wait. `Task.sleep` never
+    // ends early, so without the short retries every round takes at least the
+    // full interval, and none can count as quick. On a busy Mac some rounds are
+    // slow as well, because all tests share the main actor. Those are repeated.
+    try await waitForState { model.scheduledRescanAttempts >= 1 }
+    var quickRounds = 0
+    var slowRounds = 0
+    while quickRounds < 5 && slowRounds < 10 {
+        let attemptsBefore = model.scheduledRescanAttempts
+        let start = ContinuousClock.now
+        try await waitForState { model.scheduledRescanAttempts >= attemptsBefore + 2 }
+        if ContinuousClock.now - start < fullInterval {
+            quickRounds += 1
+        } else {
+            slowRounds += 1
+        }
+    }
+    #expect(quickRounds == 5, "\(slowRounds) rounds took a full interval or longer")
     #expect(hasher.calls == 0)
     mountResolver.setPath("/Volumes/Test")
-    await waitUntil { hasher.calls > 0 }
-    #expect(hasher.calls > 0)
+    try await waitForState { hasher.calls > 0 }
     #expect(model.rescanError == nil)
     scheduler.cancel()
     await scheduler.value
