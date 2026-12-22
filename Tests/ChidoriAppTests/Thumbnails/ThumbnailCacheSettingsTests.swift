@@ -217,17 +217,22 @@ private func makeSettingsDefaults() throws -> (UserDefaults, String) {
         thumbnailCacheSettingsStore: .ephemeral(initial: saved)
     )
     index.armBlockingEntries()
-    let start = Task { await model.start() }
-    await waitUntil { index.hasStartedEntries }
+    let start = Task {
+        await model.start()
+        // If starting never applied the saved limit, this ends the wait below.
+        index.stopWaitingForEntries()
+    }
+    // This loop has no elements to go through. It ends when the stream does.
+    for await _ in index.entriesStartedOrStopped {}
     #expect(index.hasStartedEntries)
     // The service is applying the saved limit. Choose another one meanwhile.
     let change = Task {
+        // Both tasks run on the main actor, one at a time. So the inner one
+        // starts only when the call below has finished or has to wait, and by
+        // then the model knows the new limit.
+        Task { index.releaseEntries() }
         await model.updateThumbnailCacheCap(ThumbnailCacheSettings.minimumCapBytes)
     }
-    await waitUntil {
-        model.thumbnailCacheSettings.capBytes == ThumbnailCacheSettings.minimumCapBytes
-    }
-    index.releaseEntries()
     await change.value
     await start.value
 
@@ -256,6 +261,19 @@ private final class BlockingThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked
     private let semaphore = DispatchSemaphore(value: 0)
     private var blockNextEntries = false
     private var entriesStarted = false
+    /// Has no elements; it ends when a blocked read starts or
+    /// `stopWaitingForEntries` is called. `for await` over it waits for that
+    /// without a time limit.
+    let entriesStartedOrStopped: AsyncStream<Void>
+    private let entriesContinuation: AsyncStream<Void>.Continuation
+
+    init() {
+        (entriesStartedOrStopped, entriesContinuation) = AsyncStream.makeStream()
+    }
+
+    func stopWaitingForEntries() {
+        entriesContinuation.finish()
+    }
 
     func armBlockingEntries() {
         lock.lock()
@@ -289,6 +307,7 @@ private final class BlockingThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked
             return false
         }()
         if shouldBlock {
+            entriesContinuation.finish()
             semaphore.wait()
         }
         return []
@@ -320,7 +339,7 @@ private func withThumbnailService(
         getMediaItems: environment.getMediaItems,
         setFolderColorLabel: environment.setFolderColorLabel,
         setMediaItemColorLabels: environment.setMediaItemColorLabels,
-        reshuffleFolderOrder: environment.reshuffleFolderOrder,
+        shuffle: environment.shuffle,
         resolveMediaItemAction: environment.resolveMediaItemAction,
         mediaItemActionPerformer: environment.mediaItemActionPerformer,
         indexer: environment.indexer,

@@ -103,13 +103,19 @@ struct FolderContentsView: View {
                     }
                     header(contents)
                     Divider()
+                    if model.showsShuffleProgress {
+                        shuffleProgress
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                        Divider()
+                    }
                     if contents.folder.isMissing {
                         missingNotice
                     } else {
                         if let failure = contents.folder.failure {
                             failureNotice(failure, in: contents)
                         } else {
-                            stateNotice(contents.folder)
+                            stateNotice(contents)
                         }
                         activeJobNotice(for: contents.folder)
                     }
@@ -128,6 +134,10 @@ struct FolderContentsView: View {
                 }
                 .padding(32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.showsShuffleProgress {
+                // Another folder is opening. Canceling goes back to the one before.
+                shuffleProgress
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ProgressView()
                     .controlSize(.small)
@@ -138,11 +148,26 @@ struct FolderContentsView: View {
     }
 
     /// A folder that was never indexed isn't shown as an empty one, and neither
-    /// is one without items that is missing or couldn't be read.
+    /// is one without items that is missing or couldn't be read. Any of them may
+    /// still show items of subfolders.
     static func showsItems(of contents: OpenFolderContents) -> Bool {
-        contents.folder.isMissing || contents.folder.failure != nil
-            ? !contents.snapshot.isEmpty
-            : contents.folder.indexState != .notIndexed
+        if contents.folder.isMissing || contents.folder.failure != nil || showsOnlySubfolders(contents) {
+            return !contents.snapshot.isEmpty
+        }
+        return contents.folder.indexState != .notIndexed
+    }
+
+    /// Whether the folder isn't indexed itself, but items of its subfolders are shown.
+    static func showsOnlySubfolders(_ contents: OpenFolderContents) -> Bool {
+        contents.folder.indexState == .notIndexed
+            && contents.snapshot.population.includesSubfolders
+            && !contents.snapshot.isEmpty
+    }
+
+    private var shuffleProgress: some View {
+        ShuffleProgressView {
+            Task { await model.cancelShuffle() }
+        }
     }
 
     /// Indexing reads the folder on the NAS, so a missing one can't be indexed.
@@ -214,7 +239,7 @@ struct FolderContentsView: View {
     private func header(_ contents: OpenFolderContents) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                folderTitle(contents.folder)
+                folderTitle(contents)
                 folderState(contents.folder)
                 folderMenus(contents.folder)
                 indexButton(contents)
@@ -224,7 +249,7 @@ struct FolderContentsView: View {
             .frame(minWidth: 800)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    folderTitle(contents.folder)
+                    folderTitle(contents)
                     folderState(contents.folder)
                     indexButton(contents)
                 }
@@ -237,8 +262,9 @@ struct FolderContentsView: View {
         .padding(.vertical, 8)
     }
 
-    private func folderTitle(_ folder: Folder) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func folderTitle(_ contents: OpenFolderContents) -> some View {
+        let folder = contents.folder
+        return VStack(alignment: .leading, spacing: 2) {
             Text(folder.displayName)
                 .font(.title3.weight(.semibold))
                 .lineLimit(1)
@@ -247,6 +273,12 @@ struct FolderContentsView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
+            if contents.snapshot.population.includesSubfolders {
+                Label(ShuffleText.includesSubfolders, systemImage: "folder")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
         // `ViewThatFits` asks for the ideal width, which would otherwise be that
         // of the whole path.
@@ -338,10 +370,12 @@ struct FolderContentsView: View {
     }
 
     @ViewBuilder
-    private func stateNotice(_ folder: Folder) -> some View {
+    private func stateNotice(_ contents: OpenFolderContents) -> some View {
+        let folder = contents.folder
         switch folder.indexState {
         case .notIndexed:
-            Text(LibrarySummaryText.notIndexedText(isRoot: folder.isRoot))
+            Text(LibrarySummaryText.notIndexedText(
+                isRoot: folder.isRoot, showsSubfolders: Self.showsOnlySubfolders(contents)))
                 .font(.callout)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -366,19 +400,23 @@ struct FolderContentsView: View {
 
     @ViewBuilder
     private func itemList(_ contents: OpenFolderContents) -> some View {
+        let includesSubfolders = contents.snapshot.population.includesSubfolders
         if contents.snapshot.isEmpty {
-            Text(contents.folder.indexState == .indexed
-                ? "No supported media items in this folder."
-                : "No items indexed yet.")
+            let message = contents.folder.indexState != .indexed
+                ? "No items indexed yet."
+                : includesSubfolders
+                    ? "No supported media items in this folder or its indexed subfolders."
+                    : "No supported media items in this folder."
+            Text(message)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(16)
-                .accessibilityLabel(contents.folder.indexState == .indexed
-                    ? "No supported media items in this folder."
-                    : "No items indexed yet.")
+                .accessibilityLabel(message)
         } else {
             VStack(spacing: 0) {
-                itemBar(selectedItem(in: contents))
+                let selected = selectedItem(in: contents)
+                itemBar(selected, subfolder: includesSubfolders
+                    ? selected.flatMap { ShuffleText.subfolder(of: $0, in: contents.folder) } : nil)
                 Divider()
                 // Measures the height that is left, whatever is shown above.
                 GeometryReader { space in
@@ -399,7 +437,8 @@ struct FolderContentsView: View {
                 snapshotRevision: model.folderSnapshotRevision,
                 loadedItems: contents.loadedItems,
                 unavailableItemIDs: model.unavailableItemIDs,
-                accessibilityLabel: "Items in \(contents.folder.displayName)",
+                accessibilityLabel: "Items in \(contents.folder.displayName)"
+                    + (contents.snapshot.population.includesSubfolders ? " and its subfolders" : ""),
                 selectedItemID: model.selectedItemID,
                 layout: .grid,
                 thumbnailSize: model.thumbnailSize,
@@ -436,10 +475,11 @@ struct FolderContentsView: View {
     /// One row for the selected item and the thumbnail size. It is there without
     /// a selection too, with its controls disabled, so that selecting a photo
     /// never moves the photos.
-    private func itemBar(_ item: MediaItem?) -> some View {
+    /// `subfolder` is where the item is, if the photos of subfolders are shown.
+    private func itemBar(_ item: MediaItem?, subfolder: String?) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                itemName(item)
+                itemName(item, subfolder: subfolder, hasRoom: true)
                 itemLabelMenu(item)
                 itemActions(item)
                 Text("Thumbnail size")
@@ -454,7 +494,7 @@ struct FolderContentsView: View {
             // Room for every title, so that no color label changes the layout.
             .frame(minWidth: 900)
             HStack(spacing: 8) {
-                itemName(item)
+                itemName(item, subfolder: subfolder, hasRoom: false)
                 itemLabelMenu(item)
                 Menu("Actions") {
                     itemActions(item)
@@ -487,18 +527,32 @@ struct FolderContentsView: View {
         return name ?? (unavailableIDs.contains(selectedID) ? "Unavailable" : "Loading…")
     }
 
-    private func itemName(_ item: MediaItem?) -> some View {
-        Text(Self.itemNameText(
+    /// In a narrow window the subfolder stands before the name, as in a path,
+    /// because a label of its own has no room there.
+    private func itemName(_ item: MediaItem?, subfolder: String?, hasRoom: Bool) -> some View {
+        let name = Self.itemNameText(
             item?.displayName,
             selectedID: model.selectedItemID,
             unavailableIDs: model.unavailableItemIDs
-        ))
-            .font(.callout)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .foregroundStyle(.secondary)
-            .help(item?.displayName ?? "")
-            .frame(minWidth: 40, idealWidth: 120, maxWidth: .infinity, alignment: .leading)
+        )
+        return HStack(spacing: 8) {
+            Text(hasRoom ? name : [subfolder, name].compactMap { $0 }.joined(separator: "/"))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityLabel(name)
+            if let subfolder, hasRoom {
+                Label(subfolder, systemImage: "folder")
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .accessibilityHidden(true)
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .help(item.map { subfolder == nil ? $0.displayName : $0.path.displayPath } ?? "")
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(subfolder.map { "In subfolder \($0)" } ?? "")
+        .frame(minWidth: 40, idealWidth: 120, maxWidth: .infinity, alignment: .leading)
     }
 
     /// Left of the other controls, so that a longer label name takes its space
@@ -574,6 +628,22 @@ struct FolderContentsView: View {
 #Preview("Folder contents") {
     FolderContentsView(
         model: PreviewFixtures.makeModel(includePartialFolders: false),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: false)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Random order with subfolders") {
+    FolderContentsView(
+        model: PreviewFixtures.makeShuffledModel(),
+        snapshot: PreviewFixtures.snapshot(includePartialFolders: false)
+    )
+    .frame(width: 1000, height: 720)
+}
+
+#Preview("Shuffling takes a while") {
+    FolderContentsView(
+        model: PreviewFixtures.makeShuffledModel(showsProgress: true),
         snapshot: PreviewFixtures.snapshot(includePartialFolders: false)
     )
     .frame(width: 1000, height: 720)

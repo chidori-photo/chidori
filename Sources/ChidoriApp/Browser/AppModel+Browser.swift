@@ -42,9 +42,16 @@ extension AppModel {
         // earlier optimistic highlight whose load may still be in flight.
         let previousSelection = folderContents?.folder.id ?? selectedFolderID
         let previousContents = folderContents
-        let sortOrder = folderSortOrder
+        let sortOrder = requestedSortOrder
         let sortRevisionAtStart = sortRevision
         selectedFolderID = folderID
+        if sortOrder == .random {
+            // If this fails, it goes back to the folder from before by itself.
+            if await showRandomOrder(of: folderID, settings: requestedShuffleSettings) {
+                await finishOpening(using: environment)
+            }
+            return
+        }
         do {
             var contents: FolderContents
             var versionAtStart: Int
@@ -68,11 +75,7 @@ extension AppModel {
             } while folderContentsVersion != versionAtStart
                 && folderContents?.folder.id == folderID
             showFolderContents(contents)
-            browserError = nil
-            if contents.folder.indexState == .indexed {
-                await rescanFolderOnOpen(folderID, using: environment)
-            }
-            recordBrowserStateChange()
+            await finishOpening(using: environment)
         } catch {
             guard generation == selectionGeneration else {
                 return
@@ -89,6 +92,14 @@ extension AppModel {
                 browserError = .loadFailed
             }
         }
+    }
+
+    private func finishOpening(using environment: AppEnvironment) async {
+        browserError = nil
+        if let folder = folderContents?.folder, folder.indexState == .indexed {
+            await rescanFolderOnOpen(folder.id, using: environment)
+        }
+        recordBrowserStateChange()
     }
 
     /// Reloads the library snapshot plus the parts of the browser in `refresh`.
@@ -117,8 +128,10 @@ extension AppModel {
         loadGeneration += 1
         let generation = loadGeneration
         // Labels set until now are in the catalog, so this load reads them.
-        itemsLabeledDuringLoad.removeAll()
-        foldersLabeledDuringLoad.removeAll()
+        if runningPageReads == 0 {
+            itemsLabeledDuringLoad.removeAll()
+            foldersLabeledDuringLoad.removeAll()
+        }
         let preferredSelection = selectedFolderID
         let selectionGenerationAtStart = selectionGeneration
         let previousList = folderList
@@ -126,7 +139,9 @@ extension AppModel {
         let postponesList = isProgressPoll
             && ContinuousClock.now - folderListReadAt < folderListInterval
         let previousContents = folderContents
-        let sortOrder = folderSortOrder
+        // While a folder opens in random order, what is shown is another folder.
+        let sortOrder = folderContents?.folder.id == selectedFolderID
+            ? folderSortOrder : requestedSortOrder
         let sortRevisionAtStart = sortRevision
         do {
             let workspace = try await Task.detached(priority: .userInitiated) {
@@ -187,6 +202,8 @@ extension AppModel {
                         // Keep any selection error banner visible until a
                         // successful selection or explicit refresh clears it.
                         showReloadedContents(contents, refreshing: refresh)
+                    } else if case .shuffled(let folder) = workspace.contents {
+                        await showShuffledFolder(folder, refreshing: refresh)
                     }
                 }
                 return workspace.savedFolder
@@ -221,6 +238,9 @@ extension AppModel {
                 let targetSelection = workspace.selection
                 let folderChanged = folderContents?.folder.id != targetSelection
                 selectedFolderID = targetSelection
+                if clearBrowserError {
+                    browserError = nil
+                }
                 switch workspace.contents {
                 case .unchanged:
                     if folderChanged {
@@ -228,9 +248,8 @@ extension AppModel {
                     }
                 case .loaded(let loadedContents):
                     showReloadedContents(loadedContents, refreshing: refresh)
-                }
-                if clearBrowserError {
-                    browserError = nil
+                case .shuffled(let folder):
+                    await showShuffledFolder(folder, refreshing: refresh)
                 }
             }
             return workspace.savedFolder
@@ -264,6 +283,8 @@ extension AppModel {
         showFolderContents(withLabelsSetDuringLoad(loaded))
         if refresh.contains(.contents) {
             clearUnavailableThumbnailStates()
+            // A random order on its way may have read the catalog before.
+            refreshOrderAfterChanges()
         }
     }
 }

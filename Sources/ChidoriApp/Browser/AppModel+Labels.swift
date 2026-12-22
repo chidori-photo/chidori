@@ -124,7 +124,7 @@ extension AppModel {
         )
     }
 
-    private func withLabelSetDuringLoad(_ folder: Folder) -> Folder {
+    func withLabelSetDuringLoad(_ folder: Folder) -> Folder {
         guard let labeled = foldersLabeledDuringLoad[folder.id] else {
             return folder
         }

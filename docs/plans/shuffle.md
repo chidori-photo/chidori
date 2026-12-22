@@ -70,15 +70,30 @@ In this order, because each step needs the ones before it:
 
 - [x] Draw each placeholder symbol once
 - [x] Keep loaded items in a store by ID with a limit, shared by the model and both views, in place of `itemPositionCache` and the sorting in `showReadItems` (#137). It must never drop the selected or a visible photo
-- [ ] Show the order of `OrderingSessions`: `start` for every new view, `refresh(.whileIndexing, of:)` for polls, `refresh(.indexingEnded, of:)` once when a run ends or is paused, `refresh(.afterChanges, of:)` after a rescan, and `close` before another sort order or folder is shown. For another strategy or a reshuffle, cancel the old task and call `start`; the seed of an unfinished reshuffle is taken over. The Cancel button calls `cancel()`, because canceling only the task keeps that seed for the next `start`. Show an update only if its revision is higher than the one shown. `close` returns a revision that counts as shown from then on, so this one rule drops every late result
-- [ ] Let `flushQueuedItemLoads` accept what `Population.includes` accepts
-- [ ] Shuffle the photos of all subfolders, as a shuffle setting
-- [ ] Progress and errors, with a way to cancel
-- [ ] Shuffle settings: only those that apply to the chosen strategy
-- [ ] Reshuffle, and entering a seed
-- [ ] Presets: built-in and named
-- [ ] Keyboard, VoiceOver, previews
-- [ ] Other sort orders unchanged
+- [x] Show the order of `OrderingSessions`: `start` for every new view, `refresh(.whileIndexing, of:)` for polls, `refresh(.indexingEnded, of:)` once when a run ends or is paused, `refresh(.afterChanges, of:)` after a rescan, and `close` before another sort order or folder is shown. For another strategy or a reshuffle, cancel the old task and call `start`; the seed of an unfinished reshuffle is taken over. The Cancel button calls `cancel()`, because canceling only the task keeps that seed for the next `start`. Show an update only if its revision is higher than the one shown. `close` returns a revision that counts as shown from then on, so this one rule drops every late result
+- [x] Let `flushQueuedItemLoads` accept what `Population.includes` accepts
+- [x] Shuffle the photos of all subfolders, as a shuffle setting. The header says so, and the selected photo says which subfolder it is in
+- [x] Progress and errors, with a way to cancel
+- [x] Shuffle settings: only those that apply to the chosen strategy
+- [x] Reshuffle, and entering a seed
+- [x] Presets: built-in and named
+- [x] Keyboard, VoiceOver, previews
+- [x] Other sort orders unchanged
+
+How it works in the app is in `AppModel+RandomOrder.swift`. What it settles beyond the decision:
+
+- **With subfolders, only the end of a job balances the order.** A folder on its own is balanced once it is done, even if the job goes on elsewhere.
+- **A folder that takes long to shuffle** shows the progress in place of its photos. Canceling returns to the folder from before. After launch there is none, so the folder is then sorted by filename until the next launch or choice.
+- **Balancing after indexing has no progress and can't be canceled,** because the photos stay usable meanwhile.
+- **Not checked by hand yet:** the menu, the settings sheet, Escape and VoiceOver in the real window.
+
+The app no longer reads or writes stored random keys to order photos. What the second pull request of phase 5 can remove:
+
+- `ReshuffleFolderOrder` and `RandomKeyAssignment`
+- `CatalogWriter.applyRandomKeys`, in the catalog and the test fakes, and `CatalogError.invalidRandomKeyAssignment`
+- Ordering by `.random` in `FolderSort.sorted`, `mediaItemIDs(inFolder:sortedBy:)`, `GetFolderContents`, `GetFolderIDSnapshot` and `GetFolderContentsPage`. `FolderSortOrder.random` itself stays as the user's choice
+- The index `idx_media_items_folder_random_key`. The library-wide one stays for the connection check
+- Their tests, the scenarios about random keys in `sort-order.feature`, and the text of D12 and decision 0008
 
 Decoding thumbnails while scrolling fast ([#140](https://github.com/chidori-photo/chidori/issues/140)) still blocks the main thread for more than 50 ms now and then. It isn't part of this plan, but scrolling isn't smooth before it is done.
 

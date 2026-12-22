@@ -90,7 +90,8 @@ Feature: Shuffle settings and presets
 
     @ui
     Scenario: Applying without a change
-      Given I opened the shuffle settings and changed nothing
+      Given a folder in random order
+      And I opened the shuffle settings and changed nothing
       When I apply them
       Then the settings close, and the photos stay in place
 
