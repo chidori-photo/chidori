@@ -12,6 +12,12 @@ if (($# != 4)); then
   exit 2
 fi
 version=$1 commit=$2 identity=$3 app=$4
+# The app it builds has the release's identifier, and with it the settings of
+# the installed chidori.
+if [[ "${CHIDORI_RELEASING:-}" != yes ]]; then
+  echo "Only \`just release\` builds the app. For a development build, use \`just run\`." >&2
+  exit 1
+fi
 cd "$(dirname "$0")/.."
 
 # With another identifier the installed app would be a development build and
