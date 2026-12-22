@@ -98,11 +98,18 @@ extension AppModel {
     /// changed; see `LibraryWorkspaceLoader.load`. A result is dropped when a
     /// newer load started, its contents are dropped when the user opened
     /// another folder, and a changed sort order starts the load over.
+    ///
+    /// `start` passes the state saved by the last session as `savedState` so
+    /// the same load selects its folder. The returned value says whether that
+    /// folder was found; it is `.unknown` when the load failed or was dropped.
+    /// `@discardableResult` lets every other caller ignore it.
+    @discardableResult
     func loadLibrary(
         using environment: AppEnvironment,
         refreshing refresh: BrowserRefresh = [],
-        clearBrowserError: Bool = false
-    ) async {
+        clearBrowserError: Bool = false,
+        restoring savedState: PersistedBrowserState? = nil
+    ) async -> LibraryWorkspaceLoader.SavedFolderMatch {
         loadGeneration += 1
         let generation = loadGeneration
         let preferredSelection = selectedFolderID
@@ -119,22 +126,23 @@ extension AppModel {
                     previousSnapshot: previousSnapshot,
                     previousContents: previousContents,
                     sortOrder: sortOrder,
-                    refreshing: refresh
+                    refreshing: refresh,
+                    restoring: savedState
                 )
             }.value
             guard generation == loadGeneration else {
-                return
+                return .unknown
             }
             guard sortRevision == sortRevisionAtStart else {
                 // The items are in an order the user just changed. Load again
                 // instead of dropping the result: a later rescan finds nothing
                 // new, so it wouldn't bring back what this refresh had to show.
-                await loadLibrary(
+                return await loadLibrary(
                     using: environment,
                     refreshing: refresh,
-                    clearBrowserError: clearBrowserError
+                    clearBrowserError: clearBrowserError,
+                    restoring: savedState
                 )
-                return
             }
             if workspace.snapshot.volumeStatus?.availability == .available {
                 if let error = indexingError, error.isVolumeAvailabilityError {
@@ -162,7 +170,7 @@ extension AppModel {
                         showReloadedContents(contents, refreshing: refresh)
                     }
                 }
-                return
+                return workspace.savedFolder
             }
             folderRows = rows
             if workspace.snapshot.rootFolder == nil {
@@ -170,7 +178,7 @@ extension AppModel {
                 setFolderContents(nil)
                 browserError = nil
                 clearThumbnailState()
-                return
+                return workspace.savedFolder
             }
             if let loadedError = workspace.browserError {
                 // Attach an error only to the selection it was loaded for; a
@@ -181,7 +189,7 @@ extension AppModel {
                     setFolderContents(nil)
                     clearThumbnailState()
                 }
-                return
+                return workspace.savedFolder
             }
             // A selection made while this workspace read was in flight owns
             // the detail pane; apply the newer snapshot and rows but keep it.
@@ -201,9 +209,10 @@ extension AppModel {
                     browserError = nil
                 }
             }
+            return workspace.savedFolder
         } catch {
             guard generation == loadGeneration else {
-                return
+                return .unknown
             }
             currentSnapshot = nil
             libraryState = .failed(.catalogReadFailed)
@@ -212,6 +221,7 @@ extension AppModel {
             setFolderContents(nil)
             browserError = nil
             clearThumbnailState()
+            return .unknown
         }
     }
 
