@@ -222,7 +222,8 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Automatic job | An index job that chidori queued for new folders inside chosen ones, after a rescan or a job of the user's. It can be paused and abandoned like any other, and the user's own jobs replace it. |
 | Index state | A folder's coverage state: `notIndexed`, `indexing`, `indexed` or `stale`. Distinct from a volume's availability. |
 | Index job | A persisted, resumable record of an explicit index scope (`everything` or selected folders). Its status is `queued`, `running`, `interrupted` or `completed`; at most one job is active at a time, completed jobs stay as history and an abandoned job is deleted. |
-| Partial coverage | The honest catalog state before the whole root is indexed: counts, search, filters and smart collections cover indexed folders only and must indicate that the rest is not indexed. |
+| Partial coverage | The honest catalog state before the whole root is indexed: counts, search, filters and smart collections that span several folders cover indexed folders only and must indicate that the rest is not indexed. |
+| Complete coverage | Everything the user chose is indexed and no index job is active. Folders the user never chose don't count, so coverage can be complete and partial at once. |
 | Volume | A storage location tracked by a stable ID; `GetVolumeStatus` reports whether its mount path currently resolves (`available`/`unavailable`). Mount path is session data; a future `VolumeMonitor` adds mount notifications. |
 | Volume availability | Whether the catalog's root volume currently resolves to an absolute, usable mount path: `available` or `unavailable`. Distinct from folder index state and from a missing media file. |
 | Folder | A directory in the root-folder tree; subfolders can appear as tiles before media items in the grid. Unindexed folders are shown as Not indexed, not as empty folders. |

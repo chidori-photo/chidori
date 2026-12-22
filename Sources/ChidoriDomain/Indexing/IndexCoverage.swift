@@ -5,10 +5,10 @@
 /// says whether there are any. `failedFolders` are the
 /// ones indexing couldn't read; they are also counted under their state.
 /// `nameConflicts` are the names that exist in two spellings. Coverage is
-/// partial while any folder is not indexed, and complete only when every folder
-/// is indexed and no queued, running or interrupted job remains. Invalid counts,
-/// an overflowing total, or a job belonging to another root cannot be
-/// represented.
+/// partial while any folder is not indexed. It is complete when every folder the
+/// user chose is indexed and no queued, running or interrupted job remains, so
+/// it can be both. Invalid counts, an overflowing total, or a job belonging to
+/// another root cannot be represented.
 public struct IndexCoverage: Equatable, Sendable {
     public let rootID: Int64
     public let indexedFolderCount: Int
@@ -19,6 +19,7 @@ public struct IndexCoverage: Equatable, Sendable {
     public let failedFolders: [Folder]
     public let nameConflicts: [NameConflict]
     public let hasMissingFolders: Bool
+    /// Folders the user wants indexed, without missing ones.
     public let chosenFolderCount: Int
     public let chosenIndexedFolderCount: Int
     public let chosenStaleFolderCount: Int
@@ -53,6 +54,16 @@ public struct IndexCoverage: Equatable, Sendable {
         guard !overflow1, !overflow2, !overflow3 else {
             throw CatalogError.invalidIndexCoverage
         }
+        // Not compared with the counts above: those are read a moment earlier,
+        // and a running job may index a folder in between.
+        var chosenTotal = 0
+        for count in chosenFolderCounts.values {
+            let (sum, overflow) = chosenTotal.addingReportingOverflow(count)
+            guard count >= 0, !overflow else {
+                throw CatalogError.invalidIndexCoverage
+            }
+            chosenTotal = sum
+        }
         if let activeJob, activeJob.rootID != rootID {
             throw CatalogError.invalidIndexCoverage
         }
@@ -65,9 +76,9 @@ public struct IndexCoverage: Equatable, Sendable {
         self.failedFolders = failedFolders
         self.nameConflicts = nameConflicts
         self.hasMissingFolders = hasMissingFolders
-        chosenFolderCount = 0
-        chosenIndexedFolderCount = 0
-        chosenStaleFolderCount = 0
+        chosenFolderCount = chosenTotal
+        chosenIndexedFolderCount = chosenFolderCounts[.indexed] ?? 0
+        chosenStaleFolderCount = chosenFolderCounts[.stale] ?? 0
     }
 
     /// Total known folders across all index states.
@@ -83,15 +94,17 @@ public struct IndexCoverage: Equatable, Sendable {
         totalFolderCount - indexedFolderCount
     }
 
-    /// True while any known folder is not fully indexed.
+    /// True while any known folder is not fully indexed. Results that span
+    /// several folders must say so (D19).
     public var isPartial: Bool {
         remainingFolderCount > 0
     }
 
-    /// True only when the catalog has folders, all are indexed and no active
-    /// job (queued, running or interrupted) remains.
+    /// True when everything the user chose is indexed and no active job
+    /// (queued, running or interrupted) remains.
     public var isComplete: Bool {
-        activeJob == nil && totalFolderCount > 0 && remainingFolderCount == 0
+        activeJob == nil && chosenFolderCount > 0
+            && chosenIndexedFolderCount == chosenFolderCount
     }
 
     /// Whether the user can check for changes: there is an indexed folder to

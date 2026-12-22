@@ -69,13 +69,20 @@ extension CatalogDatabase {
         }
     }
 
-    public func chosenFolderIndexStateCounts() throws -> [IndexState: Int] {
-        [:]
-    }
-
     /// Groups the index states of all folders that aren't missing into counts
     /// without loading rows.
     public func folderIndexStateCounts() throws -> [IndexState: Int] {
+        try countFolders(where: "is_missing = 0")
+    }
+
+    /// Repeats the condition of `idx_folders_chosen`, so SQLite reads only that
+    /// index.
+    public func chosenFolderIndexStateCounts() throws -> [IndexState: Int] {
+        try countFolders(where: "is_chosen = 1 AND is_missing = 0")
+    }
+
+    /// `condition` becomes part of the SQL, so it must be fixed text.
+    private func countFolders(where condition: String) throws -> [IndexState: Int] {
         do {
             return try dbQueue.read { db in
                 let rows = try Row.fetchAll(
@@ -83,7 +90,7 @@ extension CatalogDatabase {
                     sql: """
                         SELECT index_state, COUNT(*) AS folder_count
                         FROM folders
-                        WHERE is_missing = 0
+                        WHERE \(condition)
                         GROUP BY index_state
                         """
                 )
