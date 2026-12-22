@@ -174,11 +174,7 @@ func stalledLookupsReportTheLastAnswerAndUseOneThread(answeredBefore: Bool) asyn
     let getStatus = GetVolumeStatus(
         store: database,
         mountResolver: resolver,
-        lookup: MountPathLookup(reader: NASReader(
-            maxReads: 1,
-            maxThreads: 1,
-            afterTimeLimit: { timeLimit.schedule($0) }
-        ))
+        lookup: MountPathLookup(after: { timeLimit.schedule($1) })
     )
     if answeredBefore {
         #expect(try await getStatus.execute().availability == .available)
@@ -202,5 +198,82 @@ func stalledLookupsReportTheLastAnswerAndUseOneThread(answeredBefore: Bool) asyn
     resolver.setStall(nil)
     resolver.setPath(answeredBefore ? nil : "/Volumes/Share")
     stall.open()
+    try await waitUntil { stall.allEnded }
     #expect(try await getStatus.execute().availability == (answeredBefore ? .unavailable : .available))
+}
+
+/// A healthy NAS can be slow, for example after it was restarted.
+@Test(.timeLimit(.minutes(1)))
+func slowLookupIsWaitedForInsteadOfStartedAgain() async throws {
+    let database = try CatalogDatabase(path: ":memory:")
+    _ = try addRoot(to: database)
+    let stall = StalledReads()
+    defer { stall.open() }
+    let waits = WaitRecorder()
+    let getStatus = GetVolumeStatus(
+        store: database,
+        mountResolver: StallingMountResolver(stall: stall),
+        lookup: MountPathLookup(after: { limit, _ in waits.append(limit) })
+    )
+
+    let statuses = (1...3).map { _ in Task { try await getStatus.execute() } }
+    try await waitUntil { waits.all.count == 3 }
+    try await stall.waitForBlocked(1)
+    stall.open()
+
+    for status in statuses {
+        #expect(try await status.value.availability == .available)
+    }
+    #expect(stall.startedCount == 1)
+    // Only a known path allows a short wait.
+    _ = try await getStatus.execute()
+    #expect(waits.all == [
+        MountPathLookup.longWait, MountPathLookup.longWait, MountPathLookup.longWait,
+        MountPathLookup.shortWait,
+    ])
+}
+
+@Test(.timeLimit(.minutes(1)))
+func answerThatComesTooLateIsUsedByTheNextRefresh() async throws {
+    let database = try CatalogDatabase(path: ":memory:")
+    _ = try addRoot(to: database)
+    let slow = StalledReads()
+    let stuck = StalledReads()
+    defer {
+        slow.open()
+        stuck.open()
+    }
+    let resolver = StallingMountResolver(stall: slow)
+    let timeLimit = ManualTimeLimit()
+    let lookup = MountPathLookup(after: { timeLimit.schedule($1) })
+    let getStatus = GetVolumeStatus(store: database, mountResolver: resolver, lookup: lookup)
+
+    let first = Task { try await getStatus.execute() }
+    try await slow.waitForBlocked(1)
+    try await waitUntil { timeLimit.waitingCount == 1 }
+    timeLimit.pass()
+    #expect(try await first.value.availability == .unavailable)
+
+    // The answer comes now, with nobody waiting. The next lookup never ends.
+    resolver.setStall(stuck)
+    slow.open()
+    while await lookup.isLookingUp {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    let second = Task { try await getStatus.execute() }
+    try await stuck.waitForBlocked(1)
+    try await waitUntil { timeLimit.waitingCount == 1 }
+    timeLimit.pass()
+    #expect(try await second.value.availability == .available)
+}
+
+private final class WaitRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waits: [DispatchTimeInterval] = []
+
+    var all: [DispatchTimeInterval] { lock.withLock { waits } }
+
+    func append(_ wait: DispatchTimeInterval) {
+        lock.withLock { waits.append(wait) }
+    }
 }

@@ -1,3 +1,4 @@
+import Dispatch
 import ChidoriDomain
 
 /// Whether the catalog's root volume currently resolves to an absolute mount path.
@@ -58,52 +59,77 @@ public struct VolumeStatus: Equatable, Sendable {
     }
 }
 
-/// Looks up the mount path for the app's status display, which must stay usable
-/// while the NAS is stalled.
+/// Looks up the mount path of the catalog's root volume for the app's status
+/// display, which must stay usable while the NAS is stalled.
 ///
 /// The library is refreshed several times a second while indexing, and pausing
-/// or opening folders waits for such a refresh. So a lookup that doesn't answer
-/// quickly is given up, and the last answer counts instead. That is safe,
+/// or opening folders waits for such a refresh. So a refresh doesn't wait long
+/// for a slow lookup and uses the last known path instead. That is safe,
 /// because only the connection check decides that a volume is disconnected
 /// (decision 0016).
 ///
-/// An `actor` so that overlapping refreshes can share the last answer.
+/// The lookup itself goes on. Later refreshes wait for the same one, and its
+/// answer counts however late it comes.
+///
+/// An `actor` so that overlapping refreshes can share the lookup.
 actor MountPathLookup {
-    /// One lookup at a time, with a thread of its own. If it gets stuck, later
-    /// ones wait for it instead of using up more threads. Indexing has its own
-    /// reader, so its blocked reads don't hold up this one.
-    private let reader: NASReader
-    /// Without a last answer, waiting a little longer is better than showing a
-    /// slow volume as unavailable. With the limit below, that is 5 seconds.
-    private static let maxAttempts = 10
-    private var lastPath: (volume: Volume, path: String)?
+    /// How long a refresh waits if there is a last known path.
+    static let shortWait = DispatchTimeInterval.milliseconds(500)
+    /// How long it waits otherwise, because a slow volume would be shown as
+    /// unavailable.
+    static let longWait = DispatchTimeInterval.seconds(5)
 
-    init(reader: NASReader = NASReader(
-        maxReads: 1,
-        maxThreads: 1,
-        timeLimit: .milliseconds(500)
-    )) {
-        self.reader = reader
+    /// Gives the lookup a thread of its own, without a time limit. Indexing has
+    /// another reader, so its blocked reads don't hold up this one.
+    private let reader = NASReader(maxReads: 1, maxThreads: 1, afterTimeLimit: { _ in })
+    private let after: @Sendable (DispatchTimeInterval, @escaping @Sendable () -> Void) -> Void
+    private var lastPath: String?
+    private(set) var isLookingUp = false
+    private var lastWaiterID = 0
+    // Suspended callers. Each is resumed once: whoever removes it resumes it.
+    private var waiters: [Int: CheckedContinuation<String?, Never>] = [:]
+
+    /// `after` runs a closure once a wait is over; tests decide when that is.
+    init(
+        after: @escaping @Sendable (DispatchTimeInterval, @escaping @Sendable () -> Void) -> Void = {
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + $0, execute: $1)
+        }
+    ) {
+        self.after = after
     }
 
-    func mountPath(
-        for volume: Volume,
-        using resolver: any VolumeMountResolver
-    ) async throws -> String? {
-        for _ in 0..<Self.maxAttempts {
-            do {
-                let path = try await reader.read {
+    func mountPath(for volume: Volume, using resolver: any VolumeMountResolver) async -> String? {
+        if !isLookingUp {
+            isLookingUp = true
+            // A task of its own, so that no caller can cancel the lookup.
+            Task {
+                let path = try? await reader.read {
                     VolumeMountPath.resolve(volume, using: resolver)
                 }
-                lastPath = path.map { (volume, $0) }
-                return path
-            } catch NASReadError.timedOut {
-                if let lastPath, lastPath.volume == volume {
-                    return lastPath.path
-                }
+                finishLookup(path)
             }
         }
-        return nil
+        lastWaiterID += 1
+        let id = lastWaiterID
+        return await withCheckedContinuation { continuation in
+            waiters[id] = continuation
+            after(lastPath == nil ? Self.longWait : Self.shortWait) {
+                Task { await self.stopWaiting(id) }
+            }
+        }
+    }
+
+    private func finishLookup(_ path: String?) {
+        isLookingUp = false
+        lastPath = path
+        for waiter in waiters.values {
+            waiter.resume(returning: path)
+        }
+        waiters.removeAll()
+    }
+
+    private func stopWaiting(_ id: Int) {
+        waiters.removeValue(forKey: id)?.resume(returning: lastPath)
     }
 }
 
@@ -139,7 +165,7 @@ public struct GetVolumeStatus: Sendable {
         guard let volume = try store.volume(id: root.volumeID) else {
             throw CatalogError.invalidStoredData
         }
-        let mountPath = try await lookup.mountPath(for: volume, using: mountResolver)
+        let mountPath = await lookup.mountPath(for: volume, using: mountResolver)
         let availability: VolumeAvailability = mountPath == nil ? .unavailable : .available
         return VolumeStatus(
             volumeID: volume.id,

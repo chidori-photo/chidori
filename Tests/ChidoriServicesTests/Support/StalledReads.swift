@@ -126,6 +126,8 @@ final class ManualTimeLimit: @unchecked Sendable {
     private let lock = NSLock()
     private var waiting: [@Sendable () -> Void] = []
 
+    var waitingCount: Int { lock.withLock { waiting.count } }
+
     func schedule(_ action: @escaping @Sendable () -> Void) {
         lock.withLock { waiting.append(action) }
     }

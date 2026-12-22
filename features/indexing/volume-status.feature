@@ -35,9 +35,17 @@ Feature: Volume status
     And looking up the volume is blocked now
     When the library refreshes
     Then the volume is shown as <status> after a short wait
-    And once lookups work again, the volume's current status is shown
+    And once the lookup has ended, however late, the library shows its answer when it refreshes
 
     Examples:
       | earlier                               | status      |
       | the volume was available a moment ago | available   |
       | chidori was just opened               | unavailable |
+
+  @services
+  Scenario: A slow NAS isn't shown as unavailable
+    Given chidori was just opened
+    And looking up the volume takes a few seconds
+    When the library refreshes several times
+    Then all refreshes wait for the same lookup
+    And the volume is shown as available
