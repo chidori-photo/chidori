@@ -5,9 +5,10 @@ import ChidoriDomain
 /// them again.
 struct FailedFoldersView: View {
     let folders: [Folder]
+    let onShow: (Int64) -> Void
 
     // A `List` with a selection can be reached with Tab and read with the arrow
-    // keys. The selection does nothing else.
+    // keys. Return shows the selected folder.
     @State private var selection: Int64?
     // Grows with the text size.
     @ScaledMetric private var rowHeight: CGFloat = 28
@@ -26,11 +27,32 @@ struct FailedFoldersView: View {
                         Text(LibrarySummaryText.failureText(failure))
                             .foregroundStyle(.secondary)
                     }
+                    Button("Show") {
+                        onShow(folder.id)
+                    }
+                    .controlSize(.small)
                 }
                 .font(.callout)
                 .help(folder.path.displayPath)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(LibrarySummaryText.failedFolderLabel(folder))
+                // VoiceOver reads the row as one element, so it needs the button
+                // as an action.
+                .accessibilityAction(named: "Show") {
+                    onShow(folder.id)
+                }
+            }
+            // `primaryAction` is a double-click. The menu itself stays empty.
+            .contextMenu(forSelectionType: Int64.self) { _ in
+            } primaryAction: { ids in
+                ids.first.map(onShow)
+            }
+            .onKeyPress(.return) {
+                guard let selection else {
+                    return .ignored
+                }
+                onShow(selection)
+                return .handled
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -45,7 +67,7 @@ struct FailedFoldersView: View {
 
 #if DEBUG
 #Preview("Failed folders") {
-    FailedFoldersView(folders: PreviewFixtures.failedFolders())
+    FailedFoldersView(folders: PreviewFixtures.failedFolders()) { _ in }
         .padding(24)
 }
 #endif
