@@ -67,6 +67,7 @@ extension AppModel {
     /// scroll anchors are validated against both snapshot membership and
     /// canonical path when their stored key is available. Invalid pieces are
     /// dropped silently; a normalized state is saved if anything was stale.
+    /// Nothing is applied if the user opened another folder in the meantime.
     func applyRestoredBrowserState(
         _ saved: PersistedBrowserState,
         folderID: Int64,
@@ -97,6 +98,16 @@ extension AppModel {
                 // selection or scroll state; leave the store untouched.
                 return
             }
+            // While this function waited at `await`, the main actor could run
+            // other code, such as opening a folder. `selectedFolderID` changes
+            // as soon as that starts, `folderContents` once its items are read.
+            guard selectedFolderID == folderID,
+                  folderContents?.folder.id == folderID else {
+                if let current = currentBrowserState() {
+                    scheduleBrowserStateSave(current)
+                }
+                return
+            }
         }
         func matches(_ itemID: Int64?, _ canonicalKey: String?) -> Bool {
             guard let itemID,
@@ -113,6 +124,11 @@ extension AppModel {
         }
         if matches(saved.selectedItemID, saved.selectedItemCanonicalKey) {
             selectedItemID = saved.selectedItemID
+            // The item may be far beyond the first page, where no cell loads
+            // its details. The selection's details are shown anyway.
+            if let item = saved.selectedItemID.flatMap({ fetchedByID[$0] }) {
+                showReadItems([item])
+            }
         } else {
             selectedItemID = nil
         }
