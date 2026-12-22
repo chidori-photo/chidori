@@ -88,9 +88,23 @@ func malformedAppleTagFallsBackToCreationTime(value: String) throws {
     #expect(try date == photoDate("2024:07:01 12:00:00"))
 }
 
-@Test func malformedCreationTimeIsRejectedEvenWithARecordedLocalTime() {
+// ffmpeg can write the creation time twice, and ffprobe then joins the two.
+private let doubledCreationTime = "2024-07-01T10:00:00.000000Z;2024-07-01T10:00:00Z"
+
+@Test func recordedLocalTimeWinsOverAMalformedCreationTime() throws {
+    let localTime = "2024-07-01T19:00:00+0900"
+    let expected = try photoDate("2024:07:01 19:00:00")
+    // `try?` turns a rejected video into nil, so it fails the comparison.
+    #expect((try? videoDate([appleTag: localTime, "creation_time": doubledCreationTime])) == expected)
+    #expect((try? videoDate([appleTag: localTime, "creation_time": 7])) == expected)
+}
+
+@Test func malformedCreationTimeIsRejectedWithoutAValidAppleTag() {
     #expect(throws: ImageDecodingError.invalidMetadata) {
-        try videoDate([appleTag: "2024-07-01T19:00:00+0900", "creation_time": "yesterday"])
+        try videoDate(["creation_time": doubledCreationTime])
+    }
+    #expect(throws: ImageDecodingError.invalidMetadata) {
+        try videoDate([appleTag: "yesterday", "creation_time": doubledCreationTime])
     }
 }
 

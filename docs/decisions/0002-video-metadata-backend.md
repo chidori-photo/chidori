@@ -17,7 +17,7 @@ If the app is ever distributed beyond the maintainer's Mac, bundling and licensi
 2. the clock time in `creation_time`, if that has an offset other than UTC;
 3. `creation_time` in UTC, converted with the Mac's time zone and the daylight saving rule of that date.
 
-`ffprobe` is asked for these two tags only. A malformed Apple tag is ignored and the next rule applies. A malformed `creation_time` still fails the read, even if the Apple tag is fine.
+`ffprobe` is asked for these two tags only. A malformed Apple tag is ignored and the next rule applies. Without a valid Apple tag, a malformed `creation_time` fails the read. With one, `creation_time` isn't checked: ffmpeg can write it twice when it copies an iPhone video, and ffprobe then joins the two values into one that can't be read.
 
 ## Why
 

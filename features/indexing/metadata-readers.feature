@@ -38,6 +38,7 @@ Feature: Technical metadata readers
     And my Mac is in another time zone
     When I sort its folder by capture date
     Then the video has the time the clock showed where it was taken
+    And that also holds if the video's UTC time is unreadable
     And if that local time is unreadable, the video's UTC time in my Mac's time zone is used
 
   @imaging

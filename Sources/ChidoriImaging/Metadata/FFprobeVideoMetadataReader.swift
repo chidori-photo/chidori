@@ -66,7 +66,8 @@ struct FFprobeVideoMetadataReader: Sendable {
     /// Parses the whitelisted ffprobe JSON fields into validated metadata.
     ///
     /// Wrong JSON types, booleans, overflowing dimensions, negative durations
-    /// and malformed creation times are rejected with typed errors.
+    /// and malformed creation times are rejected with typed errors. A creation
+    /// time isn't checked when Apple's tag already gave the capture date.
     ///
     /// The capture date is the local clock time at capture, stored as if that
     /// clock showed UTC, so that videos sort with photos (decision 0002).
@@ -127,17 +128,22 @@ struct FFprobeVideoMetadataReader: Sendable {
             durationMilliseconds = nil
         }
 
-        let formatCreation = try parseTagString(format["tags"], key: "creation_time")
-        let streamCreation = try parseTagString(stream["tags"], key: "creation_time")
-        // Checked even when Apple's tag wins: a malformed creation time is an error.
-        let creationTime = try (formatCreation ?? streamCreation).map { value in
-            guard let time = parseISO8601(value) else {
-                throw ImageDecodingError.invalidMetadata
+        let captureDate: Int64?
+        if let localTime = parseLocalCreationTag(format["tags"]) {
+            // The creation time isn't needed, so a malformed one does no harm.
+            captureDate = localTime.clockMilliseconds
+        } else {
+            let formatCreation = try parseTagString(format["tags"], key: "creation_time")
+            let streamCreation = try parseTagString(stream["tags"], key: "creation_time")
+            if let creationString = formatCreation ?? streamCreation {
+                guard let creationTime = parseISO8601(creationString) else {
+                    throw ImageDecodingError.invalidMetadata
+                }
+                captureDate = creationTime.localMilliseconds(in: timeZone)
+            } else {
+                captureDate = nil
             }
-            return time
         }
-        let captureDate = parseLocalCreationTag(format["tags"])?.clockMilliseconds
-            ?? creationTime?.localMilliseconds(in: timeZone)
 
         do {
             return try VideoMetadata(
