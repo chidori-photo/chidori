@@ -20,11 +20,24 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
     }
 
     func loadFolder() -> FolderLocation? {
-        nil // Not implemented yet.
+        guard let stored = defaults.object(forKey: Self.folderKey) as? [String: String],
+              // The identity of an SMB volume is "server/share".
+              let volume = stored["volume"]?.split(separator: "/"), volume.count == 2,
+              let identity = VolumeIdentity(networkServer: String(volume[0]), share: String(volume[1])),
+              let path = try? stored["path"].map(RelativePath.init) else {
+            return nil
+        }
+        return FolderLocation(volumeIdentity: identity, relativePath: path)
     }
 
     func saveFolder(_ folder: FolderLocation) {
-        // Not implemented yet.
+        defaults.set(
+            [
+                "volume": folder.volumeIdentity.canonicalKey,
+                "path": folder.relativePath.displayPath,
+            ],
+            forKey: Self.folderKey
+        )
     }
 
     func loadHistory() -> CatalogBackupHistory {

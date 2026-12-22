@@ -19,6 +19,9 @@ enum CatalogBackupText {
     /// A NAS that is only away for a while is normal, so that alone says nothing
     /// until a backup is overdue.
     static func notice(_ status: CatalogBackupStatus) -> String? {
+        guard status.folder != nil else {
+            return noFolder
+        }
         if status.isOverdue {
             let age = status.lastBackup.map { "The last backup of your catalog is from \(dateText($0))." }
                 ?? "Your catalog has not been backed up to the chosen folder yet."
@@ -42,7 +45,7 @@ enum CatalogBackupText {
         case .notConnected:
             "The NAS share \(share) isn't connected. Connect it in Finder, then back up again. The daily backup is made on its own once the share is back."
         case .folderMissing:
-            "" // Not implemented yet.
+            "The NAS share \(share) is connected, but \(folder) isn't there. It may have been renamed, moved or deleted. Put it back or choose another folder."
         case .folderInsideLibrary:
             "\(folder) is inside your photo library now, so backups would be indexed. Choose another folder."
         case .tookTooLong:

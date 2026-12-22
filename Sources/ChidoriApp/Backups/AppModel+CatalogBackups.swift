@@ -49,6 +49,9 @@ extension AppModel {
     /// What the status bar says about backups, or nil if nothing needs attention.
     /// Without a library there is nothing to back up.
     var catalogBackupNotice: String? {
+        guard hasLibrary else {
+            return nil
+        }
         return backupFolderError?.userMessage ?? catalogBackupStatus.flatMap(CatalogBackupText.notice)
     }
 
@@ -59,7 +62,25 @@ extension AppModel {
     /// Asks for the backup folder and makes the first backup there. A folder that
     /// can't be used changes nothing, and neither does canceling.
     func chooseBackupFolder() async {
-        // Not implemented yet.
+        guard let environment, let backups = environment.catalogBackups,
+              let path = folderPicker.chooseBackupFolder()?.path else {
+            return
+        }
+        backupFolderError = nil
+        do {
+            // Looking up the volume can block on a slow NAS.
+            let folder = try await Task.detached(priority: .userInitiated) {
+                try environment.folderLocationResolver.location(forFolderAtPath: path)
+            }.value
+            try await backups.setFolder(folder)
+        } catch {
+            backupFolderError = BackupFolderActionError(error)
+            return
+        }
+        catalogBackupStatus = await backups.status()
+        if await backups.isBackupDue() {
+            await backUpCatalog()
+        }
     }
 
     /// Makes a backup whenever one is due, while the library window is open. It
