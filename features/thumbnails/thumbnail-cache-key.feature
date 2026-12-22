@@ -31,5 +31,5 @@ Feature: Thumbnail cache keys and eviction policy
     When the total cache size is at or below the high threshold
     Then nothing is evicted
     When the total exceeds the high threshold
-    Then least recently accessed entries are evicted until the total is at or below the low threshold
+    Then least recently accessed entries are evicted in small batches until the total is at or below the low threshold
     And ties are broken deterministically by key

@@ -62,11 +62,9 @@ enum AppCatalogLocation {
     }
 }
 
-/// Location and default budget rules for the disposable thumbnail cache.
+/// Location rules for the disposable thumbnail cache.
 enum AppCacheLocation {
     static let cacheIndexFileName = "thumbnail-cache.sqlite"
-    static let defaultHighWaterBytes: Int64 = ThumbnailCacheSettings.defaultCapBytes
-    static let defaultLowWaterBytes: Int64 = ThumbnailCacheSettings.default.lowWaterBytes
     static let defaultThumbnailConcurrency = 8
 
     static func cacheDirectoryURL(in cachesDirectory: URL, build: AppBuild) -> URL {
@@ -88,13 +86,6 @@ enum AppCacheLocation {
             throw AppStartupError.thumbnailCacheUnavailable
         }
         return cacheDirectoryURL(in: caches, build: build)
-    }
-
-    static func defaultThumbnailBudget() throws -> ThumbnailCacheBudget {
-        try ThumbnailCacheBudget(
-            highWaterBytes: defaultHighWaterBytes,
-            lowWaterBytes: defaultLowWaterBytes
-        )
     }
 }
 
@@ -145,6 +136,7 @@ struct AppEnvironment: Sendable {
         thumbnailGenerator: any ThumbnailGenerator = ChidoriImageDecoder(),
         thumbnailCacheDirectoryURL cacheDirectory: URL,
         thumbnailBudget: ThumbnailCacheBudget? = nil,
+        thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
         thumbnailSpec: ThumbnailSpec = .current,
         thumbnailMaxConcurrentGenerations: Int = AppCacheLocation.defaultThumbnailConcurrency,
         thumbnailAccessBatchSize: Int = 32,
@@ -184,7 +176,9 @@ struct AppEnvironment: Sendable {
         )
         let budget: ThumbnailCacheBudget
         do {
-            budget = try thumbnailBudget ?? AppCacheLocation.defaultThumbnailBudget()
+            // Create the service with the saved limit. Starting with the
+            // default could remove thumbnails that a larger limit allows.
+            budget = try thumbnailBudget ?? thumbnailCacheSettingsStore.load().makeBudget()
             try fileManager.createDirectory(
                 at: cacheDirectory,
                 withIntermediateDirectories: true
@@ -251,6 +245,7 @@ struct AppEnvironment: Sendable {
     /// Opens the catalog and thumbnail cache that belong to this kind of build.
     static func openDefault(
         build: AppBuild = .current,
+        thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
         fileManager: FileManager = .default
     ) throws -> AppEnvironment {
         try open(
@@ -259,6 +254,7 @@ struct AppEnvironment: Sendable {
                 build: build,
                 fileManager: fileManager
             ),
+            thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
             fileManager: fileManager
         )
     }

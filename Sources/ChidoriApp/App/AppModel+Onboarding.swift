@@ -16,14 +16,22 @@ extension AppModel {
             let environment = try await Task.detached(priority: .userInitiated) {
                 try opener()
             }.value
-            self.environment = environment
+            // The thumbnail service starts with the limit that was saved when it
+            // was created. Apply one chosen in Settings since then. Until
+            // `self.environment` is set, Settings only changes
+            // `thumbnailCacheSettings`, so check again after every `await`.
+            let thumbnailService = environment.thumbnailService
             do {
-                try await environment.thumbnailService.updateBudget(
-                    try thumbnailCacheSettings.makeBudget()
-                )
+                while try await thumbnailService.currentBudget
+                    != thumbnailCacheSettings.makeBudget() {
+                    try await thumbnailService.updateBudget(
+                        try thumbnailCacheSettings.makeBudget()
+                    )
+                }
             } catch {
                 thumbnailCacheSettingsError = .updateFailed
             }
+            self.environment = environment
             let saved = savedBrowserState
             savedBrowserState = nil
             let validSaved = saved?.isValid == true ? saved : nil

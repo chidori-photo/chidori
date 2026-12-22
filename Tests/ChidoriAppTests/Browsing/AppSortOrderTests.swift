@@ -4,6 +4,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
+// Steps for features/browsing/sort-order.feature.
+
 private func makeSortStore() throws -> (FolderSortPreferenceStore, UserDefaults, String) {
     let suite = "chidori.sort-order.\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -295,7 +297,7 @@ private func withGatedFolderPage(
 @Test func lazyLoadedPagesFollowTheCurrentSortOrder() async throws {
     let (store, defaults, suite) = try makeSortStore()
     defer { defaults.removePersistentDomain(forName: suite) }
-    let (environment, model, _, directory) = try await indexedSortLibrary(
+    let (environment, model, itemIDs, directory) = try await indexedSortLibrary(
         sortStore: store,
         folderPageSize: 1
     )
@@ -304,7 +306,10 @@ private func withGatedFolderPage(
     await model.setFolderSortOrder(.random)
     let expected = try environment.catalogStore.mediaItemIDs(inFolder: 1, sortedBy: .random)
     #expect(model.folderContents?.snapshot.itemIDs == expected)
-    #expect(model.folderContents?.items.map(\.id) == Array(expected.prefix(1)))
+    // The item loaded before the change stays loaded, in its new position.
+    let loaded = Set(expected.prefix(1) + itemIDs.prefix(1))
+    #expect(loaded.count == 2)
+    #expect(model.folderContents?.items.map(\.id) == expected.filter(loaded.contains))
 
     model.loadItemsIfNeeded(ids: expected)
     await waitUntil { model.folderContents?.items.count == expected.count }
