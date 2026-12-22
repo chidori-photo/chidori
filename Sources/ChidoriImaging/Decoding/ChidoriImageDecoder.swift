@@ -9,15 +9,20 @@ public struct ChidoriImageDecoder: ImageDecoder, ThumbnailGenerator, Sendable {
     private let videoReader: FFprobeVideoMetadataReader
     private let videoPosterGenerator: FFmpegVideoPosterGenerator
 
+    /// `videoTimeZone` converts videos that recorded their capture time only in
+    /// UTC to local clock time. It is the Mac's own time zone unless a test
+    /// passes a fixed one.
     public init(
         videoExecutablePath: String = "/opt/homebrew/bin/ffprobe",
         videoTimeoutSeconds: Double = 60,
+        videoTimeZone: TimeZone = .current,
         videoPosterExecutablePath: String = "/opt/homebrew/bin/ffmpeg",
         thumbnailTimeoutSeconds: Double = 10
     ) {
         self.init(
             videoExecutablePath: videoExecutablePath,
             videoTimeoutSeconds: videoTimeoutSeconds,
+            videoTimeZone: videoTimeZone,
             videoPosterExecutablePath: videoPosterExecutablePath,
             thumbnailTimeoutSeconds: thumbnailTimeoutSeconds,
             stillThumbnailGenerator: ImageIOThumbnailGenerator()
@@ -35,6 +40,7 @@ public struct ChidoriImageDecoder: ImageDecoder, ThumbnailGenerator, Sendable {
         self.init(
             videoExecutablePath: videoExecutablePath,
             videoTimeoutSeconds: videoTimeoutSeconds,
+            videoTimeZone: .current,
             videoPosterExecutablePath: videoPosterExecutablePath,
             thumbnailTimeoutSeconds: thumbnailTimeoutSeconds,
             stillThumbnailGenerator: ImageIOThumbnailGenerator(render: stillThumbnailRender)
@@ -44,6 +50,7 @@ public struct ChidoriImageDecoder: ImageDecoder, ThumbnailGenerator, Sendable {
     private init(
         videoExecutablePath: String,
         videoTimeoutSeconds: Double,
+        videoTimeZone: TimeZone,
         videoPosterExecutablePath: String,
         thumbnailTimeoutSeconds: Double,
         stillThumbnailGenerator: ImageIOThumbnailGenerator
@@ -51,7 +58,8 @@ public struct ChidoriImageDecoder: ImageDecoder, ThumbnailGenerator, Sendable {
         self.stillThumbnailGenerator = stillThumbnailGenerator
         self.videoReader = FFprobeVideoMetadataReader(
             executablePath: videoExecutablePath,
-            timeoutSeconds: videoTimeoutSeconds
+            timeoutSeconds: videoTimeoutSeconds,
+            timeZone: videoTimeZone
         )
         self.videoPosterGenerator = FFmpegVideoPosterGenerator(
             executablePath: videoPosterExecutablePath,

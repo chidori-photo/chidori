@@ -1,3 +1,5 @@
+// Covers features/indexing/metadata-readers.feature. The rules for a video's
+// capture date are in VideoCaptureDateTests.swift.
 import CoreGraphics
 import Darwin
 import Foundation
@@ -146,7 +148,7 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
       }
     }
     """
-    let metadata = try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(json.utf8))
+    let metadata = try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(json.utf8), timeZone: .gmt)
     #expect(metadata.width == 1920)
     #expect(metadata.height == 1080)
     #expect(metadata.codec == "h264")
@@ -171,7 +173,7 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
       "format": {}
     }
     """
-    let metadata = try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(json.utf8))
+    let metadata = try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(json.utf8), timeZone: .gmt)
     #expect(metadata.width == 640)
     #expect(metadata.height == 480)
     #expect(metadata.codec == "vp9")
@@ -181,19 +183,19 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
 
 @Test func ffprobeRejectsMalformedAndInvalidMetadata() {
     expectDecodingError(.unreadable) {
-        try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data("not json".utf8))
+        try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data("not json".utf8), timeZone: .gmt)
     }
     let invalidDuration = """
     {"streams":[{"width":10,"height":10,"codec_name":"h264","duration":"-1"}],"format":{}}
     """
     expectDecodingError(.invalidMetadata) {
-        try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(invalidDuration.utf8))
+        try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(invalidDuration.utf8), timeZone: .gmt)
     }
     let invalidCodec = """
     {"streams":[{"width":10,"height":10,"codec_name":" ","duration":"1"}],"format":{}}
     """
     expectDecodingError(.invalidMetadata) {
-        try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(invalidCodec.utf8))
+        try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(invalidCodec.utf8), timeZone: .gmt)
     }
 }
 
@@ -215,7 +217,7 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
 
     for payload in badPayloads {
         expectDecodingError(.invalidMetadata) {
-            try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(payload.utf8))
+            try FFprobeVideoMetadataReader.parseVideoMetadata(from: Data(payload.utf8), timeZone: .gmt)
         }
     }
 }
@@ -363,4 +365,52 @@ func ffprobeReadsGeneratedVideoMetadata() throws {
     #expect(metadata.codec == "mpeg4")
     let duration = try #require(metadata.durationMilliseconds)
     #expect(duration > 0)
+}
+
+@Test(.enabled(if: VideoTools.shouldRunTests, "ffmpeg is not installed"), arguments: ["mov", "mkv"])
+func photoAndVideoFilesOfTheSameMomentGetTheSameCaptureDate(container: String) async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-moment-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    func makeVideo(_ name: String, tag: String, options: [String] = []) throws -> String {
+        let path = directory.appendingPathComponent("\(name).\(container)").path
+        let status = try runTool(VideoTools.ffmpeg, [
+            "-v", "error", "-y",
+            "-f", "lavfi",
+            "-i", "testsrc=size=64x48:rate=10:duration=0.5",
+            "-c:v", "mpeg4",
+            "-metadata", tag,
+        ] + options + [path])
+        try #require(status == 0)
+        return path
+    }
+    let photo = directory.appendingPathComponent("photo.jpg")
+    try writeJPEG(to: photo, properties: [
+        kCGImagePropertyExifDictionary: [
+            kCGImagePropertyExifDateTimeOriginal: "2024:07:01 19:00:00",
+        ],
+    ])
+    // The same moment, recorded as Tokyo's clock time and as UTC. ffmpeg writes
+    // the Apple tag to a MOV file only with `use_metadata_tags`, and to a
+    // Matroska file with its name in capitals.
+    let local = try makeVideo(
+        "local",
+        tag: "com.apple.quicktime.creationdate=2024-07-01T19:00:00+0900",
+        options: ["-movflags", "use_metadata_tags"]
+    )
+    let utc = try makeVideo("utc", tag: "creation_time=2024-07-01T10:00:00Z")
+
+    func decoder(in zone: String) throws -> ChidoriImageDecoder {
+        ChidoriImageDecoder(
+            videoExecutablePath: VideoTools.ffprobe,
+            videoTimeoutSeconds: 5,
+            videoTimeZone: try #require(TimeZone(identifier: zone))
+        )
+    }
+    let expected = try #require(try decoder(in: "Asia/Tokyo").photoMetadata(atPath: photo.path).captureDate)
+    // The Mac's time zone must not matter when the video has its own local time.
+    #expect(try decoder(in: "America/New_York").videoMetadata(atPath: local).captureDate == expected)
+    #expect(try decoder(in: "Asia/Tokyo").videoMetadata(atPath: utc).captureDate == expected)
 }

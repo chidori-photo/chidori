@@ -326,7 +326,8 @@ process.waitUntilExit()
 - `ProcessRunner` tracks launch state under a lock before calling `process.terminate()`: Foundation raises an Objective-C exception if `terminate()` runs before `run()` succeeded, so cancellation before launch is observed by `run()` instead.
 - Output is drained on background queues with a fixed byte cap (extra bytes are discarded while still draining) so untrusted container tags cannot grow memory without bound.
 - On timeout the runner sends SIGTERM, then SIGKILL if the child has not exited; for `run`, `Task` cancellation calls `terminate()` through `withTaskCancellationHandler`. `runBlocking` is for the threads of `NASReader`: there a canceled `ffprobe` ends by itself or at its timeout.
-- ImageIO metadata uses `CGImageSourceCopyPropertiesAtIndex` with `kCGImageSourceShouldCache: false`; only pixel dimensions, orientation and EXIF `DateTimeOriginal` are read. EXIF dates are parsed strictly as UTC because EXIF has no timezone.
+- ImageIO metadata uses `CGImageSourceCopyPropertiesAtIndex` with `kCGImageSourceShouldCache: false`; only pixel dimensions, orientation and EXIF `DateTimeOriginal` are read. EXIF dates are parsed strictly and stored as if the camera's clock showed UTC, because EXIF has no time zone.
+- A video that recorded its time only in UTC is converted to local clock time with Foundation's `TimeZone.secondsFromGMT(for:)`, which gives the offset on that date, daylight saving time included. `secondsFromGMT()` without a date gives today's offset, which is wrong for half the year. The time zone is a parameter of `ChidoriImageDecoder` (default `.current`, the Mac's), so tests pass a fixed one ([decision 0002](decisions/0002-video-metadata-backend.md#capture-date)).
 
 ## System UI actions: Quick Look, Reveal in Finder and external players
 

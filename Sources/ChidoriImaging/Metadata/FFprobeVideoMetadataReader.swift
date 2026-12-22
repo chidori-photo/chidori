@@ -6,15 +6,26 @@ import ChidoriServices
 /// Reads whitelisted technical metadata from video containers with ffprobe.
 ///
 /// The probe runs as an external process and is ended after the timeout, which
-/// is as long as any other NAS read may take (decision 0016). Only width, height, codec name, duration and creation time are
-/// requested; container tags for user metadata are never copied.
+/// is as long as any other NAS read may take (decision 0016). Only width,
+/// height, codec name, duration and the two date tags are requested; container
+/// tags for user metadata are never copied (system invariant S2).
 struct FFprobeVideoMetadataReader: Sendable {
+    /// Apple's tag for the local time at capture, with its offset from UTC.
+    private static let localCreationTag = "com.apple.quicktime.creationdate"
+
     let executablePath: String
     let timeoutSeconds: Double
+    /// Converts a capture time recorded only in UTC to local clock time.
+    let timeZone: TimeZone
 
-    init(executablePath: String = "/opt/homebrew/bin/ffprobe", timeoutSeconds: Double = 60) {
+    init(
+        executablePath: String = "/opt/homebrew/bin/ffprobe",
+        timeoutSeconds: Double = 60,
+        timeZone: TimeZone
+    ) {
         self.executablePath = executablePath
         self.timeoutSeconds = timeoutSeconds
+        self.timeZone = timeZone
     }
 
     func videoMetadata(atPath path: String) throws -> VideoMetadata {
@@ -22,7 +33,8 @@ struct FFprobeVideoMetadataReader: Sendable {
             "-v", "error",
             "-select_streams", "v:0",
             "-show_entries",
-            "stream=width,height,codec_name,duration:stream_tags=creation_time:format=duration:format_tags=creation_time",
+            "stream=width,height,codec_name,duration:stream_tags=creation_time:format=duration"
+                + ":format_tags=creation_time,\(Self.localCreationTag)",
             "-of", "json",
             path,
         ]
@@ -48,14 +60,19 @@ struct FFprobeVideoMetadataReader: Sendable {
         guard output.exitCode == 0 else {
             throw ImageDecodingError.unreadable
         }
-        return try Self.parseVideoMetadata(from: output.stdout)
+        return try Self.parseVideoMetadata(from: output.stdout, timeZone: timeZone)
     }
 
     /// Parses the whitelisted ffprobe JSON fields into validated metadata.
     ///
     /// Wrong JSON types, booleans, overflowing dimensions, negative durations
-    /// and malformed creation times are rejected with typed errors.
-    static func parseVideoMetadata(from data: Data) throws -> VideoMetadata {
+    /// and malformed creation times are rejected with typed errors. A creation
+    /// time isn't checked when Apple's tag already gave the capture date.
+    ///
+    /// The capture date is the local clock time at capture, stored as if that
+    /// clock showed UTC, so that videos sort with photos (decision 0002).
+    /// `timeZone` is used only for a video that recorded nothing but UTC.
+    static func parseVideoMetadata(from data: Data, timeZone: TimeZone) throws -> VideoMetadata {
         let object: Any
         do {
             object = try JSONSerialization.jsonObject(with: data)
@@ -111,16 +128,21 @@ struct FFprobeVideoMetadataReader: Sendable {
             durationMilliseconds = nil
         }
 
-        let formatCreation = try parseTagString(format["tags"], key: "creation_time")
-        let streamCreation = try parseTagString(stream["tags"], key: "creation_time")
         let captureDate: Int64?
-        if let creationString = formatCreation ?? streamCreation {
-            guard let milliseconds = parseISO8601Milliseconds(creationString) else {
-                throw ImageDecodingError.invalidMetadata
-            }
-            captureDate = milliseconds
+        if let localTime = parseLocalCreationTag(format["tags"]) {
+            // The creation time isn't needed, so a malformed one does no harm.
+            captureDate = localTime.clockMilliseconds
         } else {
-            captureDate = nil
+            let formatCreation = try parseTagString(format["tags"], key: "creation_time")
+            let streamCreation = try parseTagString(stream["tags"], key: "creation_time")
+            if let creationString = formatCreation ?? streamCreation {
+                guard let creationTime = parseISO8601(creationString) else {
+                    throw ImageDecodingError.invalidMetadata
+                }
+                captureDate = creationTime.localMilliseconds(in: timeZone)
+            } else {
+                captureDate = nil
+            }
         }
 
         do {
@@ -202,9 +224,39 @@ struct FFprobeVideoMetadataReader: Sendable {
         return string
     }
 
-    /// Strict ISO-8601 parser for `YYYY-MM-DDTHH:MM:SS[.fraction](Z|±HH:MM)`.
+    /// Reads Apple's tag, or returns nil if it is missing or malformed. It is
+    /// only the better of two sources, so a bad one must not cost the video its
+    /// creation time.
+    private static func parseLocalCreationTag(_ rawTags: Any?) -> RecordedTime? {
+        guard let tags = rawTags as? [String: Any],
+              // Matroska stores tag names in capitals.
+              let value = (tags[localCreationTag] ?? tags[localCreationTag.uppercased()]) as? String else {
+            return nil
+        }
+        return parseISO8601(value)
+    }
+
+    /// A date and time as written in a tag, with its offset from UTC.
+    private struct RecordedTime {
+        /// What the clock showed, in milliseconds as if it showed UTC.
+        let clockMilliseconds: Int64
+        let offsetSeconds: Int
+
+        /// The local clock time at capture. An offset other than zero means the
+        /// clock time is already local. Otherwise it is UTC and `timeZone`
+        /// converts it, with the daylight saving rule of that date.
+        func localMilliseconds(in timeZone: TimeZone) -> Int64 {
+            guard offsetSeconds == 0 else {
+                return clockMilliseconds
+            }
+            let date = Date(timeIntervalSince1970: Double(clockMilliseconds) / 1000)
+            return clockMilliseconds + Int64(timeZone.secondsFromGMT(for: date)) * 1000
+        }
+    }
+
+    /// Strict ISO-8601 parser for `YYYY-MM-DDTHH:MM:SS[.fraction](Z|±HH:MM|±HHMM)`.
     /// Rejects whitespace, missing timezone and impossible calendar dates.
-    private static func parseISO8601Milliseconds(_ value: String) -> Int64? {
+    private static func parseISO8601(_ value: String) -> RecordedTime? {
         let scalars = Array(value.unicodeScalars)
         guard scalars.count >= 20,
               scalars[4].value == 45,
@@ -269,26 +321,29 @@ struct FFprobeVideoMetadataReader: Sendable {
         } else if index < scalars.count,
                   scalars[index].value == 43 || scalars[index].value == 45 {
             let sign = scalars[index].value == 43 ? 1 : -1
-            guard scalars.count == index + 6,
-                  scalars[index + 3].value == 58,
+            // Apple writes `+0200`, other tools `+02:00`.
+            let hasColon = scalars.count == index + 6 && scalars[index + 3].value == 58
+            let minuteIndex = index + (hasColon ? 4 : 3)
+            guard scalars.count == minuteIndex + 2,
                   let offsetHour = number(start: index + 1, length: 2),
-                  let offsetMinute = number(start: index + 4, length: 2),
-                  offsetHour <= 23,
+                  let offsetMinute = number(start: minuteIndex, length: 2),
                   offsetMinute <= 59 else {
                 return nil
             }
             offsetSeconds = sign * (offsetHour * 3600 + offsetMinute * 60)
-            index += 6
+            index = scalars.count
         } else {
             return nil
         }
-        guard index == scalars.count,
-              let timeZone = TimeZone(secondsFromGMT: offsetSeconds) else {
+        // No place is more than 14 hours from UTC, so more than 18 is nonsense.
+        guard index == scalars.count, abs(offsetSeconds) <= 18 * 3600 else {
             return nil
         }
 
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        // The clock time is read as if it were UTC, which has no daylight saving
+        // time, so no hour is skipped or repeated here.
+        calendar.timeZone = .gmt
         let components = DateComponents(
             year: year,
             month: month,
@@ -312,10 +367,7 @@ struct FFprobeVideoMetadataReader: Sendable {
               roundTrip.second == second else {
             return nil
         }
-        let totalMilliseconds = date.timeIntervalSince1970 * 1000 + Double(fractionMilliseconds)
-        guard totalMilliseconds.isFinite else {
-            return nil
-        }
-        return Int64(exactly: totalMilliseconds.rounded())
+        let clockMilliseconds = Int64(date.timeIntervalSince1970) * 1000 + Int64(fractionMilliseconds)
+        return RecordedTime(clockMilliseconds: clockMilliseconds, offsetSeconds: offsetSeconds)
     }
 }

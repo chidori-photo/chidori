@@ -233,7 +233,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Video | A supported video container (MKV observed; MP4, M4V, MOV, WebM recognized) shown with a thumbnail and opened in an external player such as IINA. |
 | Unsupported file | A regular non-junk file that is not a supported photo or video (for example RAW or an unknown container); shown as a generic tile with no thumbnail. |
 | OS/NAS junk | Files and folders that are never indexed: hidden ones, whose names start with a dot (`.DS_Store`, `._*`, `.dtrash`), and `@eaDir`, `#recycle`, `Thumbs.db` and `lost+found`. |
-| Capture date | Technical creation time read from a photo's EXIF or a video's container metadata. |
+| Capture date | The local clock time when and where a photo or video was taken, read from a photo's EXIF or a video's container metadata. Stored in milliseconds as if that clock showed UTC, so it isn't an exact moment. Decision [0002](decisions/0002-video-metadata-backend.md#capture-date) says how a video's is found. |
 | Date added | When the catalog first indexed an item. |
 | Label | One of the five named color labels (red, yellow, green, blue, purple), shared by folders and media items; each is always shown with its name and never by color alone. |
 | Rating | The user's rating: an integer from 0 to 5 stars, where 0 means unrated. |
