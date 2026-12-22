@@ -30,9 +30,12 @@ public struct OrderingSession: Sendable {
         seed: ShuffleSeed,
         checkCancellation: @escaping () throws -> Void = {}
     ) throws {
+        let order = try Shuffle.order(
+            of: read.input, by: configuration, seed: seed, checkCancellation: checkCancellation)
+        try checkCancellation()
         self.configuration = configuration
         self.seed = seed
-        snapshot = try MediaIDSnapshot(population: population, itemIDs: [])  // Not implemented yet.
+        snapshot = try MediaIDSnapshot(population: population, itemIDs: order)
         lastItemID = read.lastItemID
     }
 
@@ -48,7 +51,14 @@ public struct OrderingSession: Sendable {
         _ newer: PopulationItemIDs,
         checkCancellation: @escaping () throws -> Void = {}
     ) throws -> Bool {
-        false // Not implemented yet.
+        if !newer.itemIDs.isEmpty {
+            let arrivals = try Shuffle.arrivals(
+                newer.itemIDs, seed: seed, checkCancellation: checkCancellation)
+            snapshot = try snapshot.appending(arrivals)
+            hasArrivals = true
+        }
+        lastItemID = max(lastItemID, newer.lastItemID)
+        return !newer.itemIDs.isEmpty
     }
 
     /// Compares the order with everything the population has now: items that left
@@ -59,6 +69,26 @@ public struct OrderingSession: Sendable {
         _ all: PopulationItemIDs,
         checkCancellation: @escaping () throws -> Void = {}
     ) throws -> Bool {
-        false // Not implemented yet.
+        var cancellation = CancellationCheck(checkCancellation)
+        var notShown = Set<Int64>(minimumCapacity: all.itemIDs.count)
+        for id in all.itemIDs {
+            try cancellation.step()
+            notShown.insert(id)
+        }
+        var gone = Set<Int64>()
+        for id in snapshot.itemIDs {
+            try cancellation.step()
+            // `remove` returns nil if the set doesn't have the ID.
+            if notShown.remove(id) == nil { gone.insert(id) }
+        }
+
+        lastItemID = max(lastItemID, all.lastItemID)
+        guard !gone.isEmpty || !notShown.isEmpty else { return false }
+        let order = try Shuffle.updatedOrder(
+            snapshot.itemIDs, removing: gone, adding: Array(notShown), seed: seed,
+            checkCancellation: checkCancellation)
+        snapshot = try MediaIDSnapshot(population: population, itemIDs: order)
+        hasArrivals = hasArrivals || !notShown.isEmpty
+        return true
     }
 }
