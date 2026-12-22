@@ -248,7 +248,7 @@ func makeRescanIndexer(
     catalog: RescanCatalog,
     fileSystem: RescanFileSystem,
     decoder: RescanDecoder,
-    hasher: RescanHasher = RescanHasher(),
+    hasher: any ContentHasher = RescanHasher(),
     mountResolver: any VolumeMountResolver = RescanMountResolver(path: rescanMount),
     connection: (any VolumeConnection)? = nil,
     batchSize: Int = 2
