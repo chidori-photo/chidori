@@ -36,16 +36,7 @@ extension AppModel {
                 try service.execute(folderID: folderID, label: label)
             }.value
             foldersLabeledDuringLoad[updated.id] = updated
-            // Start over if a refresh replaced the list in the meantime.
-            var list: FolderList
-            var labeledList: FolderList
-            repeat {
-                list = folderList
-                labeledList = await Task.detached(priority: .userInitiated) { [list] in
-                    list.settingColorLabel(updated.colorLabel, of: updated.id)
-                }.value
-            } while list !== folderList
-            folderList = labeledList
+            await changeFolderList { $0.settingColorLabel(updated.colorLabel, of: updated.id) }
             if let contents = folderContents, contents.folder.id == updated.id {
                 folderContents = OpenFolderContents(
                     folder: updated,

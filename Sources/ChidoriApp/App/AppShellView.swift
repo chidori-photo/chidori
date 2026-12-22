@@ -56,6 +56,9 @@ public struct AppShellView: View {
         .onChange(of: model.rescanError) { _, error in
             announce(error?.userMessage)
         }
+        .onChange(of: model.folderListingError) { _, error in
+            announce(error?.userMessage)
+        }
         .onChange(of: model.browserError) { _, error in
             announce(error?.userMessage)
         }

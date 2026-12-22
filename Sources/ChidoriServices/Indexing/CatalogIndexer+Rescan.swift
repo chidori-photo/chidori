@@ -133,7 +133,7 @@ extension CatalogIndexer {
     }
 
     /// Finds the volume of the root folder, which all folders are on.
-    private func connectToRoot() async throws -> RunConnection {
+    func connectToRoot() async throws -> RunConnection {
         guard let root = try store.rootFolder() else {
             throw CatalogError.rootFolderNotFound
         }

@@ -473,6 +473,7 @@ struct LoadedItemsBench {
             getVolumeStatus: base.getVolumeStatus,
             getLibrarySnapshot: base.getLibrarySnapshot,
             getLibraryFolders: base.getLibraryFolders,
+            listSubfolders: base.listSubfolders,
             getFolderContents: base.getFolderContents,
             getFolderContentsPage: base.getFolderContentsPage,
             getMediaItems: GetMediaItems(store: MadeUpCatalog()),

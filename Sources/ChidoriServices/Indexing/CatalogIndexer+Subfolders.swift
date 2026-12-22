@@ -1,0 +1,41 @@
+import ChidoriDomain
+
+/// Following up on a folder that the user expanded in the folder tree.
+extension CatalogIndexer {
+    /// Brings the known subfolders of an expanded folder up to date with its
+    /// listing: they take over a new spelling, those that came back are no longer
+    /// missing, and those that are really gone are (sections 3 and 5 of decision
+    /// 0017).
+    ///
+    /// The listing may be older than what an index job or rescan found out since.
+    /// So each of these folders is looked up again first; otherwise one that was
+    /// deleted meanwhile would come back.
+    ///
+    /// Does nothing while an index job or rescan runs, because it may be reading
+    /// these folders. Expanding the folder again later catches up, and so does a
+    /// job that covers it. If one starts meanwhile, it takes over, and this
+    /// throws `CancellationError`, like a rescan.
+    /// - Returns: Whether anything changed.
+    public func updateKnownSubfolders(from listing: SubfolderListing) async throws -> Bool {
+        guard !listing.changed.isEmpty || !listing.absent.isEmpty,
+              currentRun == nil,
+              // A job that a crash left `running` is resumed first.
+              try store.activeIndexJob()?.status != .running else {
+            return false
+        }
+        let run = beginRun(.rescan)
+        defer { endRun(run) }
+        let connection = try await connectToRoot()
+        let found = try await findAgain(listing.changed, connection: connection, run: run)
+        let gone = try await confirm(
+            Absence(folders: listing.absent),
+            in: listing.folder,
+            connection: connection,
+            run: run
+        )
+        for subfolder in gone.folders {
+            _ = try currentWriter(for: run).markFolderMissing(folderID: subfolder.id)
+        }
+        return !found.isEmpty || !gone.folders.isEmpty
+    }
+}

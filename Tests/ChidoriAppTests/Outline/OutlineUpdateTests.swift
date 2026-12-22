@@ -147,6 +147,45 @@ private func texts(of nodes: [Node], expanded: Set<Int>) -> [String] {
     #expect(showsTriangle(3) == false)
 }
 
+/// Folders that were out of view when they changed show the right triangle once
+/// they are scrolled into view, whether they had been in view before or not.
+@MainActor
+@Test(arguments: [true, false])
+func trianglesOutOfViewFollowToo(isUnlistedAfterwards: Bool) async {
+    func nodes(unlisted: Bool) -> [Node] {
+        [node(1, "", (100..<400).map {
+            Node(id: $0, title: "Folder \($0)", detail: "", mayHaveChildren: unlisted, children: [])
+        })]
+    }
+    let controller = OutlineTreeController<Int>()
+    controller.setNodes(nodes(unlisted: !isUnlistedAfterwards))
+    let window = makeWindow(for: controller)
+    defer { window.contentView = nil }
+    func scroll(to id: Int) {
+        controller.outlineView.scrollRowToVisible(controller.row(for: id) ?? 0)
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+    }
+    func showsTriangle(_ id: Int) -> Bool? {
+        controller.row(for: id)
+            .flatMap { controller.outlineView.rowView(atRow: $0, makeIfNecessary: true) }
+            .map { row in
+                row.subviews.contains {
+                    $0.identifier == NSOutlineView.disclosureButtonIdentifier && !$0.isHidden
+                }
+            }
+    }
+    scroll(to: 250)
+    #expect(showsTriangle(250) == !isUnlistedAfterwards)
+    scroll(to: 100)
+
+    controller.setNodes(nodes(unlisted: isUnlistedAfterwards))
+    for id in [100, 250, 399] {
+        scroll(to: id)
+        #expect(showsTriangle(id) == isUnlistedAfterwards, "Folder \(id)")
+    }
+}
+
 @MainActor
 @Test func removedSelectedFolderIsDeselectedAndOthersStay() {
     let controller = OutlineTreeController<Int>()

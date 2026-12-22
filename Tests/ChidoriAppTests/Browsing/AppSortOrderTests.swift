@@ -190,6 +190,7 @@ private func withGatedFolderPage(
         getVolumeStatus: environment.getVolumeStatus,
         getLibrarySnapshot: environment.getLibrarySnapshot,
         getLibraryFolders: environment.getLibraryFolders,
+        listSubfolders: environment.listSubfolders,
         getFolderContents: environment.getFolderContents,
         getFolderContentsPage: GetFolderContentsPage(store: store, pageSize: pageSize),
         getMediaItems: environment.getMediaItems,

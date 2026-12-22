@@ -105,6 +105,7 @@ struct AppEnvironment: Sendable {
     let getVolumeStatus: GetVolumeStatus
     let getLibrarySnapshot: GetLibrarySnapshot
     let getLibraryFolders: GetLibraryFolders
+    let listSubfolders: ListSubfolders
     let getFolderContents: GetFolderContents
     var getFolderContentsPage: GetFolderContentsPage
     var getMediaItems: GetMediaItems
@@ -133,6 +134,7 @@ struct AppEnvironment: Sendable {
         connection: (any VolumeConnection)? = nil,
         contentHasher: any ContentHasher = FileContentHasher(),
         indexingReader: NASReader = NASReader(),
+        folderTreeReader: NASReader = AppEnvironment.makeFolderTreeReader(),
         clock: any CatalogClock = SystemCatalogClock(),
         folderLocationResolver: any FolderLocationResolver = SystemFolderLocationResolver(),
         randomSeed: UInt64 = UInt64.random(in: UInt64.min...UInt64.max),
@@ -167,12 +169,13 @@ struct AppEnvironment: Sendable {
             throw AppStartupError.catalogOpenFailed
         }
 
+        let connection = connection ?? SystemVolumeConnection(mountResolver: mountResolver)
         let indexer = CatalogIndexer(
             store: database,
             writer: database,
             fileSystem: fileSystem,
             decoder: decoder,
-            connection: connection ?? SystemVolumeConnection(mountResolver: mountResolver),
+            connection: connection,
             contentHasher: contentHasher,
             clock: clock,
             randomSeed: randomSeed,
@@ -221,6 +224,13 @@ struct AppEnvironment: Sendable {
                 mountResolver: mountResolver
             ),
             getLibraryFolders: GetLibraryFolders(store: database),
+            listSubfolders: ListSubfolders(
+                store: database,
+                writer: database,
+                fileSystem: fileSystem,
+                connection: connection,
+                reader: folderTreeReader
+            ),
             getFolderContents: GetFolderContents(store: database),
             getFolderContentsPage: GetFolderContentsPage(store: database, pageSize: folderPageSize),
             getMediaItems: GetMediaItems(store: database),
@@ -240,6 +250,15 @@ struct AppEnvironment: Sendable {
                 mountResolver: mountResolver
             )
         )
+    }
+
+    /// The reader for folders that the user expands in the tree.
+    ///
+    /// A share of its own means that expanding never waits for indexing, which
+    /// can keep all 16 of its reads busy. Only four at once leave the NAS free
+    /// for thumbnails, and still let the user go on while one is slow.
+    static func makeFolderTreeReader() -> NASReader {
+        NASReader(maxReads: 4, maxThreads: 16)
     }
 
     /// The number of the newest catalog change this build knows, for the About

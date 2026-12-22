@@ -93,6 +93,13 @@ Feature: Catalog schema
     Then the new one has an ID that was never used
 
   @persistence
+  Scenario: Updating chidori keeps my catalog
+    Given a catalog of the release before, with color labels, missing photos and folders, and an unfinished index job
+    When I open it with this version
+    Then everything is still there
+    And only folders that were never completely indexed look as if they may have unknown subfolders
+
+  @persistence
   Scenario: A catalog with unknown changes is refused and left alone
     Given a catalog that a newer version of chidori changed
     And that version was closed normally or stopped by a crash

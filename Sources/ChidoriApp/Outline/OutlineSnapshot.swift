@@ -11,12 +11,22 @@ struct OutlineNodeSnapshot<ID: Hashable & Sendable>: Equatable {
     let id: ID
     let title: String
     let detail: String?
+    /// Whether the node can be expanded although it has no children yet, because
+    /// nobody has looked for them.
+    let mayHaveChildren: Bool
     let children: [OutlineNodeSnapshot<ID>]
 
-    init(id: ID, title: String, detail: String?, children: [OutlineNodeSnapshot<ID>]) {
+    init(
+        id: ID,
+        title: String,
+        detail: String?,
+        mayHaveChildren: Bool = false,
+        children: [OutlineNodeSnapshot<ID>]
+    ) {
         self.id = id
         self.title = title
         self.detail = detail
+        self.mayHaveChildren = mayHaveChildren
         self.children = children
     }
 
@@ -39,12 +49,14 @@ struct OutlineFlatRow<ID: Hashable & Sendable>: Equatable {
     let parentID: ID?
     let title: String
     let detail: String?
+    let mayHaveChildren: Bool
 
-    init(id: ID, parentID: ID?, title: String, detail: String?) {
+    init(id: ID, parentID: ID?, title: String, detail: String?, mayHaveChildren: Bool = false) {
         self.id = id
         self.parentID = parentID
         self.title = title
         self.detail = detail
+        self.mayHaveChildren = mayHaveChildren
     }
 }
 
@@ -98,6 +110,7 @@ extension OutlineNodeSnapshot {
                 id: row.id,
                 title: row.title,
                 detail: row.detail,
+                mayHaveChildren: row.mayHaveChildren,
                 children: children
             )
             // Children are built first. So equal ones share their storage by

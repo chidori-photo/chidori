@@ -1,0 +1,383 @@
+// Covers features/browsing/folder-tree.feature.
+import Testing
+import ChidoriDomain
+@testable import ChidoriServices
+@testable import ChidoriPersistence
+
+/// A NAS with the root folder `Library`, of which the catalog knows nothing yet.
+private struct Library {
+    let nas = FakeNAS()
+    let catalog: TestCatalog
+    let mountResolver = SwitchableMountResolver(path: testMountPath)
+    /// Only for the mount. Everything else is read from `nas`.
+    let connection: FakeVolumeConnection
+    let timeLimit = ManualTimeLimit()
+    let indexer: CatalogIndexer
+    let listSubfolders: ListSubfolders
+    var database: CatalogDatabase { catalog.database }
+
+    /// `decoder` reads photos for index jobs instead of the NAS.
+    init(decoder: (any ImageDecoder)? = nil) throws {
+        catalog = try makeCatalog()
+        connection = FakeVolumeConnection(mountResolver: mountResolver)
+        indexer = makeIndexer(
+            catalog: catalog,
+            fileSystem: nas,
+            decoder: decoder ?? nas,
+            connection: nas,
+            contentHasher: nas
+        )
+        let timeLimit = timeLimit
+        listSubfolders = ListSubfolders(
+            store: catalog.database,
+            writer: catalog.writer,
+            fileSystem: nas,
+            connection: connection,
+            reader: NASReader(maxReads: 2, maxThreads: 8) { timeLimit.schedule($0) }
+        )
+    }
+
+    func folder(_ path: String) throws -> Folder {
+        try #require(try database.folders().first { $0.path.displayPath == path })
+    }
+
+    func paths() throws -> [String] {
+        try database.folders().map(\.path.displayPath)
+    }
+
+    /// What expanding a folder in the tree does.
+    @discardableResult
+    func expand(_ path: String) async throws -> SubfolderListing {
+        let listing = try #require(try await listSubfolders.execute(folderID: folder(path).id))
+        _ = try await indexer.updateKnownSubfolders(from: listing)
+        return listing
+    }
+
+    func index(_ path: String) async throws {
+        _ = try ChooseIndexScope(store: database, writer: database).execute(.folders([folder(path).id]))
+        _ = try await indexer.runNextJob()
+    }
+}
+
+// The time limit only ends a test that would otherwise wait forever.
+@Suite(.timeLimit(.minutes(1)))
+struct ListSubfoldersTests {
+    @Test func expandingFindsOnlyTheDirectSubfolders() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/B", "Library/A", "Library/A/Day", "Library/.hidden", "Library/@eaDir")
+        library.nas.addFile("Library/a.jpg")
+
+        let listing = try await library.expand("Library")
+        #expect(listing.folder == (try library.folder("Library")))
+        #expect(listing.subfolders.map(\.displayName) == ["A", "B"])
+        #expect(library.nas.listings == ["Library"])
+        #expect(try library.paths() == ["Library", "Library/A", "Library/B"])
+        #expect(try library.database.folders().allSatisfy { $0.indexState == .notIndexed })
+        #expect(try library.database.mediaItems(inFolder: library.catalog.root.id).isEmpty)
+        #expect(try library.database.activeIndexJob() == nil)
+
+        try await library.expand("Library/A")
+        #expect(try library.paths().contains("Library/A/Day"))
+    }
+
+    @Test func indexedFolderIsLeftToRescans() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/A")
+        try await library.expand("Library")
+        try await library.index("Library/A")
+        let listings = library.nas.listings
+
+        #expect(try await library.listSubfolders.execute(folderID: library.folder("Library/A").id) == nil)
+        #expect(library.nas.listings == listings)
+    }
+
+    @Test func expandingAgainFindsWhatChanged() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Gone", "Library/Gone/Day", "Library/Indexed", "Library/Trip", "Library/Trip/Day")
+        library.nas.addFile("Library/Indexed/a.jpg")
+        try await library.expand("Library")
+        try await library.expand("Library/Gone")
+        try await library.expand("Library/Trip")
+        try await library.index("Library/Indexed")
+        _ = try library.database.setFolderColorLabel(folderID: library.folder("Library/Gone").id, label: .red)
+        let indexed = try library.folder("Library/Indexed")
+
+        library.nas.remove("Library/Gone")
+        library.nas.move("Library/Trip", to: "Library/TRIP")
+        library.nas.addFolders("Library/New")
+        try await library.expand("Library")
+        #expect(try library.folder("Library/Gone").isMissing)
+        #expect(try library.folder("Library/Gone/Day").isMissing)
+        #expect(try library.folder("Library/TRIP/Day").isMissing == false)
+        #expect(try library.folder("Library/New").indexState == .notIndexed)
+        #expect(try library.folder("Library/Indexed") == indexed)
+
+        library.nas.addFolders("Library/GONE")
+        try await library.expand("Library")
+        #expect(try library.folder("Library/GONE").isMissing == false)
+        #expect(try library.folder("Library/GONE").colorLabel == .red)
+        #expect(try library.folder("Library/GONE").subfoldersKnown == false)
+        #expect(try library.folder("Library/GONE/Day").isMissing)
+
+        library.nas.addFolders("Library/new")
+        try await library.expand("Library")
+        #expect(try library.folder("Library/New").otherName == "new")
+    }
+
+    /// Decision 0016: without a file that can be read, a wrong answer and a
+    /// deleted folder look the same.
+    @Test func nothingGoesMissingBeforeAPhotoWasIndexed() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/A")
+        try await library.expand("Library")
+        library.nas.remove("Library/A")
+        try await library.expand("Library")
+        #expect(try library.folder("Library/A").isMissing == false)
+    }
+
+    @Test(arguments: [FileSystemError.permissionDenied, .notFound, .ioFailure(5), .unavailable])
+    func failedListingChangesNothing(error: FileSystemError) async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/A")
+        try await library.expand("Library")
+        library.nas.addFolders("Library/B")
+        library.nas.failListing(of: "Library", error)
+        let before = try library.database.folders()
+
+        let rootID = library.catalog.root.id
+        let expected = error == .unavailable
+            ? IndexingError.volumeDisconnected(folderID: rootID)
+            : .fileSystemFailure(folderID: rootID, error: error)
+        await #expect(throws: expected) { try await library.expand("Library") }
+        #expect(try library.database.folders() == before)
+        #expect(try library.database.failedFolders().isEmpty)
+
+        library.nas.failListing(of: "Library", nil)
+        #expect(try await library.expand("Library").subfolders.count == 2)
+    }
+
+    @Test func nothingIsReadWithoutTheVolume() async throws {
+        let library = try Library()
+        library.mountResolver.setPath(nil)
+        await #expect(throws: IndexingError.volumeUnavailable) { try await library.expand("Library") }
+        #expect(library.nas.listings.isEmpty)
+        #expect(try library.folder("Library").subfoldersKnown == false)
+    }
+
+    /// An empty answer during an outage must not make the folder look empty.
+    @Test(arguments: [true, false])
+    func disconnectDuringTheListingChangesNothing(isMountedAgain: Bool) async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/A")
+        library.nas.listAsEmpty("Library")
+        library.nas.setAfterListing { [mountResolver = library.mountResolver, connection = library.connection] _ in
+            if isMountedAgain { connection.remount() } else { mountResolver.setPath(nil) }
+        }
+        await #expect(throws: IndexingError.volumeDisconnected(folderID: 1)) {
+            try await library.expand("Library")
+        }
+        #expect(try library.folder("Library").subfoldersKnown == false)
+    }
+
+    @Test func slowFolderIsGivenUpOnWithoutHoldingUpOthers() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Slow", "Library/Fast", "Library/Fast/Day")
+        try await library.expand("Library")
+        let stalled = StalledReads()
+        defer { stalled.open() }
+        library.nas.setAfterListing { if $0 == "Library/Slow" { try? stalled.block() } }
+
+        let slow = Task { try await library.expand("Library/Slow") }
+        try await stalled.waitForRead(1)
+        #expect(try await library.expand("Library/Fast").subfolders.map(\.displayName) == ["Day"])
+
+        // Checking the connection again could take just as long, so the volume
+        // isn't looked at any more.
+        library.mountResolver.setPath(nil)
+        let slowID = try library.folder("Library/Slow").id
+        library.timeLimit.pass()
+        await #expect(throws: IndexingError.fileSystemFailure(folderID: slowID, error: .timedOut)) {
+            try await slow.value
+        }
+        #expect(try library.folder("Library/Slow").subfoldersKnown == false)
+        #expect(stalled.blockedCount == 1)
+    }
+
+    @Test func canceledListingChangesNothing() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/A")
+        let stalled = StalledReads()
+        library.nas.setAfterListing { _ in try? stalled.block() }
+        let listing = Task { try await library.expand("Library") }
+        try await stalled.waitForRead(1)
+
+        listing.cancel()
+        await #expect(throws: CancellationError.self) { try await listing.value }
+        stalled.open()
+        try await waitUntil { stalled.allEnded }
+        #expect(try library.paths() == ["Library"])
+        #expect(try library.folder("Library").subfoldersKnown == false)
+    }
+
+    // MARK: - Next to other work
+
+    @Test func expandingNextToARunningJobLeavesItAlone() async throws {
+        let photos = StalledReads()
+        defer { photos.open() }
+        let library = try Library(decoder: photos)
+        library.nas.addFolders(
+            "Library/A", "Library/B", "Library/B/Gone", "Library/B/Old", "Library/C", "Library/C/Day"
+        )
+        library.nas.addFile("Library/A/a.jpg")
+        library.nas.addFile("Library/A/b.jpg")
+        try await library.expand("Library")
+        try await library.expand("Library/B")
+        // A known photo, so that folders can go missing at all.
+        photos.letNewReadsPass()
+        try await library.index("Library/A")
+        let held = StalledReads()
+        defer { held.open() }
+        library.nas.setAfterListing { if $0 == "Library/A" { try? held.block() } }
+
+        _ = try ChooseIndexScope(store: library.database, writer: library.database).execute(.everything)
+        let job = Task { try await library.indexer.runNextJob() }
+        try await held.waitForRead(1)
+        library.nas.remove("Library/B/Gone")
+        library.nas.move("Library/B/Old", to: "Library/B/OLD")
+
+        // C hasn't been reached yet. The job indexes what is found in it.
+        #expect(try await library.expand("Library/C").subfolders.map(\.indexState) == [.notIndexed])
+        try await library.expand("Library/B")
+        #expect(try library.folder("Library/B/Gone").isMissing == false)
+        #expect(try library.folder("Library/B/Old").indexState == .indexing)
+        #expect(try library.database.activeIndexJob()?.status == .running)
+
+        held.open()
+        #expect(try await job.value?.processedFolderCount == 6)
+        #expect(try library.folder("Library/C/Day").indexState == .indexed)
+        #expect(try library.folder("Library/B/OLD").indexState == .indexed)
+        #expect(try library.folder("Library/B/Gone").isMissing)
+        #expect(try library.database.failedFolders().isEmpty)
+    }
+
+    @Test func expandingNextToARescanLeavesItAlone() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/A", "Library/B", "Library/B/Gone")
+        library.nas.addFile("Library/A/a.jpg")
+        try await library.expand("Library")
+        try await library.expand("Library/B")
+        try await library.index("Library/A")
+        library.nas.addFile("Library/A/b.jpg")
+        let held = StalledReads()
+        defer { held.open() }
+        library.nas.setAfterListing { if $0 == "Library/A" { try? held.block() } }
+        let rescannedID = try library.folder("Library/A").id
+        let rescan = Task { try await library.indexer.rescanFolder(rescannedID) }
+        try await held.waitForRead(1)
+
+        library.nas.remove("Library/B/Gone")
+        library.nas.addFolders("Library/B/New")
+        #expect(try await library.expand("Library/B").subfolders.contains { $0.displayName == "New" })
+        #expect(try library.folder("Library/B/Gone").isMissing == false)
+
+        held.open()
+        #expect(try await rescan.value.addedItemCount == 1)
+        try await library.expand("Library/B")
+        #expect(try library.folder("Library/B/Gone").isMissing)
+    }
+
+    /// Work that starts while a deleted folder is looked up goes first.
+    @Test func startingToIndexEndsTheLookupsOfDeletedFolders() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/A", "Library/Gone")
+        library.nas.addFile("Library/A/a.jpg")
+        try await library.expand("Library")
+        try await library.index("Library/A")
+        library.nas.remove("Library/Gone")
+        let held = StalledReads()
+        defer { held.open() }
+        library.nas.setBeforeLookup { if $0 == "Library/Gone" { try? held.block() } }
+        let expanding = Task { try await library.expand("Library") }
+        try await held.waitForRead(1)
+
+        try await library.index("Library/A")
+        #expect(try library.folder("Library/A").indexState == .indexed)
+        held.open()
+        await #expect(throws: CancellationError.self) { try await expanding.value }
+        #expect(try library.folder("Library/Gone").isMissing == false)
+    }
+
+    /// The listing still shows folders that were deleted right after it, and the
+    /// index job has noticed that by the time the listing is stored.
+    @Test func lateListingDoesNotBringBackDeletedFolders() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/A", "Library/B", "Library/B/Gone", "Library/B/Old")
+        library.nas.addFile("Library/A/a.jpg")
+        try await library.expand("Library")
+        try await library.expand("Library/B")
+        try await library.index("Library/A")
+        library.nas.move("Library/B/Old", to: "Library/B/OLD")
+        let held = StalledReads()
+        defer { held.open() }
+        library.nas.setAfterListing { if $0 == "Library/B" { try? held.block() } }
+        let expanding = Task { try await library.expand("Library/B") }
+        try await held.waitForRead(1)
+        held.letNewReadsPass()
+
+        library.nas.remove("Library/B/Gone")
+        library.nas.remove("Library/B/OLD")
+        try await library.index("Library/B")
+        #expect(try library.folder("Library/B/Gone").isMissing)
+        #expect(try library.folder("Library/B/Old").isMissing)
+
+        held.open()
+        _ = try await expanding.value
+        #expect(try library.folder("Library/B/Gone").isMissing)
+        #expect(try library.folder("Library/B/Old").isMissing)
+    }
+
+    /// The scope is planned before it is stored, and a folder found in between
+    /// would no longer fit the plan.
+    @Test func choosingFoldersIncludesOneFoundAtTheSameMoment() throws {
+        let library = try Library()
+        _ = try library.database.addSubfolders([ListedSubfolder(path: RelativePath("Library/A"))], to: 1)
+        let a = try library.folder("Library/A")
+        let store = FindingStore(base: library.database) {
+            _ = try library.database.addSubfolders(
+                [ListedSubfolder(path: RelativePath("Library/A/New"))], to: a.id
+            )
+        }
+
+        _ = try ChooseIndexScope(store: store, writer: library.database).execute(.folders([a.id]))
+        #expect(try library.folder("Library/A").indexState == .indexing)
+        #expect(try library.folder("Library/A/New").indexState == .indexing)
+    }
+}
+
+/// Changes the catalog right after the first time all folders are read.
+private final class FindingStore: CatalogStore, @unchecked Sendable {
+    private let base: CatalogDatabase
+    private var change: (() throws -> Void)?
+
+    init(base: CatalogDatabase, change: @escaping () throws -> Void) {
+        self.base = base
+        self.change = change
+    }
+
+    func folders() throws -> [Folder] {
+        let folders = try base.folders()
+        let change = change
+        self.change = nil
+        try change?()
+        return folders
+    }
+
+    func rootFolder() throws -> RootFolder? { try base.rootFolder() }
+    func volume(matching identity: VolumeIdentity) throws -> Volume? { try base.volume(matching: identity) }
+    func volume(id: Int64) throws -> Volume? { try base.volume(id: id) }
+    func folder(id: Int64) throws -> Folder? { try base.folder(id: id) }
+    func folderIndexStateCounts() throws -> [IndexState: Int] { try base.folderIndexStateCounts() }
+    func chosenFolderIndexStateCounts() throws -> [IndexState: Int] { try base.chosenFolderIndexStateCounts() }
+    func mediaItems(inFolder folderID: Int64) throws -> [MediaItem] { try base.mediaItems(inFolder: folderID) }
+    func activeIndexJob() throws -> IndexJob? { try base.activeIndexJob() }
+}

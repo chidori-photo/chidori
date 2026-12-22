@@ -122,8 +122,9 @@ extension CatalogIndexer {
         return !confirmed.folders.isEmpty
     }
 
-    /// Looks up missing folders on the NAS and returns those that are there
-    /// again. They are no longer missing then, but what is inside them still is.
+    /// Looks up folders on the NAS and returns those that are there. They are no
+    /// longer missing then, but what is inside them still is. The catalog also
+    /// takes over the names they have in `folders`.
     ///
     /// Finding a folder needs no connection check. If the answer was wrong,
     /// nothing is lost: reading the folder fails next.
@@ -141,6 +142,7 @@ extension CatalogIndexer {
                     volumeID: folder.volumeID,
                     parentID: folder.parentID,
                     path: folder.path,
+                    otherName: folder.otherName,
                     indexState: .notIndexed
                 ))
             case .gone, .tooSlow:

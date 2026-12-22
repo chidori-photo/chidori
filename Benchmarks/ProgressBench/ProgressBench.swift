@@ -348,7 +348,13 @@ extension OutlineNodeSnapshot where ID == Int64 {
     /// The same node with changed children, or another text. What doesn't change
     /// is shared with the old tree, as in `makeTree(from:reusing:)`.
     func with(detail: String? = nil, children: [Node]? = nil) -> Node {
-        Node(id: id, title: title, detail: detail ?? self.detail, children: children ?? self.children)
+        Node(
+            id: id,
+            title: title,
+            detail: detail ?? self.detail,
+            mayHaveChildren: mayHaveChildren,
+            children: children ?? self.children
+        )
     }
 
     /// The tree with every node replaced, children first.

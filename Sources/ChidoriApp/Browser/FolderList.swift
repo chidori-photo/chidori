@@ -30,4 +30,51 @@ final class FolderList: Sendable {
         changed[index] = LibraryFolderRow(folder: folder, depth: rows[index].depth)
         return FolderList(rows: changed, previous: self)
     }
+
+    /// This list with the subfolders that a listing found. Returns the same list
+    /// if it shows all of them already.
+    ///
+    /// Folders that are shown already keep their state, because this list may have
+    /// been read after the listing. Only their triangle comes back if they may
+    /// have subfolders by now.
+    func showing(_ listing: SubfolderListing) -> FolderList {
+        guard let index = rows.firstIndex(where: { $0.folder.id == listing.folder.id }) else {
+            return self
+        }
+        let depth = rows[index].depth
+        // Rows are parent first, so everything inside the folder follows it.
+        let inside = rows[(index + 1)...].prefix { $0.depth > depth }
+        let listed = Dictionary(uniqueKeysWithValues: listing.subfolders.map { ($0.id, $0) })
+        let shownIDs = Set(inside.lazy.filter { $0.depth == depth + 1 }.map(\.folder.id))
+        // In the same order as `GetLibraryFolders`.
+        var new = listing.subfolders
+            .filter { !shownIDs.contains($0.id) }
+            .sorted { $0.path.canonicalKey < $1.path.canonicalKey }[...]
+
+        var changed = Array(rows[..<index])
+        changed.reserveCapacity(rows.count + new.count)
+        var folder = rows[index].folder
+        // Fails only if the folder has gone missing since, and then it has no
+        // known subfolders.
+        try? folder.markSubfoldersKnown()
+        changed.append(LibraryFolderRow(folder: folder, depth: depth))
+        for row in inside {
+            guard row.depth == depth + 1 else {
+                changed.append(row)
+                continue
+            }
+            while let next = new.first, next.path.canonicalKey < row.folder.path.canonicalKey {
+                changed.append(LibraryFolderRow(folder: next, depth: depth + 1))
+                new.removeFirst()
+            }
+            var shown = row.folder
+            if shown.indexState == .notIndexed, listed[shown.id]?.subfoldersKnown == false {
+                shown.forgetSubfolders()
+            }
+            changed.append(LibraryFolderRow(folder: shown, depth: row.depth))
+        }
+        changed += new.map { LibraryFolderRow(folder: $0, depth: depth + 1) }
+        changed += rows[inside.endIndex...]
+        return changed == rows ? self : FolderList(rows: changed, previous: self)
+    }
 }
