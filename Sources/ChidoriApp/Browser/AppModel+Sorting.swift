@@ -43,6 +43,11 @@ extension AppModel {
             return
         }
         guard order != requestedSortOrder else {
+            // It may not be the saved one, if the first shuffle after launch was
+            // canceled. A pending random order is saved once it is shown.
+            if pendingOrder == nil {
+                sortPreferenceStore.save(order)
+            }
             sortError = nil
             return
         }
@@ -73,6 +78,7 @@ extension AppModel {
             }
             if order == folderSortOrder {
                 // The view still shows this order.
+                sortPreferenceStore.save(order)
                 await closeRandomOrder()
                 sortError = nil
                 return
