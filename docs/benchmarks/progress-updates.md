@@ -16,7 +16,7 @@ Command: `just bench-progress`. It takes about three minutes.
 
 ## Results
 
-"Before" is the code before #107 and #123 were fixed (commit 194e2f0), measured with the same harness, but with four index runs each.
+"Before" is the code before #107 and #123 were fixed (194e2f0, a commit of the branch for #187, without #193's progress counts), measured with the same harness, but with four index runs each.
 
 | Measurement | Target | Before | After |
 |---|---:|---:|---:|

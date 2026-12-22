@@ -1,4 +1,5 @@
-// Covers features/catalog/catalog-schema.feature.
+// Covers features/catalog/catalog-schema.feature and how a job's progress is
+// read in features/indexing/index-jobs.feature.
 import Foundation
 import GRDB
 import Testing

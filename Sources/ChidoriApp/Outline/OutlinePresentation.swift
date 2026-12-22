@@ -398,8 +398,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
                 }
             }
             outlineView.endUpdates()
-            // A node that got its first child or lost its last one also gains or
-            // loses its disclosure triangle, which AppKit doesn't notice.
+            // AppKit keeps the disclosure triangle of a node that lost its last
+            // child until the node is reloaded.
             for box in changedTriangles {
                 outlineView.reloadItem(box)
                 if box.children.isEmpty, expandedIDs.contains(box.id) {
@@ -724,7 +724,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
 
     /// Collapsing an item also reports every expanded item inside it, although
     /// AppKit expands those again together with it. They count as expanded, and
-    /// can be told by their parent, which is collapsed already.
+    /// can be told by their parent, which is collapsed already. Option-click
+    /// really collapses them all but looks the same here, so a later reload
+    /// expands them again.
     func outlineViewItemDidCollapse(_ notification: Notification) {
         guard let box = notification.userInfo?["NSObject"] as? OutlineNodeBox<ID>,
               box.parent.map(outlineView.isItemExpanded) ?? true else {

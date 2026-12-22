@@ -145,7 +145,7 @@ private struct HeldIndexing {
 @Test func folderListCatchesUpAlthoughTheCountsNoLongerChange() async throws {
     let indexing = try await HeldIndexing(folderListInterval: .milliseconds(200))
 
-    await waitUntil { indexing.treeDetails.count == 3 }
+    await waitUntil { indexing.treeDetails == ["Indexed", "Indexed", "Indexing"] }
     #expect(indexing.model.isIndexing)
     #expect(indexing.treeDetails == ["Indexed", "Indexed", "Indexing"])
     await indexing.finish()

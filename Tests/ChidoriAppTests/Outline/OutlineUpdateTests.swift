@@ -122,6 +122,31 @@ private func texts(of nodes: [Node], expanded: Set<Int>) -> [String] {
     #expect(controller.rowTexts == texts(of: reordered, expanded: [1, 2, 3]))
 }
 
+/// The triangle shows whether there is something to expand.
+@MainActor
+@Test func disclosureTriangleFollowsTheSubfolders() {
+    let controller = OutlineTreeController<Int>()
+    let window = makeWindow(for: controller)
+    func showsTriangle(_ id: Int) -> Bool? {
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        let outline = controller.outlineView
+        return controller.row(for: id)
+            .flatMap { outline.rowView(atRow: $0, makeIfNecessary: true) }
+            .map { row in
+                row.subviews.contains {
+                    $0.identifier == NSOutlineView.disclosureButtonIdentifier && !$0.isHidden
+                }
+            }
+    }
+    controller.setNodes([node(1, "", [node(2), node(3, "", [node(4)])])])
+    #expect(showsTriangle(2) == false)
+    #expect(showsTriangle(3) == true)
+    controller.setNodes([node(1, "", [node(2, "", [node(5)]), node(3)])])
+    #expect(showsTriangle(2) == true)
+    #expect(showsTriangle(3) == false)
+}
+
 @MainActor
 @Test func removedSelectedFolderIsDeselectedAndOthersStay() {
     let controller = OutlineTreeController<Int>()
