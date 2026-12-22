@@ -17,6 +17,7 @@ let package = Package(
         // previews run in a supported host; the executable only owns @main.
         .library(name: "ChidoriApp", targets: ["ChidoriApp"]),
         .executable(name: "Chidori", targets: ["Chidori"]),
+        .executable(name: "CatalogNumber", targets: ["CatalogNumber"]),
         .executable(name: "M2Bench", targets: ["M2Bench"]),
         .executable(name: "IndexReadBench", targets: ["IndexReadBench"]),
     ],
@@ -59,6 +60,8 @@ let package = Package(
             dependencies: ["ChidoriApp"],
             path: "Sources/Chidori"
         ),
+        // Prints the catalog number for `just release`, without starting the app.
+        .executableTarget(name: "CatalogNumber", dependencies: ["ChidoriPersistence"]),
         // Standalone M2 thumbnail pipeline benchmark; not imported by production modules.
         .executableTarget(
             name: "M2Bench",

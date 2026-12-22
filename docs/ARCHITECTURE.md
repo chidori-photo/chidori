@@ -93,6 +93,7 @@ The roadmap's five modules plus the app target map to the whiteboard layers as f
 | Adapters: filesystem | `ChidoriFileSystem` | `FileManager`, hashing, volume monitor, `rename()` |
 | Adapters: imaging | `ChidoriImaging` | ImageIO, video metadata/poster backend, Core Image |
 | App | `ChidoriApp` library + `Chidori` executable | AppKit/SwiftUI views, `AppModel`, composition root, previews and preview fixtures live in the `ChidoriApp` library target; the `Chidori` executable owns only the `@main` SwiftUI scene entry point so Xcode previews run in a supported library host |
+| Release tool | `CatalogNumber` executable | Prints the catalog number of `ChidoriPersistence` for `just release`, so the script never has to start the app |
 
 Ports are protocols in `ChidoriServices`; the whiteboard draws them as a separate conceptual box, not a separate SwiftPM module. The `Chidori*` prefix matches the app name (decision [0006](decisions/0006-swiftpm-module-names.md)).
 
@@ -222,6 +223,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Catalog | The local SQLite database on the Mac's SSD; the source of truth for everything the user adds. Never stored on the NAS. |
 | Release | A version of chidori installed with `just release`. Only a release opens the real catalog, thumbnail cache and settings (decision [0018](decisions/0018-versions-and-releases.md)). |
 | Development build | Any build that isn't a release, such as `just run`, the tests or a preview. It has its own catalog, thumbnail cache and settings, and says "Development build" in the window title. |
+| Catalog number | The number of the newest migration in a catalog, or of the newest one a version of chidori knows. Shown as "catalog v8". Independent of the version. |
 | Media item | One indexed regular non-junk file: a photo, video or unsupported file. |
 | Photo / still | A supported still image (JPEG, PNG, GIF, WebP, PSD, HEIC/HEIF) that can produce a thumbnail. |
 | Video | A supported video container (MKV observed; MP4, M4V, MOV, WebM recognized) shown with a thumbnail and opened in an external player such as IINA. |

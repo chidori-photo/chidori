@@ -189,11 +189,13 @@ struct Chidori: App {
     var body: some Scene {
         Window(AppBuild.current.windowTitle, id: "library") { AppShellView(model: model) }
             .defaultSize(width: 1_440, height: 900)
+            .commands { AboutCommands() }
     }
 }
 ```
 
 - `@main` on an `App` type marks the GUI entry point; `Window` creates one main window and `@State` keeps the model alive for the app's lifetime. The executable target `Chidori` contains only this entry point; views, `AppModel`, previews and preview fixtures live in the `ChidoriApp` library target. Xcode previews need a library/framework host rather than an executable target that depends on `ENABLE_DEBUG_DYLIB`.
+- `Commands` types add menu items, and `CommandGroup(replacing:)` swaps out a standard one: `AboutCommands` replaces "About" to pass the version and catalog number to AppKit's standard About panel. A released app is a folder, `Chidori.app`, with the executable and an `Info.plist` that names its version and bundle identifier; `scripts/build-app.sh` makes it from the plain executable SwiftPM builds.
 - `AppModel` is a `@MainActor @Observable` class. SwiftUI re-renders `AppShellView` when `model.phase`, `model.libraryState` or other observed properties change because the view reads them. `@Bindable` is for two-way editing bindings when inspector controls arrive. Its state lives in `AppModel.swift` and its focused extensions: `AppModel+Onboarding.swift`, `AppModel+Indexing.swift`, `AppModel+Browser.swift` and `AppModel+Errors.swift`; off-main workspace reads live in `LibraryWorkspaceLoader.swift`.
 - `AppModel.start()` runs once. It opens the local catalog on a detached task (`Task.detached`) so disk and migration work do not block the main actor, publishes `.ready(AppEnvironment)` or `.failed(AppStartupError)`, then loads a `LibrarySnapshot` through `GetLibrarySnapshot` and publishes `.noRootFolder` or `.ready(snapshot)`.
 - `FolderPicker` wraps the native `NSOpenPanel` behind an injectable protocol. `AppModel.addRootFolder()` asks for a folder, resolves it through `FolderLocationResolver` into a `VolumeIdentity` and `RelativePath`, calls `AddRootFolder` on a detached task, and reloads the snapshot. Cancellation leaves the empty state unchanged; typed failures map to plain `RootFolderActionError.userMessage` copy. Tests inject a fake picker and resolver.

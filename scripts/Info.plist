@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Template for the Info.plist of the released app. scripts/build-app.sh
+     replaces the @…@ values. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>Chidori</string>
+	<!-- Makes this build the release: AppBuild.releaseBundleIdentifier. -->
+	<key>CFBundleIdentifier</key>
+	<string>io.github.chidori-photo.chidori</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>chidori</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<!-- Our own keys. `just release` reads them from the installed app; the
+	     About window asks the migrations instead. -->
+	<key>ChidoriCatalogNumber</key>
+	<string>@CATALOG_NUMBER@</string>
+	<key>ChidoriCommit</key>
+	<string>@COMMIT@</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.photography</string>
+	<!-- The same as `platforms` in Package.swift. -->
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!-- Shown when macOS asks to allow access to the NAS. -->
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>chidori shows the photos and videos on your NAS.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+</dict>
+</plist>
