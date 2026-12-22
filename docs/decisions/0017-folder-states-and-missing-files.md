@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and schema v8
 
-- **Status:** Accepted — 2026-12-22.
+- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4) and new folders inside chosen ones (section 6).
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
@@ -14,20 +14,21 @@ It builds on [decision 0016](0016-nas-connection-checks.md) for telling an outag
 
 ### 1. Folder states stay the same four
 
-`notIndexed`, `indexing`, `indexed` and `stale` remain. Three facts are stored next to the state instead of adding states:
+`notIndexed`, `indexing`, `indexed` and `stale` remain. Four facts are stored next to the state instead of adding states:
 
 | Fact | Meaning |
 |---|---|
 | Last checked | When an index job or scheduled rescan last finished the folder. Empty means it was never completely indexed |
 | Failure | Why the folder couldn't be read: no permission, unreadable, or too slow. Empty when the last attempt worked |
 | Missing | The folder is gone from the NAS |
+| Chosen | The user wants this folder indexed, because they chose it or a folder above it (section 6) |
 
 Two transitions are new:
 
 - `indexing → notIndexed`: indexing stopped before a folder that was never completely indexed got any items. If it has items or was completely indexed before, it becomes `stale` instead. This is the **stop rule** below.
 - `stale → indexed`: a rescan succeeded.
 
-**Rescans** accept folders that are not missing, are `indexed` or `stale`, and were completely indexed before. So folders recover without user action, and a rescan never indexes a folder the user didn't choose. A disconnect, a stop or quitting the app leaves the state of a rescanned folder unchanged. Only a failure of the folder itself makes it `stale`.
+**Rescans** accept folders that are not missing, are `indexed` or `stale`, and were completely indexed before. So folders recover without user action, and a rescan never indexes a folder itself: that is always the work of an index job. A disconnect, a stop or quitting the app leaves the state of a rescanned folder unchanged. Only a failure of the folder itself makes it `stale`.
 
 A paused index job doesn't block rescans; only a running one does.
 
@@ -37,9 +38,9 @@ A paused index job doesn't block rescans; only a running one does.
 - **A job completes** when no folder in its scope is still `indexing`. Failed folders don't hold it up.
 - **Missing folders are never in scope,** and neither is anything inside them. Queuing and resuming skip them, and they don't count as remaining or in a folder's mark (#158).
 - After five failed folders in a row, interrupt the job, even if the connection check passes. The five stay recorded as failed.
-- **Resuming skips failed folders.** Otherwise the same five would stop it every time. Queuing a job clears the failure of every folder in its scope first. Retry queues the failed folders, and is offered when no job is active.
+- **Resuming skips failed folders.** Otherwise the same five would stop it every time. Queuing a job clears the failure of every folder in its scope first. Retry queues the failed folders, and is offered when no job of the user's is active.
 - Everything that isn't about one folder, such as a full disk or damaged catalog data, still interrupts the job.
-- **Abandoning a job deletes it.** Its folders follow the stop rule. Only a queued or interrupted job can be abandoned.
+- **Abandoning a job deletes it.** Its folders follow the stop rule. Every folder in its scope that was never completely indexed is no longer chosen, whatever its state. Only a queued or interrupted job can be abandoned.
 - A folder found by a job is in its scope even if the tree already listed it as `notIndexed`, so the job indexes it too.
 
 ### 3. Missing files and folders
@@ -61,10 +62,16 @@ Matching covers the whole library instead of one folder. It runs at the start of
 
 - **Every newly created item is provisional**, whether an index job or a rescan created it. It stays provisional until it has a fingerprint and was compared. Empty files are never provisional and never matched.
 - A provisional item is compared with all other items that have the same size and fingerprint. The **candidates** are those that are missing, not counting missing items that are provisional themselves and have no color label.
-- An item that still counts as present is looked up on the NAS first. This way it doesn't matter which of the two folders was rescanned first. If its file is gone, it is marked missing and is a candidate; if it is there, it is just a copy and doesn't count.
+- An item that still counts as present is looked up on the NAS first. This way it doesn't matter which of the two folders was rescanned first. If its file is gone, it is marked missing and is a candidate. If it is there with the same size and modification time, it is just a copy and doesn't count. If it changed, the change is handled first, because the item may be a replaced photo (below).
 - **It is a move** when there is exactly one candidate, and exactly one provisional item that isn't missing has the fingerprint. The candidate takes over the new path and technical details, keeps its ID, color label, date added and random key, and the provisional item is removed, all in one transaction.
 - If only the new item has a color label, the kept item takes it over. If both have different labels, they aren't matched and both stay.
 - Without exactly one match, the new items become ordinary ones.
+- **A labeled photo that was replaced can be followed too.** If the file of a present item with a color label changed and its capture date is now a different one, it may be another photo with a repeated camera name. The item then remembers its earlier fingerprint. Unless both files have a capture date, it counts as an edit.
+  - The item is a candidate for that fingerprint only if no missing item is one, and only for a provisional item with the same file name, ignoring case and Unicode form. The name keeps labels away from backups such as `IMG_0001.JPG_original`, which exiftool leaves when it corrects dates.
+  - The two items then swap places in one transaction. The old item follows its photo with its ID, label, date added and random key. The provisional one takes over the new photo with its size, modification time, fingerprint and technical details, and stays provisional.
+  - After several replacements, the first fingerprint stays, because the label belongs to that photo.
+  - It is forgotten after the swap, when the item's own file has that fingerprint again, and when the user changes the item's color label, because they have then labeled the photo they see now.
+  - If the item goes missing, it takes the earlier fingerprint back as its own.
 - Wait for the next pass if a lookup couldn't be trusted, or if another provisional item of the same size hasn't been hashed yet. A file that was tried and couldn't be hashed doesn't hold up others.
 
 **Hashing** is limited to 50,000 files per pass, about one group, counting failed attempts. The number may change once #112 has measured it. No progress is stored: whatever has no fingerprint is still to do. Folders are checked in the order of their last check, oldest first, so a stopped pass continues with the folders it didn't reach.
@@ -79,9 +86,17 @@ Matching covers the whole library instead of one folder. It runs at the start of
 - **Only one name, but spelled differently than in the catalog:** it is the same path, because the share ignores case. Update the spelling, and treat the file or folder like one whose name didn't change. For a folder, also update the spelling of everything below it.
 - A rename keeps IDs, labels, dates added and random keys.
 
-### 6. Subfolders of folders that aren't indexed
+### 6. New folders and folders that aren't indexed
 
-Expanding a folder stores its subfolders as `notIndexed`, and that its subfolders are known (#158). Index jobs and rescans store the same when they list a folder.
+**Choosing a folder covers what is added to it later.** Queuing a scope marks every folder in it as chosen, and a newly found folder inherits the mark from its parent.
+
+- After a scheduled rescan or after opening a folder, chidori queues an index job for all chosen folders that were never completely indexed, aren't missing, have no failure and aren't inside a missing or failed folder. If another job is queued, running or paused, they wait for it.
+- It is an ordinary index job: it shows progress and can be paused or abandoned. Abandoning it takes the mark away, so chidori doesn't start it again.
+- **The user's own jobs go first.** Queuing a scope while an automatic job is queued or paused deletes the automatic one. Its folders follow the stop rule but stay chosen, so chidori queues them again later.
+- Rescans don't wait for the job to finish; a running one only makes them give way, like any job. The next scheduled rescan hashes and compares its new items, so a renamed folder gets its labels back then.
+- Folders that were never chosen are never indexed automatically, no matter how they were found.
+
+**Finding subfolders.** Expanding a folder stores its subfolders as `notIndexed`, and that its subfolders are known (#158). Index jobs and rescans store the same when they list a folder.
 
 - Expanding shows the stored subfolders at once and lists the folder again in the background, following sections 3 and 5.
 - A failed listing changes nothing.
@@ -95,9 +110,12 @@ Expanding a folder stores its subfolders as `notIndexed`, and that its subfolder
 | `folders` | `failure`: `permissionDenied`, `unreadable`, `timedOut`; only with `notIndexed` or `stale` | #103 |
 | `folders` | `is_missing`: never for the root; only with `notIndexed` or `stale` | #108 |
 | `folders` | `subfolders_known` | #158 |
+| `folders` | `is_chosen` | #170 |
+| `index_jobs` | `is_automatic` | #170 |
 | `folders`, `media_items` | `other_name`: the second spelling | #104 |
 | `media_items` | the path is unique only among items that aren't missing | #108, #109 |
 | `media_items` | index on `file_size`, to find matches | #109, #128 |
+| `media_items` | `replaced_size` and `replaced_hash`, both or neither, with an index: the earlier fingerprint of a replaced photo | #109 |
 | `volumes` | `last_rescan_at` | #111, #112 |
 
 Only `media_items` has to be rebuilt, for its path rule. That is easiest now: no other table refers to it yet, and the first real group isn't indexed.
@@ -106,20 +124,27 @@ Only `media_items` has to be rebuilt, for its path rule. That is easiest now: no
 
 Tested on synthetic catalogs: SQLite accepts the changes and refuses the forbidden combinations. With 1 million items, finding 20,000 moved files among 50,000 provisional ones took 0.9 s.
 
-The first issue implemented, #103, adds the whole migration. Until the first real group is indexed it may still be edited, as #102 describes.
+#103 added the migration. The columns for #109 and #170 came later and are added by those issues. Until the first real group is indexed the migration may still be edited, as #102 describes.
 
 ## What this gives up
 
 - **A label is only safe from moves once its photo has a fingerprint.** Scheduled rescans add them, up to 50,000 per pass, and again after a file changes. A photo moved before that becomes missing, with its label, and a new item appears.
-- **Replacing a file under the same name keeps the label,** because it can't be told apart from editing the photo in another app. This includes swapping two names, and moving a photo away and putting another with the same name in its place before a rescan notices.
+- **A photo that replaces another under the same name has the old one's label at first,** until a scheduled rescan finds the old photo elsewhere. It keeps the label if the old photo was deleted or renamed, had no fingerprint yet, is somewhere that isn't indexed, replaced another cataloged photo there, or if one of the two has no capture date. Swapping the names of two photos isn't noticed either.
+- **Correcting a labeled photo's capture date can move its label to a copy** with the same file name, if the copy was made after the last scheduled rescan.
+- **Changing the label of a replaced photo** gives up the old photo's label.
+- **A renamed folder's photos show as missing** until chidori has indexed the new name and the next scheduled rescan has compared them.
 - **Copying a photo and deleting the original later** isn't recognized as a move if a scheduled rescan ran in between. The label stays with the missing item.
-- **A renamed folder has to be indexed again by the user** before its photos get their labels back, because new folders are never indexed silently (D19).
+- **A photo moved into a folder that wasn't chosen** shows as missing until the user indexes that folder.
 - **A folder's own color label doesn't follow a rename**, except a change of case. The missing folder stays visible with its label, so the user can set it on the new one.
 - **Missing items stay in the catalog** until v0.3 adds relinking and removal.
 - **Folders that were never completely indexed aren't retried automatically** after a failure. The others are tried again by every scheduled rescan.
 
 ## Alternatives not chosen
 
+- **Treating every replaced file as a new photo.** Editing a photo in another app would lose its label.
+- **Treating a changed capture date alone as proof of another photo.** Correcting the clock of a whole trip would lose all its labels. It only makes chidori look for the old photo.
+- **Marking only the chosen folder and looking upward from new ones.** Abandoning part of a group couldn't be expressed, and chidori would start the abandoned work again.
+- **Letting a scheduled rescan wait for the automatic job.** A paused job would keep the rescan from ever finishing.
 - **New folder states such as `failed` or `missing`.** Every combination would need its own state, for example failed but indexed before.
 - **Recognizing renamed folders directly.** File IDs over SMB haven't been checked, and matching the files already restores the labels that matter most.
 - **Treating a file whose case and content both changed as a conflict.** The old item can't be confirmed missing on a share that ignores case, and the photo would disappear from the app until the user renames it.
