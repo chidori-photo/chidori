@@ -25,6 +25,22 @@ Feature: Technical metadata readers
     And wrong field types, booleans, overflowing dimensions, negative durations, invalid codecs, and impossible, whitespace-padded or missing-timezone creation dates fail with an invalid metadata error
 
   @imaging
+  Scenario: Photos and videos of the same moment sort together
+    Given a photo and a video taken at the same moment, in summer or in winter
+    And the video recorded its time only in UTC
+    When I sort their folder by capture date
+    Then both have the time my clock showed at that moment
+    And that also holds around the hour that daylight saving time skips or repeats
+
+  @imaging
+  Scenario: A video from a trip keeps the local time of the trip
+    Given a video that recorded the local time where it was taken
+    And my Mac is in another time zone
+    When I sort its folder by capture date
+    Then the video has the time the clock showed where it was taken
+    And if that local time is unreadable, the video's UTC time in my Mac's time zone is used
+
+  @imaging
   Scenario: Missing probe tools, nonzero exits and slow probes fail without blocking
     Given a configured ffprobe path that does not exist
     When I read video metadata

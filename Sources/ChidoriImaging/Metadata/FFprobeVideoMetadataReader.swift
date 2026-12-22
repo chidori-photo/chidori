@@ -11,10 +11,17 @@ import ChidoriServices
 struct FFprobeVideoMetadataReader: Sendable {
     let executablePath: String
     let timeoutSeconds: Double
+    /// Converts a capture time recorded only in UTC to local clock time.
+    let timeZone: TimeZone
 
-    init(executablePath: String = "/opt/homebrew/bin/ffprobe", timeoutSeconds: Double = 10) {
+    init(
+        executablePath: String = "/opt/homebrew/bin/ffprobe",
+        timeoutSeconds: Double = 10,
+        timeZone: TimeZone
+    ) {
         self.executablePath = executablePath
         self.timeoutSeconds = timeoutSeconds
+        self.timeZone = timeZone
     }
 
     func videoMetadata(atPath path: String) async throws -> VideoMetadata {
@@ -48,14 +55,14 @@ struct FFprobeVideoMetadataReader: Sendable {
         guard output.exitCode == 0 else {
             throw ImageDecodingError.unreadable
         }
-        return try Self.parseVideoMetadata(from: output.stdout)
+        return try Self.parseVideoMetadata(from: output.stdout, timeZone: timeZone)
     }
 
     /// Parses the whitelisted ffprobe JSON fields into validated metadata.
     ///
     /// Wrong JSON types, booleans, overflowing dimensions, negative durations
     /// and malformed creation times are rejected with typed errors.
-    static func parseVideoMetadata(from data: Data) throws -> VideoMetadata {
+    static func parseVideoMetadata(from data: Data, timeZone: TimeZone) throws -> VideoMetadata {
         let object: Any
         do {
             object = try JSONSerialization.jsonObject(with: data)
