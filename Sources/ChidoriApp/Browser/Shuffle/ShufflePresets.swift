@@ -27,8 +27,8 @@ struct NamedShufflePreset: Hashable, Identifiable, Codable, Sendable {
 enum BuiltInShufflePreset: CaseIterable, Hashable, Sendable {
     case uniform, balancedFolders, balancedCaptureYears, hierarchicalFolders
 
-    /// Subfolders are only included where folders are balanced, because without
-    /// them there would be nothing to balance.
+    /// All presets that balance include subfolders: a single folder has no other
+    /// folders to balance, and rarely photos of many years.
     var settings: ShuffleSettings {
         switch self {
         case .uniform:
@@ -36,7 +36,7 @@ enum BuiltInShufflePreset: CaseIterable, Hashable, Sendable {
         case .balancedFolders:
             ShuffleSettings(configuration: .stratified(by: .folder), includesSubfolders: true)
         case .balancedCaptureYears:
-            ShuffleSettings(configuration: .stratified(by: .captureYear), includesSubfolders: false)
+            ShuffleSettings(configuration: .stratified(by: .captureYear), includesSubfolders: true)
         case .hierarchicalFolders:
             ShuffleSettings(configuration: .hierarchical(), includesSubfolders: true)
         }

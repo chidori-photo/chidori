@@ -246,6 +246,7 @@ func seedsThatCannotBeTyped(text: String) {
     var draft = makeDraft(.stratified(by: .kind, runLimit: try runLimit(3)))
     draft.use(.builtIn(.balancedCaptureYears))
     #expect(draft.settings.configuration == .stratified(by: .captureYear))
+    #expect(draft.settings.includesSubfolders)
     draft.limitsRuns = true
     #expect(draft.runLimit == 3)
 }
