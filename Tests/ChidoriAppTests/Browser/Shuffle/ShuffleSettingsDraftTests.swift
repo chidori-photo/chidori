@@ -241,3 +241,11 @@ func seedsThatCannotBeTyped(text: String) {
     #expect(draft.settings == .uniform)
     #expect(draft.preset(in: presets) == .builtIn(.uniform))
 }
+
+@Test func aPresetWithoutALimitKeepsTheNumberForLater() throws {
+    var draft = makeDraft(.stratified(by: .kind, runLimit: try runLimit(3)))
+    draft.use(.builtIn(.balancedCaptureYears))
+    #expect(draft.settings.configuration == .stratified(by: .captureYear))
+    draft.limitsRuns = true
+    #expect(draft.runLimit == 3)
+}
