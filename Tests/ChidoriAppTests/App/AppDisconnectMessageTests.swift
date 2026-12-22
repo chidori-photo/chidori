@@ -7,6 +7,17 @@ import ChidoriServices
 // Steps for the disconnect message scenarios in
 // features/indexing/nas-outages.feature.
 
+/// Reads photos, but finds no ffprobe for videos.
+private struct NoVideoToolDecoder: ImageDecoder {
+    func photoMetadata(atPath path: String) async throws -> PhotoMetadata {
+        try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
+    }
+
+    func videoMetadata(atPath path: String) async throws -> VideoMetadata {
+        throw ImageDecodingError.toolUnavailable
+    }
+}
+
 /// A library whose only index job was just interrupted by a disconnect.
 @MainActor
 private struct InterruptedLibrary {
@@ -27,6 +38,7 @@ private struct InterruptedLibrary {
         let environment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: fileSystem,
+            decoder: NoVideoToolDecoder(),
             mountResolver: mountResolver
         )
         try addLibraryRoot(to: environment)
@@ -109,6 +121,24 @@ private struct InterruptedLibrary {
     await model.indexEverything()
     #expect(library.snapshot?.coverage?.activeJob?.status == .interrupted)
     #expect(model.indexingError == .volumeDisconnected)
+}
+
+@MainActor
+@Test func resumingThatFailsForAnotherReasonShowsThatReason() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let library = try await InterruptedLibrary(directory: directory)
+    let model = library.model
+    #expect(model.indexingError == .volumeDisconnected)
+
+    let photosPath = InterruptedLibrary.rootPath + "/Photos"
+    library.fileSystem.setListing(
+        [FileEntry(name: "clip.mov", kind: .regularFile, fileSize: 100, modifiedAt: 1_000)],
+        at: photosPath
+    )
+    library.fileSystem.setFailure(nil, at: photosPath)
+    await model.resumeIndexing()
+    #expect(model.indexingError == .decoderUnavailable)
 }
 
 @MainActor
