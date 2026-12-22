@@ -19,7 +19,7 @@ public enum ExclusiveAssignment {
         guard !choices.isEmpty else {
             return .withoutValue
         }
-        var random = seed.generator(for: .groupChoice, itemID: itemID)
+        var random = seed.generator(for: .groupChoice, itemIDs: [itemID])
         return choices[Int(random.number(below: UInt64(choices.count)))]
     }
 }

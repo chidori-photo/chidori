@@ -24,14 +24,24 @@ extension Shuffle {
         checkCancellation: @escaping () throws -> Void = {}
     ) throws -> [Int64] {
         var cancellation = CancellationCheck(checkCancellation)
+        var arrivals = Set(added)
+        // Most items aren't affected, and one lookup is enough to tell.
+        let changed = removed.union(added)
         let kept = try established.filter { item in
             try cancellation.step()
-            return !removed.contains(item)
+            guard changed.contains(item) else { return true }
+            guard !removed.contains(item) else { return false }
+            arrivals.remove(item)
+            return true
         }
-        var arrivals = Set(added).subtracting(kept).sorted()
-        guard let first = arrivals.first else { return kept }
-        var random = seed.generator(for: .arrivals, itemID: first)
-        try random.shuffle(&arrivals, in: arrivals.indices, cancellation: &cancellation)
-        return kept + arrivals
+
+        // The order of a `Set` is different in every launch, so sort first.
+        var tail = try cancellation.sorted(Array(arrivals))
+        // Numbers from all IDs of the batch, so another batch has another pattern
+        // even if it has the same size and first item. Only exactly the same items
+        // are shuffled the same way again.
+        var random = seed.generator(for: .arrivals, itemIDs: tail)
+        try random.shuffle(&tail, in: tail.indices, cancellation: &cancellation)
+        return kept + tail
     }
 }

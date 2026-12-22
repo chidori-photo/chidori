@@ -25,14 +25,19 @@ public struct ShuffleSeed: RawRepresentable, Hashable, Codable, Sendable {
         SplitMix64(seed: rawValue)
     }
 
-    /// Random numbers for another purpose. `itemID` tells apart the times that a
-    /// purpose needs numbers of its own, if there are several.
-    func generator(for purpose: Purpose, itemID: Int64 = 0) -> SplitMix64 {
+    /// Random numbers for another purpose.
+    ///
+    /// - Parameter itemIDs: Tells apart the times that a purpose needs numbers of
+    ///   its own. Their order matters. A purpose that comes up only once uses 0,
+    ///   which is no item's ID.
+    func generator(for purpose: Purpose, itemIDs: [Int64] = [0]) -> SplitMix64 {
         // Each step scrambles the seed together with one more value.
         var scrambled = SplitMix64(seed: rawValue).firstNumber
         scrambled = SplitMix64(seed: scrambled ^ purpose.rawValue).firstNumber
-        // `bitPattern` keeps the 64 bits as they are, so no ID can overflow.
-        scrambled = SplitMix64(seed: scrambled ^ UInt64(bitPattern: itemID)).firstNumber
+        for itemID in itemIDs {
+            // `bitPattern` keeps the 64 bits as they are, so no ID can overflow.
+            scrambled = SplitMix64(seed: scrambled ^ UInt64(bitPattern: itemID)).firstNumber
+        }
         return SplitMix64(seed: scrambled)
     }
 }
