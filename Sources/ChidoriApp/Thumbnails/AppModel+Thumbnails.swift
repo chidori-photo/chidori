@@ -185,8 +185,8 @@ extension AppModel {
         recordBrowserStateChange()
     }
 
-    /// Invalidates only the thumbnails whose cataloged items changed or
-    /// disappeared after a rescan, preserving selection and other thumbnails.
+    /// Invalidates only the thumbnails whose files changed or left the folder,
+    /// preserving selection and other thumbnails.
     func invalidateChangedThumbnails(
         previousItems: [MediaItem],
         newItems: [MediaItem]
@@ -197,7 +197,7 @@ extension AppModel {
             newByID[item.id] = item
         }
         for previous in previousItems {
-            if let replacement = newByID[previous.id], replacement == previous {
+            if let replacement = newByID[previous.id], replacement.isSameFile(as: previous) {
                 continue
             }
             invalidateThumbnail(for: previous.id)
@@ -212,14 +212,12 @@ extension AppModel {
         }
     }
 
-    /// Cancels and removes one item's thumbnail state and accounting.
+    /// Cancels and removes one item's thumbnail state and accounting. The item
+    /// stays selected: a new thumbnail doesn't change what the user chose.
     func invalidateThumbnail(for itemID: Int64) {
         cancelThumbnailTask(itemID: itemID)
         removeLoadedThumbnailAccounting(for: itemID)
         thumbnailStates.removeValue(forKey: itemID)
-        if selectedItemID == itemID {
-            selectedItemID = nil
-        }
     }
 
     private static func effectivePriority(_ owners: [UUID: ThumbnailPriority]) -> ThumbnailPriority {

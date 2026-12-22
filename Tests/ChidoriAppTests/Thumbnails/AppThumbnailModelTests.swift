@@ -5,6 +5,9 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
+// Steps for features/thumbnails/thumbnail-app-integration.feature. The tests of
+// changed files belong to features/browsing/folder-refresh.feature.
+
 @MainActor
 @Test func appModelLoadsThumbnailsForVisibleItemsAndSkipsUnsupported() async throws {
     let directory = try makeTemporaryDirectory()
@@ -301,7 +304,7 @@ import ChidoriServices
     model.invalidateChangedThumbnails(previousItems: items, newItems: [changed, items[1]])
     #expect(model.thumbnailStates[items[0].id] == nil)
     #expect(model.thumbnailStates[items[1].id] != nil)
-    #expect(model.selectedItemID == nil)
+    #expect(model.selectedItemID == items[0].id)
 }
 
 @MainActor
@@ -487,4 +490,58 @@ import ChidoriServices
         return false
     }
     #expect(generator.callCount == 2)
+}
+
+private func catalogedPhoto(
+    path: String = "Library/a.jpg",
+    kind: MediaKind = .photo,
+    fileSize: Int64 = 100,
+    modifiedAt: Int64 = 1_000,
+    isMissing: Bool = false,
+    isProvisional: Bool = false,
+    fingerprint: ContentFingerprint? = nil,
+    label: Label? = nil
+) throws -> MediaItem {
+    try MediaItem(
+        id: 1,
+        volumeID: 1,
+        folderID: 1,
+        kind: kind,
+        path: try RelativePath(path),
+        randomKey: try #require(RandomKey(1)),
+        metadata: kind == .photo ? .photo(try PhotoMetadata(captureDate: 1)) : .unsupported,
+        fileSize: fileSize,
+        modifiedAt: modifiedAt,
+        dateAdded: 1_000,
+        contentFingerprint: fingerprint,
+        isMissing: isMissing,
+        isProvisional: isProvisional,
+        colorLabel: label
+    )
+}
+
+@MainActor
+@Test func onlyChangesToTheFileItselfReplaceAThumbnail() throws {
+    let before = try catalogedPhoto()
+    let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
+    func keepsThumbnail(_ after: MediaItem) -> Bool {
+        model.thumbnailStates[before.id] = .loaded(Data([1]))
+        model.invalidateChangedThumbnails(previousItems: [before], newItems: [after])
+        return model.thumbnailStates[before.id] != nil
+    }
+
+    #expect(keepsThumbnail(before))
+    #expect(keepsThumbnail(try catalogedPhoto(label: .red)))
+    #expect(keepsThumbnail(try catalogedPhoto(isProvisional: true)))
+    let fingerprint = try ContentFingerprint(
+        fileSize: 100,
+        sha256: String(repeating: "a", count: 64)
+    )
+    #expect(keepsThumbnail(try catalogedPhoto(fingerprint: fingerprint)))
+
+    #expect(!keepsThumbnail(try catalogedPhoto(path: "Library/b.jpg")))
+    #expect(!keepsThumbnail(try catalogedPhoto(kind: .unsupported)))
+    #expect(!keepsThumbnail(try catalogedPhoto(fileSize: 200)))
+    #expect(!keepsThumbnail(try catalogedPhoto(modifiedAt: 2_000)))
+    #expect(!keepsThumbnail(try catalogedPhoto(isMissing: true)))
 }

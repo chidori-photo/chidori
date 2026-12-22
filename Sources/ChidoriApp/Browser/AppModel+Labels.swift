@@ -79,14 +79,7 @@ extension AppModel {
             if let updatedItem = updated.first,
                let contents = folderContents,
                contents.items.contains(where: { $0.id == updatedItem.id }) {
-                let items = contents.items.map { item in
-                    item.id == updatedItem.id ? updatedItem : item
-                }
-                folderContents = FolderContents(
-                    folder: contents.folder,
-                    snapshot: contents.snapshot,
-                    items: items
-                )
+                showReadItems([updatedItem])
             }
             labelError = nil
         } catch let error as CatalogError {
