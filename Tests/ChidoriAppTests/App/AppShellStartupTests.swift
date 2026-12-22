@@ -275,6 +275,7 @@ import ChidoriServices
     #expect(try text([.indexed: 6], job: .queued) == "6 of 6 chosen folders indexed, indexing queued")
     #expect(try text([.indexing: 6], job: .running)
         == "0 of 6 chosen folders indexed, indexing in progress")
+    #expect(try text([:], job: .interrupted) == "The folders you chose are missing, indexing paused")
 }
 
 @Test func detailsCountTheWholeLibrary() throws {

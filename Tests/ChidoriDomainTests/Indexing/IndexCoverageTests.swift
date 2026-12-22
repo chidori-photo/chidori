@@ -58,6 +58,30 @@ import Testing
     #expect(try !coverage([.indexed: 4], job: job).isComplete)
 }
 
+@Test func failedFoldersAreNotCountedAsStaleToo() throws {
+    let failed = Folder(
+        id: 2,
+        volumeID: 1,
+        parentID: 1,
+        path: try RelativePath("Library/A"),
+        indexState: .stale,
+        failure: .timedOut,
+        isChosen: true
+    )
+    let coverage = try IndexCoverage(
+        rootID: 1,
+        indexedFolderCount: 0,
+        indexingFolderCount: 0,
+        staleFolderCount: 2,
+        notIndexedFolderCount: 0,
+        activeJob: nil,
+        failedFolders: [failed],
+        chosenFolderCounts: [.stale: 2]
+    )
+    #expect(coverage.chosenStaleFolderCount == 1)
+    #expect(coverage.staleFolderCount == 2)
+}
+
 @Test(arguments: [
     [IndexState.indexed: -1],
     [.indexed: Int.max, .stale: 1],

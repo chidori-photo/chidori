@@ -133,11 +133,14 @@ enum LibrarySummaryText {
         if coverage.isComplete {
             return "Everything you chose is indexed (\(foldersText(chosen)))"
         }
-        guard chosen > 0 else {
+        // With a job, all its folders can still have gone missing.
+        guard chosen > 0 || coverage.activeJob != nil else {
             return "Not indexed yet"
         }
-        let summary = "\(coverage.chosenIndexedFolderCount.formatted()) of "
-            + "\(chosen.formatted()) chosen \(chosen == 1 ? "folder" : "folders") indexed"
+        let summary = chosen == 0
+            ? "The folders you chose are missing"
+            : "\(coverage.chosenIndexedFolderCount.formatted()) of \(chosen.formatted()) chosen "
+                + "\(chosen == 1 ? "folder" : "folders") indexed"
         switch coverage.activeJob?.status {
         case .running:
             return "\(summary), indexing in progress"

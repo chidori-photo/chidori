@@ -34,13 +34,8 @@ struct LibraryStatus: Equatable {
         offersRetry = !coverage.failedFolders.isEmpty && !coverage.hasUserJob
         let coverageText = LibrarySummaryText.coverageText(coverage)
         if isIndexing {
-            if let progress {
-                text = LibrarySummaryText.progressText(progress)
-            } else {
-                // Indexing has just started, so the job may not be in the
-                // catalog yet.
-                text = job == nil ? "\(coverageText), indexing in progress" : coverageText
-            }
+            // There is no progress in the first moment.
+            text = progress.map(LibrarySummaryText.progressText) ?? "Starting to index"
             controls = [.pause]
             more = []
         } else if volume == .unavailable {

@@ -50,7 +50,8 @@ private func status(
     let running = status(try coverage(job: .running), isIndexing: true)
     #expect(running.controls == [.pause])
     #expect(running.more.isEmpty)
-    #expect(running.text == "2 of 3 chosen folders indexed, indexing in progress")
+    // Until the first progress arrives.
+    #expect(running.text == "Starting to index")
     // The job is saved a moment after indexing starts.
     let starting = status(try coverage(), isIndexing: true)
     #expect(starting.controls == [.pause])

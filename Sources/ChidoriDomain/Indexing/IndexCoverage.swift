@@ -22,6 +22,7 @@ public struct IndexCoverage: Equatable, Sendable {
     /// Folders the user wants indexed, without missing ones.
     public let chosenFolderCount: Int
     public let chosenIndexedFolderCount: Int
+    /// Without those that couldn't be read, which `failedFolders` lists.
     public let chosenStaleFolderCount: Int
 
     public init(
@@ -78,7 +79,9 @@ public struct IndexCoverage: Equatable, Sendable {
         self.hasMissingFolders = hasMissingFolders
         chosenFolderCount = chosenTotal
         chosenIndexedFolderCount = chosenFolderCounts[.indexed] ?? 0
-        chosenStaleFolderCount = chosenFolderCounts[.stale] ?? 0
+        let failedCount = failedFolders.count { $0.isChosen && $0.indexState == .stale }
+        // Never below 0, although the two are read one after the other.
+        chosenStaleFolderCount = max(0, (chosenFolderCounts[.stale] ?? 0) - failedCount)
     }
 
     /// Total known folders across all index states.
