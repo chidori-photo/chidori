@@ -213,6 +213,8 @@ struct LibraryStatusBar: View {
             } message: {
                 Text("You can't resume this job afterwards. What is already indexed stays.")
             }
+            // `abandonIndexing` would do nothing during a rescan.
+            .disabled(isBusy)
             .keyboardShortcut(.delete, modifiers: [.command, .shift])
             .help("Stop for good and keep what is already indexed (⇧⌘⌫)")
             .accessibilityHint("Removes the queued or paused index job so that you can index other folders. What is already indexed stays.")

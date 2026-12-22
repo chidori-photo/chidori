@@ -190,6 +190,49 @@ private func report(_ folders: Int, _ media: Int, isResumed: Bool = false) -> In
     #expect(crashed.text.contains("didn't finish"))
 }
 
+/// Whether ⇧⌘⌫ reaches Abandon Indexing. A disabled button doesn't take its
+/// shortcut, so this also says whether the button can be clicked.
+@MainActor
+private func takesAbandonShortcut(_ model: AppModel) throws -> Bool {
+    let snapshot = try #require(model.currentSnapshot)
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 720, height: 200),
+        styleMask: [.titled],
+        backing: .buffered,
+        defer: false
+    )
+    // Otherwise closing it would release it a second time.
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let bar = LibraryStatusBar(model: model, snapshot: snapshot, error: nil)
+    window.contentView = NSHostingView(rootView: bar)
+    window.layoutIfNeeded()
+    // SwiftUI compares the characters with `KeyEquivalent.delete`, U+0008.
+    let event = try #require(NSEvent.keyEvent(
+        with: .keyDown,
+        location: .zero,
+        modifierFlags: [.command, .shift],
+        timestamp: 0,
+        windowNumber: window.windowNumber,
+        context: nil,
+        characters: "\u{8}",
+        charactersIgnoringModifiers: "\u{8}",
+        isARepeat: false,
+        keyCode: 51
+    ))
+    return window.performKeyEquivalent(with: event)
+}
+
+@MainActor
+@Test func pausedIndexingCantBeAbandonedDuringARescan() throws {
+    for volume in [VolumeAvailability.available, .unavailable] {
+        let model = PreviewFixtures.makeNotIndexedModel(volume: volume, job: .interrupted)
+        #expect(try takesAbandonShortcut(model))
+        model.isRescanning = true
+        #expect(try !takesAbandonShortcut(model))
+    }
+}
+
 /// The height the bar takes from the photos in the narrowest window.
 @MainActor
 private func barHeight(_ model: AppModel) throws -> CGFloat {
