@@ -194,3 +194,40 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
     let page = try GetFolderContentsPage(store: store).execute(folderID: trip.id)
     #expect(page.items.map(\.path.displayPath) == ["Library/TRIP/a.jpg"])
 }
+
+/// An order can be older than the details read for it. Whatever moved out of the
+/// open folder meanwhile must not be shown.
+@Test func aPageHasItemsOfSubfoldersOnlyIfTheSnapshotDoes() throws {
+    let fake = FakeCatalog()
+    let root = try pagedRoot(fake)
+    func add(_ path: String, in parentID: Int64) throws -> Folder {
+        try fake.upsertFolder(
+            volumeID: root.volumeID, parentID: parentID, path: try RelativePath(path),
+            indexState: .indexed)
+    }
+    let trip = try add("Library/Trip", in: root.id)
+    let day = try add("Library/Trip/Day", in: trip.id)
+    let similar = try add("Library/Trip 2", in: root.id)
+    try fake.upsertMediaItems([
+        try pagedDraft(folder: trip, name: "own.jpg", key: 1),
+        try pagedDraft(folder: day, name: "below.jpg", key: 2),
+        try pagedDraft(folder: similar, name: "elsewhere.jpg", key: 3),
+        try pagedDraft(folder: trip, name: "next page.jpg", key: 4),
+    ])
+    let ids = try [trip, day, similar].flatMap { try fake.mediaItems(inFolder: $0.id).map(\.id) }
+    #expect(ids == [1, 4, 2, 3])
+    let page = GetFolderContentsPage(store: fake, pageSize: 3)
+
+    for (includesSubfolders, names) in [(true, ["below.jpg", "own.jpg"]), (false, ["own.jpg"])] {
+        let snapshot = try MediaIDSnapshot(
+            population: Population(folderID: trip.id, includesSubfolders: includesSubfolders),
+            itemIDs: [3, 2, 1, 4])
+        let contents = try page.execute(showing: snapshot)
+        #expect(contents.folder.id == trip.id)
+        #expect(contents.snapshot == snapshot)
+        #expect(contents.items.map(\.displayName) == names)
+    }
+    #expect(throws: CatalogError.folderNotFound(99)) {
+        _ = try page.execute(showing: MediaIDSnapshot(folderID: 99, itemIDs: [1]))
+    }
+}

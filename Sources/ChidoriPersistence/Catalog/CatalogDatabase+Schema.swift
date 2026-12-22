@@ -69,6 +69,8 @@ extension CatalogDatabase {
         // other_name: the second of two names that differ only by case or
         // Unicode form (#104).
         // is_chosen: whether the user wants it indexed (#170).
+        // shuffle_seed: the 64 bits of a `ShuffleSeed`, read as a signed number.
+        // NULL until the folder is reshuffled (decision 0019).
         try db.execute(sql: """
             CREATE TABLE folders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -94,6 +96,7 @@ extension CatalogDatabase {
                 ),
                 subfolders_known INTEGER NOT NULL DEFAULT 0 CHECK (subfolders_known IN (0, 1)),
                 is_chosen INTEGER NOT NULL DEFAULT 0 CHECK (is_chosen IN (0, 1)),
+                shuffle_seed INTEGER,
                 \(colorLabelColumn),
                 UNIQUE (volume_id, canonical_key),
                 UNIQUE (id, volume_id),
@@ -194,6 +197,12 @@ extension CatalogDatabase {
         try db.execute(sql: """
             CREATE INDEX idx_media_items_random_key
             ON media_items (random_key)
+            """)
+        // Everything any shuffle needs to know about a folder's items, so that
+        // reading millions of them never touches the much larger table.
+        try db.execute(sql: """
+            CREATE INDEX idx_media_items_shuffle
+            ON media_items (folder_id, is_missing, capture_date, color_label, kind)
             """)
         // A partial index holds only the rows its WHERE matches, so this one
         // makes a name unique among the folder's items that aren't missing (D4).

@@ -64,17 +64,26 @@ public final class AppModel {
     /// tens of thousands of nodes each time would drop frames.
     private(set) var folderNodes: [OutlineNodeSnapshot<Int64>] = []
     var selectedFolderID: Int64?
-    var folderContents: FolderContents? {
+    var folderContents: OpenFolderContents? {
         didSet {
             folderContentsVersion += 1
         }
     }
-    /// Counts every change to `folderContents`, including a new color label or
-    /// another loaded page, so a slow read can tell that it is out of date.
+    /// Counts every change to `folderContents` and its items, including a new color
+    /// label or another loaded page, so a slow read can tell that it is out of date.
     /// `folderSnapshotRevision` counts only changes that reload the grid.
-    @ObservationIgnored private(set) var folderContentsVersion = 0
+    @ObservationIgnored var folderContentsVersion = 0
     var browserError: BrowserError?
-    var thumbnailStates: [Int64: ThumbnailState] = [:]
+    /// Thumbnails that are loaded, loading or unavailable. Only items whose
+    /// details are loaded have one.
+    var thumbnailStates: [Int64: ThumbnailState] = [:] {
+        didSet {
+            thumbnailChangeCount += 1
+        }
+    }
+    /// Goes up with every change to `thumbnailStates`. SwiftUI compares this
+    /// number instead of all thumbnails to see whether the grid needs an update.
+    private(set) var thumbnailChangeCount = 0
     var selectedItemID: Int64?
     var thumbnailSize: Double = ThumbnailGridMetrics.defaultSide
     var unavailableItemIDs: Set<Int64> = []
@@ -132,24 +141,28 @@ public final class AppModel {
     @ObservationIgnored var thumbnailOwners: [Int64: [UUID: ThumbnailPriority]] = [:]
     @ObservationIgnored var thumbnailPriorities: [Int64: ThumbnailPriority] = [:]
     @ObservationIgnored var thumbnailGenerations: [Int64: Int] = [:]
-    @ObservationIgnored var thumbnailLoadedOrder: [Int64] = []
+    /// The items with a loaded thumbnail, by when it was last shown.
+    @ObservationIgnored var thumbnailRecency = RecencyList()
     @ObservationIgnored var thumbnailLoadedBytes: Int64 = 0
     @ObservationIgnored var nextThumbnailGeneration = 0
     @ObservationIgnored var pendingItemLoads: Set<Int64> = []
-    /// Loaded items kept from before the last refresh, so their details may be
-    /// old. They are read again when they are shown; see `loadItemsIfNeeded`.
-    @ObservationIgnored var outdatedItemIDs: Set<Int64> = []
     @ObservationIgnored var queuedItemLoadIDs: Set<Int64> = []
     @ObservationIgnored var itemLoadFlushTask: Task<Void, Never>?
     @ObservationIgnored var itemLoadGeneration = 0
     @ObservationIgnored var isDrainingThumbnailCacheCapUpdates = false
     @ObservationIgnored var pendingThumbnailCacheCapBytes: Int64?
     @ObservationIgnored var sortRevision = 0
-    @ObservationIgnored var itemPositionCache: (snapshot: MediaIDSnapshot, positions: [Int64: Int])?
+    /// Asks each grid and filmstrip which items it shows now. Asking when it
+    /// matters is safer than keeping a list that every scroll has to update.
+    @ObservationIgnored var visibleItemIDsByView: [UUID: @MainActor () -> [Int64]] = [:]
     @ObservationIgnored var mediaActionRevision = 0
     var hasStarted = false
     let thumbnailMemoryByteLimit: Int64
     let thumbnailMemoryCountLimit: Int
+    /// How many photos and videos keep their details in memory, about 2 KB each.
+    /// It must be well above what is on screen, and above the number of
+    /// thumbnails in memory, because releasing the details releases those too.
+    let loadedItemLimit: Int
 
     /// Creates the production app model backed by the default local catalog.
     public convenience init() {
@@ -175,6 +188,7 @@ public final class AppModel {
         scheduledRescansEnabled: Bool = true,
         thumbnailMemoryByteLimit: Int64 = 64 * 1024 * 1024,
         thumbnailMemoryCountLimit: Int = 4096,
+        loadedItemLimit: Int = 5_000,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
         sortPreferenceStore: FolderSortPreferenceStore = .ephemeral(),
         reshuffleSeedProvider: @escaping @Sendable () -> UInt64 = {
@@ -205,5 +219,6 @@ public final class AppModel {
         self.folderSortOrder = sortPreferenceStore.load()
         self.thumbnailMemoryByteLimit = thumbnailMemoryByteLimit
         self.thumbnailMemoryCountLimit = thumbnailMemoryCountLimit
+        self.loadedItemLimit = loadedItemLimit
     }
 }

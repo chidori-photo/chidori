@@ -98,3 +98,13 @@ bench-index-read:
 # Time the shuffle strategies with up to 1,000,000 photos (release; synthetic).
 bench-shuffle:
     swift run -c release --force-resolved-versions ShuffleBench
+
+# Its own build directory, because the flags would rebuild everything for the
+# next normal release build.
+# Time scrolling and refreshing a folder of up to 3,500,000 photos (release; synthetic).
+bench-loaded-items:
+    swift run -c release --force-resolved-versions --scratch-path .build/bench-loaded-items -Xswiftc -enable-testing -Xswiftc -DCHIDORI_BENCH LoadedItemsBench
+
+# Time ordering sessions on synthetic catalogs with 1,000,000 and 3,500,000 photos (release).
+bench-shuffle-sessions:
+    swift run -c release --force-resolved-versions ShuffleSessionBench

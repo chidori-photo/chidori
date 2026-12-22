@@ -118,7 +118,7 @@ Matching covers the whole library instead of one folder. It runs at the start of
 | `media_items` | `replaced_size` and `replaced_hash`, both or neither, with an index: the earlier fingerprint of a replaced photo | #109 |
 | `volumes` | `last_rescan_at` | #111, #112 |
 
-These are part of the catalog's first migration. #103 added them as migration v8, on top of seven that were never released. [#177](https://github.com/chidori-photo/chidori/issues/177) replaced all eight with a single one, `v1_names_in_folders`. Since then an item stores only its name, and takes its path and volume from its folder, so a new spelling of a folder changes no item.
+These are part of the catalog's first migration. #103 added them as migration v8, on top of seven that were never released. [#177](https://github.com/chidori-photo/chidori/issues/177) replaced all eight with a single one. Since then an item stores only its name, and takes its path and volume from its folder, so a new spelling of a folder changes no item.
 
 **It starts with a new catalog.** Older ones are refused without changing them, and are deleted, as #102 describes. Their folders have no last check and their items aren't provisional, so rescans and matching would skip them.
 

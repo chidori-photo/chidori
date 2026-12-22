@@ -1,0 +1,143 @@
+import Foundation
+import Testing
+import ChidoriDomain
+@testable import ChidoriServices
+@testable import ChidoriPersistence
+
+/// The real catalog, but each read of a population waits until the test releases
+/// it. By then it has read the catalog, so later changes aren't in its result.
+final class GatedShuffleCatalog: ShuffleCatalog {
+    let gate = StalledReads()
+    private let base: CatalogDatabase
+    private let threads = LockedList<Bool>()
+
+    init(base: CatalogDatabase) {
+        self.base = base
+    }
+
+    /// For each read, whether it ran on the main thread.
+    var readsOnMainThread: [Bool] { threads.values }
+
+    func shuffleInput(
+        of population: Population,
+        for configuration: ShuffleConfiguration,
+        checkCancellation: @escaping () throws -> Void
+    ) throws -> PopulationInput {
+        threads.append(Thread.isMainThread)
+        let read = try base.shuffleInput(
+            of: population, for: configuration, checkCancellation: checkCancellation)
+        try gate.block()
+        return read
+    }
+
+    func itemIDs(
+        of population: Population,
+        newerThan itemID: Int64?,
+        checkCancellation: @escaping () throws -> Void
+    ) throws -> PopulationItemIDs {
+        threads.append(Thread.isMainThread)
+        let read = try base.itemIDs(
+            of: population, newerThan: itemID, checkCancellation: checkCancellation)
+        try gate.block()
+        return read
+    }
+
+    func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? {
+        try base.shuffleSeed(ofFolder: folderID)
+    }
+}
+
+final class LockedList<Element: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var elements: [Element] = []
+
+    var values: [Element] { lock.withLock { elements } }
+    func append(_ element: Element) { lock.withLock { elements.append(element) } }
+}
+
+/// A library with the folders Trip, Trip/Day and Other, and its ordering
+/// sessions. New seeds are 1,000, 1,001 and so on.
+struct ShuffledLibrary {
+    let catalog: CatalogDatabase
+    let sessions: OrderingSessions
+    let gated: GatedShuffleCatalog
+    let writer: RecordingWriter
+    let trip: Folder
+    let day: Folder
+    let other: Folder
+
+    /// - Parameter isGated: Whether reads wait for `gated.gate`.
+    init(_ catalog: CatalogDatabase? = nil, isGated: Bool = false) throws {
+        let catalog = try catalog ?? CatalogDatabase(path: ":memory:")
+        self.catalog = catalog
+        let root = try catalog.rootFolder() ?? catalog.addRootFolder(AddRootFolderCommand(
+            volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
+            rootPath: try RelativePath("Library")))
+        func folder(_ path: String, in parentID: Int64) throws -> Folder {
+            try catalog.upsertFolder(
+                volumeID: root.volumeID, parentID: parentID, path: try RelativePath(path),
+                indexState: .indexed)
+        }
+        trip = try folder("Library/Trip", in: root.id)
+        day = try folder("Library/Trip/Day", in: trip.id)
+        other = try folder("Library/Other", in: root.id)
+        gated = GatedShuffleCatalog(base: catalog)
+        writer = RecordingWriter(base: catalog)
+        let seeds = LockedList<Void>()
+        sessions = OrderingSessions(catalog: isGated ? gated : catalog, writer: writer) {
+            seeds.append(())
+            return ShuffleSeed(rawValue: UInt64(999 + seeds.values.count))
+        }
+    }
+
+    var own: Population { Population(folderID: trip.id) }
+    var whole: Population { Population(folderID: trip.id, includesSubfolders: true) }
+
+    /// Adds photos to a folder as an index job does, and returns their IDs.
+    @discardableResult
+    func add(_ count: Int, to folder: Folder) throws -> [Int64] {
+        let present = try catalog.mediaItems(inFolder: folder.id).map(\.id)
+        try catalog.upsertMediaItems((0..<count).map { number in
+            try MediaItemDraft(
+                volumeID: folder.volumeID, folderID: folder.id, kind: .photo,
+                path: try RelativePath("\(folder.path.displayPath)/\(present.count + number).jpg"),
+                randomKey: try #require(RandomKey(1)), metadata: .photo(try PhotoMetadata()),
+                fileSize: 1, modifiedAt: 1, dateAdded: 1)
+        })
+        return try catalog.mediaItems(inFolder: folder.id).map(\.id).filter { !present.contains($0) }
+    }
+
+    /// Moves a photo as a rescan does that finds a renamed file: it keeps its ID.
+    func move(_ id: Int64, to folder: Folder) throws {
+        let item = try #require(try catalog.mediaItems(ids: [id]).first)
+        _ = try catalog.applyRenameMoveAdoptions(markingMissingIDs: [id], adoptions: [
+            RenameMoveAdoption(item: try MediaItem(
+                id: id, volumeID: item.volumeID, folderID: folder.id, kind: item.kind,
+                path: try RelativePath("\(folder.path.displayPath)/moved \(id).jpg"),
+                randomKey: item.randomKey, metadata: item.metadata, fileSize: item.fileSize,
+                modifiedAt: item.modifiedAt, dateAdded: item.dateAdded, contentFingerprint: nil)),
+        ])
+    }
+
+    /// Returns once this many calls of `start` and `refresh` have begun. Each has
+    /// then replaced or begun to wait for the one before.
+    func waitForRequest(_ number: Int) async throws {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while await sessions.lastRequest < number {
+            guard ContinuousClock.now < deadline else { throw WaitTimedOut() }
+            try await Task.sleep(for: .milliseconds(1))
+        }
+    }
+
+    /// The order that a new view of the catalog would show now.
+    func freshOrder(
+        _ population: Population, _ configuration: ShuffleConfiguration
+    ) async throws -> [Int64] {
+        let sessions = OrderingSessions(catalog: catalog, writer: catalog) { ShuffleSeed(rawValue: 0) }
+        return try await sessions.start(population, configuration: configuration).itemIDs
+    }
+}
+
+extension OrderingUpdate {
+    var itemIDs: [Int64] { session.snapshot.itemIDs }
+}

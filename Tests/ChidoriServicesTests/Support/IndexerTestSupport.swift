@@ -294,6 +294,12 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     private var batches: [Int] = []
     private var interruptFailure = false
     private var mediaFailure: CatalogError?
+    private var afterStoringSeed: (@Sendable () -> Void)?
+
+    /// Runs `action` whenever a shuffle seed has been stored.
+    func setAfterStoringSeed(_ action: @escaping @Sendable () -> Void) {
+        lock.withLock { afterStoringSeed = action }
+    }
 
     init(base: CatalogDatabase) {
         self.base = base
@@ -439,6 +445,11 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
 
     func applyRandomKeys(folderID: Int64, assignments: [RandomKeyAssignment]) throws {
         try base.applyRandomKeys(folderID: folderID, assignments: assignments)
+    }
+
+    func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws {
+        try base.setShuffleSeed(seed, ofFolder: folderID)
+        lock.withLock { afterStoringSeed }?()
     }
 }
 

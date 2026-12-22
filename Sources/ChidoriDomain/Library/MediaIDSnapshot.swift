@@ -6,11 +6,21 @@ import Foundation
 /// folder stays a flat array of 64-bit IDs. Construction rejects a non-positive
 /// folder ID and non-positive or duplicate item IDs.
 public struct MediaIDSnapshot: Hashable, Sendable {
-    public let folderID: Int64
+    /// The folder the items are from, and whether those of its subfolders are
+    /// included.
+    public let population: Population
     public let itemIDs: [Int64]
 
+    /// The open folder.
+    public var folderID: Int64 { population.folderID }
+
+    /// A snapshot of the items directly in one folder.
     public init(folderID: Int64, itemIDs: [Int64]) throws {
-        guard folderID > 0 else {
+        try self.init(population: Population(folderID: folderID), itemIDs: itemIDs)
+    }
+
+    public init(population: Population, itemIDs: [Int64]) throws {
+        guard population.folderID > 0 else {
             throw CatalogError.invalidIDSnapshot
         }
         var seen = Set<Int64>()
@@ -20,8 +30,29 @@ public struct MediaIDSnapshot: Hashable, Sendable {
                 throw CatalogError.invalidIDSnapshot
             }
         }
-        self.folderID = folderID
+        self.population = population
         self.itemIDs = itemIDs
+    }
+
+    /// Only for IDs that are known to be positive and unique, because checking
+    /// millions of them takes about as long as shuffling them.
+    init(population: Population, checkedItemIDs: [Int64]) {
+        self.population = population
+        itemIDs = checkedItemIDs
+    }
+
+    /// This snapshot with newer items at the end.
+    ///
+    /// Catalog IDs only go up, so each new one must be higher than all that are
+    /// here. That proves that none is repeated without looking up millions of IDs
+    /// again, several times per second while photos are being indexed.
+    public func appending(_ newItemIDs: [Int64]) throws -> MediaIDSnapshot {
+        let highest = itemIDs.max() ?? 0
+        guard newItemIDs.allSatisfy({ $0 > highest }),
+              Set(newItemIDs).count == newItemIDs.count else {
+            throw CatalogError.invalidIDSnapshot
+        }
+        return MediaIDSnapshot(population: population, checkedItemIDs: itemIDs + newItemIDs)
     }
 
     public var count: Int { itemIDs.count }

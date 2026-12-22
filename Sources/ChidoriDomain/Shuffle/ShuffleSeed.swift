@@ -9,6 +9,14 @@ public struct ShuffleSeed: RawRepresentable, Hashable, Codable, Sendable {
         self.rawValue = rawValue
     }
 
+    /// The seed of a folder that was never reshuffled. It only depends on the
+    /// folder's ID, so nothing has to be stored for most folders, and neighboring
+    /// IDs still give unrelated seeds.
+    public init(derivedFromFolder folderID: Int64) {
+        // `bitPattern` keeps the 64 bits as they are, so no ID can overflow.
+        rawValue = SplitMix64(seed: UInt64(bitPattern: folderID)).firstNumber
+    }
+
     /// What random numbers are used for besides the order itself. Each purpose
     /// has numbers of its own, so one can't echo in another.
     enum Purpose: UInt64 {
