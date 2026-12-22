@@ -177,6 +177,20 @@ enum LibrarySummaryText {
         return "\(folder.path.displayPath). \(failureText(failure))."
     }
 
+    static func nameConflictsText(count: Int) -> String {
+        ""
+    }
+
+    /// Names the second spelling of a pair.
+    static func otherNameText(_ conflict: NameConflict) -> String {
+        ""
+    }
+
+    /// What VoiceOver reads for one pair in the list of name conflicts.
+    static func nameConflictLabel(_ conflict: NameConflict) -> String {
+        ""
+    }
+
     static func volumeText(_ status: VolumeStatus) -> String {
         switch status.availability {
         case .available:

@@ -1,3 +1,5 @@
+// Covers features/indexing/media-model.feature, and thumbnails of renamed files
+// in features/indexing/name-conflicts.feature.
 import Testing
 @testable import ChidoriDomain
 
@@ -8,6 +10,7 @@ private func validPhotoItem(
     volumeID: Int64 = 2,
     folderID: Int64 = 3,
     kind: MediaKind = .photo,
+    path: String = "Library/2024/IMG_0001.JPG",
     metadata: TechnicalMetadata? = nil,
     fileSize: Int64 = 1234,
     fingerprint: ContentFingerprint? = nil
@@ -18,7 +21,7 @@ private func validPhotoItem(
         volumeID: volumeID,
         folderID: folderID,
         kind: kind,
-        path: try RelativePath("Library/2024/IMG_0001.JPG"),
+        path: try RelativePath(path),
         randomKey: try #require(RandomKey(42)),
         metadata: resolvedMetadata,
         fileSize: fileSize,
@@ -81,4 +84,10 @@ private func validPhotoItem(
 
     let unsupported = try validPhotoItem(kind: .unsupported, metadata: .unsupported)
     #expect(unsupported.kind == .unsupported)
+}
+
+@Test func fileInANewSpellingKeepsItsThumbnail() throws {
+    let item = try validPhotoItem()
+    #expect(try validPhotoItem(path: "Library/2024/img_0001.jpg").isSameFile(as: item))
+    #expect(try !validPhotoItem(path: "Library/2024/IMG_0002.JPG").isSameFile(as: item))
 }

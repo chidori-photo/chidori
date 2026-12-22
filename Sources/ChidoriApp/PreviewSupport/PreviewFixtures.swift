@@ -282,7 +282,7 @@ enum PreviewFixtures {
 
     /// Indexing finished, but some folders couldn't be read.
     @MainActor
-    static func makeFailedFoldersModel() -> AppModel {
+    static func makeFailedFoldersModel(nameConflicts: [NameConflict] = []) -> AppModel {
         do {
             let environment = try makeEnvironment(includePartialFolders: true)
             let model = try makeModel(using: environment, selection: .photos)
@@ -329,6 +329,10 @@ enum PreviewFixtures {
                 failure: entry.2
             )
         }
+    }
+
+    static func nameConflicts() -> [NameConflict] {
+        []
     }
 
     static func snapshot(includePartialFolders: Bool = true) -> LibrarySnapshot {

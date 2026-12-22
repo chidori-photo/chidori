@@ -33,7 +33,8 @@ public struct GetIndexCoverage: Sendable {
             staleFolderCount: counts[.stale] ?? 0,
             notIndexedFolderCount: counts[.notIndexed] ?? 0,
             activeJob: activeJob,
-            failedFolders: try store.failedFolders()
+            failedFolders: try store.failedFolders(),
+            nameConflicts: try store.nameConflicts()
         )
     }
 }

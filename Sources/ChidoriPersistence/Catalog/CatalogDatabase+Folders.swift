@@ -105,6 +105,10 @@ extension CatalogDatabase {
         }
     }
 
+    static let nameConflictsSQL = "SELECT 1"
+    static let pathsBelowSQL = "SELECT * FROM folders WHERE id <> ?"
+    static let respellItemsSQL = "SELECT * FROM media_items WHERE id <> ?"
+
     /// The columns `decodeFolder` needs, for the `SELECT` of every folder query.
     static let folderColumns = """
         id, volume_id, parent_id, display_name, display_path, canonical_key,
@@ -371,6 +375,7 @@ extension CatalogDatabase {
         volumeID: Int64,
         parentID: Int64?,
         path: RelativePath,
+        otherName: String?,
         indexState: IndexState
     ) throws -> Folder {
         do {

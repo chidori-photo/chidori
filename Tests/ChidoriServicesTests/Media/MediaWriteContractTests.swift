@@ -117,25 +117,6 @@ private func assertFolderUpsertContract(
             indexState: .notIndexed
         )
     }
-
-    let nfcPath = try RelativePath("Library/Caf\u{00E9}")
-    _ = try catalog.upsertFolder(
-        volumeID: root.volumeID,
-        parentID: root.id,
-        path: nfcPath,
-        indexState: .notIndexed
-    )
-    #expect(throws: CatalogError.pathCollision(
-        volumeID: root.volumeID,
-        canonicalKey: nfcPath.canonicalKey
-    )) {
-        _ = try catalog.upsertFolder(
-            volumeID: root.volumeID,
-            parentID: root.id,
-            path: try RelativePath("Library/Cafe\u{0301}"),
-            indexState: .notIndexed
-        )
-    }
 }
 
 @Test func fakeCatalogSatisfiesFolderUpsertContract() throws {
@@ -373,19 +354,6 @@ private func assertMediaUpsertContract(
                 volumeID: root.volumeID,
                 folderID: child.id,
                 path: "Elsewhere/photo.jpg"
-            ),
-        ])
-    }
-    #expect(throws: CatalogError.pathCollision(
-        volumeID: root.volumeID,
-        canonicalKey: "library/2024/photo.jpg"
-    )) {
-        try catalog.upsertMediaItems([
-            try makePhotoDraft(
-                volumeID: root.volumeID,
-                folderID: child.id,
-                path: "Library/2024/Photo.JPG",
-                randomKey: 95
             ),
         ])
     }

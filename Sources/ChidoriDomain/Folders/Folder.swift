@@ -19,6 +19,9 @@ public struct Folder: Hashable, Sendable {
     public private(set) var failure: FolderFailure?
     /// Whether the folder is gone from the NAS.
     public let isMissing: Bool
+    /// A second name for this folder in its parent's last listing, which differs
+    /// only by case or Unicode form. Nil if there was just one.
+    public private(set) var otherName: String?
 
     public init(
         id: Int64,
@@ -29,7 +32,8 @@ public struct Folder: Hashable, Sendable {
         colorLabel: Label? = nil,
         lastCheckedAt: Int64? = nil,
         failure: FolderFailure? = nil,
-        isMissing: Bool = false
+        isMissing: Bool = false,
+        otherName: String? = nil
     ) {
         self.id = id
         self.volumeID = volumeID
@@ -40,6 +44,7 @@ public struct Folder: Hashable, Sendable {
         self.lastCheckedAt = lastCheckedAt
         self.failure = failure
         self.isMissing = isMissing
+        self.otherName = otherName
     }
 
     /// Applies a color label change; nil clears the label.

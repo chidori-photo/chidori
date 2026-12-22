@@ -29,8 +29,8 @@ Feature: Canonical path identity
     Then it is rejected with a typed path error
 
   @domain
-  Scenario: Case-only and normalization-only collisions stay explicit
-    Given two files in the same folder whose names differ only by case or Unicode normalization
-    When they are indexed
+  Scenario: Names that differ only by case or Unicode form are one path
+    Given two names in the same folder that differ only by case or Unicode form
+    When their comparison keys are computed
     Then they share a comparison key
-    And the catalog reports a conflict instead of merging or overwriting them
+    And one of them is used, and the other is kept to show the pair

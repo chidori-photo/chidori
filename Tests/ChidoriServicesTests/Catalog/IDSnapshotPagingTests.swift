@@ -1,3 +1,5 @@
+// Covers features/browsing/id-snapshot.feature, and an open folder's new name in
+// features/indexing/name-conflicts.feature.
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -101,6 +103,8 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
     let base: FakeCatalog
     let foreignID: Int64
     let dropID: Int64
+    /// The folder as an earlier read found it.
+    var staleFolder: Folder?
 
     init(base: FakeCatalog, foreignID: Int64, dropID: Int64) {
         self.base = base
@@ -113,7 +117,9 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
         try base.volume(matching: identity)
     }
     func volume(id: Int64) throws -> Volume? { try base.volume(id: id) }
-    func folder(id: Int64) throws -> Folder? { try base.folder(id: id) }
+    func folder(id: Int64) throws -> Folder? {
+        try staleFolder ?? base.folder(id: id)
+    }
     func folders() throws -> [Folder] { try base.folders() }
     func folderIndexStateCounts() throws -> [IndexState: Int] {
         try base.folderIndexStateCounts()
@@ -163,4 +169,28 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
     #expect(page.snapshot.itemIDs.count == 3)
     #expect(page.items.map(\.displayName) == ["b.jpg"])
     #expect(page.items.allSatisfy { $0.folderID == root.id })
+}
+
+@Test func pageShowsItemsOfAFolderThatGotANewSpellingBetweenReads() throws {
+    let fake = FakeCatalog()
+    let root = try pagedRoot(fake)
+    let trip = try fake.upsertFolder(
+        volumeID: root.volumeID,
+        parentID: root.id,
+        path: try RelativePath("Library/Trip"),
+        indexState: .indexed
+    )
+    try fake.upsertMediaItems([try pagedDraft(folder: trip, name: "a.jpg", key: 1)])
+    let itemID = try #require(try fake.mediaItems(inFolder: trip.id).first?.id)
+    let store = MutatedPageStore(base: fake, foreignID: itemID, dropID: 0)
+    store.staleFolder = trip
+    _ = try fake.upsertFolder(
+        volumeID: root.volumeID,
+        parentID: root.id,
+        path: try RelativePath("Library/TRIP"),
+        indexState: .notIndexed
+    )
+
+    let page = try GetFolderContentsPage(store: store).execute(folderID: trip.id)
+    #expect(page.items.map(\.path.displayPath) == ["Library/TRIP/a.jpg"])
 }

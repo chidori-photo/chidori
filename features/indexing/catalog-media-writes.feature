@@ -27,11 +27,17 @@ Feature: Catalog folder and media item writes for indexing
     And a cached quick fingerprint is kept only while size and modification time are unchanged
 
   @persistence
-  Scenario: Canonical path collisions and misplaced media are rejected
+  Scenario: A photo or folder in a new spelling is the same one
     Given a stored photo at Library/2024/photo.jpg
     When I upsert a draft whose canonical key matches but display spelling differs
-    Then the write fails as a path collision without rewriting the stored row
-    And case or normalization variants inside one batch collide instead of merging
+    Then the stored photo gets the new spelling and keeps its identity
+    And a folder registered in a new spelling gets it too, with everything below it
+
+  @persistence
+  Scenario: Colliding and misplaced media are rejected
+    Given a stored photo at Library/2024/photo.jpg
+    When case or normalization variants are in one batch
+    Then they collide instead of merging
     And a draft path that is not a direct child of its folder or a folder whose parent spelling differs is rejected
     And a failing draft rolls back earlier drafts in the same batch
 

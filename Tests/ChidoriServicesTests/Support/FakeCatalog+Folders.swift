@@ -11,6 +11,7 @@ extension FakeCatalog {
         volumeID: Int64,
         parentID: Int64?,
         path: RelativePath,
+        otherName: String?,
         indexState: IndexState
     ) throws -> Folder {
         if var existing = storedFolders.values.first(where: {

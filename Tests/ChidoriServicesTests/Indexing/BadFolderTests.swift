@@ -116,19 +116,6 @@ struct BadFolderTests {
         #expect(try state("New") == .indexed)
     }
 
-    @Test func nameConflictCountsAgainstItsFolderOnly() async throws {
-        try addFolders(["Conflict", "Good"])
-        fileSystem.set(absolute("Library/Conflict"), [directory("Trip"), directory("trip")])
-        let job = try queueEverything(catalog)
-
-        _ = try #require(try await indexer.runNextJob())
-
-        #expect(try failures() == ["Conflict": .unreadable])
-        #expect(try state("Trip") == .notIndexed)
-        #expect(try state("Good") == .indexed)
-        #expect(try jobStatus(catalog.database, id: job.id) == "completed")
-    }
-
     // MARK: - Several failures in a row
 
     @Test func sixBadFoldersInARowInterruptOnceAndTheNextResumeCompletes() async throws {
@@ -169,12 +156,15 @@ struct BadFolderTests {
 
     // MARK: - Errors that aren't about one folder
 
-    @Test func fullDiskInterruptsTheJobAndLeavesItResumable() async throws {
+    /// A path that collides although each name was used once would be a bug, and
+    /// not a problem with one folder.
+    @Test(arguments: [CatalogError.storageFailure, .pathCollision(volumeID: 1, canonicalKey: "a")])
+    func failedCatalogWriteInterruptsTheJobAndLeavesItResumable(error: CatalogError) async throws {
         try addFolders(["A", "B"])
         let job = try queueEverything(catalog)
-        catalog.writer.setMediaFailure(.storageFailure)
+        catalog.writer.setMediaFailure(error)
 
-        await #expect(throws: CatalogError.storageFailure) { try await indexer.runNextJob() }
+        await #expect(throws: error) { try await indexer.runNextJob() }
         #expect(try catalog.database.activeIndexJob()?.status == .interrupted)
         #expect(try failures().isEmpty)
 

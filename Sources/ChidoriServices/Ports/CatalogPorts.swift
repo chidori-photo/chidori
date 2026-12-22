@@ -20,6 +20,9 @@ public protocol CatalogStore: Sendable {
     func folderIndexStateCounts() throws -> [IndexState: Int]
     /// Returns the folders that couldn't be read and aren't missing, in path order.
     func failedFolders() throws -> [Folder]
+    /// Returns the folders and files that aren't missing and whose last listing
+    /// also showed them in another spelling, in path order.
+    func nameConflicts() throws -> [NameConflict]
     /// Returns media items in a folder ordered by stable catalog ID.
     func mediaItems(inFolder folderID: Int64) throws -> [MediaItem]
     /// Returns item IDs in a folder ordered by canonical path then ID.
@@ -54,6 +57,10 @@ public extension CatalogStore {
         try folders()
             .filter { $0.failure != nil && !$0.isMissing }
             .sorted { $0.path.canonicalKey < $1.path.canonicalKey }
+    }
+
+    func nameConflicts() throws -> [NameConflict] {
+        []
     }
 
     func presentItemPath(
@@ -173,6 +180,7 @@ public protocol CatalogWriter: Sendable {
         volumeID: Int64,
         parentID: Int64?,
         path: RelativePath,
+        otherName: String?,
         indexState: IndexState
     ) throws -> Folder
     /// Upserts a batch of indexed media item drafts, preserving identity on known paths.
@@ -209,6 +217,24 @@ public struct RandomKeyAssignment: Hashable, Sendable {
 }
 
 public extension CatalogWriter {
+    /// Registers a folder that has only one name in its parent's listing.
+    /// Protocol requirements can't have default arguments, so this overload
+    /// stands in for `otherName: nil`.
+    func upsertFolder(
+        volumeID: Int64,
+        parentID: Int64?,
+        path: RelativePath,
+        indexState: IndexState
+    ) throws -> Folder {
+        try upsertFolder(
+            volumeID: volumeID,
+            parentID: parentID,
+            path: path,
+            otherName: nil,
+            indexState: indexState
+        )
+    }
+
     /// Sets or clears one media item's color label.
     func setMediaItemColorLabel(itemID: Int64, label: Label?) throws -> MediaItem {
         guard let item = try setMediaItemColorLabels(ids: [itemID], label: label).first else {

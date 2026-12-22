@@ -22,4 +22,5 @@ Feature: Missing media items and external change state
     When I adopt the item with new metadata and a quick fingerprint
     Then the item is present in that target folder at the new path with the same ID, random key and date added
     And adopting an unknown or non-missing item is rejected
-    And a canonical path collision, a misplaced or wrong-parent-spelling path or an invalid identity field is rejected without mutation
+    And the item replaces a provisional item at that path even if its spelling differs
+    And a path of another item, a misplaced or wrong-parent-spelling path or an invalid identity field is rejected without mutation

@@ -20,6 +20,8 @@ public struct MediaItemDraft: Hashable, Sendable {
     public let dateAdded: Int64
     public let contentFingerprint: ContentFingerprint?
     public let isProvisional: Bool
+    /// A second name for this file in the listing, if there was one.
+    public let otherName: String?
 
     public init(
         volumeID: Int64,
@@ -32,7 +34,8 @@ public struct MediaItemDraft: Hashable, Sendable {
         modifiedAt: Int64,
         dateAdded: Int64,
         contentFingerprint: ContentFingerprint? = nil,
-        isProvisional: Bool = false
+        isProvisional: Bool = false,
+        otherName: String? = nil
     ) throws {
         guard volumeID > 0, folderID > 0, fileSize >= 0 else {
             throw CatalogError.invalidMediaItem
@@ -58,6 +61,7 @@ public struct MediaItemDraft: Hashable, Sendable {
         self.dateAdded = dateAdded
         self.contentFingerprint = contentFingerprint
         self.isProvisional = isProvisional
+        self.otherName = otherName
     }
 
     /// The file name shown in the UI: the last component of the display path.
