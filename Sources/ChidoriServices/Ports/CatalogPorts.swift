@@ -248,6 +248,8 @@ public protocol CatalogWriter: Sendable {
     func setMediaItemColorLabels(ids: [Int64], label: Label?) throws -> [MediaItem]
     /// Replaces every item's random key in one folder atomically.
     func applyRandomKeys(folderID: Int64, assignments: [RandomKeyAssignment]) throws
+    /// Stores the seed of a folder that was reshuffled.
+    func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws
 }
 
 /// One item's replacement random key for a folder reshuffle.
