@@ -155,8 +155,12 @@ public actor OrderingSessions {
         return try await Self.value(of: task)
     }
 
-    /// Brings the current session up to date, and returns it; nil if there is
-    /// none. The revision only goes up if the order changed.
+    /// Brings the current session up to date, and returns it. The revision only
+    /// goes up if the order changed.
+    ///
+    /// Does nothing and returns nil if there is no session or it has another
+    /// population. The user may have opened another folder since the refresh was
+    /// asked for, and that one may still be being indexed.
     ///
     /// If an order is still being worked out, this waits for it. If a newer
     /// `start` interrupts it, it waits for that too, so what a refresh was asked
@@ -172,7 +176,7 @@ public actor OrderingSessions {
                 _ = await running.task.result
             }
             try Task.checkCancellation()
-            guard let current else { return nil }
+            guard let current, current.session.population == population else { return nil }
             // A session that was requested later has read the catalog later too.
             if currentRequest > request { return current }
 
