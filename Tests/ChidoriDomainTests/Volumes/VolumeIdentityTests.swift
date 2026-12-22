@@ -8,6 +8,16 @@ import Testing
     #expect(identity == VolumeIdentity(networkServer: "nas.local", share: "photos"))
 }
 
+/// Only for showing it: the same share in another spelling is the same volume.
+@Test func networkIdentityKeepsItsSpellingButComparesWithoutIt() throws {
+    let spelled = try #require(VolumeIdentity(networkServer: "NAS.local", share: "Photos"))
+    let other = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    #expect(spelled.displayName == "NAS.local/Photos")
+    #expect(other.displayName == "nas.local/photos")
+    #expect(spelled == other)
+    #expect(spelled.hashValue == other.hashValue)
+}
+
 @Test func networkIdentityMatchesUnicodeNormalization() {
     let nfc = VolumeIdentity(networkServer: "Café", share: "Photos")
     let nfd = VolumeIdentity(networkServer: "Cafe\u{0301}", share: "photos")

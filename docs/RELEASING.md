@@ -76,6 +76,30 @@ If it says that the catalog has changes it doesn't know, it needs a backup too. 
 
 The next release gets a number that was never used, here 0.0.4. It keeps the version you went back to.
 
+## Restore a backup from the NAS
+
+chidori backs up the catalog once a day to the backup folder on the NAS and keeps the five newest. Settings shows the folder and when the last backup was made. If chidori doesn't open or its settings are lost too, look for files named like the one below in the folder you chose. Use one if the catalog is lost or damaged. Changes made after it are lost.
+
+Do this before you use chidori with a new, empty catalog: each of its backups pushes out one of the good ones. That is one a day, and one more whenever you choose the backup folder again or use Back Up Now, so after five days or sooner no older backup is left. If you need more time, copy the backup somewhere else first.
+
+1. In Finder, open the backup folder and choose the newest backup from before the problem. The time in its name is in UTC: `chidori-20270105T190000Z-catalog-v1.sqlite` was made on January 5, 2027 at 19:00 UTC. Leave out files that end in `.unfinished`. The number after `catalog-v` must not be higher than the one in the About window.
+
+2. Quit chidori and move the whole catalog folder aside, if there is one. Never copy a backup over the catalog: SQLite could apply leftover changes to it.
+
+   ```sh
+   cd ~/Library/"Application Support"
+   mv Chidori "Chidori set aside"
+   ```
+
+3. Put the backup into a new, empty folder. Copy it, so that the one on the NAS stays:
+
+   ```sh
+   mkdir Chidori
+   cp "/Volumes/<share>/<backup folder>/chidori-20270105T190000Z-catalog-v1.sqlite" Chidori/catalog.sqlite
+   ```
+
+4. Open chidori and check your labels. If the status bar asks for a backup folder, choose it again. Keep `Chidori set aside` until you are sure that you don't need it. Then choose Check for Changes to pick up what changed on the NAS since the backup.
+
 ## If chidori is missing from Applications
 
 This happens if the Mac stopped in the middle of installing, or if you deleted the app. Your catalog isn't affected, so don't delete anything.

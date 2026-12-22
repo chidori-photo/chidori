@@ -29,6 +29,7 @@ public struct AppShellView: View {
         .frame(minWidth: 720, minHeight: 500)
         .task { await model.start() }
         .task { await model.runScheduledRescans() }
+        .task { await model.runScheduledCatalogBackups() }
         .onChange(of: model.rootFolderError) { _, error in
             announce(error?.userMessage)
         }
@@ -55,6 +56,12 @@ public struct AppShellView: View {
         }
         .onChange(of: model.rescanError) { _, error in
             announce(error?.userMessage)
+        }
+        .onChange(of: model.backupFolderError) { _, error in
+            announce(error?.userMessage)
+        }
+        .onChange(of: model.catalogBackupNotice) { _, notice in
+            announce(notice)
         }
         .onChange(of: model.folderListingError) { _, error in
             announce(error?.userMessage)

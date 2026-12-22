@@ -63,7 +63,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - **Exit:** a first visit to a large folder fills the screen within 2 seconds; the cache stays under its cap under sustained scrolling, with prefetch and cancellation behaving correctly.
 
 ### M3: Folders and browsing
-**Status:** In progress — tracking is in [issue #64](https://github.com/chidori-photo/chidori/issues/64). Folder and media item color labels, folder sort orders and reshuffle, and media item browser actions have landed; the app remembers the folder, selection and scroll position.
+**Status:** In progress — tracking is in [issue #64](https://github.com/chidori-photo/chidori/issues/64). Folder and media item color labels, folder sort orders and reshuffle, and media item browser actions have landed; the app remembers the folder, selection and scroll position. The catalog is backed up to the NAS every day; restoring one by hand is still open.
 - Folder tree (`NSOutlineView`); grid showing subfolders before media items, with a toggle; Not indexed/stale folder states with Index folder and Index remaining actions.
 - Sort by capture date, filename and date added; stable random order with reshuffle.
 - Folder, photo and video color labels.

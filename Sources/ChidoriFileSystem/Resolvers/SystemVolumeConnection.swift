@@ -46,12 +46,16 @@ public struct SystemVolumeConnection: VolumeConnection, Sendable {
                 String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
             }
             if mountPath == path {
-                let high = UInt32(bitPattern: mount.f_fsid.val.0)
-                let low = UInt32(bitPattern: mount.f_fsid.val.1)
-                return UInt64(high) << 32 | UInt64(low)
+                return sessionID(of: mount)
             }
         }
         return nil
+    }
+
+    static func sessionID(of mount: statfs) -> UInt64 {
+        let high = UInt32(bitPattern: mount.f_fsid.val.0)
+        let low = UInt32(bitPattern: mount.f_fsid.val.1)
+        return UInt64(high) << 32 | UInt64(low)
     }
 
     /// Reads the start of a file with `F_NOCACHE`, so that the answer can't

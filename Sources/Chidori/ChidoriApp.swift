@@ -25,7 +25,7 @@ struct Chidori: App {
             MediaItemCommands(model: model)
         }
         Settings {
-            ThumbnailCacheSettingsView(model: model)
+            SettingsView(model: model)
         }
     }
 }

@@ -118,6 +118,9 @@ struct AppEnvironment: Sendable {
     let indexer: CatalogIndexer
     let thumbnailService: ThumbnailService
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
+    /// Nil in a development build, which never backs up its catalog. A `var`, so
+    /// that tests can replace it in a copy.
+    var catalogBackups: CatalogBackups?
 
     /// Opens the local catalog and wires live adapters; adapters are injectable
     /// so tests can prove the composition without touching real volumes.
@@ -148,6 +151,8 @@ struct AppEnvironment: Sendable {
         folderPageSize: Int = 512,
         mediaItemFileProbe: any MediaItemFileProbing = LocalMediaItemFileProbe(),
         mediaItemActionPerformer: any MediaItemActionPerforming = SystemMediaItemActionPerformer(),
+        backsUpCatalog: Bool = false,
+        catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
         fileManager: FileManager = .default
     ) throws -> AppEnvironment {
         let directory = databaseURL.deletingLastPathComponent()
@@ -248,7 +253,17 @@ struct AppEnvironment: Sendable {
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
                 store: database,
                 mountResolver: mountResolver
-            )
+            ),
+            catalogBackups: backsUpCatalog
+                ? CatalogBackups(
+                    store: database,
+                    copier: database,
+                    files: SystemBackupFileStore(),
+                    connection: connection,
+                    settings: catalogBackupSettings,
+                    clock: clock
+                )
+                : nil
         )
     }
 
@@ -266,9 +281,11 @@ struct AppEnvironment: Sendable {
     static var catalogNumber: Int { CatalogDatabase.catalogNumber }
 
     /// Opens the catalog and thumbnail cache that belong to this kind of build.
+    /// Only the release backs up its catalog.
     static func openDefault(
         build: AppBuild = .current,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
+        catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
         fileManager: FileManager = .default
     ) throws -> AppEnvironment {
         try open(
@@ -278,6 +295,8 @@ struct AppEnvironment: Sendable {
                 fileManager: fileManager
             ),
             thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
+            backsUpCatalog: build.backsUpCatalog,
+            catalogBackupSettings: catalogBackupSettings,
             fileManager: fileManager
         )
     }

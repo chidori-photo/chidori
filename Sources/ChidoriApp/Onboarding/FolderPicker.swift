@@ -4,6 +4,8 @@ import AppKit
 @MainActor
 protocol FolderPicker {
     func chooseFolder() -> URL?
+    /// Asks for the folder on the NAS where catalog backups go.
+    func chooseBackupFolder() -> URL?
     /// Asks for folders to index, starting in the root folder.
     func chooseFolders(inside root: URL) -> [URL]
 }
@@ -57,13 +59,21 @@ enum IndexFolderPosition: Equatable {
 @MainActor
 struct OpenPanelFolderPicker: FolderPicker {
     func chooseFolder() -> URL? {
+        chooseFolder(message: "Choose the folder that holds your photo library.")
+    }
+
+    func chooseBackupFolder() -> URL? {
+        chooseFolder(message: "Choose a folder on the NAS for the backups of your catalog. It must be outside your photo library.")
+    }
+
+    private func chooseFolder(message: String) -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
         panel.prompt = "Choose Folder"
-        panel.message = "Choose the folder that holds your photo library."
+        panel.message = message
         // The choose button is disabled while the picker is up, so a second
         // queued click cannot open a second panel.
         return panel.runModal() == .OK ? panel.url : nil

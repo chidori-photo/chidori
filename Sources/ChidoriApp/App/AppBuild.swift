@@ -59,6 +59,10 @@ public enum AppBuild: Equatable, Sendable {
         }
     }
 
+    /// Whether this build backs up its catalog to the NAS. A development build
+    /// never writes there, and its catalog can be made again.
+    var backsUpCatalog: Bool { self == .release }
+
     /// The version and catalog number the About window shows.
     ///
     /// - Parameter version: The version in the app's `Info.plist`, or nil if it

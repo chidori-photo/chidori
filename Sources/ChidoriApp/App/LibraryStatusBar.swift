@@ -236,6 +236,16 @@ struct LibraryStatusBar: View {
            !(error == .volumeUnavailable && volume == .unavailable) {
             StatusMessage(text: error.userMessage) {}
         }
+        if let error = model.backupFolderError {
+            StatusMessage(text: error.userMessage) {
+                ChooseBackupFolderButton(model: model)
+            }
+        }
+        if let notice = model.catalogBackupNotice {
+            StatusMessage(text: notice) {
+                CatalogBackupNoticeButtons(model: model)
+            }
+        }
     }
 }
 
@@ -318,6 +328,28 @@ struct LibraryStatusDetails: View {
         indexedMediaCount: 52_400,
         photoAndVideoCount: 52_310
     )
+    return LibraryStatusBar(
+        model: model,
+        snapshot: PreviewFixtures.snapshot(),
+        error: nil
+    )
+    .frame(width: 720)
+}
+
+#Preview("Status bar: no backup folder") {
+    let model = PreviewFixtures.makeModel()
+    model.catalogBackupStatus = CatalogBackupStatus(folder: nil)
+    return LibraryStatusBar(
+        model: model,
+        snapshot: PreviewFixtures.snapshot(),
+        error: nil
+    )
+    .frame(width: 720)
+}
+
+#Preview("Status bar: no backup for days") {
+    let model = PreviewFixtures.makeModel()
+    model.catalogBackupStatus = PreviewFixtures.overdueCatalogBackupStatus
     return LibraryStatusBar(
         model: model,
         snapshot: PreviewFixtures.snapshot(),

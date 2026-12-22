@@ -260,6 +260,8 @@ final class FakeFolderPicker: FolderPicker {
     private(set) var rootURLs: [URL] = []
     private(set) var sawBusyDuringPicker = false
     var inspectBusy: (() -> Bool)?
+    /// What the picker for the backup folder returns, or nil to cancel it.
+    var backupFolder: URL?
 
     init(_ urls: [URL?] = [], multiple: [[URL]] = []) {
         self.urls = urls
@@ -274,6 +276,8 @@ final class FakeFolderPicker: FolderPicker {
         }
         return urls.removeFirst()
     }
+
+    func chooseBackupFolder() -> URL? { backupFolder }
 
     func chooseFolders(inside root: URL) -> [URL] {
         multipleCallCount += 1

@@ -1,0 +1,595 @@
+// Covers features/catalog/catalog-backup.feature.
+import Darwin
+import Foundation
+import SwiftUI
+import Testing
+import ChidoriDomain
+import ChidoriFileSystem
+import ChidoriServices
+@testable import ChidoriApp
+
+/// Settings in memory instead of a file in the user's Library.
+private final class MemoryDefaults: UserDefaults, @unchecked Sendable {
+    private var values: [String: Any] = [:]
+
+    override func object(forKey key: String) -> Any? { values[key] }
+    override func set(_ value: Any?, forKey key: String) { values[key] = value }
+}
+
+/// The real files, which also notes whether the main thread was used.
+private final class ObservedBackupFiles: BackupFileStore, @unchecked Sendable {
+    private let files: SystemBackupFileStore
+    private let lock = NSLock()
+    private var calls = 0
+    private var onMainThread = false
+    private var failure: CatalogBackupError?
+    private var isHeld = false
+    private var waiting = false
+    private let release = DispatchSemaphore(value: 0)
+
+    init(temporaryDirectory: URL) {
+        files = SystemBackupFileStore(temporaryDirectory: temporaryDirectory)
+    }
+
+    var callCount: Int { lock.withLock { calls } }
+    var usedMainThread: Bool { lock.withLock { onMainThread } }
+    func setFailure(_ error: CatalogBackupError?) { lock.withLock { failure = error } }
+
+    /// Whether a backup waits in front of its last step since `hold()`.
+    var isWaiting: Bool { lock.withLock { waiting } }
+    func hold() { lock.withLock { isHeld = true } }
+    func letGo() {
+        lock.withLock { isHeld = false }
+        release.signal()
+    }
+
+    private func observed(failing: Bool = false) throws -> SystemBackupFileStore {
+        try lock.withLock {
+            calls += 1
+            onMainThread = onMainThread || Thread.isMainThread
+            if failing, let failure { throw failure }
+            return files
+        }
+    }
+
+    func makeTemporaryFolder() throws -> String { try observed().makeTemporaryFolder() }
+    func removeTemporaryFolder(atPath path: String) throws {
+        try observed().removeTemporaryFolder(atPath: path)
+    }
+    func readTemporaryFile(atPath path: String, from offset: Int64, count: Int) throws -> Data {
+        try observed().readTemporaryFile(atPath: path, from: offset, count: count)
+    }
+    func fileNames(in folder: MountedBackupFolder) throws -> [String] {
+        try observed(failing: true).fileNames(in: folder)
+    }
+    func write(_ data: Data, to name: String, at offset: Int64, in folder: MountedBackupFolder) throws {
+        try observed().write(data, to: name, at: offset, in: folder)
+    }
+    func read(_ name: String, from offset: Int64, count: Int, in folder: MountedBackupFolder) throws -> Data {
+        try observed().read(name, from: offset, count: count, in: folder)
+    }
+    func rename(_ name: String, to newName: String, in folder: MountedBackupFolder) throws {
+        let waits = lock.withLock {
+            waiting = isHeld
+            return isHeld
+        }
+        if waits {
+            // A test that forgets `letGo` ends by itself.
+            _ = release.wait(timeout: .now() + 20)
+        }
+        try observed().rename(name, to: newName, in: folder)
+    }
+    func remove(_ name: String, in folder: MountedBackupFolder) throws {
+        try observed().remove(name, in: folder)
+    }
+}
+
+private struct TemporaryVolume: VolumeConnection {
+    let url: URL
+
+    func currentMount(of volume: Volume) -> VolumeMount? {
+        var info = statfs()
+        guard statfs(url.path, &info) == 0 else { return nil }
+        let high = UInt32(bitPattern: info.f_fsid.val.0)
+        let low = UInt32(bitPattern: info.f_fsid.val.1)
+        return VolumeMount(path: url.path, sessionID: UInt64(high) << 32 | UInt64(low))
+    }
+
+    func readFirstBytes(atPath path: String) -> UncachedReadResult { .succeeded }
+}
+
+/// A model that backs up a real catalog to a temporary folder.
+@MainActor
+private struct BackupApp {
+    let directory: URL
+    let model: AppModel
+    let files: ObservedBackupFiles
+    let picker: FakeFolderPicker
+    let settings = EphemeralCatalogBackupSettingsStore()
+    let clock = FakeClock(value: 1_800_000_000_000)
+
+    /// The picker returns `picking` when a backup folder is chosen.
+    init(hasFolder: Bool = true, picking path: String? = nil) throws {
+        directory = try makeTemporaryDirectory()
+        files = ObservedBackupFiles(temporaryDirectory: directory)
+        picker = FakeFolderPicker()
+        picker.backupFolder = path.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        for name in ["backups/nested", "other"] {
+            try FileManager.default.createDirectory(
+                at: directory.appendingPathComponent(name), withIntermediateDirectories: true
+            )
+        }
+        let share = try #require(VolumeIdentity(networkServer: "server", share: "share"))
+        let library = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+        let disk = try #require(VolumeIdentity(localUUID: UUID().uuidString))
+        func at(_ volume: VolumeIdentity, _ path: String) throws -> Result<FolderLocation, FolderLocationError> {
+            .success(FolderLocation(volumeIdentity: volume, relativePath: try RelativePath(path)))
+        }
+        if hasFolder {
+            settings.saveFolder(try at(share, "backups/nested").get())
+        }
+        var environment = try makeTestEnvironment(
+            databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+            folderLocationResolver: FakeFolderLocationResolver(outcomes: [
+                "/nas/backups": try at(share, "backups/nested"),
+                "/nas/other": try at(share, "other"),
+                "/nas/Library/a": try at(library, "Library/a"),
+                "/mac": try at(disk, "backups"),
+                "/nas": .failure(.volumeRootSelected),
+            ])
+        )
+        try addLibraryRoot(to: environment)
+        environment.catalogBackups = CatalogBackups(
+            store: environment.catalogStore,
+            copier: try #require(environment.catalogStore as? any CatalogCopier),
+            files: files,
+            connection: TemporaryVolume(url: directory),
+            settings: settings,
+            clock: clock
+        )
+        let opened = environment
+        model = AppModel(
+            openEnvironment: { opened },
+            folderPicker: picker,
+            scheduledRescansEnabled: false,
+            catalogBackupLaunchDelay: .milliseconds(2),
+            catalogBackupCheckInterval: .milliseconds(2)
+        )
+    }
+
+    func backupCount(in folder: String = "backups/nested") -> Int {
+        let folder = directory.appendingPathComponent(folder).path
+        return (try? FileManager.default.contentsOfDirectory(atPath: folder))?.count ?? 0
+    }
+
+    func remove() { try? FileManager.default.removeItem(at: directory) }
+}
+
+/// Points Application Support and Caches at a temporary folder.
+private final class LibraryFileManager: FileManager, @unchecked Sendable {
+    let library: URL
+
+    init(library: URL) {
+        self.library = library
+        super.init()
+    }
+
+    override func urls(
+        for directory: FileManager.SearchPathDirectory, in domainMask: FileManager.SearchPathDomainMask
+    ) -> [URL] {
+        [library.appendingPathComponent("\(directory.rawValue)", isDirectory: true)]
+    }
+}
+
+@Test func onlyTheReleaseBacksUpItsCatalog() throws {
+    let library = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: library) }
+    func open(_ build: AppBuild) throws -> AppEnvironment {
+        try AppEnvironment.openDefault(
+            build: build,
+            thumbnailCacheSettingsStore: .ephemeral(),
+            fileManager: LibraryFileManager(library: library)
+        )
+    }
+
+    #expect(try open(.release).catalogBackups != nil)
+    #expect(try open(.development).catalogBackups == nil)
+    try #require(AppBuild.current == .development)
+    #expect(try AppEnvironment.openDefault(
+        thumbnailCacheSettingsStore: .ephemeral(), fileManager: LibraryFileManager(library: library)
+    ).catalogBackups == nil)
+}
+
+@MainActor
+@Test func aDevelopmentBuildSaysThatItMakesNoBackups() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite")
+    )
+    let model = AppModel(openEnvironment: { environment })
+    #expect(model.catalogBackupUnavailableReason == "The catalog isn't open yet.")
+
+    await model.start()
+    await model.refreshCatalogBackupStatus()
+    await model.backUpCatalog()
+
+    #expect(model.catalogBackupUnavailableReason == "A development build doesn't back up its catalog.")
+    #expect(model.catalogBackupStatus == nil)
+    #expect(model.catalogBackupNotice == nil)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func theDailyBackupIsMadeSoonAfterLaunchAndOffTheMainThread() async throws {
+    let app = try BackupApp()
+    defer { app.remove() }
+    let model = app.model
+    // Like in the window, where both start at the same time.
+    let schedule = Task { await model.runScheduledCatalogBackups() }
+    defer { schedule.cancel() }
+    await model.start()
+
+    await waitUntil { model.catalogBackupStatus?.lastBackup != nil }
+
+    #expect(model.catalogBackupStatus == CatalogBackupStatus(
+        folder: app.settings.loadFolder(),
+        lastBackup: Date(timeIntervalSince1970: 1_800_000_000)
+    ))
+    #expect(app.backupCount() == 1)
+    #expect(!app.files.usedMainThread)
+    schedule.cancel()
+    await schedule.value
+}
+
+@MainActor
+@Test func iCanMakeABackupMyself() async throws {
+    let app = try BackupApp()
+    defer { app.remove() }
+    await app.model.start()
+    await app.model.refreshCatalogBackupStatus()
+    #expect(app.model.catalogBackupStatus == CatalogBackupStatus(folder: app.settings.loadFolder()))
+
+    await app.model.backUpCatalog()
+    #expect(app.backupCount() == 1)
+    await app.model.backUpCatalog()
+
+    #expect(app.backupCount() == 2)
+    #expect(app.model.catalogBackupStatus?.lastBackup == Date(timeIntervalSince1970: 1_800_000_000))
+    #expect(!app.model.isBackingUpCatalog)
+}
+
+@MainActor
+@Test func aFailedBackupIsShownUntilOneWorks() async throws {
+    let app = try BackupApp()
+    defer { app.remove() }
+    await app.model.start()
+    app.files.setFailure(.noPermission)
+
+    await app.model.backUpCatalog()
+    #expect(app.model.catalogBackupNotice?.contains("no permission to use “server/share/backups/nested”") == true)
+
+    app.files.setFailure(nil)
+    await app.model.backUpCatalog()
+    #expect(app.model.catalogBackupNotice == nil)
+}
+
+/// The window's tasks end when it closes.
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func closingTheWindowLetsARunningBackupFinish() async throws {
+    let app = try BackupApp()
+    defer { app.remove() }
+    let model = app.model
+    await model.start()
+
+    let backup = Task { await model.backUpCatalog() }
+    backup.cancel()
+    _ = await backup.value
+
+    #expect(model.catalogBackupStatus?.failure == nil)
+    #expect(app.backupCount() == 1)
+}
+
+@MainActor
+@Test func withoutABackupFolderTheStatusBarAsksForOne() async throws {
+    let app = try BackupApp(hasFolder: false)
+    defer { app.remove() }
+    #expect(app.model.catalogBackupNotice == nil)
+    await app.model.start()
+    await app.model.refreshCatalogBackupStatus()
+
+    #expect(app.model.catalogBackupNotice
+        == "Your labels aren't backed up yet. Choose a folder on the NAS for the backups.")
+    // Canceling the picker changes nothing.
+    await app.model.chooseBackupFolder()
+    #expect(app.model.backupFolderError == nil)
+    #expect(app.files.callCount == 0)
+}
+
+/// There is nothing to back up yet.
+@MainActor
+@Test func withoutALibraryNothingIsSaidAboutBackups() async throws {
+    let app = try BackupApp(hasFolder: false)
+    defer { app.remove() }
+    app.model.catalogBackupStatus = CatalogBackupStatus(folder: nil)
+    app.model.libraryState = .noRootFolder
+
+    #expect(app.model.catalogBackupNotice == nil)
+    #expect(!app.model.hasLibrary)
+}
+
+@MainActor
+@Test func choosingABackupFolderMakesABackupThere() async throws {
+    let app = try BackupApp(hasFolder: false, picking: "/nas/backups")
+    defer { app.remove() }
+    await app.model.start()
+
+    await app.model.chooseBackupFolder()
+
+    #expect(app.backupCount() == 1)
+    #expect(app.model.catalogBackupNotice == nil)
+    let folder = try #require(app.model.catalogBackupStatus?.folder)
+    #expect(CatalogBackupText.folder(folder) == "server/share/backups/nested")
+
+    app.picker.backupFolder = URL(fileURLWithPath: "/nas/other", isDirectory: true)
+    await app.model.chooseBackupFolder()
+    #expect(app.backupCount(in: "other") == 1)
+    #expect(app.backupCount() == 1)
+}
+
+@MainActor
+@Test(arguments: [
+    ("/mac", "That folder isn't on the NAS."),
+    ("/nas/Library/a", "That folder is inside your photo library"),
+    ("/nas", "Choose a folder inside the share"),
+    ("/elsewhere", "The share with that folder isn't connected."),
+])
+func aFolderThatCannotBeUsedIsExplained(path: String, reason: String) async throws {
+    let app = try BackupApp(picking: path)
+    defer { app.remove() }
+    await app.model.start()
+
+    await app.model.chooseBackupFolder()
+
+    #expect(app.model.backupFolderError?.userMessage.hasPrefix(reason) == true)
+    #expect(app.settings.loadFolder()?.relativePath.displayPath == "backups/nested")
+    #expect(app.files.callCount == 0)
+
+    app.picker.backupFolder = URL(fileURLWithPath: "/nas/backups", isDirectory: true)
+    await app.model.chooseBackupFolder()
+    #expect(app.model.backupFolderError == nil)
+}
+
+@MainActor
+@Test func aRefusedFolderDoesNotHideThatBackupsAreOverdue() async throws {
+    let app = try BackupApp(picking: "/mac")
+    defer { app.remove() }
+    await app.model.start()
+    await app.model.chooseBackupFolder()
+    #expect(app.model.backupFolderError == .notOnNAS)
+
+    app.settings.saveHistory(CatalogBackupHistory(lastBackup: Date(timeIntervalSince1970: 1_790_000_000)))
+    await app.model.refreshCatalogBackupStatus()
+
+    #expect(app.model.catalogBackupNotice?.hasPrefix("The last backup of your catalog is from ") == true)
+    #expect(app.model.backupFolderError == .notOnNAS)
+}
+
+/// The user has dropped that choice.
+@MainActor
+@Test func cancelingThePickerClearsAnEarlierRefusal() async throws {
+    let app = try BackupApp(picking: "/mac")
+    defer { app.remove() }
+    await app.model.start()
+    await app.model.chooseBackupFolder()
+    #expect(app.model.backupFolderError != nil)
+
+    app.picker.backupFolder = nil
+    await app.model.chooseBackupFolder()
+
+    #expect(app.model.backupFolderError == nil)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aFolderChosenDuringABackupIsBackedUpAsSoonAsThatOneEnds() async throws {
+    let app = try BackupApp(picking: "/nas/other")
+    defer { app.remove() }
+    let model = app.model
+    await model.start()
+    app.files.hold()
+    let running = Task { await model.backUpCatalogNow() }
+    await waitUntil { app.files.isWaiting }
+
+    let choice = Task { await model.chooseBackupFolder() }
+    await waitUntil { model.catalogBackupStatus?.folder?.relativePath.displayPath == "other" }
+    #expect(app.backupCount(in: "other") == 0)
+    app.files.letGo()
+
+    // Nothing was made in the folder that counts now.
+    #expect(await running.value == nil)
+    await choice.value
+    #expect(app.backupCount(in: "other") == 1)
+    #expect(model.catalogBackupStatus?.lastBackup != nil)
+    #expect(!model.isBackingUpCatalog)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func onlyABackupThatWasMadeIsAnnounced() async throws {
+    let app = try BackupApp()
+    defer { app.remove() }
+    let model = app.model
+    await model.start()
+    #expect(await model.backUpCatalogNow() == "The catalog is backed up.")
+
+    // While another one is still running, this makes none.
+    app.files.hold()
+    let running = Task { await model.backUpCatalogNow() }
+    await waitUntil { app.files.isWaiting }
+    #expect(await model.backUpCatalogNow() == nil)
+    app.files.letGo()
+    #expect(await running.value == "The catalog is backed up.")
+
+    app.files.setFailure(.nasFull)
+    #expect(await model.backUpCatalogNow()?.hasPrefix("The catalog couldn't be backed up.") == true)
+}
+
+/// Without the form of the Settings window, which doesn't list its texts to
+/// assistive apps in a window that is never shown.
+private struct BackupSettings: View {
+    let model: AppModel
+
+    var body: some View {
+        VStack { CatalogBackupSettingsView(model: model) }
+    }
+}
+
+/// Holds the catalog's opening until `finish`.
+private final class SlowOpening: @unchecked Sendable {
+    private let done = DispatchSemaphore(value: 0)
+
+    func wait() { _ = done.wait(timeout: .now() + 20) }
+    func finish() { done.signal() }
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func settingsOpenedBeforeTheCatalogFillInOnceItIsReady() async throws {
+    let app = try BackupApp()
+    defer { app.remove() }
+    let opening = SlowOpening()
+    let open = app.model.openEnvironment
+    let model = AppModel(
+        openEnvironment: {
+            opening.wait()
+            return try open()
+        },
+        scheduledRescansEnabled: false
+    )
+    let start = Task { await model.start() }
+    let window = OffscreenWindow(BackupSettings(model: model))
+    defer { window.close() }
+    #expect(window.spokenNames(.staticText).contains("The catalog isn't open yet."))
+
+    opening.finish()
+    await start.value
+
+    await waitUntil { window.spokenNames(.staticText).contains("server/share/backups/nested") }
+    #expect(window.spokenNames(.staticText).contains("server/share/backups/nested"))
+    #expect(!window.spokenNames(.staticText).contains("The catalog isn't open yet."))
+}
+
+@MainActor
+@Test func settingsSayThatACatalogThatCannotBeOpenedIsNotBackedUp() async throws {
+    let model = AppModel(openEnvironment: { throw UnexpectedFailure() })
+    await model.start()
+    let window = OffscreenWindow(BackupSettings(model: model))
+    defer { window.close() }
+
+    #expect(window.spokenNames(.staticText).contains("The catalog couldn't be opened, so it isn't backed up."))
+}
+
+#if DEBUG
+/// Both windows also offer the picker once, by the name that is on the button, so
+/// that "Click Choose Backup Folder" works with Voice Control.
+@MainActor
+@Test func aRefusalIsShownBesideTheBackupWarning() throws {
+    let model = PreviewFixtures.makeModel()
+    model.catalogBackupStatus = PreviewFixtures.overdueCatalogBackupStatus
+    model.backupFolderError = .notOnNAS
+    let notice = try #require(model.catalogBackupNotice)
+    let failure = CatalogBackupText.failureText(.notConnected, PreviewFixtures.overdueCatalogBackupStatus)
+    let refusal = BackupFolderActionError.notOnNAS.userMessage
+    let bar = OffscreenWindow(LibraryStatusBar(
+        model: model, snapshot: try #require(model.currentSnapshot), error: nil
+    ))
+    defer { bar.close() }
+    let settings = OffscreenWindow(BackupSettings(model: model))
+    defer { settings.close() }
+
+    #expect(notice != refusal)
+    #expect(bar.spokenNames(.staticText).filter { [notice, refusal].contains($0) }.count == 2)
+    #expect(settings.spokenNames(.staticText).filter { [failure, refusal].contains($0) }.count == 2)
+    for window in [bar, settings] {
+        #expect(window.spokenNames(.button).filter { $0.contains("Backup Folder") } == ["Choose Backup Folder…"])
+    }
+
+    // What the advice names is there without a refusal too.
+    model.backupFolderError = nil
+    #expect(bar.spokenNames(.button).contains("Choose Backup Folder…"))
+}
+#endif
+
+private func backupFolder() throws -> FolderLocation {
+    FolderLocation(
+        volumeIdentity: try #require(VolumeIdentity(networkServer: "server", share: "share")),
+        relativePath: try RelativePath("some/Folder")
+    )
+}
+
+@Test func aNASThatIsOnlyAwayForAWhileIsNotReported() throws {
+    let folder = try backupFolder()
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect(CatalogBackupText.notice(CatalogBackupStatus(folder: folder, lastBackup: now)) == nil)
+    #expect(CatalogBackupText.notice(CatalogBackupStatus(folder: folder, lastBackup: now, failure: .notConnected)) == nil)
+    #expect(CatalogBackupText.notice(CatalogBackupStatus(folder: folder, lastBackup: now, failure: .nasFull))
+        == "The catalog couldn't be backed up. There isn't enough space on the NAS. Free some space, then try again.")
+}
+
+/// A share that isn't connected and a folder that was moved need different steps.
+@Test func aMissingFolderIsNotMistakenForAMissingShare() throws {
+    let folder = try backupFolder()
+    #expect(CatalogBackupText.notice(CatalogBackupStatus(folder: folder, failure: .folderMissing))
+        == "The catalog couldn't be backed up. The NAS share “server/share” is connected, but “server/share/some/Folder” isn't there. It may have been renamed, moved or deleted. Put it back or choose another folder.")
+}
+
+@Test func missingBackupsAreReportedWithTheReason() throws {
+    let folder = try backupFolder()
+    let last = Date(timeIntervalSince1970: 1_800_000_000)
+    let overdue = try #require(CatalogBackupText.notice(
+        CatalogBackupStatus(folder: folder, lastBackup: last, isOverdue: true, failure: .notConnected)
+    ))
+    #expect(overdue.hasPrefix("The last backup of your catalog is from "))
+    #expect(overdue.contains("2027"))
+    #expect(overdue.contains("The NAS share “server/share” isn't connected. Connect it in Finder"))
+    // A share that was renamed on the NAS never comes back under its old name.
+    #expect(overdue.contains("choose another folder"))
+    #expect(CatalogBackupText.notice(CatalogBackupStatus(folder: folder, isOverdue: true))
+        == "Your catalog has not been backed up to the chosen folder yet.")
+}
+
+@Test func theFolderIsShownAsItIsSpelledOnTheNAS() throws {
+    let store = UserDefaultsCatalogBackupSettingsStore(
+        defaults: try #require(MemoryDefaults(suiteName: nil))
+    )
+    let share = try #require(VolumeIdentity(networkServer: "Server.local", share: "Some Share"))
+    store.saveFolder(FolderLocation(volumeIdentity: share, relativePath: try RelativePath("My Backups/Chidori")))
+
+    // Also after chidori was opened again.
+    let folder = try #require(store.loadFolder())
+    #expect(CatalogBackupText.folder(folder) == "Server.local/Some Share/My Backups/Chidori")
+    #expect(folder.volumeIdentity == share)
+    #expect(CatalogBackupText.failureText(.notConnected, CatalogBackupStatus(folder: folder))
+        .contains("“Server.local/Some Share”"))
+}
+
+@Test func theFolderAndTheLastBackupAreRememberedInTheSettings() throws {
+    let defaults = try #require(MemoryDefaults(suiteName: nil))
+    let store = UserDefaultsCatalogBackupSettingsStore(defaults: defaults)
+    #expect(store.loadFolder() == nil)
+    #expect(store.loadHistory() == CatalogBackupHistory())
+    let history = CatalogBackupHistory(
+        lastBackup: Date(timeIntervalSince1970: 1_800_000_000),
+        folderChosen: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+
+    store.saveFolder(try backupFolder())
+    store.saveHistory(history)
+
+    let reopened = UserDefaultsCatalogBackupSettingsStore(defaults: defaults)
+    #expect(try reopened.loadFolder() == backupFolder())
+    #expect(reopened.loadFolder()?.relativePath.displayPath == "some/Folder")
+    #expect(reopened.loadHistory() == history)
+}

@@ -129,7 +129,9 @@ let package = Package(
         .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain"]),
         .testTarget(
             name: "ChidoriServicesTests",
-            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriPersistence"]
+            dependencies: [
+                "ChidoriDomain", "ChidoriServices", "ChidoriPersistence", "ChidoriFileSystem",
+            ]
         ),
         .testTarget(
             name: "ChidoriPersistenceTests",
@@ -151,7 +153,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ChidoriAppTests",
-            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriApp"]
+            dependencies: ["ChidoriDomain", "ChidoriServices", "ChidoriFileSystem", "ChidoriApp"]
         ),
     ],
     // Swift 6 strict concurrency from the start.
