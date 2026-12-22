@@ -19,7 +19,10 @@ public struct Population: Hashable, Sendable {
     ///   without regard to spelling, so it doesn't matter if the folder or one
     ///   below it got a new spelling since it was read.
     public func includes(_ item: MediaItem, openFolder folder: Folder) -> Bool {
-        item.folderID == folderID // Not implemented yet.
+        folder.id == folderID
+            && item.volumeID == folder.volumeID
+            && item.path.isInside(folder.path)
+            && (includesSubfolders || item.folderID == folderID)
     }
 }
 

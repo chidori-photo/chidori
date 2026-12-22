@@ -34,13 +34,24 @@ public struct MediaIDSnapshot: Hashable, Sendable {
         self.itemIDs = itemIDs
     }
 
+    /// Only for IDs that were already checked.
+    private init(population: Population, checkedItemIDs: [Int64]) {
+        self.population = population
+        itemIDs = checkedItemIDs
+    }
+
     /// This snapshot with newer items at the end.
     ///
     /// Catalog IDs only go up, so each new one must be higher than all that are
     /// here. That proves that none is repeated without looking up millions of IDs
     /// again, several times per second while photos are being indexed.
     public func appending(_ newItemIDs: [Int64]) throws -> MediaIDSnapshot {
-        self // Not implemented yet.
+        let highest = itemIDs.max() ?? 0
+        guard newItemIDs.allSatisfy({ $0 > highest }),
+              Set(newItemIDs).count == newItemIDs.count else {
+            throw CatalogError.invalidIDSnapshot
+        }
+        return MediaIDSnapshot(population: population, checkedItemIDs: itemIDs + newItemIDs)
     }
 
     public var count: Int { itemIDs.count }
