@@ -417,6 +417,12 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     private let base: CatalogDatabase
     private let lock = NSLock()
     private var foldersCalls = 0
+    private var beforeFolderLookup: (@Sendable () -> Void)?
+
+    /// Runs `action` at the start of every lookup of one folder.
+    func setBeforeFolderLookup(_ action: @escaping @Sendable () -> Void) {
+        lock.withLock { beforeFolderLookup = action }
+    }
 
     init(base: CatalogDatabase) {
         self.base = base
@@ -441,7 +447,8 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     }
 
     func folder(id: Int64) throws -> Folder? {
-        try base.folder(id: id)
+        lock.withLock { beforeFolderLookup }?()
+        return try base.folder(id: id)
     }
 
     func folders() throws -> [Folder] {

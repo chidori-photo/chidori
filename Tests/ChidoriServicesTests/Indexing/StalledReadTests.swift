@@ -67,6 +67,47 @@ struct StalledReadTests {
         #expect(try catalog.database.mediaItems(inFolder: catalog.root.id).count == 2)
     }
 
+    /// The lookup has ended, but the run hasn't continued yet. To pause in
+    /// between, the test keeps the indexer busy with another call.
+    @Test func pauseRightAfterTheMountLookupLeavesTheJobQueued() async throws {
+        let lookup = StalledReads()
+        let busy = StalledReads()
+        defer {
+            lookup.open()
+            busy.open()
+        }
+        connection.setBeforeMountLookup { try? lookup.block() }
+        let store = CountingStore(base: catalog.database)
+        store.setBeforeFolderLookup { try? busy.block() }
+        let reader = makeReader()
+        let indexer = CatalogIndexer(
+            store: store,
+            writer: catalog.writer,
+            fileSystem: fileSystem,
+            decoder: TestDecoder(),
+            connection: connection,
+            contentHasher: NoopContentHasher(),
+            clock: FixedClock(value: 5_000),
+            randomSeed: 7,
+            reader: reader
+        )
+        _ = try queueEverything(catalog)
+
+        let run = Task { try await indexer.runNextJob() }
+        try await lookup.waitForBlocked(1)
+        let unknownFolder = Task { try await indexer.rescanFolder(999) }
+        try await busy.waitForBlocked(1)
+        lookup.open()
+        try await waitUntil { reader.runningCount == 0 }
+        run.cancel()
+        busy.open()
+
+        await #expect(throws: CancellationError.self) { try await run.value }
+        await #expect(throws: CatalogError.folderNotFound(999)) { try await unknownFolder.value }
+        #expect(try catalog.database.activeIndexJob()?.status == .queued)
+        #expect(fileSystem.listedPaths.isEmpty)
+    }
+
     @Test func stuckReadsStayWithinTheirLimitOverSeveralPauses() async throws {
         let stall = StalledReads()
         defer { stall.open() }

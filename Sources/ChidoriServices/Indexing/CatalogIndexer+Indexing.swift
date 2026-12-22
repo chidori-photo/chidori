@@ -111,7 +111,6 @@ extension CatalogIndexer {
                     if checkedAt.map({ read.endedAt >= $0 }) ?? true {
                         checkedAt = .now
                         try await requireConnection(connection, after: folder)
-                        try checkCanContinue(run)
                     }
                     startNextRead()
                 case .success:
