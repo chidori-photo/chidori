@@ -1,8 +1,8 @@
 # 0019: Shuffle strategies and ordering sessions
 
-- **Status:** Accepted — 2026-12-22. Being built in phases ([plan](../plans/shuffle.md)); until phase 5 lands, decision 0008 describes the app.
+- **Status:** Accepted — 2026-12-22. Being built in phases ([plan](../plans/shuffle.md)); until the browser uses it in phase 6, decision 0008 describes the app.
 - **Date:** 2026-12-22
-- **Decides:** how random order can balance groups of photos, how an order is reproduced, and when it changes. Replaces the stored random order of [decision 0008](0008-random-order.md) once phase 5 of [the plan](../plans/shuffle.md) lands; the stored keys stay for the connection check only.
+- **Decides:** how random order can balance groups of photos, how an order is reproduced, and when it changes. Replaces the stored random order of [decision 0008](0008-random-order.md) once the browser uses it; the stored keys stay for the connection check only.
 
 ## Context
 
@@ -24,7 +24,7 @@
 
 The strategies are pure functions in `ChidoriDomain`. They receive item IDs and a group for each, and know nothing about folders, the catalog or the browser. The input names the criterion its groups were made for, and a configuration with another one is refused. The input of a uniform shuffle has no groups.
 
-**Missing items** aren't shuffled in. They follow at the end, shuffled among themselves, so that a renamed folder's old entries don't fill the first screen with empty tiles.
+**Missing items** aren't shuffled in; an item counts as missing if it or its folder is. They follow at the end, shuffled among themselves, so that a renamed folder's old entries don't fill the first screen with empty tiles.
 
 ### 2. Strategies
 
@@ -93,19 +93,22 @@ A session is one established order with its population, configuration and seed.
 | Items added while the view is open | They follow at the end, shuffled uniformly among themselves |
 | Items that leave the population while the view is open | They disappear; the others stay in order. One that comes back follows at the end |
 | An item's date, label, missing state or folder changes within the population | None |
-| Indexing of a folder in the population ends | Computed once more from the seed, if items were added |
+| Indexing ends: no folder of the population is being indexed anymore | Computed once more from the seed, if items were added since the order was made |
 | The view is opened again | Computed again from the seed: unchanged items give the same order, otherwise everything is balanced again |
 
 New items go to the end so that the photos in view don't jump while indexing adds more. The end of indexing is the exception: an order that started with the first few hundred photos would otherwise follow the order of indexing.
 
 - **A refresh never starts a session.** It only adds and removes items, and passes on just those changes. Comparing the whole library every 400 ms would take about as long. If the first order is still being computed, it waits for that. So polling every 400 ms can't keep a slow computation from finishing.
-- The whole order is computed once, off the main thread, and paging reads from it. A newer request cancels an older one, whose result is dropped.
-- **Seeds:** each folder has its own, so reshuffling one leaves the others alone. The catalog stores the seed of a folder that was reshuffled; the others derive theirs from the folder's ID.
+- **While photos are being indexed, a refresh only reads items above the last ID it has seen.** IDs only go up, so this finds every new item. It doesn't notice an item that left, or one that came in from another folder with its old ID. Those are noticed when indexing ends, or after a rescan, by comparing all IDs. Counting isn't enough, because one may leave while another arrives.
+- The whole order is computed once, off the main thread, and paging reads from it. A newer request cancels an older one, whose result is dropped. It waits until the older one has stopped, so only one order at a time needs memory.
+- If a new request cancels a refresh and is then canceled itself, the refresh is made up for.
+- **The session lives in an actor of the services** (`OrderingSessions`), not in the app model. Which request counts and what waits for what are rules of this decision, and there they can be tested without a window. The app model only shows the newest result. Results have a number that goes up, because two of them may reach the main thread in the wrong order.
+- **Seeds:** each folder has its own, so reshuffling one leaves the others alone. The catalog stores the seed of a folder that was reshuffled; the others derive theirs from the folder's ID. A new seed is stored once its order is complete, so a canceled reshuffle changes nothing. If another strategy is chosen before that, it takes the new seed over.
 - **Configuration:** one for the app, like the sort order today, with named presets. Both are kept in the settings as versioned JSON. An unreadable one falls back to uniform.
 
 ### 7. Stored random keys no longer order anything
 
-Uniform shuffle replaces `random_key` for ordering, so a reshuffle stores one seed instead of rewriting every item, and the index for random order in a folder goes away.
+Uniform shuffle replaces `random_key` for ordering, so a reshuffle stores one seed instead of rewriting every item, and the index for random order in a folder goes away. Another index takes its place, with everything a shuffle needs to know about an item: folder, missing state, capture date, color label and kind. It makes reading a population two to three times as fast.
 
 The key and its library-wide index stay for the connection check (decision 0016), which has to pick a random known file. A random ID wouldn't do: the items of one folder have neighboring IDs, so several tries could all lead to the same file.
 
