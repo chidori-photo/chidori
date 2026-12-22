@@ -186,6 +186,13 @@ private func draft(size: Int64) throws -> MediaItemDraft {
     }, "\(plan)")
 }
 
+/// Items below the start are only read if there is none above it, and no item
+/// is read twice.
+@Test func connectionCheckSearchesEveryRandomKeyOnce() {
+    #expect(CatalogDatabase.randomKeyRanges(startingAt: 5) == [5...Int64.max, 0...4])
+    #expect(CatalogDatabase.randomKeyRanges(startingAt: 0) == [0...Int64.max])
+}
+
 /// The window reads the pairs whenever it refreshes, so this mustn't read every
 /// photo in the library.
 @Test func nameConflictsAreFoundThroughAnIndex() throws {

@@ -90,18 +90,18 @@ extension CatalogIndexer {
         guard mount == run.mount else {
             throw disconnected
         }
-        let excluded = absence.folders.map(\.path)
+        let excluded = absence.folders.map(\.id)
         // Any present item directly in the folder is either listed, and then in
         // `readableFiles`, or absent.
         let excludedFolderID = absence.items.isEmpty ? nil : folder.id
         var file = run.readFile.flatMap { absence.includes($0) ? nil : $0 }
             ?? absence.readableFiles.randomElement(using: &checkFileGenerator)
-        var sharedFolder: RelativePath?
+        var sharedFolderID: Int64?
         for attempt in 0..<3 {
-            if file == nil, let sharedFolder {
+            if file == nil, let sharedFolderID {
                 file = try store.presentItemPath(
                     near: checkFileGenerator.nextRandomKey(),
-                    outside: excluded + [sharedFolder],
+                    outside: excluded + [sharedFolderID],
                     notDirectlyIn: excludedFolderID
                 )
             }
@@ -123,13 +123,24 @@ extension CatalogIndexer {
                 throw disconnected
             case .gone:
                 file = nil
-                sharedFolder = path.commonFolder(with: folder.path)
-                // Everything is inside the root folder.
-                if try sharedFolder?.canonicalKey == store.rootFolder()?.path.canonicalKey {
-                    sharedFolder = nil
-                }
+                sharedFolderID = try idOfFolder(containing: path, and: folder)
             }
         }
         throw disconnected
+    }
+
+    /// Returns the deepest folder that contains both `path` and `folder`, or nil
+    /// if that is the root folder, which contains everything.
+    ///
+    /// Every folder above `folder` is in the catalog, so there always is an ID.
+    private func idOfFolder(containing path: RelativePath, and folder: Folder) throws -> Int64? {
+        var next = folder.parentID
+        while let id = next, let ancestor = try store.folder(id: id), !ancestor.isRoot {
+            if path.isInside(ancestor.path) {
+                return ancestor.id
+            }
+            next = ancestor.parentID
+        }
+        return nil
     }
 }

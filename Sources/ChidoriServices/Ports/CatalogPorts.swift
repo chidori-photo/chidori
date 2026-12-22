@@ -37,11 +37,11 @@ public protocol CatalogStore: Sendable {
     /// Returns the path of a photo or video that isn't missing and whose file
     /// isn't empty, or nil if there is none. A random key gives a random item.
     ///
-    /// Items anywhere below `folders`, or directly in the folder `folderID`, are
-    /// never returned.
+    /// Items anywhere below the folders `folderIDs`, or directly in the folder
+    /// `folderID`, are never returned.
     func presentItemPath(
         near randomKey: RandomKey,
-        outside folders: [RelativePath],
+        outside folderIDs: [Int64],
         notDirectlyIn folderID: Int64?
     ) throws -> RelativePath?
     /// Returns the IDs of missing folders that have items directly inside them.
@@ -80,10 +80,12 @@ public extension CatalogStore {
 
     func presentItemPath(
         near randomKey: RandomKey,
-        outside excluded: [RelativePath],
+        outside folderIDs: [Int64],
         notDirectlyIn folderID: Int64?
     ) throws -> RelativePath? {
-        let items = try folders()
+        let folders = try folders()
+        let excluded = folders.filter { folderIDs.contains($0.id) }.map(\.path)
+        let items = try folders
             .flatMap { try mediaItems(inFolder: $0.id) }
             .filter { item in
                 !item.isMissing && item.fileSize > 0 && item.kind != .unsupported
