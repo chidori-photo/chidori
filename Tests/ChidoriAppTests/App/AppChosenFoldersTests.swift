@@ -140,6 +140,10 @@ func newFolderIsIndexedByItselfWithVisibleProgress(byScheduledRescan: Bool) asyn
     await waitUntil { library.decoder.isWaiting && library.job?.status == .running }
     #expect(library.model.isIndexing)
     #expect(library.job?.isAutomatic == true)
+    // The message about the user's own job is gone, and progress is shown.
+    #expect(library.model.finishedIndexing == nil)
+    await waitUntil { library.model.indexProgress != nil }
+    #expect(library.model.indexProgress?.foundFolderCount == 1)
     let coverage = try #require(library.model.currentSnapshot?.coverage)
     let status = LibraryStatus(
         coverage: coverage,
@@ -155,6 +159,9 @@ func newFolderIsIndexedByItselfWithVisibleProgress(byScheduledRescan: Bool) asyn
     #expect(library.job == nil)
     #expect(library.state("Library/Other") == .notIndexed)
     #expect(library.model.indexingError == nil)
+    #expect(library.model.indexProgress == nil)
+    #expect(library.model.finishedIndexing?.processedFolderCount == 1)
+    #expect(library.model.finishedIndexing?.photoAndVideoCount == 1)
 }
 
 @MainActor
@@ -260,4 +267,6 @@ func usersFolderIsIndexedBeforeTheAutomaticOnes(afterCrash: Bool) async throws {
 
     #expect(library.state("Library/Photos/New") == .indexed)
     #expect(library.model.indexingError == .notUnderRoot)
+    // Both messages close with Escape, so only one is shown.
+    #expect(library.model.finishedIndexing == nil)
 }
