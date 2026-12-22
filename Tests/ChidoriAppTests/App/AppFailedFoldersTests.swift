@@ -74,6 +74,59 @@ private struct OpenedLibrary {
 }
 
 @MainActor
+@Test func oneFolderCanBeTriedAgainWhereItIsShown() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let library = try await OpenedLibrary(
+        directory: directory,
+        failing: ["Bad2", "Bad4"],
+        error: .permissionDenied
+    )
+    await library.model.indexEverything()
+    let failed = try #require(library.coverage?.failedFolders.first)
+    await library.model.selectFolder(failed.id)
+    let shown = try #require(library.model.folderContents)
+    #expect(LibrarySummaryText.folderStateText(shown.folder) == "Couldn't be read")
+
+    library.fileSystem.setFailure(nil, at: rootPath + "/Bad2")
+    library.fileSystem.resetCalls()
+    await library.model.retryFolder(failed.id)
+    #expect(library.fileSystem.listedPaths == [rootPath + "/Bad2"])
+    #expect(library.failedNames == ["Bad4"])
+    #expect(library.model.folderContents?.folder.indexState == .indexed)
+}
+
+@Test(arguments: [
+    (FolderFailure.permissionDenied, "permission"),
+    (.unreadable, "damaged"),
+    (.timedOut, "too long"),
+])
+func failedFolderSaysWhyAndWhatToDo(failure: FolderFailure, reason: String) {
+    let text = LibrarySummaryText.failureNotice(failure, showsItems: false)
+    #expect(text.contains(reason))
+    #expect(text.contains("try again"))
+    #expect(!text.contains("earlier"))
+    // Photos from an earlier time stay visible, so the notice explains them.
+    #expect(LibrarySummaryText.failureNotice(failure, showsItems: true).contains("earlier"))
+}
+
+@Test func missingFolderIsNotCalledUnreadable() throws {
+    func text(isMissing: Bool) throws -> String {
+        LibrarySummaryText.folderStateText(Folder(
+            id: 2,
+            volumeID: 1,
+            parentID: 1,
+            path: try RelativePath("Library/A"),
+            indexState: .stale,
+            failure: .timedOut,
+            isMissing: isMissing
+        ))
+    }
+    #expect(try text(isMissing: true) == "Missing")
+    #expect(try text(isMissing: false) == "Couldn't be read")
+}
+
+@MainActor
 @Test func pausedJobCanBeAbandonedToIndexAnotherFolder() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }

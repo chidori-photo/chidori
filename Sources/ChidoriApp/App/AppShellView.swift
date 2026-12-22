@@ -249,6 +249,10 @@ enum LibrarySummaryText {
         }
     }
 
+    static func failureNotice(_ failure: FolderFailure, showsItems: Bool) -> String {
+        ""
+    }
+
     /// What VoiceOver reads for one folder in the list of failed folders.
     static func failedFolderLabel(_ folder: Folder) -> String {
         guard let failure = folder.failure else {

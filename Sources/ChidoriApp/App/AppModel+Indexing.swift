@@ -34,6 +34,8 @@ extension AppModel {
         }
     }
 
+    func retryFolder(_ folderID: Int64) async {}
+
     /// Deletes the queued or paused job, so that another one can be started.
     /// What it has already indexed stays.
     func abandonIndexing() async {
