@@ -35,11 +35,40 @@ Feature: Thumbnail service
     And cancelling one waiter of a shared job does not cancel the other waiter
 
   @services
-  Scenario: The cache stays under its budget with LRU eviction
-    Given a small high and low water cache budget
-    When generating fresh thumbnails exceeds the high-water mark
-    Then least recently accessed entries are evicted down to the low-water mark
-    And evicted files are removed from the file store and the cache index
+  Scenario: The cache stays within its limit while I scroll
+    Given the thumbnail cache is full
+    When I scroll through photos I haven't seen before
+    Then their thumbnails appear without waiting for a long cleanup
+    And the thumbnails I haven't looked at for longest are removed a few at a time
+    And the cache never grows past its limit by more than one small batch
+
+  @services
+  Scenario: A large cache doesn't slow down new thumbnails
+    Given the cache holds a million thumbnails and is below its limit
+    When I open a folder I haven't seen before
+    Then its thumbnails appear as fast as with an empty cache
+    And no cached thumbnail is removed
+
+  @services
+  Scenario: A cached file that can't be deleted doesn't hide new thumbnails
+    Given the thumbnail cache is full and one old file can't be deleted
+    When I scroll through photos I haven't seen before
+    Then every new thumbnail appears
+    And the other old thumbnails are still removed to stay within the limit
+
+  @services
+  Scenario: Cached thumbnails appear even if the cache can't note their use
+    Given the cache can't save when thumbnails were last shown
+    When I scroll through photos with cached thumbnails
+    Then every thumbnail appears
+    And the most recent uses are saved once saving works again
+
+  @services
+  Scenario: A new thumbnail appears even if it can't be cached
+    Given the cache can't store new thumbnails
+    When I open a photo folder I haven't seen before
+    Then every thumbnail appears
+    And no uncounted file is left in the cache
 
   @services
   Scenario: Unsupported media and invalid generator output fail cleanly

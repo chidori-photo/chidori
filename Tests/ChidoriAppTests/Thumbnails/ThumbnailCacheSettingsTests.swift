@@ -1,3 +1,4 @@
+// Covers features/thumbnails/thumbnail-cache-settings.feature.
 import Foundation
 import Testing
 import ChidoriDomain
@@ -96,7 +97,8 @@ private func makeSettingsDefaults() throws -> (UserDefaults, String) {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let environment = try makeTestEnvironment(
-        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite")
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        thumbnailCacheSettingsStore: store
     )
     let started = AppModel(
         openEnvironment: { environment },
@@ -112,6 +114,46 @@ private func makeSettingsDefaults() throws -> (UserDefaults, String) {
     #expect(store.load().capBytes == 1_073_741_824)
     #expect(started.thumbnailCacheSettingsError == nil)
     #expect(await environment.thumbnailService.currentBudget.highWaterBytes == 1_073_741_824)
+}
+
+@Test func savedCacheLimitIsInEffectBeforeTheFirstThumbnail() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let saved = try ThumbnailCacheSettings(capBytes: 4 * ThumbnailCacheSettings.gigabyte)
+
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        thumbnailCacheSettingsStore: .ephemeral(initial: saved)
+    )
+
+    #expect(await environment.thumbnailService.currentBudget == (try saved.makeBudget()))
+}
+
+@MainActor
+@Test func limitChangedWhileTheAppOpensIsApplied() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = ThumbnailCacheSettingsStore.ephemeral()
+    let environment = try makeTestEnvironment(
+        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        thumbnailCacheSettingsStore: store
+    )
+    let opened = DispatchSemaphore(value: 0)
+    let model = AppModel(
+        openEnvironment: {
+            opened.wait()
+            return environment
+        },
+        thumbnailCacheSettingsStore: store
+    )
+    let start = Task { await model.start() }
+    await waitUntil { model.hasStarted }
+    await model.updateThumbnailCacheCap(ThumbnailCacheSettings.minimumCapBytes)
+    opened.signal()
+    await start.value
+
+    #expect(await environment.thumbnailService.currentBudget.highWaterBytes
+        == ThumbnailCacheSettings.minimumCapBytes)
 }
 
 private struct NoopThumbnailGenerator: ThumbnailGenerator {
@@ -156,7 +198,7 @@ private final class BlockingThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked
     func entry(for key: ThumbnailKey) throws -> ThumbnailCacheEntry? { nil }
     func upsert(_ entry: ThumbnailCacheEntry) throws {}
     func touch(keys: [ThumbnailKey], at timestamp: Int64) throws {}
-    func entries() throws -> [ThumbnailCacheEntry] {
+    func oldestEntries(limit: Int) throws -> [ThumbnailCacheEntry] {
         let shouldBlock: Bool = {
             lock.lock()
             defer { lock.unlock() }
@@ -172,8 +214,12 @@ private final class BlockingThumbnailCacheIndex: ThumbnailCacheIndex, @unchecked
         }
         return []
     }
-    func totalBytes() throws -> Int64 { 0 }
-    func remove(keys: [ThumbnailKey]) throws {}
+    // Always over the limit, so every budget change looks for entries to remove.
+    func totalBytes() throws -> Int64 { .max }
+    func remove(
+        keys: [ThumbnailKey],
+        deletingFile deleteFile: (ThumbnailKey) throws -> Void
+    ) throws {}
 }
 
 private func withThumbnailService(

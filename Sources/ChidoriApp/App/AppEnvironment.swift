@@ -138,6 +138,7 @@ struct AppEnvironment: Sendable {
         thumbnailGenerator: any ThumbnailGenerator = ChidoriImageDecoder(),
         thumbnailCacheDirectoryURL: URL? = nil,
         thumbnailBudget: ThumbnailCacheBudget? = nil,
+        thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
         thumbnailSpec: ThumbnailSpec = .current,
         thumbnailMaxConcurrentGenerations: Int = AppCacheLocation.defaultThumbnailConcurrency,
         thumbnailAccessBatchSize: Int = 32,

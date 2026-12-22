@@ -23,7 +23,7 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
         }
     }
 
-    private static var migrator: DatabaseMigrator {
+    static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
         migrator.registerMigration("thumbnail_cache_v1") { db in
             try db.create(table: "thumbnail_cache", options: [.strict]) { table in
@@ -138,7 +138,7 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
         }
     }
 
-    public func entries() throws -> [ThumbnailCacheEntry] {
+    public func oldestEntries(limit: Int) throws -> [ThumbnailCacheEntry] {
         do {
             let rows = try dbQueue.read { db in
                 try Row.fetchAll(
@@ -163,7 +163,7 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
     public func totalBytes() throws -> Int64 {
         // Validate rows through the same decoder used by entry/entries so a
         // malformed row cannot contribute bogus bytes to eviction accounting.
-        let allEntries = try entries()
+        let allEntries = try oldestEntries(limit: .max)
         var total: Int64 = 0
         for entry in allEntries {
             let (sum, overflow) = total.addingReportingOverflow(entry.fileSize)
@@ -175,11 +175,17 @@ public final class ThumbnailCacheDatabase: ThumbnailCacheIndex, Sendable {
         return total
     }
 
-    public func remove(keys: [ThumbnailKey]) throws {
+    public func remove(
+        keys: [ThumbnailKey],
+        deletingFile deleteFile: (ThumbnailKey) throws -> Void
+    ) throws {
         guard !keys.isEmpty else {
             return
         }
         do {
+            for key in keys {
+                try deleteFile(key)
+            }
             try dbQueue.write { db in
                 for key in keys {
                     try db.execute(

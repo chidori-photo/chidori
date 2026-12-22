@@ -22,6 +22,13 @@ Feature: Thumbnail cache storage adapters
     And removing keys deletes those rows
 
   @persistence
+  Scenario: The cache size stays correct with another copy of the app
+    Given an existing thumbnail cache used by two copies of the app
+    When either copy adds, replaces or removes thumbnails
+    Then both copies see the same cache size
+    And one copy waits while the other removes a file and its entry
+
+  @persistence
   Scenario: Corrupt cache index rows fail with a typed error
     Given a stored thumbnail row with malformed key or version fields
     When I read the cache index

@@ -240,6 +240,7 @@ func makeTestEnvironment(
     thumbnailGenerator: any ThumbnailGenerator = FakeThumbnailGenerator(),
     thumbnailCacheDirectoryURL: URL? = nil,
     thumbnailBudget: ThumbnailCacheBudget? = nil,
+    thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
     folderPageSize: Int = 512,
     mediaItemFileProbe: any MediaItemFileProbing = AlwaysPresentMediaFileProbe(),
     mediaItemActionPerformer: any MediaItemActionPerforming = FakeMediaItemActionPerformer()
@@ -265,6 +266,7 @@ func makeTestEnvironment(
         thumbnailGenerator: thumbnailGenerator,
         thumbnailCacheDirectoryURL: cacheDirectory,
         thumbnailBudget: thumbnailBudget,
+        thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
         folderPageSize: folderPageSize,
         mediaItemFileProbe: mediaItemFileProbe,
         mediaItemActionPerformer: mediaItemActionPerformer

@@ -318,7 +318,7 @@ public actor ThumbnailService {
 
     private func evictIfNeeded(using candidateBudget: ThumbnailCacheBudget) throws {
         try flushPendingAccess(at: max(0, clock.nowMilliseconds()))
-        let entries = try cacheIndex.entries()
+        let entries = try cacheIndex.oldestEntries(limit: .max)
         let plan = try ThumbnailCacheEviction.evictionPlan(
             entries: entries,
             budget: candidateBudget

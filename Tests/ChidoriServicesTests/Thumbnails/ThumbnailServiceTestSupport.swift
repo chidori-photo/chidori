@@ -173,6 +173,10 @@ final class TestGate: @unchecked Sendable {
 final class TestFileStore: ThumbnailFileStore, @unchecked Sendable {
     private let lock = NSLock()
     private var files: [String: Data] = [:]
+    private var undeletableKeys: Set<ThumbnailKey> = []
+    private var removedCount = 0
+    private var firstRemovalGate: DispatchSemaphore?
+    private var isHoldingFirstRemoval = false
 
     func readThumbnail(for key: ThumbnailKey) throws -> Data? {
         lock.lock()
@@ -196,8 +200,47 @@ final class TestFileStore: ThumbnailFileStore, @unchecked Sendable {
 
     func removeThumbnail(for key: ThumbnailKey) throws {
         lock.lock()
-        files.removeValue(forKey: key.hex)
+        let gate = firstRemovalGate
+        firstRemovalGate = nil
+        isHoldingFirstRemoval = gate != nil
         lock.unlock()
+        gate?.wait()
+
+        lock.lock()
+        defer { lock.unlock() }
+        guard !undeletableKeys.contains(key) else {
+            throw ThumbnailCacheError.storageFailure
+        }
+        removedCount += 1
+        files.removeValue(forKey: key.hex)
+    }
+
+    func makeUndeletable(_ key: ThumbnailKey) {
+        lock.lock()
+        undeletableKeys.insert(key)
+        lock.unlock()
+    }
+
+    /// Blocks the next removal until the returned semaphore is signaled, so a
+    /// test can act while a cleanup is known to be running.
+    func holdNextRemoval() -> DispatchSemaphore {
+        let gate = DispatchSemaphore(value: 0)
+        lock.lock()
+        firstRemovalGate = gate
+        lock.unlock()
+        return gate
+    }
+
+    var isHoldingRemoval: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return isHoldingFirstRemoval
+    }
+
+    var removals: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return removedCount
     }
 
     func contains(_ key: ThumbnailKey) -> Bool {
@@ -264,19 +307,26 @@ final class TestCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
         }
     }
 
-    func entries() throws -> [ThumbnailCacheEntry] {
+    func oldestEntries(limit: Int) throws -> [ThumbnailCacheEntry] {
         lock.lock()
         defer { lock.unlock() }
-        return rows.values.sorted {
+        let sorted = rows.values.sorted {
             ($0.lastAccess, $0.key.hex) < ($1.lastAccess, $1.key.hex)
         }
+        return Array(sorted.prefix(limit))
     }
 
     func totalBytes() throws -> Int64 {
-        try entries().reduce(0) { $0 + $1.fileSize }
+        try oldestEntries(limit: .max).reduce(0) { $0 + $1.fileSize }
     }
 
-    func remove(keys: [ThumbnailKey]) throws {
+    func remove(
+        keys: [ThumbnailKey],
+        deletingFile deleteFile: (ThumbnailKey) throws -> Void
+    ) throws {
+        for key in keys {
+            try deleteFile(key)
+        }
         lock.lock()
         recordedRemovals.append(keys)
         for key in keys {
@@ -323,6 +373,99 @@ final class TestCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return rows[key.hex] != nil
+    }
+}
+
+/// Wraps the real cache index, records how much each call reads or removes, and
+/// fails the operations a test names.
+final class ObservedCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
+    enum Operation: Hashable {
+        case entry, upsert, touch, remove
+    }
+
+    private let base: any ThumbnailCacheIndex
+    private let lock = NSLock()
+    private var failing: Set<Operation> = []
+    private var recordedReads: [Int] = []
+    private var recordedBatches: [Int] = []
+    private var recordedTouches: [Int] = []
+
+    init(_ base: any ThumbnailCacheIndex) {
+        self.base = base
+    }
+
+    /// Makes exactly these operations fail until the next call.
+    func fail(_ operations: Operation...) {
+        lock.lock()
+        failing = Set(operations)
+        lock.unlock()
+    }
+
+    /// Number of entries returned by each read of the oldest entries.
+    var reads: [Int] { locked { recordedReads } }
+    /// Number of entries removed together with their files, per batch.
+    var batches: [Int] { locked { recordedBatches } }
+    /// Number of access times in each attempted update.
+    var touches: [Int] { locked { recordedTouches } }
+
+    private func locked<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
+
+    private func check(_ operation: Operation) throws {
+        if locked({ failing.contains(operation) }) {
+            throw ThumbnailCacheError.storageFailure
+        }
+    }
+
+    func entry(for key: ThumbnailKey) throws -> ThumbnailCacheEntry? {
+        try check(.entry)
+        return try base.entry(for: key)
+    }
+
+    func upsert(_ entry: ThumbnailCacheEntry) throws {
+        try check(.upsert)
+        try base.upsert(entry)
+    }
+
+    func touch(keys: [ThumbnailKey], at timestamp: Int64) throws {
+        locked { recordedTouches.append(keys.count) }
+        try check(.touch)
+        try base.touch(keys: keys, at: timestamp)
+    }
+
+    func oldestEntries(limit: Int) throws -> [ThumbnailCacheEntry] {
+        let entries = try base.oldestEntries(limit: limit)
+        locked { recordedReads.append(entries.count) }
+        return entries
+    }
+
+    func totalBytes() throws -> Int64 {
+        try base.totalBytes()
+    }
+
+    func remove(
+        keys: [ThumbnailKey],
+        deletingFile deleteFile: (ThumbnailKey) throws -> Void
+    ) throws {
+        try check(.remove)
+        try base.remove(keys: keys, deletingFile: deleteFile)
+        locked { recordedBatches.append(keys.count) }
+    }
+}
+
+/// Polls until `condition` holds; the timeout only ends a run that is already
+/// failing.
+func waitUntil(_ condition: () throws -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(20)
+    while try !condition() {
+        guard ContinuousClock.now < deadline else {
+            Issue.record("condition was not met in time")
+            return
+        }
+        try await Task.sleep(for: .milliseconds(2))
     }
 }
 
