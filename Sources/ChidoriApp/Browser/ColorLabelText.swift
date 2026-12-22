@@ -25,14 +25,13 @@ enum ColorLabelText {
         return "\(name(for: label)) label"
     }
 
-    /// Caption line for a grid or filmstrip cell: existing state/kind detail
-    /// plus the label name when present.
+    /// Caption line for a grid or filmstrip cell. The label comes first and drops
+    /// the word "label" before a state, so that a narrow cell shows its whole name.
     static func caption(detail: String, label: ChidoriDomain.Label?) -> String {
         guard let label else {
             return detail
         }
-        let named = labelText(for: label)
-        return detail.isEmpty ? named : "\(detail) · \(named)"
+        return detail.isEmpty ? labelText(for: label) : "\(name(for: label)) · \(detail)"
     }
 
     static func accessibilityLabel(
@@ -59,7 +58,7 @@ extension ChidoriDomain.Label {
         }
     }
 
-    /// AppKit color used for the supplementary swatch in recycled grid cells.
+    /// AppKit color of the dot in recycled grid cells.
     var nsColor: NSColor {
         switch self {
         case .red: return .systemRed
