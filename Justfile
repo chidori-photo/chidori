@@ -66,8 +66,8 @@ changed-paths base="origin/main" head="HEAD":
     @bash scripts/changed-paths.sh {{quote(base)}} {{quote(head)}}
 
 # Run a development build of the app; it never opens the real catalog.
-run:
-    swift run Chidori
+run: build
+    swift run --skip-build Chidori
 
 # See docs/RELEASING.md. Agents run this only when the maintainer asks for a release.
 # Build, sign, install, tag and publish a release on this Mac; without a version, the next one.
