@@ -6,8 +6,9 @@
 /// unsupported item rather than disappearing.
 public enum EntryClassifier {
     /// OS/NAS junk names are never indexed as files or walked as folders.
+    /// Those that start with a dot are already covered by the hidden-name rule.
     private static let junkNames: Set<String> = [
-        ".ds_store", "@eadir", "#recycle", "thumbs.db", "lost+found",
+        "@eadir", "#recycle", "thumbs.db", "lost+found",
     ]
 
     private static let photoExtensions: Set<String> = [
@@ -18,16 +19,14 @@ public enum EntryClassifier {
         "mkv", "mp4", "m4v", "mov", "webm",
     ]
 
-    /// True when an entry name is system metadata that must never be indexed.
+    /// True when a file or folder must never be indexed: its name is hidden,
+    /// which means it starts with a dot (`.dtrash`, `.DS_Store`, `._photo.jpg`),
+    /// or it is known system metadata.
     public static func isJunk(name: String) -> Bool {
-        let folded = CanonicalText.folded(name)
-        if junkNames.contains(folded) {
-            return true
-        }
-        // AppleDouble resource-fork files start with "._". Compare scalars so a
-        // combining mark after "_" cannot hide the prefix from grapheme matching.
-        let scalars = Array(folded.unicodeScalars)
-        return scalars.count >= 2 && scalars[0].value == 46 && scalars[1].value == 95
+        // Look at the first Unicode scalar, not the first `Character`: Swift
+        // joins a dot and a following accent into one character, which isn't
+        // equal to ".".
+        name.unicodeScalars.first == "." || junkNames.contains(CanonicalText.folded(name))
     }
 
     /// Classifies a regular file by its extension: photo, video or unsupported.
