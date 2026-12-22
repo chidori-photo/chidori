@@ -240,6 +240,10 @@ has_icon() {
     cmp -s "$root/Assets/AppIcon/Chidori.icns" "$app/Contents/Resources/$name.icns"
 }
 check "the app has its icon" has_icon
+only_a_release_builds_it() {
+  ! bash scripts/build-app.sh 0.0.2 HEAD "$identity" "$work/other.app" 2>/dev/null && [[ ! -e "$work/other.app" ]]
+}
+check "nothing but a release builds the app" only_a_release_builds_it
 
 CATALOG_NUMBER=11 start 0.0.1 0.0.2
 backup=$(ls "$releases/0.0.1/"*.sqlite 2>/dev/null || true)

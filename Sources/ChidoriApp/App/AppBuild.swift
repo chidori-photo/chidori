@@ -24,14 +24,28 @@ public enum AppBuild: Equatable, Sendable {
     ///
     /// The settings need no rule of their own. `UserDefaults.standard` stores
     /// them under the bundle identifier, or under the process name ("Chidori")
-    /// when there is none. A development build never has the release's
-    /// identifier, so it never uses the release's settings.
-    public static let current = AppBuild(bundleIdentifier: Bundle.main.bundleIdentifier)
+    /// when there is none. Only a release that isn't installed shares them: it
+    /// has the release's identifier, but opens the development catalog. So
+    /// `scripts/build-app.sh` only builds one for `just release`.
+    public static let current = AppBuild(
+        bundleIdentifier: Bundle.main.bundleIdentifier,
+        location: Bundle.main.bundleURL
+    )
 
-    /// Anything but an exact match is a development build, so a build that
-    /// doesn't say what it is can't open the real catalog by mistake.
-    init(bundleIdentifier: String?) {
-        self = bundleIdentifier == Self.releaseBundleIdentifier ? .release : .development
+    /// Where `just release` installs the app.
+    static let installedPath = "/Applications/Chidori.app"
+
+    /// Both have to match exactly, so a build that doesn't say what it is can't
+    /// open the real catalog by mistake. Neither can one that was made like a
+    /// release but not installed, for example to look at its icon: it may
+    /// contain unfinished work, and nothing backed up the catalog for it.
+    ///
+    /// - Parameter location: The `.app` folder the process was started from.
+    init(bundleIdentifier: String?, location: URL) {
+        let isInstalled = location.standardizedFileURL.path == Self.installedPath
+        self = bundleIdentifier == Self.releaseBundleIdentifier && isInstalled
+            ? .release
+            : .development
     }
 
     /// The build's folder under both Application Support and Caches.

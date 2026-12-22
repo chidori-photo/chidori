@@ -2,7 +2,7 @@
 # Build Chidori.app from this checkout in the release configuration and sign it.
 # Usage: scripts/build-app.sh VERSION COMMIT IDENTITY APP
 #
-# `just release` calls this. VERSION and COMMIT are only written into the app;
+# Only `just release` calls this, with CHIDORI_RELEASING=yes. VERSION and COMMIT are only written into the app;
 # the tag doesn't have to exist yet. IDENTITY is the name of the signing
 # certificate, and APP is the path of the app to create.
 set -euo pipefail
@@ -12,6 +12,12 @@ if (($# != 4)); then
   exit 2
 fi
 version=$1 commit=$2 identity=$3 app=$4
+# The app it builds has the release's identifier, and with it the settings of
+# the installed chidori.
+if [[ "${CHIDORI_RELEASING:-}" != yes ]]; then
+  echo "Only \`just release\` builds the app. For a development build, use \`just run\`." >&2
+  exit 1
+fi
 cd "$(dirname "$0")/.."
 
 # With another identifier the installed app would be a development build and
