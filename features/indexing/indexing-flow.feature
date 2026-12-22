@@ -56,11 +56,13 @@ Feature: Start and control indexing
     And the catalog reports partial coverage
 
   @ui
-  Scenario: Choosing folders is the suggested way to start
-    Given a catalog with a root folder and nothing indexed
-    When I look at what I can do next
-    Then choosing folders is suggested
-    And indexing the whole library is in a menu
+  Scenario: Indexing what I selected in the folder tree is suggested
+    Given I selected folders in the folder tree
+    When something in them isn't indexed yet or may have changed
+    Then the status bar suggests to index them
+    And choosing folders in a file dialog is in its menu
+    When everything in them is indexed
+    Then the status bar suggests to check for changes
 
   @ui
   Scenario: Choosing folders starts in my library
@@ -166,3 +168,25 @@ Feature: Start and control indexing
     When the user starts indexing
     Then the job is not started
     And the status bar explains how to mount the volume and try again
+
+  @ui
+  Scenario Outline: Every indexing action works from the menu bar
+    Given <moment>
+    When I open the Library menu
+    Then <enabled> can be chosen
+    And everything else is disabled, exactly as in the window
+
+    Examples:
+      | moment                                      | enabled                                                                     |
+      | a folder that isn't indexed is selected     | Index Folder, Choose Folders…, Index Everything…                            |
+      | some folders are indexed                    | the same with Index Remaining…, Reindex Everything… and Check for Changes  |
+      | indexing runs                               | Pause Indexing                                                              |
+      | indexing that I started is paused           | Resume Indexing, Abandon Indexing…                                          |
+      | indexing is paused and the volume is gone   | Abandon Indexing…                                                           |
+      | a folder couldn't be read                   | also Retry Failed Folders                                                   |
+      | chidori checks for changes                  | nothing                                                                     |
+
+  @ui
+  Scenario: Shortcuts don't get in each other's way
+    Given the Library menu and the Item menu
+    Then no two of their items share a keyboard shortcut

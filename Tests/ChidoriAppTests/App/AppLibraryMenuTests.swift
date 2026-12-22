@@ -1,0 +1,330 @@
+// Covers the Library menu and Index Folder in
+// features/browsing/folder-tree.feature and
+// features/indexing/indexing-flow.feature.
+#if DEBUG
+import Foundation
+import SwiftUI
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+private let libraryPath = "/Volumes/Test/Library"
+
+/// Library has A (with A/Sub inside), B, C and Gone. Nothing is indexed.
+@MainActor
+private struct TreeLibrary {
+    let directory: URL
+    let fileSystem: FakeFileSystem
+    let mountResolver = MutableMountResolver("/Volumes/Test")
+    let environment: AppEnvironment
+    let model: AppModel
+
+    init() async throws {
+        directory = try makeTemporaryDirectory()
+        func folder(_ name: String) -> FileEntry { FileEntry(name: name, kind: .directory) }
+        let photo = FileEntry(name: "a.jpg", kind: .regularFile, fileSize: 100, modifiedAt: 1_000)
+        fileSystem = FakeFileSystem([
+            libraryPath: [folder("A"), folder("B"), folder("C")],
+            libraryPath + "/A": [folder("Sub"), photo],
+            libraryPath + "/A/Sub": [photo],
+            libraryPath + "/B": [photo],
+            libraryPath + "/C": [photo],
+        ])
+        let environment = try makeTestEnvironment(
+            databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+            fileSystem: fileSystem,
+            mountResolver: mountResolver
+        )
+        self.environment = environment
+        try addLibraryRoot(to: environment)
+        model = AppModel(
+            openEnvironment: { environment },
+            pollInterval: .milliseconds(5),
+            scheduledRescansEnabled: false
+        )
+        await model.start()
+        _ = await model.listSubfolders(of: try id("Library"))
+        _ = await model.listSubfolders(of: try id("Library/A"))
+        fileSystem.resetCalls()
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func id(_ path: String) throws -> Int64 {
+        try #require(model.folderRows.first { $0.folder.path.displayPath == path }?.folder.id)
+    }
+
+    func select(_ paths: String...) async throws {
+        await model.selectFolders(try paths.map(id))
+    }
+
+    /// Runs what a menu item or button starts, until indexing is over.
+    func perform(_ control: LibraryStatusControl?) async throws {
+        let control = try #require(control)
+        #expect(model.canPerform(control))
+        model.perform(control)
+        await waitUntil { model.isIndexing || model.finishedIndexing != nil }
+        await waitUntil { !model.isIndexing }
+    }
+
+    var listed: [String] {
+        fileSystem.listedPaths.map { String($0.dropFirst("/Volumes/Test/".count)) }
+    }
+
+    var indexed: [String] {
+        model.folderRows.filter { $0.folder.indexState == .indexed }.map(\.folder.path.displayPath)
+    }
+
+    func item(_ title: String) -> LibraryMenuItem? {
+        model.libraryMenu.joined().first { $0.title == title }
+    }
+
+    /// The titles of the menu items that can be chosen now.
+    var enabledTitles: [String] {
+        model.libraryMenu.joined()
+            .filter { $0.control.map(model.canPerform) == true }
+            .map(\.title)
+    }
+}
+
+// MARK: - Indexing from the tree
+
+@MainActor
+@Test func folderIsIndexedWithEverythingInsideAndNothingElse() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    try await library.select("Library/A")
+    let item = try #require(library.item("Index Folder"))
+    try await library.perform(item.control)
+    #expect(library.listed == ["Library/A", "Library/A/Sub"])
+    #expect(library.indexed == ["Library/A", "Library/A/Sub"])
+    #expect(library.model.selectedFolderIDs == [try library.id("Library/A")])
+}
+
+@MainActor
+@Test func severalFoldersAreOneJob() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    try await library.select("Library/A", "Library/B", "Library/C")
+    let item = try #require(library.item("Index 3 Folders"))
+    let gate = AppTestGate()
+    library.fileSystem.setBeforeListing { _ in gate.blockUntilOpen() }
+    library.model.perform(try #require(item.control))
+    await waitUntil { library.model.currentSnapshot?.coverage?.activeJob?.status == .running }
+    let ids = try ["A", "B", "C"].map { try library.id("Library/" + $0) }
+    #expect(library.model.currentSnapshot?.coverage?.activeJob?.scope == (try .folders(ids)))
+    gate.open()
+    await waitUntil { library.model.finishedIndexing != nil && !library.model.isIndexing }
+    #expect(library.model.finishedIndexing?.processedFolderCount == 4)
+    #expect(library.indexed == ["Library/A", "Library/A/Sub", "Library/B", "Library/C"])
+    #expect(library.model.selectedFolderIDs == ids)
+}
+
+@MainActor
+@Test func indexFolderReadsOnlyWhatIsLeft() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    try await library.select("Library/A/Sub")
+    try await library.perform(library.item("Index Folder")?.control)
+    library.fileSystem.resetCalls()
+
+    try await library.select("Library/A")
+    library.model.dismissFinishedIndexing()
+    try await library.perform(library.item("Index Folder")?.control)
+    #expect(library.listed == ["Library/A"])
+
+    library.fileSystem.resetCalls()
+    library.model.dismissFinishedIndexing()
+    try await library.perform(library.item("Reindex Folder")?.control)
+    #expect(library.listed == ["Library/A", "Library/A/Sub"])
+}
+
+@MainActor
+@Test func contextMenuIsAboutTheGivenFolders() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    try await library.select("Library/B", "Library/C")
+    let single = try #require(library.model.folderMenu(for: [try library.id("Library/A")]).first)
+    #expect(single.title == "Index Folder")
+    #expect(single.isEnabled)
+    let both = library.model.folderMenu(for: library.model.selectedFolderIDs)
+    #expect(both.map(\.title) == ["Index 2 Folders"])
+
+    single.action()
+    await waitUntil { library.model.finishedIndexing != nil && !library.model.isIndexing }
+    #expect(library.indexed == ["Library/A", "Library/A/Sub"])
+    #expect(library.model.selectedFolderIDs == (try ["B", "C"].map { try library.id("Library/" + $0) }))
+}
+
+@MainActor
+@Test func rootFolderAsksFirst() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    try await library.select("Library")
+    let item = try #require(library.item("Index Folder…"))
+    #expect(library.model.folderMenu(for: [try library.id("Library")]).map(\.title) == ["Index Folder…"])
+    library.model.perform(try #require(item.control))
+    #expect(library.model.actionToConfirm == .indexEverything)
+    #expect(!library.model.isIndexing)
+    #expect(library.listed.isEmpty)
+}
+
+@MainActor
+@Test func missingFolderCannotBeIndexedFromTheTree() throws {
+    let model = PreviewFixtures.makeModel(selection: .missingFolder)
+    let id = try #require(model.selectedFolderID)
+    model.selectedFolderIDs = [id]
+    #expect(model.selectionIndexAction == nil)
+    let items = model.folderMenu(for: [id])
+    #expect(items.map(\.title) == ["Index Folder"])
+    #expect(items.map(\.isEnabled) == [false])
+}
+
+// MARK: - Which folder is open
+
+@MainActor
+@Test func openFolderStaysWhileOthersAreSelected() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    let model = library.model
+    let (a, b, c) = (try library.id("Library/A"), try library.id("Library/B"), try library.id("Library/C"))
+    await model.selectFolders([b])
+    #expect(model.selectedFolderID == b)
+    let revision = model.folderSnapshotRevision
+    await model.selectFolders([a, b])
+    await model.selectFolders([a, b, c])
+    #expect(model.selectedFolderIDs == [a, b, c])
+    #expect(model.selectedFolderID == b)
+    #expect(model.folderSnapshotRevision == revision)
+
+    await model.selectFolders([a, c])
+    #expect(model.selectedFolderID == a)
+    #expect(model.folderContents?.folder.id == a)
+    #expect(model.selectedFolderIDs == [a, c])
+
+    // Opening a folder in another way selects only that one.
+    await model.selectFolder(c)
+    #expect(model.selectedFolderIDs == [c])
+}
+
+@MainActor
+@Test func folderThatDisappearsLeavesTheSelection() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    try await library.select("Library/A")
+    try await library.perform(library.item("Index Folder")?.control)
+    try await library.select("Library/A", "Library/B")
+    let a = try library.id("Library/A")
+    library.fileSystem.setListing(
+        [FileEntry(name: "A", kind: .directory), FileEntry(name: "C", kind: .directory)],
+        at: libraryPath
+    )
+    _ = await library.model.listSubfolders(of: try library.id("Library"))
+    await waitUntil { library.model.selectedFolderIDs == [a] }
+    #expect(library.model.selectedFolderIDs == [a])
+}
+
+// MARK: - The Library menu
+
+@MainActor
+@Test func menuOffersWhatTheWindowOffers() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    let model = library.model
+    try await library.select("Library/A")
+    #expect(library.enabledTitles == ["Index Folder", "Choose Folders…", "Index Everything…"])
+
+    try await library.perform(library.item("Index Folder")?.control)
+    try await library.select("Library/B")
+    #expect(library.enabledTitles == [
+        "Index Folder", "Choose Folders…", "Index Remaining…", "Reindex Everything…", "Check for Changes",
+    ])
+
+    let gate = AppTestGate()
+    library.fileSystem.setBeforeListing { _ in gate.blockUntilOpen() }
+    model.perform(try #require(library.item("Index Folder")?.control))
+    await waitUntil { model.currentSnapshot?.coverage?.activeJob?.status == .running }
+    #expect(library.enabledTitles == ["Pause Indexing"])
+    model.perform(.pause)
+    await waitUntil { !model.isIndexing }
+    #expect(library.enabledTitles == ["Resume Indexing", "Abandon Indexing…"])
+
+    library.mountResolver.setPath(nil)
+    await model.refreshLibrary()
+    #expect(library.enabledTitles == ["Abandon Indexing…"])
+    model.perform(.abandon)
+    #expect(model.isConfirmingAbandon)
+    #expect(model.currentSnapshot?.coverage?.activeJob != nil)
+    gate.open()
+}
+
+@MainActor
+@Test func failedFoldersCanBeRetriedFromTheMenu() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    library.fileSystem.setFailure(.permissionDenied, at: libraryPath + "/B")
+    try await library.select("Library/B", "Library/C")
+    #expect(!library.enabledTitles.contains("Retry Failed Folders"))
+    try await library.perform(library.item("Index 2 Folders")?.control)
+    #expect(library.enabledTitles.contains("Retry Failed Folders"))
+
+    library.fileSystem.setFailure(nil, at: libraryPath + "/B")
+    library.model.dismissFinishedIndexing()
+    try await library.perform(library.item("Retry Failed Folders")?.control)
+    #expect(library.indexed == ["Library/B", "Library/C"])
+    #expect(!library.enabledTitles.contains("Retry Failed Folders"))
+}
+
+@MainActor
+@Test func nothingCanBeStartedWhileSomethingElseIsGoingOn() {
+    let model = PreviewFixtures.makeModel()
+    let all = model.libraryMenu.joined().compactMap(\.control)
+    #expect(all.contains(where: model.canPerform))
+    model.isRescanning = true
+    #expect(!all.contains(where: model.canPerform))
+    model.isRescanning = false
+    model.isChoosingIndexFolders = true
+    #expect(!all.contains(where: model.canPerform))
+
+    let empty = PreviewFixtures.makeNoRootModel()
+    #expect(!empty.libraryMenu.isEmpty)
+    #expect(!empty.libraryMenu.joined().compactMap(\.control).contains(where: empty.canPerform))
+}
+
+/// Every button of the bar has a menu item that does the same.
+@MainActor
+@Test(arguments: [nil, IndexJobStatus.interrupted, .queued])
+func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
+    for isAutomatic in [true, false] {
+        let model = PreviewFixtures.makeNotIndexedModel(job: job, isAutomatic: isAutomatic)
+        let status = try #require(model.libraryStatus)
+        let buttons = status.controls + status.more.map { .start($0) }
+        let menu = model.libraryMenu.joined().compactMap(\.control)
+        #expect(!buttons.isEmpty)
+        for button in buttons {
+            #expect(menu.contains(button))
+            #expect(model.canPerform(button))
+        }
+    }
+}
+
+@MainActor
+@Test func shortcutsAreUnique() {
+    let model = PreviewFixtures.makeModel()
+    // The ones of MediaItemCommands.
+    var shortcuts: [KeyboardShortcut] = [
+        KeyboardShortcut(.space, modifiers: []),
+        KeyboardShortcut("r", modifiers: [.command, .shift]),
+        KeyboardShortcut("o", modifiers: [.command, .shift]),
+    ]
+    let library = model.libraryMenu.joined().compactMap(\.shortcut)
+    #expect(library.count >= 6)
+    shortcuts += library
+    for (index, shortcut) in shortcuts.enumerated() {
+        #expect(!shortcuts[..<index].contains(shortcut))
+    }
+}
+#endif

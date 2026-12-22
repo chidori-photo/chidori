@@ -28,6 +28,8 @@ private func coverage(
     )
 }
 
+private let selection = LibraryIndexAction.indexFolders(FoldersToIndex(ids: [2], hasUnfinished: true))
+
 private func status(
     _ coverage: IndexCoverage,
     volume: VolumeAvailability = .available,
@@ -38,14 +40,16 @@ private func status(
         coverage: coverage,
         volume: volume,
         isIndexing: isIndexing,
-        isRescanning: isRescanning
+        isRescanning: isRescanning,
+        selection: selection
     )
 }
 
 @Test func statusOffersWhatFitsTheMoment() throws {
     let idle = status(try coverage())
-    #expect(idle.controls == [.start(.chooseFolders)])
-    #expect(idle.more == [.checkForChanges, .indexRemaining, .reindexEverything])
+    #expect(idle.controls == [.start(selection)])
+    #expect(idle.more == [.chooseFolders, .checkForChanges, .indexRemaining, .reindexEverything])
+    #expect(idle.canStartIndexing)
 
     let running = status(try coverage(job: .running), isIndexing: true)
     #expect(running.controls == [.pause])
@@ -69,7 +73,8 @@ func automaticJobDoesNotKeepMeFromStartingMyOwn(job: IndexJobStatus) throws {
     let idle = status(try coverage())
     let waiting = status(try coverage(job: job, isAutomatic: true))
     #expect(waiting.controls == [.resume, .abandon])
-    #expect(waiting.more == [.chooseFolders] + idle.more)
+    #expect(waiting.more == [selection] + idle.more)
+    #expect(waiting.canStartIndexing)
     #expect(waiting.text == status(try coverage(job: job)).text)
 
     #expect(status(try coverage(job: job)).more.isEmpty)
@@ -77,6 +82,7 @@ func automaticJobDoesNotKeepMeFromStartingMyOwn(job: IndexJobStatus) throws {
     #expect(running.more.isEmpty)
     let unavailable = status(try coverage(job: job, isAutomatic: true), volume: .unavailable)
     #expect(unavailable.more.isEmpty)
+    #expect(!unavailable.canStartIndexing)
 }
 
 @Test func failedFoldersCanBeRetriedUnlessMyOwnJobIsActive() throws {

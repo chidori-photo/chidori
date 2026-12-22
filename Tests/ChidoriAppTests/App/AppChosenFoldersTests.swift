@@ -88,7 +88,7 @@ private struct OpenedLibrary {
             scheduledRescansEnabled: false
         )
         await model.start()
-        await model.indexFolder(try folder("Library/Photos").id)
+        await model.indexFolders([try folder("Library/Photos").id])
         fileSystem.setListing([file("a.jpg"), directory("New")], at: libraryPath + "/Photos")
     }
 
@@ -178,7 +178,7 @@ func newFolderIsIndexedByItselfWithVisibleProgress(byScheduledRescan: Bool) asyn
     #expect(try library.environment.catalogStore.activeIndexJob() == nil)
     #expect(library.state("Library/Photos/New") == .notIndexed)
 
-    await library.model.indexFolder(try library.folder("Library/Photos/New").id)
+    await library.model.indexFolders([try library.folder("Library/Photos/New").id])
     #expect(library.state("Library/Photos/New") == .indexed)
 }
 
@@ -196,7 +196,7 @@ func usersFolderIsIndexedBeforeTheAutomaticOnes(afterCrash: Bool) async throws {
     let coverage = try #require(library.model.currentSnapshot?.coverage)
     #expect(!coverage.hasUserJob)
 
-    await library.model.indexFolder(try library.folder("Library/Other").id)
+    await library.model.indexFolders([try library.folder("Library/Other").id])
     #expect(library.model.indexingError == nil)
     #expect(library.state("Library/Other") == .indexed)
 

@@ -22,6 +22,12 @@ final class FolderList: Sendable {
         nodes = LibraryFolderOutline.nodes(from: rows, marks: marks, reusing: previous?.nodes ?? [])
     }
 
+    /// What Index Folder does with these folders, or nil if none of them can be
+    /// indexed.
+    func indexAction(for folderIDs: [Int64]) -> LibraryIndexAction? {
+        nil
+    }
+
     /// This list with another color label on one folder.
     func settingColorLabel(_ label: Label?, of folderID: Int64) -> FolderList {
         guard let index = rows.firstIndex(where: { $0.folder.id == folderID }) else {

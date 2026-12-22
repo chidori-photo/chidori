@@ -31,7 +31,7 @@ public struct ChooseIndexScope: Sendable {
     ///
     /// Already indexed and indexing folders stay untouched. Returns nil without
     /// queueing when every known folder is already indexed or indexing.
-    public func executeRemaining() throws -> IndexScopePlan? {
+    public func executeRemaining(_ scope: IndexScope = .everything) throws -> IndexScopePlan? {
         try queueRemaining(of: .everything)
     }
 

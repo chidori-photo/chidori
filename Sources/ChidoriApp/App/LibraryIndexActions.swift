@@ -1,8 +1,17 @@
 import SwiftUI
 import ChidoriDomain
 
+/// Folders to index together with everything inside them.
+struct FoldersToIndex: Hashable {
+    let ids: [Int64]
+    /// Whether something in them is left to index. Otherwise everything is
+    /// indexed again.
+    let hasUnfinished: Bool
+}
+
 /// One way to start index work while no index job is active.
 enum LibraryIndexAction: Hashable {
+    case indexFolders(FoldersToIndex)
     case chooseFolders
     case indexRemaining
     case indexEverything
@@ -15,10 +24,12 @@ enum LibraryIndexAction: Hashable {
 /// The library is indexed in groups of folders (decision 0015), so choosing
 /// folders is suggested until nothing is left to choose.
 struct LibraryIndexActions: Equatable {
-    let primary: LibraryIndexAction
+    let primary: LibraryIndexAction?
     let more: [LibraryIndexAction]
 
-    init(coverage: IndexCoverage) {
+    /// - Parameter selection: What Index Folder does with the folders selected in
+    ///   the tree, if it can index them.
+    init(coverage: IndexCoverage, selection: LibraryIndexAction? = nil) {
         let hasRemaining = coverage.notIndexedFolderCount + coverage.staleFolderCount > 0
         switch (coverage.indexedFolderCount > 0, hasRemaining) {
         case (false, _):
@@ -41,6 +52,8 @@ extension LibraryIndexAction {
     /// The button or menu title. "…" means that something else opens first.
     var title: String {
         switch self {
+        case .indexFolders:
+            return "Index Folder"
         case .chooseFolders:
             return "Choose Folders…"
         case .indexRemaining:
@@ -54,8 +67,15 @@ extension LibraryIndexAction {
         }
     }
 
+    /// The title in menus about the selected folders.
+    var folderTitle: String { title }
+
     var accessibilityHint: String {
         switch self {
+        case .indexFolders(let folders):
+            return folders.hasUnfinished
+                ? "Indexes what isn't indexed yet or may have changed in the selected folders."
+                : "Indexes the selected folders and everything inside them again."
         case .chooseFolders:
             return "Choose one or more folders inside the root folder to index."
         case .indexRemaining:
@@ -75,7 +95,7 @@ extension LibraryIndexAction {
         switch self {
         case .indexRemaining, .indexEverything, .reindexEverything:
             return true
-        case .chooseFolders, .checkForChanges:
+        case .indexFolders, .chooseFolders, .checkForChanges:
             return false
         }
     }
@@ -96,6 +116,8 @@ extension LibraryIndexAction {
     @MainActor
     func perform(on model: AppModel) async {
         switch self {
+        case .indexFolders(let folders):
+            await model.indexFolders(folders.ids, again: !folders.hasUnfinished)
         case .chooseFolders:
             await model.chooseFoldersToIndex()
         case .indexRemaining:

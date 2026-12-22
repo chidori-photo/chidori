@@ -46,6 +46,10 @@ public final class AppModel {
         }
     }
     var rescanError: RescanActionError?
+    /// An action that waits for the user's confirmation, because it may read the
+    /// whole library.
+    var actionToConfirm: LibraryIndexAction?
+    var isConfirmingAbandon = false
     /// All known folders. Kept as built, because SwiftUI can update the sidebar
     /// at any time, for example on every folder click.
     var folderList = FolderList()
@@ -53,7 +57,10 @@ public final class AppModel {
     var folderRows: [LibraryFolderRow] { folderList.rows }
     /// The folder tree shown in the sidebar.
     var folderNodes: [OutlineNodeSnapshot<Int64>] { folderList.nodes }
+    /// The open folder, whose items the grid shows.
     var selectedFolderID: Int64?
+    /// The folders selected in the tree, from top to bottom.
+    var selectedFolderIDs: [Int64] = []
     /// Why the folder expanded last couldn't be listed. It stays until the user
     /// dismisses it or expands another one.
     var folderListingError: FolderListingError?

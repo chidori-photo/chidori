@@ -8,6 +8,7 @@ enum LibraryStatusControl: Hashable {
     case resume
     case abandon
     case checkVolume
+    case retryFailed
     case start(LibraryIndexAction)
 }
 
@@ -20,14 +21,18 @@ struct LibraryStatus: Equatable {
     let more: [LibraryIndexAction]
     /// Whether the folders that couldn't be read can be tried again now.
     let offersRetry: Bool
+    /// Whether a job of the user's could be started now.
+    let canStartIndexing: Bool
 
     init(
         coverage: IndexCoverage,
         volume: VolumeAvailability,
         isIndexing: Bool,
         isRescanning: Bool,
-        progress: IndexProgress? = nil
+        progress: IndexProgress? = nil,
+        selection: LibraryIndexAction? = nil
     ) {
+        canStartIndexing = false
         let job = coverage.activeJob
         // Only one job can be active, and resuming one leaves failed folders
         // out. An automatic job makes room for the user's own.
@@ -62,13 +67,13 @@ struct LibraryStatus: Equatable {
             // An automatic job makes room for the user's own. In the narrowest
             // window only the menu has space for starting one.
             let actions = LibraryIndexActions(coverage: coverage)
-            more = coverage.hasUserJob ? [] : [actions.primary] + actions.more
+            more = coverage.hasUserJob ? [] : [actions.primary].compactMap { $0 } + actions.more
         } else {
             let actions = LibraryIndexActions(coverage: coverage)
             // Opening a folder checks it too, so only the text changes. The
             // buttons stay in place and are disabled meanwhile.
             text = isRescanning ? "\(coverageText), checking for changes" : coverageText
-            controls = [.start(actions.primary)]
+            controls = actions.primary.map { [.start($0)] } ?? []
             more = actions.more
         }
     }
@@ -231,6 +236,8 @@ struct LibraryStatusBar: View {
             }
             .disabled(isBusy)
             .accessibilityHint(action.accessibilityHint)
+        case .retryFailed:
+            EmptyView()
         }
     }
 

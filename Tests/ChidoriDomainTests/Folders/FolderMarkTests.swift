@@ -133,3 +133,20 @@ private struct Tree {
     #expect(marks.mark(for: try finished(1)) == .partlyIndexed)
     #expect(marks.mark(for: try finished(3)) == .indexed)
 }
+
+/// Decides whether Index Folder has anything left to do in a folder.
+@Test func treeTellsWhatIsLeftInAFolder() throws {
+    var tree = Tree()
+    try tree.add("L", .indexed)
+    try tree.add("L/Done", .indexed)
+    try tree.add("L/Done/Gone", .notIndexed, isMissing: true)
+    try tree.add("L/Partly", .indexed)
+    try tree.add("L/Partly/Sub", .stale, checked: true)
+    try tree.add("L/New", .notIndexed)
+    try tree.add("L/Bad", .stale, checked: true, failure: .timedOut)
+    let marks = FolderTreeMarks(parentFirst: tree.folders)
+    let left = tree.folders.filter { marks.hasUnfinished(in: $0) }.map(\.path.displayPath)
+    #expect(left == ["L", "L/Partly", "L/Partly/Sub", "L/New", "L/Bad"])
+    let indexed = tree.folders.filter { marks.hasIndexed(in: $0) }.map(\.path.displayPath)
+    #expect(indexed == ["L", "L/Done", "L/Partly", "L/Partly/Sub", "L/Bad"])
+}

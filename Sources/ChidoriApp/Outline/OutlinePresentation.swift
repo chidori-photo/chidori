@@ -330,6 +330,13 @@ final class OutlineRowCellView: NSTableCellView {
     }
 }
 
+/// One item of the menu that a right-click opens.
+struct OutlineMenuItem {
+    let title: String
+    let isEnabled: Bool
+    let action: @MainActor () -> Void
+}
+
 /// Scroll view that reports layout changes so the outline column can fill the
 /// pane or widen for deep trees while horizontal scrolling stays available.
 @MainActor
@@ -355,7 +362,10 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         outlineScrollView
     }
 
-    var onSelectionChange: ((ID?) -> Void)?
+    /// Gets the selected nodes from top to bottom.
+    var onSelectionChange: (([ID]) -> Void)?
+    /// The menu for the nodes that the user right-clicked.
+    var menuItems: (([ID]) -> [OutlineMenuItem])?
     /// Finds the children of a node that the user expanded. Returns false if that
     /// failed, so that the user can expand the node again.
     var onExpand: ((ID) async -> Bool)?
@@ -458,6 +468,9 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         }
         return box.id
     }
+
+    /// The selected nodes from top to bottom.
+    var selectedIDs: [ID] { [selectedID].compactMap { $0 } }
 
     var visibleRowCount: Int {
         outlineView.numberOfRows
@@ -783,6 +796,20 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         setSelection(id)
     }
 
+    /// Takes over the selection of the SwiftUI binding.
+    func syncSelectionFromBinding(_ ids: [ID]) {
+        syncSelectionFromBinding(ids.first)
+    }
+
+    func setSelection(_ ids: [ID]) {
+        setSelection(ids.first)
+    }
+
+    /// The menu for a right-click on a row, or an empty one.
+    func menu(forClickedRow row: Int) -> NSMenu {
+        NSMenu()
+    }
+
     /// Updates selection in the outline without invoking the user callback.
     func setSelection(_ id: ID?) {
         let previousState = isApplyingState
@@ -937,7 +964,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         guard !isApplyingState else {
             return
         }
-        onSelectionChange?(selectedID)
+        onSelectionChange?(selectedIDs)
     }
 
     /// AppKit calls this for every expanded item, whether the user clicked its
@@ -979,12 +1006,15 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
 @MainActor
 struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     let nodes: [OutlineNodeSnapshot<ID>]
-    let selection: Binding<ID?>
+    /// The selected nodes from top to bottom.
+    let selection: Binding<[ID]>
     let accessibilityLabel: String
     var initiallyExpandsRoot: Bool = true
     /// Finds the children of a node that the user expanded, and returns false if
     /// that failed. See `OutlineTreeController.onExpand`.
     var onExpand: ((ID) async -> Bool)?
+    /// The menu for the nodes that the user right-clicked.
+    var menuItems: (([ID]) -> [OutlineMenuItem])?
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -994,7 +1024,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         let controller = context.coordinator.controller
         wireCallbacks(controller)
         controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
-        controller.syncSelectionFromBinding(selection.wrappedValue)
+        controller.syncSelectionFromBinding(selection.wrappedValue.first)
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)
         return controller.scrollView
     }
@@ -1003,7 +1033,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         let controller = context.coordinator.controller
         wireCallbacks(controller)
         controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
-        controller.syncSelectionFromBinding(selection.wrappedValue)
+        controller.syncSelectionFromBinding(selection.wrappedValue.first)
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)
     }
 
@@ -1014,10 +1044,11 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
 
     private func wireCallbacks(_ controller: OutlineTreeController<ID>) {
         controller.onExpand = onExpand
+        controller.menuItems = menuItems
         let binding = selection
-        controller.onSelectionChange = { newValue in
-            if binding.wrappedValue != newValue {
-                binding.wrappedValue = newValue
+        controller.onSelectionChange = { ids in
+            if binding.wrappedValue != ids {
+                binding.wrappedValue = ids
             }
         }
     }
@@ -1032,7 +1063,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
 #Preview("Outline") {
     OutlineTreeView(
         nodes: FolderList(rows: PreviewFixtures.folderRows()).nodes,
-        selection: .constant(PreviewFixtures.folderRows().first?.folder.id),
+        selection: .constant([1]),
         accessibilityLabel: "Folders"
     )
     .frame(width: 280, height: 320)
@@ -1048,7 +1079,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
                 ),
             ]),
         ],
-        selection: .constant(nil),
+        selection: .constant([]),
         accessibilityLabel: "Folders",
         onExpand: { _ in
             try? await Task.sleep(for: .seconds(60))

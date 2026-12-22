@@ -178,7 +178,7 @@ private struct Tree {
     let nodes = [node(1, unlisted: true, [node(2, unlisted: true, [node(3, unlisted: true, [node(4)])])])]
     let tree = Tree(nodes)
     // Expanded by the app: the root at launch, and the way to the open folder.
-    tree.controller.syncSelectionFromBinding(4)
+    tree.controller.syncSelectionFromBinding([4])
     // A new order reloads the tree and expands everything again.
     tree.controller.setNodes([node(5), nodes[0]])
     #expect(tree.controller.isExpanded(3))

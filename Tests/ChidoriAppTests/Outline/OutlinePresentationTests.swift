@@ -110,8 +110,8 @@ import ChidoriServices
     let controller = OutlineTreeController<Int>()
     var selected: Int?
     var selectionCallbacks = 0
-    controller.onSelectionChange = { newValue in
-        selected = newValue
+    controller.onSelectionChange = { ids in
+        selected = ids.first
         selectionCallbacks += 1
     }
     controller.setNodes(nodes)
@@ -119,7 +119,7 @@ import ChidoriServices
     #expect(controller.isExpanded(1))
     #expect(!controller.isExpanded(2))
 
-    controller.syncSelectionFromBinding(nil)
+    controller.syncSelectionFromBinding([])
     controller.setExpanded(true, for: 2)
     #expect(controller.isExpanded(2))
     #expect(controller.visibleRowCount == 4)
@@ -127,8 +127,8 @@ import ChidoriServices
     controller.outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
     #expect(selected == 3)
     #expect(selectionCallbacks == 1)
-    #expect(controller.selectedID == 3)
-    controller.syncSelectionFromBinding(3)
+    #expect(controller.selectedIDs == [3])
+    controller.syncSelectionFromBinding([3])
 
     let refreshed = [
         OutlineNodeSnapshot<Int>(
@@ -151,7 +151,7 @@ import ChidoriServices
     controller.setNodes(refreshed)
     #expect(controller.isExpanded(1))
     #expect(controller.isExpanded(2))
-    #expect(controller.selectedID == 3)
+    #expect(controller.selectedIDs == [3])
     #expect(controller.visibleRowCount == 4)
     #expect(controller.row(for: 3) == 2)
 
@@ -159,38 +159,38 @@ import ChidoriServices
     // must not reopen the branch on the next SwiftUI update.
     controller.setExpanded(false, for: 2)
     #expect(controller.visibleRowCount == 3)
-    #expect(controller.selectedID == nil)
-    controller.syncSelectionFromBinding(3)
+    #expect(controller.selectedIDs.isEmpty)
+    controller.syncSelectionFromBinding([3])
     #expect(!controller.isExpanded(2))
     #expect(controller.visibleRowCount == 3)
-    #expect(controller.selectedID == nil)
+    #expect(controller.selectedIDs.isEmpty)
 
     // Re-expanding the collapsed branch restores the bound selection highlight.
     controller.setExpanded(true, for: 2)
-    #expect(controller.selectedID == 3)
+    #expect(controller.selectedIDs == [3])
     controller.setExpanded(false, for: 2)
-    #expect(controller.selectedID == nil)
+    #expect(controller.selectedIDs.isEmpty)
 
     // A user disclosure toggle goes through NSOutlineView directly and must
     // restore the highlight too, not only the programmatic setExpanded helper.
     let item2Row = try #require(controller.row(for: 2))
     let item2 = try #require(controller.outlineView.item(atRow: item2Row))
     controller.outlineView.expandItem(item2)
-    #expect(controller.selectedID == 3)
+    #expect(controller.selectedIDs == [3])
     controller.outlineView.collapseItem(item2)
-    #expect(controller.selectedID == nil)
+    #expect(controller.selectedIDs.isEmpty)
     controller.outlineView.expandItem(item2)
-    #expect(controller.selectedID == 3)
+    #expect(controller.selectedIDs == [3])
     controller.outlineView.collapseItem(item2)
 
     // A genuine binding change still selects and reveals the new folder.
-    controller.syncSelectionFromBinding(4)
-    #expect(controller.selectedID == 4)
+    controller.syncSelectionFromBinding([4])
+    #expect(controller.selectedIDs == [4])
     #expect(controller.visibleRowCount == 3)
-    controller.setSelection(999)
-    #expect(controller.selectedID == nil)
-    controller.setSelection(3)
-    #expect(controller.selectedID == 3)
+    controller.setSelection([999])
+    #expect(controller.selectedIDs.isEmpty)
+    controller.setSelection([3])
+    #expect(controller.selectedIDs == [3])
     #expect(controller.isExpanded(2))
 }
 
@@ -211,19 +211,19 @@ import ChidoriServices
     ]
     let controller = OutlineTreeController<Int>()
     controller.setNodes(leafRoot)
-    controller.syncSelectionFromBinding(2)
-    #expect(controller.selectedID == nil)
+    controller.syncSelectionFromBinding([2])
+    #expect(controller.selectedIDs.isEmpty)
     controller.setNodes(populated)
-    controller.syncSelectionFromBinding(2)
-    #expect(controller.selectedID == 2)
+    controller.syncSelectionFromBinding([2])
+    #expect(controller.selectedIDs == [2])
     #expect(controller.isExpanded(1))
 
     let initiallyEmpty = OutlineTreeController<Int>()
     initiallyEmpty.setNodes([])
-    initiallyEmpty.syncSelectionFromBinding(2)
+    initiallyEmpty.syncSelectionFromBinding([2])
     initiallyEmpty.setNodes(populated)
-    initiallyEmpty.syncSelectionFromBinding(2)
-    #expect(initiallyEmpty.selectedID == 2)
+    initiallyEmpty.syncSelectionFromBinding([2])
+    #expect(initiallyEmpty.selectedIDs == [2])
 }
 
 @MainActor

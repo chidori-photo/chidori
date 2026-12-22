@@ -72,6 +72,17 @@ public struct FolderTreeMarks: Sendable {
         }
     }
 
+    /// Whether anything in the folder is indexed.
+    public func hasIndexed(in folder: Folder) -> Bool {
+        false
+    }
+
+    /// Whether anything in the folder was never completely indexed or may have
+    /// changed since.
+    public func hasUnfinished(in folder: Folder) -> Bool {
+        false
+    }
+
     /// The mark of one folder. It may have been read later than the tree: then its
     /// own newer state is combined with what the tree knows to be inside it.
     public func mark(for folder: Folder) -> FolderMark {

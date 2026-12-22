@@ -179,18 +179,45 @@ private func coverage(indexed: Int, stale: Int = 0, notIndexed: Int = 0) throws 
     )
 }
 
-@Test func choosingFoldersIsSuggestedUntilEverythingIsIndexed() throws {
-    let fresh = LibraryIndexActions(coverage: try coverage(indexed: 0, notIndexed: 1))
-    #expect(fresh.primary == .chooseFolders)
-    #expect(fresh.more == [.indexEverything])
+@Test func selectionIsSuggestedUntilNothingInItIsLeft() throws {
+    let left = LibraryIndexAction.indexFolders(FoldersToIndex(ids: [2], hasUnfinished: true))
+    let done = LibraryIndexAction.indexFolders(FoldersToIndex(ids: [2], hasUnfinished: false))
 
-    let partial = LibraryIndexActions(coverage: try coverage(indexed: 3, stale: 1, notIndexed: 1))
-    #expect(partial.primary == .chooseFolders)
-    #expect(partial.more == [.checkForChanges, .indexRemaining, .reindexEverything])
+    let fresh = LibraryIndexActions(coverage: try coverage(indexed: 0, notIndexed: 1), selection: left)
+    #expect(fresh.primary == left)
+    #expect(fresh.more == [.chooseFolders, .indexEverything])
 
-    let complete = LibraryIndexActions(coverage: try coverage(indexed: 5))
+    let partial = try coverage(indexed: 3, stale: 1, notIndexed: 1)
+    let partialLeft = LibraryIndexActions(coverage: partial, selection: left)
+    #expect(partialLeft.primary == left)
+    #expect(partialLeft.more == [.chooseFolders, .checkForChanges, .indexRemaining, .reindexEverything])
+    let partialDone = LibraryIndexActions(coverage: partial, selection: done)
+    #expect(partialDone.primary == .checkForChanges)
+    #expect(partialDone.more == [.chooseFolders, .indexRemaining, .reindexEverything])
+
+    let complete = LibraryIndexActions(coverage: try coverage(indexed: 5), selection: done)
     #expect(complete.primary == .checkForChanges)
     #expect(complete.more == [.chooseFolders, .reindexEverything])
+}
+
+/// Then the button does the same as the menu item, which would be there twice.
+@Test func selectedRootFolderIsSuggestedAsTheWholeLibrary() throws {
+    let fresh = LibraryIndexActions(
+        coverage: try coverage(indexed: 0, notIndexed: 3), selection: .indexEverything
+    )
+    #expect(fresh.primary == .indexEverything)
+    #expect(fresh.more == [.chooseFolders])
+    let partial = LibraryIndexActions(
+        coverage: try coverage(indexed: 1, notIndexed: 3), selection: .indexRemaining
+    )
+    #expect(partial.primary == .indexRemaining)
+    #expect(partial.more == [.chooseFolders, .checkForChanges, .reindexEverything])
+}
+
+@Test func nothingIsSuggestedWhenOnlyAMissingFolderIsSelected() throws {
+    let actions = LibraryIndexActions(coverage: try coverage(indexed: 0, notIndexed: 1))
+    #expect(actions.primary == nil)
+    #expect(actions.more == [.chooseFolders, .indexEverything])
 }
 
 @Test func onlyActionsThatMayReadTheWholeLibraryAskFirst() {

@@ -150,7 +150,7 @@ func failedFolderSaysWhyAndWhatToDo(failure: FolderFailure, reason: String) {
 
     let good = try #require(model.folderRows.first { $0.folder.displayName == "Good" })
     #expect(good.folder.indexState == .notIndexed)
-    await model.indexFolder(good.folder.id)
+    await model.indexFolders([good.folder.id])
     #expect(model.indexingError == nil)
     #expect(library.coverage?.indexedFolderCount == 2)
 }

@@ -102,6 +102,13 @@ extension AppModel {
         recordBrowserStateChange()
     }
 
+    /// Takes over the selection of the folder tree.
+    func selectFolders(_ folderIDs: [Int64]) async {
+        if let first = folderIDs.first {
+            await selectFolder(first)
+        }
+    }
+
     /// Reloads the library snapshot plus the parts of the browser in `refresh`.
     ///
     /// Parts that aren't requested still reload when the snapshot shows they
