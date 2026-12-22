@@ -34,7 +34,8 @@ struct CatalogBackupSettingsView: View {
                 }
                 if let error = model.backupFolderError {
                     message(error.userMessage)
-                } else if let failure = status.failure {
+                }
+                if let failure = status.failure {
                     message(CatalogBackupText.failureText(failure, status))
                 }
                 if status.folder != nil {
@@ -42,13 +43,13 @@ struct CatalogBackupSettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-            } else if !model.backsUpCatalog {
-                Text("A development build doesn't back up its catalog.")
+            } else if let reason = model.catalogBackupUnavailableReason {
+                message(reason)
                     .foregroundStyle(.secondary)
             }
         }
         // Runs whenever the section appears, and again once the catalog is open.
-        .task(id: model.backsUpCatalog) { await model.refreshCatalogBackupStatus() }
+        .task(id: model.isCatalogOpen) { await model.refreshCatalogBackupStatus() }
     }
 
     private func message(_ text: String) -> some View {
@@ -71,11 +72,14 @@ struct CatalogBackupNoticeButtons: View {
         }
     }
 
+    /// Whether the message advises to choose a folder. After a refusal, the button
+    /// is next to that one.
     private var needsFolder: Bool {
-        guard model.backupFolderError == nil, let status = model.catalogBackupStatus, status.folder != nil else {
-            return true
+        guard model.backupFolderError == nil, let status = model.catalogBackupStatus else {
+            return false
         }
-        return status.failure == .folderMissing || status.failure == .folderInsideLibrary
+        return status.folder == nil
+            || [.notConnected, .folderMissing, .folderInsideLibrary].contains(status.failure)
     }
 }
 
@@ -83,11 +87,10 @@ struct ChooseBackupFolderButton: View {
     let model: AppModel
 
     var body: some View {
-        Button("Choose Folder…") {
+        Button("Choose Backup Folder…") {
             Task { await model.chooseBackupFolder() }
         }
         .disabled(!model.hasLibrary)
-        .accessibilityLabel("Choose Backup Folder")
         .accessibilityHint("Opens the folder picker to choose where on the NAS the catalog is backed up.")
     }
 }

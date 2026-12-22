@@ -294,6 +294,11 @@ struct LibraryStatusBar: View {
            !(error == .volumeUnavailable && volume == .unavailable) {
             StatusMessage(text: error.userMessage) {}
         }
+        if let error = model.backupFolderError {
+            StatusMessage(text: error.userMessage) {
+                ChooseBackupFolderButton(model: model)
+            }
+        }
         if let notice = model.catalogBackupNotice {
             StatusMessage(text: notice) {
                 CatalogBackupNoticeButtons(model: model)

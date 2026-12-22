@@ -137,12 +137,14 @@ public actor CatalogBackups {
     }
 
     /// Makes a backup, unless one is already being made, or there is no library or
-    /// backup folder yet. `status()` tells how it went.
-    public func backUp() async {
+    /// backup folder yet. `status()` tells what went wrong.
+    /// - Returns: Whether the folder that is chosen now has a new backup.
+    @discardableResult
+    public func backUp() async -> Bool {
         // Set before the first `await`. An actor runs other calls while one of
         // them is suspended, so a second backup could start there.
         guard !isRunning, let folder = settings.loadFolder(), let library = readLibrary() else {
-            return
+            return false
         }
         isRunning = true
         defer { isRunning = false }
@@ -155,7 +157,7 @@ public actor CatalogBackups {
         // The user may have chosen another folder meanwhile. This says nothing
         // about that one.
         guard settings.loadFolder() == folder else {
-            return
+            return false
         }
         switch result {
         case .success(let time):
@@ -163,8 +165,10 @@ public actor CatalogBackups {
             history.lastBackup = time
             settings.saveHistory(history)
             failure = nil
+            return true
         case .failure(let error):
             failure = (error, now)
+            return false
         }
     }
 

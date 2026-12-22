@@ -57,6 +57,9 @@ public struct AppShellView: View {
         .onChange(of: model.rescanError) { _, error in
             announce(error?.userMessage)
         }
+        .onChange(of: model.backupFolderError) { _, error in
+            announce(error?.userMessage)
+        }
         .onChange(of: model.catalogBackupNotice) { _, notice in
             announce(notice)
         }

@@ -86,6 +86,8 @@ public final class AppModel {
     /// Nil until it is known, and always in a development build.
     var catalogBackupStatus: CatalogBackupStatus?
     var isBackingUpCatalog = false
+    /// The backup that is running, or else the last one that ran.
+    @ObservationIgnored var newestCatalogBackup: Task<Bool, Never>?
     /// Why the folder that was just chosen can't be the backup folder.
     var backupFolderError: BackupFolderActionError?
     var labelError: LabelActionError?

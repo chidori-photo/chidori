@@ -37,22 +37,28 @@ enum BackupFolderActionError: Equatable, Sendable {
 
 /// Daily and manual catalog backups.
 extension AppModel {
-    /// Whether this is a build that backs up its catalog. Also true while the
-    /// catalog is still opening.
-    var backsUpCatalog: Bool {
-        if case .ready(let environment) = phase {
-            return environment.catalogBackups != nil
+    var isCatalogOpen: Bool {
+        if case .ready = phase { true } else { false }
+    }
+
+    /// Why Settings has no `catalogBackupStatus` to show.
+    var catalogBackupUnavailableReason: String? {
+        switch phase {
+        case .opening: CatalogBackupText.catalogNotOpen
+        case .failed: CatalogBackupText.catalogNotOpened
+        case .ready(let environment):
+            environment.catalogBackups == nil ? CatalogBackupText.developmentBuild : nil
         }
-        return true
     }
 
     /// What the status bar says about backups, or nil if nothing needs attention.
-    /// Without a library there is nothing to back up.
+    /// Without a library there is nothing to back up. A refused folder is shown
+    /// beside this, never instead of it (`backupFolderError`).
     var catalogBackupNotice: String? {
         guard hasLibrary else {
             return nil
         }
-        return backupFolderError?.userMessage ?? catalogBackupStatus.flatMap(CatalogBackupText.notice)
+        return catalogBackupStatus.flatMap(CatalogBackupText.notice)
     }
 
     var hasLibrary: Bool {
@@ -62,11 +68,12 @@ extension AppModel {
     /// Asks for the backup folder and makes the first backup there. A folder that
     /// can't be used changes nothing, and neither does canceling.
     func chooseBackupFolder() async {
+        // This is about the choice before, which even canceling drops.
+        backupFolderError = nil
         guard let environment, let backups = environment.catalogBackups,
               let path = folderPicker.chooseBackupFolder()?.path else {
             return
         }
-        backupFolderError = nil
         do {
             // Looking up the volume can block on a slow NAS.
             let folder = try await Task.detached(priority: .userInitiated) {
@@ -78,6 +85,8 @@ extension AppModel {
             return
         }
         catalogBackupStatus = await backups.status()
+        // A backup that is running goes to the earlier folder.
+        _ = await newestCatalogBackup?.value
         if await backups.isBackupDue() {
             await backUpCatalog()
         }
@@ -106,26 +115,36 @@ extension AppModel {
     }
 
     /// Makes a backup now, unless one is already being made.
-    func backUpCatalog() async {
+    /// - Returns: Whether the chosen folder has a new backup.
+    @discardableResult
+    func backUpCatalog() async -> Bool {
         guard !isBackingUpCatalog, let backups = environment?.catalogBackups else {
-            return
+            return false
         }
         isBackingUpCatalog = true
         // A task of its own, so that closing the window doesn't cancel a backup
         // that has already started.
-        await Task { await backups.backUp() }.value
-        catalogBackupStatus = await backups.status()
-        isBackingUpCatalog = false
+        let backup = Task {
+            let isBackedUp = await backups.backUp()
+            catalogBackupStatus = await backups.status()
+            isBackingUpCatalog = false
+            return isBackedUp
+        }
+        newestCatalogBackup = backup
+        return await backup.value
     }
 
     /// Back Up Now. Returns what VoiceOver says afterwards, because its user
     /// wouldn't notice otherwise that it worked, or nil for nothing.
     func backUpCatalogNow() async -> String? {
-        await backUpCatalog()
-        guard let status = catalogBackupStatus else {
-            return nil
+        if await backUpCatalog() {
+            return CatalogBackupText.backedUp
         }
-        return status.failure.map { CatalogBackupText.failureText($0, status) } ?? "The catalog is backed up."
+        // Without a failure, the folder was changed meanwhile, or another backup
+        // is still running.
+        return catalogBackupStatus.flatMap { status in
+            status.failure.map { CatalogBackupText.failureText($0, status) }
+        }
     }
 
     func refreshCatalogBackupStatus() async {

@@ -208,13 +208,13 @@ private final class LibraryFileManager: FileManager, @unchecked Sendable {
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite")
     )
     let model = AppModel(openEnvironment: { environment })
-    #expect(model.backsUpCatalog, "not known yet")
+    #expect(model.catalogBackupUnavailableReason == "The catalog isn't open yet.")
 
     await model.start()
     await model.refreshCatalogBackupStatus()
     await model.backUpCatalog()
 
-    #expect(!model.backsUpCatalog)
+    #expect(model.catalogBackupUnavailableReason == "A development build doesn't back up its catalog.")
     #expect(model.catalogBackupStatus == nil)
     #expect(model.catalogBackupNotice == nil)
 }

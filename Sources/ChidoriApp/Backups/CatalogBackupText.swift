@@ -4,6 +4,10 @@ import ChidoriServices
 /// Everything the window says about catalog backups.
 enum CatalogBackupText {
     static let noFolder = "Your labels aren't backed up yet. Choose a folder on the NAS for the backups."
+    static let backedUp = "The catalog is backed up."
+    static let catalogNotOpen = "The catalog isn't open yet."
+    static let catalogNotOpened = "The catalog couldn't be opened, so it isn't backed up."
+    static let developmentBuild = "A development build doesn't back up its catalog."
 
     /// The folder as `server/share/folder`.
     static func folder(_ folder: FolderLocation) -> String {
@@ -43,7 +47,7 @@ enum CatalogBackupText {
         let share = status.folder.map { "“\($0.volumeIdentity.displayName)”" } ?? "with the backup folder"
         return switch failure {
         case .notConnected:
-            "The NAS share \(share) isn't connected. Connect it in Finder, then back up again. The daily backup is made on its own once the share is back."
+            "The NAS share \(share) isn't connected. Connect it in Finder, then back up again, or choose another folder. The daily backup is made on its own once the share is back."
         case .folderMissing:
             "The NAS share \(share) is connected, but \(folder) isn't there. It may have been renamed, moved or deleted. Put it back or choose another folder."
         case .folderInsideLibrary:
