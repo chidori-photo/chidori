@@ -60,3 +60,39 @@ private func item(_ id: Int64, in group: Int64) -> ShuffleItem {
         try ShuffleInput([item(6, in: 1), item(6, in: 1)], groupedBy: .folder, in: tree)
     }
 }
+
+@Test func preparingTheInputCanBeCanceled() throws {
+    struct Stopped: Error {}
+    final class Counter { var calls = 0 }
+    let count: Int64 = 50_000
+    var random = SplitMix64(seed: 1)
+    var never = CancellationCheck {}
+    var scattered = Array(0..<count)
+    try random.shuffle(&scattered, in: scattered.indices, cancellation: &never)
+
+    // Each has one list to sort that isn't sorted yet: the IDs, the IDs of missing
+    // items, the IDs of items in a group, and the groups.
+    let unsortedIDs = scattered.map { item($0, in: 1) }
+    let unsortedGroups = zip(0..<count, scattered).map { item($0, in: $1) }
+    let preparations: [(@escaping () throws -> Void) throws -> ShuffleInput] = [
+        { try ShuffleInput(ungrouped: scattered, checkCancellation: $0) },
+        { try ShuffleInput(ungrouped: [], missingItemIDs: scattered, checkCancellation: $0) },
+        { try ShuffleInput(unsortedIDs, groupedBy: .folder, checkCancellation: $0) },
+        { try ShuffleInput(unsortedGroups, groupedBy: .folder, checkCancellation: $0) },
+    ]
+    for (number, prepare) in preparations.enumerated() {
+        let all = Counter()
+        _ = try prepare { all.calls += 1 }
+        // Going through all items a few times takes fewer steps; only sorting
+        // compares each of them this often.
+        #expect(all.calls * CancellationCheck.interval > 8 * Int(count), "list \(number)")
+
+        let counter = Counter()
+        #expect(throws: Stopped.self, "list \(number)") {
+            try prepare {
+                counter.calls += 1
+                if counter.calls == 2 { throw Stopped() }
+            }
+        }
+    }
+}

@@ -40,7 +40,11 @@ public struct ShuffleInput: Sendable {
     ///   - missingItemIDs: Items whose file is missing. They have no picture to
     ///     show, so they follow at the end instead of taking a group's turns.
     /// - Throws: `ShuffleError.repeatedItem`, also for an item in both lists.
-    public init(ungrouped itemIDs: [Int64], missingItemIDs: [Int64] = []) throws(ShuffleError) {
+    public init(
+        ungrouped itemIDs: [Int64],
+        missingItemIDs: [Int64] = [],
+        checkCancellation: @escaping () throws -> Void = {}
+    ) throws {
         // One group with everything.
         let items = itemIDs.map { ShuffleItem(id: $0, group: .withoutValue) }
         let (sorted, starts) = try Self.sortedByGroup(items, missingItemIDs)
@@ -67,8 +71,9 @@ public struct ShuffleInput: Sendable {
         _ items: [ShuffleItem],
         groupedBy grouping: ShuffleGrouping,
         in tree: ShuffleFolderTree? = nil,
-        missingItemIDs: [Int64] = []
-    ) throws(ShuffleError) {
+        missingItemIDs: [Int64] = [],
+        checkCancellation: @escaping () throws -> Void = {}
+    ) throws {
         let (sorted, starts) = try Self.sortedByGroup(items, missingItemIDs)
         self.grouping = grouping
         itemIDs = sorted.map(\.id)
@@ -84,7 +89,7 @@ public struct ShuffleInput: Sendable {
         for start in starts.dropLast() {
             let item = sorted[start]
             guard let folder = tree.position(of: item.group.rawValue) else {
-                throw .itemInUnknownFolder(itemID: item.id, folderID: item.group.rawValue)
+                throw ShuffleError.itemInUnknownFolder(itemID: item.id, folderID: item.group.rawValue)
             }
             folderOfGroup.append(folder)
         }
