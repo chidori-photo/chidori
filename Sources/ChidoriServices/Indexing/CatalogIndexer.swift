@@ -179,14 +179,15 @@ public actor CatalogIndexer {
     }
 
     /// Reports the folders `run` is done with and those it has found.
-    private func reportFolders(finished: Int, found: Int, run: RunToken) {
+    private func reportFolders(finished: Int, found: Int, isResumed: Bool, run: RunToken) {
         guard currentRun == run else {
             return
         }
         progress = IndexProgress(
             finishedFolderCount: finished,
             foundFolderCount: found,
-            mediaCount: progress?.mediaCount ?? 0
+            mediaCount: progress?.mediaCount ?? 0,
+            isResumed: isResumed
         )
     }
 
@@ -198,7 +199,8 @@ public actor CatalogIndexer {
         self.progress = IndexProgress(
             finishedFolderCount: progress.finishedFolderCount,
             foundFolderCount: progress.foundFolderCount,
-            mediaCount: progress.mediaCount + drafts.count { $0.kind != .unsupported }
+            mediaCount: progress.mediaCount + drafts.count { $0.kind != .unsupported },
+            isResumed: progress.isResumed
         )
     }
 
@@ -297,6 +299,8 @@ public actor CatalogIndexer {
             return nil
         }
 
+        // Only a job that never ran is still queued.
+        let isResumed = active.status != .queued
         var worklist: [Folder] = []
         var seenFolderIDs: Set<Int64> = []
         var skippedFolderIDs: Set<Int64> = []
@@ -320,7 +324,12 @@ public actor CatalogIndexer {
             var nextFolderIndex = 0
             while nextFolderIndex < worklist.count {
                 try Task.checkCancellation()
-                reportFolders(finished: nextFolderIndex, found: worklist.count, run: run)
+                reportFolders(
+                    finished: nextFolderIndex,
+                    found: worklist.count,
+                    isResumed: isResumed,
+                    run: run
+                )
                 let folderID = worklist[nextFolderIndex].id
                 nextFolderIndex += 1
                 guard !skippedFolderIDs.contains(folderID) else {
@@ -392,7 +401,8 @@ public actor CatalogIndexer {
                 jobID: completed.id,
                 processedFolderCount: processedFolders,
                 indexedMediaCount: mediaCount,
-                photoAndVideoCount: progress?.mediaCount ?? 0
+                photoAndVideoCount: progress?.mediaCount ?? 0,
+                isResumed: isResumed
             )
         } catch {
             // After losing its token, this run's error no longer matters, and

@@ -55,4 +55,11 @@ private func openLibrary(in directory: URL, decoder: any ImageDecoder) async thr
     #expect(model.finishedIndexing == nil)
     #expect(model.indexProgress == nil)
     #expect(model.currentSnapshot?.coverage?.activeJob?.status == .interrupted)
+
+    decoder.setDelay(nil)
+    await model.resumeIndexing()
+    #expect(model.finishedIndexing?.isResumed == true)
+    // Both messages close with Escape, so an error replaces this one.
+    model.indexingError = .failed
+    #expect(model.finishedIndexing == nil)
 }

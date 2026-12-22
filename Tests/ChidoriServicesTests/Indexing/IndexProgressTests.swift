@@ -43,6 +43,7 @@ struct IndexProgressTests {
         #expect(report.processedFolderCount == 2)
         #expect(report.photoAndVideoCount == 4)
         #expect(report.indexedMediaCount == 5)
+        #expect(!report.isResumed)
         #expect(await indexer.progress == nil)
     }
 
@@ -77,6 +78,9 @@ struct IndexProgressTests {
         run.cancel()
         await #expect(throws: CancellationError.self) { try await run.value }
         #expect(await indexer.progress == nil)
+
+        stall.letNewReadsPass()
+        #expect(try await indexer.runNextJob()?.isResumed == true)
     }
 
     /// Storing a read file happens a moment after its read ended.

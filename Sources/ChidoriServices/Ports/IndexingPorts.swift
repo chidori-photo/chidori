@@ -82,16 +82,20 @@ public struct IndexingReport: Equatable, Sendable {
     public let indexedMediaCount: Int
     /// Only the photos and videos among them.
     public let photoAndVideoCount: Int
+    /// Whether an earlier run did part of the job. The numbers leave that out.
+    public let isResumed: Bool
 
     public init(
         jobID: Int64,
         processedFolderCount: Int,
         indexedMediaCount: Int,
-        photoAndVideoCount: Int
+        photoAndVideoCount: Int,
+        isResumed: Bool = false
     ) {
         self.jobID = jobID
         self.processedFolderCount = processedFolderCount
         self.indexedMediaCount = indexedMediaCount
         self.photoAndVideoCount = photoAndVideoCount
+        self.isResumed = isResumed
     }
 }

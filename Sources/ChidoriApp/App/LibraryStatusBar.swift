@@ -344,6 +344,22 @@ struct LibraryStatusDetails: View {
     }
 }
 
+#Preview("Status bar: indexing is done") {
+    let model = PreviewFixtures.makeModel()
+    model.finishedIndexing = IndexingReport(
+        jobID: 1,
+        processedFolderCount: 40,
+        indexedMediaCount: 52_400,
+        photoAndVideoCount: 52_310
+    )
+    return LibraryStatusBar(
+        model: model,
+        snapshot: PreviewFixtures.snapshot(),
+        error: nil
+    )
+    .frame(width: 720)
+}
+
 #Preview("Status details with problems") {
     let model = PreviewFixtures.makeFailedFoldersModel(
         nameConflicts: PreviewFixtures.nameConflicts()
