@@ -9,7 +9,7 @@ extension CatalogDatabase {
     /// this number once this build has opened it.
     ///
     /// Migrations are numbered from 1 without gaps, so it is how many there are.
-    public static var catalogNumber: Int { 0 }
+    public static var catalogNumber: Int { migrator.migrations.count }
 
     /// Schema migrations in order. GRDB records each migration identifier in
     /// its own table, so only new migrations run on an existing catalog.

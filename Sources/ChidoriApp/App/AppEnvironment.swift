@@ -244,6 +244,10 @@ struct AppEnvironment: Sendable {
         )
     }
 
+    /// The number of the newest catalog change this build knows, for the About
+    /// window. It comes from the migrations and doesn't open a catalog.
+    static var catalogNumber: Int { CatalogDatabase.catalogNumber }
+
     /// Opens the catalog and thumbnail cache that belong to this kind of build.
     static func openDefault(
         build: AppBuild = .current,
