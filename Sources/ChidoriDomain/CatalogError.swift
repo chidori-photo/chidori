@@ -25,6 +25,9 @@ public enum CatalogError: Error, Equatable, Sendable {
     case indexScopeIncomplete
     /// The persistence adapter failed to read or write the catalog.
     case storageFailure
+    /// The catalog has migrations this build doesn't know, usually because a
+    /// newer version of chidori made them.
+    case unknownMigrations
     /// A stored row violates the domain's canonical encoding or value rules.
     case invalidStoredData
     /// Technical metadata has an out-of-range dimension, duration or codec.

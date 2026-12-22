@@ -30,7 +30,7 @@ Three numbers as in Semantic Versioning, but measured by the roadmap, because th
 
 ### Catalogs
 
-- **Only an installed release opens the real catalog**, thumbnail cache and settings. Every other build, including `just run`, uses its own ("Chidori Dev"). The release build has to identify itself, so a build that doesn't can't open the real catalog by mistake.
+- **Only an installed release opens the real catalog**, thumbnail cache and settings. Every other build, including `just run`, uses its own ("Chidori Dev"). The release build has to identify itself, so a build that doesn't can't open the real catalog by mistake. It does so with the bundle identifier `io.github.chidori-photo.chidori`, which only `just release` sets (`AppBuild.releaseBundleIdentifier`).
 - **The app refuses to open a catalog with changes it doesn't know**, usually because a newer version made them, and says so. It leaves the file unchanged. Every release has this check, so it comes before the first one ([#163](https://github.com/chidori-photo/chidori/issues/163)).
 - **The first release starts with a new catalog.** The existing one was changed by development builds. Check it for color labels, then delete it.
 
