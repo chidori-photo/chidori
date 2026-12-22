@@ -85,6 +85,7 @@ extension CatalogIndexer {
             existingChildrenByKey[child.path.canonicalKey] = child
         }
         var seenDirectoryKeys: Set<String> = []
+        var addedSubfolders = 0
         for entry in sortedEntries {
             try Task.checkCancellation()
             guard entry.kind == .directory,
@@ -114,6 +115,7 @@ extension CatalogIndexer {
                     path: childPath,
                     indexState: .notIndexed
                 )
+                addedSubfolders += 1
             }
         }
 
@@ -378,7 +380,7 @@ extension CatalogIndexer {
             updatedItemCount: updated,
             newlyMissingItemCount: newlyMissingIDs.count - adoptedNewlyMissing,
             adoptedRenameMoveCount: adopted,
-            addedSubfolderCount: 0
+            addedSubfolderCount: addedSubfolders
         )
     }
 
