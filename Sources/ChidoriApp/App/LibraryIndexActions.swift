@@ -1,3 +1,4 @@
+import SwiftUI
 import ChidoriDomain
 
 /// One way to start index work while no index job is active.
@@ -10,23 +11,109 @@ enum LibraryIndexAction: Hashable {
 }
 
 /// Which index actions the window offers, and which one it suggests.
+///
+/// The library is indexed in groups of folders (decision 0015), so choosing
+/// folders is suggested until nothing is left to choose.
 struct LibraryIndexActions: Equatable {
     let primary: LibraryIndexAction
     let more: [LibraryIndexAction]
 
     init(coverage: IndexCoverage) {
-        primary = .indexEverything
-        more = [.chooseFolders]
+        let hasRemaining = coverage.notIndexedFolderCount + coverage.staleFolderCount > 0
+        switch (coverage.indexedFolderCount > 0, hasRemaining) {
+        case (false, _):
+            primary = .chooseFolders
+            more = [.indexEverything]
+        case (true, true):
+            primary = .chooseFolders
+            more = [.checkForChanges, .indexRemaining, .reindexEverything]
+        case (true, false):
+            primary = .checkForChanges
+            more = [.chooseFolders, .reindexEverything]
+        }
     }
 }
 
 extension LibraryIndexAction {
+    /// The button or menu title. "…" means that something else opens first.
     var title: String {
-        ""
+        switch self {
+        case .chooseFolders:
+            return "Choose Folders…"
+        case .indexRemaining:
+            return "Index Remaining…"
+        case .indexEverything:
+            return "Index Everything…"
+        case .reindexEverything:
+            return "Reindex Everything…"
+        case .checkForChanges:
+            return "Check for Changes"
+        }
+    }
+
+    var accessibilityHint: String {
+        switch self {
+        case .chooseFolders:
+            return "Choose one or more folders inside the root folder to index."
+        case .indexRemaining:
+            return "Indexes only folders that are not indexed or are stale."
+        case .indexEverything:
+            return "Indexes the whole root folder and its subfolders."
+        case .reindexEverything:
+            return "Indexes every folder in the root folder again."
+        case .checkForChanges:
+            return "Rescans indexed folders for files added, changed, renamed or removed outside chidori."
+        }
     }
 
     /// Whether to ask first, because the action may read the whole library.
+    /// Index Remaining does while the root folder itself isn't indexed.
     var needsConfirmation: Bool {
-        false
+        switch self {
+        case .indexRemaining, .indexEverything, .reindexEverything:
+            return true
+        case .chooseFolders, .checkForChanges:
+            return false
+        }
+    }
+
+    @MainActor
+    func perform(on model: AppModel) async {
+        switch self {
+        case .chooseFolders:
+            await model.chooseFoldersToIndex()
+        case .indexRemaining:
+            await model.indexRemaining()
+        case .indexEverything, .reindexEverything:
+            await model.indexEverything()
+        case .checkForChanges:
+            await model.rescanIndexedFolders(policy: .scheduled)
+        }
+    }
+}
+
+extension View {
+    /// Asks before running an action that may read the whole library.
+    ///
+    /// Set `action` to ask. The dialog sets it back to nil when it closes.
+    func confirmsWholeLibrary(
+        _ action: Binding<LibraryIndexAction?>,
+        model: AppModel
+    ) -> some View {
+        confirmationDialog(
+            "Index the whole library?",
+            // The dialog wants a Bool; showing it means there is an action.
+            isPresented: Binding(
+                get: { action.wrappedValue != nil },
+                set: { if !$0 { action.wrappedValue = nil } }
+            ),
+            presenting: action.wrappedValue
+        ) { action in
+            Button("Start Indexing") {
+                Task { await action.perform(on: model) }
+            }
+        } message: { _ in
+            Text(LibrarySummaryText.wholeLibraryWarning)
+        }
     }
 }

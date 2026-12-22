@@ -67,6 +67,7 @@ struct LibraryFolderListView: View {
 struct FolderContentsView: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
+    @State private var actionToConfirm: LibraryIndexAction?
 
     private var volumeAvailable: Bool {
         snapshot.volumeStatus?.availability != .unavailable
@@ -101,7 +102,7 @@ struct FolderContentsView: View {
                     header(contents)
                     Divider()
                     partialCoverageBanner
-                    stateNotice(contents.folder.indexState)
+                    stateNotice(contents.folder)
                     activeJobNotice(for: contents.folder.indexState)
                     if contents.folder.indexState != .notIndexed {
                         itemList(contents)
@@ -213,13 +214,19 @@ struct FolderContentsView: View {
             )
             FolderSortMenu(model: model)
             if contents.folder.indexState != .indexing {
-                let actionTitle = contents.folder.indexState == .notIndexed
-                    ? "Index Folder"
-                    : "Reindex Folder"
-                Button(actionTitle) {
-                    Task { await model.indexFolder(contents.folder.id) }
+                let isNew = contents.folder.indexState == .notIndexed
+                // The root folder has no parent. Indexing it reads everything.
+                let isRoot = contents.folder.parentID == nil
+                let actionTitle = isNew ? "Index Folder" : "Reindex Folder"
+                Button(isRoot ? "\(actionTitle)…" : actionTitle) {
+                    if isRoot {
+                        actionToConfirm = isNew ? .indexEverything : .reindexEverything
+                    } else {
+                        Task { await model.indexFolder(contents.folder.id) }
+                    }
                 }
                 .disabled(actionsDisabled)
+                .confirmsWholeLibrary($actionToConfirm, model: model)
                 .accessibilityLabel("\(actionTitle) \(contents.folder.displayName)")
                 .accessibilityHint(
                     contents.folder.indexState == .notIndexed
@@ -246,14 +253,12 @@ struct FolderContentsView: View {
     }
 
     @ViewBuilder
-    private func stateNotice(_ state: IndexState) -> some View {
-        switch state {
+    private func stateNotice(_ folder: Folder) -> some View {
+        switch folder.indexState {
         case .notIndexed:
-            Text("Not indexed. Its contents aren't shown as an empty folder until you index it.")
+            Text(LibrarySummaryText.notIndexedText(isRoot: folder.parentID == nil))
                 .font(.callout)
-                .foregroundStyle(.secondary)
                 .padding(16)
-                .accessibilityLabel("Not indexed. Its contents aren't shown as an empty folder until you index it.")
         case .stale:
             Text("Stale. Cataloged items are shown, but the folder may have external changes. Index it again to refresh.")
                 .font(.callout)

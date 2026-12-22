@@ -4,18 +4,35 @@ import AppKit
 @MainActor
 protocol FolderPicker {
     func chooseFolder() -> URL?
+    /// Asks for folders to index, starting in the root folder.
     func chooseFolders(inside root: URL) -> [URL]
 }
 
 /// Where a folder is compared to the root folder.
+///
+/// It only compares the paths, so it never waits for the NAS. Indexing checks
+/// the chosen folders again, including their volume (`ChooseIndexSubtrees`).
 enum IndexFolderPosition: Equatable {
     case inside
     case root
+    /// The root folder is somewhere inside this folder.
     case above
     case outside
 
     init(of url: URL, root: URL) {
-        self = .inside
+        let folder = url.pathComponents
+        let root = root.pathComponents
+        // `zip` stops at the end of the shorter path.
+        let sharesPath = zip(folder, root).allSatisfy {
+            $0.compare($1, options: .caseInsensitive) == .orderedSame
+        }
+        if !sharesPath {
+            self = .outside
+        } else if folder.count > root.count {
+            self = .inside
+        } else {
+            self = folder.count == root.count ? .root : .above
+        }
     }
 }
 
@@ -41,8 +58,50 @@ struct OpenPanelFolderPicker: FolderPicker {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.canCreateDirectories = false
+        panel.directoryURL = root
         panel.prompt = "Choose Folders"
-        panel.message = "Choose one or more folders inside the root folder to index first."
-        return panel.runModal() == .OK ? panel.urls : []
+        panel.message = "Choose one or more folders in “\(root.lastPathComponent)” to index. Their subfolders are included."
+        // The panel doesn't keep its delegate alive, so do it here until the
+        // panel closes.
+        let delegate = IndexFolderPanelDelegate(root: root)
+        panel.delegate = delegate
+        return withExtendedLifetime(delegate) {
+            panel.runModal() == .OK ? panel.urls : []
+        }
+    }
+}
+
+/// Keeps the picker's choice inside the root folder.
+@MainActor
+private final class IndexFolderPanelDelegate: NSObject, NSOpenSavePanelDelegate {
+    private let root: URL
+
+    init(root: URL) {
+        self.root = root
+    }
+
+    /// Dims folders that can't be chosen. Folders above the root folder stay
+    /// enabled, because they lead back to it.
+    func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
+        IndexFolderPosition(of: url, root: root) != .outside
+    }
+
+    /// Runs when the user confirms. Throwing shows the message on the panel and
+    /// keeps it open.
+    func panel(_ sender: Any, validate url: URL) throws {
+        let problem: AppModel.IndexingActionError
+        switch IndexFolderPosition(of: url, root: root) {
+        case .inside:
+            return
+        case .root:
+            problem = .invalidSelection
+        case .above, .outside:
+            problem = .notUnderRoot
+        }
+        throw NSError(
+            domain: "chidori.folder-picker",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: problem.userMessage]
+        )
     }
 }
