@@ -46,23 +46,13 @@ public final class AppModel {
         }
     }
     var rescanError: RescanActionError?
+    /// All known folders. Kept as built, because SwiftUI can update the sidebar
+    /// at any time, for example on every folder click.
+    var folderList = FolderList()
     /// All known folders, parent first.
-    ///
-    /// `didSet` runs after every assignment, so the tree below can't get out
-    /// of step with the rows. Reloads often deliver equal rows; those keep
-    /// the tree they already have.
-    var folderRows: [LibraryFolderRow] = [] {
-        didSet {
-            guard folderRows != oldValue else {
-                return
-            }
-            folderNodes = LibraryFolderOutline.nodes(from: folderRows)
-        }
-    }
-    /// The folder tree shown in the sidebar, kept because SwiftUI can update
-    /// the sidebar at any time, for example on every folder click. Building
-    /// tens of thousands of nodes each time would drop frames.
-    private(set) var folderNodes: [OutlineNodeSnapshot<Int64>] = []
+    var folderRows: [LibraryFolderRow] { folderList.rows }
+    /// The folder tree shown in the sidebar.
+    var folderNodes: [OutlineNodeSnapshot<Int64>] { folderList.nodes }
     var selectedFolderID: Int64?
     var folderContents: OpenFolderContents? {
         didSet {
@@ -108,6 +98,9 @@ public final class AppModel {
     let openEnvironment: Opener
     let folderPicker: any FolderPicker
     let pollInterval: Duration
+    /// How long the folder list may lag behind the progress counts while a job
+    /// runs. Reading all folders takes much longer than counting them.
+    let folderListInterval: Duration
     let scheduledRescanInterval: Duration
     let scheduledRescanRetryInterval: Duration
     let scheduledRescansEnabled: Bool
@@ -133,6 +126,10 @@ public final class AppModel {
     @ObservationIgnored var loadGeneration = 0
     @ObservationIgnored var selectionGeneration = 0
     @ObservationIgnored var currentSnapshot: LibrarySnapshot?
+    /// The snapshot that was read together with `folderList`. While a job runs,
+    /// it can be older than `currentSnapshot`.
+    @ObservationIgnored var folderListSnapshot: LibrarySnapshot?
+    @ObservationIgnored var folderListReadAt = ContinuousClock.now
     @ObservationIgnored var pendingFolderOpenRescanID: Int64?
     @ObservationIgnored var scheduledRescanAttempts = 0
     @ObservationIgnored var thumbnailTasks: [Int64: Task<Void, Never>] = [:]
@@ -183,6 +180,7 @@ public final class AppModel {
         openEnvironment: Opener? = nil,
         folderPicker: any FolderPicker = OpenPanelFolderPicker(),
         pollInterval: Duration = .milliseconds(400),
+        folderListInterval: Duration = .seconds(5),
         scheduledRescanInterval: Duration = .seconds(24 * 60 * 60),
         scheduledRescanRetryInterval: Duration = .seconds(60),
         scheduledRescansEnabled: Bool = true,
@@ -204,6 +202,7 @@ public final class AppModel {
         }
         self.folderPicker = folderPicker
         self.pollInterval = pollInterval
+        self.folderListInterval = folderListInterval
         self.scheduledRescanInterval = scheduledRescanInterval
         self.scheduledRescanRetryInterval = scheduledRescanRetryInterval
         self.scheduledRescansEnabled = scheduledRescansEnabled

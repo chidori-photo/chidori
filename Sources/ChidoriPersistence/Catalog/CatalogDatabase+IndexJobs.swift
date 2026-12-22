@@ -9,6 +9,10 @@ extension CatalogDatabase {
     private static let indexJobColumns = "id, scope_kind, status, is_automatic"
 
     /// Returns the single active (queued, running or interrupted) index job.
+    ///
+    /// The app asks for it several times per second while a job runs. So this
+    /// reads only the job, the IDs of its folders and the root folder's ID, and
+    /// not the folder tree. The writes that change a job check the whole tree.
     public func activeIndexJob() throws -> IndexJob? {
         do {
             return try dbQueue.read { try Self.fetchActiveIndexJob($0) }
@@ -19,8 +23,12 @@ extension CatalogDatabase {
         }
     }
 
-    /// Reads the active job inside an existing transaction.
-    private static func fetchActiveIndexJob(_ db: Database) throws -> IndexJob? {
+    /// Reads the active job inside an existing transaction. A write that changes
+    /// the job also checks the folder tree.
+    private static func fetchActiveIndexJob(
+        _ db: Database,
+        isChanging: Bool = false
+    ) throws -> IndexJob? {
         let rows = try Row.fetchAll(
             db,
             sql: """
@@ -33,10 +41,13 @@ extension CatalogDatabase {
         guard rows.count <= 1 else {
             throw CatalogError.invalidStoredData
         }
-        return try rows.first.map { try decodeIndexJob(db, row: $0) }
+        return try rows.first.map { row in
+            try isChanging ? decodeValidatedIndexJob(db, row: row) : decodeIndexJob(db, row: row)
+        }
     }
 
-    /// Decodes one `index_jobs` row and reconstructs its explicit scope.
+    /// Decodes one `index_jobs` row and reconstructs its explicit scope. The
+    /// folders it refers to must exist, but the folder tree isn't checked.
     private static func decodeIndexJob(_ db: Database, row: Row) throws -> IndexJob {
         let id: Int64 = row["id"]
         let scopeKind: String = row["scope_kind"]
@@ -45,48 +56,54 @@ extension CatalogDatabase {
         guard id > 0, let status = IndexJobStatus(rawValue: statusRaw) else {
             throw CatalogError.invalidStoredData
         }
+        // `LEFT JOIN` keeps a job folder that isn't in `folders`, with NULL as
+        // its ID, which `Int64?` turns into nil.
+        let folderIDs = try Int64?.fetchAll(
+            db,
+            sql: """
+                SELECT folders.id
+                FROM index_job_folders LEFT JOIN folders ON folders.id = index_job_folders.folder_id
+                WHERE index_job_folders.job_id = ?
+                """,
+            arguments: [id]
+        )
+        let knownIDs = folderIDs.compactMap { $0 }
+        guard knownIDs.count == folderIDs.count,
+              // Every job belongs to the catalog's only root folder.
+              let rootID = try Int64.fetchOne(db, sql: "SELECT id FROM folders WHERE parent_id IS NULL")
+        else {
+            throw CatalogError.invalidStoredData
+        }
         let scope: IndexScope
         switch scopeKind {
         case "everything":
-            let count = try Int.fetchOne(
-                db,
-                sql: "SELECT COUNT(*) FROM index_job_folders WHERE job_id = ?",
-                arguments: [id]
-            ) ?? 0
-            guard count == 0 else {
+            guard knownIDs.isEmpty else {
                 throw CatalogError.invalidStoredData
             }
             scope = .everything
         case "folders":
-            let folderIDs = try Int64.fetchAll(
-                db,
-                sql: """
-                    SELECT folder_id FROM index_job_folders
-                    WHERE job_id = ? ORDER BY folder_id
-                    """,
-                arguments: [id]
-            )
             do {
-                scope = try IndexScope.folders(folderIDs)
+                scope = try IndexScope.folders(knownIDs)
             } catch {
                 throw CatalogError.invalidStoredData
             }
         default:
             throw CatalogError.invalidStoredData
         }
-        // Stored job folder references must resolve within the validated root
-        // tree; corruption is reported as invalid stored data, not caller input.
-        let folders = try Self.fetchFolders(db)
-        // Every job belongs to the catalog's only root folder.
-        guard let rootID = folders.first(where: { $0.parentID == nil })?.id else {
-            throw CatalogError.invalidStoredData
-        }
+        return IndexJob(id: id, rootID: rootID, scope: scope, status: status, isAutomatic: isAutomatic)
+    }
+
+    /// Decodes a job that is about to change, and checks that its scope resolves
+    /// within a valid folder tree. Corruption is reported as invalid stored
+    /// data, not as the caller's mistake.
+    private static func decodeValidatedIndexJob(_ db: Database, row: Row) throws -> IndexJob {
+        let job = try decodeIndexJob(db, row: row)
         do {
-            _ = try scope.coveredFolderIDs(rootID: rootID, folders: folders)
+            _ = try job.scope.coveredFolderIDs(rootID: job.rootID, folders: try fetchFolders(db))
         } catch {
             throw CatalogError.invalidStoredData
         }
-        return IndexJob(id: id, rootID: rootID, scope: scope, status: status, isAutomatic: isAutomatic)
+        return job
     }
 
     /// Applies a domain-planned scope and queues its job in one transaction.
@@ -313,7 +330,7 @@ extension CatalogDatabase {
     public func discardAutomaticIndexJob() throws -> Bool {
         do {
             return try dbQueue.write { db in
-                guard let job = try Self.fetchActiveIndexJob(db), job.canBeReplaced else {
+                guard let job = try Self.fetchActiveIndexJob(db, isChanging: true), job.canBeReplaced else {
                     return false
                 }
                 try Self.deleteIndexJob(db, job, isAbandoned: false)
@@ -345,7 +362,7 @@ extension CatalogDatabase {
                 guard let row = rows.first else {
                     return nil
                 }
-                var job = try Self.decodeIndexJob(db, row: row)
+                var job = try Self.decodeValidatedIndexJob(db, row: row)
                 let folders = try Self.fetchFolders(db)
                 let resumed = try job.folderIDsToResume(in: folders)
                 for folder in folders where resumed.contains(folder.id) {
@@ -388,7 +405,7 @@ extension CatalogDatabase {
                 guard let row = rows.first else {
                     return nil
                 }
-                var job = try Self.decodeIndexJob(db, row: row)
+                var job = try Self.decodeValidatedIndexJob(db, row: row)
                 try Self.stopIndexingFolders(db, of: job, isAbandoned: false)
                 try job.transitionStatus(to: .interrupted)
                 try db.execute(
@@ -409,7 +426,7 @@ extension CatalogDatabase {
     public func abandonActiveIndexJob() throws -> IndexJob? {
         do {
             return try dbQueue.write { db in
-                guard let job = try Self.fetchActiveIndexJob(db) else {
+                guard let job = try Self.fetchActiveIndexJob(db, isChanging: true) else {
                     return nil
                 }
                 guard job.status.canBeAbandoned else {
@@ -463,7 +480,7 @@ extension CatalogDatabase {
                 guard let row = rows.first else {
                     return nil
                 }
-                var job = try Self.decodeIndexJob(db, row: row)
+                var job = try Self.decodeValidatedIndexJob(db, row: row)
                 let folders = try Self.fetchFolders(db)
                 let covered = try job.coveredFolderIDs(in: folders)
                 var states: [Int64: IndexState] = [:]
