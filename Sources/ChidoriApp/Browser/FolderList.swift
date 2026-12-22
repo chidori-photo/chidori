@@ -11,6 +11,7 @@ final class FolderList: Sendable {
     /// Parent first.
     let rows: [LibraryFolderRow]
     let nodes: [OutlineNodeSnapshot<Int64>]
+    /// How much inside each folder is indexed.
     let marks: FolderTreeMarks
 
     /// Pass the list that is shown now as `previous`. The parts of its tree that

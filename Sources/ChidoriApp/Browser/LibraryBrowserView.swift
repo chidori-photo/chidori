@@ -179,7 +179,7 @@ struct FolderContentsView: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 folderTitle(contents)
-                folderState(contents.folder)
+                folderState
                 folderMenus(contents.folder)
                 indexButton(contents)
             }
@@ -189,7 +189,7 @@ struct FolderContentsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     folderTitle(contents)
-                    folderState(contents.folder)
+                    folderState
                     indexButton(contents)
                 }
                 HStack(spacing: 8) {
@@ -225,15 +225,16 @@ struct FolderContentsView: View {
         .help(folder.path.displayPath)
     }
 
-    private func folderState(_ folder: Folder) -> some View {
-        Text(LibrarySummaryText.folderStateText(folder))
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            // The name and path give way first.
-            .layoutPriority(1)
-            .accessibilityLabel(
-                "Folder state: \(LibrarySummaryText.folderStateText(folder))"
-            )
+    @ViewBuilder
+    private var folderState: some View {
+        if let mark = model.openFolderMark {
+            Text(mark.text)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                // The name and path give way first.
+                .layoutPriority(1)
+                .accessibilityLabel("Folder state: \(mark.text)")
+        }
     }
 
     /// `@ViewBuilder` returns both menus as separate views, which the `HStack`

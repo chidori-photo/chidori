@@ -29,7 +29,7 @@ Feature: Browse partial indexed results
   Scenario: A stale folder keeps its items but explains they may be out of date
     Given an indexed folder became stale when indexing was paused
     When the user views that folder
-    Then it is labeled Stale
+    Then it says that it may have changed
     And its cataloged items remain visible
     And an action offers to index the folder again
 

@@ -3,7 +3,10 @@ import Foundation
 
 
 /// A small symbol before a node's title, with the words that explain it.
-struct OutlineMark: Hashable, Sendable {
+///
+/// It is a class so that thousands of nodes can share one, and comparing two of
+/// them usually only compares where they are in memory (`===`).
+final class OutlineMark: Equatable, Sendable {
     enum Shape: Hashable, Sendable {
         /// The name of an SF Symbol, one of the system's icons.
         case symbol(String)
@@ -13,6 +16,15 @@ struct OutlineMark: Hashable, Sendable {
 
     let shape: Shape
     let text: String
+
+    init(shape: Shape, text: String) {
+        self.shape = shape
+        self.text = text
+    }
+
+    static func == (first: OutlineMark, second: OutlineMark) -> Bool {
+        first === second || (first.shape == second.shape && first.text == second.text)
+    }
 }
 
 /// One presentation node in a shared outline tree.
@@ -46,12 +58,13 @@ struct OutlineNodeSnapshot<ID: Hashable & Sendable>: Equatable {
         self.children = children
     }
 
-    /// Plain VoiceOver text for one row: title plus optional state/detail.
+    /// Plain VoiceOver text for one row: title plus optional mark and detail.
     var accessibilityLabel: String {
-        guard let detail, !detail.isEmpty else {
-            return title
-        }
-        return "\(title), \(detail)"
+        Self.accessibilityLabel(of: [title, mark?.text, detail])
+    }
+
+    static func accessibilityLabel(of parts: [String?]) -> String {
+        parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 
@@ -134,6 +147,7 @@ extension OutlineNodeSnapshot {
             let node = OutlineNodeSnapshot(
                 id: row.id,
                 title: row.title,
+                mark: row.mark,
                 detail: row.detail,
                 mayHaveChildren: row.mayHaveChildren,
                 children: children

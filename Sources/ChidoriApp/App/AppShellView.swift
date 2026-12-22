@@ -331,26 +331,6 @@ enum LibrarySummaryText {
         }
     }
 
-    static func folderStateText(_ folder: Folder) -> String {
-        if folder.isMissing {
-            return "Missing"
-        }
-        return folder.failure == nil ? folderStateText(folder.indexState) : "Couldn't be read"
-    }
-
-    static func folderStateText(_ state: IndexState) -> String {
-        switch state {
-        case .notIndexed:
-            return "Not indexed"
-        case .indexing:
-            return "Indexing"
-        case .indexed:
-            return "Indexed"
-        case .stale:
-            return "Stale"
-        }
-    }
-
     static func mediaItemText(_ item: MediaItem) -> String {
         if item.isMissing {
             return "Missing"
