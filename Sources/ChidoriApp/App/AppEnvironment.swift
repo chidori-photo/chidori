@@ -148,6 +148,8 @@ struct AppEnvironment: Sendable {
         folderPageSize: Int = 512,
         mediaItemFileProbe: any MediaItemFileProbing = LocalMediaItemFileProbe(),
         mediaItemActionPerformer: any MediaItemActionPerforming = SystemMediaItemActionPerformer(),
+        backsUpCatalog: Bool = false,
+        catalogBackupHistory: any CatalogBackupHistoryStore = EphemeralCatalogBackupHistoryStore(),
         fileManager: FileManager = .default
     ) throws -> AppEnvironment {
         let directory = databaseURL.deletingLastPathComponent()
@@ -169,12 +171,13 @@ struct AppEnvironment: Sendable {
             throw AppStartupError.catalogOpenFailed
         }
 
+        let connection = connection ?? SystemVolumeConnection(mountResolver: mountResolver)
         let indexer = CatalogIndexer(
             store: database,
             writer: database,
             fileSystem: fileSystem,
             decoder: decoder,
-            connection: connection ?? SystemVolumeConnection(mountResolver: mountResolver),
+            connection: connection,
             contentHasher: contentHasher,
             clock: clock,
             randomSeed: randomSeed,
@@ -240,7 +243,17 @@ struct AppEnvironment: Sendable {
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
                 store: database,
                 mountResolver: mountResolver
-            )
+            ),
+            catalogBackups: backsUpCatalog
+                ? CatalogBackups(
+                    store: database,
+                    copier: database,
+                    files: SystemBackupFileStore(),
+                    connection: connection,
+                    history: catalogBackupHistory,
+                    clock: clock
+                )
+                : nil
         )
     }
 
@@ -249,9 +262,11 @@ struct AppEnvironment: Sendable {
     static var catalogNumber: Int { CatalogDatabase.catalogNumber }
 
     /// Opens the catalog and thumbnail cache that belong to this kind of build.
+    /// Only the release backs up its catalog.
     static func openDefault(
         build: AppBuild = .current,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore,
+        catalogBackupHistory: any CatalogBackupHistoryStore = EphemeralCatalogBackupHistoryStore(),
         fileManager: FileManager = .default
     ) throws -> AppEnvironment {
         try open(
@@ -261,6 +276,8 @@ struct AppEnvironment: Sendable {
                 fileManager: fileManager
             ),
             thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
+            backsUpCatalog: build.backsUpCatalog,
+            catalogBackupHistory: catalogBackupHistory,
             fileManager: fileManager
         )
     }

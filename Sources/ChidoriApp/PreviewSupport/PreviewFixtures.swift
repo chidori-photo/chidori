@@ -54,6 +54,12 @@ enum PreviewFixtures {
         case missingFolder
     }
 
+    static let overdueCatalogBackupStatus = CatalogBackupStatus(
+        lastBackup: Date(timeIntervalSince1970: 1_700_000_000),
+        isOverdue: true,
+        failure: .notConnected
+    )
+
     // MARK: - Models
 
     /// Creates an in-memory preview model with synthetic folders, items and

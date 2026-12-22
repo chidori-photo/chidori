@@ -284,6 +284,11 @@ struct LibraryStatusBar: View {
            !(error == .volumeUnavailable && volume == .unavailable) {
             StatusMessage(text: error.userMessage) {}
         }
+        if let notice = model.catalogBackupNotice {
+            StatusMessage(text: notice) {
+                CatalogBackupButton(model: model)
+            }
+        }
     }
 }
 
@@ -357,6 +362,17 @@ struct LibraryStatusDetails: View {
         indexedMediaCount: 52_400,
         photoAndVideoCount: 52_310
     )
+    return LibraryStatusBar(
+        model: model,
+        snapshot: PreviewFixtures.snapshot(),
+        error: nil
+    )
+    .frame(width: 720)
+}
+
+#Preview("Status bar: no backup for days") {
+    let model = PreviewFixtures.makeModel()
+    model.catalogBackupStatus = PreviewFixtures.overdueCatalogBackupStatus
     return LibraryStatusBar(
         model: model,
         snapshot: PreviewFixtures.snapshot(),

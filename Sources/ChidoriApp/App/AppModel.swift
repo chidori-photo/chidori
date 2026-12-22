@@ -176,7 +176,8 @@ public final class AppModel {
         self.init(
             thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore(),
             sortPreferenceStore: FolderSortPreferenceStore(),
-            browserStateStore: BrowserStateStore()
+            browserStateStore: BrowserStateStore(),
+            catalogBackupHistory: UserDefaultsCatalogBackupHistoryStore()
         )
     }
 
@@ -204,12 +205,14 @@ public final class AppModel {
         },
         browserStateStore: BrowserStateStore? = nil,
         browserStateSaveDelay: Duration = .milliseconds(350),
+        catalogBackupHistory: any CatalogBackupHistoryStore = EphemeralCatalogBackupHistoryStore(),
         catalogBackupLaunchDelay: Duration = .seconds(60),
         catalogBackupCheckInterval: Duration = .seconds(5 * 60)
     ) {
         self.openEnvironment = openEnvironment ?? {
             try AppEnvironment.openDefault(
-                thumbnailCacheSettingsStore: thumbnailCacheSettingsStore
+                thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
+                catalogBackupHistory: catalogBackupHistory
             )
         }
         self.folderPicker = folderPicker

@@ -15,9 +15,18 @@ struct UserDefaultsCatalogBackupHistoryStore: CatalogBackupHistoryStore, @unchec
         self.defaults = defaults
     }
 
-    // Not implemented yet.
-    func load() -> CatalogBackupHistory { CatalogBackupHistory() }
-    func save(_ history: CatalogBackupHistory) {}
+    func load() -> CatalogBackupHistory {
+        CatalogBackupHistory(
+            lastBackup: defaults.object(forKey: Self.lastBackupKey) as? Date,
+            firstUse: defaults.object(forKey: Self.firstUseKey) as? Date
+        )
+    }
+
+    func save(_ history: CatalogBackupHistory) {
+        // Setting nil removes the value.
+        defaults.set(history.lastBackup, forKey: Self.lastBackupKey)
+        defaults.set(history.firstUse, forKey: Self.firstUseKey)
+    }
 }
 
 /// Keeps the backup history in memory, for tests and previews.
