@@ -21,11 +21,14 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     private var lookupErrors: [String: FileSystemError] = [:]
     private var isConnected = true
     private var lookedUp: [String] = []
+    private var listed: [String] = []
     private var afterListing: (@Sendable (String) -> Void)?
     private var beforeLookup: (@Sendable (String) -> Void)?
 
     /// Every name looked up so far.
     var lookups: [String] { lock.withLock { lookedUp } }
+    /// Every folder listed so far, also if that failed.
+    var listings: [String] { lock.withLock { listed } }
 
     // MARK: - Changing files
 
@@ -100,6 +103,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
 
     func listDirectory(atPath path: String) throws -> [FileEntry] {
         let folder = relative(path)
+        lock.withLock { listed.append(folder) }
         defer { lock.withLock { afterListing }?(folder) }
         if let error = lock.withLock({ listingErrors[folder] }) {
             throw error

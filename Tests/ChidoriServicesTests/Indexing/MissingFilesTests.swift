@@ -1,5 +1,6 @@
 // Covers index jobs and rescans in
-// features/indexing/missing-files-and-folders.feature.
+// features/indexing/missing-files-and-folders.feature, and stale folders in
+// features/app/scheduled-rescans.feature.
 import Testing
 import ChidoriDomain
 @testable import ChidoriServices
@@ -29,7 +30,7 @@ private struct Library {
     let indexer: CatalogIndexer
     var database: CatalogDatabase { catalog.database }
 
-    init() throws {
+    init(maxReads: Int = 1) throws {
         catalog = try makeCatalog()
         let timeLimit = timeLimit
         indexer = makeIndexer(
@@ -39,7 +40,7 @@ private struct Library {
             connection: nas,
             contentHasher: nas,
             clock: clock,
-            reader: NASReader(maxReads: 1, maxThreads: 64) { timeLimit.schedule($0) }
+            reader: NASReader(maxReads: maxReads, maxThreads: 64) { timeLimit.schedule($0) }
         )
         nas.addFolders("Library/Other")
         for number in 1...30 {
@@ -59,6 +60,19 @@ private struct Library {
         try await indexer.rescanMissingFolders(policy: policy)
         for folder in indexed where try database.folder(id: folder.id)?.indexState == .indexed {
             _ = try await indexer.rescanFolder(folder.id, policy: policy)
+        }
+    }
+
+    /// Adds folders with one photo each, indexes everything, and then has the
+    /// catalog show the folders as missing although they are there.
+    func indexAndMarkMissing(_ paths: String...) async throws {
+        for path in paths {
+            nas.addFolders(path)
+            nas.addFile(path + "/a.jpg")
+        }
+        try await indexEverything()
+        for path in paths {
+            _ = try database.markFolderMissing(folderID: folder(path).id)
         }
     }
 
@@ -676,22 +690,181 @@ struct MissingFilesTests {
     @Test func returnedFolderThatFailsDoesNotHoldUpTheOthers() async throws {
         let library = try Library()
         let nas = library.nas
-        nas.addFolders("Library/A", "Library/B", "Library/C")
-        for name in ["A", "B", "C"] {
-            nas.addFile("Library/\(name)/a.jpg")
-        }
-        try await library.indexEverything()
-        for name in ["A", "B", "C"] {
-            _ = try library.database.markFolderMissing(folderID: library.folder("Library/" + name).id)
-        }
+        try await library.indexAndMarkMissing("Library/A", "Library/B", "Library/C")
         nas.failListing(of: "Library/B", .permissionDenied)
+
+        // The second rescan tries `B` again, although it is no longer missing.
+        for attempt in 1...2 {
+            let earlier = nas.listings.count
+            try await library.rescanEverything()
+
+            #expect(nas.listings.dropFirst(earlier).count { $0 == "Library/B" } == 1, "\(attempt)")
+            #expect(try library.folder("Library/A").indexState == .indexed)
+            #expect(try library.folder("Library/B").indexState == .stale)
+            #expect(try library.folder("Library/C").indexState == .indexed)
+            #expect(try library.missingPaths() == ["Library/B/a.jpg"])
+        }
+
+        nas.failListing(of: "Library/B", nil)
+        try await library.rescanEverything()
+        #expect(try library.folder("Library/B").indexState == .indexed)
+        #expect(try library.missingPaths().isEmpty)
+    }
+
+    enum Finder: CaseIterable, Sendable {
+        case scheduledRescan
+        case openingTheParent
+    }
+
+    /// The connection drops right after `lastListed` was listed: before any
+    /// folder is read again, or in the middle of either one.
+    @Test(arguments: Finder.allCases, ["Library", "Library/A", "Library/B"])
+    func foldersComeBackAfterADisconnectCutTheirRescanOff(finder: Finder, lastListed: String) async throws {
+        let library = try Library()
+        let nas = library.nas
+        try await library.indexAndMarkMissing("Library/A", "Library/B")
+        try library.label("Library/A/a.jpg")
+        nas.setAfterListing { if $0 == lastListed { nas.setConnected(false) } }
+
+        await #expect(throws: IndexingError.self) {
+            switch finder {
+            case .scheduledRescan:
+                try await library.rescanEverything()
+            case .openingTheParent:
+                _ = try await library.indexer.rescanFolder(library.catalog.root.id)
+            }
+        }
+        let isDoneBefore = finder == .scheduledRescan && lastListed == "Library"
+        #expect(try library.missingPaths().isEmpty == isDoneBefore)
+
+        nas.setAfterListing(nil)
+        nas.setConnected(true)
+        try await library.rescanEverything()
+
+        #expect(try library.missingPaths().isEmpty)
+        #expect(try library.item("Library/A/a.jpg").colorLabel == .red)
+        #expect(try library.database.folders().allSatisfy { $0.indexState == .indexed })
+    }
+
+    @Test func foldersComeBackAfterOpeningAnotherCutTheirRescanOff() async throws {
+        // One listing hangs while the other folder is read.
+        let library = try Library(maxReads: 2)
+        let stall = StalledReads()
+        defer { stall.open() }
+        try await library.indexAndMarkMissing("Library/A", "Library/B")
+        library.nas.setAfterListing { if $0 == "Library/A" { try? stall.block() } }
+
+        let rescan = Task { try await library.rescanEverything() }
+        try await stall.waitForBlocked(1)
+        _ = try await library.indexer.rescanFolder(library.folder("Library/Other").id)
+        stall.open()
+        await #expect(throws: CancellationError.self) { try await rescan.value }
+        #expect(try library.missingPaths().contains("Library/A/a.jpg"))
+
+        try await library.rescanEverything()
+
+        #expect(try library.missingPaths().isEmpty)
+        #expect(try library.database.folders().allSatisfy { $0.indexState == .indexed })
+    }
+
+    @Test func folderOpenedDuringAnOutageIsCheckedAgain() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Trip")
+        try await library.indexEverything()
+        let trip = try library.folder("Library/Trip")
+        library.nas.setConnected(false)
+        await #expect(throws: IndexingError.self) { try await library.indexer.rescanFolder(trip.id) }
+        #expect(try library.folder("Library/Trip").indexState == .stale)
+
+        library.nas.setConnected(true)
+        library.nas.addFile("Library/Trip/new.jpg")
+        library.clock.advance(by: 1_000)
+        try await library.rescanEverything()
+
+        #expect(try library.folder("Library/Trip").indexState == .indexed)
+        #expect(try library.folder("Library/Trip").lastCheckedAt == library.clock.nowMilliseconds())
+        #expect(try !library.item("Library/Trip/new.jpg").isMissing)
+    }
+
+    /// Folders that need another look are inside each other here, and some are
+    /// still missing.
+    @Test func noFolderIsRescannedTwiceInOnePass() async throws {
+        let library = try Library()
+        let nas = library.nas
+        let folders = ["Library/P", "Library/P/Back", "Library/P/Back/Deep", "Library/P/Stale"]
+        try await library.indexAndMarkMissing(
+            folders[0], folders[1], folders[2], folders[3], "Library/P/Listed"
+        )
+        // Only `P` and `P/Stale` are found, as if the rescan was then cut off.
+        for path in ["Library/P", "Library/P/Stale"] {
+            let folder = try library.folder(path)
+            _ = try library.database.upsertFolder(
+                volumeID: folder.volumeID, parentID: folder.parentID,
+                path: folder.path, indexState: .notIndexed
+            )
+        }
+        // Its own lookup fails, so listing `P` finds it.
+        nas.failLookup(of: "Library/P/Listed", .permissionDenied)
+        let earlier = nas.listings.count
+
+        try await library.rescanEverything()
+
+        #expect(nas.listings.dropFirst(earlier).sorted() == ["Library", "Library/Other"]
+            + (folders + ["Library/P/Listed"]).sorted())
+        #expect(try library.missingPaths().isEmpty)
+        #expect(try library.database.folders().allSatisfy { $0.indexState == .indexed })
+    }
+
+    /// What is inside a deleted folder is gone with it, so looking there would
+    /// only cost time.
+    @Test func staleFoldersInsideADeletedOneAreNotLookedUp() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/Trip", "Library/Trip/Day")
+        try await library.indexEverything()
+        for path in ["Library/Trip", "Library/Trip/Day"] {
+            _ = try library.database.markFolderStale(folderID: library.folder(path).id)
+        }
+        library.nas.remove("Library/Trip")
+
+        try await library.rescanEverything()
+
+        #expect(library.nas.lookups == ["Library/Trip"])
+        #expect(try library.missingPaths() == ["Library/Trip", "Library/Trip/Day"])
+    }
+
+    /// The first was never completely indexed, which only an index job may do.
+    /// The second waits for Retry. The third is inside a missing folder.
+    @Test func scheduledRescanLeavesOtherStaleFoldersAlone() async throws {
+        let library = try Library()
+        let nas = library.nas
+        let database = library.database
+        nas.addFolders("Library/New", "Library/New/Gone", "Library/Failed", "Library/Trip", "Library/Trip/Day")
+        try await library.indexEverything()
+        nas.remove("Library/New/Gone")
+        _ = try database.markFolderMissing(folderID: library.folder("Library/New/Gone").id)
+        _ = try database.markFolderStale(folderID: library.folder("Library/New").id)
+        try database.write { db in
+            try db.execute(sql: "UPDATE folders SET last_checked_at = NULL WHERE display_name = 'New'")
+        }
+        _ = try database.recordFolderFailure(
+            folderID: library.folder("Library/Failed").id, failure: .permissionDenied
+        )
+        let day = try library.folder("Library/Trip/Day")
+        _ = try database.markFolderMissing(folderID: library.folder("Library/Trip").id)
+        _ = try database.upsertFolder(
+            volumeID: day.volumeID, parentID: day.parentID, path: day.path, indexState: .notIndexed
+        )
+        nas.failLookup(of: "Library/Trip", .permissionDenied)
+        nas.listAsEmpty("Library")
+        let earlier = nas.listings.count
 
         try await library.indexer.rescanMissingFolders()
 
-        #expect(try library.folder("Library/A").indexState == .indexed)
-        #expect(try library.folder("Library/B").indexState == .stale)
-        #expect(try library.folder("Library/C").indexState == .indexed)
-        #expect(try library.missingPaths() == ["Library/B/a.jpg"])
+        #expect(nas.listings.count == earlier)
+        #expect(nas.lookups.sorted() == ["Library/New/Gone", "Library/Trip"])
+        for name in ["New", "Failed", "Trip/Day"] {
+            #expect(try library.folder("Library/" + name).indexState == .stale)
+        }
     }
 
     @Test func lookingForMissingFoldersDuringAnOutageIsADisconnect() async throws {

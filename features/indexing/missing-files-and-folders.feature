@@ -107,6 +107,28 @@ Feature: Missing files and folders
     And what is still gone stays missing
 
   @services
+  Scenario Outline: Folders come back even if checking them was cut off
+    Given two missing folders with photos are back on the NAS
+    When <finder> finds them, but <interruption> before both are checked
+    And a later scheduled rescan runs undisturbed
+    Then both folders and their photos are back with their color labels
+
+    Examples:
+      | finder                        | interruption          |
+      | a scheduled rescan            | the NAS disconnects   |
+      | a scheduled rescan            | I open another folder |
+      | opening the folder they're in | the NAS disconnects   |
+
+  @services
+  Scenario: A folder that can't be read doesn't hold up others that are back
+    Given three missing folders are back on the NAS, but one can't be read
+    When a scheduled rescan runs
+    Then the other two are back with their photos
+    And every later scheduled rescan tries the third one once
+    When it can be read again and a scheduled rescan runs
+    Then it is back with its photos too
+
+  @services
   Scenario: A renamed photo keeps its color label even if the NAS was slow
     Given a photo was renamed and its old name can't be looked up
     When a scheduled rescan runs

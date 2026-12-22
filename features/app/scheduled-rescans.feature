@@ -20,6 +20,13 @@ Feature: Scheduled rescans
     Then it is shown as indexed again with its photos
     And that works even if the folder above it isn't rescanned
 
+  @services
+  Scenario: Scheduled rescan updates a folder I opened during an outage
+    Given an indexed folder that I opened while the NAS was disconnected
+    And it is shown as stale
+    When the NAS is back and a scheduled rescan runs
+    Then the folder is shown as indexed with its current photos
+
   @ui
   Scenario: Scheduled rescans run periodically while the shell is active
     Given an indexed folder with cataloged items
