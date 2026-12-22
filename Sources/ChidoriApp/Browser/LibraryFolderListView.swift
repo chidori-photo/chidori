@@ -13,7 +13,7 @@ enum LibraryFolderOutline {
                 parentID: row.folder.parentID,
                 title: row.folder.displayName,
                 detail: ColorLabelText.folderDetail(row.folder),
-                mayHaveChildren: !row.folder.subfoldersKnown && !row.folder.isMissing
+                mayHaveChildren: row.folder.mayHaveMoreSubfolders
             )
         }
         return OutlineNodeSnapshot.makeTree(from: flatRows, reusing: previous)

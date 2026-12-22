@@ -189,6 +189,13 @@ public struct Folder: Hashable, Sendable {
         !isMissing && !(subfoldersKnown && indexState == .indexed)
     }
 
+    /// Whether the tree offers to expand the folder although no subfolder is
+    /// known. Listing a folder makes the ones inside it expandable again. The root
+    /// folder is inside none, so it always is until it is indexed.
+    public var mayHaveMoreSubfolders: Bool {
+        !isMissing && (!subfoldersKnown || (isRoot && isListedWhenExpanded))
+    }
+
     /// Records why indexing couldn't read the folder and stops indexing it.
     public mutating func failIndexing(_ failure: FolderFailure, hasItems: Bool) throws {
         try stopIndexing(hasItems: hasItems)

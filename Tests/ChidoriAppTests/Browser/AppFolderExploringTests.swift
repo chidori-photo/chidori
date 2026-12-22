@@ -72,7 +72,6 @@ private struct NewLibrary {
 
     #expect(await model.listSubfolders(of: try library.id("Library")))
     #expect(library.rows == ["0 Library", "1 Library/Trip", "1 Library/Work"])
-    #expect(model.folderNodes.first?.mayHaveChildren == false)
     #expect(model.folderNodes.first?.children.map(\.mayHaveChildren) == [true, true])
     #expect(model.folderNodes.first?.children.first?.detail == "Not indexed")
 
@@ -304,6 +303,23 @@ private struct NewLibrary {
     #expect(model.folderNodes.first?.children.last?.mayHaveChildren == true)
     #expect(await model.listSubfolders(of: try library.id("Library/Work")))
     #expect(library.rows.contains("2 Library/Work/Edited"))
+}
+
+/// An outage can look like an empty folder. The root has no parent whose listing
+/// would make it expandable again.
+@MainActor
+@Test func rootFolderThatLookedEmptyCanBeExpandedAgain() async throws {
+    let library = try await NewLibrary()
+    defer { library.remove() }
+    let model = library.model
+    library.fileSystem.setListing([], at: libraryPath)
+    #expect(await model.listSubfolders(of: try library.id("Library")))
+    #expect(library.rows == ["0 Library"])
+    #expect(model.folderNodes.first?.mayHaveChildren == true)
+
+    library.fileSystem.setListing([folder("Trips")], at: libraryPath)
+    #expect(await model.listSubfolders(of: try library.id("Library")))
+    #expect(library.rows == ["0 Library", "1 Library/Trips"])
 }
 
 /// While indexing runs, the shown list may have been read after the listing.
