@@ -234,6 +234,7 @@ final class FakeFolderPicker: FolderPicker {
     private var multipleURLs: [[URL]]
     private(set) var callCount = 0
     private(set) var multipleCallCount = 0
+    private(set) var rootURLs: [URL] = []
     private(set) var sawBusyDuringPicker = false
     var inspectBusy: (() -> Bool)?
 
@@ -251,8 +252,9 @@ final class FakeFolderPicker: FolderPicker {
         return urls.removeFirst()
     }
 
-    func chooseFolders() -> [URL] {
+    func chooseFolders(inside root: URL) -> [URL] {
         multipleCallCount += 1
+        rootURLs.append(root)
         sawBusyDuringPicker = inspectBusy?() ?? false
         guard !multipleURLs.isEmpty else {
             return []

@@ -153,6 +153,13 @@ enum LibrarySummaryText {
         "Indexed \(coverage.indexedFolderCount) · Indexing \(coverage.indexingFolderCount) · Stale \(coverage.staleFolderCount) · Not indexed \(coverage.notIndexedFolderCount) · Remaining \(coverage.remainingFolderCount)"
     }
 
+    /// Shown instead of the contents of a folder that isn't indexed.
+    static func notIndexedText(isRoot: Bool) -> String {
+        isRoot
+            ? "Not indexed yet. Choose folders to index. The first one opens here, and its photos appear as they are indexed."
+            : "Not indexed yet. Index this folder to see its photos."
+    }
+
     static func jobStatusText(_ job: IndexJob) -> String {
         switch job.status {
         case .queued:
@@ -331,6 +338,7 @@ private struct LibrarySummaryPane: View {
     let snapshot: LibrarySnapshot
     let error: AppModel.RootFolderActionError?
     @State private var isConfirmingAbandon = false
+    @State private var actionToConfirm: LibraryIndexAction?
 
     private var volumeAvailable: Bool {
         snapshot.volumeStatus?.availability != .unavailable
@@ -501,57 +509,21 @@ private struct LibrarySummaryPane: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                let remaining = coverage.notIndexedFolderCount + coverage.staleFolderCount
-                if coverage.indexedFolderCount == 0 && remaining > 0 {
-                    Button("Index Everything") {
-                        Task { await model.indexEverything() }
+                let actions = LibraryIndexActions(coverage: coverage)
+                HStack(spacing: 8) {
+                    button(for: actions.primary)
+                        .buttonStyle(.borderedProminent)
+                    Menu("More") {
+                        ForEach(actions.more, id: \.self) { action in
+                            button(for: action)
+                        }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(actionsDisabled)
-                    .accessibilityLabel("Index Everything")
-                    .accessibilityHint("Indexes the whole root folder and its subfolders.")
-                } else if remaining > 0 {
-                    Button("Index Remaining") {
-                        Task { await model.indexRemaining() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(actionsDisabled)
-                    .accessibilityLabel("Index Remaining")
-                    .accessibilityHint("Indexes only folders that are not indexed or are stale.")
-                    Button("Index Everything") {
-                        Task { await model.indexEverything() }
-                    }
-                    .controlSize(.large)
-                    .disabled(actionsDisabled)
-                    .accessibilityLabel("Index Everything")
-                    .accessibilityHint("Reindexes every known folder from the root.")
-                } else {
-                    Button("Reindex Everything") {
-                        Task { await model.indexEverything() }
-                    }
-                    .controlSize(.large)
-                    .disabled(actionsDisabled)
-                    .accessibilityLabel("Reindex Everything")
-                    .accessibilityHint("Reindexes every known folder from the root.")
-                }
-                Button("Choose Folders...") {
-                    Task { await model.chooseFoldersToIndex() }
+                    .fixedSize()
+                    .accessibilityLabel("More Index Actions")
                 }
                 .controlSize(.large)
                 .disabled(actionsDisabled)
-                .accessibilityLabel("Choose Folders")
-                .accessibilityHint("Choose one or more folders inside the root folder to index first.")
-                if coverage.indexedFolderCount > 0 {
-                    Button("Check for Changes") {
-                        Task { await model.rescanIndexedFolders(policy: .scheduled) }
-                    }
-                    .controlSize(.large)
-                    .disabled(actionsDisabled)
-                    .accessibilityLabel("Check for Changes")
-                    .accessibilityHint("Rescans indexed folders for files added, changed, renamed or removed outside chidori.")
-                }
+                .confirmsWholeLibrary($actionToConfirm, model: model)
             }
             if !volumeAvailable && !model.isIndexing {
                 Text("Mount the volume in Finder before indexing.")
@@ -565,6 +537,19 @@ private struct LibrarySummaryPane: View {
                 .accessibilityHint("Reloads whether the root volume is mounted.")
             }
         }
+    }
+}
+
+extension LibrarySummaryPane {
+    private func button(for action: LibraryIndexAction) -> some View {
+        Button(action.title) {
+            if action.needsConfirmation {
+                actionToConfirm = action
+            } else {
+                Task { await action.perform(on: model) }
+            }
+        }
+        .accessibilityHint(action.accessibilityHint)
     }
 }
 

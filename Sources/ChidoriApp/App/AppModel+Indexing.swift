@@ -9,6 +9,7 @@ extension AppModel {
     func indexEverything() async {
         await runIndexing { environment in
             _ = try environment.chooseIndexScope.execute(.everything)
+            return nil
         }
     }
 
@@ -21,6 +22,7 @@ extension AppModel {
     func indexRemaining() async {
         await runIndexing { environment in
             _ = try environment.chooseIndexScope.executeRemaining()
+            return nil
         }
     }
 
@@ -28,6 +30,7 @@ extension AppModel {
     func retryFailedFolders() async {
         await runIndexing { environment in
             _ = try environment.chooseIndexScope.executeFailed()
+            return nil
         }
     }
 
@@ -52,18 +55,34 @@ extension AppModel {
         await runIndexing { environment in
             let scope = try IndexScope.folders([folderID])
             _ = try environment.chooseIndexScope.execute(scope)
+            return nil
         }
     }
 
-    /// Opens the native multi-folder picker, resolves chosen subfolders under
-    /// the root, and queues them as the explicit scope before indexing.
+    /// Opens the native multi-folder picker in the root folder, resolves chosen
+    /// subfolders under it, and queues them as the explicit scope before
+    /// indexing. The one indexed first opens, so its photos appear.
     func chooseFoldersToIndex() async {
-        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning, environment != nil else {
+        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning, let environment else {
             return
         }
         isChoosingIndexFolders = true
-        let urls = folderPicker.chooseFolders()
-        isChoosingIndexFolders = false
+        let urls: [URL]
+        do {
+            // `defer` runs when the `do` block ends, also after an error.
+            defer { isChoosingIndexFolders = false }
+            guard let rootPath = try await environment.getVolumeStatus.rootFolderPath() else {
+                indexingError = .volumeUnavailable
+                await loadLibrary(using: environment)
+                return
+            }
+            urls = folderPicker.chooseFolders(
+                inside: URL(fileURLWithPath: rootPath, isDirectory: true)
+            )
+        } catch {
+            indexingError = mapIndexingError(error)
+            return
+        }
         guard !urls.isEmpty else {
             return
         }
@@ -75,7 +94,9 @@ extension AppModel {
             for path in paths {
                 locations.append(try resolver.location(forFolderAtPath: path))
             }
-            _ = try environment.chooseIndexSubtrees.execute(locations)
+            let plan = try environment.chooseIndexSubtrees.execute(locations)
+            // A job starts with the lowest ID.
+            return plan.changes.map(\.folderID).min()
         }
     }
 
@@ -94,8 +115,10 @@ extension AppModel {
         indexingError = nil
     }
 
+    /// Runs the next index job. `choose` queues it first and returns the folder
+    /// to open, or nil to stay in the current one.
     private func runIndexing(
-        choose: (@Sendable (AppEnvironment) throws -> Void)?
+        choose: (@Sendable (AppEnvironment) throws -> Int64?)?
     ) async {
         guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning, let environment else {
             return
@@ -112,12 +135,17 @@ extension AppModel {
 
         do {
             if let choose {
-                try await Task.detached(priority: .userInitiated) {
+                let selectionAtStart = selectionGeneration
+                let folderToOpen = try await Task.detached(priority: .userInitiated) {
                     try choose(environment)
                 }.value
                 // Publish the queued scope before starting so the panel can
                 // already show queued coverage and job status.
                 await loadLibrary(using: environment)
+                // A folder the user opened in the meantime stays open.
+                if let folderToOpen, selectionGeneration == selectionAtStart {
+                    await selectFolder(folderToOpen)
+                }
             }
             // A pause requested while the picker or scope write was in flight
             // must not start the job afterwards.

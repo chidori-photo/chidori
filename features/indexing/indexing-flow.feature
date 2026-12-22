@@ -19,6 +19,35 @@ Feature: Start and control indexing
     And the catalog reports partial coverage
 
   @ui
+  Scenario: Choosing folders is the suggested way to start
+    Given a catalog with a root folder and nothing indexed
+    When I look at what I can do next
+    Then choosing folders is suggested
+    And indexing the whole library is in a menu
+
+  @ui
+  Scenario: Choosing folders starts in my library
+    Given my root folder is on a mounted volume
+    When I choose folders to index
+    Then the folder picker opens in my root folder
+    And folders outside it can't be chosen
+
+  @ui
+  Scenario: The chosen folder that is indexed first opens
+    Given nothing is indexed yet
+    When I choose two folders to index
+    Then the one that is indexed first opens
+    And its photos appear while indexing runs
+    But a folder I opened in the meantime stays open
+
+  @ui
+  Scenario: Reading the whole library asks first
+    Given a catalog with a root folder
+    When I choose to index the whole library
+    Then I'm told that it can take a day or more, and that I can pause it
+    And nothing is indexed until I confirm
+
+  @ui
   Scenario: Remaining folders can be indexed without redoing indexed folders
     Given some folders are already indexed and others are not indexed or stale
     When the user chooses Index Remaining

@@ -159,12 +159,7 @@ public struct GetVolumeStatus: Sendable {
     ///   `CatalogError.invalidStoredData` when the root's volume row is missing,
     ///   or a storage error from the adapter.
     public func execute() async throws -> VolumeStatus {
-        guard let root = try store.rootFolder() else {
-            throw CatalogError.rootFolderNotFound
-        }
-        guard let volume = try store.volume(id: root.volumeID) else {
-            throw CatalogError.invalidStoredData
-        }
+        let (_, volume) = try rootFolderAndVolume()
         let mountPath = await lookup.mountPath(for: volume, using: mountResolver)
         let availability: VolumeAvailability = mountPath == nil ? .unavailable : .available
         return VolumeStatus(
@@ -172,5 +167,24 @@ public struct GetVolumeStatus: Sendable {
             identity: volume.identity,
             availability: availability
         )
+    }
+
+    /// Returns the root folder's absolute path, or nil while its volume isn't
+    /// mounted. Throws the same errors as `execute()`.
+    public func rootFolderPath() async throws -> String? {
+        let (root, volume) = try rootFolderAndVolume()
+        return await lookup.mountPath(for: volume, using: mountResolver).map {
+            VolumeMountPath.absolutePath(mountPath: $0, relative: root.path)
+        }
+    }
+
+    private func rootFolderAndVolume() throws -> (RootFolder, Volume) {
+        guard let root = try store.rootFolder() else {
+            throw CatalogError.rootFolderNotFound
+        }
+        guard let volume = try store.volume(id: root.volumeID) else {
+            throw CatalogError.invalidStoredData
+        }
+        return (root, volume)
     }
 }
