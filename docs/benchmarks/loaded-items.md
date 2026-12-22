@@ -15,3 +15,23 @@ Measured on 2026-12-22 with `just bench-loaded-items` for [#137](https://github.
 - **Target met:** a page, a view update and a comparison each stay under 5 ms with 200,000 items loaded. Before, a review measured 796 ms for a page and 8.2 s for a comparison.
 - **What is left:** after a refresh, AppKit reloads the grid and lays it out again. Decoding thumbnails on the main thread is [#140](https://github.com/chidori-photo/chidori/issues/140).
 - **Not measured:** a real display, trackpad scrolling, and thumbnails from the NAS.
+
+## Random order
+
+Measured on 2026-12-22 with `CHIDORI_RANDOM_ORDER_ONLY=1 CHIDORI_LOADED_ITEMS_COUNTS=1000000 just bench-loaded-items`: release build, 1,000,000 synthetic photos in 1,000 folders, the last photo selected, 5 runs each. The Mac was busy with other work. The times are the longest that the main thread was busy at once, as median / longest in ms of CPU.
+
+| Step | Model alone | With the window | With the window, no thumbnails |
+|---|---:|---:|---:|
+| Switch to random order | 0.3 / 0.9 | 18 / 22 | 18 / 20 |
+| Switch back to filename | 0.4 / 0.4 | 17 / 17 | 23 / 24 |
+| Other settings, balanced by folder | 0.4 / 0.4 | 31 / 42 | 19 / 20 |
+| Other settings, uniform | 0.4 / 0.6 | 30 / 40 | 21 / 23 |
+| Reshuffle | 0.4 / 0.6 | 22 / 33 | 19 / 21 |
+| Poll while indexing, nothing new | 0.0 / 0.0 | 0.0 / 0.2 | 0.0 / 0.4 |
+| Poll while indexing, 200 new photos | 0.1 / 0.1 | 13 / 15 | 14 / 18 |
+| Indexing ends, 200 new photos | 0.1 / 0.2 | 27 / 44 | 13 / 14 |
+| After a rescan, 200 new photos | 0.1 / 0.1 | 14 / 15 | 15 / 16 |
+
+- **Target met:** the model needs less than 1 ms, however long an order takes to work out. The rest is AppKit laying out the grid again.
+- **Thumbnails:** a new order brings new photos into view, whose thumbnails are decoded on the main thread ([#140](https://github.com/chidori-photo/chidori/issues/140)). Under heavier load, an earlier run had single blocks of up to 72 ms.
+- **Not measured:** the catalog, which the made-up photos bypass. `just bench-shuffle-sessions` measures that.

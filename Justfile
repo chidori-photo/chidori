@@ -107,7 +107,7 @@ bench-progress:
 
 # Its own build directory, because the flags would rebuild everything for the
 # next normal release build.
-# Time scrolling and refreshing a folder of up to 3,500,000 photos (release; synthetic).
+# Time scrolling, refreshing and shuffling a folder of up to 3,500,000 photos (release; synthetic).
 bench-loaded-items:
     swift run -c release --force-resolved-versions --scratch-path .build/bench-loaded-items -Xswiftc -enable-testing -Xswiftc -DCHIDORI_BENCH LoadedItemsBench
 
