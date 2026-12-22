@@ -117,7 +117,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
         thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)
         representedItemID = itemID
-        thumbnailView.image = placeholderImage(symbol: "photo")
+        thumbnailView.image = PlaceholderSymbol.photo.image
         nameLabel.stringValue = "Loading…"
         stateLabel.stringValue = ""
         view.setAccessibilityElement(true)
@@ -146,7 +146,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
         thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)
         representedItemID = itemID
-        thumbnailView.image = placeholderImage(symbol: "exclamationmark.triangle")
+        thumbnailView.image = PlaceholderSymbol.warning.image
         nameLabel.stringValue = "Unavailable"
         stateLabel.stringValue = ""
         view.setAccessibilityElement(true)
@@ -191,7 +191,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         updateSelectionAppearance()
 
         if item.isMissing {
-            thumbnailView.image = placeholderImage(symbol: "exclamationmark.triangle")
+            thumbnailView.image = PlaceholderSymbol.warning.image
             setCaption(detail: "Missing", label: item.colorLabel)
             view.setAccessibilityLabel(
                 ColorLabelText.accessibilityLabel(
@@ -203,7 +203,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         }
         switch item.kind {
         case .unsupported:
-            thumbnailView.image = placeholderImage(symbol: "doc")
+            thumbnailView.image = PlaceholderSymbol.document.image
             setCaption(detail: "Unsupported", label: item.colorLabel)
             view.setAccessibilityLabel(
                 ColorLabelText.accessibilityLabel(
@@ -224,14 +224,14 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
                     thumbnailView.image = image
                     detail = ""
                 } else {
-                    thumbnailView.image = placeholderImage(symbol: "photo")
+                    thumbnailView.image = PlaceholderSymbol.photo.image
                     detail = "Unavailable"
                 }
             case .unavailable:
-                thumbnailView.image = placeholderImage(symbol: "photo")
+                thumbnailView.image = PlaceholderSymbol.photo.image
                 detail = "Unavailable"
             case .loading, .none:
-                thumbnailView.image = placeholderImage(symbol: "photo")
+                thumbnailView.image = PlaceholderSymbol.photo.image
                 detail = state == .loading ? "Loading" : ""
             }
             setCaption(detail: detail, label: item.colorLabel)
@@ -259,14 +259,5 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         } else {
             labelSwatchView.isHidden = true
         }
-    }
-
-    private func placeholderImage(symbol: String) -> NSImage? {
-        let image = NSImage(
-            systemSymbolName: symbol,
-            accessibilityDescription: nil
-        )
-        image?.isTemplate = true
-        return image
     }
 }
