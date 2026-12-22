@@ -238,9 +238,10 @@ extension AppModel {
             let report = try result.get()
             await loadLibrary(using: environment)
             // An earlier message can outlast an automatic job, and only one of
-            // the two is shown. One about the volume no longer applies, because
-            // the job couldn't have finished without it.
-            if report != nil, indexingError == .volumeUnavailable || indexingError == .volumeDisconnected {
+            // the two is shown. One about a disconnect no longer applies,
+            // because the job couldn't have finished without the volume.
+            // `loadLibrary` clears the one about a volume that isn't mounted.
+            if report != nil, indexingError == .volumeDisconnected {
                 indexingError = nil
             }
             if indexingError == nil {

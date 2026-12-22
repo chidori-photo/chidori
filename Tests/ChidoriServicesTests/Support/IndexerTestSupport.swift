@@ -564,13 +564,14 @@ func makeIndexer(
     maxReads: Int = 1,
     contentHasher: any ContentHasher = NoopContentHasher(),
     clock: any CatalogClock = FixedClock(value: 5_000),
-    reader: NASReader? = nil
+    reader: NASReader? = nil,
+    store: (any CatalogStore)? = nil
 ) -> CatalogIndexer {
     let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? TestMountResolver(
         paths: [catalog.identity.canonicalKey: mountPath ?? testMountPath]
     )
     return CatalogIndexer(
-        store: catalog.database,
+        store: store ?? catalog.database,
         writer: catalog.writer,
         fileSystem: fileSystem,
         decoder: decoder,

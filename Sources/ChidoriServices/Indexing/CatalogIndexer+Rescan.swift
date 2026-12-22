@@ -87,7 +87,7 @@ extension CatalogIndexer {
         // The root folder has no parent. `map` and `??` then give false.
         let reachable = folders.filter { !($0.parentID.map(missingIDs.contains) ?? false) }
         let missing = reachable.filter(\.isMissing)
-        let waiting = try foldersWaitingForActiveJob(in: folders)
+        let waiting = try foldersWaitingForActiveJob()
         let stale = reachable.filter { folder in
             !folder.isMissing
                 && folder.indexState == .stale
@@ -113,9 +113,14 @@ extension CatalogIndexer {
     /// The folders that the active index job will index when it starts or is
     /// resumed. A rescan must not mark them `indexed`: the job would then skip
     /// them, but only an index job reads every file again.
-    private func foldersWaitingForActiveJob(in folders: [Folder]) throws -> Set<Int64> {
-        // `?.` gives nil without a job, and `??` replaces that.
-        try store.activeIndexJob()?.folderIDsToResume(in: folders) ?? []
+    ///
+    /// Without a job it doesn't read the folders, because a rescan asks again
+    /// whenever missing folders came back, which can be thousands of times.
+    private func foldersWaitingForActiveJob() throws -> Set<Int64> {
+        guard let job = try store.activeIndexJob() else {
+            return []
+        }
+        return try job.folderIDsToResume(in: store.folders())
     }
 
     /// Starts a rescan, unless an index job is running.
@@ -159,7 +164,7 @@ extension CatalogIndexer {
         var worklist = folders.sorted { $0.id > $1.id }
         // A job never covers missing folders, so this is looked up again
         // whenever some came back.
-        var waiting = try folders.isEmpty ? [] : foldersWaitingForActiveJob(in: store.folders())
+        var waiting = try foldersWaitingForActiveJob()
         while let next = worklist.popLast() {
             try checkCanContinue(run)
             // Read again, because it may have gone missing with its parent.
@@ -173,7 +178,7 @@ extension CatalogIndexer {
                 let returned = try await findAgain(missing, connection: connection, run: run)
                 if !returned.isEmpty {
                     worklist += returned
-                    waiting = try foldersWaitingForActiveJob(in: store.folders())
+                    waiting = try foldersWaitingForActiveJob()
                 }
                 continue
             }
@@ -194,7 +199,7 @@ extension CatalogIndexer {
                 }
                 if !result.returnedFolders.isEmpty {
                     worklist += result.returnedFolders
-                    waiting = try foldersWaitingForActiveJob(in: store.folders())
+                    waiting = try foldersWaitingForActiveJob()
                 }
             } catch where FolderFailure(indexingError: error) != nil {
                 continue

@@ -201,6 +201,34 @@ struct ChosenFolderIndexingTests {
         #expect(try library.folder("Library/A").indexState == .indexed)
     }
 
+    /// Thousands of folders can come back at once, after a folder was renamed and
+    /// named back.
+    @Test func returningFoldersDoNotReadTheWholeTreeAgainAndAgain() async throws {
+        let library = try await Library()
+        let paths = ["Library/A/T"] + (1...5).map { "Library/A/T/\($0)/In" }
+            + (1...5).map { "Library/A/T/\($0)" }
+        paths.sorted().forEach { library.nas.addFolders($0) }
+        try await library.rescan()
+        #expect(try await library.indexAutomatically())
+        _ = try library.database.markFolderMissing(folderID: library.folder("Library/A/T").id)
+
+        let store = CountingStore(base: library.database)
+        let indexer = makeIndexer(
+            catalog: library.catalog,
+            fileSystem: library.nas,
+            decoder: library.nas,
+            connection: library.nas,
+            contentHasher: library.nas,
+            store: store
+        )
+        try await indexer.rescanMissingAndStaleFolders()
+        for path in paths {
+            #expect(try library.folder(path).indexState == .indexed)
+            #expect(try !library.folder(path).isMissing)
+        }
+        #expect(store.foldersCallCount == 1)
+    }
+
     /// The folders are found again by opening the folder above them, or by a
     /// scheduled rescan.
     @Test(arguments: [RescanPolicy.folderOpen, .scheduled], [IndexJobStatus.queued, .running, .interrupted])

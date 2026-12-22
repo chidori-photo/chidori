@@ -258,13 +258,10 @@ func usersFolderIsIndexedBeforeTheAutomaticOnes(afterCrash: Bool) async throws {
 
 /// The job could only finish because the volume is there again.
 @MainActor
-@Test(arguments: [AppModel.IndexingActionError.volumeUnavailable, .volumeDisconnected])
-func finishedAutomaticIndexingEndsTheMessageAboutTheVolume(
-    message: AppModel.IndexingActionError
-) async throws {
+@Test func finishedAutomaticIndexingEndsTheMessageAboutADisconnect() async throws {
     let library = try await OpenedLibrary()
     defer { library.remove() }
-    library.model.indexingError = message
+    library.model.indexingError = .volumeDisconnected
 
     try await library.openPhotos()
     await waitUntil { library.state("Library/Photos/New") == .indexed && !library.model.isIndexing }
