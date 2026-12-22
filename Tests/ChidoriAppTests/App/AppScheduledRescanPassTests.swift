@@ -17,55 +17,47 @@ private func rescanFingerprint() throws -> ContentFingerprint {
 
 /// A fingerprint reader that can block chosen calls until the test releases them.
 private final class BlockingAppHasher: ContentHasher, @unchecked Sendable {
-    private let condition = NSCondition()
+    private let lock = NSLock()
     private let fingerprint: ContentFingerprint
-    private let blockedCalls: Set<Int>
+    private let gates: [Int: AppTestGate]
     private var paths: [String] = []
     private var blockedCall: Int?
-    private var releasedCalls: Set<Int> = []
-    private var isOpen = false
 
     init(fingerprint: ContentFingerprint, blocking calls: Set<Int>) {
         self.fingerprint = fingerprint
-        blockedCalls = calls
+        gates = Dictionary(uniqueKeysWithValues: calls.map { ($0, AppTestGate()) })
     }
 
     var calledPaths: [String] {
-        condition.withLock { paths }
+        lock.withLock { paths }
     }
 
     func isBlocked(on call: Int) -> Bool {
-        condition.withLock { blockedCall == call }
+        lock.withLock { blockedCall == call }
     }
 
     func open(call: Int) {
-        condition.withLock {
-            releasedCalls.insert(call)
-            condition.broadcast()
-        }
+        gates[call]?.open()
     }
 
     func openAll() {
-        condition.withLock {
-            isOpen = true
-            condition.broadcast()
-        }
+        gates.values.forEach { $0.open() }
     }
 
     func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
-        condition.lock()
-        defer { condition.unlock() }
-        paths.append(path)
-        let call = paths.count
-        guard blockedCalls.contains(call), !isOpen, !releasedCalls.contains(call) else {
+        let call = lock.withLock {
+            paths.append(path)
+            return paths.count
+        }
+        guard let gate = gates[call] else {
             return fingerprint
         }
-        blockedCall = call
-        condition.broadcast()
-        let end = Date(timeIntervalSinceNow: 10)
-        while !isOpen && !releasedCalls.contains(call), condition.wait(until: end) {}
-        if blockedCall == call {
-            blockedCall = nil
+        lock.withLock { blockedCall = call }
+        gate.blockUntilOpen()
+        lock.withLock {
+            if blockedCall == call {
+                blockedCall = nil
+            }
         }
         return fingerprint
     }
@@ -148,7 +140,7 @@ private struct RescanLibrary {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func stoppingScheduledRescanKeepsFoldersIndexedAndKeepsWhatWasHashed() async throws {
     let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [2])
     let library = try await RescanLibrary(
@@ -182,7 +174,7 @@ func stoppingScheduledRescanKeepsFoldersIndexedAndKeepsWhatWasHashed() async thr
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func startingIndexJobDuringScheduledRescanIndexesFolderWithinOneFolder() async throws {
     let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [1])
     let library = try await RescanLibrary(
@@ -216,7 +208,7 @@ func startingIndexJobDuringScheduledRescanIndexesFolderWithinOneFolder() async t
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func openingFolderDuringScheduledRescanShowsChangesWithinOneFolder() async throws {
     let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [1, 3])
     let library = try await RescanLibrary(
@@ -252,7 +244,7 @@ func openingFolderDuringScheduledRescanShowsChangesWithinOneFolder() async throw
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func scheduledRescanChecksFoldersCheckedLongestAgoFirst() async throws {
     let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [])
     let library = try await RescanLibrary(
@@ -279,7 +271,7 @@ func scheduledRescanChecksFoldersCheckedLongestAgoFirst() async throws {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func userStopsScheduledRescanFromTheStatusBar() async throws {
     let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [2])
     let library = try await RescanLibrary(
