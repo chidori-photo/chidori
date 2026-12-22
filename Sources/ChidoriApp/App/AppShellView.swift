@@ -38,6 +38,11 @@ public struct AppShellView: View {
                 announce(LibrarySummaryText.failedFoldersText(count: new))
             }
         }
+        .onChange(of: nameConflictCount) { old, new in
+            if new > old {
+                announce(LibrarySummaryText.nameConflictsText(count: new))
+            }
+        }
         .onChange(of: model.rescanError) { _, error in
             announce(error?.userMessage)
         }
@@ -67,6 +72,13 @@ public struct AppShellView: View {
             return 0
         }
         return snapshot.coverage?.failedFolders.count ?? 0
+    }
+
+    private var nameConflictCount: Int {
+        guard case .ready(let snapshot) = model.libraryState else {
+            return 0
+        }
+        return snapshot.coverage?.nameConflicts.count ?? 0
     }
 
     private func announce(_ message: String?) {
@@ -178,17 +190,28 @@ enum LibrarySummaryText {
     }
 
     static func nameConflictsText(count: Int) -> String {
-        ""
+        count == 1 ? "1 name exists in two spellings" : "\(count) names exist in two spellings"
     }
 
     /// Names the second spelling of a pair.
     static func otherNameText(_ conflict: NameConflict) -> String {
-        ""
+        "also “\(conflict.otherName)”" + identicalLookText(conflict)
+    }
+
+    /// Without this, a pair such as "é" and "e" plus an accent would look like
+    /// the same name shown twice.
+    private static func identicalLookText(_ conflict: NameConflict) -> String {
+        conflict.looksIdentical ? ", which looks the same but is stored differently" : ""
     }
 
     /// What VoiceOver reads for one pair in the list of name conflicts.
     static func nameConflictLabel(_ conflict: NameConflict) -> String {
-        ""
+        let kind = switch conflict.kind {
+        case .folder: "Folder"
+        case .file: "File"
+        }
+        return "\(kind) \(conflict.path.displayPath). "
+            + "Its other spelling is \(conflict.otherName)\(identicalLookText(conflict))."
     }
 
     static func volumeText(_ status: VolumeStatus) -> String {
@@ -368,14 +391,23 @@ private struct LibrarySummaryPane: View {
                 .overlay(Rectangle().strokeBorder(.separator, lineWidth: 1))
                 .accessibilityElement(children: .contain)
 
-                if !coverage.failedFolders.isEmpty {
-                    FailedFoldersView(
-                        folders: coverage.failedFolders,
-                        retry: coverage.activeJob == nil
-                            ? { Task { await model.retryFailedFolders() } }
-                            : nil,
-                        isRetryDisabled: actionsDisabled
-                    )
+                if !coverage.failedFolders.isEmpty || !coverage.nameConflicts.isEmpty {
+                    // Side by side, because the pane doesn't scroll and must
+                    // leave room for the browser below it.
+                    HStack(alignment: .top, spacing: 24) {
+                        if !coverage.failedFolders.isEmpty {
+                            FailedFoldersView(
+                                folders: coverage.failedFolders,
+                                retry: coverage.activeJob == nil
+                                    ? { Task { await model.retryFailedFolders() } }
+                                    : nil,
+                                isRetryDisabled: actionsDisabled
+                            )
+                        }
+                        if !coverage.nameConflicts.isEmpty {
+                            NameConflictsView(conflicts: coverage.nameConflicts)
+                        }
+                    }
                 }
 
                 controls(for: coverage)
@@ -563,5 +595,11 @@ private struct LibrarySummaryPane: View {
 
 #Preview("Folders that couldn't be read") {
     AppShellView(model: PreviewFixtures.makeFailedFoldersModel())
+}
+
+#Preview("Failed folders and name conflicts") {
+    AppShellView(
+        model: PreviewFixtures.makeFailedFoldersModel(nameConflicts: PreviewFixtures.nameConflicts())
+    )
 }
 #endif

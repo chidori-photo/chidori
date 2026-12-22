@@ -280,7 +280,8 @@ enum PreviewFixtures {
         }
     }
 
-    /// Indexing finished, but some folders couldn't be read.
+    /// Indexing finished, but some folders couldn't be read. Some names may also
+    /// exist in two spellings.
     @MainActor
     static func makeFailedFoldersModel(nameConflicts: [NameConflict] = []) -> AppModel {
         do {
@@ -298,7 +299,8 @@ enum PreviewFixtures {
                     staleFolderCount: 1,
                     notIndexedFolderCount: 1,
                     activeJob: nil,
-                    failedFolders: failedFolders()
+                    failedFolders: failedFolders(),
+                    nameConflicts: nameConflicts
                 ),
                 volumeStatus: snapshot.volumeStatus
             )
@@ -332,7 +334,18 @@ enum PreviewFixtures {
     }
 
     static func nameConflicts() -> [NameConflict] {
-        []
+        let pairs: [(NameConflict.Kind, String, String)] = [
+            (.folder, "Library/Photos/Trip", "trip"),
+            (.file, "Library/Photos/IMG_0001.JPG", "img_0001.jpg"),
+            // The same name with "é" as one character and as "e" plus an accent.
+            (.file, "Library/Photos/Caf\u{00E9}.jpg", "Cafe\u{0301}.jpg"),
+        ]
+        return pairs.compactMap { kind, path, otherName in
+            guard let path = try? RelativePath(path) else {
+                return nil
+            }
+            return NameConflict(kind: kind, path: path, otherName: otherName)
+        }
     }
 
     static func snapshot(includePartialFolders: Bool = true) -> LibrarySnapshot {
