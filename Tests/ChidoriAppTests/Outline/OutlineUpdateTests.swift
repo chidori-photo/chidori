@@ -28,6 +28,14 @@ private extension OutlineTreeController<Int> {
             return (cell as? OutlineRowCellView)?.accessibilityLabel()
         }
     }
+
+    /// Like `rowTexts`, but much faster, because it makes no cells.
+    var rowItemTexts: [String] {
+        (0..<outlineView.numberOfRows).compactMap { row in
+            (outlineView.item(atRow: row) as? OutlineNodeBox<Int>)
+                .flatMap { box in box.detail.map { "\(box.title), \($0)" } }
+        }
+    }
 }
 
 /// What the rows should show when the folders in `expanded` are expanded.
@@ -196,8 +204,8 @@ func foldersInViewStayInPlaceWhenOthersAppearAbove(reloads: Bool) {
 
 /// Compares the tree with a simple model of it after many random changes.
 @MainActor
-@Test(arguments: 1...6)
-func randomChangesShowTheRightFolders(seed: UInt64) throws {
+@Test(arguments: 1...20)
+func randomChangesShowTheRightFolders(seed: UInt64) async throws {
     /// A folder that the test can change, unlike a snapshot.
     final class Folder {
         let id: Int
@@ -222,6 +230,8 @@ func randomChangesShowTheRightFolders(seed: UInt64) throws {
     controller.setNodes(nodes)
 
     for _ in 0..<40 {
+        // Lets other tests use the main actor in between.
+        await Task.yield()
         for _ in 0...number(below: 4) {
             let folders = root.all
             let folder = folders[number(below: folders.count)]
@@ -245,7 +255,7 @@ func randomChangesShowTheRightFolders(seed: UInt64) throws {
             ? Node.makeTree(from: root.rows(), reusing: nodes)
             : [root.node]
         controller.setNodes(nodes)
-        try #require(controller.rowTexts == texts(of: [root.node], expanded: expanded))
+        try #require(controller.rowItemTexts == texts(of: [root.node], expanded: expanded))
 
         // Expand or collapse a folder that is in view, as a user can.
         let shown = root.all.filter { controller.row(for: $0.id) != nil && !$0.children.isEmpty }
@@ -255,6 +265,6 @@ func randomChangesShowTheRightFolders(seed: UInt64) throws {
             controller.setExpanded(expands, for: folder.id)
             if expands { expanded.insert(folder.id) } else { expanded.remove(folder.id) }
         }
-        try #require(controller.rowTexts == texts(of: [root.node], expanded: expanded))
+        try #require(controller.rowItemTexts == texts(of: [root.node], expanded: expanded))
     }
 }
