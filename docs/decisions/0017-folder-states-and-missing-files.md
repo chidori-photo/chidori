@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and schema v8
 
-- **Status:** Proposed — 2026-12-22.
+- **Status:** Accepted — 2026-12-22.
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
