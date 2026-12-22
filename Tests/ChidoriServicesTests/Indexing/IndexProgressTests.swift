@@ -26,7 +26,7 @@ struct IndexProgressTests {
             catalog: catalog, fileSystem: fileSystem, decoder: stall, batchSize: 1
         )
         _ = try queueEverything(catalog)
-        #expect(await indexer.progress == nil)
+        #expect(indexer.progress == nil)
 
         let run = Task { try await indexer.runNextJob() }
         try await stall.waitForBlocked(1)
@@ -44,7 +44,7 @@ struct IndexProgressTests {
         #expect(report.photoAndVideoCount == 4)
         #expect(report.indexedMediaCount == 5)
         #expect(!report.isResumed)
-        #expect(await indexer.progress == nil)
+        #expect(indexer.progress == nil)
     }
 
     @Test func aFolderThatCannotBeReadCountsAsDone() async throws {
@@ -58,7 +58,7 @@ struct IndexProgressTests {
 
         let run = Task { try await indexer.runNextJob() }
         try await stall.waitForBlocked(1)
-        #expect(await indexer.progress == IndexProgress(
+        #expect(indexer.progress == IndexProgress(
             finishedFolderCount: 2, foundFolderCount: 3, mediaCount: 0
         ))
         stall.open()
@@ -74,10 +74,10 @@ struct IndexProgressTests {
 
         let run = Task { try await indexer.runNextJob() }
         try await stall.waitForBlocked(1)
-        #expect(await indexer.progress != nil)
+        #expect(indexer.progress != nil)
         run.cancel()
         await #expect(throws: CancellationError.self) { try await run.value }
-        #expect(await indexer.progress == nil)
+        #expect(indexer.progress == nil)
 
         stall.letNewReadsPass()
         #expect(try await indexer.runNextJob()?.isResumed == true)
@@ -86,9 +86,9 @@ struct IndexProgressTests {
     /// Storing a read file happens a moment after its read ended.
     private func untilProgress(of indexer: CatalogIndexer, is expected: IndexProgress) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
-        while await indexer.progress != expected, ContinuousClock.now < deadline {
+        while indexer.progress != expected, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(2))
         }
-        #expect(await indexer.progress == expected)
+        #expect(indexer.progress == expected)
     }
 }

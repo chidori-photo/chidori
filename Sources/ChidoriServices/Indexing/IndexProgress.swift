@@ -1,3 +1,21 @@
+import Foundation
+
+/// Holds the progress of the running job behind a lock, so that the app reads
+/// it at once. As ordinary state of the indexer actor, it could only be read
+/// while the actor is idle, and each update of the window would wait for that.
+///
+/// `@unchecked Sendable` promises the compiler that this class is safe to share
+/// between threads; the lock keeps that promise.
+final class IndexProgressStore: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: IndexProgress?
+
+    var value: IndexProgress? {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
+
 /// How far the running index job has got since it was started or resumed.
 ///
 /// `foundFolderCount` grows while the job runs, because it finds subfolders

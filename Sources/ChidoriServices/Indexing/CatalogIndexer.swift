@@ -120,12 +120,17 @@ public actor CatalogIndexer {
     private(set) var currentRun: RunToken? {
         // `didSet` runs after every change. The numbers of an earlier run would
         // be wrong for the next one.
-        didSet { progress = nil }
+        didSet { progressStore.value = nil }
     }
 
+    private let progressStore = IndexProgressStore()
+
     /// How far the running index job is, or nil when none runs. The app asks for
-    /// it several times a second, so it never reads the catalog.
-    public private(set) var progress: IndexProgress?
+    /// it several times a second, so it never reads the catalog and, being
+    /// `nonisolated`, never waits for this actor.
+    public nonisolated var progress: IndexProgress? {
+        progressStore.value
+    }
 
     /// Creates an indexer with injected I/O, clock and deterministic random seed.
     ///
@@ -183,7 +188,7 @@ public actor CatalogIndexer {
         guard currentRun == run else {
             return
         }
-        progress = IndexProgress(
+        progressStore.value = IndexProgress(
             finishedFolderCount: finished,
             foundFolderCount: found,
             mediaCount: progress?.mediaCount ?? 0,
@@ -196,7 +201,7 @@ public actor CatalogIndexer {
         guard currentRun == run, let progress else {
             return
         }
-        self.progress = IndexProgress(
+        progressStore.value = IndexProgress(
             finishedFolderCount: progress.finishedFolderCount,
             foundFolderCount: progress.foundFolderCount,
             mediaCount: progress.mediaCount + drafts.count { $0.kind != .unsupported },

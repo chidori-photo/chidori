@@ -198,11 +198,10 @@ extension AppModel {
                 } catch {
                     break
                 }
-                let progress = await environment.indexer.progress
                 guard !Task.isCancelled else {
                     break
                 }
-                self?.indexProgress = progress
+                self?.indexProgress = environment.indexer.progress
                 await self?.loadLibrary(using: environment)
             }
         }
