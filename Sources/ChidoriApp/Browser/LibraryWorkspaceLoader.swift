@@ -28,6 +28,19 @@ enum LibraryWorkspaceLoader {
         case loaded(FolderContents?)
     }
 
+    /// What a load found out about the folder saved at the end of the last
+    /// session.
+    enum SavedFolderMatch: Sendable {
+        /// The load couldn't tell, for example because the root folder or
+        /// volume status is missing. That can be temporary, so the saved state
+        /// should be kept.
+        case unknown
+        /// The folder is in the catalog and has this ID now.
+        case found(Int64)
+        /// The folder is gone, or belongs to another volume or root.
+        case gone
+    }
+
     struct LoadedWorkspace: Sendable {
         let snapshot: LibrarySnapshot
         /// Nil when the folder table was not reloaded.
@@ -35,6 +48,9 @@ enum LibraryWorkspaceLoader {
         let selection: Int64?
         let contents: ContentsUpdate
         let browserError: AppModel.BrowserError?
+        /// Set only when the load was asked to restore a saved folder. A `var`
+        /// with a default value can be left out of the generated initializer.
+        var savedFolder: SavedFolderMatch = .unknown
     }
 
     /// Loads the snapshot and, when needed, the folder list and selected folder
@@ -45,13 +61,19 @@ enum LibraryWorkspaceLoader {
     /// so batches inserted mid-folder appear live. Snapshot changes reload the
     /// folder table but skip contents for an already indexed selected folder.
     /// Parts in `refresh` are always reloaded.
+    ///
+    /// At launch, `savedState` is the state to restore. Its folder is looked up
+    /// in the folder list this load reads anyway and, when found, is selected
+    /// instead of `preferredSelection`. Without `.folderList` in `refresh` the
+    /// list may not be read, and the match stays `.unknown`.
     static func load(
         using environment: AppEnvironment,
         preferredSelection: Int64?,
         previousSnapshot: LibrarySnapshot?,
         previousContents: FolderContents?,
         sortOrder: FolderSortOrder,
-        refreshing refresh: BrowserRefresh
+        refreshing refresh: BrowserRefresh,
+        restoring savedState: PersistedBrowserState? = nil
     ) throws -> LoadedWorkspace {
         let snapshot = try environment.getLibrarySnapshot.execute()
         guard snapshot.rootFolder != nil else {
@@ -113,8 +135,13 @@ enum LibraryWorkspaceLoader {
             }
         }
         let rows = try environment.getLibraryFolders.execute()
+        let savedFolder = savedState.map {
+            match($0, in: snapshot, rows: rows)
+        } ?? .unknown
         let selection: Int64?
-        if let preferredSelection,
+        if case .found(let savedFolderID) = savedFolder {
+            selection = savedFolderID
+        } else if let preferredSelection,
            rows.contains(where: { $0.folder.id == preferredSelection }) {
             selection = preferredSelection
         } else {
@@ -143,7 +170,8 @@ enum LibraryWorkspaceLoader {
                 rows: rows,
                 selection: selection,
                 contents: .unchanged,
-                browserError: nil
+                browserError: nil,
+                savedFolder: savedFolder
             )
         }
         do {
@@ -161,7 +189,8 @@ enum LibraryWorkspaceLoader {
                 rows: rows,
                 selection: selection,
                 contents: .loaded(contents),
-                browserError: nil
+                browserError: nil,
+                savedFolder: savedFolder
             )
         } catch {
             return LoadedWorkspace(
@@ -169,9 +198,30 @@ enum LibraryWorkspaceLoader {
                 rows: rows,
                 selection: nil,
                 contents: .loaded(nil),
-                browserError: mapBrowserError(error)
+                browserError: mapBrowserError(error),
+                savedFolder: savedFolder
             )
         }
+    }
+
+    /// Finds the saved folder by volume, root and folder path. IDs aren't
+    /// compared because they change when the catalog is rebuilt.
+    private static func match(
+        _ saved: PersistedBrowserState,
+        in snapshot: LibrarySnapshot,
+        rows: [LibraryFolderRow]
+    ) -> SavedFolderMatch {
+        guard let root = snapshot.rootFolder, let status = snapshot.volumeStatus else {
+            return .unknown
+        }
+        guard saved.volumeIdentityKey == status.identity.canonicalKey,
+              saved.rootCanonicalKey == root.path.canonicalKey,
+              let row = rows.first(where: {
+                  $0.folder.path.canonicalKey == saved.folderCanonicalKey
+              }) else {
+            return .gone
+        }
+        return .found(row.folder.id)
     }
 
     private static func mapBrowserError(_ error: Error) -> AppModel.BrowserError {

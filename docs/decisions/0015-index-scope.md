@@ -1,6 +1,6 @@
 # 0015: Explicit index scope instead of a Lightroom-style import
 
-- **Status:** Accepted — 2026-12-20.
+- **Status:** Accepted — 2026-12-20. Amended 2026-12-21: see [Indexing by group](#amendment-indexing-by-group-2026-12-21).
 - **Date:** 2026-12-20
 - **Decides:** how the MVP controls the amount of NAS content indexed at one time, before the M1 schema and indexer are built.
 
@@ -32,5 +32,14 @@ D19 in [docs/ARCHITECTURE.md](../ARCHITECTURE.md) makes coverage explicit: every
 - The M1 schema needs folder index state and enough scope/queue state for resumable indexing.
 - The M1 indexer accepts an index scope, works only within it, and can be queued again for remaining folders.
 - M1/M3 UI needs visible index states, an **Index folder / Index remaining** action, and a partial-coverage indicator wherever counts or results could otherwise look complete.
-- The M1 exit criterion still requires a full index of the real library to complete, survive interruption and pick up changes; the scope workflow only lets the user browse usefully sooner and control when the rest is indexed.
 - Still no file copy/move import, no XMP and no metadata imported from files.
+
+## Amendment: indexing by group (2026-12-21)
+
+The maintainer will index groups of folders as they are needed, not the whole library at once.
+
+1. **A full index is optional.** Index everything stays available, but M1 is validated with real groups of folders, with up to 10,000 photos in one folder.
+2. **The tree finds folders on demand.** Expanding a folder lists it once and adds its subfolders as Not indexed. This is not indexing: no photo is opened, no media item is created, and nothing below those subfolders is read. Without it, folders outside the chosen scope would never appear, and point 3 of the decision could not be met.
+3. **The whole tree is not read up front.** Listing every folder over Wi-Fi would take about 4 to 5 hours ([index read benchmark](../benchmarks/index-reads.md)). It can be added later as a background task.
+
+What this gives up: folders whose parent was never expanded or indexed are not counted or searchable by name, and a photo moved into a folder that isn't indexed shows as missing until that folder is indexed.

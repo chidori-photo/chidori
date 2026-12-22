@@ -84,3 +84,7 @@ spikes-thumbnail manifest:
 # Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default).
 bench-m2:
     swift run -c release M2Bench
+
+# Compare ways of reading photo metadata for indexing (release; synthetic by default).
+bench-index-read:
+    swift run -c release --force-resolved-versions IndexReadBench

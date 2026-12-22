@@ -48,12 +48,13 @@ Common recipes live in the root `Justfile`; run `just --list` to see them. Use t
 | `just changed-paths [base] [head]` | Classify a commit range as docs-only (`true`) or code (`false`) |
 | `just run` | Run the macOS app shell (opens the chidori window) |
 | `just bench-m2` | Run the M2 thumbnail pipeline exit benchmark (release; synthetic by default) |
+|`just bench-index-read`|Compare ways of reading photo metadata for indexing (release; synthetic by default)|
 
 M0 spike recipes (`spikes-build`, `spikes-test`, `spikes-probe`, `spikes-grdb`, `spikes-thumbnail`, `spikes-grid`) live in the same `Justfile`; run `just --list` for the full list.
 
 Scenario runner: `features/**/*.feature` files are the behavior spec in ubiquitous language; while no Gherkin runner dependency is adopted, Swift Testing suites in `Tests/` mirror them. A test file that covers scenarios names its feature file in a comment at the top; add it when you next change the file. Tags in feature files say which tests cover a scenario: `@domain` scenarios are covered by pure domain tests now, `@persistence` scenarios by GRDB tests against a temporary SQLite database, `@filesystem` scenarios by filesystem adapter tests against temporary directories, `@imaging` scenarios by imaging adapter tests using synthetic stills, EXIF and ffprobe fixtures, and `@services` scenarios by service/actor tests through fake I/O ports and a temporary or in-memory catalog; `@ui` and real-app/integration tags are added when those runners land.
 
-The active developer directory is `/Applications/Xcode-27.3.0.app/Contents/Developer` (Xcode 27.3, Swift 6.4.4), switched on 2026-12-20; plain `swift` and `xcodebuild` work. If the default is ever switched back to `/Library/Developer/CommandLineTools`, prefix commands with `DEVELOPER_DIR=/Applications/Xcode-27.3.0.app/Contents/Developer`. Record benchmark results in `docs/benchmarks/m0.md` (M0) and `docs/benchmarks/m2.md` (M2). Keep the production package's exact build, test and lint commands current here, and use them rather than raw `swift` or `xcodebuild` invocations. Never say a check passed unless you ran it and can quote its result; a summary or a subagent's report is a claim, not evidence.
+The active developer directory is `/Applications/Xcode-27.3.0.app/Contents/Developer` (Xcode 27.3, Swift 6.4.4), switched on 2026-12-20; plain `swift` and `xcodebuild` work. If the default is ever switched back to `/Library/Developer/CommandLineTools`, prefix commands with `DEVELOPER_DIR=/Applications/Xcode-27.3.0.app/Contents/Developer`. Record benchmark results under `docs/benchmarks/`: `m0.md` (M0), `m2.md` (M2) and `index-reads.md` (indexing's NAS reads). Keep the production package's exact build, test and lint commands current here, and use them rather than raw `swift` or `xcodebuild` invocations. Never say a check passed unless you ran it and can quote its result; a summary or a subagent's report is a claim, not evidence.
 
 ## Invariants
 
