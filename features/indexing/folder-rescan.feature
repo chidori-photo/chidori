@@ -82,6 +82,7 @@ Feature: Folder rescan for external changes
     When it can be read again and a scheduled rescan runs
     Then it is shown as a photo with its details
     And it keeps its place in the random order and its date added
+    And if its name is spelled differently now, I see the new spelling
 
   @services
   Scenario: A damaged photo stays visible without slowing down browsing

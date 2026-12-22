@@ -61,6 +61,28 @@ struct UnreadableFileRescanTests {
         #expect(try items() == before)
     }
 
+    /// The name changes its case, and a second spelling appears next to it.
+    @Test(arguments: [true, false])
+    func fileReadAgainAlsoTakesOverItsNewSpelling(canBeRead: Bool) async throws {
+        try addUnsupportedItem("photo.jpg", fingerprint: fingerprint("a"))
+        fileSystem.set(
+            rescanAbsolute("Library/2024"),
+            [regularEntry("PHOTO.jpg"), regularEntry("Photo.jpg")]
+        )
+        decoder.setPhotoError(canBeRead ? nil : .unreadable)
+
+        let report = try await rescan(.scheduled)
+
+        let item = try #require(try items().first)
+        #expect(try items().count == 1)
+        #expect(report.updatedItemCount == 1)
+        #expect(item.displayName == "PHOTO.jpg")
+        #expect(item.otherName == "Photo.jpg")
+        #expect(item.kind == (canBeRead ? .photo : .unsupported))
+        #expect(item.contentFingerprint == (try fingerprint("a")))
+        #expect(decoder.photoCallPaths == [rescanAbsolute("Library/2024/PHOTO.jpg")])
+    }
+
     @Test func fileOfAnUnknownTypeIsNotReadAgain() async throws {
         try addUnsupportedItem("raw.cr2", fingerprint: fingerprint("a"))
         let report = try await rescan(.scheduled)
