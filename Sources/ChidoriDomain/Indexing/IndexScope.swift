@@ -72,10 +72,10 @@ public struct IndexScope: Hashable, Sendable {
         return try coveredIDs(in: tree)
     }
 
-    /// Returns the known folder IDs in this scope, with missing ones. Abandoning
-    /// a job is about all of them, or a missing folder would be indexed when it
-    /// comes back.
-    func folderIDsWithMissing(rootID: Int64, folders: [Folder]) throws -> Set<Int64> {
+    /// Returns the known folder IDs in this scope, with missing ones. Choosing
+    /// folders and abandoning a job are about all of them, because a chosen
+    /// folder is indexed when it comes back.
+    public func folderIDsWithMissing(rootID: Int64, folders: [Folder]) throws -> Set<Int64> {
         let tree = try Self.validatedTree(rootID: rootID, folders: folders)
         return isEverything
             ? tree.reachable

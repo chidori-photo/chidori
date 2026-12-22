@@ -43,7 +43,7 @@ extension FakeCatalog {
             updated[change.folderID] = folder
         }
 
-        for id in plan.coveredFolderIDs {
+        for id in try scope.folderIDsWithMissing(rootID: root.id, folders: folders) {
             updated[id]?.choose()
         }
 
@@ -140,7 +140,6 @@ extension FakeCatalog {
         var updatedFolders = storedFolders
         for folder in folders where resumed.contains(folder.id) {
             var changed = folder
-            changed.choose()
             try changed.transitionIndexState(to: .indexing)
             updatedFolders[folder.id] = changed
         }

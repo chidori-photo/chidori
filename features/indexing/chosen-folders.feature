@@ -10,6 +10,19 @@ Feature: New folders inside chosen folders
     And a folder found inside "A" later is chosen too
     And one found inside "C" is not
 
+  @persistence
+  Scenario Outline: A folder that was missing when I chose the one above it is indexed later
+    Given a folder "A/B" that is missing
+    When I choose to index "A"
+    Then "A/B" is chosen too, but nothing looks for its files yet
+    When "A/B" is there again <when>
+    Then it is indexed without my doing anything
+
+    Examples:
+      | when                        |
+      | while "A" is being indexed  |
+      | after that                  |
+
   @ui
   Scenario Outline: A folder added inside a chosen folder is indexed by itself
     Given an indexed folder

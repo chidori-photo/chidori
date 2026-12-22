@@ -83,21 +83,28 @@ func queuingAScopeChoosesTheFoldersInIt(kind: CatalogKind) throws {
     let a = try library.find("Library/A")
     try library.find("Library/A/B", in: a)
     let gone = try library.find("Library/A/Gone", in: a)
+    let inside = try library.find("Library/A/Gone/Inside", in: gone)
     _ = try library.catalog.markFolderMissing(folderID: gone)
     let c = try library.find("Library/C")
+    let goneInC = try library.find("Library/C/Gone C", in: c)
+    _ = try library.catalog.markFolderMissing(folderID: goneInC)
     #expect(try library.chosen.isEmpty)
 
     try library.queue(a)
-    // Missing folders are never in a scope.
-    #expect(try library.chosen == ["A", "B"])
+    // Missing folders are chosen too, but the job leaves them out.
+    #expect(try library.chosen == ["A", "B", "Gone", "Inside"])
+    #expect(try library.names(.indexing) == ["A", "B"])
     try library.finishJob()
-    #expect(try library.chosen == ["A", "B"])
+    #expect(try library.chosen == ["A", "B", "Gone", "Inside"])
+    #expect(try library.names(.indexed) == ["A", "B"])
+    #expect(try library.folder(gone).isMissing)
+    #expect(try library.folder(inside).isMissing)
 
     // Found by a rescan, and by a job.
     try library.find("Library/A/New", in: a)
     try library.find("Library/C/New C", in: c)
     try library.find("Library/A/Found", in: a, .indexing)
-    #expect(try library.chosen == ["A", "B", "New", "Found"])
+    #expect(try library.chosen == ["A", "B", "Gone", "Inside", "New", "Found"])
 }
 
 @Test(arguments: CatalogKind.allCases)
@@ -118,18 +125,26 @@ func choosingASubfolderDoesNotChooseTheFoldersAboveIt(kind: CatalogKind) throws 
     #expect(try library.chosen == ["B"])
 }
 
-/// The user's job covers this folder, because it was there again when the job
-/// listed the folder above it.
-@Test(arguments: CatalogKind.allCases)
-func folderThatComesBackDuringTheUsersJobIsChosen(kind: CatalogKind) throws {
+/// It makes no difference when the folder comes back. During the job, the job
+/// indexes it; afterwards, chidori does so by itself.
+@Test(arguments: CatalogKind.allCases, [false, true])
+func missingFolderInsideAChosenOneIsIndexedOnceItIsBack(kind: CatalogKind, duringTheJob: Bool) throws {
     let library = try Library(kind)
     let a = try library.find("Library/A")
     let gone = try library.find("Library/A/Gone", in: a)
     _ = try library.catalog.markFolderMissing(folderID: gone)
     try library.queue(a)
-    _ = try library.catalog.startNextIndexJob()
-    try library.find("Library/A/Gone", in: a, .indexing)
-    #expect(try library.chosen == ["A", "Gone"])
+    if duringTheJob {
+        _ = try library.catalog.startNextIndexJob()
+        try library.find("Library/A/Gone", in: a, .indexing)
+        #expect(try library.names(.indexing) == ["A", "Gone"])
+        return
+    }
+    try library.finishJob()
+    #expect(try library.catalog.queueAutomaticIndexJob() == nil)
+    try library.find("Library/A/Gone", in: a)
+    _ = try #require(try library.catalog.queueAutomaticIndexJob())
+    #expect(try library.names(.indexing) == ["Gone"])
 }
 
 @Test(arguments: CatalogKind.allCases)

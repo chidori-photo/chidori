@@ -244,7 +244,9 @@ extension CatalogDatabase {
                 arguments: [change.to.rawValue, change.folderID]
             )
         }
-        for folder in folders where plan.coveredFolderIDs.contains(folder.id) && !folder.isChosen {
+        // The job leaves out missing folders, but they are chosen too.
+        let chosen = try scope.folderIDsWithMissing(rootID: rootID, folders: folders)
+        for folder in folders where chosen.contains(folder.id) && !folder.isChosen {
             try db.execute(sql: "UPDATE folders SET is_chosen = 1 WHERE id = ?", arguments: [folder.id])
         }
         return job
@@ -348,8 +350,6 @@ extension CatalogDatabase {
                 let resumed = try job.folderIDsToResume(in: folders)
                 for folder in folders where resumed.contains(folder.id) {
                     var updated = folder
-                    // It may have come back after the user queued the job.
-                    updated.choose()
                     try updated.transitionIndexState(to: .indexing)
                     try Self.saveFolderIndexState(db, updated)
                 }

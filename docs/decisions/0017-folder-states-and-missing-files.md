@@ -88,7 +88,7 @@ Matching covers the whole library instead of one folder. It runs at the start of
 
 ### 6. New folders and folders that aren't indexed
 
-**Choosing a folder covers what is added to it later.** Queuing a scope marks every folder in it as chosen, and a newly found folder inherits the mark from its parent.
+**Choosing a folder covers what is added to it later.** Queuing a scope marks every folder in it as chosen, and a newly found folder inherits the mark from its parent. Missing folders inside it are marked too, although the job leaves them out (section 2), so they are indexed once they are there again.
 
 - After a scheduled rescan or after opening a folder, chidori queues an index job for all chosen folders that were never completely indexed, aren't missing, have no failure and aren't inside a missing or failed folder. If another job is queued, running or paused, they wait for it.
 - It is an ordinary index job: it shows progress and can be paused or abandoned. Abandoning it takes the mark away, so chidori doesn't start it again.

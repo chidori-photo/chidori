@@ -33,9 +33,6 @@ extension FakeCatalog {
             // came back.
             let cameBack = existing.isMissing
             existing.markFound()
-            if indexState == .indexing {
-                existing.choose()
-            }
             if indexState == .indexing,
                cameBack || existing.indexState == .notIndexed,
                existing.failure == nil {
@@ -52,7 +49,7 @@ extension FakeCatalog {
             path: path,
             indexState: indexState,
             otherName: otherName,
-            isChosen: parent.isChosen || indexState == .indexing
+            isChosen: parent.isChosen
         )
         nextFolderID += 1
         storedFolders[folder.id] = folder

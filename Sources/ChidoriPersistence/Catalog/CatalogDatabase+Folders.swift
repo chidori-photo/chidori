@@ -520,9 +520,10 @@ extension CatalogDatabase {
     /// indexing never resets a folder. If it was missing, it no longer is. An
     /// index job passes `.indexing`, and then also indexes a folder that came
     /// back or is `notIndexed`, unless it failed. Otherwise this inserts a new
-    /// child with `indexState`, which is chosen if its parent is. Parent existence, same-volume membership and
-    /// direct child path shape are validated before inserting or before giving
-    /// an existing folder and everything below it a new spelling.
+    /// child with `indexState`, which is chosen if its parent is. Parent
+    /// existence, same-volume membership and direct child path shape are
+    /// validated before inserting or before giving an existing folder and
+    /// everything below it a new spelling.
     public func upsertFolder(
         volumeID: Int64,
         parentID: Int64?,
@@ -578,9 +579,6 @@ extension CatalogDatabase {
             }
             let known = existing
             existing.markFound()
-            if indexState == .indexing {
-                existing.choose()
-            }
             let isIndexedNow = indexState == .indexing
                 && (known.isMissing || existing.indexState == .notIndexed)
                 && existing.failure == nil
@@ -594,8 +592,6 @@ extension CatalogDatabase {
         }
 
         let parent = try requireParent(db, id: parentID, of: path, volumeID: volumeID)
-        // A folder that an index job found is in the job's scope.
-        let isChosen = parent.isChosen || indexState == .indexing
         try db.execute(
             sql: """
                 INSERT INTO folders
@@ -611,7 +607,7 @@ extension CatalogDatabase {
                 path.canonicalKey,
                 otherName,
                 indexState.rawValue,
-                isChosen,
+                parent.isChosen,
             ]
         )
         return Folder(
@@ -621,7 +617,7 @@ extension CatalogDatabase {
             path: path,
             indexState: indexState,
             otherName: otherName,
-            isChosen: isChosen
+            isChosen: parent.isChosen
         )
     }
 
