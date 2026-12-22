@@ -75,6 +75,19 @@ Feature: Refresh a folder without losing my place
     And photos that changed meanwhile show their new details when I scroll to them
 
   @ui
+  Scenario Outline: A color label I set during a refresh stays
+    Given I opened a folder and selected its first photo
+    When I give <what> a color label while the library is being refreshed
+    Then <what> still shows the color label after the refresh
+    And it does after more refreshes, also if I set another label during each
+    And new files the refresh found appear
+
+    Examples:
+      | what       |
+      | the photo  |
+      | the folder |
+
+  @ui
   Scenario: A new color label keeps the thumbnail
     Given I scrolled far into a large folder and selected a photo
     When I give the photo a color label while the folder is being refreshed

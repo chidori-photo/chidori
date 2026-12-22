@@ -151,6 +151,33 @@ private func savedState(
     #expect(restored.browserError == nil)
 }
 
+@MainActor
+@Test func restoredSelectionOutOfViewShowsItsDetails() async throws {
+    let library = try await makeBrowserStateLibrary()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let c = try #require(library.itemsByName["c.jpg"])
+    let store = BrowserStateStore.ephemeral(initial: savedState(
+        library: library,
+        folderID: library.photos.id,
+        selectedItemID: c.id,
+        selectedItemCanonicalKey: c.path.canonicalKey
+    ))
+    // Only a.jpg is read with the folder.
+    let environment = copyStateEnvironment(
+        library.environment,
+        getFolderContentsPage: GetFolderContentsPage(
+            store: library.environment.catalogStore,
+            pageSize: 1
+        )
+    )
+    let model = makeBrowserStateModel(environment: environment, store: store)
+
+    await model.start()
+
+    #expect(model.selectedItemID == c.id)
+    #expect(model.folderContents?.loadedItems[c.id] == c)
+}
+
 private final class StateSaveRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var storedStates: [PersistedBrowserState] = []

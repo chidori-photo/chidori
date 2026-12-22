@@ -97,7 +97,7 @@ extension AppModel {
     /// changed; see `LibraryWorkspaceLoader.load`. A result is dropped when a
     /// newer load started, its contents are dropped when the user opened
     /// another folder, and a changed sort order or folder label starts the load
-    /// over.
+    /// over. Color labels set on photos while it was reading are kept.
     ///
     /// A progress poll doesn't reload a changed folder list more often than every
     /// `folderListInterval`.
@@ -116,6 +116,9 @@ extension AppModel {
     ) async -> LibraryWorkspaceLoader.SavedFolderMatch {
         loadGeneration += 1
         let generation = loadGeneration
+        // Labels set until now are in the catalog, so this load reads them.
+        itemsLabeledDuringLoad.removeAll()
+        foldersLabeledDuringLoad.removeAll()
         let preferredSelection = selectedFolderID
         let selectionGenerationAtStart = selectionGeneration
         let previousList = folderList
@@ -258,7 +261,7 @@ extension AppModel {
             setFolderContents(nil)
             return
         }
-        showFolderContents(loaded)
+        showFolderContents(withLabelsSetDuringLoad(loaded))
         if refresh.contains(.contents) {
             clearUnavailableThumbnailStates()
         }

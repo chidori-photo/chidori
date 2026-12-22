@@ -1,4 +1,3 @@
-import Dispatch
 import Foundation
 import Testing
 import ChidoriDomain
@@ -17,25 +16,6 @@ private func file(_ name: String, size: Int64 = 100) -> FileEntry {
 
 private func directory(_ name: String) -> FileEntry {
     FileEntry(name: name, kind: .directory)
-}
-
-/// Blocks a background catalog read until the test releases it, so a test can
-/// choose the order in which two overlapping reads finish.
-private final class ReadGate: @unchecked Sendable {
-    private let lock = NSLock()
-    private let semaphore = DispatchSemaphore(value: 0)
-    private var entered = false
-
-    var didEnter: Bool { lock.withLock { entered } }
-
-    func pass() {
-        lock.withLock { entered = true }
-        semaphore.wait()
-    }
-
-    func release() {
-        semaphore.signal()
-    }
 }
 
 /// Holds metadata reads while closed, which keeps a rescan running until the
