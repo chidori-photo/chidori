@@ -386,3 +386,42 @@ private extension FolderMark {
     #expect(shallowColumnWidth < deepColumnWidth)
     #expect(shallow.outlineView.frame.width >= shallowColumnWidth + 16)
 }
+
+/// The folder pane is 260 points wide when it opens (#191).
+@MainActor
+@Test func rowsFitTheFolderPaneWithMarkLongNameAndColorLabel() throws {
+    let mark = OutlineMark(shape: .symbol("circle.lefthalf.filled"), text: "Partly indexed")
+    let longName = "2024-08-17 Summer holidays with the whole family"
+    let longestLabel = try #require(
+        Label.allCases.map(ColorLabelText.labelText).max { $0.count < $1.count }
+    )
+    // The root folder and six levels inside it, such as year, month, event.
+    var nodes: [OutlineNodeSnapshot<Int>] = []
+    for depth in (0...6).reversed() {
+        nodes = [OutlineNodeSnapshot(id: depth, title: longName, mark: mark, detail: longestLabel, children: nodes)]
+    }
+    let controller = OutlineTreeController<Int>()
+    controller.scrollView.frame = NSRect(x: 0, y: 0, width: 260, height: 400)
+    controller.setNodes(nodes)
+    for depth in 0...6 {
+        controller.setExpanded(true, for: depth)
+    }
+    controller.scrollView.layoutSubtreeIfNeeded()
+
+    let outline = controller.outlineView
+    #expect(outline.frame.width <= controller.scrollView.contentSize.width)
+    for row in 0...6 {
+        let cell = try #require(outline.view(atColumn: 0, row: row, makeIfNecessary: true) as? OutlineRowCellView)
+        cell.layoutSubtreeIfNeeded()
+        // Where the parts of the row are in the pane.
+        let frames = cell.subviews.map { $0.convert($0.bounds, to: controller.scrollView) }
+        let (markFrame, title, label) = (frames[0], frames[1], frames[2])
+        #expect(markFrame.minX >= 0)
+        #expect(markFrame.maxX <= title.minX)
+        #expect(title.maxX <= label.minX)
+        #expect(label.maxX <= 260)
+        // Color labels are never cut off, and enough of the name stays readable.
+        #expect(cell.subviews[2].frame.width >= cell.subviews[2].intrinsicContentSize.width)
+        #expect(title.width >= 60, "\(title.width) points at depth \(row)")
+    }
+}

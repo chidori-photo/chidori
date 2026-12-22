@@ -176,6 +176,14 @@ Feature: Explore folders before they are indexed
     Then I learn what its mark means in words
 
   @ui
+  Scenario: Rows fit the folder pane
+    Given the folder pane is as wide as when chidori opens
+    And a folder six levels below the root folder has a mark, a long name and a color label
+    When I look at its row
+    Then I see its mark, enough of its name and the whole name of its color label
+    And I don't have to scroll sideways
+
+  @ui
   Scenario: Nothing moves with Reduce Motion
     Given a folder is being indexed
     When Reduce Motion is on in System Settings, or I turn it on

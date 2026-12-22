@@ -101,7 +101,8 @@ struct LibraryFolderListView: View {
 
 #Preview("Folder marks") {
     LibraryFolderListView(model: PreviewFixtures.makeFolderMarksModel())
-        .frame(width: 280, height: 340)
+        // As wide as the pane when the app opens.
+        .frame(width: 260, height: 340)
 }
 
 #Preview("Empty folder tree") {

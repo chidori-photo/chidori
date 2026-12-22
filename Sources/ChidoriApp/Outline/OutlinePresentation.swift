@@ -420,8 +420,13 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// it yet.
     private var syncedSelection: [ID]?
     private var isApplyingState = false
-    private var requiredColumnWidth: CGFloat {
-        max(260, 220 + CGFloat(maxDepth) * OutlinePresentationMetrics.indentationPerLevel)
+    /// The column width for a tree that is too deep for the pane.
+    private var scrollingColumnWidth: CGFloat { columnWidth(forDeepestRow: 220) }
+
+    /// - Parameter content: The space for the triangle, the mark, the title and
+    ///   the detail of the deepest row.
+    private func columnWidth(forDeepestRow content: CGFloat) -> CGFloat {
+        content + CGFloat(maxDepth) * OutlinePresentationMetrics.indentationPerLevel
     }
 
     override init() {
@@ -468,10 +473,14 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     private func fitColumnWidth() {
         let viewport = outlineScrollView.contentSize.width
         // NSOutlineView extends its cell views 16 pt past the column width;
-        // reserve that overhang in the document so right-aligned state text is
+        // reserve that overhang in the document so a right-aligned detail is
         // never clipped at the pane edge.
         let overhang: CGFloat = 16
-        let documentWidth = max(viewport, requiredColumnWidth + overhang)
+        // Scroll sideways only if the deepest title would get too short next to
+        // the longest color label. In a folder pane of 260 points, that is at
+        // more than six levels below the root.
+        let fits = columnWidth(forDeepestRow: 170) + overhang <= viewport
+        let documentWidth = fits ? viewport : max(viewport, scrollingColumnWidth + overhang)
         let columnWidth = max(0, documentWidth - overhang)
         if abs(outlineColumn.width - columnWidth) > 0.5 {
             outlineColumn.width = columnWidth
