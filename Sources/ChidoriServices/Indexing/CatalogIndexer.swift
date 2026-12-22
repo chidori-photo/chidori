@@ -18,8 +18,9 @@ import ChidoriDomain
 /// So each index run and rescan holds a `RunToken`, and only the current one
 /// may write to the catalog. A token stops being current when:
 /// - its run ends;
-/// - an index run starts. It takes over from any earlier run or rescan, even
-///   one blocked in a read that ignores cancellation;
+/// - an index run interrupts its `running` job, or starts a job of its own. It
+///   takes over from any earlier run or rescan, even one blocked in a read that
+///   ignores cancellation;
 /// - a rescan starts. It takes over from an earlier rescan, and from an index
 ///   run whose job is no longer `running` in the catalog. While the job is
 ///   `running`, the rescan is refused instead, so that checking a folder for

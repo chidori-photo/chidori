@@ -39,6 +39,7 @@ struct LateIndexRunTests {
     private let fileSystem = TestFileSystem()
     private let decoder = BlockingReads()
     private let hasher = BlockingReads()
+    private let mountResolver = SwitchableMountResolver(path: testMountPath)
     private let indexer: CatalogIndexer
 
     init() throws {
@@ -48,7 +49,7 @@ struct LateIndexRunTests {
             writer: catalog.writer,
             fileSystem: fileSystem,
             decoder: decoder,
-            mountResolver: TestMountResolver(paths: [catalog.identity.canonicalKey: testMountPath]),
+            mountResolver: mountResolver,
             contentHasher: hasher,
             clock: FixedClock(value: 5_000),
             randomSeed: 7,
@@ -190,6 +191,40 @@ struct LateIndexRunTests {
         await decoder.open()
         #expect(try await run.value?.jobID == job.id)
         try expectOnlyItem("b.jpg", inFolder: indexing.id)
+    }
+
+    @Test func lateRunStopsEvenIfTheNewerRunCannotStart() async throws {
+        fileSystem.set(absolute("Library"), [file("old.jpg")])
+        _ = try queueEverything(catalog)
+        let first = Task { [indexer] in try await indexer.runNextJob() }
+        await decoder.waitForRead(1)
+
+        mountResolver.setPath(nil)
+        await #expect(throws: IndexingError.volumeUnavailable) {
+            try await indexer.runNextJob()
+        }
+        mountResolver.setPath(testMountPath)
+        let before = try CatalogState(catalog.database)
+        #expect(before.job?.status == .interrupted)
+
+        await decoder.release(1)
+        await #expect(throws: CancellationError.self) { try await first.value }
+        #expect(try CatalogState(catalog.database) == before)
+    }
+
+    @Test func jobLeftRunningByACrashDoesNotBlockRescans() async throws {
+        let rescanned = try addFolder("A", state: .notIndexed)
+        fileSystem.set(absolute("Library/A"), [])
+        _ = try queueFolders(catalog, [rescanned.id])
+        // An earlier run that has ended must not count as active either.
+        _ = try await indexer.runNextJob()
+        let unfinished = try addFolder("B", state: .notIndexed)
+        _ = try queueFolders(catalog, [unfinished.id])
+        _ = try catalog.writer.startNextIndexJob()
+        #expect(try catalog.database.activeIndexJob()?.status == .running)
+
+        _ = try await indexer.rescanFolder(rescanned.id)
+        #expect(try catalog.database.folder(id: rescanned.id)?.indexState == .indexed)
     }
 
     @Test func rescanTakesOverFromARunWhoseJobIsAlreadyPaused() async throws {
