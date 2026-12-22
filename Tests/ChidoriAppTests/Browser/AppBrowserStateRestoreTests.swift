@@ -409,9 +409,11 @@ private final class FailFirstMediaItemsStore: CatalogStore, @unchecked Sendable 
     func mediaItemIDs(inFolder folderID: Int64) throws -> [Int64] {
         try base.mediaItemIDs(inFolder: folderID)
     }
+    var alwaysFail = false
+
     func mediaItems(ids: [Int64]) throws -> [MediaItem] {
         lock.lock()
-        let fail = shouldFail
+        let fail = alwaysFail || shouldFail
         shouldFail = false
         lock.unlock()
         if fail {
@@ -426,7 +428,8 @@ private func copyStateEnvironment(
     _ environment: AppEnvironment,
     catalogStore: (any CatalogStore)? = nil,
     getLibrarySnapshot: GetLibrarySnapshot? = nil,
-    getFolderContentsPage: GetFolderContentsPage? = nil
+    getFolderContentsPage: GetFolderContentsPage? = nil,
+    getMediaItems: GetMediaItems? = nil
 ) -> AppEnvironment {
     AppEnvironment(
         catalogStore: catalogStore ?? environment.catalogStore,
@@ -440,7 +443,7 @@ private func copyStateEnvironment(
         getLibraryFolders: environment.getLibraryFolders,
         getFolderContents: environment.getFolderContents,
         getFolderContentsPage: getFolderContentsPage ?? environment.getFolderContentsPage,
-        getMediaItems: environment.getMediaItems,
+        getMediaItems: getMediaItems ?? environment.getMediaItems,
         setFolderColorLabel: environment.setFolderColorLabel,
         setMediaItemColorLabels: environment.setMediaItemColorLabels,
         reshuffleFolderOrder: environment.reshuffleFolderOrder,
@@ -618,4 +621,67 @@ private func copyStateEnvironment(
     #expect(model.filmstripScrollRestore != nil)
     model.consumeScrollRestore(token: filmToken, for: .filmstrip)
     #expect(model.filmstripScrollRestore == nil)
+}
+
+
+@MainActor
+@Test func transientItemReadFailureDuringRestorePreservesSavedState() async throws {
+    let library = try await makeBrowserStateLibrary()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let b = try #require(library.itemsByName["b.jpg"])
+    let anchor = BrowserScrollAnchor(
+        itemID: b.id,
+        itemCanonicalKey: b.path.canonicalKey,
+        offsetX: 0,
+        offsetY: 14
+    )
+    let saved = savedState(
+        library: library,
+        folderID: library.photos.id,
+        selectedItemID: b.id,
+        selectedItemCanonicalKey: b.path.canonicalKey,
+        gridScroll: anchor
+    )
+    let store = BrowserStateStore.ephemeral(initial: saved)
+    let failingItems = FailFirstMediaItemsStore(base: library.environment.catalogStore)
+    failingItems.alwaysFail = true
+    let environment = copyStateEnvironment(
+        library.environment,
+        getMediaItems: GetMediaItems(store: failingItems)
+    )
+    let model = makeBrowserStateModel(environment: environment, store: store)
+    await model.start()
+    #expect(model.selectedFolderID == library.photos.id)
+    #expect(model.browserError == nil)
+    #expect(store.load() == saved)
+}
+
+@Test func browserStateWriterIgnoresOlderGenerations() {
+    let store = BrowserStateStore.ephemeral()
+    let writer = BrowserStateWriter(store: store)
+    let older = PersistedBrowserState(
+        volumeIdentityKey: "nas.local/photos",
+        rootCanonicalKey: "library",
+        folderID: 1,
+        folderCanonicalKey: "library",
+        selectedItemID: 1,
+        selectedItemCanonicalKey: "library/a.jpg",
+        gridScroll: nil,
+        filmstripScroll: nil
+    )
+    let newer = PersistedBrowserState(
+        volumeIdentityKey: "nas.local/photos",
+        rootCanonicalKey: "library",
+        folderID: 1,
+        folderCanonicalKey: "library",
+        selectedItemID: 2,
+        selectedItemCanonicalKey: "library/b.jpg",
+        gridScroll: nil,
+        filmstripScroll: nil
+    )
+    writer.flush(newer, generation: 5)
+    writer.flush(older, generation: 4)
+    #expect(store.load() == newer)
+    writer.flush(older, generation: 5)
+    #expect(store.load() == older)
 }

@@ -74,6 +74,9 @@ public final class AppModel {
     @ObservationIgnored var isRestoringBrowserState = false
     @ObservationIgnored var isBrowserStateReady = false
     @ObservationIgnored var browserStateSaveTask: Task<Void, Never>?
+    @ObservationIgnored var browserStateSaveGeneration = 0
+    @ObservationIgnored var browserStateItemKeys: [Int64: String] = [:]
+    @ObservationIgnored var browserStatePendingKeyFetches: Set<Int64> = []
     @ObservationIgnored var browserScrollAnchors: [ThumbnailGridViewLayout: BrowserScrollAnchor] = [:]
     @ObservationIgnored var scrollRestoreToken = 0
     @ObservationIgnored var environment: AppEnvironment?

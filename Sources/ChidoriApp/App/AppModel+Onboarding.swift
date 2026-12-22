@@ -87,14 +87,14 @@ extension AppModel {
                     // fall back to the root silently instead of showing an
                     // error banner for stale saved state.
                     browserError = nil
-                    await browserStateWriter.clear()
+                    browserStateWriter.clear()
                     if let rootID = currentSnapshot?.rootFolder?.id {
                         await selectFolder(rootID)
                     }
                 }
             } else {
                 if shouldClearSaved {
-                    await browserStateWriter.clear()
+                    browserStateWriter.clear()
                 }
                 if preserveSaved {
                     savedBrowserState = saved

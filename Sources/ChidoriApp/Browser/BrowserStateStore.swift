@@ -170,18 +170,53 @@ struct BrowserStateStore: @unchecked Sendable {
 }
 
 /// Serializes debounced state saves off the main actor.
+/// Serializes browser state writes so a debounced background save cannot
+/// overwrite a later explicit flush. The lock also lets termination flush
+/// synchronously without hopping back to the main actor.
 actor BrowserStateWriter {
+    private final class Ordering: @unchecked Sendable {
+        let lock = NSLock()
+        var latestGeneration = 0
+    }
+
     private let store: BrowserStateStore
+    private let ordering = Ordering()
 
     init(store: BrowserStateStore) {
         self.store = store
     }
 
-    func save(_ state: PersistedBrowserState) {
+    /// Background save performed on the actor's executor, off the main
+    /// actor.
+    func save(_ state: PersistedBrowserState, generation: Int) {
+        write(state, generation: generation)
+    }
+
+    /// Synchronous save for termination or window close, where an async hop
+    /// may not finish before the process exits. It shares the same generation
+    /// ordering as background saves so an older debounced write cannot
+    /// overwrite it.
+    nonisolated func flush(_ state: PersistedBrowserState, generation: Int) {
+        write(state, generation: generation)
+    }
+
+    /// Writes `state` unless a newer generation has already been written.
+    /// `generation` is allocated on the main actor in call order, so a slower
+    /// earlier debounced task cannot overwrite a later save or flush.
+    private nonisolated func write(_ state: PersistedBrowserState, generation: Int) {
+        ordering.lock.lock()
+        defer { ordering.lock.unlock() }
+        guard generation >= ordering.latestGeneration else {
+            return
+        }
+        ordering.latestGeneration = generation
         store.save(state)
     }
 
-    func clear() {
+    nonisolated func clear() {
+        ordering.lock.lock()
+        defer { ordering.lock.unlock() }
+        ordering.latestGeneration += 1
         store.clear()
     }
 }

@@ -15,11 +15,14 @@ extension AppModel {
             return
         }
         var enriched = anchor
-        if enriched.itemCanonicalKey == nil,
-           let item = folderContents?.items.first(where: { $0.id == anchor.itemID }) {
+        if let key = anchor.itemCanonicalKey {
+            browserStateItemKeys[anchor.itemID] = key
+        } else if let key = browserStateItemKeys[anchor.itemID]
+            ?? folderContents?.items.first(where: { $0.id == anchor.itemID })?.path.canonicalKey {
+            browserStateItemKeys[anchor.itemID] = key
             enriched = BrowserScrollAnchor(
                 itemID: anchor.itemID,
-                itemCanonicalKey: item.path.canonicalKey,
+                itemCanonicalKey: key,
                 offsetX: anchor.offsetX,
                 offsetY: anchor.offsetY
             )
@@ -52,7 +55,9 @@ extension AppModel {
               state.isValid else {
             return
         }
-        browserStateStore.save(state)
+        browserStateSaveGeneration += 1
+        let generation = browserStateSaveGeneration
+        browserStateWriter.flush(state, generation: generation)
     }
 
     /// Applies saved folder contents after the initial library load, before
@@ -84,8 +89,13 @@ extension AppModel {
                     try environment.getMediaItems.execute(ids: ids)
                 }.value
                 fetchedByID = Dictionary(uniqueKeysWithValues: fetched.map { ($0.id, $0) })
+                for item in fetched {
+                    browserStateItemKeys[item.id] = item.path.canonicalKey
+                }
             } catch {
-                fetchedByID = [:]
+                // A transient metadata read failure must not clear valid saved
+                // selection or scroll state; leave the store untouched.
+                return
             }
         }
         func matches(_ itemID: Int64?, _ canonicalKey: String?) -> Bool {
@@ -134,11 +144,45 @@ extension AppModel {
     /// Schedules a debounced save of the current folder, selection and anchors.
     func recordBrowserStateChange() {
         guard isBrowserStateReady,
-              !isRestoringBrowserState,
-              let state = currentBrowserState() else {
+              !isRestoringBrowserState else {
+            return
+        }
+        if let selectedItemID,
+           browserStateItemKeys[selectedItemID] == nil,
+           folderContents?.items.first(where: { $0.id == selectedItemID })?.path.canonicalKey == nil {
+            fetchBrowserStateItemKey(for: selectedItemID)
+        }
+        guard let state = currentBrowserState() else {
             return
         }
         scheduleBrowserStateSave(state)
+    }
+
+    /// Fetches the canonical key for a selected item that is outside the
+    /// loaded lazy page, so the saved selection remains identity-checked.
+    private func fetchBrowserStateItemKey(for itemID: Int64) {
+        guard browserStatePendingKeyFetches.insert(itemID).inserted,
+              let environment else {
+            return
+        }
+        Task { [weak self] in
+            defer { self?.browserStatePendingKeyFetches.remove(itemID) }
+            let items: [MediaItem]
+            do {
+                items = try await Task.detached(priority: .userInitiated) {
+                    try environment.getMediaItems.execute(ids: [itemID])
+                }.value
+            } catch {
+                return
+            }
+            guard let self, let item = items.first(where: { $0.id == itemID }) else {
+                return
+            }
+            self.browserStateItemKeys[itemID] = item.path.canonicalKey
+            if let state = self.currentBrowserState() {
+                self.scheduleBrowserStateSave(state)
+            }
+        }
     }
 
     private func currentBrowserState() -> PersistedBrowserState? {
@@ -150,8 +194,12 @@ extension AppModel {
                   : folderRows.first(where: { $0.folder.id == folderID })?.folder else {
             return nil
         }
-        let selectedKey = selectedItemID.flatMap { id in
-            folderContents?.items.first(where: { $0.id == id })?.path.canonicalKey
+        let selectedKey = selectedItemID.flatMap { id -> String? in
+            if let key = folderContents?.items.first(where: { $0.id == id })?.path.canonicalKey {
+                browserStateItemKeys[id] = key
+                return key
+            }
+            return browserStateItemKeys[id]
         }
         return PersistedBrowserState(
             volumeIdentityKey: status.identity.canonicalKey,
@@ -170,6 +218,8 @@ extension AppModel {
             return
         }
         browserStateSaveTask?.cancel()
+        browserStateSaveGeneration += 1
+        let generation = browserStateSaveGeneration
         let writer = browserStateWriter
         let delay = browserStateSaveDelay
         browserStateSaveTask = Task {
@@ -181,7 +231,7 @@ extension AppModel {
             guard !Task.isCancelled else {
                 return
             }
-            await writer.save(state)
+            await writer.save(state, generation: generation)
         }
     }
 }
