@@ -27,6 +27,7 @@ extension ThumbnailGridView {
         private var accessibilityLabel = ""
         private var isApplyingScrollRestore = false
         private var lastScrollRestoreToken: Int?
+        private var pendingScrollRestore: BrowserScrollRestore?
 
         init(model: AppModel, isHorizontal: Bool = false) {
             self.model = model
@@ -92,7 +93,15 @@ extension ThumbnailGridView {
                 flowLayout.invalidateLayout()
             }
             collectionView.setAccessibilityLabel(accessibilityLabel)
-            let shouldRestoreScroll = scrollRestore.map {
+            if let scrollRestore {
+                if scrollRestore.token != lastScrollRestoreToken {
+                    pendingScrollRestore = scrollRestore
+                }
+            } else {
+                pendingScrollRestore = nil
+                lastScrollRestoreToken = nil
+            }
+            let hasPendingRestore = pendingScrollRestore.map {
                 $0.token != lastScrollRestoreToken
             } ?? false
             if folderChanged || countChanged || revisionChanged {
@@ -104,28 +113,19 @@ extension ThumbnailGridView {
                 resolveSelectionIndex()
                 applySelection(
                     to: collectionView,
-                    reveal: !shouldRestoreScroll && selectedIndexPath != nil
+                    reveal: !hasPendingRestore && selectedIndexPath != nil
                 )
-                if shouldRestoreScroll, let scrollRestore {
-                    lastScrollRestoreToken = scrollRestore.token
-                    applyScrollRestore(scrollRestore.anchor)
-                }
+                attemptPendingScrollRestore()
                 return
             }
             if selectionChanged {
                 resolveSelectionIndex()
                 applySelection(
                     to: collectionView,
-                    reveal: !shouldRestoreScroll && selectedIndexPath != nil
+                    reveal: !hasPendingRestore && selectedIndexPath != nil
                 )
-                if shouldRestoreScroll, let scrollRestore {
-                    lastScrollRestoreToken = scrollRestore.token
-                    applyScrollRestore(scrollRestore.anchor)
-                }
-            } else if shouldRestoreScroll, let scrollRestore {
-                lastScrollRestoreToken = scrollRestore.token
-                applyScrollRestore(scrollRestore.anchor)
             }
+            attemptPendingScrollRestore()
             var missingIDs: [Int64] = []
             for indexPath in collectionView.indexPathsForVisibleItems() {
                 guard indexPath.item < itemIDs.count,
@@ -158,26 +158,41 @@ extension ThumbnailGridView {
             }
         }
 
-        /// Starts observing bounds changes so user scrolling reports the visible
-        /// anchor to the model, where saves are debounced and coalesced.
+        /// Starts observing bounds and frame changes so user scrolling reports
+        /// the visible anchor and scroll restores retry once geometry exists.
         func observeScroll(in scrollView: NSScrollView) {
             self.scrollView = scrollView
             scrollView.contentView.postsBoundsChangedNotifications = true
+            scrollView.postsFrameChangedNotifications = true
             NotificationCenter.default.addObserver(
                 self,
                 selector: #selector(clipViewBoundsDidChange(_:)),
                 name: NSView.boundsDidChangeNotification,
                 object: scrollView.contentView
             )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(scrollViewFrameDidChange(_:)),
+                name: NSView.frameDidChangeNotification,
+                object: scrollView
+            )
         }
 
         @objc private func clipViewBoundsDidChange(_ notification: Notification) {
+            if pendingScrollRestore.map({ $0.token != lastScrollRestoreToken }) ?? false {
+                attemptPendingScrollRestore()
+                return
+            }
             guard !isApplyingScrollRestore,
                   !itemIDs.isEmpty,
                   let anchor = currentScrollAnchor() else {
                 return
             }
             model.recordScrollAnchor(anchor, for: layout)
+        }
+
+        @objc private func scrollViewFrameDidChange(_ notification: Notification) {
+            attemptPendingScrollRestore()
         }
 
         /// Returns the first visible item and its offset from the clip view's
@@ -191,18 +206,39 @@ extension ThumbnailGridView {
                 return nil
             }
             let origin = scrollView.contentView.bounds.origin
+            let itemID = itemIDs[first.item]
+            let itemKey = itemsByID[itemID]?.path.canonicalKey
             let anchor = BrowserScrollAnchor(
-                itemID: itemIDs[first.item],
+                itemID: itemID,
+                itemCanonicalKey: itemKey,
                 offsetX: Double(attributes.frame.minX - origin.x),
                 offsetY: Double(attributes.frame.minY - origin.y)
             )
             return anchor.isValid ? anchor : nil
         }
 
-        private func applyScrollRestore(_ anchor: BrowserScrollAnchor) {
+        /// Applies the pending one-shot scroll restore once the grid has
+        /// non-zero geometry and layout attributes. Returns false to retry on
+        /// a later frame or bounds change; the token is consumed only after a
+        /// successful scroll.
+        private func attemptPendingScrollRestore() {
+            guard let restore = pendingScrollRestore,
+                  restore.token != lastScrollRestoreToken else {
+                return
+            }
             guard let collectionView,
                   let scrollView = collectionView.enclosingScrollView ?? self.scrollView,
-                  let index = itemIDs.firstIndex(of: anchor.itemID) else {
+                  collectionView.frame.width > 0,
+                  collectionView.frame.height > 0,
+                  scrollView.contentView.bounds.width > 0,
+                  scrollView.contentView.bounds.height > 0 else {
+                return
+            }
+            guard let index = itemIDs.firstIndex(of: restore.anchor.itemID) else {
+                // The anchor vanished from the snapshot; consume silently.
+                lastScrollRestoreToken = restore.token
+                pendingScrollRestore = nil
+                consumeRestoreInModel(token: restore.token)
                 return
             }
             collectionView.layoutSubtreeIfNeeded()
@@ -211,17 +247,61 @@ extension ThumbnailGridView {
                 return
             }
             let clip = scrollView.contentView
-            var origin = clip.bounds.origin
-            origin.x = attributes.frame.minX - CGFloat(anchor.offsetX)
-            origin.y = attributes.frame.minY - CGFloat(anchor.offsetY)
-            let maxX = max(0, collectionView.frame.width - clip.bounds.width)
-            let maxY = max(0, collectionView.frame.height - clip.bounds.height)
-            origin.x = min(max(origin.x, 0), maxX)
-            origin.y = min(max(origin.y, 0), maxY)
+            let layoutContentSize = collectionView.collectionViewLayout?.collectionViewContentSize
+                ?? .zero
+            let documentSize: CGSize
+            if layoutContentSize.width > 0, layoutContentSize.height > 0 {
+                documentSize = layoutContentSize
+            } else {
+                documentSize = collectionView.frame.size
+            }
+            let origin = Self.clampedScrollOrigin(
+                anchor: restore.anchor,
+                itemFrame: attributes.frame,
+                clipSize: clip.bounds.size,
+                documentSize: documentSize
+            )
             isApplyingScrollRestore = true
             clip.scroll(to: origin)
             scrollView.reflectScrolledClipView(clip)
             isApplyingScrollRestore = false
+            // The clip view can clamp against a document view whose frame has
+            // not caught up with the collection layout yet. Only consume the
+            // token once the scroll actually landed; otherwise retry when the
+            // frame or bounds change again.
+            guard abs(clip.bounds.origin.x - origin.x) < 0.5,
+                  abs(clip.bounds.origin.y - origin.y) < 0.5 else {
+                return
+            }
+            lastScrollRestoreToken = restore.token
+            pendingScrollRestore = nil
+            consumeRestoreInModel(token: restore.token)
+        }
+
+        /// Pure clamping used by scroll restore and its unit tests.
+        static func clampedScrollOrigin(
+            anchor: BrowserScrollAnchor,
+            itemFrame: CGRect,
+            clipSize: CGSize,
+            documentSize: CGSize
+        ) -> CGPoint {
+            var origin = CGPoint(
+                x: itemFrame.minX - CGFloat(anchor.offsetX),
+                y: itemFrame.minY - CGFloat(anchor.offsetY)
+            )
+            let maxX = max(0, documentSize.width - clipSize.width)
+            let maxY = max(0, documentSize.height - clipSize.height)
+            origin.x = min(max(origin.x, 0), maxX)
+            origin.y = min(max(origin.y, 0), maxY)
+            return origin
+        }
+
+        private func consumeRestoreInModel(token: Int) {
+            let model = self.model
+            let layout = self.layout
+            Task { @MainActor in
+                model.consumeScrollRestore(token: token, for: layout)
+            }
         }
 
         private func resolveSelectionIndex() {

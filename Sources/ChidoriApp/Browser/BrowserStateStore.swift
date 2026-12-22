@@ -3,11 +3,27 @@ import Foundation
 /// One grid or filmstrip scroll position anchored to a snapshot item.
 struct BrowserScrollAnchor: Codable, Equatable, Sendable {
     let itemID: Int64
+    let itemCanonicalKey: String?
     let offsetX: Double
     let offsetY: Double
 
+    init(
+        itemID: Int64,
+        itemCanonicalKey: String? = nil,
+        offsetX: Double,
+        offsetY: Double
+    ) {
+        self.itemID = itemID
+        self.itemCanonicalKey = itemCanonicalKey
+        self.offsetX = offsetX
+        self.offsetY = offsetY
+    }
+
     var isValid: Bool {
-        itemID > 0 && offsetX.isFinite && offsetY.isFinite
+        itemID > 0
+            && offsetX.isFinite
+            && offsetY.isFinite
+            && (itemCanonicalKey == nil || !(itemCanonicalKey ?? "").isEmpty)
     }
 }
 
@@ -16,7 +32,9 @@ struct PersistedBrowserState: Codable, Equatable, Sendable {
     let volumeIdentityKey: String
     let rootCanonicalKey: String
     let folderID: Int64
+    let folderCanonicalKey: String
     let selectedItemID: Int64?
+    let selectedItemCanonicalKey: String?
     let gridScroll: BrowserScrollAnchor?
     let filmstripScroll: BrowserScrollAnchor?
 
@@ -24,7 +42,9 @@ struct PersistedBrowserState: Codable, Equatable, Sendable {
         !volumeIdentityKey.isEmpty
             && !rootCanonicalKey.isEmpty
             && folderID > 0
+            && !folderCanonicalKey.isEmpty
             && (selectedItemID == nil || (selectedItemID ?? 0) > 0)
+            && (selectedItemCanonicalKey == nil || !(selectedItemCanonicalKey ?? "").isEmpty)
             && (gridScroll?.isValid ?? true)
             && (filmstripScroll?.isValid ?? true)
     }
@@ -56,9 +76,14 @@ struct BrowserStateStore: @unchecked Sendable {
         }
         let box = DefaultsBox(defaults)
         loadValue = {
-            guard let data = box.defaults.data(forKey: Self.defaultsKey),
-                  let state = try? JSONDecoder().decode(PersistedBrowserState.self, from: data),
+            guard let data = box.defaults.data(forKey: Self.defaultsKey) else {
+                return nil
+            }
+            guard let state = try? JSONDecoder().decode(PersistedBrowserState.self, from: data),
                   state.isValid else {
+                // Corrupt or invalid saved state is discarded so it cannot
+                // mislead later launches.
+                box.defaults.removeObject(forKey: Self.defaultsKey)
                 return nil
             }
             return state

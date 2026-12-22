@@ -15,9 +15,21 @@ private func sampleBrowserState() -> PersistedBrowserState {
         volumeIdentityKey: "nas.local/photos",
         rootCanonicalKey: "library",
         folderID: 2,
+        folderCanonicalKey: "library/photos",
         selectedItemID: 7,
-        gridScroll: BrowserScrollAnchor(itemID: 7, offsetX: 0, offsetY: 18),
-        filmstripScroll: BrowserScrollAnchor(itemID: 5, offsetX: 4, offsetY: 0)
+        selectedItemCanonicalKey: "library/photos/b.jpg",
+        gridScroll: BrowserScrollAnchor(
+            itemID: 7,
+            itemCanonicalKey: "library/photos/b.jpg",
+            offsetX: 0,
+            offsetY: 18
+        ),
+        filmstripScroll: BrowserScrollAnchor(
+            itemID: 5,
+            itemCanonicalKey: "library/photos/a.jpg",
+            offsetX: 4,
+            offsetY: 0
+        )
     )
 }
 
@@ -36,12 +48,15 @@ private func sampleBrowserState() -> PersistedBrowserState {
 
     defaults.set(Data("not json".utf8), forKey: BrowserStateStore.defaultsKey)
     #expect(store.load() == nil)
+    #expect(defaults.object(forKey: BrowserStateStore.defaultsKey) == nil)
 
     let invalid = PersistedBrowserState(
         volumeIdentityKey: "nas.local/photos",
         rootCanonicalKey: "",
         folderID: 0,
+        folderCanonicalKey: "",
         selectedItemID: -1,
+        selectedItemCanonicalKey: "",
         gridScroll: BrowserScrollAnchor(itemID: 0, offsetX: .nan, offsetY: 0),
         filmstripScroll: nil
     )
