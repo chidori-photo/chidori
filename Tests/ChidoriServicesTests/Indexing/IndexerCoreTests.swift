@@ -24,6 +24,8 @@ import ChidoriServices
         file(".DS_Store"),
         directory(".DS_Store"), // junk name even as directory
         directory("@eaDir"),
+        file(".hidden.jpg"),
+        directory(".dtrash"),
         directory("2024"),
         FileEntry(name: "link", kind: .symlink),
         FileEntry(name: "socket", kind: .other),
@@ -34,6 +36,7 @@ import ChidoriServices
         file(""),
         file("bad\u{0}name.jpg"),
     ])
+    fileSystem.set(absolute("Library/.dtrash"), [file("deleted.jpg")])
     fileSystem.set(childAbsolute, [directory("Trip"), file("b.jpg", size: 120)])
     fileSystem.set(grandchildAbsolute, [file("c.png", size: 130)])
     let job = try queueEverything(catalog)

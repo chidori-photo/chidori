@@ -22,6 +22,13 @@ Feature: Entry classification and directory listing
     Then each is recognized as junk
     And ordinary photo names and folders are not junk
 
+  @domain @services
+  Scenario: Hidden files and folders don't show up in my library
+    Given a folder with a hidden photo ".hidden.jpg" and a hidden folder ".dtrash" with deleted photos
+    When I index or open the folder
+    Then I see neither the hidden photo nor the hidden folder
+    And nothing inside the hidden folder is read
+
   @filesystem
   Scenario: Directory listing reports entry kinds without following symlinks
     Given a directory with a subdirectory, a regular file and a symlink

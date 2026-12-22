@@ -1,3 +1,4 @@
+// Covers features/indexing/entry-classification.feature.
 import Testing
 @testable import ChidoriDomain
 
@@ -23,16 +24,23 @@ import Testing
     for name in ["raw.CR2", "scan.tiff", "bitmap.bmp", "notes.txt", "README", "archive.jpg.part", "trailing."] {
         #expect(EntryClassifier.mediaKind(forFileName: name) == .unsupported)
     }
-    #expect(EntryClassifier.mediaKind(forFileName: ".hidden.jpg") == .photo)
 }
 
 @Test func junkNamesAreRecognizedCaseInsensitively() {
     for name in [".DS_Store", ".ds_store", "._IMG_0001.JPG", "._", "@eaDir", "@EADIR", "#recycle", "#RECYCLE", "Thumbs.db", "thumbs.DB", "lost+found", "LOST+FOUND"] {
         #expect(EntryClassifier.isJunk(name: name))
     }
-    for name in [".DS_Store2", "photo.jpg", "._not-a-prefix-but-actually-it-is", "my._file", "folder", "Thumbs.dbx", "lost+found-ish"] {
-        let expected = name.hasPrefix("._")
-        #expect(EntryClassifier.isJunk(name: name) == expected)
+    for name in ["photo.jpg", "my._file", "folder", "Thumbs.dbx", "lost+found-ish"] {
+        #expect(!EntryClassifier.isJunk(name: name))
     }
-    #expect(!EntryClassifier.isJunk(name: ".hidden.jpg"))
+}
+
+@Test func namesStartingWithADotAreHidden() {
+    // In the last name, Swift sees the dot and the accent as one character.
+    for name in [".dtrash", ".hidden.jpg", ".Trashes", ".", ".\u{0301}photo.jpg"] {
+        #expect(EntryClassifier.isJunk(name: name), "\(name)")
+    }
+    for name in ["Trip.2024", "a.dtrash", " .jpg", "…photo.jpg", ""] {
+        #expect(!EntryClassifier.isJunk(name: name), "\(name)")
+    }
 }
