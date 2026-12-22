@@ -75,3 +75,13 @@ func insertIndexJob(
     return db.lastInsertedRowID
 }
 
+/// How SQLite would run a query, one line per step: `SEARCH` finds rows through
+/// an index, `SCAN` reads all of them, and `TEMP B-TREE` sorts them.
+func queryPlan(
+    _ db: Database,
+    _ sql: String,
+    arguments: StatementArguments = StatementArguments()
+) throws -> [String] {
+    try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql, arguments: arguments)
+        .map { $0["detail"] as String }
+}

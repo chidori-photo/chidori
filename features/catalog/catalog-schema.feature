@@ -39,6 +39,19 @@ Feature: Catalog schema
     And duplicate content fingerprints are allowed while duplicate canonical paths are rejected
 
   @persistence
+  Scenario Outline: A file only has details that fit its kind
+    Given a folder with a <kind>
+    When <details> would be recorded for it
+    Then the change is rejected
+    And I can still open the folder
+
+    Examples:
+      | kind             | details                                            |
+      | photo            | a duration or codec                                |
+      | video            | an orientation                                     |
+      | unsupported file | a date, size, orientation, duration or codec       |
+
+  @persistence
   Scenario: Random-order queries use the catalog indexes
     Given a catalog with media items
     When I ask SQLite for the plan of a catalog-wide random page
@@ -78,6 +91,13 @@ Feature: Catalog schema
   Scenario: A catalog with unknown changes is refused and left alone
     Given a catalog that a newer version of chidori changed
     And that version was closed normally or stopped by a crash
+    When I open the catalog with this version
+    Then it is refused because of the unknown changes
+    And the catalog and the files next to it stay exactly as they were
+
+  @persistence
+  Scenario: A catalog from before the first release is refused and left alone
+    Given a catalog that an early development version of chidori made
     When I open the catalog with this version
     Then it is refused because of the unknown changes
     And the catalog and the files next to it stay exactly as they were
