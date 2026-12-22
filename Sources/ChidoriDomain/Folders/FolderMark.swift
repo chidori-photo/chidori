@@ -21,11 +21,76 @@ public enum FolderMark: Hashable, Sendable {
 }
 
 /// The marks of a whole folder tree.
+///
+/// A mark covers the folder and everything known inside it. Missing folders
+/// don't count (decision 0017), and a folder that needs a look counts as what it
+/// was before: a problem in one folder never changes the marks above it.
 public struct FolderTreeMarks: Sendable {
-    public init(parentFirst folders: some BidirectionalCollection<Folder>) {
+    /// Which kinds of folders there are. An `OptionSet` is a set stored as the
+    /// bits of one number, so adding up a large tree is fast.
+    private struct Contents: OptionSet {
+        let rawValue: UInt8
+
+        static let notIndexed = Contents(rawValue: 1 << 0)
+        static let indexed = Contents(rawValue: 1 << 1)
+        static let indexing = Contents(rawValue: 1 << 2)
+
+        init(rawValue: UInt8) {
+            self.rawValue = rawValue
+        }
+
+        /// What one folder counts as, without anything inside it.
+        init(_ folder: Folder) {
+            switch folder.indexState {
+            case _ where folder.isMissing:
+                self = []
+            case .notIndexed:
+                self = .notIndexed
+            case .indexing:
+                self = .indexing
+            case .indexed:
+                self = .indexed
+            case .stale:
+                // It has photos to show, but if it was never finished, not all.
+                self = folder.lastCheckedAt == nil ? [.indexed, .notIndexed] : .indexed
+            }
+        }
     }
 
+    /// What is inside each folder that has subfolders, at any depth.
+    private var inside: [Int64: Contents] = [:]
+
+    /// - Parameter folders: The tree, with every folder after the one it is in.
+    public init(parentFirst folders: some BidirectionalCollection<Folder>) {
+        // Backward, everything inside a folder comes before the folder itself,
+        // so one pass is enough.
+        for folder in folders.reversed() {
+            guard let parentID = folder.parentID else {
+                continue
+            }
+            inside[parentID, default: []].formUnion(Contents(folder).union(inside[folder.id] ?? []))
+        }
+    }
+
+    /// The mark of one folder. It may have been read later than the tree: then its
+    /// own newer state is combined with what the tree knows to be inside it.
     public func mark(for folder: Folder) -> FolderMark {
-        .notIndexed
+        if folder.isMissing {
+            return .needsALook(.missing)
+        }
+        if folder.failure != nil {
+            return .needsALook(.unreadable)
+        }
+        if folder.indexState == .stale {
+            return .needsALook(.mayHaveChanged)
+        }
+        let contents = Contents(folder).union(inside[folder.id] ?? [])
+        if contents.contains(.indexing) {
+            return .indexing
+        }
+        if contents == .indexed {
+            return .indexed
+        }
+        return contents.contains(.indexed) ? .partlyIndexed : .notIndexed
     }
 }
