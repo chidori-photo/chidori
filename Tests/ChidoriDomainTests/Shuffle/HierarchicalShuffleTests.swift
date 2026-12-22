@@ -93,6 +93,25 @@ private func everyLevelIsInRounds(_ schedule: [Int64], _ folders: Folders) -> Bo
     }
 }
 
+@Test func everyPlaceInARoundIsOpenToEverySubfolder() throws {
+    // Folder 2 has three subfolders with 3 photos each. Counts how often each
+    // subfolder is at each place of their own rounds, for the first and the last.
+    let folders: Folders = [(1, nil, 0), (2, 1, 0), (3, 1, 9), (4, 2, 3), (5, 2, 3), (6, 2, 3)]
+    var counts = Array(repeating: [0, 0, 0], count: 3)
+    for seed in UInt64(0)..<2_000 {
+        let schedule = try hierarchicalSchedule(folders, seed: seed).filter { $0 != 3 }
+        for round in [0, 2] {
+            for place in 0..<3 {
+                counts[place][Int(schedule[round * 3 + place]) - 4] += 1
+            }
+        }
+    }
+    for count in counts.joined() {
+        // 1,333 expected, with a standard deviation of 30.
+        #expect(abs(count - 1_333) < 150, "\(counts)")
+    }
+}
+
 @Test func aTreeWithOneLevelIsAStratifiedShuffle() throws {
     let sizes = [30, 4, 12]
     let folders: Folders = [(1, nil, 0), (2, 1, 30), (3, 1, 4), (4, 1, 12)]
