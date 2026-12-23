@@ -168,7 +168,8 @@ struct LoupeView: View {
         let size: CGSize
         if let full = loaded?.photo.fullSize ?? LoupeLayout.fullSize(of: item) {
             size = LoupeLayout.size(
-                full: full, loaded: loaded?.photo.size, area: area, scale: displayScale, isZoomed: isZoomed
+                full: full, loaded: loaded?.photo.size, area: area, scale: displayScale,
+                isZoomed: isZoomed, enlarges: model.enlargesSmallPhotos
             )
         } else {
             size = thumbnail.map {

@@ -33,8 +33,9 @@ enum LoupeLayout {
     ///     this works out, and scaling it by that pixel would blur it.
     ///   - area: The view's size in points.
     ///   - scale: How many pixels the display has per point.
+    ///   - enlarges: Whether a photo that is smaller than the view is enlarged to fit it.
     static func size(
-        full: PixelSize, loaded: PixelSize?, area: CGSize, scale: CGFloat, isZoomed: Bool
+        full: PixelSize, loaded: PixelSize?, area: CGSize, scale: CGFloat, isZoomed: Bool, enlarges: Bool
     ) -> CGSize {
         let width = CGFloat(full.width) / scale
         let height = CGFloat(full.height) / scale

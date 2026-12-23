@@ -333,6 +333,33 @@ extension WindowTests {
         }
     }
 
+    @Test func smallPhotosAreEnlargedIfIWantThat() async throws {
+        // The photo has room in this window at any resolution.
+        let app = try await openApp(size: NSSize(width: 2_600, height: 1_900))
+        defer { app.close() }
+        try await app.openLoupe(at: 1)
+        await waitUntil { app.sharpNumber == 1 }
+        await app.settle()
+        let full = NumberedPhotoLoader.fullSize
+        let own = try app.largePhotoFrame()
+        #expect(own.width == CGFloat(full.width) / app.window.backingScaleFactor)
+
+        try await app.choose("Enlarge Small Photos")
+        let area = try #require(app.largePhoto?.enclosingScrollView)
+        await waitUntil { app.largePhoto?.frame.width != own.width }
+        let enlarged = try app.largePhotoFrame()
+        #expect(abs(enlarged.width / area.frame.width - 1) < 0.01 || abs(enlarged.height / area.frame.height - 1) < 0.01)
+        #expect(enlarged.width <= area.frame.width && enlarged.height <= area.frame.height)
+        #expect(abs(enlarged.width / enlarged.height - 4.0 / 3) < 0.001)
+
+        try await app.press(.space)
+        await waitUntil { app.largePhoto?.frame.width == own.width }
+        try await app.press(.space)
+        await waitUntil { app.largePhoto?.frame.width == enlarged.width }
+        try await app.choose("Enlarge Small Photos")
+        await waitUntil { app.largePhoto?.frame.width == own.width }
+    }
+
     @Test func zoomingKeepsWhatIClickedUnderThePointer() async throws {
         let app = try await openApp(size: NSSize(width: 760, height: 700))
         defer { app.close() }
@@ -540,12 +567,34 @@ extension WindowTests {
     #expect(try size(.right) == PixelSize(width: 30, height: 40))
 }
 
-@Test func aSmallPhotoIsNeverEnlarged() throws {
+@Test func aSmallPhotoKeepsItsSizeUnlessItIsEnlarged() throws {
     let photo = try #require(PixelSize(width: 100, height: 50))
     let area = CGSize(width: 400, height: 400)
     for (scale, width) in [(1, 100), (2, 50)] as [(CGFloat, CGFloat)] {
-        let size = LoupeLayout.size(full: photo, loaded: nil, area: area, scale: scale, isZoomed: false)
+        let size = LoupeLayout.size(full: photo, loaded: nil, area: area, scale: scale, isZoomed: false, enlarges: false)
         #expect(size == CGSize(width: width, height: width / 2))
     }
+    func enlarged(_ width: Int, _ height: Int, isZoomed: Bool = false) throws -> CGSize {
+        let photo = try #require(PixelSize(width: width, height: height))
+        return LoupeLayout.size(
+            full: photo, loaded: photo, area: area, scale: 2, isZoomed: isZoomed, enlarges: true)
+    }
+    #expect(try enlarged(100, 50) == CGSize(width: 400, height: 200))
+    #expect(try enlarged(50, 100) == CGSize(width: 200, height: 400))
+    #expect(try enlarged(100, 50, isZoomed: true) == CGSize(width: 50, height: 25))
+    #expect(try enlarged(1_600, 800) == CGSize(width: 400, height: 200), "a large photo fits as before")
+}
+
+@MainActor
+@Test func chidoriRemembersWhetherItEnlargesSmallPhotos() throws {
+    let name = "chidori-test-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let model = AppModel(loupeDefaults: defaults)
+    #expect(!model.enlargesSmallPhotos)
+    model.enlargesSmallPhotos = true
+    #expect(AppModel(loupeDefaults: defaults).enlargesSmallPhotos)
+    model.enlargesSmallPhotos = false
+    #expect(!AppModel(loupeDefaults: defaults).enlargesSmallPhotos)
 }
 #endif

@@ -117,6 +117,7 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 - **Purple has no key,** as in Lightroom. It is in the menu.
 - **The arrow keys stay within several selected photos in Loupe view,** as in Lightroom, and stop at the first and the last. In the grid they select the next photo alone.
 - **The zoom stays** when going to another photo, as in Lightroom.
+- **Small photos keep their own size at fit,** so they stay sharp. View > Enlarge Small Photos scales them up to the view, and is remembered.
 
 ### Named Rules
 **The Active Photo Rule.** Every selected photo has the same blue outline. Among several, the active one also has a filled name, as selected files do in Finder. So it differs by shape and not only by color, and nothing more covers the photo.
