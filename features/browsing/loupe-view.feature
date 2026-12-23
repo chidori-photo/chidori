@@ -101,6 +101,7 @@ Feature: Loupe view
       When I drag the edge of the window
       Then the photo gets smaller or larger with it
       And it is loaded again only once I let go
+      And when I hide or show the sidebar, it is loaded again only once that has stopped sliding
 
     @ui
     Scenario Outline: Zooming
