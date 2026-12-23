@@ -240,8 +240,11 @@ func photoPutBackHasItsKeywordsAgain(check: ReplacementCheck, hasNewOneKeywords:
         folderID: old.folderID, canonicalKey: old.path.canonicalKey,
         fingerprint: fingerprint("a", size: old.fileSize)
     )
-    #expect(try library.item(inbox).isProvisional)
     library.nas.move(inbox, to: archive)
+    // Opening the folder compares nothing. A scheduled rescan would, before it notices
+    // that the photo is gone.
+    _ = try await library.rescan("Library/Inbox", policy: .folderOpen)
+    #expect(try library.missing(inbox).isProvisional)
     try await library.rescanAll()
     #expect(try library.item(archive).id == old.id)
     #expect(try library.names(archive) == [["Rome"]])
