@@ -8,6 +8,11 @@ import ChidoriServices
 /// the thumbnail already has the size and place of the sharp photo, and nothing jumps
 /// when that arrives.
 enum LoupeLayout {
+    /// What is left of the space for the photo.
+    static func photoArea(in space: CGSize) -> CGSize {
+        space
+    }
+
     /// The size of the whole photo when upright. The catalog has it as stored in the file.
     static func fullSize(of item: MediaItem) -> PixelSize? {
         switch item.metadata {
