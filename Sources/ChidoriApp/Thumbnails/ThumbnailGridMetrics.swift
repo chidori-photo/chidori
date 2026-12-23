@@ -17,6 +17,8 @@ enum ThumbnailGridMetrics {
 
     /// Space around the grid's cells.
     static let gridInset: Double = 16
+    /// Space between two cells.
+    static let gap: Double = 12
     /// The filmstrip's cells with 4 points above and below, and a scroll bar that
     /// is always visible. One that appears while scrolling lies over the cells.
     @MainActor
@@ -32,22 +34,49 @@ enum ThumbnailGridMetrics {
 
     /// Whether the grid still shows a full row of thumbnails when the filmstrip
     /// is below it. Counts with the default size: moving the size slider must not
-    /// show or hide the filmstrip.
+    /// show or hide the filmstrip. Neither must the width, so this takes the largest
+    /// size that the thumbnails get while they fill the rows.
     @MainActor
     static func fitsFilmstrip(inHeight height: Double, scrollerStyle: NSScroller.Style) -> Bool {
-        let row = cellSize(layout: .grid, requested: defaultSide).height
+        let row = gridCellSize(side: largestDefaultSide).height
         return height >= row + 2 * gridInset + gridToolbarHeight
             + filmstripHeight(scrollerStyle: scrollerStyle)
     }
 
+    /// Two columns of the default size, in a width that is one point too small for a
+    /// third. Every other number of columns leaves less to each. (The smallest window
+    /// has room for two.)
+    private static let largestDefaultSide: Double = {
+        let narrowest = 2 * gridInset + 3 * (defaultSide + 2 * margin) + 2 * gap
+        return gridRow(width: narrowest - 1, requested: defaultSide).side
+    }()
+
     /// How the thumbnails share the width of a row.
     struct GridRow: Equatable {
         let columns: Int
+        /// In whole points, so that cells begin and end on whole pixels.
         let side: Double
+
+        /// From the first cell to the last. Less than a point for each column is left.
+        var width: Double {
+            Double(columns) * (side + 2 * margin + gap) - gap
+        }
     }
 
+    /// As many columns as have room at the requested size, which then grow to fill
+    /// the row. If that made them larger than the slider goes, there is one more
+    /// column: a thumbnail has no more pixels to show.
     static func gridRow(width: Double, requested: Double) -> GridRow {
-        GridRow(columns: 1, side: requested)
+        // Each cell counts with the gap after it. The last one has none.
+        let available = (width - 2 * gridInset).rounded(.down) + gap
+        let around = 2 * margin + gap
+        let fitting = (available / (clampedSide(requested) + around)).rounded(.down)
+        let needed = (available / (maximumSide + around)).rounded(.up)
+        let columns = max(1, fitting, needed)
+        return GridRow(
+            columns: Int(columns),
+            side: clampedSide((available / columns).rounded(.down) - around)
+        )
     }
 
     static func clampedSide(_ requested: Double) -> Double {
@@ -69,14 +98,17 @@ enum ThumbnailGridMetrics {
         }
     }
 
-    /// The size of a cell, whatever it shows: the thumbnail with a margin on
+    /// The size of a cell before the rows are filled, whatever it shows: the thumbnail with a margin on
     /// each side, and its two lines of text.
     static func cellSize(
         layout: ThumbnailGridViewLayout,
         requested: Double
     ) -> CGSize {
-        let side = thumbnailSide(layout: layout, requested: requested)
-        return CGSize(
+        gridCellSize(side: thumbnailSide(layout: layout, requested: requested))
+    }
+
+    static func gridCellSize(side: Double) -> CGSize {
+        CGSize(
             width: side + 2 * margin,
             height: side + 2 * margin + nameHeight + captionHeight
         )

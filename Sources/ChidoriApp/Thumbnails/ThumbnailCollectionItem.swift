@@ -52,8 +52,6 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var configuredItem: MediaItem?
     private var configuredState: ThumbnailState?
     private var configuredSide: Double?
-    private var thumbnailWidthConstraint: NSLayoutConstraint?
-    private var thumbnailHeightConstraint: NSLayoutConstraint?
     private var configuredPlaceholderID: Int64?
     private var configuredUnavailableID: Int64?
     private(set) var representedItemID: Int64?
@@ -127,20 +125,18 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         root.addSubview(thumbnailView)
         root.addSubview(nameLabel)
         root.addSubview(stateLabel)
+        // The thumbnail grows and shrinks with the cell, so nothing else has to know
+        // its size while the window is resized. Almost required: a new cell has no
+        // width yet, but the size of the picture in it must not count.
         let widthConstraint = thumbnailView.widthAnchor.constraint(
-            equalToConstant: ThumbnailGridMetrics.filmstripSide
-        )
-        let heightConstraint = thumbnailView.heightAnchor.constraint(
-            equalToConstant: ThumbnailGridMetrics.filmstripSide
-        )
-        thumbnailWidthConstraint = widthConstraint
-        thumbnailHeightConstraint = heightConstraint
+            equalTo: root.widthAnchor, constant: -2 * ThumbnailGridMetrics.margin)
+        widthConstraint.priority = NSLayoutConstraint.Priority(999)
         NSLayoutConstraint.activate([
             thumbnailView.topAnchor.constraint(
                 equalTo: root.topAnchor, constant: ThumbnailGridMetrics.margin),
             thumbnailView.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             widthConstraint,
-            heightConstraint,
+            thumbnailView.heightAnchor.constraint(equalTo: thumbnailView.widthAnchor),
             nameLabel.topAnchor.constraint(
                 equalTo: thumbnailView.bottomAnchor, constant: ThumbnailGridMetrics.margin),
             nameLabel.leadingAnchor.constraint(equalTo: thumbnailView.leadingAnchor),
@@ -177,8 +173,6 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredItem = nil
         configuredState = nil
         configuredSide = thumbnailSide
-        thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
-        thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)
         representedItemID = itemID
         show(PlaceholderSymbol.photo)
         nameLabel.stringValue = "Loading…"
@@ -205,8 +199,6 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredItem = nil
         configuredState = nil
         configuredSide = thumbnailSide
-        thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
-        thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)
         representedItemID = itemID
         show(PlaceholderSymbol.warning)
         nameLabel.stringValue = "Unavailable"
@@ -235,8 +227,6 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredPlaceholderID = nil
         configuredUnavailableID = nil
         configuredSide = thumbnailSide
-        thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
-        thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)
         representedItemID = item.id
         nameLabel.stringValue = item.displayName
         let kindText: String
