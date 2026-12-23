@@ -118,6 +118,7 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 - **`Tab` doesn't hide the panels,** unlike in Lightroom. On the Mac it moves between controls.
 - **Purple has no key,** as in Lightroom. It is in the menu.
 - **The arrow keys stay within several selected photos in Loupe view,** as in Lightroom, and stop at the first and the last. In the grid they select the next photo alone.
+- **A frame around the large photo** shows that it has the keyboard, in the blue of the selection. The room for it stays free, so the frame neither covers the photo nor moves it.
 - **The zoom stays** when going to another photo, as in Lightroom.
 - **Fit enlarges small photos,** as in Lightroom. 100% shows them at their own size, and turning off View > Enlarge Small Photos never enlarges them. chidori remembers that.
 

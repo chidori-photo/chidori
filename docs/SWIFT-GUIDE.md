@@ -428,6 +428,7 @@ process.waitUntilExit()
 - `.task(id:)` starts a task when a view appears and again when `id` changes. It cancels the one before, and also when the view disappears. That is all `LoupeView` needs to load only the photo shown.
 - `LoupeLayout` works out the size of the photo from the catalog, before the file is read. So the thumbnail already has the right place.
 - `LoupeScrollView` is an `NSScrollView` with one layer that draws the `CGImage`. Its clip view overrides `constrainBoundsRect`, the function AppKit asks where it may scroll to, to keep a small photo in the middle.
+- `LoupeFocusFrame` around it draws the frame that shows the keyboard focus. AppKit tells a view about that with `becomeFirstResponder` and `resignFirstResponder`, and about the window in front with notifications. It calls `updateLayer` again when the appearance changes, so a color put into the layer there always fits.
 - A *live resize* is the time while the user drags the edge of the window. AppKit reports its start and end, and the photo is only loaded for the last size.
 - Keys without ⌘: macOS asks the menu before the focused view. `SelectionMenuItems.ifForPhotos` runs an item only if a `PhotoKeyView` has the keyboard, and hands the key on otherwise. A menu item has one key only, so the second ones (Space, Return, Escape, = and -) are in `performPhotoKey`, which those views call.
 
