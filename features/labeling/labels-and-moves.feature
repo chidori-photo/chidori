@@ -57,6 +57,7 @@ Feature: Labels follow photos that I move soon
       | when                                          |
       | while it is read                              |
       | right after it was read, before that is saved |
+      | while a scheduled rescan reads it             |
 
   @services
   Scenario: Labeling thousands of photos
@@ -85,6 +86,7 @@ Feature: Labels follow photos that I move soon
       | the NAS goes away or doesn't answer  | chidori doesn't try the others           |
       | five photos in a row can't be read   | chidori doesn't try the others           |
       | the volume isn't mounted             | nothing is read                          |
+      | some of them are missing             | the others are still read                |
 
   @services
   Scenario: Scheduled rescans read labeled photos first

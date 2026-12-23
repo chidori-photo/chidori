@@ -11,6 +11,10 @@ public enum RescanPolicy: Equatable, Sendable {
     case scheduled
 }
 
+/// Ends a scheduled pass that used up its hashing allowance. It is a control
+/// error, caught before a folder is marked checked or saved as a failure.
+struct RescanHashingLimitReached: Error {}
+
 /// One scheduled rescan of the library: how much it may hash, which folders it
 /// is done with and what it changed.
 ///
@@ -90,7 +94,11 @@ public struct ScheduledRescan: Sendable {
         hasMatchedLeftovers = true
     }
 
-    mutating func countHashAttempt() {
+    /// Call it before each attempt. Throws `RescanHashingLimitReached` if none is left.
+    mutating func countHashAttempt() throws {
+        guard hashAttempts < hashingLimit else {
+            throw RescanHashingLimitReached()
+        }
         hashAttempts += 1
     }
 

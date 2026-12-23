@@ -115,6 +115,11 @@ extension AppModel {
                 folderContents?.loadedItems[$0.id] != nil || pendingItemLoads.contains($0.id)
             })
             labelError = nil
+            if label != nil {
+                // Only with a fingerprint does a label follow a photo that moves. A
+                // task of its own, so that the next label doesn't wait for the indexer.
+                Task { await environment.indexer.readFingerprints(ofItems: updated.map(\.id)) }
+            }
         } catch let error as CatalogError {
             switch error {
             case .mediaItemMoved, .mediaItemNotFound:

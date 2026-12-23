@@ -25,7 +25,8 @@ private func makeInbox(
 
 private extension MoveLibrary {
     func ids(_ names: [String]) throws -> [Int64] {
-        try names.map { try item("Library/Inbox/" + $0).id }
+        let names = Set(names)
+        return try allItems().filter { names.contains($0.displayName) }.map(\.id)
     }
 
     /// The names in the inbox that have a fingerprint.
@@ -83,6 +84,16 @@ func aCopyOfALabeledPhotoStaysACopy() async throws {
     try await library.rescanAll()
     #expect(try library.labels(inbox) == [.red])
     #expect(try library.labels(archive) == [nil])
+}
+
+/// Many labeled photos would hold up the next check for long.
+@Test(.timeLimit(.minutes(1)))
+func aLabeledPhotoIsLookedUpOnlyIfThereIsAnotherLikeIt() async throws {
+    let library = try await makeLabeledInbox(isHashed: false)
+    try await library.labelAndRead(inbox)
+    try await library.rescanAll()
+    #expect(library.nas.lookups.isEmpty)
+    #expect(try !library.item(inbox).isProvisional)
 }
 
 /// It hasn't been compared with the others yet, and may be a moved photo itself.
@@ -281,11 +292,35 @@ func photosLabeledWithoutTheVolumeAreReadLater() async throws {
     await indexer.readFingerprints(ofItems: ids)
     await indexer.waitForFingerprints()
     #expect(try library.hashedNames() == ["1.jpg"])
+
+    // Now there is nothing to read, so the volume isn't needed.
+    let lookups = mount.lookupCount
+    await indexer.readFingerprints(ofItems: ids)
+    await indexer.waitForFingerprints()
+    #expect(mount.lookupCount == lookups)
 }
 
 private final class MutableMount: VolumeMountResolver, @unchecked Sendable {
     var path: String?
-    func mountPath(for volume: Volume) -> String? { path }
+    var lookupCount = 0
+    func mountPath(for volume: Volume) -> String? {
+        lookupCount += 1
+        return path
+    }
+}
+
+/// Otherwise their failures would keep the others from being read.
+@Test(.timeLimit(.minutes(1)))
+func missingPhotosAreNotRead() async throws {
+    let hasher = StalledReads(blocks: { _ in false })
+    let names = (0..<7).map { "\($0).jpg" }
+    let library = try await makeInbox(names, hasher: hasher)
+    let ids = try library.ids(names)
+    try library.catalog.database.markMediaItemsMissing(ids: Array(ids.dropLast()))
+    await library.indexer.readFingerprints(ofItems: ids)
+    await library.indexer.waitForFingerprints()
+    #expect(hasher.readPaths.count == 1)
+    #expect(try library.hashedNames() == ["6.jpg"])
 }
 
 // MARK: - Labeled photos first
@@ -336,7 +371,7 @@ func anInterruptedCheckGoesOnWithTheOtherLabeledPhotos() async throws {
     hasher.open()
     try await library.indexer.rescanScheduledFolders(&rescan)
     // The read that was cut off counts too.
-    #expect(hasher.startedCount == 4)
+    #expect(hasher.readPaths.count == 4)
     #expect(try library.hashedNames() == ["2.jpg", "3.jpg", "4.jpg"])
 }
 
@@ -354,4 +389,20 @@ func aCheckTriesALabeledPhotoThatCannotBeReadOnlyOnce() async throws {
     }
     try await library.rescanAll()
     #expect(tried.withLock { $0 } == [inbox, "Library/Other/known.jpg"])
+}
+
+@Test(.timeLimit(.minutes(1)))
+func aCheckFindsOutThatALabeledPhotoWasReplacedWhileItWasRead() async throws {
+    let library = try await makeLabeledInbox(isHashed: false)
+    let first = try library.item(inbox)
+    library.nas.setAfterReading { path in
+        if path == inbox {
+            library.nas.addFile(inbox, size: first.fileSize, modified: 200_000, content: "b")
+        }
+    }
+    try await library.rescanAll()
+    let items = try library.items(inbox)
+    #expect(items.map(\.colorLabel) == [.red, nil])
+    #expect(items.map(\.isMissing) == [true, false])
+    #expect(items.first?.contentFingerprint == nil)
 }
