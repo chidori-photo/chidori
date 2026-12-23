@@ -128,6 +128,14 @@ private struct RescanLibrary {
         mountPrefix + relative
     }
 
+    /// The names of the folders whose photos all have a fingerprint.
+    func hashedFolders() throws -> [String] {
+        try environment.catalogStore.folders().filter { folder in
+            let items = try environment.catalogStore.mediaItems(inFolder: folder.id)
+            return !items.isEmpty && items.allSatisfy { $0.contentFingerprint != nil }
+        }.map(\.displayName).sorted()
+    }
+
     func setChecked(_ folder: Folder, at time: Int64) throws {
         let writer = try #require(environment.catalogStore as? any CatalogWriter)
         _ = try writer.markFolderStale(folderID: folder.id)
@@ -313,4 +321,64 @@ func userStopsScheduledRescanFromTheStatusBar() async throws {
     #expect(stateA == .indexed)
     #expect(stateB == .indexed)
     #expect(itemsA.allSatisfy { $0.contentFingerprint != nil })
+}
+
+// MARK: - A check that made way goes on by itself
+
+/// Three indexed folders with one photo each. `A` was checked longest ago.
+@MainActor
+private func makeThreeFolders(_ hasher: BlockingAppHasher) async throws -> RescanLibrary {
+    let library = try await RescanLibrary(
+        listing: [
+            "Library/A": [rescanEntry("a.jpg")],
+            "Library/B": [rescanEntry("b.jpg")],
+            "Library/C": [rescanEntry("c.jpg")],
+        ],
+        indexed: ["Library/A", "Library/B", "Library/C"],
+        hasher: hasher
+    )
+    for (index, name) in ["A", "B", "C"].enumerated() {
+        try library.setChecked(library.folder("Library/" + name), at: Int64(100 * (index + 1)))
+    }
+    return library
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func aCheckGoesOnAfterIOpenAFolder() async throws {
+    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [1])
+    let library = try await makeThreeFolders(hasher)
+    defer {
+        hasher.openAll()
+        library.remove()
+    }
+    let check = Task { await library.model.rescanIndexedFolders(policy: .scheduled) }
+    await waitUntil { hasher.isBlocked(on: 1) }
+
+    await library.model.selectFolder(try library.folder("Library/C").id)
+    hasher.openAll()
+
+    #expect(await check.value)
+    #expect(try library.hashedFolders() == ["A", "B", "C"])
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func aCheckGoesOnAfterAnIndexJob() async throws {
+    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [1])
+    let library = try await makeThreeFolders(hasher)
+    defer {
+        hasher.openAll()
+        library.remove()
+    }
+    let new = try library.addUnindexedFolder("Library/New")
+    let check = Task { await library.model.rescanIndexedFolders(policy: .scheduled) }
+    await waitUntil { hasher.isBlocked(on: 1) }
+
+    await library.model.indexFolders([new.id])
+    #expect(try library.folder("Library/New").indexState == .indexed)
+    hasher.openAll()
+
+    #expect(await check.value)
+    #expect(try library.hashedFolders() == ["A", "B", "C"])
 }
