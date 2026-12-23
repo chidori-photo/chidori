@@ -66,7 +66,7 @@ One macOS window, one Library workspace. Structure follows Lightroom Classic's L
 - **Photos:** a dense uniform thumbnail grid, later with subfolder tiles before media items, or one large photo in Loupe view (later).
 - **Grid toolbar:** one piece of glass over the lower edge of the grid with sort order, the active photo's color label and thumbnail size. All of it stays in place without a selection. With several photos selected, it says how many, and a label chosen there goes to all of them. When photos of subfolders are shown, it also says where the active one is.
 - **Filmstrip:** along the bottom, matte, mirroring the grid's selection. It gives way when there would be no room for a full row of photos.
-- **Right pane** (later): color labels, rating, keywords and metadata.
+- **Right pane** (later): sections as in Lightroom Classic, each with a header that collapses it. In this order: Quick Develop (v0.4), Keywording with the field for adding keywords, those of the selection and the nine used last ([#248](https://github.com/chidori-photo/chidori/issues/248)), Keyword List with all keywords as a tree and a mark for those of the selection ([#268](https://github.com/chidori-photo/chidori/issues/268)), and Metadata with the technical details, color label and rating (after the MVP). It is the same next to the grid and next to Loupe view; in the grid it acts on the selection, in Loupe view on the photo shown. No histogram and no comments.
 
 Whatever acts on something without a place in the toolbars is in its context menu and the menu bar: a folder's label and Index Folder, a photo's Quick Look, Reveal in Finder and Open in External Player. The menu bar has everything that the toolbars have.
 
