@@ -162,7 +162,7 @@ struct LoupeView: View {
         if loaded == nil, case .loaded(let data)? = model.thumbnailStates[item.id] {
             thumbnail = thumbnails.image(from: data)
         }
-        let isZoomed = model.loupe?.isZoomed == true && model.canZoomLoupe
+        let isZoomed = model.isLoupeZoomed
         let size: CGSize
         var isEnlarged = false
         if let full = loaded?.photo.fullSize ?? LoupeLayout.fullSize(of: item) {
@@ -285,7 +285,10 @@ struct LoupeView: View {
         }
         loaded = LoadedPhoto(item: item, photo: photo, image: photo.makeCGImage())
         problem = nil
-        model.loupe?.failedItem = nil
+        // Every change of `loupe` updates all views that read it.
+        if model.loupe?.failedItem != nil {
+            model.loupe?.failedItem = nil
+        }
     }
 }
 

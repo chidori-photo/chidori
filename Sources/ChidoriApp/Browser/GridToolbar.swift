@@ -128,7 +128,7 @@ struct GridToolbar: View {
             }
             .disabled(!model.canPerformMediaItemAction(.openVideoExternally))
         } else {
-            let isZoomed = model.loupe?.isZoomed == true
+            let isZoomed = model.isLoupeZoomed
             wideOrShort(
                 isZoomed ? "Zoom to Fit" : "Zoom to 100%", short: isZoomed ? "Fit" : "100%",
                 // 100% is smaller for a photo that was enlarged, so no plus or minus.

@@ -52,6 +52,12 @@ extension AppModel {
         return loupe.failedItem.map { $0.id == item.id && $0.isSameFile(as: item) } != true
     }
 
+    /// Whether the photo shown is at 100%. The zoom stays on the way through photos that
+    /// have none, such as videos.
+    var isLoupeZoomed: Bool {
+        loupe?.isZoomed == true && canZoomLoupe
+    }
+
     func toggleLoupeZoom() {
         if canZoomLoupe {
             loupe?.isZoomed.toggle()

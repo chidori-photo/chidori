@@ -31,6 +31,22 @@ private extension HostedApp {
 }
 
 extension WindowTests {
+    @Test func theZoomButtonFitsAPhotoThatCouldNotBeLoaded() async throws {
+        let loader = NumberedPhotoLoader()
+        loader.fail("photo-2.jpg", with: .damaged)
+        let app = try await openLoupe(loader, at: 1)
+        defer { app.close() }
+        await waitUntil { app.sharpNumber == 1 }
+        app.model.toggleLoupeZoom()
+        #expect(app.model.isLoupeZoomed)
+        try await app.press(.right)
+        await waitUntil { app.isZoomButtonEnabled == false }
+        #expect(!app.model.isLoupeZoomed, "it is shown whole")
+        try await app.press(.right)
+        await waitUntil { app.sharpNumber == 3 }
+        #expect(app.model.isLoupeZoomed, "the zoom stays for the next photo")
+    }
+
     @Test(arguments: [LargePhotoError.damaged, .tooSlow])
     func aPhotoThatCouldNotBeLoadedCannotBeZoomed(error: LargePhotoError) async throws {
         let loader = NumberedPhotoLoader()
