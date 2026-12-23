@@ -18,6 +18,15 @@ public enum KeywordChoice: Hashable, Sendable {
     /// Every name of the path that doesn't exist there yet is created, inside the
     /// keyword with this ID or at the top. The photos only get the last one.
     case new(KeywordPath, inside: Int64?)
+
+    /// The keyword with the names of `rest` inside this one, each in the one before.
+    public func followed(by rest: some Collection<KeywordName>) -> KeywordChoice {
+        guard let first = rest.first else { return self }
+        return switch self {
+        case .existing(let id): .new(KeywordPath(first, Array(rest.dropFirst())), inside: id)
+        case .new(let path, let parent): .new(KeywordPath(path.first, path.rest + rest), inside: parent)
+        }
+    }
 }
 
 /// All keywords, nested without cycles, and with different names under the same
@@ -26,11 +35,12 @@ public enum KeywordChoice: Hashable, Sendable {
 /// It is built once from what the catalog has and then answers what the user types
 /// from memory.
 public struct KeywordTree: Equatable, Sendable {
-    /// What typed text stands for.
+    /// What one part of typed text stands for.
     public enum Match: Equatable, Sendable {
         case one(KeywordChoice)
-        /// Several keywords have the name, so the user has to pick one.
-        case several([Keyword])
+        /// Several keywords have the first name, so the user has to pick one of these.
+        /// `KeywordChoice.followed(by:)` then adds the rest of the part to it.
+        case several([KeywordChoice], rest: [KeywordName])
     }
 
     /// A keyword with its name as suggestions compare it.
@@ -97,26 +107,48 @@ public struct KeywordTree: Equatable, Sendable {
         return path.reversed()
     }
 
-    /// Finds what the user typed.
+    /// Finds what the user typed, one match for each part.
     ///
     /// A first name that exists in exactly one place means that keyword, wherever it
     /// is nested. Each further name is only looked for directly inside the one before.
-    public func match(_ path: KeywordPath) -> Match {
-        let found = keywordsByName[path.first.canonicalText] ?? []
-        guard var keyword = found.first else {
-            return .one(.new(path, inside: nil))
-        }
-        guard found.count == 1 else {
-            return .several(found)
-        }
-        for (index, name) in path.rest.enumerated() {
-            guard let nested = keywordsByName[name.canonicalText]?.first(where: { $0.parentID == keyword.id }) else {
-                let missing = KeywordPath(name, Array(path.rest.dropFirst(index + 1)))
-                return .one(.new(missing, inside: keyword.id))
+    ///
+    /// The parts are matched in order, and what one creates exists for those after it:
+    /// in `Italy > Rome, Rome`, both mean the same. If the user has to pick for a part,
+    /// it may create its names in several places, and all of them count.
+    public func matches(_ paths: [KeywordPath]) -> [Match] {
+        // What the parts so far create, by canonical name.
+        var new: [String: [KeywordChoice]] = [:]
+        var known: Set<[String]> = []
+        return paths.map { path in
+            let name = path.first.canonicalText
+            let found = (keywordsByName[name] ?? []).map { KeywordChoice.existing($0.id) } + (new[name] ?? [])
+            let choices = found.isEmpty ? [.new(path, inside: nil)] : found.map { nested(path.rest, in: $0) }
+            // Every name on the way to a new keyword is created too.
+            for case .new(let path, let parent) in choices {
+                var place = [parent.map(String.init) ?? ""]
+                for (index, name) in path.names.enumerated() {
+                    place.append(name.canonicalText)
+                    guard known.insert(place).inserted else { continue }
+                    let created = KeywordChoice.new(
+                        KeywordPath(path.first, Array(path.rest.prefix(index))), inside: parent)
+                    new[name.canonicalText, default: []].append(created)
+                }
             }
-            keyword = nested
+            return found.count > 1 ? .several(found, rest: path.rest) : .one(choices[0])
         }
-        return .one(.existing(keyword.id))
+    }
+
+    /// Follows the names inside `choice` as far as they exist. The others are new.
+    private func nested(_ names: [KeywordName], in choice: KeywordChoice) -> KeywordChoice {
+        // Nothing exists inside a new one.
+        guard case .existing(var id) = choice else { return choice.followed(by: names) }
+        for (index, name) in names.enumerated() {
+            guard let nested = keywordsByName[name.canonicalText]?.first(where: { $0.parentID == id }) else {
+                return KeywordChoice.existing(id).followed(by: names.dropFirst(index))
+            }
+            id = nested.id
+        }
+        return .existing(id)
     }
 
     /// The keywords whose name has `typed` in it, without regard to case, accents and

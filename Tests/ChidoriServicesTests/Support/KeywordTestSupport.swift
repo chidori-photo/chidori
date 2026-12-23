@@ -2,6 +2,18 @@ import ChidoriDomain
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
+extension PhotoKeywords {
+    struct AmbiguousName: Error {}
+
+    /// Gives the photos what the user typed, if there is nothing to pick.
+    func add(typed: String, to shown: [MediaItem]) throws -> KeywordChange {
+        try add(matches(typed: typed).map { match in
+            guard case .one(let choice) = match else { throw AmbiguousName() }
+            return choice
+        }, to: shown)
+    }
+}
+
 extension MoveLibrary {
     var keywords: PhotoKeywords { PhotoKeywords(catalog: catalog.database, writer: catalog.database) }
 

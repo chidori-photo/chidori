@@ -58,6 +58,21 @@ Feature: Keywords
       | Spain        | there is a new keyword Spain at the top    |
       | Italy > Pisa | there is a new keyword Pisa inside Italy   |
 
+  @domain @services
+  Scenario: A name that I typed twice is one keyword
+    Given no keywords
+    When I type "Italy > Rome, Rome"
+    Then there is one Rome, inside Italy
+    And the photo has it once
+
+  @domain @services
+  Scenario: I pick for all names that exist in several places at once
+    Given the keywords Food in Italy and Food in France
+    When I type "Family, Food > Pizza, Food"
+    Then Family is a new keyword
+    And I have to pick one of the two for "Food > Pizza" and for "Food"
+    And nothing changes until I did
+
   @domain
   Scenario: Suggestions ignore case and accents
     Given the keywords Café and Decaf

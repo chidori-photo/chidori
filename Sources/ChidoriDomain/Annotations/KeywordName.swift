@@ -8,8 +8,6 @@ public enum KeywordTextError: Error, Equatable, Sendable {
     case forbiddenCharacter(String)
     /// A name is missing next to a `>`, as in `Italy >`.
     case incompletePath
-    /// Several keywords have the typed name, so the user has to pick one.
-    case severalMatches([Keyword])
 }
 
 /// A valid name of a keyword (domain invariant D10, decision 0021).

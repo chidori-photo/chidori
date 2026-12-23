@@ -149,10 +149,12 @@ The history stays in memory and ends when chidori quits, so it needs no table. O
 - **Emoji and some scripts need a few of them,** so these stay in the name: U+200C, U+200D, variation selectors, and the tag characters U+E0020 to U+E007F. For comparing and for suggestions, all of them but the tag characters are ignored, so "❤" in color and in black is one keyword. Only tag characters tell the flags of England and Scotland apart.
 - Nothing visible left means no keyword.
 - **`,` and `;` separate keywords, `>` nests them while typing:** `Italy > Rome` means Rome inside Italy, and `Italy > Rome, Family` is two keywords. `<` has no meaning, but isn't allowed in names either, so that it can get one later. That also holds when renaming.
-- **Every other character is ordinary,** `|` and `/` included. `|` has no meaning while typing, unlike in Lightroom.
+- **Every other visible character is ordinary,** `|` and `/` included. `|` has no meaning while typing, unlike in Lightroom.
 - An empty part, as in `Italy >`, creates nothing and says so. In a list, empty parts are skipped.
 - The spelling is kept as typed, in NFC. Names are compared as `CanonicalText.folded` does for paths, so "rome" finds "Rome" and changes nothing about it. Accents count: "Café" and "Cafe" are two keywords. Suggestions ignore them, so that typing "cafe" offers "Café".
 - **Typing a name that exists in exactly one place** uses that keyword, wherever it is nested. A new one with the same name elsewhere is an entry of its own in the list. If several have the name, the user picks one from the list, which shows where each belongs. If none has, a new one is created at the top. The first part of a path is found in the same way, and each further part only directly inside the one before.
+- **Several parts are matched in order,** and a name that an earlier part creates counts as existing. So `Italy > Rome, Rome` makes one Rome, and the second part means that one. `Rome, Italy > Rome` makes two, because the first part came when there was none.
+- **The user is asked about all ambiguous parts at once.** `PhotoKeywords.matches(typed:)` returns one result for each part: a keyword that exists, a new one, or several to choose from with the rest of the path. If an ambiguous part creates a name, as in `Food > Pizza, Pizza` with two Foods, the later part offers it in each of these places.
 - **Renaming into a name that exists under the same parent** is refused and changes nothing. Merging comes in v0.2. Changing only the case is a normal rename.
 - A new keyword and its links are written in one transaction. If the photos are refused, no keyword is left over.
 

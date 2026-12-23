@@ -85,6 +85,7 @@ struct KeywordBench {
             ("one folder", try catalog.mediaItems(inFolder: largeFolderID)),
             ("all over the library", try catalog.mediaItems(ids: allOver)),
         ]
+        let choice = KeywordChoice.new(KeywordPath(try KeywordName("New")), inside: nil)
         print("| \(photoCount) photos, \(selectionSize) selected | Median | Longest |\n|---|---:|---:|")
         for (name, shown) in selections {
             guard shown.count == selectionSize else { throw WrongResult() }
@@ -95,9 +96,9 @@ struct KeywordBench {
                 _ = try keywords.remove(new.id, from: shown)
             }
             try measure("Add a keyword, \(name)", before: remove) {
-                guard try keywords.add(typed: "New", to: shown).photos.count == selectionSize else { throw WrongResult() }
+                guard try keywords.add([choice], to: shown).photos.count == selectionSize else { throw WrongResult() }
             }
-            let new = try keywords.add(typed: "New", to: shown)
+            let new = try keywords.add([choice], to: shown)
             guard new.photos.isEmpty, let id = try keywords.counts(ofSelection: ids).max(by: { $0.value < $1.value })?.key
             else { throw WrongResult() }
             try measure("Remove it, \(name)", before: { _ = try keywords.add([.existing(id)], to: shown) }) {

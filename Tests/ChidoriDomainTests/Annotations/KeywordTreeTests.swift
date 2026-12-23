@@ -20,6 +20,10 @@ private func path(_ typed: String) throws -> KeywordPath {
     try #require(try KeywordPath.list(in: typed).first)
 }
 
+private func matches(_ typed: String) throws -> [KeywordTree.Match] {
+    try makeTree().matches(KeywordPath.list(in: typed))
+}
+
 @Test func theTreeKnowsWhereAKeywordBelongs() throws {
     let tree = try makeTree()
     #expect(tree.path(of: 3).map(\.name.text) == ["Italy", "Rome", "Forum"])
@@ -33,25 +37,67 @@ private func path(_ typed: String) throws -> KeywordPath {
     ("France > Food", 6),
 ] as [(String, Int64)])
 func aNameThatExistsInOnePlaceMeansThatKeyword(typed: String, id: Int64) throws {
-    #expect(try makeTree().match(path(typed)) == .one(.existing(id)))
+    #expect(try matches(typed) == [.one(.existing(id))])
 }
 
 @Test func aNameInSeveralPlacesHasToBePicked() throws {
-    guard case .several(let found) = try makeTree().match(path("food > Pizza")) else {
-        Issue.record("nothing to pick from")
-        return
-    }
-    #expect(Set(found.map(\.id)) == [4, 6])
+    let choices = [KeywordChoice.existing(4), .existing(6)]
+    #expect(try matches("food") == [.several(choices, rest: [])])
+    #expect(try matches("food > Pizza") == [.several(choices, rest: [KeywordName("Pizza")])])
+    #expect(try choices.map { $0.followed(by: try path("Pizza > Salami").names) }
+        == [.new(path("Pizza > Salami"), inside: 4), .new(path("Pizza > Salami"), inside: 6)])
+    #expect(choices[0].followed(by: []) == choices[0])
 }
 
 @Test func onlyTheMissingPartOfAPathIsNew() throws {
-    let tree = try makeTree()
-    #expect(try tree.match(path("Spain > Madrid")) == .one(.new(path("Spain > Madrid"), inside: nil)))
-    #expect(try tree.match(path("Rome > Market > Fish")) == .one(.new(path("Market > Fish"), inside: 1)))
+    #expect(try matches("Spain > Madrid") == [.one(.new(path("Spain > Madrid"), inside: nil))])
+    #expect(try matches("Rome > Market > Fish") == [.one(.new(path("Market > Fish"), inside: 1))])
     // Forum exists, but not directly inside Italy.
-    #expect(try tree.match(path("Italy > Forum")) == .one(.new(path("Forum"), inside: 2)))
+    #expect(try matches("Italy > Forum") == [.one(.new(path("Forum"), inside: 2))])
     // An accent makes another name.
-    #expect(try tree.match(path("Cafe")) == .one(.new(path("Cafe"), inside: nil)))
+    #expect(try matches("Cafe") == [.one(.new(path("Cafe"), inside: nil))])
+}
+
+@Test func everyPartOfTheTextHasItsOwnMatch() throws {
+    let food = [KeywordChoice.existing(4), .existing(6)]
+    #expect(try matches("Family, food > Pizza, rome, Food") == [
+        .one(.new(path("Family"), inside: nil)),
+        .several(food, rest: [KeywordName("Pizza")]),
+        .one(.existing(1)),
+        .several(food, rest: []),
+    ])
+    #expect(try matches(" , ").isEmpty)
+}
+
+@Test func whatAnEarlierPartCreatesExistsForTheLaterOnes() throws {
+    let empty = try KeywordTree([])
+    let rome = KeywordChoice.new(try path("Italy > Rome"), inside: nil)
+    #expect(try empty.matches(KeywordPath.list(in: "Italy > Rome, ROME, Rome > Forum, forum, italy")) == [
+        .one(rome), .one(rome),
+        .one(.new(path("Italy > Rome > Forum"), inside: nil)), .one(.new(path("Italy > Rome > Forum"), inside: nil)),
+        .one(.new(path("Italy"), inside: nil)),
+    ])
+    // In order: the first one was meant for the top.
+    #expect(try empty.matches(KeywordPath.list(in: "Rome, Italy > Rome, Rome")) == [
+        .one(.new(path("Rome"), inside: nil)), .one(rome),
+        .several([.new(path("Rome"), inside: nil), rome], rest: []),
+    ])
+    // Inside a keyword that exists, and next to one with the same name.
+    #expect(try matches("Italy > Pisa, Pisa > Tower") == [
+        .one(.new(path("Pisa"), inside: 2)), .one(.new(path("Pisa > Tower"), inside: 2)),
+    ])
+    #expect(try matches("France > Rome, Rome > Pantheon") == [
+        .one(.new(path("Rome"), inside: 5)),
+        .several([.existing(1), .new(path("Rome"), inside: 5)], rest: [KeywordName("Pantheon")]),
+    ])
+}
+
+/// Nobody knows yet which of the two gets it, but a third one would be wrong.
+@Test func aNameThatAnAmbiguousPartCreatesHasToBePickedToo() throws {
+    #expect(try matches("Food > Pizza, Pizza") == [
+        .several([.existing(4), .existing(6)], rest: [KeywordName("Pizza")]),
+        .several([.new(path("Pizza"), inside: 4), .new(path("Pizza"), inside: 6)], rest: []),
+    ])
 }
 
 @Test(arguments: [
@@ -63,8 +109,7 @@ func suggestionsIgnoreCaseAndAccents(typed: String, expected: [String]) throws {
 
 @Test func invisibleCharactersDontHideAKeyword() throws {
     let tree = try KeywordTree([keyword(1, "Rome"), keyword(2, "❤\u{FE0F}"), keyword(3, "می\u{200C}خواهم")])
-    #expect(try tree.match(path("Ro\u{200B}me")) == .one(.existing(1)))
-    #expect(try tree.match(path("❤")) == .one(.existing(2)))
+    #expect(try tree.matches([path("Ro\u{200B}me"), path("❤")]) == [.one(.existing(1)), .one(.existing(2))])
     #expect(tree.suggestions(for: "o\u{200B}m\0").map(\.id) == [1])
     #expect(tree.suggestions(for: "❤").map(\.id) == [2])
     #expect(tree.suggestions(for: "میخ").map(\.id) == [3])

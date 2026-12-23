@@ -20,7 +20,11 @@ private func makeCatalog(path: String = ":memory:") throws -> CatalogDatabase {
 }
 
 private func add(_ typed: String, to catalog: CatalogDatabase, items: [Int64] = [1]) throws -> KeywordChange {
-    try PhotoKeywords(catalog: catalog, writer: catalog).add(typed: typed, to: catalog.mediaItems(ids: items))
+    let choices = try catalog.keywordTree().matches(KeywordPath.list(in: typed)).map { match in
+        guard case .one(let choice) = match else { throw CatalogError.invalidKeywordTree }
+        return choice
+    }
+    return try catalog.addKeywords(choices, to: catalog.mediaItems(ids: items))
 }
 
 private func linkCount(_ catalog: CatalogDatabase) throws -> Int? {

@@ -25,27 +25,21 @@ public struct PhotoKeywords: Sendable {
         try catalog.keywordCounts(ofItems: itemIDs)
     }
 
-    /// Gives the photos what the user typed, such as `Italy > Rome, Family`: all of it
-    /// to all of them, or nothing at all.
+    /// What the user typed, such as `Italy > Rome, Family`: one match for each part, in
+    /// the same order. So the panel can ask about all names that exist in several
+    /// places at once, and then add the choices.
     ///
-    /// Throws a `KeywordTextError` if the text isn't valid, or if a name exists in
-    /// several places. The user then picks one, for `add(_:to:)`.
+    /// Throws a `KeywordTextError` if any part of the text isn't valid.
+    public func matches(typed: String) throws -> [KeywordTree.Match] {
+        let paths = try KeywordPath.list(in: typed)
+        return try catalog.keywordTree().matches(paths)
+    }
+
+    /// Gives the photos keywords: all of them to all photos, or nothing at all.
     ///
     /// Afterwards, pass the IDs of `KeywordChange.photos` to
     /// `CatalogIndexer.readFingerprints(ofItems:)`, so that a photo keeps its keywords
     /// if it is moved soon.
-    public func add(typed: String, to shown: [MediaItem]) throws -> KeywordChange {
-        let paths = try KeywordPath.list(in: typed)
-        let tree = try catalog.keywordTree()
-        return try add(paths.map { path in
-            switch tree.match(path) {
-            case .one(let choice): return choice
-            case .several(let keywords): throw KeywordTextError.severalMatches(keywords)
-            }
-        }, to: shown)
-    }
-
-    /// Gives the photos keywords that the user picked from a list.
     public func add(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange {
         try writer.addKeywords(choices, to: shown)
     }

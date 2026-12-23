@@ -108,14 +108,27 @@ func aTypedNameFindsTheKeywordWhereverItIs(kind: CatalogKind) throws {
     let food = KeywordPath(try KeywordName("Food"))
     let new = try #require(try test.keywords.add([.new(food, inside: nil)], to: test.items(3)).newKeywords.first)
     #expect(try test.names(3) == ["Food"])
+
+    // One name that is new and two to pick, all at once.
     let before = try test.state()
-    let several = try test.keywords.all().keywords
-    #expect(throws: KeywordTextError.severalMatches(several.filter { $0.name.text == "Food" })) {
-        try test.keywords.add(typed: "Family, food", to: test.items(4))
-    }
+    let choices = [try #require(try test.keywords.all().keywords.first { $0 != new && $0.name == new.name }).id, new.id]
+    let matches = try test.keywords.matches(typed: "Family, food > Pizza, FOOD")
+    let several = choices.map(KeywordChoice.existing)
+    let family = KeywordChoice.new(KeywordPath(try KeywordName("Family")), inside: nil)
+    let pizza = [try KeywordName("Pizza")]
+    #expect(matches == [.one(family), .several(several, rest: pizza), .several(several, rest: [])])
     #expect(try test.state() == before)
-    _ = try test.keywords.add([.existing(new.id)], to: test.items(4))
-    #expect(try test.names(4) == ["Food"])
+    let change = try test.keywords.add([family, several[0].followed(by: pizza), several[1]], to: test.items(4))
+    #expect(change.newKeywords.map(\.name.text) == ["Family", "Pizza"])
+    #expect(try test.names(4) == ["Family", "Italy > Food > Pizza", "Food"])
+}
+
+@Test(arguments: CatalogKind.allCases)
+func aNameCreatedEarlierInTheSameTextIsUsed(kind: CatalogKind) throws {
+    let test = try KeywordCatalogTest(kind)
+    let change = try test.keywords.add(typed: "Italy > Rome, rome, Rome > Forum", to: test.items(1))
+    #expect(change.newKeywords.map(\.name.text) == ["Italy", "Rome", "Forum"])
+    #expect(try test.names(1) == ["Italy > Rome", "Italy > Rome > Forum"])
 }
 
 /// Both lists were made before either keyword existed.
