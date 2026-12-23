@@ -38,6 +38,13 @@ Feature: Loupe view
       Then I see that photo there
 
     @ui
+    Scenario: Nothing is selected anymore
+      Given Loupe view is open
+      When I press Command-D
+      Then I read that no photo is selected
+      And Escape goes back to the grid
+
+    @ui
     Scenario: Another folder
       Given Loupe view is open
       When I open another folder
@@ -79,6 +86,13 @@ Feature: Loupe view
     Scenario: Displays with different resolutions
       When I show a photo on a display with one or with two pixels per point
       Then it has exactly as many pixels as the display can show
+
+    @ui
+    Scenario: Resizing the window
+      Given a photo is shown large
+      When I drag the edge of the window
+      Then the photo gets smaller or larger with it
+      And it is loaded again only once I let go
 
     @ui
     Scenario Outline: Zooming

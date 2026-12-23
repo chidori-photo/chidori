@@ -128,30 +128,34 @@ struct LoupeView: View {
 
     // MARK: - What is shown
 
-    @ViewBuilder
     private func photo(_ item: MediaItem?, in area: CGSize) -> some View {
-        if model.selectedItemID == nil {
-            Text("No photo selected")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            let picture = picture(of: item, in: area)
-            LoupePhotoArea(model: model, picture: picture) { isResizing = $0 }
-                .overlay {
-                    if picture.image == nil, let symbol = PlaceholderSymbol.photo.image {
+        let picture = picture(of: item, in: area)
+        // Also there without a photo, because it has the keyboard.
+        return LoupePhotoArea(model: model, picture: picture) { isResizing = $0 }
+            .overlay {
+                Group {
+                    if model.selectedItemID == nil {
+                        Text(Self.nothingSelected)
+                            .font(.callout)
+                    } else if picture.image == nil, let symbol = PlaceholderSymbol.photo.image {
                         Image(nsImage: symbol)
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                            .allowsHitTesting(false)
                     }
                 }
-        }
+                .foregroundStyle(.secondary)
+                // The large photo says it to VoiceOver.
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+            }
     }
+
+    private static let nothingSelected = "No photo selected"
 
     private func picture(of item: MediaItem?, in area: CGSize) -> LoupePicture {
         guard let item else {
-            return LoupePicture(image: nil, size: .zero, isZoomed: false, description: "Loading photo")
+            return LoupePicture(
+                image: nil, size: .zero, isZoomed: false,
+                description: model.selectedItemID == nil ? Self.nothingSelected : "Loading photo"
+            )
         }
         let loaded = loadedPhoto(of: item)
         var thumbnail: CGImage?

@@ -4,7 +4,7 @@ import AppKit
 import SwiftUI
 import Testing
 import ChidoriDomain
-import ChidoriServices
+@testable import ChidoriServices
 @testable import ChidoriApp
 
 private let windowSize = NSSize(width: 1_200, height: 850)
@@ -137,6 +137,18 @@ extension WindowTests {
         await app.settle()
         try await app.press(.escape)
         #expect(try app.showsWholeCell(ofItem: hidden - 1))
+    }
+
+    /// The smallest window has no filmstrip that could take the keyboard.
+    @Test func withNothingSelectedIStillGetBack() async throws {
+        let app = try await openApp(size: HostedApp.smallest)
+        defer { app.close() }
+        try await app.openLoupe(at: 1)
+        app.model.selectItem(nil)
+        await app.settle()
+        #expect(app.largePhoto?.accessibilityLabel() == "No photo selected")
+        try await app.press(.escape)
+        #expect(app.showsGrid())
     }
 
     @Test func anotherFolderOpensInTheGrid() async throws {
@@ -352,6 +364,38 @@ extension WindowTests {
         }
     }
 
+    @Test func resizingTheWindowLoadsThePhotoOnlyAtTheEnd() async throws {
+        let loader = NumberedPhotoLoader()
+        let app = try await openApp(loader)
+        defer { app.close() }
+        try await app.openLoupe(at: 1)
+        await waitUntil { app.sharpNumber == 1 && loader.reads.contains("photo-2.jpg") }
+        await app.settle()
+        let before = Set(loader.decodedSizes)
+        let width = try app.largePhotoFrame().width
+        let area = try #require(app.largePhoto?.enclosingScrollView)
+        // What macOS calls while the user drags the edge of the window.
+        area.viewWillStartLiveResize()
+        await app.resize(to: NSSize(width: 800, height: 700))
+        #expect(try app.largePhotoFrame().width < width, "the photo in memory gets smaller")
+        #expect(Set(loader.decodedSizes) == before)
+        area.viewDidEndLiveResize()
+        await waitUntil { Set(loader.decodedSizes) != before }
+    }
+
+    @Test func goingBackFreesTheMemory() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        try await app.openLoupe(at: 1)
+        await waitUntil { app.sharpNumber == 1 }
+        let photos = try #require(app.model.environment).largePhotos
+        try await app.press(.escape)
+        // The view asks for it in a task, so this waits for that.
+        let end = ContinuousClock.now + .seconds(20)
+        while await photos.cachedBytes > 0, ContinuousClock.now < end { await Task.yield() }
+        #expect(await photos.cachedBytes == 0)
+    }
+
     @Test(arguments: [LargePhotoError.missing, .damaged, .disconnected, .tooSlow])
     func aPhotoThatCannotBeShownKeepsItsThumbnailAndSaysWhy(error: LargePhotoError) async throws {
         let loader = NumberedPhotoLoader()
@@ -423,7 +467,6 @@ extension WindowTests {
         await app.settle()
         #expect(app.model.labelToConfirm == nil)
         #expect(app.model.selectedItem?.colorLabel == .purple)
-        #expect(try app.buttons().keys.contains("Color label for beach.jpg"))
         #expect(try others() == before)
         #expect(app.model.selection == selection)
     }
@@ -433,7 +476,11 @@ extension WindowTests {
         let app = try await openApp()
         defer { app.close() }
         app.model.selectAllItems(activating: nil)
+        await app.settle()
+        #expect(try app.buttons().keys.contains("Color label for 200 photos and videos"))
         app.model.openLoupe()
+        await app.settle()
+        #expect(try app.buttons().keys.contains("Color label for photo-1.jpg"))
         await app.model.chooseSelectedItemLabel(.red)
         #expect(app.model.labelToConfirm == nil)
         #expect(app.model.loupe != nil)
