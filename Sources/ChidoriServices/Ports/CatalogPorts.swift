@@ -72,7 +72,7 @@ public protocol CatalogStore: Sendable {
     /// Returns the IDs of the labeled items directly in these folders that aren't
     /// missing and have no fingerprint. Until they have one, their labels can't
     /// follow a move.
-    func labeledItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
+    func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
 }
 
 public extension CatalogStore {
@@ -123,7 +123,7 @@ public extension CatalogStore {
             .sorted { $0.id < $1.id }
     }
 
-    func labeledItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
+    func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
         try folderIDs
             .flatMap { try mediaItems(inFolder: $0) }
             .filter { !$0.isMissing && $0.colorLabel != nil && $0.contentFingerprint == nil }

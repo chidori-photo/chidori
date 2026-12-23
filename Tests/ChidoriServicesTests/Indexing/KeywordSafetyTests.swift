@@ -250,6 +250,44 @@ func photoPutBackHasItsKeywordsAgain(check: ReplacementCheck, hasNewOneKeywords:
     #expect(try library.names(archive) == [["Rome"]])
 }
 
+// MARK: - Fingerprints right away
+
+/// The app reads the photos that a change returns. Only the new folder is checked, so
+/// both items are new, have the same fingerprint and count as present.
+@Test(.timeLimit(.minutes(1)))
+func aPhotoThatMovesRightAfterItGotAKeywordKeepsIt() async throws {
+    let library = try MoveLibrary()
+    library.nas.addFolders("Library/Inbox", "Library/Archive")
+    library.nas.addPhoto(inbox, "a")
+    try await library.indexEverything()
+    let old = try library.item(inbox)
+    let change = try library.keywords.add(typed: "Rome", to: [old])
+    await library.indexer.readFingerprints(ofItems: change.photos.map(\.itemID))
+    await library.indexer.waitForFingerprints()
+    #expect(try library.item(inbox).contentFingerprint != nil)
+
+    library.nas.move(inbox, to: archive)
+    var rescan = ScheduledRescan(newPhotosIn: [try library.folder("Library/Archive").id], since: 1)
+    try await library.indexer.rescanScheduledFolders(&rescan)
+    try await library.rescanAll()
+    #expect(try library.item(archive).id == old.id)
+    #expect(try library.names(archive) == [["Rome"]])
+    #expect(try library.items(inbox).isEmpty)
+}
+
+@Test func aCheckReadsPhotosWithKeywordsFirst() async throws {
+    let library = try MoveLibrary()
+    let last = "Library/Inbox/3.jpg"
+    library.nas.addFolders("Library/Inbox")
+    for (path, content) in [("Library/Inbox/1.jpg", "a"), ("Library/Inbox/2.jpg", "b"), (last, "c")] as [(String, Character)] {
+        library.nas.addPhoto(path, content)
+    }
+    try await library.indexEverything()
+    try library.give("Rome", to: library.item(last))
+    try await library.indexer.rescanScheduledFolders(hashingLimit: 1)
+    #expect(try library.allItems().filter { $0.contentFingerprint != nil }.map(\.path.displayPath) == [last])
+}
+
 // MARK: - Nothing is matched
 
 @Test func keywordsStayWithTheMissingPhotoIfThereAreSeveralCopies() async throws {

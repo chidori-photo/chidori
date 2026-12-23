@@ -69,7 +69,7 @@ extension CatalogIndexer {
     ///
     /// It doesn't look for changes. If another file is there by now, the item gets no
     /// fingerprint, and the check of its folder finds that out.
-    func fingerprintLabeledItems(
+    func fingerprintAnnotatedItems(
         in folders: [Folder],
         connection: RunConnection,
         run: RunToken,
@@ -78,7 +78,7 @@ extension CatalogIndexer {
         // In parts, so that a call that waits for this actor gets its turn soon.
         for start in stride(from: 0, to: folders.count, by: 200) {
             try await giveWay(run)
-            let ids = try store.labeledItemIDsWithoutFingerprint(
+            let ids = try store.annotatedItemIDsWithoutFingerprint(
                 inFolders: folders[start..<min(start + 200, folders.count)].map(\.id)
             )
             for start in stride(from: 0, to: ids.count, by: batchSize) {

@@ -53,9 +53,9 @@ private final class RandomLibrary: @unchecked Sendable {
     private var replacementRandom: SplitMix64
     /// The same for what the user does with keywords.
     private var keywordRandom: SplitMix64
-    /// The item that got a label last.
-    private var labeledID: Int64?
-    /// How many photos got a fingerprint right after they were labeled.
+    /// The item that got a label or keyword last.
+    private var markedID: Int64?
+    /// How many photos got a fingerprint right after they got a label or keyword.
     private(set) var earlyFingerprints = 0
     // The share ignores case, so all paths here are lowercase. `spellings` has the
     // last part of each folder and file as the NAS spells it.
@@ -145,7 +145,7 @@ private final class RandomLibrary: @unchecked Sendable {
         case 14: renameFolder()
         case 15...17:
             label()
-            if Int.random(in: 0..<4, using: &random) > 0 { try await readFingerprintOfLabeledItem() }
+            if Int.random(in: 0..<4, using: &random) > 0 { try await readFingerprintOfMarkedItem() }
         case 18: try await rescanFolder(.folderOpen)
         case 19: try await rescanFolder(.scheduled)
         case 20...24: try await rescan(limit: 50_000, interrupted: false)
@@ -423,7 +423,7 @@ private final class RandomLibrary: @unchecked Sendable {
             if let label {
                 change(Wish(content: seen.content, mark: .label(label)), by: 1)
             }
-            if label != nil { labeledID = id }
+            if label != nil { markedID = id }
             known[id] = known[id]?.withColorLabel(label)
             window[id] = shown.withColorLabel(label)
             look()
@@ -474,6 +474,7 @@ private final class RandomLibrary: @unchecked Sendable {
                     guard let keyword else { return }
                     change = try library.keywords.remove(keyword.id, from: shown)
                 }
+                if isAdded, let photo = change.photos.last { markedID = photo.itemID }
                 let expected = shown.filter { knownKeywords[$0.id, default: []].contains(name) != isAdded }
                 if Set(change.photos.map(\.itemID)) != Set(expected.map(\.id)) {
                     problem = "the change says that it did something else: \(change)"
@@ -524,9 +525,9 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
-    /// What the app does after a label. The photo can be replaced meanwhile.
-    private func readFingerprintOfLabeledItem() async throws {
-        guard let id = labeledID else { return }
+    /// What the app does after a label or a new keyword. The photo can be replaced meanwhile.
+    private func readFingerprintOfMarkedItem() async throws {
+        guard let id = markedID else { return }
         func hasFingerprint() throws -> Bool {
             try library.catalog.database.mediaItems(ids: [id]).first?.contentFingerprint != nil
         }
@@ -719,7 +720,7 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
     print("Followed \(total(\.moves)) moves, kept \(total(\.departures)) labels with replaced photos,",
           "refused \(total(\.refusals)) labels,",
           "replaced \(total(\.replacements)) photos of the same size,",
-          "read \(total(\.earlyFingerprints)) photos right after labeling them.",
+          "read \(total(\.earlyFingerprints)) photos right after the user marked them.",
           "Keywords: \(total(\.keywordMoves)) moves, \(total(\.keywordDepartures)) kept with replaced photos,",
           "\(total(\.keywordRefusals)) refused, \(total(\.combinations)) combined,",
           "\(total(\.refusedMatches)) matches refused")

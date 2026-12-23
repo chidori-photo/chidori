@@ -5,11 +5,11 @@ import ChidoriServices
 
 /// Fingerprints of single items for `CatalogDatabase`.
 extension CatalogDatabase {
-    public func labeledItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
+    public func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
         do {
             let folders = try Self.json(folderIDs)
             return try dbQueue.read { db in
-                try Int64.fetchAll(db, sql: Self.labeledItemsWithoutFingerprintSQL, arguments: [folders])
+                try Int64.fetchAll(db, sql: Self.annotatedItemsWithoutFingerprintSQL, arguments: [folders])
             }
         } catch {
             throw CatalogError.storageFailure
@@ -17,7 +17,7 @@ extension CatalogDatabase {
     }
 
     /// The index holds the label, so SQLite reads the row of a labeled item only.
-    static let labeledItemsWithoutFingerprintSQL = """
+    static let annotatedItemsWithoutFingerprintSQL = """
         SELECT id FROM media_items INDEXED BY idx_media_items_shuffle
         WHERE folder_id IN (SELECT value FROM json_each(?)) AND is_missing = 0
             AND color_label IS NOT NULL AND quick_hash IS NULL
