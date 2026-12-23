@@ -1,6 +1,7 @@
 import Foundation
 import ChidoriDomain
 import ChidoriServices
+import SwiftUI
 
 /// The keywords of some photos, as the panel on the right shows them.
 struct SelectionKeywords: Equatable, Sendable {
@@ -107,7 +108,15 @@ extension AppModel {
     func toggleRightPanel() {
         if showsRightPanel {
             panels?.rightPanelWillHide()
+        } else {
+            panels?.rightPanelWillShow()
         }
-        showsRightPanel.toggle()
+        // Without sliding. When a slide ends, SwiftUI sets `showsRightPanel` to what the
+        // slide led to, and F8 pressed meanwhile would have no effect.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            showsRightPanel.toggle()
+        }
     }
 }

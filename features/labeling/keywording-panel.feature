@@ -10,6 +10,8 @@ Feature: The Keywording panel
       When I press F8 or choose it in the View menu
       Then the panel appears beside the photos, or goes away
       And the photos I was looking at stay in view
+      And pressing F8 twice quickly shows and hides it
+      And while it is hidden, no keywords are read
       And it is as I left it when I open chidori again
 
     @ui
@@ -17,6 +19,7 @@ Feature: The Keywording panel
       Given the window is as small as it can get
       When I show the panel
       Then the window gets wide enough for the folders, the photos and the panel
+      And it stays on the screen
       And I still see a full row of photos, and nothing ends outside the window
 
     @ui

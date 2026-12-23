@@ -28,7 +28,7 @@ public struct AppShellView: View {
         // couldn't be read while another message is shown. The panel on the right makes
         // the window wider: next to the widest sidebar, SwiftUI would let the panel end
         // outside of it.
-        .frame(minWidth: model.showsRightPanel && model.hasLibrary ? 1_010 : 720, minHeight: 500)
+        .frame(minWidth: model.showsRightPanel && model.hasLibrary ? RightPanel.smallestWindowWidth : 720, minHeight: 500)
         .task { await model.start() }
         .task { await model.runScheduledRescans() }
         .task { await model.runScheduledCatalogBackups() }
@@ -524,7 +524,8 @@ private struct LibraryWorkspaceView: View {
                 }
                 .inspector(isPresented: $model.showsRightPanel) {
                     RightPanel(model: model)
-                        .inspectorColumnWidth(min: 200, ideal: 240, max: 300)
+                        // Without a slide, it opens with the smallest width.
+                        .inspectorColumnWidth(min: 240, ideal: 240, max: 300)
                 }
         }
         .confirmsIndexActions(model: model)

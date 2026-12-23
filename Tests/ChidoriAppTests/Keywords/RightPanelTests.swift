@@ -173,6 +173,21 @@ extension WindowTests {
         #expect(try app.photosInView().range.lowerBound == before)
     }
 
+    @Test func pressingTheKeyTwiceQuicklyHidesThePanelAgain() async throws {
+        let (model, _) = try makeModel()
+        let app = await openApp(model)
+        defer { app.close() }
+        try await pressF8(app)
+        #expect(try app.gridFrame().maxX == 960)
+        try await pressF8(app)
+        #expect(try app.gridFrame().maxX == 1_200)
+        // A slide would end now, and show the panel again.
+        try await pressF8(app)
+        try await pressF8(app)
+        try await photosEnd(app, at: 1_200)
+        #expect(!model.showsRightPanel)
+    }
+
     @Test func thePanelIsAsILeftIt() throws {
         let name = "RightPanelTests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
@@ -193,7 +208,7 @@ extension WindowTests {
         defer { app.close() }
         #expect(try #require(app.window.contentView).frame.width == HostedApp.smallest.width)
         try await pressF8(app)
-        await waitUntil { app.window.contentView?.frame.width == 1_010 }
+        #expect(app.window.contentView?.frame.width == 1_010)
         let smallest = NSSize(width: 1_010, height: HostedApp.smallest.height)
         // As wide as the sidebar and the panel get.
         try app.splitView().setPosition(1_000, ofDividerAt: 0)
@@ -205,7 +220,7 @@ extension WindowTests {
         await app.settle()
         #expect(try app.folderPaneWidth() == 300)
         #expect(try app.gridFrame().width >= 410)
-        #expect(try app.gridFrame().maxX <= smallest.width - 200)
+        #expect(try app.gridFrame().maxX <= smallest.width - 240)
         #expect(try app.showsFullRow())
         for (name, frame) in try app.buttons() {
             #expect(app.window.convertFromScreen(frame).maxX <= smallest.width, "\(name)")
@@ -214,6 +229,20 @@ extension WindowTests {
         let hidden = try #require(app.window.toolbar).items
             .filter { !$0.isVisible && !$0.itemIdentifier.rawValue.contains("splitViewSeparator") }
         #expect(hidden.map(\.itemIdentifier.rawValue) == [])
+    }
+
+    @Test func theWiderWindowStaysOnTheScreen() {
+        let screen = NSRect(x: 100, y: 0, width: 1_400, height: 900)
+        func start(from x: CGFloat) -> CGFloat {
+            let frame = LibraryPanelsView.frame(
+                NSRect(x: x, y: 50, width: 720, height: 552), widenedTo: 1_010, on: screen)
+            #expect(frame.size == NSSize(width: 1_010, height: 552))
+            return frame.minX
+        }
+        #expect(start(from: 200) == 200)
+        #expect(start(from: 780) == 490)
+        let narrow = NSRect(x: 100, y: 0, width: 900, height: 900)
+        #expect(LibraryPanelsView.frame(screen, widenedTo: 1_010, on: narrow).minX == 100)
     }
 
     @Test func thePanelFollowsTheSelection() async throws {
@@ -274,6 +303,28 @@ extension WindowTests {
         }
         gate.open()
         await waitUntil { model.shownKeywords != nil }
+        #expect(paths(model) == ["Family"])
+        #expect(probe.readCount == 2)
+    }
+
+    @Test func theHiddenPanelReadsNothing() async throws {
+        let (model, probe) = try makeModel()
+        let app = await openApp(model)
+        defer { app.close() }
+        try await app.select("beach.jpg")
+        // Hidden from the start, and after it was shown.
+        #expect(probe.readCount == 0)
+        try await pressF8(app)
+        await waitUntil { paths(model) == ["Family", "Italy > Rome"] }
+        #expect(probe.readCount == 1)
+        try await pressF8(app)
+        try await photosEnd(app, at: 1_200)
+        for name in ["harbor.jpg", "forest.jpg", "sunset.jpg"] {
+            try await app.select(name)
+        }
+        #expect(probe.readCount == 1)
+        try await pressF8(app)
+        await waitUntil { paths(model) == ["Family"] }
         #expect(paths(model) == ["Family"])
         #expect(probe.readCount == 2)
     }

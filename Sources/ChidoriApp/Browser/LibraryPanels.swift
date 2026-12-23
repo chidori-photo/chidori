@@ -112,6 +112,28 @@ final class LibraryPanelsView: NSView {
         photoViews.first(where: Self.isFilmstrip).map(handOverKeyboard)
     }
 
+    /// Makes a narrow window wide enough first. SwiftUI would do it too, but adds the
+    /// width of the panel once more.
+    func rightPanelWillShow() {
+        guard let window, window.frame.width < RightPanel.smallestWindowWidth else {
+            return
+        }
+        window.setFrame(
+            Self.frame(window.frame, widenedTo: RightPanel.smallestWindowWidth, on: window.screen?.visibleFrame),
+            display: true
+        )
+    }
+
+    /// The window moves to the left if it would end outside of the screen.
+    static func frame(_ frame: NSRect, widenedTo width: CGFloat, on screen: NSRect?) -> NSRect {
+        var frame = frame
+        frame.size.width = width
+        if let screen {
+            frame.origin.x = max(screen.minX, min(frame.minX, screen.maxX - width))
+        }
+        return frame
+    }
+
     func rightPanelWillHide() {
         // SwiftUI has the panel in a split view of AppKit too.
         let responder = window?.firstResponder as? NSView
