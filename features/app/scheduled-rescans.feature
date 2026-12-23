@@ -55,6 +55,20 @@ Feature: Scheduled rescans
     And the hashes it already made are kept
 
   @services
+  Scenario: The hashing limit counts all folders together
+    Given three indexed folders with files lacking fingerprints
+    When a scheduled rescan reaches its hashing limit in the second folder
+    Then the time of the scheduled rescan is saved for the volume
+    When the next scheduled rescan runs
+    Then it continues with the second folder
+
+  @services
+  Scenario: A scheduled rescan that loses the connection saves no rescan time
+    Given indexed folders with files lacking fingerprints
+    When the NAS disconnects during a scheduled rescan
+    Then no time is saved for the scheduled rescan
+
+  @services
   Scenario: A stopped scheduled rescan saves no rescan time
     Given an indexed folder with a file lacking a fingerprint
     When a scheduled rescan is stopped while it is hashing
@@ -73,6 +87,72 @@ Feature: Scheduled rescans
     And another indexed folder got a new file outside chidori
     When a scheduled rescan is hashing and I open that folder
     Then the folder shows the new file without waiting for the scheduled rescan to finish
+
+  @ui
+  Scenario Outline: A check that I interrupted goes on by itself
+    Given indexed folders that are being checked for changes
+    When I <interruption>
+    Then the check waits until that is done
+    And then goes on with the folders it didn't reach
+    And hashes no more files than an uninterrupted check would
+
+    Examples:
+      | interruption         |
+      | open a folder        |
+      | start an index job   |
+
+  @ui
+  Scenario: Clicking through folders neither restarts the check each time nor holds it up forever
+    Given a check that waits because I opened a folder
+    When I keep opening folders
+    Then the check goes on once I pause
+    And if I don't pause, it goes on after a while anyway
+
+  @ui
+  Scenario: I can stop a check that waits to go on
+    Given a check that waits because I opened a folder or an index job runs
+    Then the status says that folders are being checked, or that this continues after indexing
+    When I choose Stop Checking
+    Then the check doesn't go on
+    And no time is saved for the scheduled rescan
+
+  @ui
+  Scenario: A check that lost the volume while it waited ends
+    Given a check that waits because I opened a folder
+    When the volume becomes unavailable and the check goes on
+    Then the check ends and says that the volume is unavailable
+
+  @ui
+  Scenario: What a check found doesn't hold up the folder I open
+    Given a check that has already found changes
+    When I open a folder
+    Then that folder is checked right away
+    And afterwards the folder tree and the open folder show what the check found
+
+  @ui
+  Scenario: A check that finds nothing doesn't disturb me
+    Given an open indexed folder with no changes on disk
+    When all folders are checked for changes
+    Then my selection, scroll position and loaded thumbnails stay as they are
+    And thumbnails that failed earlier can load again
+
+  @ui
+  Scenario: Only the folder I opened last is checked
+    Given indexed folders that are being checked for changes
+    When I open two folders in quick succession
+    Then only the second one is checked right away
+
+  @ui
+  Scenario: An index action that can't start anymore says why
+    Given indexed folders that are being checked for changes
+    When I start indexing, but something else starts first
+    Then a message says that chidori is busy
+
+  @ui
+  Scenario: Choosing folders to index doesn't interrupt the check
+    Given indexed folders that are being checked for changes
+    When I open the folder picker and cancel it
+    Then the check was not interrupted
 
   @ui
   Scenario: Scheduled rescan checks folders that were checked longest ago first

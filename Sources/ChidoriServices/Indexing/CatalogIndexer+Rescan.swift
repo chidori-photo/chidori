@@ -1,19 +1,5 @@
 import ChidoriDomain
 
-/// How much hashing one scheduled rescan has done and when it has to stop.
-private struct RescanPass {
-    let limit: Int
-    private(set) var hashAttempts = 0
-
-    var reachedLimit: Bool {
-        hashAttempts >= limit
-    }
-
-    mutating func countHashAttempt() {
-        hashAttempts += 1
-    }
-}
-
 /// Ends a scheduled pass that used up its hashing allowance. It is a control
 /// error, caught before a folder is marked checked or saved as a failure.
 private struct RescanHashingLimitReached: Error {}
@@ -62,38 +48,19 @@ extension CatalogIndexer {
         }
         let run = try beginRescan()
         defer { endRun(run) }
-        var pass = RescanPass(limit: rescanHashingLimit)
+        // Only a rescan of the whole library has a hashing limit.
+        var rescan = ScheduledRescan(hashingLimit: .max)
         let connection: RunConnection
         let result: FolderRescan
         do {
             connection = try await connectToRoot()
-            do {
-                result = try await rescanFolderContents(
-                    folder: folder,
-                    connection: connection,
-                    policy: policy,
-                    run: run,
-                    pass: &pass
-                )
-            } catch is RescanHashingLimitReached {
-                try checkCanContinue(run)
-                if policy == .scheduled {
-                    try currentWriter(for: run).recordScheduledRescan(
-                        volumeID: connection.volume.id,
-                        at: clock.nowMilliseconds()
-                    )
-                }
-                return RescanReport(
-                    folderID: folder.id,
-                    addedItemCount: 0,
-                    updatedItemCount: 0,
-                    newlyMissingItemCount: 0,
-                    adoptedRenameMoveCount: 0,
-                    addedSubfolderCount: 0,
-                    updatedSubfolderCount: 0,
-                    missingSubfolderCount: 0
-                )
-            }
+            result = try await rescanFolderContents(
+                folder: folder,
+                connection: connection,
+                policy: policy,
+                run: run,
+                rescan: &rescan
+            )
             try checkCanContinue(run)
             if policy == .scheduled, !result.report.isFolderMissing {
                 _ = try currentWriter(for: run).recordFolderCheck(
@@ -121,38 +88,18 @@ extension CatalogIndexer {
             throw error
         }
         // This folder is done, so a failure in one below doesn't concern it.
-        do {
-            try await bringUpToDate(
-                result.returnedFolders,
-                connection: connection,
-                policy: policy,
-                run: run,
-                pass: &pass
-            )
-            try checkCanContinue(run)
-            if policy == .scheduled {
-                try currentWriter(for: run).recordScheduledRescan(
-                    volumeID: connection.volume.id,
-                    at: clock.nowMilliseconds()
-                )
-            }
-        } catch is RescanHashingLimitReached {
-            try checkCanContinue(run)
-            if policy == .scheduled {
-                try currentWriter(for: run).recordScheduledRescan(
-                    volumeID: connection.volume.id,
-                    at: clock.nowMilliseconds()
-                )
-            }
-        } catch is CancellationError {
-            throw CancellationError()
-        }
+        try await bringUpToDate(
+            result.returnedFolders,
+            connection: connection,
+            policy: policy,
+            run: run,
+            rescan: &rescan
+        )
         return result.report
     }
 
-    /// Looks for the missing folders on the NAS again, and rescans folders that
-    /// are `stale`. Call it once at the start of every scheduled rescan of the
-    /// library.
+    /// Rescans the library: looks for the missing folders on the NAS again, and
+    /// then checks every indexed or `stale` folder, oldest check first.
     ///
     /// Folders inside a missing one are left out. If a missing folder is there
     /// again, it is no longer missing, it is rescanned if it was completely
@@ -163,111 +110,53 @@ extension CatalogIndexer {
     /// completely indexed before and has no recorded failure. Folders that wait
     /// for a queued or paused index job are left to it. While an index job
     /// runs, this throws `CatalogError.indexJobAlreadyActive`.
-    public func rescanMissingAndStaleFolders(policy: RescanPolicy = .scheduled) async throws {
-        try Task.checkCancellation()
-        let folders = try store.folders()
-        let missingIDs = Set(folders.filter(\.isMissing).map(\.id))
-        // The root folder has no parent. `map` and `??` then give false.
-        let reachable = folders.filter { !($0.parentID.map(missingIDs.contains) ?? false) }
-        let missing = reachable.filter(\.isMissing)
-        let waiting = try foldersWaitingForActiveJob()
-        let stale = reachable.filter { folder in
-            !folder.isMissing
-                && folder.indexState == .stale
-                && folder.lastCheckedAt != nil
-                && folder.failure == nil
-                && !waiting.contains(folder.id)
-        }
-        guard !missing.isEmpty || !stale.isEmpty else {
-            return
-        }
-        let run = try beginRescan()
-        defer { endRun(run) }
-        let connection = try await connectToRoot()
-        var pass = RescanPass(limit: rescanHashingLimit)
-        do {
-            let returned = try await findAgain(missing, connection: connection, run: run)
-            try await bringUpToDate(
-                stale + returned,
-                connection: connection,
-                policy: policy,
-                run: run,
-                pass: &pass
-            )
-            if policy == .scheduled {
-                try currentWriter(for: run).recordScheduledRescan(
-                    volumeID: connection.volume.id,
-                    at: clock.nowMilliseconds()
-                )
-            }
-        } catch is RescanHashingLimitReached {
-            if policy == .scheduled {
-                try checkCanContinue(run)
-                try currentWriter(for: run).recordScheduledRescan(
-                    volumeID: connection.volume.id,
-                    at: clock.nowMilliseconds()
-                )
-            }
-        } catch is CancellationError {
-            throw CancellationError()
-        }
-    }
-
-    /// Rescans all indexed folders and stale folders that can be checked again,
-    /// oldest check first, within one hashing allowance. Used by the app's
-    /// scheduled rescans (#112).
     ///
-    /// Reaching the hashing limit ends the pass like finishing it and saves the
-    /// time. Stopping or losing the token to a newer run ends it without saving
-    /// the time and without marking a folder stale.
-    public func rescanScheduledFolders() async throws {
+    /// Finishing or reaching the hashing limit saves the time. Being canceled or
+    /// losing the token to a newer run throws `CancellationError`, saves no time
+    /// and marks no folder stale. Call it again with the same `rescan` to go on
+    /// with the folders it didn't reach. `inout` hands `rescan` back changed,
+    /// also when this throws.
+    public func rescanScheduledFolders(_ rescan: inout ScheduledRescan) async throws {
         try Task.checkCancellation()
         let folders = try store.folders()
         let missingIDs = Set(folders.filter(\.isMissing).map(\.id))
         // The root folder has no parent. `map` and `??` then give false.
         let reachable = folders.filter { !($0.parentID.map(missingIDs.contains) ?? false) }
-        let missing = reachable.filter(\.isMissing)
-        let waiting = try foldersWaitingForActiveJob()
-        let stale = reachable.filter { folder in
-            !folder.isMissing
-                && folder.indexState == .stale
-                && folder.lastCheckedAt != nil
-                && folder.failure == nil
-                && !waiting.contains(folder.id)
+        let missing = reachable.filter { folder in
+            folder.isMissing && !rescan.lookedUpFolderIDs.contains(folder.id)
         }
-        let indexed = reachable.filter { folder in
-            !folder.isMissing
-                && folder.indexState == .indexed
-                && !waiting.contains(folder.id)
+        let waiting = try foldersWaitingForActiveJob()
+        let known = reachable.filter { folder in
+            guard !folder.isMissing,
+                  !waiting.contains(folder.id),
+                  !rescan.checkedFolderIDs.contains(folder.id) else {
+                return false
+            }
+            return folder.indexState == .indexed
+                || folder.indexState == .stale && folder.lastCheckedAt != nil && folder.failure == nil
         }
         let run = try beginRescan()
         defer { endRun(run) }
         let connection = try await connectToRoot()
-        var pass = RescanPass(limit: rescanHashingLimit)
         do {
-            let returned = try await findAgain(missing, connection: connection, run: run)
+            let returned = try await findAgain(
+                missing, connection: connection, run: run, rescan: &rescan
+            )
             try await bringUpToDate(
-                stale + returned + indexed,
+                known + returned,
                 connection: connection,
                 policy: .scheduled,
                 run: run,
-                pass: &pass,
-                oldestFirst: true
-            )
-            try checkCanContinue(run)
-            try currentWriter(for: run).recordScheduledRescan(
-                volumeID: connection.volume.id,
-                at: clock.nowMilliseconds()
+                rescan: &rescan
             )
         } catch is RescanHashingLimitReached {
-            try checkCanContinue(run)
-            try currentWriter(for: run).recordScheduledRescan(
-                volumeID: connection.volume.id,
-                at: clock.nowMilliseconds()
-            )
-        } catch is CancellationError {
-            throw CancellationError()
+            // The next scheduled rescan hashes the rest.
         }
+        try checkCanContinue(run)
+        try currentWriter(for: run).recordScheduledRescan(
+            volumeID: connection.volume.id,
+            at: clock.nowMilliseconds()
+        )
     }
 
     /// The folders that the active index job will index when it starts or is
@@ -318,9 +207,10 @@ extension CatalogIndexer {
         connection: RunConnection,
         policy: RescanPolicy,
         run: RunToken,
-        pass: inout RescanPass,
-        oldestFirst: Bool = false
+        rescan: inout ScheduledRescan
     ) async throws {
+        // A folder opened by the user has only folders that came back inside it.
+        let oldestFirst = policy == .scheduled
         var worklist = folders
         if oldestFirst {
             Self.sortOldestCheckLast(&worklist)
@@ -345,7 +235,9 @@ extension CatalogIndexer {
                 // Only an index job may index it, but folders inside it may have
                 // been indexed.
                 let missing = try store.childFolders(parentID: folder.id).filter(\.isMissing)
-                let returned = try await findAgain(missing, connection: connection, run: run)
+                let returned = try await findAgain(
+                    missing, connection: connection, run: run, rescan: &rescan
+                )
                 let new = returned.filter { queuedIDs.insert($0.id).inserted }
                 if !new.isEmpty {
                     worklist += new
@@ -362,7 +254,7 @@ extension CatalogIndexer {
                     connection: connection,
                     policy: policy,
                     run: run,
-                    pass: &pass
+                    rescan: &rescan
                 )
                 try checkCanContinue(run)
                 if !result.report.isFolderMissing {
@@ -372,6 +264,13 @@ extension CatalogIndexer {
                         checkedAt: policy == .scheduled ? clock.nowMilliseconds() : lastCheckedAt
                     )
                 }
+                rescan.checkedFolderIDs.insert(folder.id)
+                if result.report.itemsChanged {
+                    rescan.changes.itemFolderIDs.insert(folder.id)
+                }
+                if folder.indexState != .indexed {
+                    rescan.changes.hasFolderChanges = true
+                }
                 let new = result.returnedFolders.filter { queuedIDs.insert($0.id).inserted }
                 if !new.isEmpty {
                     worklist += new
@@ -380,15 +279,18 @@ extension CatalogIndexer {
                     }
                     waiting = try foldersWaitingForActiveJob()
                 }
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch is RescanHashingLimitReached {
-                throw RescanHashingLimitReached()
             } catch {
+                // Without a report, some of its changes may still be saved.
+                rescan.changes.itemFolderIDs.insert(folder.id)
+                if error is CancellationError || error is RescanHashingLimitReached {
+                    throw error
+                }
                 if folder.indexState == .indexed {
                     _ = try? currentWriter(for: run).markFolderStale(folderID: folder.id)
+                    rescan.changes.hasFolderChanges = true
                 }
                 if FolderFailure(indexingError: error) != nil {
+                    rescan.checkedFolderIDs.insert(folder.id)
                     continue
                 }
                 throw error
@@ -419,7 +321,7 @@ extension CatalogIndexer {
         connection: RunConnection,
         policy: RescanPolicy,
         run: RunToken,
-        pass: inout RescanPass
+        rescan: inout ScheduledRescan
     ) async throws -> FolderRescan {
         let volume = connection.volume
         let mountPath = connection.mount.path
@@ -436,6 +338,7 @@ extension CatalogIndexer {
                 throw error
             }
             _ = try currentWriter(for: run).markFolderMissing(folderID: folder.id)
+            rescan.changes.hasFolderChanges = true
             return FolderRescan(report: RescanReport(missingFolderID: folder.id))
         }
         try Task.checkCancellation()
@@ -463,6 +366,7 @@ extension CatalogIndexer {
                 otherName: entry.otherName,
                 indexState: .notIndexed
             )
+            rescan.changes.hasFolderChanges = true
             if existing == nil {
                 addedSubfolders += 1
             } else {
@@ -472,7 +376,11 @@ extension CatalogIndexer {
                 returnedFolders.append(subfolder)
             }
         }
-        updatedSubfolders += try forgetSecondNames(notIn: comparison, run: run)
+        let forgottenNames = try forgetSecondNames(notIn: comparison, run: run)
+        if forgottenNames > 0 {
+            rescan.changes.hasFolderChanges = true
+            updatedSubfolders += forgottenNames
+        }
 
         let gone = try await confirm(
             comparison.absence,
@@ -482,6 +390,7 @@ extension CatalogIndexer {
         )
         for subfolder in gone.folders {
             _ = try currentWriter(for: run).markFolderMissing(folderID: subfolder.id)
+            rescan.changes.hasFolderChanges = true
         }
 
         // The item each listed file belongs to. Files without one are new.
@@ -534,7 +443,7 @@ extension CatalogIndexer {
                     }
                     // The allowance is checked before another attempt, so a
                     // folder whose last needed file is the 50,000th completes.
-                    if pass.reachedLimit {
+                    if rescan.hashAttempts >= rescan.hashingLimit {
                         try savePreparedDrafts(
                             &pendingDrafts,
                             newItems: &preparedNewByKey,
@@ -542,7 +451,7 @@ extension CatalogIndexer {
                         )
                         throw RescanHashingLimitReached()
                     }
-                    pass.countHashAttempt()
+                    rescan.hashAttempts += 1
                     let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
                     guard let fingerprint = try await rescanFingerprint(
                         atPath: absolutePath,

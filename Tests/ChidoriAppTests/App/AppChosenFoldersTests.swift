@@ -132,7 +132,7 @@ func newFolderIsIndexedByItselfWithVisibleProgress(byScheduledRescan: Bool) asyn
 
     // Neither waits for the job, which can't finish yet.
     if byScheduledRescan {
-        #expect(await library.model.rescanIndexedFolders(policy: .scheduled))
+        #expect(await library.model.rescanIndexedFolders())
     } else {
         try await library.openPhotos()
     }
@@ -173,7 +173,7 @@ func newFolderIsIndexedByItselfWithVisibleProgress(byScheduledRescan: Bool) asyn
     await library.model.abandonIndexing()
     #expect(library.job == nil)
     try await library.openPhotos()
-    #expect(await library.model.rescanIndexedFolders(policy: .scheduled))
+    #expect(await library.model.rescanIndexedFolders())
 
     #expect(try library.environment.catalogStore.activeIndexJob() == nil)
     #expect(library.state("Library/Photos/New") == .notIndexed)
@@ -225,7 +225,7 @@ func usersFolderIsIndexedBeforeTheAutomaticOnes(afterCrash: Bool) async throws {
         [file("a.jpg"), file("b.jpg"), directory("New")],
         at: libraryPath + "/Photos"
     )
-    #expect(await library.model.rescanIndexedFolders(policy: .scheduled))
+    #expect(await library.model.rescanIndexedFolders())
     #expect(library.model.folderContents?.items.map(\.displayName) == ["a.jpg", "b.jpg"])
 
     #expect(!library.model.isIndexing)

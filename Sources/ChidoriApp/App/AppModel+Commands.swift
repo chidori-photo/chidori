@@ -26,10 +26,10 @@ extension AppModel {
             coverage: coverage,
             volume: snapshot.volumeStatus?.availability ?? .available,
             isIndexing: isIndexing,
-            isRescanning: isRescanning,
+            isRescanning: isRescanning || isCheckingFolders,
             progress: indexProgress,
             selection: selectionIndexAction,
-            canStopRescan: isScheduledRescanning
+            canStopRescan: isCheckingFolders
         )
     }
 
@@ -40,7 +40,7 @@ extension AppModel {
             coverage: snapshot?.coverage,
             volume: snapshot?.volumeStatus?.availability ?? .available,
             isIndexing: isIndexing,
-            isRescanning: isRescanning,
+            isRescanning: isRescanning || isCheckingFolders,
             progress: indexProgress,
             mark: openFolder.map { folderList.marks.mark(for: $0) },
             includesSubfolders: openContents?.snapshot.population.includesSubfolders ?? false
@@ -88,7 +88,7 @@ extension AppModel {
                 return status.controls.contains(control) || status.more.contains(action)
             case .checkForChanges:
                 // Already checking; Stop ends that first.
-                return !isRescanning
+                return !isRescanning && !isCheckingFolders
                     && (status.controls.contains(control) || status.more.contains(action))
             }
         }

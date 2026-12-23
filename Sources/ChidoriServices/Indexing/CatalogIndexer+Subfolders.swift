@@ -26,7 +26,11 @@ extension CatalogIndexer {
         let run = beginRun(.rescan)
         defer { endRun(run) }
         let connection = try await connectToRoot()
-        let found = try await findAgain(listing.changed, connection: connection, run: run)
+        // No rescan of the library: what this notes down isn't needed.
+        var rescan = ScheduledRescan()
+        let found = try await findAgain(
+            listing.changed, connection: connection, run: run, rescan: &rescan
+        )
         let gone = try await confirm(
             Absence(folders: listing.absent),
             in: listing.folder,

@@ -148,7 +148,7 @@ extension LibraryIndexAction {
         case .indexEverything, .reindexEverything:
             await model.indexEverything()
         case .checkForChanges:
-            await model.rescanIndexedFolders(policy: .scheduled)
+            await model.rescanIndexedFolders()
         }
     }
 }

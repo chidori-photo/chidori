@@ -84,7 +84,7 @@ private struct IndexedLibrary {
 
     library.deleteFolders()
     library.fileSystem.setListing([file("new.jpg"), file("z.jpg")], at: libraryPath + "/Zoo")
-    #expect(await library.model.rescanIndexedFolders(policy: .scheduled))
+    #expect(await library.model.rescanIndexedFolders())
 
     // `Empty` had nothing to keep. The folders after the missing ones were
     // checked too.
@@ -94,7 +94,7 @@ private struct IndexedLibrary {
     #expect(try library.environment.catalogStore.mediaItems(inFolder: zoo.id).count == 2)
 
     library.restoreFolders()
-    #expect(await library.model.rescanIndexedFolders(policy: .scheduled))
+    #expect(await library.model.rescanIndexedFolders())
     #expect(library.tree == ["Empty, Indexed", "Trip, Indexed", "Day, Indexed", "Zoo, Indexed"])
     let trip = try library.folder("Library/Trip")
     #expect(try library.environment.catalogStore.mediaItems(inFolder: trip.id).map(\.isMissing) == [false])
@@ -107,13 +107,13 @@ private struct IndexedLibrary {
     let library = try await IndexedLibrary()
     defer { library.remove() }
     library.deleteFolders()
-    await library.model.rescanIndexedFolders(policy: .scheduled)
+    await library.model.rescanIndexedFolders()
     let catalog = try #require(library.environment.catalogStore as? any CatalogWriter)
     _ = try catalog.recordFolderFailure(folderID: 1, failure: .permissionDenied)
 
     library.restoreFolders()
     library.fileSystem.resetCalls()
-    #expect(await library.model.rescanIndexedFolders(policy: .scheduled))
+    #expect(await library.model.rescanIndexedFolders())
 
     #expect(!library.fileSystem.listedPaths.contains(libraryPath))
     #expect(library.tree.contains("Trip, Indexed"))
@@ -125,7 +125,7 @@ private struct IndexedLibrary {
     let library = try await IndexedLibrary()
     defer { library.remove() }
     library.deleteFolders()
-    await library.model.rescanIndexedFolders(policy: .scheduled)
+    await library.model.rescanIndexedFolders()
     library.fileSystem.resetCalls()
 
     let trip = try library.folder("Library/Trip")
@@ -186,7 +186,7 @@ private struct IndexedLibrary {
     #expect(LibraryIndexActions(coverage: coverage).primary == .checkForChanges)
 
     library.restoreFolders()
-    #expect(await library.model.rescanIndexedFolders(policy: .scheduled))
+    #expect(await library.model.rescanIndexedFolders())
     #expect(library.tree.contains("Trip, Indexed"))
 }
 

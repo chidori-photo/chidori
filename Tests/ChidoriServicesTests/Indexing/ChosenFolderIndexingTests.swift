@@ -97,7 +97,7 @@ struct ChosenFolderIndexingTests {
         // back.
         #expect(try await !library.indexAutomatically())
         _ = try library.database.markFolderMissing(folderID: library.folder("Library/Other").id)
-        try await library.indexer.rescanMissingAndStaleFolders()
+        try await library.indexer.rescanScheduledFolders()
         #expect(try !library.folder("Library/Other").isMissing)
 
         #expect(try await !library.indexAutomatically())
@@ -190,7 +190,7 @@ struct ChosenFolderIndexingTests {
         _ = try library.database.interruptActiveIndexJob()
 
         var listings = library.nas.listings.count
-        try await library.indexer.rescanMissingAndStaleFolders()
+        try await library.indexer.rescanScheduledFolders()
         #expect(try library.folder("Library/A").indexState == .stale)
         #expect(try library.folder("Library/Other").indexState == .indexed)
         #expect(library.nas.listings.dropFirst(listings) == ["Library/Other"])
@@ -221,7 +221,7 @@ struct ChosenFolderIndexingTests {
             contentHasher: library.nas,
             store: store
         )
-        try await indexer.rescanMissingAndStaleFolders()
+        try await indexer.rescanScheduledFolders()
         for path in paths {
             #expect(try library.folder(path).indexState == .indexed)
             #expect(try !library.folder(path).isMissing)
@@ -252,7 +252,7 @@ struct ChosenFolderIndexingTests {
         if policy == .folderOpen {
             try await library.rescan(.folderOpen)
         } else {
-            try await library.indexer.rescanMissingAndStaleFolders()
+            try await library.indexer.rescanScheduledFolders()
         }
         for path in ["Library/A/Sub", "Library/A/Sub/Deep"] {
             #expect(try !library.folder(path).isMissing)
@@ -286,7 +286,7 @@ struct ChosenFolderIndexingTests {
         _ = try library.database.startNextIndexJob()
         _ = try library.database.interruptActiveIndexJob()
 
-        try await library.indexer.rescanMissingAndStaleFolders()
+        try await library.indexer.rescanScheduledFolders()
         #expect(try library.folder("Library/A/New/Sub").indexState == .indexed)
         #expect(try library.folder("Library/A/New").indexState == .notIndexed)
     }

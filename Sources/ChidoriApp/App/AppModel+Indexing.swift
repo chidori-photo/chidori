@@ -55,10 +55,7 @@ extension AppModel {
         guard let environment else {
             return
         }
-        if isScheduledRescanning {
-            await stopScheduledRescan()
-        }
-        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning else {
+        guard await makeWayForIndexing() else {
             return
         }
         // Whatever stopped the job no longer matters.
@@ -93,10 +90,8 @@ extension AppModel {
         guard let environment else {
             return
         }
-        if isScheduledRescanning {
-            await stopScheduledRescan()
-        }
-        guard !isIndexing, !isChoosingIndexFolders, !isAddingRootFolder, !isRescanning else {
+        // A check of all folders goes on while the user chooses.
+        guard !isBusyWithIndexing else {
             return
         }
         isChoosingIndexFolders = true
@@ -185,8 +180,8 @@ extension AppModel {
         guard let environment else {
             return
         }
-        if isScheduledRescanning {
-            await stopScheduledRescan()
+        guard await makeWayForIndexing() else {
+            return
         }
         let hasFinished = await runJob(using: environment, isUsers: true) { environment in
             guard let choose else {
@@ -199,6 +194,20 @@ extension AppModel {
             // New folders had to wait for this job.
             await indexNewChosenFolders(using: environment)
         }
+    }
+
+    /// Lets a check of all folders make way for index work of the user's. Returns
+    /// false if something else is going on. If that only started while this was
+    /// waiting, the action was offered, so the user is told why nothing happens.
+    private func makeWayForIndexing() async -> Bool {
+        let hasWaited = await makeWay()
+        guard isBusyWithIndexing else {
+            return true
+        }
+        if hasWaited {
+            indexingError = .busy
+        }
+        return false
     }
 
     /// What there is to do after queuing a job.

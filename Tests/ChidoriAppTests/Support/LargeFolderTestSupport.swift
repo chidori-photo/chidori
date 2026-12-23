@@ -192,7 +192,7 @@ struct LargeFolder {
             _ = try await environment.indexer.rescanFolder(photos.id, policy: .folderOpen)
             await model.refreshLibrary()
         case .scheduled:
-            await model.rescanIndexedFolders(policy: .scheduled)
+            await model.rescanIndexedFolders()
         case .reindex:
             await model.indexFolders([photos.id], again: true)
         }
