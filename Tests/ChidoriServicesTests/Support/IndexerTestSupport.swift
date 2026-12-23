@@ -301,6 +301,14 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     private var interruptFailure = false
     private var mediaFailure: CatalogError?
     private var afterStoringSeed: (@Sendable () -> Void)?
+    private var beforeMatch: (@Sendable () -> Void)?
+
+    /// Runs `action` right before an item takes over or swaps places with a new
+    /// one. By then the indexer has decided, so this is what the user does at
+    /// the last moment.
+    func setBeforeMatch(_ action: (@Sendable () -> Void)?) {
+        lock.withLock { beforeMatch = action }
+    }
 
     /// Runs `action` whenever a shuffle seed has been stored.
     func setAfterStoringSeed(_ action: @escaping @Sendable () -> Void) {
@@ -443,14 +451,18 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         markingMissingIDs: [Int64],
         adoptions: [RenameMoveAdoption]
     ) throws -> [MediaItem] {
-        try base.applyRenameMoveAdoptions(
+        if !adoptions.isEmpty {
+            lock.withLock { beforeMatch }?()
+        }
+        return try base.applyRenameMoveAdoptions(
             markingMissingIDs: markingMissingIDs,
             adoptions: adoptions
         )
     }
 
     func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws {
-        try base.swapReplacedMediaItems(
+        lock.withLock { beforeMatch }?()
+        return try base.swapReplacedMediaItems(
             oldItemID: oldItemID,
             provisionalItemID: provisionalItemID
         )
@@ -600,7 +612,8 @@ func makeIndexer(
     contentHasher: any ContentHasher = NoopContentHasher(),
     clock: any CatalogClock = FixedClock(value: 5_000),
     reader: NASReader? = nil,
-    store: (any CatalogStore)? = nil
+    store: (any CatalogStore)? = nil,
+    rescanHashingLimit: Int = 50_000
 ) -> CatalogIndexer {
     let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? TestMountResolver(
         paths: [catalog.identity.canonicalKey: mountPath ?? testMountPath]
@@ -615,7 +628,8 @@ func makeIndexer(
         clock: clock,
         randomSeed: 7,
         batchSize: batchSize,
-        reader: reader ?? NASReader(maxReads: maxReads)
+        reader: reader ?? NASReader(maxReads: maxReads),
+        rescanHashingLimit: rescanHashingLimit
     )
 }
 

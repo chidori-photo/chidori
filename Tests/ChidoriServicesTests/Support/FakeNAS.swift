@@ -25,6 +25,10 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     private var listed: [String] = []
     private var afterListing: (@Sendable (String) -> Void)?
     private var beforeLookup: (@Sendable (String) -> Void)?
+    private var beforeMetadata: (@Sendable (String) -> Void)?
+    private var beforeHash: (@Sendable (String) throws -> Void)?
+    private var unreadable: Set<String> = []
+    private var lookupTimeOffset: Int64 = 0
 
     /// Every name looked up so far.
     var lookups: [String] { lock.withLock { lookedUp } }
@@ -47,7 +51,15 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
 
     /// Sets the capture date that metadata reads return for one file.
     func setCaptureDate(_ date: Int64?, of path: String) {
-        lock.withLock { captureDates[path] = date }
+        // Assigning nil would remove the entry, but here nil is a value.
+        lock.withLock { _ = captureDates.updateValue(date, forKey: path) }
+    }
+
+    /// Makes a file impossible to decode, such as one that is still being copied.
+    func setUnreadable(_ path: String, _ isUnreadable: Bool = true) {
+        lock.withLock {
+            if isUnreadable { unreadable.insert(path) } else { unreadable.remove(path) }
+        }
     }
 
     /// Deletes a file, or a folder with everything inside it.
@@ -63,6 +75,9 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
             for (key, node) in nodes where key == path || key.hasPrefix(path + "/") {
                 nodes[key] = nil
                 nodes[newPath + key.dropFirst(path.count)] = node
+                if let date = captureDates.removeValue(forKey: key) {
+                    captureDates.updateValue(date, forKey: newPath + key.dropFirst(path.count))
+                }
             }
         }
     }
@@ -84,6 +99,11 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         lock.withLock { lookupErrors[path] = error }
     }
 
+    /// Makes lookups of one name report another modification time than listings.
+    func shiftLookupTimes(by milliseconds: Int64) {
+        lock.withLock { lookupTimeOffset = milliseconds }
+    }
+
     /// During an outage nothing is found, although the share is still mounted.
     func setConnected(_ value: Bool) {
         lock.withLock { isConnected = value }
@@ -95,6 +115,16 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
 
     func setBeforeLookup(_ action: (@Sendable (String) -> Void)?) {
         lock.withLock { beforeLookup = action }
+    }
+
+    /// Runs `action` at the start of every metadata read, with the file's path.
+    func setBeforeMetadata(_ action: (@Sendable (String) -> Void)?) {
+        lock.withLock { beforeMetadata = action }
+    }
+
+    /// Runs `action` at the start of every fingerprint, which fails if it throws.
+    func setBeforeHash(_ action: (@Sendable (String) throws -> Void)?) {
+        lock.withLock { beforeHash = action }
     }
 
     // MARK: - Ports
@@ -161,7 +191,8 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         case nil: return nil
         case .folder: return FileEntry(name: fileName, kind: .directory)
         case .file(let size, let modified, _):
-            return FileEntry(name: fileName, kind: .regularFile, fileSize: size, modifiedAt: modified)
+            return FileEntry(name: fileName, kind: .regularFile, fileSize: size,
+                             modifiedAt: modified + lock.withLock { lookupTimeOffset })
         }
     }
 
@@ -180,10 +211,11 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     }
 
     func photoMetadata(atPath path: String) throws -> PhotoMetadata {
-        guard case .file = node(path) else {
+        let relativePath = relative(path)
+        lock.withLock { beforeMetadata }?(relativePath)
+        guard case .file = node(path), !lock.withLock({ unreadable.contains(relativePath) }) else {
             throw ImageDecodingError.unreadable
         }
-        let relativePath = relative(path)
         let captureDate = lock.withLock { captureDates[relativePath] ?? 100 }
         return try PhotoMetadata(captureDate: captureDate, width: 100, height: 50, orientation: .up)
     }
@@ -193,6 +225,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     }
 
     func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
+        try lock.withLock { beforeHash }?(relative(path))
         guard case .file(let size, _, let content) = node(path) else {
             throw ContentHashingError.notFound
         }
