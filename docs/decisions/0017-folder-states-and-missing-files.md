@@ -113,7 +113,7 @@ While the window is open, chidori looks 30 seconds after launch and then every 5
 - **Stop Checking** means "not now": nothing starts by itself for a day, not even for new photos. That also holds if a check for new photos was stopped. The user can still choose Check for Changes, and then the rules above apply again.
 - **A rescan that fails for another reason,** such as a missing ffprobe, also waits a day. Trying again soon would only repeat the message.
 - **A message about an outage** stays until the user dismisses it, or until a check or index job gets through. While the NAS keeps disconnecting, checks that start by themselves neither bring it back nor announce it again. One that the user starts always answers.
-- **How the last rescan ended is kept in memory only.** Reopening chidori therefore tries a stopped or failed rescan again if the saved time makes it due. After quitting before a group that needs several passes is done, the rest waits until the day is over. Saving it would need a change of the catalog for a wait of at most a day.
+- **How the last rescan ended is kept in memory only.** Reopening chidori therefore tries a stopped or failed rescan again if the saved time makes it due. After quitting before a group that needs several passes is done, or before its photos were matched, the rest waits until the day is over. Saving it would need a change of the catalog for a wait of at most a day.
 
 ### 5. Names that differ only by case or Unicode form
 
@@ -301,7 +301,7 @@ Each holds for an index job, opening the folder and a scheduled rescan, unless i
 - **Correcting a labeled photo's capture date can move its label to a copy** with the same file name, if the copy was made after the last scheduled rescan.
 - **Changing the label of a replaced photo** gives up the old photo's label.
 - **A renamed folder's photos show as missing** until chidori has indexed the new name and the check for new photos has compared them.
-- **Copying a photo and deleting the original later** isn't recognized as a move if a scheduled rescan ran in between. The label stays with the missing item.
+- **Copying a photo and deleting the original later** isn't recognized as a move if a scheduled rescan ran in between, or the one that fingerprints new photos within minutes. The label stays with the missing item.
 - **A photo moved into a folder that wasn't chosen** shows as missing until the user indexes that folder.
 - **A folder's own color label doesn't follow a rename**, except a change of case. The missing folder stays visible with its label, so the user can set it on the new one.
 - **Missing items stay in the catalog** until v0.3 adds relinking and removal.

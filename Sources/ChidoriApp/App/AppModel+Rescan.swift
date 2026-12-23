@@ -86,8 +86,9 @@ extension AppModel {
                     lastRescanEnd = .givenUp(at: environment.clock.nowMilliseconds())
                     return true
                 }
-                // Setting the value it has already doesn't announce it again.
-                if !hasDismissedOutage {
+                // Another message would be announced again, although one about this
+                // outage is still there or was dismissed.
+                if !hasDismissedOutage, rescanError?.isVolumeAvailabilityError != true {
                     rescanError = mapped
                 }
                 recordEnd(of: rescan, isCutShort: true)

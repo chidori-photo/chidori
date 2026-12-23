@@ -928,6 +928,12 @@ func theMessageAboutAnOutageStaysUntilIDismissItAndIsNotRepeated() async throws 
     }
     #expect(model.rescanError == .volumeDisconnected)
     #expect(changes.value == 0)
+    // Nor do those that notice the same outage in another way.
+    library.mountResolver.setPath(nil)
+    #expect(await !model.checkFolders(with: ScheduledRescan(hashingLimit: 50_000), isAutomatic: true))
+    #expect(model.rescanError == .volumeDisconnected)
+    library.mountResolver.setPath("/Volumes/Test")
+    await model.refreshLibrary()
 
     model.dismissRescanError()
     #expect(model.rescanError == nil)
