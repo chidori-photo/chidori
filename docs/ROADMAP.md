@@ -101,7 +101,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 ## v0.4: Quick Develop
 **Goal:** photos look right in chidori, without changing any file.
 - A Quick Develop section in the right-hand panel, for the whole selection in the grid and the photo shown in Loupe view.
-- One-click automatic fixes for light and for color, which the maintainer uses most in Lightroom Classic. No sliders. First compare what macOS offers (`CIImage.autoAdjustmentFilters`) with Lightroom on some of the maintainer's photos. It has no direct counterpart to Auto White Balance.
+- One-click automatic fixes for light and for color, which the maintainer uses most in Lightroom Classic. No sliders. They needn't match Lightroom. The proposal, and the comparison on the maintainer's photos that comes first, are in [#270](https://github.com/chidori-photo/chidori/issues/270).
 - Rotate and flip; crop as a mode in Loupe view; reset. Photos only, not videos.
 - Thumbnails rendered with edits; cache keys include the edit version.
 - Quick Look, Reveal in Finder and other apps still show the original.
