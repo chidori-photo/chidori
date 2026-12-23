@@ -177,6 +177,60 @@ func emptyFileIsNeverProvisional(hashingLimit: Int) async throws {
     #expect(try !library.item("Library/Inbox/empty.jpg").isProvisional)
 }
 
+/// Cancels a task that is only known after the callback was set.
+private final class CancelBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: Task<Void, any Error>?
+
+    func set(_ task: Task<Void, any Error>) { lock.withLock { self.task = task } }
+    func cancel() -> Bool {
+        lock.withLock {
+            task?.cancel()
+            return task != nil
+        }
+    }
+}
+
+@Test func matchingStopsBetweenTwoMatchesAndContinuesLater() async throws {
+    let library = try MoveLibrary()
+    library.nas.addFolders("Library/Inbox", "Library/Archive")
+    let names = ["1.jpg", "2.jpg", "3.jpg"]
+    for (name, content) in zip(names, "abc") {
+        library.nas.addPhoto("Library/Inbox/" + name, content)
+    }
+    try await library.indexEverything()
+    try await library.rescanAll()
+    for name in names { library.nas.move("Library/Inbox/" + name, to: "Library/Archive/" + name) }
+
+    let box = CancelBox()
+    library.catalog.writer.setBeforeMatch {
+        while !box.cancel() { Thread.sleep(forTimeInterval: 0.001) }
+    }
+    let pass = Task { try await library.rescanAll() }
+    box.set(pass)
+    await #expect(throws: CancellationError.self) { try await pass.value }
+    #expect(try library.missingPaths().count == 2)
+
+    library.catalog.writer.setBeforeMatch(nil)
+    try await library.rescanAll()
+    #expect(try library.missingPaths().isEmpty)
+}
+
+/// All empty files have the same fingerprint.
+@Test func emptyFilesAreNeverMatched() async throws {
+    let library = try MoveLibrary()
+    library.nas.addFolders("Library/Inbox", "Library/Archive")
+    library.nas.addFile(inbox, size: 0)
+    try await library.indexEverything()
+    try await library.rescanAll()
+    try library.label(inbox, .red)
+    library.nas.move(inbox, to: archive)
+    try await library.rescanAll()
+    #expect(try library.item(inbox).isMissing)
+    #expect(try library.labels(inbox) == [.red])
+    #expect(try library.labels(archive) == [nil])
+}
+
 // MARK: - Modification times
 
 @Test func unchangedOriginalOfACopyKeepsItsFingerprint() async throws {

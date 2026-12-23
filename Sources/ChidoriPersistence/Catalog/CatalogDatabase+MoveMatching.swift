@@ -92,9 +92,7 @@ extension CatalogDatabase {
             return try dbQueue.write { db in
                 let old = try Self.fetchMediaItem(db, id: oldItemID)
                 let provisional = try Self.fetchMediaItem(db, id: provisionalItemID)
-                guard !old.isMissing,
-                      provisional.isProvisional, !provisional.isMissing,
-                      old.volumeID == provisional.volumeID else {
+                guard provisional.isProvisional, !provisional.isMissing else {
                     throw CatalogError.invalidMediaItem
                 }
                 guard old.canSwapPlaces(with: provisional) else {

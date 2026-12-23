@@ -47,6 +47,8 @@ private struct MatchCatalog {
         _ photo: Character,
         isProvisional: Bool = false,
         isReadable: Bool = true,
+        hasDate: Bool = true,
+        isHashed: Bool = true,
         modifiedAt: Int64? = nil
     ) throws -> MediaItem {
         let folder = try #require(folders[String(path.prefix(1))])
@@ -56,12 +58,12 @@ private struct MatchCatalog {
             kind: isReadable ? .photo : .unsupported,
             path: try RelativePath("Library/" + path),
             metadata: isReadable
-                ? .photo(try PhotoMetadata(captureDate: size(photo), width: 10, height: 10))
+                ? .photo(try PhotoMetadata(captureDate: hasDate ? size(photo) : nil, width: 10, height: 10))
                 : .unsupported,
             fileSize: size(photo),
             modifiedAt: modifiedAt ?? size(photo) * 1_000,
             dateAdded: 5_000 + size(photo),
-            contentFingerprint: try fingerprint(photo),
+            contentFingerprint: isHashed ? try fingerprint(photo) : nil,
             isProvisional: isProvisional
         )])
         return try #require(try catalog.mediaItems(inFolder: folder.id).first {
@@ -138,8 +140,13 @@ func catalogDecidesWhatAnItemRemembers(kind: CatalogKind) throws {
     #expect(try test.save("A/IMG.jpg", "b").replacedPhoto == first)
     #expect(try test.save("A/IMG.jpg", "b").replacedPhoto == first)
     #expect(try test.save("A/IMG.jpg", "c").replacedPhoto == first)
+    #expect(try test.save("A/IMG.jpg", "d", hasDate: false).replacedPhoto == first)
     // The photo is back, although with another time.
     #expect(try test.save("A/IMG.jpg", "a", modifiedAt: 1).replacedPhoto == nil)
+
+    // Unless both files have a date, it is an edit.
+    #expect(try test.save("A/IMG.jpg", "b", hasDate: false).replacedPhoto == nil)
+    _ = try test.save("A/IMG.jpg", "a")
 
     // A draft made before the label changed can't undo the change.
     #expect(try test.save("A/IMG.jpg", "b").replacedPhoto != nil)
@@ -221,6 +228,17 @@ func adoptionNeedsTheFileThatWasMatched(kind: CatalogKind) throws {
         #expect(try test.adopt(new, by: missing).isEmpty)
         #expect(try test.all() == before)
     }
+}
+
+/// Without fingerprints, only the size tells these two files apart.
+@Test(arguments: CatalogKind.allCases)
+func adoptionNeedsTheSameSize(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let missing = try test.save("A/IMG.jpg", "a", isHashed: false)
+    try test.catalog.markMediaItemsMissing(ids: [missing.id])
+    let new = try test.save("B/IMG.jpg", "a", isProvisional: true, isHashed: false, modifiedAt: 1)
+    try test.save("B/IMG.jpg", "b", isProvisional: true, isHashed: false, modifiedAt: 1)
+    #expect(try test.adopt(new, by: missing).isEmpty)
 }
 
 /// The new item's label can belong to a photo that its file replaced.

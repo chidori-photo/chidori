@@ -142,9 +142,7 @@ extension FakeCatalog {
         guard let provisional = storedMediaItems[provisionalItemID] else {
             throw CatalogError.mediaItemNotFound(provisionalItemID)
         }
-        guard !old.isMissing,
-              provisional.isProvisional, !provisional.isMissing,
-              old.volumeID == provisional.volumeID else {
+        guard provisional.isProvisional, !provisional.isMissing else {
             throw CatalogError.invalidMediaItem
         }
         guard old.canSwapPlaces(with: provisional) else {
