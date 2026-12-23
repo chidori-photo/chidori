@@ -43,8 +43,6 @@ extension AppModel {
             return false
         }
         switch action {
-        case .quickLook:
-            return item.kind == .photo || item.kind == .video
         case .revealInFinder:
             return true
         case .openVideoExternally:

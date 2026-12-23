@@ -809,17 +809,6 @@ extension ThumbnailGridView {
             click(itemID: itemID, modifiers: [])
             let menu = NSMenu()
             menu.autoenablesItems = false
-            let quickLook = NSMenuItem(
-                title: "Quick Look",
-                action: #selector(quickLookFromMenu(_:)),
-                keyEquivalent: ""
-            )
-            quickLook.target = self
-            quickLook.representedObject = NSNumber(value: itemID)
-            quickLook.isEnabled = !model.isPerformingMediaItemAction
-                && item.map { !$0.isMissing && ($0.kind == .photo || $0.kind == .video) } == true
-            menu.addItem(quickLook)
-
             let reveal = NSMenuItem(
                 title: "Reveal in Finder",
                 action: #selector(revealFromMenu(_:)),
@@ -842,10 +831,6 @@ extension ThumbnailGridView {
                 && item.map { !$0.isMissing && $0.kind == .video } == true
             menu.addItem(openVideo)
             return menu
-        }
-
-        @objc private func quickLookFromMenu(_ sender: NSMenuItem) {
-            performMenuAction(.quickLook, sender: sender)
         }
 
         @objc private func revealFromMenu(_ sender: NSMenuItem) {

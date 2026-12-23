@@ -107,15 +107,9 @@ private func assertActionResolutionContract(
         fileProbe: probe
     )
 
-    let quickPhoto = try resolver.execute(itemID: fixture.photo.id, action: .quickLook)
-    #expect(quickPhoto.item.id == fixture.photo.id)
-    #expect(quickPhoto.action == .quickLook)
-    #expect(quickPhoto.absolutePath == "/Volumes/Test/Library/photo.jpg")
-
-    let quickVideo = try resolver.execute(itemID: fixture.video.id, action: .quickLook)
-    #expect(quickVideo.absolutePath == "/Volumes/Test/Library/clip.mkv")
-
     let revealPhoto = try resolver.execute(itemID: fixture.photo.id, action: .revealInFinder)
+    #expect(revealPhoto.item.id == fixture.photo.id)
+    #expect(revealPhoto.action == .revealInFinder)
     #expect(revealPhoto.absolutePath == "/Volumes/Test/Library/photo.jpg")
     let revealUnsupported = try resolver.execute(itemID: fixture.unsupported.id, action: .revealInFinder)
     #expect(revealUnsupported.item.id == fixture.unsupported.id)
@@ -128,16 +122,13 @@ private func assertActionResolutionContract(
         _ = try resolver.execute(itemID: fixture.photo.id, action: .openVideoExternally)
     }
     #expect(throws: MediaItemActionError.unsupportedAction(.unsupported)) {
-        _ = try resolver.execute(itemID: fixture.unsupported.id, action: .quickLook)
-    }
-    #expect(throws: MediaItemActionError.unsupportedAction(.unsupported)) {
         _ = try resolver.execute(itemID: fixture.unsupported.id, action: .openVideoExternally)
     }
     #expect(throws: MediaItemActionError.itemMissing) {
-        _ = try resolver.execute(itemID: fixture.missing.id, action: .quickLook)
+        _ = try resolver.execute(itemID: fixture.missing.id, action: .revealInFinder)
     }
     #expect(throws: MediaItemActionError.itemNotFound(99_999)) {
-        _ = try resolver.execute(itemID: 99_999, action: .quickLook)
+        _ = try resolver.execute(itemID: 99_999, action: .revealInFinder)
     }
 
     // Missing file at the resolved path.
@@ -153,7 +144,7 @@ private func assertActionResolutionContract(
         fileProbe: probe
     )
     #expect(throws: MediaItemActionError.volumeUnavailable) {
-        _ = try unmounted.execute(itemID: fixture.photo.id, action: .quickLook)
+        _ = try unmounted.execute(itemID: fixture.photo.id, action: .revealInFinder)
     }
     for invalidMount in ["   ", "Volumes/Test", " /Volumes/Test"] {
         let invalid = ResolveMediaItemAction(
@@ -162,7 +153,7 @@ private func assertActionResolutionContract(
             fileProbe: probe
         )
         #expect(throws: MediaItemActionError.volumeUnavailable) {
-            _ = try invalid.execute(itemID: fixture.photo.id, action: .quickLook)
+            _ = try invalid.execute(itemID: fixture.photo.id, action: .revealInFinder)
         }
     }
 
@@ -174,7 +165,7 @@ private func assertActionResolutionContract(
         fileProbe: failingProbe
     )
     #expect(throws: MediaItemActionError.actionFailed) {
-        _ = try failingResolver.execute(itemID: fixture.photo.id, action: .quickLook)
+        _ = try failingResolver.execute(itemID: fixture.photo.id, action: .revealInFinder)
     }
 
     // Trailing slash and root mount path join cleanly.
@@ -187,14 +178,14 @@ private func assertActionResolutionContract(
         mountResolver: ActionMountResolver(path: "/Volumes/Test/"),
         fileProbe: probeWithPaths
     )
-    #expect(try trailingSlash.execute(itemID: fixture.photo.id, action: .quickLook).absolutePath
+    #expect(try trailingSlash.execute(itemID: fixture.photo.id, action: .revealInFinder).absolutePath
         == "/Volumes/Test/Library/photo.jpg")
     let rootMount = ResolveMediaItemAction(
         store: catalog,
         mountResolver: ActionMountResolver(path: "/"),
         fileProbe: probeWithPaths
     )
-    #expect(try rootMount.execute(itemID: fixture.photo.id, action: .quickLook).absolutePath
+    #expect(try rootMount.execute(itemID: fixture.photo.id, action: .revealInFinder).absolutePath
         == "/Library/photo.jpg")
 }
 

@@ -63,33 +63,24 @@ private func expectActionError(
 }
 
 @MainActor
-@Test func systemPerformerUsesInjectedOpenersForQuickLookAndReveal() async throws {
+@Test func systemPerformerUsesInjectedOpenersForReveal() async throws {
     let opened = OpenedURLs()
     let performer = SystemMediaItemActionPerformer(
-        quickLook: { url in opened.urls.append(url) },
         revealInFinder: { url in opened.urls.append(url) },
         preferredVideoPlayer: { nil },
         openVideoWithPlayer: { _, _ in Issue.record("no player expected") },
         openVideoDefault: { _ in Issue.record("no video expected") }
     )
 
-    try await performer.perform(try actionTarget(.quickLook))
-    #expect(opened.urls.map(\.path) == [URL(fileURLWithPath: "/Volumes/Test/Library/a.jpg").path])
-
-    opened.urls.removeAll()
     try await performer.perform(try actionTarget(.revealInFinder, path: "/Volumes/Test/Library/notes.xyz"))
     #expect(opened.urls.map(\.path) == [URL(fileURLWithPath: "/Volumes/Test/Library/notes.xyz").path])
 
     let failure = SystemMediaItemActionPerformer(
-        quickLook: { _ in throw UnexpectedFailure() },
         revealInFinder: { _ in throw UnexpectedFailure() },
         preferredVideoPlayer: { nil },
         openVideoWithPlayer: { _, _ in },
         openVideoDefault: { _ in }
     )
-    await expectActionError(.actionFailed) {
-        try await failure.perform(try actionTarget(.quickLook))
-    }
     await expectActionError(.actionFailed) {
         try await failure.perform(try actionTarget(.revealInFinder))
     }
@@ -100,7 +91,6 @@ private func expectActionError(
     let iina = URL(fileURLWithPath: "/Applications/IINA.app")
     let opened = OpenedURLs()
     let preferred = SystemMediaItemActionPerformer(
-        quickLook: { _ in },
         revealInFinder: { _ in },
         preferredVideoPlayer: { iina },
         openVideoWithPlayer: { url, player in
@@ -115,7 +105,6 @@ private func expectActionError(
 
     let fallback = OpenedURLs()
     let withoutPlayer = SystemMediaItemActionPerformer(
-        quickLook: { _ in },
         revealInFinder: { _ in },
         preferredVideoPlayer: { nil },
         openVideoWithPlayer: { _, _ in Issue.record("no player available") },
@@ -126,7 +115,6 @@ private func expectActionError(
 
     let preferredFailure = OpenedURLs()
     let fallbackAfterFailure = SystemMediaItemActionPerformer(
-        quickLook: { _ in },
         revealInFinder: { _ in },
         preferredVideoPlayer: { iina },
         openVideoWithPlayer: { _, _ in throw UnexpectedFailure() },
@@ -138,7 +126,6 @@ private func expectActionError(
     #expect(preferredFailure.urls.count == 1)
 
     let failing = SystemMediaItemActionPerformer(
-        quickLook: { _ in },
         revealInFinder: { _ in },
         preferredVideoPlayer: { nil },
         openVideoWithPlayer: { _, _ in },

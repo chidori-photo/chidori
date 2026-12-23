@@ -38,10 +38,6 @@ public struct ResolveMediaItemAction: Sendable {
             throw MediaItemActionError.itemMissing
         }
         switch action {
-        case .quickLook:
-            guard item.kind == .photo || item.kind == .video else {
-                throw MediaItemActionError.unsupportedAction(item.kind)
-            }
         case .revealInFinder:
             break
         case .openVideoExternally:

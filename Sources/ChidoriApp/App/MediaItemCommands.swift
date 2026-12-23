@@ -7,7 +7,6 @@ public struct MediaItemCommands: Commands {
 
     /// `AppModel.libraryMenu` must not use any of these as well.
     static let shortcuts: [MediaItemBrowserAction: KeyboardShortcut] = [
-        .quickLook: KeyboardShortcut(.space, modifiers: []),
         .revealInFinder: KeyboardShortcut("r", modifiers: [.command, .shift]),
         .openVideoExternally: KeyboardShortcut("o", modifiers: [.command, .shift]),
     ]
@@ -18,12 +17,6 @@ public struct MediaItemCommands: Commands {
 
     public var body: some Commands {
         CommandMenu("Item") {
-            Button("Quick Look") {
-                Task { await model.performMediaItemAction(.quickLook) }
-            }
-            .keyboardShortcut(Self.shortcuts[.quickLook])
-            .disabled(!model.canPerformMediaItemAction(.quickLook))
-
             Button("Reveal in Finder") {
                 Task { await model.performMediaItemAction(.revealInFinder) }
             }

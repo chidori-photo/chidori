@@ -225,7 +225,7 @@ func otherSortOrdersShowOnlyTheFolderItself(_ order: FolderSortOrder) async thro
         Issue.record("no thumbnail for a photo of a subfolder")
         return
     }
-    #expect(model.canPerformMediaItemAction(.quickLook))
+    #expect(model.canPerformMediaItemAction(.revealInFinder))
     await model.performMediaItemAction(.revealInFinder)
     #expect(model.mediaActionError == nil)
 }

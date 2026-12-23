@@ -69,7 +69,7 @@ private let hundredNames = (0..<100).map { String(format: "%03d.jpg", $0) }
 
     #expect(folder.model.selectedItemID == ids[0])
     #expect(folder.item(ids[0])?.displayName == "000.jpg")
-    #expect(folder.model.canPerformMediaItemAction(.quickLook))
+    #expect(folder.model.canPerformMediaItemAction(.revealInFinder))
     await folder.model.setSelectedItemLabel(.red)
     #expect(folder.item(ids[0])?.colorLabel == .red)
 }
