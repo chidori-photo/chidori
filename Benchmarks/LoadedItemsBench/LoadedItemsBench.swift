@@ -482,7 +482,8 @@ struct LoadedItemsBench {
             mediaItemActionPerformer: base.mediaItemActionPerformer,
             indexer: base.indexer,
             thumbnailService: base.thumbnailService,
-            thumbnailRequestBuilder: base.thumbnailRequestBuilder
+            thumbnailRequestBuilder: base.thumbnailRequestBuilder,
+            largePhotos: base.largePhotos
         )
         var loadedSnapshot: LibrarySnapshot?
         Task { loadedSnapshot = try? await environment.getLibrarySnapshot.execute() }

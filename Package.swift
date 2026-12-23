@@ -130,6 +130,7 @@ let package = Package(
             name: "ChidoriServicesTests",
             dependencies: [
                 "ChidoriDomain", "ChidoriServices", "ChidoriPersistence", "ChidoriFileSystem",
+                "ChidoriImaging",
             ]
         ),
         .testTarget(
