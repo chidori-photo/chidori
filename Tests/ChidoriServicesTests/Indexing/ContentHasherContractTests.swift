@@ -141,9 +141,10 @@ func hasherRefusesAFileThatChangesDuringReading(kind: HasherKind, index: Int) th
 }
 
 @Test(arguments: HasherKind.allCases)
-func hasherIgnoresDifferencesBelowASecond(kind: HasherKind) throws {
+func hasherComparesTheListingToTheSecondButItsOwnTwoLooksExactly(kind: HasherKind) throws {
     let file = try kind.makeFile()
     try file.write(FileVersion(modifiedAt: 5_400))
-    file.writeAfterReading(FileVersion(modifiedAt: 5_900))
     #expect(try file.read().fileSize == 100)
+    file.writeAfterReading(FileVersion(modifiedAt: 5_900))
+    #expect(throws: ContentHashingError.fileChanged) { try file.read() }
 }

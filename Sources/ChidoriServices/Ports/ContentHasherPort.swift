@@ -22,8 +22,9 @@ public enum ContentHashingError: Error, Equatable, Sendable {
 /// The caller says which file it means, by the size and modification time that
 /// it saw. Another file may have taken the name since, and its fingerprint would
 /// send a label to the wrong photo. So the open file must have that size and
-/// time (`KnownFile.isSameFile`) both before and after reading. Otherwise
-/// implementations throw `ContentHashingError.fileChanged`.
+/// time (`KnownFile.isSameFile`), and they must not change at all while it is
+/// read, not even by less than a second. Otherwise implementations throw
+/// `ContentHashingError.fileChanged`.
 public protocol ContentHasher: Sendable {
     func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint
 }
