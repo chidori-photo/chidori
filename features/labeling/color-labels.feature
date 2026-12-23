@@ -126,6 +126,12 @@ Feature: Folder and media item color labels
     When the user clears each label
     Then both show no label
 
+  @ui
+  Scenario: VoiceOver reads the label menu
+    Given a photo with a color label is selected in the grid or shown large
+    When VoiceOver reads the label menu in the toolbar
+    Then I hear that it is the color label of that photo, and which one it has
+
   @domain
   Scenario: Color labels use the five named colors
     Given the default color label set
