@@ -14,8 +14,8 @@ enum ThumbnailGridViewLayout: Hashable, Sendable {
 /// Cells request visible thumbnails through the model, while the prefetch
 /// data source requests a band ahead with lower priority and cancels work for
 /// cells that never appear. Cells are recycled by `NSCollectionView`, so the
-/// grid only creates views for the visible window. Grid and filmstrip selection
-/// mirrors `AppModel.selectedItemID`.
+/// grid only creates views for the visible window. Grid and filmstrip share
+/// `AppModel.selection`.
 struct ThumbnailGridView: NSViewRepresentable {
     let model: AppModel
     let folderID: Int64
@@ -92,8 +92,9 @@ struct ThumbnailGridView: NSViewRepresentable {
 
         let collectionView = ThumbnailCollectionView()
         collectionView.collectionViewLayout = flowLayout
+        // Without this it wouldn't take the keyboard focus. The coordinator does the
+        // selecting.
         collectionView.isSelectable = true
-        collectionView.allowsMultipleSelection = false
         collectionView.backgroundColors = [.clear]
         collectionView.register(
             ThumbnailCollectionItem.self,
@@ -116,9 +117,6 @@ struct ThumbnailGridView: NSViewRepresentable {
         context.coordinator.collectionView = collectionView
         context.coordinator.observeScroll(in: scrollView)
         collectionView.coordinator = context.coordinator
-        collectionView.menuProvider = { [weak coordinator = context.coordinator] indexPath in
-            coordinator?.makeContextMenu(for: indexPath)
-        }
         context.coordinator.update(
             folderID: folderID,
             snapshot: snapshot,

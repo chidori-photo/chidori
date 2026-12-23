@@ -18,9 +18,13 @@ extension ThumbnailGridView {
         /// What was in view before `reloadData`. Until the next layout, the
         /// collection view has no cells and says that nothing is visible.
         private var itemIDsBeforeReload: [Int64] = []
-        private var selectedItemID: Int64?
+        /// The selection that the cells show.
+        private var selection = MediaSelection()
+        /// Where the active item is.
         private(set) var selectedIndexPath: IndexPath?
-        private var isApplyingSelection = false
+        /// Every cell that exists, also one that AppKit prepared outside the view.
+        /// A `weak` table doesn't keep them alive.
+        private let cells = NSHashTable<ThumbnailCollectionItem>.weakObjects()
         private var requestedItemIDs: Set<Int64> = []
         private var prefetchedItemIDs: [Int: Int64] = [:]
         private var thumbnailSide: Double = ThumbnailGridMetrics.filmstripSide
@@ -74,7 +78,6 @@ extension ThumbnailGridView {
             accessibilityLabel: String,
             scrollRestore: BrowserScrollRestore? = nil
         ) {
-            let selectedItemID = selection.activeID
             let revisionChanged = self.snapshotRevision != snapshotRevision
             let folderChanged = self.folderID != folderID
             let countChanged = itemIDs.count != snapshot.count
@@ -83,7 +86,7 @@ extension ThumbnailGridView {
                 // The visible positions still belong to the old order here.
                 itemIDsBeforeReload = folderChanged ? [] : visibleItemIDs
             }
-            let selectionChanged = self.selectedItemID != selectedItemID
+            let activeItemChanged = self.selection.activeID != selection.activeID
             let layout = self.layout
             let newSide = ThumbnailGridMetrics.thumbnailSide(
                 layout: layout,
@@ -96,7 +99,6 @@ extension ThumbnailGridView {
             self.loadedItems = loadedItems
             self.snapshotRevision = snapshotRevision
             self.unavailableItemIDs = unavailableItemIDs
-            self.selectedItemID = selectedItemID
             self.accessibilityLabel = accessibilityLabel
             guard let collectionView else {
                 return
@@ -127,27 +129,25 @@ extension ThumbnailGridView {
                 }
                 let sortChanged = sortRevision != model.sortRevision
                 sortRevision = model.sortRevision
-                // `reloadData` forgets the collection view's selection, so it
-                // is always set again. Scrolling to it is only right after the
-                // user did something: a refresh must not undo their scrolling.
+                self.selection = selection
                 collectionView.reloadData()
                 resolveSelectionIndex()
-                applySelection(
-                    to: collectionView,
-                    reveal: !hasPendingRestore && selectedIndexPath != nil
-                        && (folderChanged || selectionChanged || sortChanged)
-                )
+                // Scrolling to the active item is only right after the user did
+                // something: a refresh must not undo their scrolling.
+                if !hasPendingRestore, selectedIndexPath != nil,
+                   folderChanged || activeItemChanged || sortChanged {
+                    // After `reloadData` the layout knows no items until it is used.
+                    collectionView.layoutSubtreeIfNeeded()
+                    revealSelection(in: collectionView)
+                }
                 attemptPendingScrollRestore()
                 // The photos on screen can be others now, without any scrolling.
                 noteScrollAnchor()
                 return
             }
-            if selectionChanged {
-                resolveSelectionIndex()
-                applySelection(
-                    to: collectionView,
-                    reveal: !hasPendingRestore && selectedIndexPath != nil
-                )
+            show(selection)
+            if activeItemChanged, !hasPendingRestore, selectedIndexPath != nil {
+                revealSelection(in: collectionView)
             }
             attemptPendingScrollRestore()
             if sideChanged {
@@ -450,13 +450,13 @@ extension ThumbnailGridView {
         }
 
         private func resolveSelectionIndex() {
-            if let selectedItemID,
-               let itemIndex = itemIDs.firstIndex(of: selectedItemID) {
+            if let activeID = selection.activeID,
+               let itemIndex = itemIDs.firstIndex(of: activeID) {
                 selectedIndexPath = IndexPath(item: itemIndex, section: 0)
                 return
             }
             selectedIndexPath = nil
-            if selectedItemID != nil {
+            if !selection.isEmpty {
                 let model = self.model
                 Task { @MainActor in
                     model.selectItem(nil)
@@ -464,17 +464,32 @@ extension ThumbnailGridView {
             }
         }
 
-        private func applySelection(to collectionView: NSCollectionView, reveal: Bool) {
-            let target: Set<IndexPath> = selectedIndexPath.map { [$0] } ?? []
-            guard collectionView.selectionIndexPaths != target else {
+        /// Shows a changed selection in the cells, without scrolling.
+        private func show(_ selection: MediaSelection) {
+            guard self.selection != selection else {
                 return
             }
-            isApplyingSelection = true
-            collectionView.selectionIndexPaths = target
-            isApplyingSelection = false
-            if reveal {
-                revealSelection(in: collectionView)
+            let activeItemChanged = self.selection.activeID != selection.activeID
+            self.selection = selection
+            if activeItemChanged {
+                resolveSelectionIndex()
             }
+            for cell in cells.allObjects {
+                cell.selectionState = cell.representedItemID.map(selectionState) ?? .none
+            }
+        }
+
+        private func selectionState(of itemID: Int64) -> ThumbnailCollectionItem.SelectionState {
+            guard selection.contains(itemID) else {
+                return .none
+            }
+            // A single one needs no mark to tell it from others.
+            return selection.count > 1 && selection.activeID == itemID ? .active : .selected
+        }
+
+        /// For VoiceOver: the cells of selected items that exist now.
+        var selectedCellViews: [NSView] {
+            cells.allObjects.filter { $0.selectionState != .none && $0.view.window != nil }.map(\.view)
         }
 
         /// In a view that just got its size, the collection view is still as small as
@@ -520,41 +535,114 @@ extension ThumbnailGridView {
             scrollView.reflectScrolledClipView(clip)
         }
 
-        func collectionView(
-            _ collectionView: NSCollectionView,
-            didSelectItemsAt indexPaths: Set<IndexPath>
-        ) {
-            guard !isApplyingSelection else {
-                return
-            }
-            guard let indexPath = indexPaths.first,
-                  indexPath.item < itemIDs.count else {
-                return
-            }
-            let itemID = itemIDs[indexPath.item]
-            let model = self.model
-            Task { @MainActor in
-                model.selectItem(itemID)
-            }
-        }
+        // MARK: - Selecting
 
-        func collectionView(
-            _ collectionView: NSCollectionView,
-            didDeselectItemsAt indexPaths: Set<IndexPath>
-        ) {
-            guard !isApplyingSelection, collectionView.selectionIndexPaths.isEmpty else {
-                return
-            }
-            let model = self.model
-            Task { @MainActor in
-                model.selectItem(nil)
-            }
-        }
+        // Clicks and keys never arrive while SwiftUI updates its views, so these
+        // change the model at once. They also show the change here, so that the
+        // next update finds nothing new and doesn't scroll. Only the other view
+        // scrolls to the active item.
 
+        /// - Parameter indexPath: The clicked item, or nil for the space around them.
         func click(_ indexPath: IndexPath?, modifiers: NSEvent.ModifierFlags) {
-            if let indexPath, indexPath.item < itemIDs.count {
-                model.selectItem(itemIDs[indexPath.item])
+            let isPlain = modifiers.isDisjoint(with: [.shift, .command])
+            guard let indexPath, indexPath.item < itemIDs.count else {
+                if isPlain {
+                    clearSelection()
+                }
+                return
             }
+            click(itemID: itemIDs[indexPath.item], modifiers: modifiers)
+        }
+
+        private func click(itemID: Int64, modifiers: NSEvent.ModifierFlags) {
+            if modifiers.contains(.shift) {
+                model.extendSelection(to: itemID)
+            } else if modifiers.contains(.command) {
+                model.toggleItem(itemID)
+            } else {
+                model.chooseItem(itemID)
+            }
+            show(model.selection)
+        }
+
+        enum Direction {
+            case left, right, up, down
+        }
+
+        /// Selects the photo beside the active one. With `extending`, it moves the
+        /// end of the range that starts at the active one.
+        func move(_ direction: Direction, extending: Bool) {
+            guard let collectionView else {
+                return
+            }
+            let target: Int
+            let start = extending ? model.selection.rangeEndID ?? model.selection.activeID : model.selection.activeID
+            if let start, let index = itemIDs.firstIndex(of: start) {
+                guard let neighbor = neighbor(of: index, direction) else {
+                    return
+                }
+                target = neighbor
+            } else {
+                // Without a selection, the keys begin with what the user sees.
+                guard let first = currentScrollAnchor()?.itemID,
+                      let index = itemIDs.firstIndex(of: first) else {
+                    return
+                }
+                target = index
+            }
+            if extending {
+                model.extendSelection(to: itemIDs[target])
+            } else {
+                model.selectItem(itemIDs[target])
+            }
+            show(model.selection)
+            // As little as needed. macOS leaves out what the toolbars cover.
+            if let cell = collectionView.layoutAttributesForItem(at: IndexPath(item: target, section: 0)) {
+                collectionView.scrollToVisible(cell.frame)
+            }
+        }
+
+        private func neighbor(of index: Int, _ direction: Direction) -> Int? {
+            let last = itemIDs.count - 1
+            switch direction {
+            case .left:
+                return index > 0 ? index - 1 : nil
+            case .right:
+                return index < last ? index + 1 : nil
+            case .up:
+                return columnCount.flatMap { index >= $0 ? index - $0 : nil }
+            case .down:
+                // The last row can be too short to have a photo right below.
+                return columnCount.flatMap { index / $0 < last / $0 ? min(index + $0, last) : nil }
+            }
+        }
+
+        /// How many photos are in a row, or nil in the filmstrip.
+        private var columnCount: Int? {
+            guard !isHorizontal, let collectionView, let layout = collectionView.collectionViewLayout,
+                  let first = layout.layoutAttributesForItem(at: IndexPath(item: 0, section: 0)) else {
+                return nil
+            }
+            let row = NSRect(x: 0, y: first.frame.midY, width: collectionView.bounds.width, height: 1)
+            return max(1, layout.layoutAttributesForElements(in: row).count)
+        }
+
+        /// Selects the whole view. Without an active photo, the first one that the
+        /// user sees becomes it.
+        func selectAll() {
+            model.selectAllItems(activating: currentScrollAnchor()?.itemID)
+            show(model.selection)
+        }
+
+        /// Returns whether something was selected.
+        @discardableResult
+        func clearSelection() -> Bool {
+            guard !model.selection.isEmpty else {
+                return false
+            }
+            model.selectItem(nil)
+            show(model.selection)
+            return true
         }
 
         func tearDown() {
@@ -602,6 +690,11 @@ extension ThumbnailGridView {
                 return NSCollectionViewItem()
             }
             let itemID = itemIDs[indexPath.item]
+            cells.add(cell)
+            cell.selectionState = selectionState(of: itemID)
+            cell.onAccessibilityClick = { [weak self] itemID, modifiers in
+                self?.click(itemID: itemID, modifiers: modifiers)
+            }
             if let item = loadedItems[itemID] {
                 model.noteItemShown(itemID)
                 let state = model.thumbnailStates[itemID]
@@ -673,14 +766,15 @@ extension ThumbnailGridView {
         }
 
         /// Builds the item context menu for the row or cell under the pointer.
-        /// Right-clicking selects the item, so the toolbar is about the same one.
+        /// Right-clicking makes the item the active one, so the toolbar is about the
+        /// same one. If it was selected, the others stay selected.
         func makeContextMenu(for indexPath: IndexPath?) -> NSMenu? {
             guard let indexPath, indexPath.item < itemIDs.count else {
                 return nil
             }
             let itemID = itemIDs[indexPath.item]
             let item = loadedItems[itemID]
-            model.selectItem(itemID)
+            click(itemID: itemID, modifiers: [])
             let menu = NSMenu()
             menu.autoenablesItems = false
             let quickLook = NSMenuItem(

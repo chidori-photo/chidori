@@ -423,6 +423,42 @@ struct Bench {
         }
     }
 
+    /// The longest block of the main thread while the user changes a large
+    /// selection, with the grid and the filmstrip on screen.
+    func measureSelection() throws {
+        let (model, window) = try open(limit: 5_000)
+        defer { window.close() }
+        guard let grid = collectionViews(in: window.contentView ?? NSView()).first else { return }
+        let refreshed = FolderContents(folder: folder, snapshot: snapshot, items: try items(0..<512))
+        let steps: [(String, () -> Void)] = [
+            ("⌘A", { grid.selectAll(nil) }),
+            ("⇧→ with all selected", { grid.moveRightAndModifySelection(nil) }),
+            ("refresh with all selected", { model.showFolderContents(refreshed) }),
+            ("⌘-click on the active photo", { model.selection.activeID.map(model.toggleItem) }),
+            ("⇧-click from the first to the last photo", {
+                model.selectItem(snapshot.itemIDs[0])
+                model.extendSelection(to: snapshot.itemIDs[count - 1])
+            }),
+            ("Escape", { grid.cancelOperation(nil) }),
+        ]
+        var blocks = Array(repeating: [Double](), count: steps.count)
+        for _ in 0..<5 {
+            for (index, step) in steps.enumerated() {
+                let block = LongestBlock()
+                block.watch {
+                    // From the event loop, as a key press comes.
+                    Task { step.1() }
+                    Self.runLoop(for: 0.5)
+                }
+                blocks[index].append(block.longest)
+            }
+        }
+        for (step, times) in zip(steps, blocks) {
+            print("| \(count) | \(step.0) | "
+                + String(format: "%.1f | %.1f |", times.sorted()[2], times.max() ?? 0))
+        }
+    }
+
     /// Scrolls screen by screen and compares the start with the end.
     func measureScrolling(screens: Int) throws {
         let (model, window) = try open(limit: 5_000)
@@ -491,6 +527,19 @@ struct LoadedItemsBench {
         // No Dock icon, no menu bar, and the window can't take the focus.
         NSApplication.shared.setActivationPolicy(.prohibited)
 
+        func printSelection() throws {
+            print("\nSelecting: longest time the main thread is busy at once, in ms of CPU (5 runs each).\n")
+            print("| Photos | Step | Median | Longest |")
+            print("|---:|---|---:|---:|")
+            for count in [10_000, 1_000_000] {
+                try Bench(count: count, environment: environment, librarySnapshot: librarySnapshot)
+                    .measureSelection()
+            }
+        }
+        if ProcessInfo.processInfo.environment["CHIDORI_SELECTION_ONLY"] != nil {
+            try printSelection()
+            return
+        }
         let counts = (ProcessInfo.processInfo.environment["CHIDORI_LOADED_ITEMS_COUNTS"] ?? "")
             .split(separator: ",").compactMap { Int($0) }.filter { $0 >= 20_000 }
         let benches = try (counts.isEmpty ? [200_000, 3_500_000] : counts).map {
@@ -517,6 +566,7 @@ struct LoadedItemsBench {
             try bench.measureRandomOrder()
         }
         guard !onlyRandomOrder else { return }
+        try printSelection()
         print("\nScrolling a screen at a time, CPU in ms per screen (median, longest):\n")
         print("| Photos | Scrolled to | 1st fifth | | 2nd | | 3rd | | 4th | | 5th | | Items kept | Thumbnails kept |")
         print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")

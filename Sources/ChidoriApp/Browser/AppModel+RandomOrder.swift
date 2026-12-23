@@ -229,6 +229,7 @@ extension AppModel {
         sortRevision += 1
         shownOrder = order
         shownOrderRevision = order.revision
+        selection.endRange()
         showFolderContents(withLabelsSetDuringLoad(FolderContents(
             folder: page.folder, snapshot: order.session.snapshot, items: page.items)))
         if isOutdated {

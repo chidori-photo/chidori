@@ -66,7 +66,9 @@ extension PreviewFixtures {
         )
         model.folderSnapshotRevision = 1
         model.thumbnailStates = thumbnailStates(for: contents.items)
-        model.selectedItemID = contents.items.first(where: { $0.kind == .photo && !$0.isMissing })?.id
+        model.selection = MediaSelection(
+            contents.items.first(where: { $0.kind == .photo && !$0.isMissing })?.id
+        )
         return model
     }
 

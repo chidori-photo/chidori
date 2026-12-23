@@ -96,6 +96,7 @@ extension AppModel {
             sortRevision += 1
             folderSortOrder = order
             sortPreferenceStore.save(order)
+            selection.endRange()
             showFolderContents(withLabelsSetDuringLoad(contents))
             sortError = nil
             await closeRandomOrder()

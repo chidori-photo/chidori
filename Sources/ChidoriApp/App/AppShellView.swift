@@ -84,6 +84,12 @@ public struct AppShellView: View {
         .onChange(of: model.mediaActionErrorSequence) { _, _ in
             announce(model.mediaActionMessage)
         }
+        .onChange(of: ShownSelection(model: model)) { old, new in
+            // Opening another folder clears the selection, but that isn't news.
+            if old.folderID == new.folderID {
+                announce(SelectionText.announcement(new.selection, activeName: model.selectedItem?.displayName))
+            }
+        }
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
         ) { _ in
@@ -91,6 +97,18 @@ public struct AppShellView: View {
         }
         .onDisappear {
             model.flushBrowserStateSave()
+        }
+    }
+
+    /// `onChange` compares one value, so this puts both into one.
+    private struct ShownSelection: Equatable {
+        let folderID: Int64?
+        let selection: MediaSelection
+
+        @MainActor
+        init(model: AppModel) {
+            folderID = model.folderContents?.folder.id
+            selection = model.selection
         }
     }
 
@@ -522,7 +540,7 @@ private struct LibraryWorkspaceView: View {
 
 #Preview("Smallest window with nothing selected", traits: .fixedLayout(width: 720, height: 500)) {
     let model = PreviewFixtures.makeModel()
-    model.selectedItemID = nil
+    model.selection = MediaSelection()
     return AppShellView(model: model)
 }
 

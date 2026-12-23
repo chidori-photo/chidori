@@ -28,13 +28,13 @@ extension AppModel {
     /// the selection. The kept items may have changed too, but reading all of
     /// them again would be slow after a long scroll. They are marked as outdated
     /// instead, and each is read again when a cell shows or prefetches it. The
-    /// selected item is read right away, because its details are shown even
-    /// while it is out of view.
+    /// active item is read right away.
     ///
     /// Items that left the folder aren't looked for, which would take long in a
     /// folder of millions. Nothing shows them anymore, so they are soon released.
     func showFolderContents(_ loaded: FolderContents) {
         let loadedItems: LoadedMediaItems
+        let previousOrder = folderContents?.snapshot.itemIDs ?? []
         if let previous = folderContents, previous.folder.id == loaded.folder.id {
             loadedItems = previous.loadedItems
             loadedItems.markAllOutdated()
@@ -48,23 +48,7 @@ extension AppModel {
             loadedItems: loadedItems
         ))
         showReadItems(loaded.items)
-        guard let selectedItemID else {
-            return
-        }
-        if !loaded.snapshot.itemIDs.contains(selectedItemID) {
-            var replacement: Int64?
-            if let selectionReplacement, selectionReplacement.0 == selectedItemID,
-               loaded.snapshot.itemIDs.contains(selectionReplacement.by) {
-                replacement = selectionReplacement.by
-            }
-            selectItem(replacement)
-            showReadItems([], removing: [selectedItemID])
-            if let replacement {
-                loadItemsIfNeeded(ids: [replacement])
-            }
-        } else {
-            loadItemsIfNeeded(ids: [selectedItemID])
-        }
+        updateSelection(from: previousOrder)
     }
 
     /// Adds items just read from the catalog to the loaded ones, and drops
@@ -94,7 +78,7 @@ extension AppModel {
     }
 
     /// Releases the details that weren't used for longest once there are more
-    /// than `loadedItemLimit`. What is on screen, selected or still loading
+    /// than `loadedItemLimit`. What is on screen, active or still loading
     /// stays, even if that alone is more than the limit. Otherwise a cell would
     /// go blank and load again, and push out the next one.
     ///

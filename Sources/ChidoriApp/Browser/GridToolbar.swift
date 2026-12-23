@@ -3,7 +3,8 @@ import ChidoriDomain
 import ChidoriServices
 
 /// The toolbar below the grid, as in Lightroom Classic's Library: how the photos
-/// are sorted, the color label of the selected one, and the thumbnail size.
+/// are sorted, how many are selected, the color label of the active one, and the
+/// thumbnail size.
 ///
 /// It is one floating piece of glass, so the menus inside it have none of their
 /// own. Everything is there without a selection too, and nothing moves when that
@@ -19,8 +20,13 @@ struct GridToolbar: View {
         HStack(spacing: 8) {
             FolderSortMenu(model: model)
                 .fixedSize()
-            subfolderText(item)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 12) {
+                if model.selection.count > 1 {
+                    selectionCount
+                }
+                subfolderText(item)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             ColorLabelMenu(
                 label: item?.colorLabel,
                 isDisabled: item == nil || model.isUpdatingLabel,
@@ -52,7 +58,23 @@ struct GridToolbar: View {
         .accessibilityLabel("Photo toolbar")
     }
 
-    /// Where the selected photo is, if the photos of subfolders are shown.
+    private var selectionCount: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(SelectionText.count(model.selection.count))
+            // In the narrowest window there is only room for the number.
+            Text(model.selection.count.formatted())
+                .minimumScaleFactor(0.6)
+                .accessibilityLabel(SelectionText.count(model.selection.count))
+        }
+        .font(.callout)
+        .monospacedDigit()
+        .lineLimit(1)
+        // Where it is matters less, so that is cut off first.
+        .layoutPriority(1)
+        .help(SelectionText.count(model.selection.count))
+    }
+
+    /// Where the active photo is, if the photos of subfolders are shown.
     @ViewBuilder
     private func subfolderText(_ item: MediaItem?) -> some View {
         if let item, let contents = model.openContents,
@@ -97,9 +119,16 @@ struct GridToolbar: View {
 
 #Preview("Nothing selected, narrow") {
     let model = PreviewFixtures.makeModel()
-    model.selectedItemID = nil
+    model.selection = MediaSelection()
     return GridToolbar(model: model)
         .frame(width: 420)
+}
+
+#Preview("Several selected") {
+    let model = PreviewFixtures.makeModel()
+    model.selectAllItems(activating: nil)
+    return GridToolbar(model: model)
+        .frame(width: 900)
 }
 
 #Preview("Photos of subfolders") {

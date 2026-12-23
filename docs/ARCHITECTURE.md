@@ -167,7 +167,7 @@ The bounded contexts and aggregates that own the domain invariants. Components f
 |---|---|---|
 | Volumes and roots | `Volume`, `RootFolder` | M1 |
 | Folder tree | `Folder`, `RelativePath`, `IndexState` | M1 |
-| Library | `MediaItem`, `MediaIDSnapshot`, `MediaKind`, `TechnicalMetadata`, `ContentFingerprint`, `ThumbnailSpec`, `ThumbnailKey`, `ThumbnailCacheEntry`, `ThumbnailCacheBudget` | M1/M2 |
+| Library | `MediaItem`, `MediaIDSnapshot`, `MediaSelection`, `MediaKind`, `TechnicalMetadata`, `ContentFingerprint`, `ThumbnailSpec`, `ThumbnailKey`, `ThumbnailCacheEntry`, `ThumbnailCacheBudget` | M1/M2 |
 | Labeling | `Label`, `Rating`, `Keyword`, `KeywordTree`, item/folder annotation links | M3, Keywords, Ratings |
 | Browsing order | `FolderSortOrder`, `StoredSortOrder`, `Population`, `ShuffleConfiguration`, `ShuffleSeed`, `OrderingSession` | M1/M3 |
 | File operations | `OperationPlan`, `PlannedMove`, `JournalEntry`, journal state machine | v0.3 |
@@ -249,6 +249,8 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Development build | Any build that isn't a release, such as `just run`, the tests or a preview. It has its own catalog, thumbnail cache and settings, and says "Development build" in the window title. |
 | Catalog number | The number of the newest migration in a catalog, or of the newest one a version of chidori knows. Shown as "catalog v1". Independent of the version. |
 | Media item | One indexed regular non-junk file: a photo, video or unsupported file. |
+| Selection | The selected photos and videos of the open view, by ID. The grid and the filmstrip share it. |
+| Active photo | The one selected photo or video that Quick Look, the details and everything else about a single photo use. There is one whenever something is selected. |
 | Photo / still | A supported still image (JPEG, PNG, GIF, WebP, PSD, HEIC/HEIF) that can produce a thumbnail. |
 | Video | A supported video container (MKV observed; MP4, M4V, MOV, WebM recognized) shown with a thumbnail and opened in an external player such as IINA. |
 | Unsupported file | A regular non-junk file that is not a supported photo or video (for example RAW or an unknown container); shown as a generic tile with no thumbnail. |
