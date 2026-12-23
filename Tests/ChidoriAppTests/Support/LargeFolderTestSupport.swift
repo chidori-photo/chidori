@@ -258,6 +258,7 @@ final class SmallGrid {
             ThumbnailCollectionItem.self,
             forItemWithIdentifier: ThumbnailCollectionItem.identifier
         )
+        collectionView.coordinator = coordinator
         collectionView.dataSource = coordinator
         collectionView.delegate = coordinator
         scrollView.documentView = collectionView
@@ -275,7 +276,7 @@ final class SmallGrid {
             snapshotRevision: model.folderSnapshotRevision,
             loadedItems: contents.loadedItems,
             unavailableItemIDs: model.unavailableItemIDs,
-            selectedItemID: model.selectedItemID,
+            selection: model.selection,
             accessibilityLabel: "Items"
         )
         if layingOut {

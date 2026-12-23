@@ -69,11 +69,12 @@ extension ThumbnailGridView {
             snapshotRevision: Int = 0,
             loadedItems: LoadedMediaItems,
             unavailableItemIDs: Set<Int64> = [],
-            selectedItemID: Int64?,
+            selection: MediaSelection,
             thumbnailSize: Double = ThumbnailGridMetrics.defaultSide,
             accessibilityLabel: String,
             scrollRestore: BrowserScrollRestore? = nil
         ) {
+            let selectedItemID = selection.activeID
             let revisionChanged = self.snapshotRevision != snapshotRevision
             let folderChanged = self.folderID != folderID
             let countChanged = itemIDs.count != snapshot.count
@@ -547,6 +548,12 @@ extension ThumbnailGridView {
             let model = self.model
             Task { @MainActor in
                 model.selectItem(nil)
+            }
+        }
+
+        func click(_ indexPath: IndexPath?, modifiers: NSEvent.ModifierFlags) {
+            if let indexPath, indexPath.item < itemIDs.count {
+                model.selectItem(itemIDs[indexPath.item])
             }
         }
 

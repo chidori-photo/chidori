@@ -54,7 +54,7 @@ private func indexedFiveItemFolder() async throws -> (AppEnvironment, Folder, UR
         folderID: folder.id,
         snapshot: initial.snapshot,
         loadedItems: initial.loadedItems,
-        selectedItemID: nil,
+        selection: MediaSelection(),
         accessibilityLabel: "Grid"
     )
     #expect(coordinator.collectionView(collectionView, numberOfItemsInSection: 0) == 5)
@@ -202,7 +202,7 @@ private func withFailingMediaLookups(
         snapshotRevision: 1,
         loadedItems: items,
         unavailableItemIDs: [],
-        selectedItemID: ids[1],
+        selection: MediaSelection(ids[1]),
         accessibilityLabel: "Grid"
     )
     #expect(coordinator.selectedIndexPath == IndexPath(item: 1, section: 0))
@@ -213,7 +213,7 @@ private func withFailingMediaLookups(
         snapshotRevision: 2,
         loadedItems: items,
         unavailableItemIDs: [],
-        selectedItemID: ids[1],
+        selection: MediaSelection(ids[1]),
         accessibilityLabel: "Grid"
     )
     #expect(coordinator.selectedIndexPath == IndexPath(item: 3, section: 0))

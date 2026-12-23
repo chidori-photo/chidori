@@ -27,8 +27,17 @@ struct BrowserScrollAnchor: Codable, Equatable, Sendable {
     }
 }
 
+struct SavedSelectedItem: Codable, Equatable, Sendable {
+    let id: Int64
+    let canonicalKey: String?
+}
+
 /// Saved browser state keyed to one catalog volume and root.
 struct PersistedBrowserState: Codable, Equatable, Sendable {
+    static let selectionLimit = 1_000
+
+    /// Stub: never saved.
+    var otherSelectedItems: [SavedSelectedItem]?
     let volumeIdentityKey: String
     let rootCanonicalKey: String
     let folderID: Int64

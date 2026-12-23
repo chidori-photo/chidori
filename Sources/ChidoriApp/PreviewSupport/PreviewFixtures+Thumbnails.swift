@@ -71,7 +71,7 @@ extension PreviewFixtures {
                     snapshotRevision: 1,
                     loadedItems: contents.loadedItems,
                     accessibilityLabel: label,
-                    selectedItemID: model.selectedItemID,
+                    selection: model.selection,
                     layout: layout,
                     thumbnailSize: thumbnailSize
                 )

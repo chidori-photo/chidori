@@ -48,6 +48,16 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var configuredUnavailableID: Int64?
     private(set) var representedItemID: Int64?
 
+    enum SelectionState {
+        case none, selected, active
+    }
+
+    /// Stub: the active one looks like the others.
+    var selectionState: SelectionState {
+        get { isSelected ? .selected : .none }
+        set { isSelected = newValue != .none }
+    }
+
     override var isSelected: Bool {
         didSet {
             updateSelectionAppearance()

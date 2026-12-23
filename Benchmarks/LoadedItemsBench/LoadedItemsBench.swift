@@ -308,7 +308,7 @@ struct Bench {
                         snapshot: snapshot,
                         snapshotRevision: model.folderSnapshotRevision,
                         loadedItems: loadedItems,
-                        selectedItemID: model.selectedItemID,
+                        selection: model.selection,
                         accessibilityLabel: "Items"
                     )
                 }

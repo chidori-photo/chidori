@@ -146,7 +146,7 @@ func cellsKeepTheirSizeAndTheirTextsInPlace(place: CellPlace) throws {
     try check("details not read yet")
     shown.cell.configureUnavailable(itemID: 3, thumbnailSide: place.side)
     try check("details unavailable")
-    shown.cell.isSelected = true
+    shown.cell.selectionState = .selected
     try check("selected")
 }
 
@@ -207,7 +207,7 @@ func symbolsAreSmallAndReadable(place: CellPlace, appearance: NSAppearance.Name)
     let shown = CellOnScreen(.smallestInGrid)
     defer { shown.close() }
     shown.show(try cellItem(label: .blue), .loading)
-    shown.cell.isSelected = true
+    shown.cell.selectionState = .selected
     _ = try shown.picture()
     for appearance in appearances.reversed() {
         shown.use(appearance)
@@ -220,8 +220,35 @@ func symbolsAreSmallAndReadable(place: CellPlace, appearance: NSAppearance.Name)
         let new = CellOnScreen(.smallestInGrid, appearance: appearance)
         defer { new.close() }
         new.show(try cellItem(label: .blue), .loading)
-        new.cell.isSelected = true
+        new.cell.selectionState = .selected
         #expect(try changed.showsSameThumbnail(as: new.picture()), "\(appearance.rawValue)")
+    }
+}
+
+/// Scenario "The active photo looks different" in features/browsing/selection.feature.
+@MainActor
+@Test(arguments: CellPlace.allCases)
+func theActivePhotoHasAFilledName(place: CellPlace) throws {
+    for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+        let shown = CellOnScreen(place, appearance: appearance)
+        defer { shown.close() }
+        shown.show(try cellItem(), .loaded(try thumbnailData(.square)))
+        shown.cell.selectionState = .selected
+        let selected = try shown.picture()
+        shown.cell.selectionState = .active
+        let active = try shown.picture()
+        #expect(active.showsSameThumbnail(as: selected), "nothing more covers the photo")
+
+        let name = shown.nameFrame
+        let background = active[name.minX + 1, name.minY + 1]
+        #expect(background != selected[name.minX + 1, name.minY + 1], "\(appearance.rawValue)")
+        #expect(active[name.maxX - 1, name.maxY - 1] == background, "a plain rectangle")
+        let text = active.colors(in: name).max { $0.contrast(to: background) < $1.contrast(to: background) }
+        #expect(try #require(text).contrast(to: background) >= 4.5, "\(appearance.rawValue)")
+
+        // A recycled cell shows the next photo without it.
+        shown.cell.selectionState = .none
+        #expect(try shown.picture()[name.minX + 1, name.minY + 1] == selected[name.minX + 1, name.minY + 1])
     }
 }
 
@@ -236,7 +263,7 @@ func selectionIsAnOutlineAndTheBlueLabelADot(place: CellPlace) throws {
     #expect(labeled.bounds(in: labeled.thumbnail, of: isColored) == nil)
 
     shown.show(try cellItem(), state)
-    shown.cell.isSelected = true
+    shown.cell.selectionState = .selected
     let selected = try shown.picture()
     #expect(selected.bounds(in: selected.captions, of: isColored) == nil)
     let area = selected.thumbnail

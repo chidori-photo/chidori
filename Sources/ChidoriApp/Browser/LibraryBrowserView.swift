@@ -126,7 +126,7 @@ struct FolderContentsView: View {
             unavailableItemIDs: model.unavailableItemIDs,
             accessibilityLabel: "Items in \(contents.folder.displayName)"
                 + (contents.snapshot.population.includesSubfolders ? " and its subfolders" : ""),
-            selectedItemID: model.selectedItemID,
+            selection: model.selection,
             layout: .grid,
             thumbnailSize: model.thumbnailSize,
             scrollRestore: model.gridScrollRestore,
@@ -143,7 +143,7 @@ struct FolderContentsView: View {
             loadedItems: contents.loadedItems,
             unavailableItemIDs: model.unavailableItemIDs,
             accessibilityLabel: "Filmstrip",
-            selectedItemID: model.selectedItemID,
+            selection: model.selection,
             layout: .filmstrip,
             scrollRestore: model.filmstripScrollRestore
         )

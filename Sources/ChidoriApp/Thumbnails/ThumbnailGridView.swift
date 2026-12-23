@@ -28,7 +28,7 @@ struct ThumbnailGridView: NSViewRepresentable {
     private let itemChangeCount: Int
     private let thumbnailChangeCount: Int
     let unavailableItemIDs: Set<Int64>
-    let selectedItemID: Int64?
+    let selection: MediaSelection
     let layout: ThumbnailGridViewLayout
     let thumbnailSize: Double
     let accessibilityLabel: String
@@ -44,7 +44,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         loadedItems: LoadedMediaItems,
         unavailableItemIDs: Set<Int64> = [],
         accessibilityLabel: String,
-        selectedItemID: Int64? = nil,
+        selection: MediaSelection = MediaSelection(),
         layout: ThumbnailGridViewLayout = .grid,
         thumbnailSize: Double = ThumbnailGridMetrics.defaultSide,
         scrollRestore: BrowserScrollRestore? = nil,
@@ -58,7 +58,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         itemChangeCount = loadedItems.changeCount
         thumbnailChangeCount = model.thumbnailChangeCount
         self.unavailableItemIDs = unavailableItemIDs
-        self.selectedItemID = selectedItemID
+        self.selection = selection
         self.layout = layout
         self.thumbnailSize = thumbnailSize
         self.accessibilityLabel = accessibilityLabel
@@ -115,6 +115,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         scrollView.additionalSafeAreaInsets.bottom = coveredHeight
         context.coordinator.collectionView = collectionView
         context.coordinator.observeScroll(in: scrollView)
+        collectionView.coordinator = context.coordinator
         collectionView.menuProvider = { [weak coordinator = context.coordinator] indexPath in
             coordinator?.makeContextMenu(for: indexPath)
         }
@@ -124,7 +125,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             snapshotRevision: snapshotRevision,
             loadedItems: loadedItems,
             unavailableItemIDs: unavailableItemIDs,
-            selectedItemID: selectedItemID,
+            selection: selection,
             thumbnailSize: thumbnailSize,
             accessibilityLabel: accessibilityLabel,
             scrollRestore: scrollRestore
@@ -139,7 +140,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             snapshotRevision: snapshotRevision,
             loadedItems: loadedItems,
             unavailableItemIDs: unavailableItemIDs,
-            selectedItemID: selectedItemID,
+            selection: selection,
             thumbnailSize: thumbnailSize,
             accessibilityLabel: accessibilityLabel,
             scrollRestore: scrollRestore
