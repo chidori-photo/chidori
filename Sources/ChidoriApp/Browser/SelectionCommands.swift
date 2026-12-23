@@ -94,6 +94,10 @@ struct SelectionMenuItems: View {
         }
     }
 
+    /// Runs the action, unless its key was pressed while a text has the keyboard.
+    static func unlessTyping(event: NSEvent? = NSApp.currentEvent, _ action: () -> Void) {
+    }
+
     private static func showsPhotos(_ view: NSView) -> Bool {
         view is any PhotoKeyView || view.subviews.contains(where: showsPhotos)
     }

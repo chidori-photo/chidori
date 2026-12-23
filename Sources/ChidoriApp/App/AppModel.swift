@@ -163,6 +163,8 @@ public final class AppModel {
         }
     }
     private static let enlargesSmallPhotosKey = "enlargesSmallPhotos"
+    /// Whether the user wants the filmstrip. In a low window it still has no room.
+    var showsFilmstrip = true
     var filmstripScrollRestore: BrowserScrollRestore?
 
     // Observable state and dependencies are internal so the focused AppModel
