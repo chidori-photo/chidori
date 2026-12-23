@@ -5,7 +5,8 @@
 /// exists, updating only the technical file state and the spelling of the name.
 /// A supplied fingerprint replaces the cached one; a nil fingerprint preserves it
 /// only when file size and modification time are unchanged and clears it
-/// otherwise. `isProvisional` marks a new item whose content has not been hashed yet. Like `MediaItem`, invalid ID, size or
+/// otherwise. `isProvisional` marks a new item whose content has not been
+/// hashed and compared across the whole library yet. Like `MediaItem`, invalid ID, size or
 /// kind/metadata combinations cannot be represented.
 public struct MediaItemDraft: Hashable, Sendable {
     public let volumeID: Int64

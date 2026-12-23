@@ -6,9 +6,9 @@
 /// nullable and computed lazily, never during the initial index. `isMissing`
 /// marks a file no longer present at its indexed path while keeping identity
 /// and any cached fingerprint for rename/move matching or relinking.
-/// `isProvisional` marks an item created by a rescan that deferred or could not
-/// finish hashing; once a scheduled rescan hashes it, it may reconcile with a
-/// missing item's identity or clear the flag.
+/// `isProvisional` marks a new item that has not been hashed and compared
+/// across the whole library yet; once a scheduled rescan has done that, it may
+/// reconcile with a missing or replaced item's identity or clear the flag.
 ///
 /// The throwing initializer keeps invalid combinations unrepresentable:
 /// positive IDs, non-negative size, metadata matching `kind`, and a fingerprint

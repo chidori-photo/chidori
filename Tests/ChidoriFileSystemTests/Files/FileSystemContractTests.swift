@@ -198,6 +198,24 @@ private func assertFileSystemContract(_ fixture: any FileSystemContractFixture) 
     }
 }
 
+@Test func localEntryAndListingRoundFractionalModificationTimesAlike() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-fs-fraction-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let url = root.appendingPathComponent("photo.jpg")
+    try Data("hello".utf8).write(to: url)
+    try FileManager.default.setAttributes(
+        [.modificationDate: Date(timeIntervalSince1970: 1000.5005)],
+        ofItemAtPath: url.path
+    )
+    let fileSystem = LocalFileSystem()
+    let listed = try #require(try fileSystem.listDirectory(atPath: root.path).first)
+    let lookedUp = try #require(try fileSystem.entry(atPath: url.path))
+    #expect(lookedUp.fileSize == listed.fileSize)
+    #expect(lookedUp.modifiedAt == listed.modifiedAt)
+}
+
 @Test func localFileSystemSatisfiesContract() throws {
     let fixture = try LocalFixture()
     defer { try? fixture.tearDown() }

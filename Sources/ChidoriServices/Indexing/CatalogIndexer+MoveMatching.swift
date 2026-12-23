@@ -20,6 +20,7 @@ extension CatalogIndexer {
         run: RunToken,
         pass: RescanPass
     ) async throws -> MoveMatchSummary {
+        try checkCanContinue(run)
         var summary = MoveMatchSummary()
         let initialProvisional = try store.provisionalMediaItems()
             .filter { !$0.isMissing && $0.fileSize > 0 && $0.contentFingerprint != nil }
@@ -110,6 +111,7 @@ extension CatalogIndexer {
             by: { $0.contentFingerprint }
         )
         for fingerprint in provisionalGroups.keys.sorted(by: Self.fingerprintOrder) {
+            try checkCanContinue(run)
             guard let fingerprint,
                   let group = provisionalGroups[fingerprint],
                   !blockedSizes.contains(fingerprint.fileSize) else {
@@ -155,7 +157,6 @@ extension CatalogIndexer {
             )
             summary.destinationFolderByProvisionalKey[provisional.path.canonicalKey] = provisional.folderID
             summary.originalFolderByItemID[missing.id] = missing.folderID
-            summary.matchedProvisionalIDs.insert(provisional.id)
             matchedProvisionalIDs.insert(provisional.id)
         }
 
@@ -171,6 +172,7 @@ extension CatalogIndexer {
             by: { $0.contentFingerprint }
         )
         for fingerprint in remainingGroups.keys.sorted(by: Self.fingerprintOrder) {
+            try checkCanContinue(run)
             guard let fingerprint,
                   let group = remainingGroups[fingerprint],
                   !blockedSizes.contains(fingerprint.fileSize) else {
@@ -186,7 +188,7 @@ extension CatalogIndexer {
             }
             let replaced = try store.mediaItems(withReplacedFingerprint: fingerprint)
                 .filter {
-                    !$0.isMissing && $0.colorLabel != nil
+                    !$0.isMissing && !$0.isProvisional && $0.colorLabel != nil
                         && $0.replacedFingerprint == fingerprint
                 }
             guard replaced.count == 1, let oldItem = replaced.first else {
@@ -208,8 +210,6 @@ extension CatalogIndexer {
             )
             summary.destinationFolderByProvisionalKey[provisional.path.canonicalKey] = provisional.folderID
             summary.originalFolderByItemID[oldItem.id] = oldItem.folderID
-            summary.matchedProvisionalIDs.insert(provisional.id)
-            summary.swappedOldFolders.append(oldItem.folderID)
             swappedProvisionalIDs.insert(provisional.id)
         }
 
@@ -222,6 +222,7 @@ extension CatalogIndexer {
                 && !matchedProvisionalIDs.contains($0.id)
                 && !blockedSizes.contains($0.fileSize)
         }
+        try checkCanContinue(run)
         if !afterMatches.isEmpty {
             let drafts = try afterMatches.map {
                 try MediaItemDraft(
@@ -301,10 +302,19 @@ extension CatalogIndexer {
             return .changed
         } catch FileSystemError.unavailable {
             throw IndexingError.volumeDisconnected(folderID: folder.id)
-        } catch NASReadError.timedOut {
-            throw IndexingError.volumeDisconnected(folderID: folder.id)
         } catch is FileSystemError {
-            try await requireConnection(connection, after: folder)
+            try await requireConnection(
+                connection,
+                after: folder,
+                absence: Absence(items: [item])
+            )
+            return .unknown
+        } catch NASReadError.timedOut {
+            try await requireConnection(
+                connection,
+                after: folder,
+                absence: Absence(items: [item])
+            )
             return .unknown
         } catch {
             if FolderFailure(indexingError: error) != nil {

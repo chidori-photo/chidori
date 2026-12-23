@@ -143,3 +143,56 @@ private func assertReplacementSwapContract(
 @Test func grdbCatalogSatisfiesReplacementSwapContract() throws {
     try assertReplacementSwapContract(try CatalogDatabase(path: ":memory:"))
 }
+
+private func assertDisplacedPresentItemKeepsReplacedFingerprintContract(
+    _ catalog: any CatalogStore & CatalogWriter
+) throws {
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let root = try catalog.addRootFolder(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+    )
+    let fpOld = try ContentFingerprint(fileSize: 100, sha256: String(repeating: "a", count: 64))
+    let fpNew = try ContentFingerprint(fileSize: 150, sha256: String(repeating: "b", count: 64))
+    try catalog.upsertMediaItems([
+        try makeMatchDraft(root: root, path: "Library/IMG.jpg", dateAdded: 100,
+                           fileSize: 100, fingerprint: fpOld),
+    ])
+    let first = try #require(try catalog.mediaItems(inFolder: root.id).first)
+    try catalog.markMediaItemsMissing(ids: [first.id])
+    try catalog.upsertMediaItems([
+        try makeMatchDraft(root: root, path: "Library/IMG.jpg", dateAdded: 500,
+                           fileSize: 150, captureDate: 200, fingerprint: fpNew),
+    ])
+    let present = try #require(
+        try catalog.mediaItems(inFolder: root.id).first { !$0.isMissing }
+    )
+    _ = try catalog.setMediaItemColorLabels(ids: [present.id], label: .red)
+    try catalog.upsertMediaItems([
+        try makeMatchDraft(root: root, path: "Library/IMG.jpg", dateAdded: 500,
+                           fileSize: 150, captureDate: 200, fingerprint: fpNew,
+                           replacedFingerprint: fpOld),
+    ])
+
+    // The original file is back, so the replacement becomes missing. It must
+    // take its remembered earlier fingerprint back as its own.
+    try catalog.upsertMediaItems([
+        try makeMatchDraft(root: root, path: "Library/IMG.jpg", dateAdded: 100,
+                           fileSize: 100, fingerprint: fpOld),
+    ])
+    let displaced = try #require(
+        try catalog.mediaItems(inFolder: root.id).first { $0.id == present.id }
+    )
+    #expect(displaced.isMissing)
+    #expect(displaced.colorLabel == .red)
+    #expect(displaced.fileSize == 100)
+    #expect(displaced.contentFingerprint == fpOld)
+    #expect(displaced.replacedFingerprint == nil)
+}
+
+@Test func fakeCatalogSatisfiesDisplacedItemContract() throws {
+    try assertDisplacedPresentItemKeepsReplacedFingerprintContract(FakeCatalog())
+}
+
+@Test func grdbCatalogSatisfiesDisplacedItemContract() throws {
+    try assertDisplacedPresentItemKeepsReplacedFingerprintContract(try CatalogDatabase(path: ":memory:"))
+}

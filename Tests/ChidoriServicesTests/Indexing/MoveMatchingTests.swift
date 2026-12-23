@@ -40,6 +40,20 @@ private struct MoveLibrary {
         return try await indexer.rescanFolder(folder.id, policy: policy)
     }
 
+    func rescanWithLimit(_ limit: Int) async throws {
+        let limited = makeIndexer(
+            catalog: catalog,
+            fileSystem: nas,
+            decoder: nas,
+            connection: nas,
+            contentHasher: nas,
+            clock: clock,
+            reader: NASReader(maxReads: 1),
+            rescanHashingLimit: limit
+        )
+        try await limited.rescanScheduledFolders()
+    }
+
     func folder(_ path: String) throws -> Folder {
         try #require(try catalog.database.folders().first { $0.path.displayPath == path })
     }
@@ -338,6 +352,92 @@ func inboxRefillKeepsLabelsWithOldPhotos(inboxFirst: Bool) async throws {
     #expect(renamed.dateAdded == original.dateAdded)
     #expect(!renamed.isMissing)
     #expect(try library.missingPaths().isEmpty)
+}
+
+@Test func limitedPassKeepsFirstReplacedFingerprintWhenPhotoChangesAgain() async throws {
+    let library = try MoveLibrary()
+    let nas = library.nas
+    nas.addFolders("Library/Photos")
+    nas.addFile("Library/Photos/IMG.jpg", size: 100, content: "1")
+    try await library.indexEverything()
+    try await library.rescanAll()
+    try library.label("Library/Photos/IMG.jpg")
+    let firstFingerprint = try library.item("Library/Photos/IMG.jpg").contentFingerprint
+
+    nas.addFile("Library/Photos/IMG.jpg", size: 150, modified: 2_000, content: "2")
+    nas.setCaptureDate(200, of: "Library/Photos/IMG.jpg")
+    try await library.rescanAll()
+    let replaced = try library.item("Library/Photos/IMG.jpg")
+    #expect(replaced.replacedFingerprint == firstFingerprint)
+
+    nas.addFile("Library/Photos/IMG.jpg", size: 180, modified: 3_000, content: "3")
+    nas.setCaptureDate(300, of: "Library/Photos/IMG.jpg")
+    nas.addFile("Library/Photos/other.jpg", size: 120, content: "q")
+    try await library.rescanWithLimit(1)
+
+    let afterLimit = try library.item("Library/Photos/IMG.jpg")
+    #expect(afterLimit.contentFingerprint != firstFingerprint)
+    #expect(afterLimit.replacedFingerprint == firstFingerprint)
+}
+
+@Test func emptyNewFileStaysOrdinaryWhenPassStopsAtLimit() async throws {
+    let library = try MoveLibrary()
+    let nas = library.nas
+    nas.addFolders("Library/Photos")
+    nas.addFile("Library/Photos/a_empty.jpg", size: 0, content: "e")
+    nas.addFile("Library/Photos/b.jpg", size: 100, content: "b")
+    try await library.indexEverything()
+    try await library.rescanAll()
+    #expect(try library.item("Library/Photos/a_empty.jpg").isProvisional == false)
+    #expect(try library.item("Library/Photos/b.jpg").isProvisional == false)
+
+    nas.addFile("Library/Photos/c_empty.jpg", size: 0, content: "f")
+    nas.addFile("Library/Photos/d.jpg", size: 100, content: "d")
+    try await library.rescanWithLimit(1)
+    // The pass reaches its limit before the next file, so only the empty file
+    // is stored, and it is not provisional.
+    #expect(try library.item("Library/Photos/c_empty.jpg").isProvisional == false)
+    #expect(try library.items("Library/Photos/d.jpg").isEmpty)
+
+    // A later pass hashes the remaining file, and the empty file stays
+    // ordinary.
+    try await library.rescanAll()
+    #expect(try library.item("Library/Photos/c_empty.jpg").isProvisional == false)
+    #expect(try library.item("Library/Photos/d.jpg").isProvisional == false)
+}
+
+@Test func restoringOriginalFileForgetsReplacedFingerprintAndKeepsLabel() async throws {
+    let library = try MoveLibrary()
+    let nas = library.nas
+    nas.addFolders("Library/Photos", "Library/Copy")
+    nas.addFile("Library/Photos/IMG.jpg", size: 100, content: "1")
+    try await library.indexEverything()
+    try await library.rescanAll()
+    try library.label("Library/Photos/IMG.jpg")
+    let original = try library.item("Library/Photos/IMG.jpg")
+    let originalFingerprint = try #require(original.contentFingerprint)
+
+    nas.addFile("Library/Photos/IMG.jpg", size: 150, modified: 2_000, content: "2")
+    nas.setCaptureDate(200, of: "Library/Photos/IMG.jpg")
+    try await library.rescanAll()
+    #expect(try library.item("Library/Photos/IMG.jpg").replacedFingerprint == originalFingerprint)
+
+    nas.addFile("Library/Copy/IMG.jpg", size: 100, content: "1")
+    _ = try await library.rescan("Library/Copy", policy: .folderOpen)
+    nas.addFile("Library/Photos/IMG.jpg", size: 100, modified: 1_000, content: "1")
+    nas.setCaptureDate(100, of: "Library/Photos/IMG.jpg")
+    try await library.rescanAll()
+
+    let photos = try library.item("Library/Photos/IMG.jpg")
+    let copy = try library.item("Library/Copy/IMG.jpg")
+    #expect(photos.id == original.id)
+    #expect(photos.colorLabel == .red)
+    #expect(photos.replacedFingerprint == nil)
+    #expect(photos.contentFingerprint == originalFingerprint)
+    #expect(!photos.isProvisional)
+    #expect(copy.id != original.id)
+    #expect(copy.colorLabel == nil)
+    #expect(!copy.isProvisional)
 }
 
 @Test func matchingWaitsForAnotherSameSizeProvisionalItemToBeHashed() async throws {

@@ -141,7 +141,12 @@ public struct LocalFileSystem: FileSystem, Sendable {
         }
         let seconds = Int64(info.st_mtimespec.tv_sec)
         let nanoseconds = Int64(info.st_mtimespec.tv_nsec)
-        let modifiedAt = seconds * 1_000 + nanoseconds / 1_000_000
+        // Convert through `Date` like the listing path does, so a lookup and a
+        // listing round the same timestamp the same way.
+        let date = Date(
+            timeIntervalSince1970: Double(seconds) + Double(nanoseconds) / 1_000_000_000
+        )
+        let modifiedAt = Self.epochMilliseconds(from: date)
         let name = String(path.split(separator: "/").last ?? "")
         return FileEntry(
             name: name,

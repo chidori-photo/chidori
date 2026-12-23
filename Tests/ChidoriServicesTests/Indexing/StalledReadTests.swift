@@ -401,6 +401,50 @@ struct StalledReadTests {
         #expect(stall.blockedCount == 1)
     }
 
+    @Test func timedOutPresentLookupIsUndecidedWhenConnectionIsHealthy() async throws {
+        let fp = try fingerprint("a", size: 100)
+        fileSystem.set(absolute("Library"), [file("a.jpg"), file("new.jpg")])
+        _ = try queueEverything(catalog)
+        _ = try await makeIndexer(decoder: TestDecoder()).runNextJob()
+        func draft(path: String, isProvisional: Bool) throws -> MediaItemDraft {
+            try MediaItemDraft(
+                volumeID: catalog.root.volumeID,
+                folderID: catalog.root.id,
+                kind: .photo,
+                path: try RelativePath(path),
+                metadata: .photo(try PhotoMetadata(captureDate: 100, width: 10, height: 10)),
+                fileSize: 100,
+                modifiedAt: 1_000,
+                dateAdded: 5_000,
+                contentFingerprint: fp,
+                isProvisional: isProvisional
+            )
+        }
+        try catalog.database.upsertMediaItems([
+            try draft(path: "Library/a.jpg", isProvisional: false),
+            try draft(path: "Library/new.jpg", isProvisional: true),
+        ])
+        let stall = StalledReads()
+        defer { stall.open() }
+        fileSystem.setBeforeEntry { path in
+            if path.hasSuffix("a.jpg") {
+                try? stall.block()
+            }
+        }
+        let indexer = makeIndexer(decoder: TestDecoder())
+        let rescan = Task {
+            try await indexer.rescanFolder(catalog.root.id, policy: .scheduled)
+        }
+        try await stall.waitForBlocked(1)
+        timeLimit.pass()
+        stall.open()
+        _ = try await rescan.value
+
+        let items = try catalog.database.mediaItems(inFolder: catalog.root.id)
+        #expect(items.first { $0.path.displayPath == "Library/a.jpg" }?.isMissing == false)
+        #expect(items.first { $0.path.displayPath == "Library/new.jpg" }?.isProvisional == false)
+    }
+
     // MARK: - Helpers
 
     private func makeReader(maxReads: Int = 16, maxThreads: Int = 64) -> NASReader {

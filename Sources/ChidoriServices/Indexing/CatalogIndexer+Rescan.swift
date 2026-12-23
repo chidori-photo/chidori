@@ -531,12 +531,6 @@ extension CatalogIndexer {
         var destinationFolderByProvisionalKey: [String: Int64] = [:]
         /// Folder of an adopted missing item.
         var originalFolderByItemID: [Int64: Int64] = [:]
-        /// Provisional item IDs adopted or swapped in this match.
-        var matchedProvisionalIDs: Set<Int64> = []
-        /// Swapped labeled items and the folder they left.
-        var swappedOldFolders: [Int64] = []
-        /// Missing candidates whose earlier fingerprint was moved back to own.
-        var movedFromReplacedIDs: Set<Int64> = []
     }
 
     private func rescanFolderContents(
@@ -653,7 +647,17 @@ extension CatalogIndexer {
                     try checkCanContinue(run)
                     let key = disk.path.canonicalKey
                     let existing = existingByKey[key]
-                    let needsHash = existing == nil || existing?.contentFingerprint == nil
+                    let fileChanged = existing.map {
+                        $0.isMissing
+                            || $0.fileSize != disk.fileSize
+                            || $0.modifiedAt != disk.modifiedAt
+                    } ?? true
+                    // A changed file that remembered an earlier fingerprint
+                    // must be hashed again, so that its own fingerprint coming
+                    // back is noticed and the memory is forgotten.
+                    let needsHash = existing == nil
+                        || existing?.contentFingerprint == nil
+                        || (existing?.replacedFingerprint != nil && fileChanged)
                     guard needsHash else {
                         continue
                     }
@@ -689,6 +693,13 @@ extension CatalogIndexer {
                                 connection: connection
                             )
                             resolvedMediaByKey[key] = resolved
+                            let replaced = Self.replacedFingerprintForUpdate(
+                                existing: existing,
+                                kind: resolved.kind,
+                                newCaptureDate: Self.captureDate(of: resolved.metadata),
+                                ownFingerprint: fingerprint,
+                                unchangedFile: !fileChanged
+                            )
                             pendingDrafts.append(try MediaItemDraft(
                                 volumeID: volume.id,
                                 folderID: folder.id,
@@ -700,11 +711,19 @@ extension CatalogIndexer {
                                 dateAdded: existing.dateAdded,
                                 contentFingerprint: fingerprint,
                                 isProvisional: existing.isProvisional,
-                                otherName: disk.otherName
+                                otherName: disk.otherName,
+                                replacedFingerprint: replaced
                             ))
                         } else if existing.isProvisional {
                             // Keep it provisional until matching has compared
                             // it; adoption removes that provisional item.
+                            let replaced = Self.replacedFingerprintForUpdate(
+                                existing: existing,
+                                kind: existing.kind,
+                                newCaptureDate: existing.captureDate,
+                                ownFingerprint: fingerprint,
+                                unchangedFile: true
+                            )
                             pendingDrafts.append(try MediaItemDraft(
                                 volumeID: existing.volumeID,
                                 folderID: existing.folderID,
@@ -716,7 +735,8 @@ extension CatalogIndexer {
                                 dateAdded: existing.dateAdded,
                                 contentFingerprint: fingerprint,
                                 isProvisional: true,
-                                otherName: disk.otherName
+                                otherName: disk.otherName,
+                                replacedFingerprint: replaced
                             ))
                             savedFingerprintKeys.insert(key)
                         } else {
@@ -746,7 +766,7 @@ extension CatalogIndexer {
                             modifiedAt: disk.modifiedAt,
                             dateAdded: dateAdded,
                             contentFingerprint: fingerprint,
-                            isProvisional: true,
+                            isProvisional: disk.fileSize > 0,
                             otherName: disk.otherName
                         )
                         preparedNewByKey[key] = PreparedRescanItem(
@@ -890,7 +910,7 @@ extension CatalogIndexer {
                                 modifiedAt: existing.modifiedAt,
                                 dateAdded: existing.dateAdded,
                                 contentFingerprint: savedFingerprint,
-                                isProvisional: true,
+                                isProvisional: existing.fileSize > 0,
                                 otherName: disk.otherName,
                                 replacedFingerprint: replaced
                             ))

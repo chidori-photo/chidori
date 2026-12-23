@@ -194,10 +194,7 @@ extension CatalogDatabase {
                     continue
                 }
                 if let replaced = sameName.first(where: { !$0.isMissing }) {
-                    try db.execute(
-                        sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE id = ?",
-                        arguments: [replaced.itemID]
-                    )
+                    try Self.markMediaItemMissing(db, id: replaced.itemID)
                 }
                 // The times may differ by less than a second. Taking over the
                 // new one here lets the upsert keep the fingerprint.
