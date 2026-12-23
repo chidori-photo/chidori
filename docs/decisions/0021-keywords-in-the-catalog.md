@@ -1,6 +1,6 @@
 # 0021: Keywords in the catalog
 
-- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Not built yet.
+- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Partly built on 2026-12-23 ([#248](https://github.com/chidori-photo/chidori/issues/248)): names, storage, adding and removing keywords, and what becomes of them when files change. Not built yet: the panel (#248), which also has to start reading the fingerprints of photos that got keywords, undo ([#249](https://github.com/chidori-photo/chidori/issues/249)), search ([#250](https://github.com/chidori-photo/chidori/issues/250)), and renaming and deleting ([#251](https://github.com/chidori-photo/chidori/issues/251)).
 - **Date:** 2026-12-23
 - **Decides:** how nested keywords are stored, which photo has them after every kind of change on the NAS, and what undo needs ([#246](https://github.com/chidori-photo/chidori/issues/246); domain invariants D10, D11 and D17).
 
@@ -79,6 +79,8 @@ The `+` matters. It keeps SQLite from looking up every nested keyword for every 
 | Put it back with its links | 1.0 s |
 | Size of the catalog: before / after | 1,063 / 1,193 MB |
 
+With the app's own work, adding a keyword to 10,000 photos takes about 0.15 s ([keywords.md](../benchmarks/keywords.md)).
+
 Browsing goes on during all of these, because the catalog has a write-ahead log. Autocomplete searches the loaded keywords in memory and never asks the catalog.
 
 ### 2. Which photo has them after a change
@@ -142,12 +144,17 @@ The history stays in memory and ends when chidori quits, so it needs no table. O
 
 ### 5. Names
 
-- Spaces at the ends are removed, and any other run of spaces, tabs or line breaks becomes one space. Nothing left means no keyword.
+- Spaces at the ends are removed, and any other run of spaces, tabs or line breaks becomes one space.
+- **Invisible characters are removed, not refused,** because text from the web brings them along, and they would make a second "Rome" that looks the same. These are all other control characters, NUL included, and those that Unicode calls default-ignorable, such as zero-width spaces, soft hyphens and marks for the writing direction.
+- **Emoji and some scripts need a few of them,** so these stay in the name: U+200C, U+200D, variation selectors, and the tag characters U+E0020 to U+E007F. For comparing and for suggestions, all of them but the tag characters are ignored, so "❤" in color and in black is one keyword. Only tag characters tell the flags of England and Scotland apart.
+- Nothing visible left means no keyword.
 - **`,` and `;` separate keywords, `>` nests them while typing:** `Italy > Rome` means Rome inside Italy, and `Italy > Rome, Family` is two keywords. `<` has no meaning, but isn't allowed in names either, so that it can get one later. That also holds when renaming.
-- **Every other character is ordinary,** `|` and `/` included. `|` has no meaning while typing, unlike in Lightroom.
+- **Every other visible character is ordinary,** `|` and `/` included. `|` has no meaning while typing, unlike in Lightroom.
 - An empty part, as in `Italy >`, creates nothing and says so. In a list, empty parts are skipped.
 - The spelling is kept as typed, in NFC. Names are compared as `CanonicalText.folded` does for paths, so "rome" finds "Rome" and changes nothing about it. Accents count: "Café" and "Cafe" are two keywords. Suggestions ignore them, so that typing "cafe" offers "Café".
 - **Typing a name that exists in exactly one place** uses that keyword, wherever it is nested. A new one with the same name elsewhere is an entry of its own in the list. If several have the name, the user picks one from the list, which shows where each belongs. If none has, a new one is created at the top. The first part of a path is found in the same way, and each further part only directly inside the one before.
+- **Several parts are matched in order,** and a name that an earlier part creates counts as existing. So `Italy > Rome, Rome` makes one Rome, and the second part means that one. `Rome, Italy > Rome` makes two, because the first part came when there was none.
+- **The user is asked about all ambiguous parts at once.** `PhotoKeywords.matches(typed:)` returns one result for each part: a keyword that exists, a new one, or several to choose from with the rest of the path. If an ambiguous part creates a name, as in `Food > Pizza, Pizza` with two Foods, the later part offers it in each of these places.
 - **Renaming into a name that exists under the same parent** is refused and changes nothing. Merging comes in v0.2. Changing only the case is a normal rename.
 - A new keyword and its links are written in one transaction. If the photos are refused, no keyword is left over.
 
@@ -174,7 +181,7 @@ Next to it, plain tests for what random steps rarely reach. Removing any rule of
 - a new item with a keyword and a label that a match removes, and one whose label doesn't allow the match: the rescan finishes, and the next one doesn't compare it again;
 - undoing a deletion after its name was taken, and after one of its photos was replaced;
 - `RESTRICT` stops a match that forgot the keywords;
-- `KeywordName` accepts `|` and `/`, and refuses `,` `;` `<` and `>`.
+- `KeywordName` accepts `|` and `/`, refuses `,` `;` `<` and `>`, and reads each name that it made as the same one again.
 
 ### 8. The migration
 

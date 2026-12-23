@@ -1,5 +1,4 @@
-import CoreGraphics
-import Foundation
+import AppKit
 
 
 /// A small symbol before a node's title, with the words that explain it.
@@ -27,6 +26,26 @@ final class OutlineMark: Equatable, Sendable {
     }
 }
 
+/// A short text at the end of a node's row, with an optional dot before it.
+///
+/// `ExpressibleByStringLiteral` lets callers write a plain text in quotes instead.
+struct OutlineDetail: Equatable, Sendable, ExpressibleByStringLiteral {
+    let text: String
+    /// What VoiceOver reads, where the shown text relies on the dot.
+    let spokenText: String
+    let dotColor: NSColor?
+
+    init(text: String, spokenText: String? = nil, dotColor: NSColor? = nil) {
+        self.text = text
+        self.spokenText = spokenText ?? text
+        self.dotColor = dotColor
+    }
+
+    init(stringLiteral text: String) {
+        self.init(text: text)
+    }
+}
+
 /// One presentation node in a shared outline tree.
 ///
 /// The kit is deliberately independent of domain types: callers adapt folder,
@@ -36,7 +55,7 @@ struct OutlineNodeSnapshot<ID: Hashable & Sendable>: Equatable {
     let id: ID
     let title: String
     let mark: OutlineMark?
-    let detail: String?
+    let detail: OutlineDetail?
     /// Whether the node can be expanded although it has no children yet, because
     /// nobody has looked for them.
     let mayHaveChildren: Bool
@@ -46,7 +65,7 @@ struct OutlineNodeSnapshot<ID: Hashable & Sendable>: Equatable {
         id: ID,
         title: String,
         mark: OutlineMark? = nil,
-        detail: String?,
+        detail: OutlineDetail?,
         mayHaveChildren: Bool = false,
         children: [OutlineNodeSnapshot<ID>]
     ) {
@@ -60,7 +79,7 @@ struct OutlineNodeSnapshot<ID: Hashable & Sendable>: Equatable {
 
     /// Plain VoiceOver text for one row: title plus optional mark and detail.
     var accessibilityLabel: String {
-        Self.accessibilityLabel(of: [title, mark?.text, detail])
+        Self.accessibilityLabel(of: [title, mark?.text, detail?.spokenText])
     }
 
     static func accessibilityLabel(of parts: [String?]) -> String {
@@ -78,7 +97,7 @@ struct OutlineFlatRow<ID: Hashable & Sendable>: Equatable {
     let parentID: ID?
     let title: String
     let mark: OutlineMark?
-    let detail: String?
+    let detail: OutlineDetail?
     let mayHaveChildren: Bool
 
     init(
@@ -86,7 +105,7 @@ struct OutlineFlatRow<ID: Hashable & Sendable>: Equatable {
         parentID: ID?,
         title: String,
         mark: OutlineMark? = nil,
-        detail: String?,
+        detail: OutlineDetail?,
         mayHaveChildren: Bool = false
     ) {
         self.id = id
@@ -179,4 +198,6 @@ func sharesStorage<Element>(_ first: [Element], _ second: [Element]) -> Bool {
 /// Shared metrics for outline rows so folder and keyword trees stay consistent.
 enum OutlinePresentationMetrics {
     static let indentationPerLevel: CGFloat = 12
+    /// The dot before a row's detail.
+    static let dotSize: CGFloat = 8
 }
