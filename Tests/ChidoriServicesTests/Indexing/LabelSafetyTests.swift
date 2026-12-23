@@ -259,31 +259,70 @@ func checkTellsWhichFoldersMatchingChanged(isReplaced: Bool) async throws {
     #expect(check.changes.hasFolderChanges)
 }
 
-/// Stopped while hashing, and again while matching at the end.
+/// What an earlier rescan left over is matched when a check starts, but not
+/// again whenever it goes on after a click.
 @Test func interruptedCheckMatchesWhatWasLeftOverOnlyOnce() async throws {
     let library = try await makeLabeledInbox()
     library.nas.move(inbox, to: archive)
     library.nas.failLookup(of: inbox, .permissionDenied)
     _ = try await library.rescan("Library/Archive")
     #expect(try library.item(archive).isProvisional)
-    let before = library.nas.lookups.count { $0 == inbox }
 
-    var check = ScheduledRescan()
     library.nas.addPhoto("Library/Third/new.jpg", "b")
     library.nas.setBeforeHash { _ in throw CancellationError() }
-    for _ in 0..<3 {
+    func runPart(of check: inout ScheduledRescan) async {
         await #expect(throws: CancellationError.self) {
             try await library.indexer.rescanScheduledFolders(&check)
         }
     }
-    // Once when matching started, and once for each listing of the folder.
-    let listings = library.nas.listings.count { $0 == "Library/Inbox" }
-    #expect(library.nas.lookups.count { $0 == inbox } - before <= 1 + listings)
+    var check = ScheduledRescan()
+    await runPart(of: &check)
+    // Matching looks up whether the old file is still there.
+    let lookups = library.nas.lookups.count { $0 == inbox }
+    await runPart(of: &check)
+    await runPart(of: &check)
+    #expect(library.nas.lookups.count { $0 == inbox } == lookups)
+    #expect(try library.labels(archive) == [nil])
 
     library.nas.failLookup(of: inbox, nil)
-    library.nas.setBeforeHash(nil)
-    try await library.indexer.rescanScheduledFolders(&check)
+    var next = ScheduledRescan()
+    await runPart(of: &next)
     #expect(try library.labels(archive) == [.red])
+}
+
+/// With its limit used up, a check that goes on would only list folders again
+/// that it can't finish.
+@Test func checkInterruptedWhileMatchingAfterItsLimitOnlyFinishesMatching() async throws {
+    let library = try MoveLibrary()
+    library.nas.addFolders("Library/Inbox", "Library/Archive")
+    library.nas.addPhoto("Library/Inbox/1.jpg", "a")
+    library.nas.addPhoto("Library/Inbox/2.jpg", "b")
+    try await library.indexEverything()
+    try await library.rescanAll()
+    library.nas.move("Library/Inbox/1.jpg", to: "Library/Archive/1.jpg")
+    library.nas.move("Library/Inbox/2.jpg", to: "Library/Archive/2.jpg")
+    library.nas.addPhoto("Library/Archive/3.jpg", "c")
+
+    let box = CancelBox()
+    library.catalog.writer.setBeforeMatch {
+        while !box.cancel() { Thread.sleep(forTimeInterval: 0.001) }
+    }
+    let state = Task { () -> ScheduledRescan in
+        var check = ScheduledRescan(hashingLimit: 2)
+        await #expect(throws: CancellationError.self) {
+            try await library.indexer.rescanScheduledFolders(&check)
+        }
+        return check
+    }
+    box.set(Task { await withTaskCancellationHandler { _ = await state.value } onCancel: { state.cancel() } })
+    var check = await state.value
+    library.catalog.writer.setBeforeMatch(nil)
+    #expect(try library.missingPaths().count == 1)
+
+    let listings = library.nas.listings.count
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try library.missingPaths().isEmpty)
+    #expect(library.nas.listings.count == listings)
 }
 
 // MARK: - Modification times
@@ -510,6 +549,26 @@ func editThatIsUnreadableAtFirstKeepsTheLabel(captureDate: Int64?) async throws 
     // Any of the three may have been moved.
     #expect(try library.missingPaths() == copies)
     #expect(try library.labels(inbox) == [.red])
+    #expect(try library.labels(archive) == [nil])
+}
+
+/// Two labeled copies were replaced, so the photo may be either of them.
+@Test func photoThatTwoItemsRememberIsNeverMatched() async throws {
+    let library = try MoveLibrary()
+    library.nas.addFolders("Library/Inbox", "Library/Archive", "Library/Third")
+    let third = "Library/Third/IMG_0001.JPG"
+    library.nas.addPhoto(inbox, "a")
+    library.nas.addPhoto(third, "a")
+    try await library.indexEverything()
+    try await library.rescanAll()
+    try library.label(inbox, .red)
+    try library.label(third, .blue)
+    library.nas.addPhoto(inbox, "b")
+    library.nas.addPhoto(third, "c")
+    library.nas.addPhoto(archive, "a")
+    try await library.rescanAll()
+    #expect(try library.labels(inbox) == [.red])
+    #expect(try library.labels(third) == [.blue])
     #expect(try library.labels(archive) == [nil])
 }
 
