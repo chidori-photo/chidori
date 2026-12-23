@@ -114,7 +114,8 @@ Grouped by release. Everything not in the MVP builds on it.
 - Missing-file handling: list, relink, remove from catalog
 - Catalog check that compares the database to the disk
 
-### v0.4: Rotate, flip and crop
+### v0.4: Quick Develop
+- One-click automatic fixes for light and color, without sliders
 - Non-destructive crop, rotate and flip (crop as a mode in Loupe view)
 - Reset of edits
 - Thumbnails rendered with edits
@@ -123,7 +124,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - Subfolders as tiles in the grid
 - Live Photos as one item instead of two
 - Finding exact duplicates
-- Quick Develop–style adjustments
+- Adjustments by hand, such as exposure and white balance
 
 ## Deviations from Lightroom Classic
 - One Library workspace instead of separate modules; crop is a mode in Loupe view.
