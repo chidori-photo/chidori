@@ -23,6 +23,8 @@ final class ThumbnailGridLayout: NSCollectionViewLayout {
     private var row = ThumbnailGridMetrics.gridRow(width: 0, requested: ThumbnailGridMetrics.defaultSide)
     private var itemCount = 0
     private var width: CGFloat = 0
+    /// The width that the collection view is about to get.
+    private var nextWidth: CGFloat?
 
     private var cellSize: CGSize { ThumbnailGridMetrics.gridCellSize(side: row.side) }
     /// From the top of one row to the top of the next.
@@ -37,7 +39,8 @@ final class ThumbnailGridLayout: NSCollectionViewLayout {
             return
         }
         itemCount = collectionView.numberOfSections > 0 ? collectionView.numberOfItems(inSection: 0) : 0
-        width = collectionView.bounds.width
+        width = nextWidth ?? collectionView.bounds.width
+        nextWidth = nil
         let rowWidth = width - spaceForScrollBar
         row = ThumbnailGridMetrics.gridRow(width: rowWidth, requested: requestedSide)
         onRowWidth?(rowWidth)
@@ -83,6 +86,12 @@ final class ThumbnailGridLayout: NSCollectionViewLayout {
     /// Only another width puts the cells elsewhere. Scrolling changes nothing.
     override func shouldInvalidateLayout(forBoundsChange newBounds: NSRect) -> Bool {
         newBounds.width != width
+    }
+
+    /// AppKit arranges the cells anew before the collection view has its new width.
+    override func invalidationContext(forBoundsChange newBounds: NSRect) -> NSCollectionViewLayoutInvalidationContext {
+        nextWidth = newBounds.width
+        return super.invalidationContext(forBoundsChange: newBounds)
     }
 
     /// What a permanent scroll bar will take once there is one. Without this, the bar

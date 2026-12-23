@@ -17,7 +17,8 @@ struct ThumbnailSizeSlider: View {
                 get: { -Double(model.gridRow.columns) },
                 set: { model.chooseColumns(Int(-$0.rounded())) }
             ),
-            // SwiftUI stops the app for a range without a step in it.
+            // SwiftUI stops the app for a range without a step in it, as there would be
+            // before the grid has a width.
             in: -Double(max(choices.upperBound, choices.lowerBound + 1))...(-Double(choices.lowerBound)),
             step: 1
         )

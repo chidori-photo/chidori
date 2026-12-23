@@ -242,7 +242,7 @@ extension WindowTests {
         #expect(try app.photosInView().range.contains(reversed), "after sorting")
 
         app.model.thumbnailSize = ThumbnailGridMetrics.minimumSide
-        await app.settle()
+        await app.waitForChosenSize()
         #expect(try app.photosInView().range.contains(reversed), "after changing the size")
         try await app.toggleSidebar(photosStartAt: 260)
         #expect(try app.photosInView().range.contains(reversed), "after changing the size and the width")

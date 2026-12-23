@@ -13,12 +13,13 @@ extension AppModel {
         ThumbnailGridMetrics.columnChoices(width: gridWidth)
     }
 
-    /// Whether the grid is there and could look different.
+    /// Whether the grid is there. In every width that the window allows, there are at
+    /// least two sizes.
     var canChooseThumbnailSize: Bool {
         guard loupe == nil, let contents = openContents, !contents.snapshot.isEmpty else {
             return false
         }
-        return FolderContentsView.showsItems(of: contents) && columnChoices.count > 1
+        return FolderContentsView.showsItems(of: contents)
     }
 
     /// Whether the thumbnails can get larger (1) or smaller (-1).

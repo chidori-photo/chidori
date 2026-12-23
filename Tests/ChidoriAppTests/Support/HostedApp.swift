@@ -153,6 +153,15 @@ final class HostedApp {
         })
     }
 
+    /// Waits until the grid draws the size that the model asks for.
+    func waitForChosenSize() async {
+        await waitUntil {
+            self.window.layoutIfNeeded()
+            let cell = (try? self.grid())?.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))
+            return cell?.frame.width == self.model.gridRow.side + 8
+        }
+    }
+
     /// The positions of the photos in view that look selected.
     func selectedCells(in view: NSCollectionView, _ states: Set<ThumbnailCollectionItem.SelectionState> = [.selected, .active]) -> [Int] {
         view.indexPathsForVisibleItems().filter { path in

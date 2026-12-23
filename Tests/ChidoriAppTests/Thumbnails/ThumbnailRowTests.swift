@@ -77,6 +77,37 @@ private let sizes = Array(stride(from: 96.0, through: 320, by: 16))
     #expect(try widths(contentWidth: 1_000) == widths(contentWidth: 1_000 - bar))
 }
 
+/// Scrolling goes through this for each step, however many photos there are.
+@MainActor
+@Test func onlyAnotherWidthArrangesThePhotosAnew() throws {
+    let photos = PhotoCount(3_500_000)
+    let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 1_000, height: 600))
+    scrollView.scrollerStyle = .overlay
+    let view = NSCollectionView(frame: scrollView.bounds)
+    let layout = ThumbnailGridLayout()
+    var widths: [Double] = []
+    layout.onRowWidth = { widths.append($0) }
+    view.collectionViewLayout = layout
+    view.dataSource = photos
+    scrollView.documentView = view
+    let window = NSWindow(contentRect: scrollView.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = scrollView
+    window.layoutIfNeeded()
+    #expect(widths.last == 1_000)
+    widths = []
+    for y in stride(from: 0.0, through: 100_000, by: 10_000) {
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: y))
+        window.layoutIfNeeded()
+    }
+    #expect(widths.isEmpty)
+    window.setContentSize(NSSize(width: 900, height: 600))
+    window.layoutIfNeeded()
+    #expect(widths.last == 900)
+    #expect(try #require(layout.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))).frame.width == 208)
+}
+
 private final class PhotoCount: NSObject, NSCollectionViewDataSource {
     private let count: Int
 
@@ -218,6 +249,25 @@ extension WindowTests {
         await app.resize(to: large)
         await app.waitForColumns(8)
         #expect(try app.frame(0).width == chosen)
+    }
+
+    /// Of the topmost photo, up to half can be covered. That half of a large one is
+    /// more than the whole height of a small one.
+    @Test func aHalfCoveredPhotoStaysInViewWhenItGetsSmall() async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 1_440, height: 848))
+        defer { app.close() }
+        try await app.showPhotos(10_000)
+        app.model.thumbnailSize = 320
+        await app.waitForColumns(4)
+        let index = 400
+        let cell = try app.frame(index)
+        let clip = try #require(app.grid().enclosingScrollView)
+        let covered = ThumbnailGridView.Coordinator.uncoveredRect(of: clip).minY - clip.contentView.bounds.minY
+        try app.scrollGrid(to: cell.minY + cell.height * 0.45 - covered)
+        #expect(app.model.browserScrollAnchors[.grid]?.itemID == Int64(10_001 + index))
+        app.model.thumbnailSize = 96
+        await app.waitForColumns(10)
+        #expect(try app.cellFrame(ofItem: index).intersects(app.uncoveredGridFrame()))
     }
 
     @Test func withoutPhotosThereIsNoSizeToChoose() async throws {
