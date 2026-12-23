@@ -162,7 +162,7 @@ extension AppModel {
             ],
             [
                 item(.start(.checkForChanges), KeyboardShortcut("r", modifiers: [.command, .option])),
-                item(.retryFailed, KeyboardShortcut("r", modifiers: .command)),
+                item(.retryFailed),
                 item(.checkVolume),
             ],
         ]

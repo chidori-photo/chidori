@@ -7,7 +7,7 @@ public struct MediaItemCommands: Commands {
 
     /// `AppModel.libraryMenu` must not use any of these as well.
     static let shortcuts: [MediaItemBrowserAction: KeyboardShortcut] = [
-        .revealInFinder: KeyboardShortcut("r", modifiers: [.command, .shift]),
+        .revealInFinder: KeyboardShortcut("r", modifiers: .command),
         .openVideoExternally: KeyboardShortcut("o", modifiers: [.command, .shift]),
     ]
 
@@ -33,7 +33,8 @@ public struct MediaItemCommands: Commands {
             Menu("Color Label") {
                 let current = model.selectedItem?.colorLabel
                 ColorLabelMenuItems(isChecked: { $0 == current }) { label in
-                    Task { await model.chooseSelectedItemLabel(label) }
+                    // Starts now, so that no key can change the photo before.
+                    Task.immediate { await model.chooseSelectedItemLabel(label) }
                 }
             }
             .disabled(model.selectedItem == nil || model.isUpdatingLabel)

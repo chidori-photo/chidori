@@ -162,6 +162,19 @@ extension WindowTests {
         #expect(app.model.loupe == nil)
     }
 
+    @Test func anEmptyFolderHasNoLargePhoto() async throws {
+        let app = await HostedApp(try makeLoupeModel(NumberedPhotoLoader()), size: windowSize)
+        defer { app.close() }
+        app.model.openLoupe()
+        await app.settle()
+        try #require(app.largePhoto != nil)
+        // As after a check, when all its photos were deleted on the NAS.
+        let folder = try #require(app.model.folderContents).folder
+        app.model.showFolderContents(FolderContents(
+            folder: folder, snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: []), items: []))
+        #expect(app.model.loupe == nil)
+    }
+
     @Test func theArrowKeysFollowTheOrderOfTheView() async throws {
         let app = try await openApp(photos: 5)
         defer { app.close() }
@@ -441,6 +454,8 @@ extension WindowTests {
             app.model.openLoupe()
             await app.settle()
             #expect(app.drawnImage?.width == 320)
+            try await app.press(.space)
+            #expect(app.model.loupe?.isZoomed == false, "or the next photo would open at 100%")
             let button = try #require(try app.buttons()["Open in External Player"], "\(size)")
             #expect(button.maxX <= app.window.frame.maxX)
             let count = performer.performed.count

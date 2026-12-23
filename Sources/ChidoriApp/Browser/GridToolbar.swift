@@ -45,7 +45,7 @@ struct GridToolbar: View {
                 accessibilityName: labelTarget(item).map { "Color label for \($0)" }
                     ?? "Item color label, nothing selected",
                 onSelect: { label in
-                    Task { await model.chooseSelectedItemLabel(label) }
+                    Task.immediate { await model.chooseSelectedItemLabel(label) }
                 }
             )
             .frame(width: labelWidth)

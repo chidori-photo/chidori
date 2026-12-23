@@ -107,9 +107,9 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 | `\` | Show or hide the filter | [#250](https://github.com/chidori-photo/chidori/issues/250) |
 | `6` to `9` | Red, yellow, green, blue label; with `⇧` also go to the next photo | [#252](https://github.com/chidori-photo/chidori/issues/252) |
 | `1` to `5`, `0` | Set or remove the rating; with `⇧` also go to the next photo | ratings |
-| `F6`, `F7` | Show or hide the filmstrip, the sidebar | [#207](https://github.com/chidori-photo/chidori/issues/207) |
-| `⌘R` | Reveal in Finder. It is `⇧⌘R` for now, because `⌘R` is Retry Failed Folders in the Library menu | [#207](https://github.com/chidori-photo/chidori/issues/207) |
-| `=`, `-` | Larger, smaller thumbnails | [#207](https://github.com/chidori-photo/chidori/issues/207) |
+| `F6`, `F7` | Show or hide the filmstrip, the sidebar | [#276](https://github.com/chidori-photo/chidori/issues/276) |
+| `⌘R` | Reveal in Finder | [#207](https://github.com/chidori-photo/chidori/issues/207) |
+| `=`, `-` | Larger, smaller thumbnails | [#276](https://github.com/chidori-photo/chidori/issues/276) |
 
 - **Keys without ⌘ or ⌥ do nothing while text is typed:** a G in the keyword field is a G.
 - **Every key is also a menu item** that shows it, so it can be found and works with Voice Control and Full Keyboard Access.
