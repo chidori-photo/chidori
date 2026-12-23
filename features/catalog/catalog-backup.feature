@@ -1,6 +1,7 @@
 Feature: Catalog backups
   My labels are only in the catalog on this Mac. chidori copies it to the NAS
-  every day, so that a broken disk doesn't lose them.
+  every day, so that a broken disk doesn't lose them. If I want, it also puts a
+  copy into iCloud Drive, in case the Mac and the NAS are lost together.
 
   @services @ui
   Scenario: I choose the backup folder
@@ -130,6 +131,46 @@ Feature: Catalog backups
     Given the last backup is older than three days, or there is none a day after I chose the folder
     Then a message above the photos says so
     And I can go on using chidori
+
+  @services @filesystem @ui
+  Scenario: I turn on copies in iCloud Drive
+    When I turn on copies to iCloud Drive in the Settings window
+    Then a copy is made there at once, in the folder "Chidori Backups"
+    And there is a new one for each day, and only the five newest are kept
+    And the Settings window shows the last one and whether it is uploaded
+
+  @services
+  Scenario: The NAS is away, but iCloud Drive isn't
+    Given copies to iCloud Drive are on
+    And the NAS isn't connected
+    When a backup is due
+    Then the copy in iCloud Drive is made
+    And the backup on the NAS is made within minutes after the NAS is back
+
+  @services @filesystem @ui
+  Scenario: iCloud Drive can't be used
+    Given copies to iCloud Drive are on
+    When iCloud Drive is off, can't be written to, or my iCloud storage is full
+    Then I am told so
+    But the backup on the NAS is made as always, and never waits for iCloud
+
+  @domain @services @ui
+  Scenario: Copies stay on the Mac without being uploaded
+    Given copies to iCloud Drive are on
+    When a copy has waited for its upload for three days, or for one day if none was ever uploaded
+    Then a message above the photos says so
+    And the last copy that is really in iCloud stays, however many newer ones there are
+
+  @services @ui
+  Scenario: I turn off copies in iCloud Drive
+    When I turn off copies to iCloud Drive
+    Then no more are made
+    And those that are there stay
+
+  @filesystem @services
+  Scenario: I keep files of my own next to the copies in iCloud Drive
+    When old copies are removed
+    Then my files and folders are still there
 
   @ui
   Scenario: A development build never writes to the NAS

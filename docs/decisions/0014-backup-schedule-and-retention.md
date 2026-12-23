@@ -10,7 +10,7 @@
 - **Missed backups:** if the NAS is unreachable at the scheduled time, the backup runs once when the NAS becomes reachable again (consistent with [decision 0005](0005-backup-destination.md)).
 - **Retention:** keep the five most recent backup versions. After a new version is successfully written, remove chidori-managed backup versions older than the newest five.
 - **Scope:** backups go to the NAS ([decision 0005](0005-backup-destination.md)) and exclude thumbnails and caches ([decision 0010](0010-thumbnail-storage.md)). Pruning only touches backup versions managed by chidori inside its backup area, never other files on the NAS.
-- **Restore:** the backup must be restorable, and the restore path is tested as part of M5.
+- **Restore:** the backup must be restorable, and the restore path is tested by hand once ([#70](https://github.com/chidori-photo/chidori/issues/70)).
 
 ## How it works
 
@@ -27,6 +27,18 @@ Added on 2026-12-22 with [#210](https://github.com/chidori-photo/chidori/issues/
 - **The time of the last backup is remembered on the Mac**, because it matters most while the NAS is away. If the backups are deleted from the NAS, chidori notices nothing and makes the next one a day after the last.
 - **A clock that was set back** leaves backups with a time in the future. They count as the oldest, or they would push out every new one.
 - **Only a release backs up** ([decision 0018](0018-versions-and-releases.md)).
+
+### A second place: iCloud Drive
+
+Added on 2026-12-23 with [#239](https://github.com/chidori-photo/chidori/issues/239), at the maintainer's request.
+
+- **Why:** a copy outside the home that doesn't depend on the NAS or its own backups. It is small, and iCloud Drive is already there. Photos are never copied; the NAS has its own backups.
+- **Off until it is turned on in Settings.** chidori uses the folder `Chidori Backups` in iCloud Drive and creates it, because iCloud Drive has no share that could be missing.
+- **Never the open catalog.** iCloud could upload a database halfway through a change. The copy is the same checked file on the Mac that is sent to the NAS. It appears in iCloud Drive in one step (`clonefile`), so nothing has to be checked or renamed afterwards.
+- **Each place has its own schedule, retries and errors.** With the NAS away, the copy in iCloud Drive is still made, and a problem with iCloud never fails the backup on the NAS. If both are due, the NAS comes first, so that a stalled iCloud Drive can't hold it up.
+- **Same names, same five newest.** The newest uploaded copy always stays too, or copies that never leave the Mac would push it out. Removed ones stay in "Recently Deleted" of iCloud Drive for a while.
+- **What counts is the upload.** macOS says for each file whether it is uploaded. chidori warns if a copy has waited for three days, or for one day if none was ever uploaded, and at once if the iCloud storage is full.
+- **No iCloud entitlement.** iCloud Drive is an ordinary folder on the Mac. chidori has no network code for this.
 
 Five versions are five days, or fewer if the folder is chosen again or Back Up Now is used. A catalog that was replaced or damaged by mistake pushes out the last good backup after that, so copy a backup you need to another folder first ([how to restore](../RELEASING.md#restore-a-backup-from-the-nas)).
 

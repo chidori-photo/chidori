@@ -4,6 +4,7 @@ import ChidoriServices
 /// Everything the window says about catalog backups.
 enum CatalogBackupText {
     static let noFolder = "Your labels aren't backed up yet. Choose a folder on the NAS for the backups."
+    static let noFolderButICloud = "Your labels are only copied to iCloud Drive. Choose a folder on the NAS for the backups too."
     static let backedUp = "The catalog is backed up."
     static let catalogNotOpen = "The catalog isn't open yet."
     static let catalogNotOpened = "The catalog couldn't be opened, so it isn't backed up."
@@ -18,13 +19,27 @@ enum CatalogBackupText {
         status.lastBackup.map(dateText) ?? "None yet"
     }
 
-    /// The message above the photos, or nil if nothing needs attention.
-    ///
+    /// The message above the photos about both places, or nil if nothing needs
+    /// attention.
+    static func notice(_ status: CatalogBackupStatus) -> String? {
+        joined(folderNotice(status), iCloudNotice(status.iCloud))
+    }
+
+    /// Why the newest backup failed in either place, or nil if it didn't.
+    static func failures(_ status: CatalogBackupStatus) -> String? {
+        joined(status.failure.map { failureText($0, status) }, status.iCloud.failure.map(iCloudFailureText))
+    }
+
+    private static func joined(_ texts: String?...) -> String? {
+        let texts = texts.compactMap(\.self)
+        return texts.isEmpty ? nil : texts.joined(separator: " ")
+    }
+
     /// A NAS that is only away for a while is normal, so that alone says nothing
     /// until a backup is overdue.
-    static func notice(_ status: CatalogBackupStatus) -> String? {
+    private static func folderNotice(_ status: CatalogBackupStatus) -> String? {
         guard status.folder != nil else {
-            return noFolder
+            return status.iCloud.isOn ? noFolderButICloud : noFolder
         }
         if status.isOverdue {
             let age = status.lastBackup.map { "The last backup of your catalog is from \(dateText($0))." }
@@ -69,6 +84,62 @@ enum CatalogBackupText {
         case .catalogDamaged:
             "The catalog is damaged. Keep the earlier backups and restore the newest one."
         }
+    }
+
+    // MARK: - iCloud Drive
+
+    static func lastICloudCopy(_ status: ICloudCopyStatus) -> String {
+        guard let lastCopy = status.lastCopy.map(dateText) else {
+            return "None yet"
+        }
+        return switch status.upload {
+        case .done: "\(lastCopy), uploaded"
+        case .waiting, .iCloudFull, .failed: "\(lastCopy), not uploaded yet"
+        case nil: lastCopy
+        }
+    }
+
+    /// Why copies don't reach iCloud, or nil if nothing is wrong. A Mac that is
+    /// only offline for a while is normal.
+    static func iCloudProblem(_ status: ICloudCopyStatus) -> String? {
+        if let failure = status.failure {
+            return iCloudFailureText(failure)
+        }
+        return switch status.upload {
+        case .iCloudFull:
+            "The copy of your catalog can't be uploaded, because your iCloud storage is full. Free some space in iCloud. macOS then uploads it on its own."
+        case .failed:
+            "macOS couldn't upload the copy of your catalog to iCloud. Check the folder “Chidori Backups” in iCloud Drive in Finder."
+        case .done, .waiting, nil:
+            nil
+        }
+    }
+
+    private static func iCloudNotice(_ status: ICloudCopyStatus) -> String? {
+        guard status.isOverdue else {
+            return iCloudProblem(status)
+        }
+        let age = status.lastUploaded.map { "The last copy of your catalog in iCloud is from \(dateText($0))." }
+            ?? "No copy of your catalog has been uploaded to iCloud yet."
+        return joined(age, iCloudProblem(status) ?? "Check in Finder whether iCloud Drive is up to date.")
+    }
+
+    private static func iCloudFailureText(_ failure: ICloudCopyError) -> String {
+        let advice = switch failure {
+        case .unavailable:
+            "iCloud Drive is off on this Mac. Turn it on in System Settings, or turn off the copies in chidori's Settings."
+        case .noPermission:
+            "chidori has no permission to use it. Allow it in System Settings > Privacy & Security, then back up again."
+        case .macFull:
+            "There isn't enough space on this Mac. Free some space, then try again."
+        case .catalog(.catalogDamaged):
+            "The catalog is damaged. Keep the earlier backups and restore the newest one."
+        case .catalog:
+            "The catalog couldn't be read on this Mac. Reopen chidori, then try again."
+        case .failed:
+            "Check the folder “Chidori Backups” in iCloud Drive in Finder, then try again."
+        }
+        return "The catalog couldn't be copied to iCloud Drive. " + advice
     }
 
     private static func dateText(_ date: Date) -> String {

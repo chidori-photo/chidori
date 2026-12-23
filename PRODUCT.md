@@ -51,7 +51,7 @@ Quiet, fast and trustworthy. A tool that stays out of the way of the photos.
 - MUST NOT freeze the interface when the NAS is slow or unreachable.
 - MUST NOT store the live catalog on the NAS.
 - MUST NOT resemble Lightroom's Develop module: no advanced editing, no separate editing workspace.
-- MUST NOT require an account, a cloud service or a network connection beyond the NAS.
+- MUST NOT require an account, a cloud service or a network connection beyond the NAS. Copies of the catalog backups in iCloud Drive are optional.
 
 ## Design Principles
 1. **The catalog is the source of truth for everything the user adds.** Labels, keywords, ratings, collections and edits live only in the database.
@@ -87,18 +87,19 @@ Grouped by release. Everything not in the MVP builds on it.
 - Volumes tracked by ID; NAS disconnects detected and shown without hanging
 - On-demand thumbnails with a user-set cache size cap (e.g. 2 GB), visible cells first, prefetching, and cancellation
 - Videos with grid thumbnails that open in an external player (e.g. IINA); unsupported non-junk files shown as generic tiles
-- Grid showing photos, videos and subfolders (toggle), thumbnail size slider, filmstrip
+- Grid showing photos and videos, thumbnail size slider, filmstrip
 - Sort by capture date, filename, date added, and stable random order with reshuffle
-- Loupe view: one photo large, with zoom, the filmstrip and the labeling panels
+- Loupe view: one photo large, with zoom, the filmstrip and the keywords panel, one key away from the grid
 - Quick Look, Reveal in Finder, remember last folder, selection and scroll position
-- Nested keywords with autocomplete; folder, photo and video color labels; ratings
+- Nested keywords with autocomplete; folder, photo and video color labels
 - Library menu with every indexing action, with shortcuts for the common ones
 - Selecting several items, keyboard shortcuts and batch labeling, all with undo
-- Filter the open folder by label, rating and keyword
-- Daily, versioned catalog backups on the NAS
+- Filter the open folder by keyword and label
+- Daily, versioned catalog backups on the NAS, and optionally in iCloud Drive
 - Lightroom Classic–style Library layout in a single workspace
 
 ### v0.2: Find and organize
+- Ratings, with one key for ratings and color labels
 - Collections and smart collections
 - Filter bar for the whole library (label, rating, keyword, capture date, text)
 - Text search over filenames, folder paths and keywords
@@ -119,6 +120,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - Thumbnails rendered with edits
 
 ### Later
+- Subfolders as tiles in the grid
 - Live Photos as one item instead of two
 - Finding exact duplicates
 - Quick Develop–style adjustments

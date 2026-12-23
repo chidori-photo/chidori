@@ -406,7 +406,7 @@ struct CatalogBackupsTests {
         let lab = try BackupLab()
         let empty = try CatalogDatabase(path: ":memory:")
         let backups = CatalogBackups(
-            store: empty, copier: empty, files: lab.files, connection: lab.connection,
+            store: empty, copier: empty, files: lab.files, iCloud: lab.iCloud, connection: lab.connection,
             settings: lab.settings, clock: lab.clock
         )
 

@@ -86,9 +86,29 @@ extension AppModel {
         }
         catalogBackupStatus = await backups.status()
         // A backup that is running goes to the earlier folder.
+        await backUpWhatIsDueAfterTheRunningBackup(backups)
+    }
+
+    /// Turns the copies in iCloud Drive on, which makes the first one, or off.
+    /// Returns what VoiceOver says if that failed, or nil for nothing.
+    @discardableResult
+    func setCopiesBackupsToICloud(_ isOn: Bool) async -> String? {
+        guard let backups = environment?.catalogBackups else {
+            return nil
+        }
+        await backups.setCopiesToICloud(isOn)
+        catalogBackupStatus = await backups.status()
+        guard isOn else {
+            return nil
+        }
+        await backUpWhatIsDueAfterTheRunningBackup(backups)
+        return catalogBackupStatus.flatMap { CatalogBackupText.iCloudProblem($0.iCloud) }
+    }
+
+    private func backUpWhatIsDueAfterTheRunningBackup(_ backups: CatalogBackups) async {
         _ = await newestCatalogBackup?.value
         if await backups.isBackupDue() {
-            await backUpCatalog()
+            await backUpCatalog(onlyWhereDue: true)
         }
     }
 
@@ -107,7 +127,7 @@ extension AppModel {
             }
             delay = catalogBackupCheckInterval
             if let backups = environment?.catalogBackups, await backups.isBackupDue() {
-                await backUpCatalog()
+                await backUpCatalog(onlyWhereDue: true)
             }
             // Also after a check without a backup, because the last one gets older.
             await refreshCatalogBackupStatus()
@@ -115,9 +135,10 @@ extension AppModel {
     }
 
     /// Makes a backup now, unless one is already being made.
-    /// - Returns: Whether the chosen folder has a new backup.
+    /// - Parameter onlyWhereDue: Leaves out a place that already has the daily one.
+    /// - Returns: Whether every chosen place has a new backup.
     @discardableResult
-    func backUpCatalog() async -> Bool {
+    func backUpCatalog(onlyWhereDue: Bool = false) async -> Bool {
         guard !isBackingUpCatalog, let backups = environment?.catalogBackups else {
             return false
         }
@@ -125,7 +146,7 @@ extension AppModel {
         // A task of its own, so that closing the window doesn't cancel a backup
         // that has already started.
         let backup = Task {
-            let isBackedUp = await backups.backUp()
+            let isBackedUp = await backups.backUp(onlyWhereDue: onlyWhereDue)
             catalogBackupStatus = await backups.status()
             isBackingUpCatalog = false
             return isBackedUp
@@ -143,7 +164,7 @@ extension AppModel {
         // Without a failure, the folder was changed meanwhile, or another backup
         // is still running.
         return catalogBackupStatus.flatMap { status in
-            status.failure.map { CatalogBackupText.failureText($0, status) }
+            CatalogBackupText.failures(status)
         }
     }
 
@@ -151,10 +172,16 @@ extension AppModel {
         guard let backups = environment?.catalogBackups else {
             return
         }
-        let status = await backups.status()
-        // Assigning an equal value would still update the views.
-        if status != catalogBackupStatus {
-            catalogBackupStatus = status
+        // Shown before asking about iCloud, where the answer can take a while.
+        await show(backups.status())
+        await backups.refreshICloudUploads()
+        await show(backups.status())
+
+        func show(_ status: CatalogBackupStatus) {
+            // Assigning an equal value would still update the views.
+            if status != catalogBackupStatus {
+                catalogBackupStatus = status
+            }
         }
     }
 }

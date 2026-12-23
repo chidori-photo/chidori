@@ -13,6 +13,10 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
     static let folderKey = "catalogBackupFolder"
     static let lastBackupKey = "catalogBackupLastTime"
     static let folderChosenKey = "catalogBackupFolderChosen"
+    static let iCloudTurnedOnKey = "catalogBackupICloudTurnedOn"
+    static let iCloudLastCopyKey = "catalogBackupICloudLastTime"
+    static let iCloudWaitingSinceKey = "catalogBackupICloudWaitingSince"
+    static let iCloudLastUploadedKey = "catalogBackupICloudLastUploaded"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -52,6 +56,22 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
         defaults.set(history.lastBackup, forKey: Self.lastBackupKey)
         defaults.set(history.folderChosen, forKey: Self.folderChosenKey)
     }
+
+    func loadICloudCopies() -> ICloudCopyHistory {
+        ICloudCopyHistory(
+            turnedOn: defaults.object(forKey: Self.iCloudTurnedOnKey) as? Date,
+            lastCopy: defaults.object(forKey: Self.iCloudLastCopyKey) as? Date,
+            lastUploaded: defaults.object(forKey: Self.iCloudLastUploadedKey) as? Date,
+            waitingSince: defaults.object(forKey: Self.iCloudWaitingSinceKey) as? Date
+        )
+    }
+
+    func saveICloudCopies(_ history: ICloudCopyHistory) {
+        defaults.set(history.turnedOn, forKey: Self.iCloudTurnedOnKey)
+        defaults.set(history.lastCopy, forKey: Self.iCloudLastCopyKey)
+        defaults.set(history.lastUploaded, forKey: Self.iCloudLastUploadedKey)
+        defaults.set(history.waitingSince, forKey: Self.iCloudWaitingSinceKey)
+    }
 }
 
 /// Keeps the backup folder and history in memory, for tests and previews.
@@ -59,9 +79,12 @@ final class EphemeralCatalogBackupSettingsStore: CatalogBackupSettingsStore, @un
     private let lock = NSLock()
     private var folder: FolderLocation?
     private var history = CatalogBackupHistory()
+    private var iCloudCopies = ICloudCopyHistory()
 
     func loadFolder() -> FolderLocation? { lock.withLock { folder } }
     func saveFolder(_ folder: FolderLocation) { lock.withLock { self.folder = folder } }
     func loadHistory() -> CatalogBackupHistory { lock.withLock { history } }
     func saveHistory(_ history: CatalogBackupHistory) { lock.withLock { self.history = history } }
+    func loadICloudCopies() -> ICloudCopyHistory { lock.withLock { iCloudCopies } }
+    func saveICloudCopies(_ history: ICloudCopyHistory) { lock.withLock { iCloudCopies = history } }
 }

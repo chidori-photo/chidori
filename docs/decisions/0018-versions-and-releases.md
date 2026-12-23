@@ -19,7 +19,7 @@ Three numbers as in Semantic Versioning, but measured by the roadmap, because th
 | Version | When |
 |---|---|
 | `0.0.1`, `0.0.2`, … | Releases before the MVP is done, starting with the first `just release` |
-| `0.1.0` | The MVP: M1 to M5 and the integration allowance |
+| `0.1.0` | The MVP |
 | `0.2.0`, `0.3.0`, `0.4.0` | The roadmap releases v0.2 to v0.4 |
 | `0.x.1`, `0.x.2`, … | Everything between two roadmap releases |
 | `1.0.0` | After v0.4 |

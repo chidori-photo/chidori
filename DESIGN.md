@@ -63,10 +63,10 @@ One macOS window, one Library workspace. Structure follows Lightroom Classic's L
 - **Window toolbar:** the open folder's name as title and one short line of status as subtitle: what goes on in the library, or else how much of the folder is indexed. On the right the suggested index action, a menu with the others, and the details: whole status, folder counts, paths, problems. Search and filter controls join it in v0.2.
 - **Sidebar:** the folder tree in a system sidebar that can be hidden, 260 points wide until the user drags its edge, and at most 300, so that the grid's toolbar still fits beside it in the smallest window. One neutral mark stands before each name (empty, half or filled circle, a moving indicator, or a triangle); the words are in the tooltip, in VoiceOver and, for the open folder, in the subtitle. The keyword tree joins it (folder and keyword counts arrive in v0.2).
 - **Messages:** problems, errors, notices about the open folder and shuffle progress share one matte area between the window's toolbar and the photos. Each has a line of its own with its buttons. Together they take at most 40 percent of the height and scroll beyond that, so a full row of photos stays in view. Without any, the area is gone. Selecting a photo never adds or removes one.
-- **Photos:** a dense uniform thumbnail grid, subfolder tiles before media items, or one large photo in Loupe view (M4).
+- **Photos:** a dense uniform thumbnail grid, later with subfolder tiles before media items, or one large photo in Loupe view (later).
 - **Grid toolbar:** one piece of glass over the lower edge of the grid with sort order, the selected photo's color label and thumbnail size. All of it stays in place without a selection. When photos of subfolders are shown, it also says where the selected one is.
 - **Filmstrip:** along the bottom, matte, mirroring the grid's selection. It gives way when there would be no room for a full row of photos.
-- **Right pane** (M4): color labels, rating, keywords and metadata.
+- **Right pane** (later): color labels, rating, keywords and metadata.
 
 Whatever acts on something without a place in the toolbars is in its context menu and the menu bar: a folder's label and Index Folder, a photo's Quick Look, Reveal in Finder and Open in External Player. The menu bar has everything that the toolbars have.
 

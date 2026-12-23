@@ -14,3 +14,7 @@
 ## Why
 
 JPEG encodes and decodes fastest, is universally available, and is plenty at 512 px; HEIC would save space but adds complexity without a meaningful quality gain at thumbnail size. ImageIO and ffmpeg already cover every supported still and video format.
+
+## Known and accepted
+
+Videos whose pixels aren't square get squashed thumbnails. Phones don't record such videos.

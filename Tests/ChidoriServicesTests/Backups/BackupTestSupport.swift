@@ -154,11 +154,54 @@ final class MemoryBackupSettings: CatalogBackupSettingsStore, @unchecked Sendabl
     private let lock = NSLock()
     private var folder: FolderLocation?
     private var history = CatalogBackupHistory()
+    private var iCloudCopies = ICloudCopyHistory()
 
     func loadFolder() -> FolderLocation? { lock.withLock { folder } }
     func saveFolder(_ folder: FolderLocation) { lock.withLock { self.folder = folder } }
     func loadHistory() -> CatalogBackupHistory { lock.withLock { history } }
     func saveHistory(_ history: CatalogBackupHistory) { lock.withLock { self.history = history } }
+    func loadICloudCopies() -> ICloudCopyHistory { lock.withLock { iCloudCopies } }
+    func saveICloudCopies(_ history: ICloudCopyHistory) { lock.withLock { iCloudCopies = history } }
+}
+
+/// The real folder in a temporary iCloud Drive, whose uploads a test decides.
+final class FakeICloud: ICloudCopyStore, @unchecked Sendable {
+    private let store: SystemICloudCopyStore
+    private let lock = NSLock()
+    private var upload = ICloudUpload.done
+    private var uploaded: Set<String> = []
+    private var failure: ICloudCopyError?
+    private var beforeAdding: (@Sendable () throws -> Void)?
+    private var beforeListing: (@Sendable () throws -> Void)?
+
+    init(drive: URL) {
+        store = SystemICloudCopyStore(drive: drive, isSignedIn: { true })
+    }
+
+    /// How uploads end from now on. What is uploaded stays uploaded.
+    func setUpload(_ upload: ICloudUpload) { lock.withLock { self.upload = upload } }
+    func setFailure(_ failure: ICloudCopyError?) { lock.withLock { self.failure = failure } }
+    func setBeforeAdding(_ work: (@Sendable () throws -> Void)?) { lock.withLock { beforeAdding = work } }
+
+    func setBeforeListing(_ work: (@Sendable () throws -> Void)?) { lock.withLock { beforeListing = work } }
+
+    func files() throws -> [ICloudFile] {
+        try lock.withLock { beforeListing }?()
+        return try lock.withLock {
+            if let failure { throw failure }
+            return try store.files().map { file in
+                if upload == .done { uploaded.insert(file.name) }
+                return ICloudFile(name: file.name, upload: uploaded.contains(file.name) ? .done : upload)
+            }
+        }
+    }
+
+    func add(fileAtPath path: String, as name: String) throws {
+        try lock.withLock { beforeAdding }?()
+        try store.add(fileAtPath: path, as: name)
+    }
+
+    func remove(_ name: String) throws { try store.remove(name) }
 }
 
 final class WallClock: CatalogClock, @unchecked Sendable {
@@ -207,6 +250,7 @@ final class BackupLab: Sendable {
     let location: FolderLocation
     let files: InterceptedBackupFiles
     let copier: InterceptedCopier
+    let iCloud: FakeICloud
     let connection = SwitchableConnection()
     let settings = MemoryBackupSettings()
     let clock = WallClock()
@@ -222,7 +266,7 @@ final class BackupLab: Sendable {
         url = FileManager.default.temporaryDirectory
             .appendingPathComponent("chidori-backup-lab-\(UUID().uuidString)", isDirectory: true)
         let nas = url.appendingPathComponent("nas", isDirectory: true)
-        for name in ["nas/some/nested/folder", "mac", "catalog"] {
+        for name in ["nas/some/nested/folder", "mac", "catalog", "icloud"] {
             try FileManager.default.createDirectory(
                 at: url.appendingPathComponent(name), withIntermediateDirectories: true
             )
@@ -238,6 +282,7 @@ final class BackupLab: Sendable {
             files: SystemBackupFileStore(temporaryDirectory: url.appendingPathComponent("mac"))
         )
         copier = InterceptedCopier(catalog: catalog)
+        iCloud = FakeICloud(drive: url.appendingPathComponent("icloud"))
         connection.setMount(mount, of: share)
         try fillCatalog()
         if choosesFolder {
@@ -283,7 +328,7 @@ final class BackupLab: Sendable {
     /// A new one stands for chidori after it was opened again.
     func makeBackups(reader: NASReader = NASReader(maxReads: 1, maxThreads: 4)) -> CatalogBackups {
         CatalogBackups(
-            store: catalog, copier: copier, files: files, connection: connection,
+            store: catalog, copier: copier, files: files, iCloud: iCloud, connection: connection,
             settings: settings, clock: clock, reader: reader, partSize: 16 * 1_024
         )
     }

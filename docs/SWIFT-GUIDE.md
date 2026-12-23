@@ -348,7 +348,7 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 
 ## GRDB and SQLite
 
-Production catalog storage lives in `ChidoriPersistence/Catalog/Persistence.swift` and its `CatalogDatabase+*.swift` extensions, split by aggregate (folders, volumes, media reads/writes/drafts/decoding, index jobs and schema); `GRDBSpike` is the throwaway benchmark that measured the same query shapes.
+Production catalog storage lives in `ChidoriPersistence/Catalog/CatalogDatabase.swift` and its `CatalogDatabase+*.swift` extensions, split by aggregate (folders, volumes, media reads/writes/drafts/decoding, index jobs and schema); `GRDBSpike` is the throwaway benchmark that measured the same query shapes.
 
 - `CatalogDatabase` owns a GRDB `DatabasePool` (a `DatabaseQueue` for in-memory test catalogs) and applies schema migrations. GRDB types stay inside `ChidoriPersistence`, never in the domain or services.
 - `DatabaseMigrator` with `registerMigration("v1_chosen_folders") { db in ... }` runs each migration once and records it in GRDB's migrations table, so reopening an existing catalog is idempotent. A schema change adds a new migration that keeps the data; one that a release contains is never edited ([decision 0018](decisions/0018-versions-and-releases.md)).
@@ -380,6 +380,8 @@ Production catalog storage lives in `ChidoriPersistence/Catalog/Persistence.swif
 - `SystemBackupFileStore` uses C calls such as `openat` and `renameat` instead of `FileManager`. They work relative to a folder that is already open, a *file descriptor*, instead of a path. If the NAS disappears, the open folder still belongs to it and the call fails, while a path could suddenly lead to a folder on the Mac. `O_NOFOLLOW_ANY` refuses a path with a symlink in it, which could lead elsewhere. `defer { close(...) }` closes each descriptor when the function ends.
 - C functions report the reason of an error in the global `errno`. Read it right after the call, before anything else can change it.
 - `fcntl(file, F_NOCACHE, 1)` keeps data out of the Mac's file cache, but still answers from what is already in there. `msync` with `MS_INVALIDATE` drops that first, so reading a backup back really asks the NAS.
+- `clonefile` makes a copy that shares the original's blocks on the disk, in one step and without using space. `SystemICloudCopyStore` uses it, so iCloud never sees half a file. It only works within one volume.
+- `URL.resourceValues(forKeys:)` asks macOS about a file. For files in iCloud Drive that includes whether they are uploaded and why not. `FileManager.ubiquityIdentityToken` is nil when iCloud Drive is off.
 - `CatalogBackups` is an actor whose `backUp()` sets `isRunning` before its first `await`. Without it, a second backup could start while the first one waits.
 - `AppModel.backUpCatalog()` runs the backup in a `Task { }` of its own and awaits its `value`. SwiftUI cancels a `.task` when the window closes, but that doesn't cancel a task it only waits for. The model keeps the task, so that choosing another folder can wait for a running backup too.
 
@@ -420,7 +422,7 @@ Media item actions are split between off-main resolution and main-actor AppKit c
 | File | What it demonstrates |
 |---|---|
 | `Sources/ChidoriDomain/` | Pure value types grouped by bounded context (`Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Annotations/`, `Thumbnails/`, `Paths/`, `Shared/`) and invariant tests (`Rating`, `Label`, `RelativePath`, `VolumeIdentity`, `IndexState`, `MediaKind`) |
-| `Sources/ChidoriPersistence/Catalog/Persistence.swift` + `CatalogDatabase+*.swift` | Production GRDB `CatalogDatabase` core, aggregate extensions, `DatabaseMigrator`, STRICT tables and schema constraints; thumbnail cache index lives under `ThumbnailCache/` |
+| `Sources/ChidoriPersistence/Catalog/CatalogDatabase.swift` + `CatalogDatabase+*.swift` | Production GRDB `CatalogDatabase` core, aggregate extensions, `DatabaseMigrator`, STRICT tables and schema constraints; thumbnail cache index lives under `ThumbnailCache/` |
 | `Sources/ChidoriServices/Ports/` + `Catalog/`, `Indexing/`, `Thumbnails/` | Port protocols next to their value types, then catalog use cases, the indexer/rescan actor and thumbnail service |
 | `Sources/ChidoriApp/` | Feature subfolders: `App/` lifecycle and composition root, `Onboarding/`, `Browser/`, `Thumbnails/`, `Outline/`, `PreviewSupport/`; library target so previews run in a supported host |
 | `Sources/Chidori/ChidoriApp.swift` | Thin executable target with the `@main` SwiftUI scene entry point |
