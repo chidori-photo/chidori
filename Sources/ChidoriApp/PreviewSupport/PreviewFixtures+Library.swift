@@ -182,6 +182,13 @@ extension PreviewFixtures {
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
                 store: database,
                 mountResolver: mountResolver
+            ),
+            largePhotos: LargePhotos(
+                store: database,
+                connection: PreviewVolumeConnection(),
+                loader: PreviewLargePhotoLoader(),
+                reader: NASReader(maxReads: 1),
+                randomSeed: 1
             )
         )
     }
@@ -362,6 +369,23 @@ private struct PreviewVolumeConnection: VolumeConnection {
 
     func readFirstBytes(atPath path: String) -> UncachedReadResult {
         .succeeded
+    }
+}
+
+/// Every photo is a plain gray area.
+private struct PreviewLargePhotoLoader: LargePhotoLoader {
+    func readFile(atPath path: String, isCanceled: () -> Bool) throws -> Data { Data() }
+
+    func decode(_ file: Data, at size: LargePhotoSize) throws(LargePhotoError) -> LargePhoto {
+        guard let full = PixelSize(width: 1_600, height: 1_200),
+              let photo = LargePhoto(
+                  size: full,
+                  fullSize: full,
+                  pixels: Data(repeating: 150, count: full.width * full.height * LargePhoto.bytesPerPixel)
+              ) else {
+            throw .damaged
+        }
+        return photo
     }
 }
 

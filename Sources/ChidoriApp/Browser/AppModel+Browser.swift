@@ -197,13 +197,13 @@ extension AppModel {
                 )
             }
             if workspace.snapshot.volumeStatus?.availability == .available {
-                // `.volumeDisconnected` stays: it explains why indexing stopped,
-                // which is still true after the volume comes back. It goes when a
-                // job has finished.
+                // `.volumeDisconnected` stays: it explains why indexing or a check
+                // stopped, which is still true after the volume comes back. It goes
+                // when the user dismisses it, or when a job or check has finished.
                 if indexingError == .volumeUnavailable {
                     indexingError = nil
                 }
-                if let error = rescanError, error.isVolumeAvailabilityError {
+                if rescanError == .volumeUnavailable {
                     rescanError = nil
                 }
             }

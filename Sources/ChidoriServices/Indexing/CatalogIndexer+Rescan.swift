@@ -152,19 +152,23 @@ extension CatalogIndexer {
     /// and marks no folder stale. Call it again with the same `rescan` to go on
     /// with the folders it didn't reach. `inout` hands `rescan` back changed,
     /// also when this throws.
+    ///
+    /// If `rescan` is only for new photos, it checks only their folders, looks for
+    /// no missing ones and saves no time.
     public func rescanScheduledFolders(_ rescan: inout ScheduledRescan) async throws {
         try Task.checkCancellation()
         let folders = try store.folders()
         let missingIDs = Set(folders.filter(\.isMissing).map(\.id))
         // The root folder has no parent. `map` and `??` then give false.
         let reachable = folders.filter { !($0.parentID.map(missingIDs.contains) ?? false) }
-        let missing = reachable.filter { folder in
+        let missing = rescan.isOnlyForNewPhotos ? [] : reachable.filter { folder in
             folder.isMissing && !rescan.lookedUpFolderIDs.contains(folder.id)
         }
-        let waiting = try foldersWaitingForActiveJob()
+        let waiting = try store.foldersWaitingForActiveJob()
         let known = reachable.filter { folder in
             guard !folder.isMissing,
                   !waiting.contains(folder.id),
+                  rescan.folderIDs?.contains(folder.id) ?? true,
                   !rescan.checkedFolderIDs.contains(folder.id) else {
                 return false
             }
@@ -195,6 +199,9 @@ extension CatalogIndexer {
         }
         _ = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
         try checkCanContinue(run)
+        guard !rescan.isOnlyForNewPhotos else {
+            return
+        }
         try currentWriter(for: run).recordScheduledRescan(
             volumeID: connection.volume.id,
             at: clock.nowMilliseconds()
@@ -225,19 +232,6 @@ extension CatalogIndexer {
         }
         _ = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
         rescan.hasMatchedLeftovers = true
-    }
-
-    /// The folders that the active index job will index when it starts or is
-    /// resumed. A rescan must not mark them `indexed`: the job would then skip
-    /// them, but only an index job reads every file again.
-    ///
-    /// Without a job it doesn't read the folders, because a rescan asks again
-    /// whenever missing folders came back, which can be thousands of times.
-    private func foldersWaitingForActiveJob() throws -> Set<Int64> {
-        guard let job = try store.activeIndexJob() else {
-            return []
-        }
-        return try job.folderIDsToResume(in: store.folders())
     }
 
     /// Starts a rescan, unless an index job is running.
@@ -291,7 +285,7 @@ extension CatalogIndexer {
         var queuedIDs = Set(worklist.map(\.id))
         // A job never covers missing folders, so this is looked up again
         // whenever some came back.
-        var waiting = try foldersWaitingForActiveJob()
+        var waiting = try store.foldersWaitingForActiveJob()
         while !worklist.isEmpty {
             let next = worklist.removeLast()
             try checkCanContinue(run)
@@ -312,7 +306,7 @@ extension CatalogIndexer {
                     if oldestFirst {
                         Self.sortOldestCheckLast(&worklist)
                     }
-                    waiting = try foldersWaitingForActiveJob()
+                    waiting = try store.foldersWaitingForActiveJob()
                 }
                 continue
             }
@@ -329,7 +323,9 @@ extension CatalogIndexer {
                     _ = try currentWriter(for: run).recordFolderCheck(
                         folderID: folder.id,
                         // Opening a folder doesn't count as a complete check.
-                        checkedAt: policy == .scheduled ? clock.nowMilliseconds() : lastCheckedAt
+                        checkedAt: policy == .scheduled
+                            ? rescan.lastRescanAt ?? clock.nowMilliseconds()
+                            : lastCheckedAt
                     )
                 }
                 rescan.checkedFolderIDs.insert(folder.id)
@@ -345,7 +341,7 @@ extension CatalogIndexer {
                     if oldestFirst {
                         Self.sortOldestCheckLast(&worklist)
                     }
-                    waiting = try foldersWaitingForActiveJob()
+                    waiting = try store.foldersWaitingForActiveJob()
                 }
             } catch {
                 // Without a report, some of its changes may still be saved.
@@ -359,6 +355,13 @@ extension CatalogIndexer {
                 }
                 if FolderFailure(indexingError: error) != nil {
                     rescan.checkedFolderIDs.insert(folder.id)
+                    if let lastRescanAt = rescan.lastRescanAt {
+                        // Its photos wait for the next rescan of the library. This
+                        // makes a stale folder indexed, so it is marked again.
+                        let writer = try currentWriter(for: run)
+                        _ = try writer.recordFolderCheck(folderID: folder.id, checkedAt: lastRescanAt)
+                        _ = try writer.markFolderStale(folderID: folder.id)
+                    }
                     continue
                 }
                 throw error
@@ -523,6 +526,12 @@ extension CatalogIndexer {
                     guard needsHash else {
                         continue
                     }
+                    if let existing, !existing.isMissing,
+                       existing.fileSize == disk.fileSize,
+                       existing.modifiedAt == disk.modifiedAt,
+                       rescan.failedPaths.contains(key) {
+                        continue
+                    }
                     // The allowance is checked before another attempt, so a
                     // folder whose last needed file is the 50,000th completes.
                     if rescan.hashAttempts >= rescan.hashingLimit {
@@ -533,7 +542,7 @@ extension CatalogIndexer {
                         )
                         throw RescanHashingLimitReached()
                     }
-                    rescan.countHashAttempt(of: key)
+                    rescan.countHashAttempt()
                     let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
                     guard let fingerprint = try await rescanFingerprint(
                         atPath: absolutePath,
@@ -541,6 +550,7 @@ extension CatalogIndexer {
                         folder: folder,
                         connection: connection
                     ) else {
+                        rescan.recordHashFailure(of: key)
                         continue
                     }
                     diskFingerprints[key] = fingerprint

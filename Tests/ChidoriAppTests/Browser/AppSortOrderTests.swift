@@ -202,7 +202,8 @@ private func withGatedFolderPage(
         mediaItemActionPerformer: environment.mediaItemActionPerformer,
         indexer: environment.indexer,
         thumbnailService: environment.thumbnailService,
-        thumbnailRequestBuilder: environment.thumbnailRequestBuilder
+        thumbnailRequestBuilder: environment.thumbnailRequestBuilder,
+        largePhotos: environment.largePhotos
     )
 }
 

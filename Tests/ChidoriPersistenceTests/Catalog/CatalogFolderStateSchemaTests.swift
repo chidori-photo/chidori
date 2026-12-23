@@ -272,6 +272,21 @@ func connectionCheckFindsTheOnlyFileAmongAMillionIDs(id: Int64) throws {
     }, "\(plan)")
 }
 
+/// chidori looks for them every few minutes, and there can be millions of photos
+/// that never get a fingerprint.
+@Test func foldersWithNewPhotosAreFoundWithoutReadingAllPhotos() throws {
+    let database = try makeLibrary()
+    let plan = try database.read { db in
+        try queryPlan(db, CatalogDatabase.unhashedItemsSQL, arguments: [0, 1])
+    }
+    #expect(plan.first == "SCAN folders", "\(plan)")
+    let items = plan.filter { $0.contains("media_items") }
+    #expect(items.count == 1)
+    #expect(items.allSatisfy {
+        $0.hasPrefix("SEARCH") && $0.hasSuffix("idx_media_items_present_name (folder_id=?)")
+    }, "\(plan)")
+}
+
 @Test func newFolderSpellingFindsTheFoldersBelowThroughAnIndex() throws {
     let database = try makeLibrary()
     let plan = try database.read { db in

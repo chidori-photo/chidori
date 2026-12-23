@@ -23,6 +23,7 @@ let package = Package(
         .executable(name: "ProgressBench", targets: ["ProgressBench"]),
         .executable(name: "LoadedItemsBench", targets: ["LoadedItemsBench"]),
         .executable(name: "ShuffleSessionBench", targets: ["ShuffleSessionBench"]),
+        .executable(name: "LargePhotoBench", targets: ["LargePhotoBench"]),
     ],
     dependencies: [
         // SQLite catalog wrapper; approved for the M1 schema and catalog store.
@@ -125,11 +126,19 @@ let package = Package(
             ],
             path: "Benchmarks/ShuffleSessionBench"
         ),
+        // Standalone benchmark of reading and decoding large photos (#207); not
+        // imported by production modules.
+        .executableTarget(
+            name: "LargePhotoBench",
+            dependencies: ["ChidoriServices", "ChidoriImaging"],
+            path: "Benchmarks/LargePhotoBench"
+        ),
         .testTarget(name: "ChidoriDomainTests", dependencies: ["ChidoriDomain"]),
         .testTarget(
             name: "ChidoriServicesTests",
             dependencies: [
                 "ChidoriDomain", "ChidoriServices", "ChidoriPersistence", "ChidoriFileSystem",
+                "ChidoriImaging",
             ]
         ),
         .testTarget(

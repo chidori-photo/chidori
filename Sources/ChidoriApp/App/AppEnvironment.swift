@@ -116,8 +116,15 @@ struct AppEnvironment: Sendable {
     let resolveMediaItemAction: ResolveMediaItemAction
     let mediaItemActionPerformer: any MediaItemActionPerforming
     let indexer: CatalogIndexer
+    /// The clock the indexer saves times with.
+    var clock: any CatalogClock = SystemCatalogClock()
     let thumbnailService: ThumbnailService
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
+    /// Loads the photos for Loupe view.
+    let largePhotos: LargePhotos
+    /// Frees large photos when memory runs short. Nothing calls it, but it works
+    /// only as long as something holds it. Nil in previews.
+    var memoryPressureObserver: (any Sendable)?
     /// Nil in a development build, which never backs up its catalog. A `var`, so
     /// that tests can replace it in a copy.
     var catalogBackups: CatalogBackups?
@@ -148,6 +155,11 @@ struct AppEnvironment: Sendable {
         thumbnailSpec: ThumbnailSpec = .current,
         thumbnailMaxConcurrentGenerations: Int = AppCacheLocation.defaultThumbnailConcurrency,
         thumbnailAccessBatchSize: Int = 32,
+        largePhotoLoader: any LargePhotoLoader = ImageIOLargePhotoLoader(),
+        largePhotoReader: NASReader = AppEnvironment.makeLargePhotoReader(),
+        observeMemoryPressure: (@escaping @Sendable () -> Void) -> any Sendable = {
+            MemoryPressureObserver(onPressure: $0)
+        },
         folderPageSize: Int = 512,
         mediaItemFileProbe: any MediaItemFileProbing = LocalMediaItemFileProbe(),
         mediaItemActionPerformer: any MediaItemActionPerforming = SystemMediaItemActionPerformer(),
@@ -216,6 +228,13 @@ struct AppEnvironment: Sendable {
             maxConcurrentGenerations: thumbnailMaxConcurrentGenerations,
             accessBatchSize: thumbnailAccessBatchSize
         )
+        let largePhotos = LargePhotos(
+            store: database,
+            connection: connection,
+            loader: largePhotoLoader,
+            reader: largePhotoReader,
+            randomSeed: randomSeed
+        )
         return AppEnvironment(
             catalogStore: database,
             folderLocationResolver: folderLocationResolver,
@@ -249,11 +268,18 @@ struct AppEnvironment: Sendable {
             ),
             mediaItemActionPerformer: mediaItemActionPerformer,
             indexer: indexer,
+            clock: clock,
             thumbnailService: thumbnailService,
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
                 store: database,
                 mountResolver: mountResolver
             ),
+            largePhotos: largePhotos,
+            // `weak`, because macOS lets go of this closure some time after the
+            // observer is gone. The catalog would stay open until then.
+            memoryPressureObserver: observeMemoryPressure { [weak largePhotos] in
+                Task { await largePhotos?.freeMemory() }
+            },
             catalogBackups: backsUpCatalog
                 ? CatalogBackups(
                     store: database,
@@ -275,6 +301,16 @@ struct AppEnvironment: Sendable {
     /// for thumbnails, and still let the user go on while one is slow.
     static func makeFolderTreeReader() -> NASReader {
         NASReader(maxReads: 4, maxThreads: 16)
+    }
+
+    /// The reader for Loupe view, which waits for one photo at a time.
+    ///
+    /// A share of its own means that neither indexing nor a stalled thumbnail holds
+    /// up a large photo. The spare threads let the next photo start while reads of
+    /// earlier ones are still blocked. There are few, so that holding an arrow key
+    /// can't pile up reads: once all are blocked, only the newest photo waits.
+    static func makeLargePhotoReader() -> NASReader {
+        NASReader(maxReads: 1, maxThreads: 4)
     }
 
     /// The number of the newest catalog change this build knows, for the About

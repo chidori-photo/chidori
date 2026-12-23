@@ -33,11 +33,10 @@ A fix or feature belongs here only if that goal needs it. Everything else waits,
 
 Small milestones, each of which ends in something the user can do. Their issues are in [GitHub's milestones](https://github.com/chidori-photo/chidori/milestones), and [Up next](https://github.com/chidori-photo/chidori/issues/243) has the order of work.
 
-**Built so far:** the catalog, indexing by groups of folders, checks for changes that recognize moved photos, thumbnails, the grid, the filmstrip and the folder tree, sorting and shuffling, color labels, Quick Look, daily catalog backups, releases, and the Liquid Glass window. Until 2026-12-23 the plan had the milestones M0 to M5, which older documents still name. M0 to M3 is what is built; what was left of M1 to M5 is below. Benchmarks are in [docs/benchmarks/](benchmarks/).
+**Built so far:** the catalog, indexing by groups of folders, daily checks for changes that recognize moved photos and also come due while chidori is closed, thumbnails, the grid, the filmstrip and the folder tree, sorting and shuffling, color labels, Quick Look, daily catalog backups, releases, and the Liquid Glass window. Until 2026-12-23 the plan had the milestones M0 to M5, which older documents still name. M0 to M3 is what is built; what was left of M1 to M5 is below. Benchmarks are in [docs/benchmarks/](benchmarks/).
 
 ### 1. First real group
 - Index one group of about 50,000 photos, including one of the largest folders, and use it ([#125](https://github.com/chidori-photo/chidori/issues/125)). Whatever bothers there moves up.
-- Checks for changes also come due while chidori is closed ([#111](https://github.com/chidori-photo/chidori/issues/111)), because keywords can only follow a move that a check has prepared for.
 - **Exit:** the group is completely indexed, survived an interruption, and is browsed. A labeled photo that moves to another folder keeps its label.
 
 ### 2. Keywords
@@ -141,11 +140,12 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 - Moves and renames limited to the same volume.
 - No offline browsing.
 - After the roadmap review of 2026-12-22: the library holds phone photos for personal use, so there is no reject flag, RAW support, keyword import, export of catalog data, or editing beyond rotate, flip and crop.
-- Grid and Loupe view as in Lightroom Classic, without Compare and Survey. Space opens Quick Look in the grid and zooms in Loupe view.
+- Grid and Loupe view as in Lightroom Classic, without Compare and Survey. The keys are Lightroom's too, and Loupe view replaces Quick Look ([DESIGN.md](../DESIGN.md#keyboard)).
 - Media types, supported formats and unsupported-file behavior: [decision 0001](decisions/0001-media-handling.md).
 - Video metadata and poster frames: ffprobe/ffmpeg ([decision 0002](decisions/0002-video-metadata-backend.md)).
 - Single root folder: [decision 0003](decisions/0003-single-root-folder.md).
 - Ratings, color labels and keyword identity: [decision 0004](decisions/0004-labels-ratings-keywords.md).
+- How nested keywords are stored, follow their photos and can be undone: [decision 0021](decisions/0021-keywords-in-the-catalog.md). Only photos and videos have keywords, not folders.
 - Catalog backups: destination [decision 0005](decisions/0005-backup-destination.md), schedule and retention [decision 0014](decisions/0014-backup-schedule-and-retention.md).
 - SMB volume identity: [decision 0013](decisions/0013-volume-identity-on-smb.md).
 - NAS connection checks and time limits: [decision 0016](decisions/0016-nas-connection-checks.md).

@@ -124,7 +124,9 @@ struct LibraryMessages: View {
         }
         if let error = model.rescanError,
            !(error == .volumeUnavailable && volume == .unavailable) {
-            LibraryMessage(text: error.userMessage)
+            LibraryMessage(text: error.userMessage) {
+                dismissButton("Dismiss Check Message") { model.dismissRescanError() }
+            }
         }
         if let error = model.backupFolderError {
             LibraryMessage(text: error.userMessage) {

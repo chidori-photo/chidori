@@ -1,0 +1,246 @@
+# 0021: Keywords in the catalog
+
+- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Not built yet.
+- **Date:** 2026-12-23
+- **Decides:** how nested keywords are stored, which photo has them after every kind of change on the NAS, and what undo needs ([#246](https://github.com/chidori-photo/chidori/issues/246); domain invariants D10, D11 and D17).
+
+## Context
+
+Keywords are the user's most important data. They are added by hand and exist only in the catalog. Names and identity are settled in [decision 0004](0004-labels-ratings-keywords.md), comparing names in [0007](0007-path-and-keyword-normalization.md), and moved and replaced photos in [0017](0017-folder-states-and-missing-files.md).
+
+**A keyword on the wrong photo is worse than one that waits.** When nobody can tell which photo a file is, its keywords stay with a missing item, where they can still be found.
+
+**Decided by the maintainer** on 2026-12-23:
+
+- Only photos and videos have keywords, never folders.
+- Deleting a keyword also deletes those inside it, after a message with the number of keywords and photos. Undo restores them all.
+- Undo restores what it can. It leaves out photos whose file has changed since, and says how many.
+- Undo ends when chidori quits.
+- A typed name that exists in exactly one place means that keyword.
+- `,` `;` `<` and `>` can't be part of a name. Every other character can, `|` and `/` included.
+- Photo files are never edited, and there are no sidecar files. So other content under the same name is another photo.
+
+## Decision
+
+### 1. Storage
+
+| Table | Holds |
+|---|---|
+| `keywords` | Each keyword with its parent, its name, and the name for comparing |
+| `media_item_keywords` | Which item has which keyword |
+
+The statements are in section 8.
+
+- **A parent column, not a closure table.** Finding the nested keywords takes 0.08 ms instead of 0.02 ms, which nobody notices, and there is no second table that could contradict the first.
+- **Applying a nested keyword stores only that keyword.** "Rome" in "Italy" isn't also stored as "Italy". A search for Italy looks for Italy and everything nested in it. So moving a keyword later changes no photo. If the user gives a photo Italy as well, both are stored, and removing Rome leaves Italy.
+- **SQLite refuses to delete an item or a keyword that is still linked** (`RESTRICT`). A match that removes an item has to move its keywords first, or it fails as a whole. No cascade can drop them silently.
+- **Which photos in a folder have it,** with or without its subfolders: look at each photo's own keywords.
+
+```sql
+WITH RECURSIVE
+    inside(folder_id) AS (…),  -- as in CatalogDatabase+Shuffle.swift
+    wanted(id) AS (            -- the keyword and everything nested in it
+        SELECT :keyword
+        UNION SELECT keywords.id FROM wanted JOIN keywords ON keywords.parent_id = wanted.id
+    )
+SELECT items.id
+FROM inside CROSS JOIN media_items AS items ON items.folder_id = inside.folder_id
+WHERE EXISTS (
+    SELECT 1 FROM media_item_keywords AS links
+    WHERE links.item_id = items.id AND +links.keyword_id IN (SELECT id FROM wanted)
+)
+```
+
+- **In the whole library:** start from the keywords, because no folder has to be compared. A rare keyword is found at once.
+
+```sql
+WITH RECURSIVE wanted(id) AS (…)  -- as above
+SELECT DISTINCT links.item_id
+FROM wanted CROSS JOIN media_item_keywords AS links ON links.keyword_id = wanted.id
+```
+
+The `+` matters. It keeps SQLite from looking up every nested keyword for every photo, which took 115 ms instead of 2 ms for 10,000 photos. The review suggested `CROSS JOIN wanted` instead. That took 31 ms with 151 nested keywords, because it compares each link with all of them. `ANALYZE` changed neither.
+
+**Measured** on 2026-12-23 on the Mac's SSD: a made-up catalog 4 with 3,500,000 photos in 3,897 folders, plus 2,000 keywords in 6 levels and 5,000,000 links. The most used keyword had 503,648 links, and the largest branch 151 keywords with 686,262. SQLite 3.55 with foreign keys and `synchronous = FULL`, called from a Python script, so without the app's own work. The files were in memory, and the Mac was busy. The links had one more small column then, which this version doesn't need.
+
+| | Median |
+|---|---:|
+| Photos in the largest branch: folder of 10,000 | 2 ms |
+| … folder with subfolders, 20,000 | 4 ms |
+| … group of 100,000 | 22 ms |
+| … whole library, 608,822 found | 0.2 s |
+| A keyword with 292 photos in the whole library | 0.05 ms |
+| Add a keyword to 10,000 photos, each compared first: one folder / all over the library | 17 / 147 ms |
+| Remove it again | 5 / 117 ms |
+| Load all 2,000 keywords for autocomplete | 0.5 ms |
+| Keywords of 10,000 selected photos, with how many have each: one folder / all over | 3 / 11 ms |
+| Count the photos of the largest branch, each once | 0.13 s |
+| Delete the keyword with 503,648 links | 0.4 s |
+| Put it back with its links | 1.0 s |
+| Size of the catalog: before / after | 1,063 / 1,193 MB |
+
+Browsing goes on during all of these, because the catalog has a write-ahead log. Autocomplete searches the loaded keywords in memory and never asks the catalog.
+
+### 2. Which photo has them after a change
+
+**An item keeps its keywords, because it always stands for the same photo.** They hang on its ID, so nothing is copied when it follows its photo. [Decision 0017, section 8](0017-folder-states-and-missing-files.md#8-an-item-stands-for-one-photo) has the rules, the reasons why there are no exceptions, and what is built first. They are the same for labels and keywords:
+
+| What happened | Afterwards |
+|---|---|
+| **Moved or renamed**, also with its folder | The missing item takes over the new place with its keywords |
+| … and the new item there already got some | It has both. They were given to the same content, and one can't contradict the other |
+| … but the two have different labels | Nothing is matched. Both items keep what they have |
+| **Copied** | The original keeps them. The copy is a photo of its own, without keywords |
+| **Replaced under the same name** | The item goes missing with its keywords. The photo that is there now has none |
+| **Missing**, or its folder is missing or was removed | The item keeps them. Nothing is deleted |
+| **Only its time changed** | The same item. Its fingerprint shows that it is the same photo |
+| **Back in its place**, same size and time | The same item, with the same keywords. What was given to the photo that was there meanwhile goes missing with that one |
+| **Back or found elsewhere**, same content | The next scheduled rescan brings the item back, if it has a fingerprint |
+| **Several new copies or several missing items** with the same content, or no fingerprint | Nothing is matched. The missing item keeps its keywords |
+
+**The guard is the one for labels.** A change names each photo with its ID, folder, name, size and modification time as the window showed them. The catalog compares all of them (`isStillInPlace`) and writes in the same transaction. If one has changed, nothing is written, and the window reloads. A missing item can get keywords like any other, because it still stands for its photo. For selected photos that the window hasn't loaded, as after ⌘A, these details are read when they are selected and kept until the change. They must not be read again right before it, or the comparison would prove nothing.
+
+**Tested with a model** that uses the real schema: 3,000 random libraries with 60 steps each, and 32,000 more. Photos are moved, copied, replaced, rewritten, half copied, put back under their old names and given other times. Inboxes are refilled. The user adds and removes keywords and labels from a window that can be out of date, deletes keywords and undoes, also between the writes of a rescan. chidori quits between two writes, and files change while they are being read. After every write, **each keyword was on exactly the content it was given to**, and none was lost. In the 3,000, 12,149 items went missing because their file was replaced, and 5,193 followed a move. After two complete rescans, 91 % of the keywords whose photo was in exactly one place were on it. The others waited on a missing item: there had been several copies, two labels, or no fingerprint yet. These steps are far harsher than real use, so the share says nothing about a real library.
+
+28 written sequences passed as well, among them those of the review. So did quitting after each of their 164 writes. Then each rule was removed once:
+
+| Rule removed | Result |
+|---|---|
+| A replaced item with keywords goes missing | Wrong photo in 2,905 of 3,000 libraries |
+| It keeps its own size, time and fingerprint | Wrong photo in 2,900 |
+| It only comes back for the same size and time | Wrong photo in 2,448 |
+| A change is compared with what the window showed | Wrong photo in 824 |
+| The catalog looks at the keywords when it saves the file | Wrong photo in 353 |
+| Size and time are compared after hashing | Wrong photo in 103 |
+| A changed file has no fingerprint until it is read again | Wrong photo in 91 |
+| A new item hands over its keywords before it is removed | Lost in 284, or refused by SQLite if only the order is wrong |
+| Two different labels are never matched | A label lost in 30 |
+| Only one missing and one new item match; wait for files not hashed yet | No wrong photo. chidori would choose between copies, which is the user's to decide |
+| Present items are looked up first; wait if that fails; an item with a new file is compared again; a missing item with keywords counts even if it was never compared | No wrong photo. Moves are missed, each shown by a written sequence |
+
+The model isn't the real indexer, so it doesn't replace the tests in section 7.
+
+### 3. Ratings
+
+Not in this migration. A rating is one column of `media_items`, which a later migration adds within seconds. Preparing it would mean deciding now about its index and its default, for something that comes after the MVP. [#252](https://github.com/chidori-photo/chidori/issues/252) follows the same rule: an item with a rating goes missing with it when its photo is replaced.
+
+### 4. Undo
+
+The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
+
+- **For keywords on photos:** the ID, size and modification time of each photo that changed, and which keywords it got or lost. Photos on which the change did nothing aren't in it, so undoing "add Rome" doesn't take Rome from those that had it before.
+- **For labels:** the same, with the label before.
+- **For a rename:** the old name. If another keyword has that name by now, the rename stays, and chidori says so.
+- **For a new keyword:** the keyword itself. Undo removes it unless something still uses it.
+- **For a deleted keyword:** its row and its links, nested keywords included, each with the size and time of the photo. The most used one took 0.3 s to read and needs about 12 MB.
+
+**If a photo has changed since,** undo leaves it out, restores the others in one transaction and says how many it left out. It compares ID, size and time, but not the place, so photos that were moved or are missing get their keywords back. A new item that a match removed is left out too.
+
+**A deleted keyword comes back with its old ID.** SQLite never gives an ID out again (`AUTOINCREMENT`), so it is free, and earlier steps that name it still work. If its name is taken by now under the same parent, its links go to the keyword that has the name, and from then on the history uses that one. The same goes for each keyword nested in it.
+
+**Redo** follows the same rules. Every undo records what it changed as a step of its own, so redo takes back exactly that, also if links went to another keyword.
+
+### 5. Names
+
+- Spaces at the ends are removed, and any other run of spaces, tabs or line breaks becomes one space. Nothing left means no keyword.
+- **`,` and `;` separate keywords, `>` nests them while typing:** `Italy > Rome` means Rome inside Italy, and `Italy > Rome, Family` is two keywords. `<` has no meaning, but isn't allowed in names either, so that it can get one later. That also holds when renaming.
+- **Every other character is ordinary,** `|` and `/` included. `|` has no meaning while typing, unlike in Lightroom.
+- An empty part, as in `Italy >`, creates nothing and says so. In a list, empty parts are skipped.
+- The spelling is kept as typed, in NFC. Names are compared as `CanonicalText.folded` does for paths, so "rome" finds "Rome" and changes nothing about it. Accents count: "Café" and "Cafe" are two keywords. Suggestions ignore them, so that typing "cafe" offers "Café".
+- **Typing a name that exists in exactly one place** uses that keyword, wherever it is nested. A new one with the same name elsewhere is an entry of its own in the list. If several have the name, the user picks one from the list, which shows where each belongs. If none has, a new one is created at the top. The first part of a path is found in the same way, and each further part only directly inside the one before.
+- **Renaming into a name that exists under the same parent** is refused and changes nothing. Merging comes in v0.2. Changing only the case is a normal rename.
+- A new keyword and its links are written in one transaction. If the photos are refused, no keyword is left over.
+
+The domain type `KeywordName` enforces this, and `KeywordTree` the uniqueness. In SQLite, only the uniqueness and empty names are checked again.
+
+### 6. Grid, large view and deleting
+
+- **In the grid a keyword goes to the whole selection, in the large view only to the photo shown,** even if more are selected. For the catalog, both are the same call with one or more photos. This keeps a keyword off photos the user can't see.
+- **The panel** shows how many of the selected photos have each keyword. It shows the parents as part of the name, not as keywords of their own.
+- **Deleting a keyword** also deletes those nested in it, and says first how many keywords and photos that affects, missing photos included. The photos then no longer have its parents either, because those were only implied.
+
+### 7. Tests
+
+`RandomLabelSafetyTests` stays one test, with labels and keywords in the same library.
+
+- **The user** also adds and removes one of three keywords, on one to three photos the window shows, and undoes earlier steps. A refused change must leave everything as it was.
+- **After every step,** the keywords in the catalog are exactly those the user gave, each on the content it was given to. The test knows the content from the size and time it wrote each file with, and doesn't ask the catalog. There are no exceptions to this.
+- It counts combined keywords, replaced photos, refused matches and undone steps, and fails if there were hardly any.
+
+Next to it, plain tests for what random steps rarely reach. Removing any rule of [0017, section 8](0017-folder-states-and-missing-files.md#8-an-item-stands-for-one-photo) by hand must make the random test or one of these fail:
+
+- each row of the table in section 2;
+- a refilled inbox: three photos follow under the same name and none has the first one's keywords;
+- a new item with a keyword and a label that a match removes, and one whose label doesn't allow the match: the rescan finishes, and the next one doesn't compare it again;
+- undoing a deletion after its name was taken, and after one of its photos was replaced;
+- `RESTRICT` stops a match that forgot the keywords;
+- `KeywordName` accepts `|` and `/`, and refuses `,` `;` `<` and `>`.
+
+### 8. The migration
+
+`v6_keywords`, after `v5_one_photo_per_item` of decision 0017, or the next free numbers. It adds two tables and a trigger against cycles, and changes no row.
+
+```sql
+CREATE TABLE keywords (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    parent_id INTEGER REFERENCES keywords(id) ON DELETE RESTRICT,
+    name TEXT NOT NULL CHECK (length(name) > 0),
+    canonical_name TEXT NOT NULL CHECK (length(canonical_name) > 0),
+    CHECK (parent_id IS NULL OR parent_id <> id)
+) STRICT;
+
+-- Two indexes, because NULL never equals NULL in a unique index.
+CREATE UNIQUE INDEX idx_keywords_nested_name
+    ON keywords (parent_id, canonical_name) WHERE parent_id IS NOT NULL;
+CREATE UNIQUE INDEX idx_keywords_top_level_name
+    ON keywords (canonical_name) WHERE parent_id IS NULL;
+
+-- Follows the parents of the new parent upward. The keyword mustn't be among them.
+CREATE TRIGGER prevent_keyword_cycle
+BEFORE UPDATE OF parent_id ON keywords
+WHEN NEW.parent_id IS NOT NULL
+BEGIN
+    SELECT RAISE(ABORT, 'a keyword cannot be inside itself')
+    WHERE NEW.id IN (
+        WITH RECURSIVE above(id) AS (
+            SELECT NEW.parent_id
+            UNION
+            SELECT keywords.parent_id FROM above JOIN keywords ON keywords.id = above.id
+            WHERE keywords.parent_id IS NOT NULL
+        )
+        SELECT id FROM above
+    );
+END;
+
+CREATE TABLE media_item_keywords (
+    item_id INTEGER NOT NULL REFERENCES media_items(id) ON DELETE RESTRICT,
+    keyword_id INTEGER NOT NULL REFERENCES keywords(id) ON DELETE RESTRICT,
+    PRIMARY KEY (item_id, keyword_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX idx_media_item_keywords_keyword
+    ON media_item_keywords (keyword_id, item_id);
+```
+
+As decision 0018 asks, it comes with the recorded catalog 6 and a test that upgrades the one before it with labels, missing items and an unfinished job.
+
+**Tried** on the recorded catalog 4 after the migration of decision 0017: every row stayed the same, and `integrity_check` and `foreign_key_check` found nothing. SQLite refused cycles, equal names under one parent, and deleting anything still linked. With 3.5 million photos it took 0.1 s.
+
+- **Backups** need no change. They copy the whole catalog, so keywords are in them, on the NAS and in iCloud Drive. 5,000,000 links add 130 MB. Checking the 1.2 GB copy took 2.7 s. After quitting, a deleted keyword is only in a backup, for as long as the five newest reach back.
+- **The shuffle** needs no change. Its index stays, and keywords aren't a grouping criterion yet; [decision 0019](0019-shuffle-strategies.md) already says how overlapping groups would work. A filter hides photos in the finished order, so clearing it brings the same order back.
+- **Invariants:** D10 has no closure table and a trigger against cycles, D11 no links to folders, and D17 covers keywords.
+
+## What this gives up
+
+- **A keyword is only safe from moves once its photo has a fingerprint,** as with labels. Photos get it in the background right after they are given a keyword. If the photo is moved, replaced or touched before that, its keywords stay with a missing item until v0.3 can relink it.
+- **A photo that other software rewrites** goes missing with its keywords, and so does one that got them while it was still being copied ([0017, section 8](0017-folder-states-and-missing-files.md#no-exceptions)).
+- **A photo that was moved and also changed** isn't recognized.
+
+## Rejected
+
+- **A JSON array of keyword IDs in each item.** SQLite can't index what is inside it, so every search would read all items, and it can't refuse to delete a keyword that is still used. Two tables and an index do both.
+- **A closure table,** as planned until now. See section 1.
+- **Storing the parents with each photo.** More rows, and every move of a keyword would have to repair them.
+- **Letting a new photo inherit the keywords of the one it replaced,** as an earlier version of this decision did in case only a date was corrected. It needed a third table, two more columns and rules for the second replacement, all for something the maintainer never does.
+- **Keywords for folders.** To the user, a keyword on a folder would mean its photos, which can be selected with subfolders and get it directly. Otherwise every search would have to look in two places, and new photos in the folder would get keywords nobody gave them.
+- **Marking deleted keywords instead of deleting them.** Every query would have to leave them out, to protect against something that undo and backups cover.
+- **Saving the undo history.** After a restart, few photos would be known to be unchanged, and nobody expects ⌘Z to reach back to yesterday.

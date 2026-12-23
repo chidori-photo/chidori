@@ -80,6 +80,10 @@ bench-m2:
 bench-index-read:
     @{{slot}} --all 3600 swift run -c release --force-resolved-versions IndexReadBench
 
+# Time decoding photos with 12 and 48 megapixels, and compare ways of reading them (release; synthetic).
+bench-large-photos:
+    @{{slot}} --all 3600 swift run -c release --force-resolved-versions LargePhotoBench
+
 # Time the shuffle strategies with up to 1,000,000 photos (release; synthetic).
 bench-shuffle:
     @{{slot}} --all 3600 swift run -c release --force-resolved-versions ShuffleBench
