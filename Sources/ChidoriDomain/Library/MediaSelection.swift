@@ -85,6 +85,13 @@ public struct MediaSelection: Equatable, Sendable {
         activeID = [activeID, candidate].compactMap { $0 }.first(where: contains) ?? first
     }
 
+    /// Not built yet.
+    public func neighbors(
+        in order: [Int64], withinSelection: Bool
+    ) -> (next: Int64?, previous: Int64?) {
+        (nil, nil)
+    }
+
     /// Lets the next range start anew, because the items have another order now.
     public mutating func endRange() {
         rangeEndID = nil

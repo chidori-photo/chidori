@@ -156,6 +156,8 @@ public final class AppModel {
     var mediaActionErrorSequence = 0
     var isPerformingMediaItemAction = false
     var gridScrollRestore: BrowserScrollRestore?
+    /// Set while the active photo is shown large in place of the grid.
+    var loupe: LoupeState?
     var filmstripScrollRestore: BrowserScrollRestore?
 
     // Observable state and dependencies are internal so the focused AppModel

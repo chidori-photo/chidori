@@ -85,7 +85,7 @@ final class HostedApp {
     }
 
     /// Fills the open folder with this many photos.
-    func showPhotos(_ count: Int) async throws {
+    func showPhotos(_ count: Int, metadata: TechnicalMetadata? = nil) async throws {
         let contents = try #require(model.folderContents)
         let photo = try #require(contents.items.first { $0.kind == .photo && !$0.isMissing })
         let photos = try (1...count).map { number in
@@ -95,7 +95,7 @@ final class HostedApp {
                 folderID: photo.folderID,
                 kind: .photo,
                 path: try RelativePath("\(contents.folder.path.displayPath)/photo-\(number).jpg"),
-                metadata: photo.metadata,
+                metadata: metadata ?? photo.metadata,
                 fileSize: 1,
                 modifiedAt: 1,
                 dateAdded: 1,
@@ -161,7 +161,9 @@ final class HostedApp {
     }
 
     /// Clicks on a photo as the mouse does, or on the space beside the photos.
-    func click(_ index: Int?, in view: NSCollectionView, _ modifiers: NSEvent.ModifierFlags = []) async throws {
+    func click(
+        _ index: Int?, in view: NSCollectionView, _ modifiers: NSEvent.ModifierFlags = [], clickCount: Int = 1
+    ) async throws {
         let point: NSPoint
         if let index {
             let cell = try cellFrame(ofItem: index, in: view)
@@ -175,7 +177,7 @@ final class HostedApp {
         }
         let event = try #require(NSEvent.mouseEvent(
             with: .leftMouseDown, location: point, modifierFlags: modifiers, timestamp: 0,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clickCount, pressure: 1))
         // A window that isn't in front would take the click only to come to the front,
         // so the view under the mouse gets it directly.
         let content = try #require(window.contentView)
@@ -197,7 +199,7 @@ final class HostedApp {
     }
 
     enum Key {
-        case left, right, down, up, escape
+        case left, right, down, up, escape, returnKey, space
 
         var code: UInt16 {
             switch self {
@@ -206,6 +208,8 @@ final class HostedApp {
             case .down: 125
             case .up: 126
             case .escape: 53
+            case .returnKey: 36
+            case .space: 49
             }
         }
 
@@ -216,12 +220,16 @@ final class HostedApp {
             case .down: NSDownArrowFunctionKey
             case .up: NSUpArrowFunctionKey
             case .escape: 0x1b
+            case .returnKey: 0x0d
+            case .space: 0x20
             }
             return UnicodeScalar(scalar).map { String(Character($0)) } ?? ""
         }
 
         /// macOS sets these for the arrow keys.
-        var flags: NSEvent.ModifierFlags { self == .escape ? [] : [.numericPad, .function] }
+        var flags: NSEvent.ModifierFlags {
+            [.left, .right, .down, .up].contains(self) ? [.numericPad, .function] : []
+        }
     }
 
     /// The whole grid, including what scrolls under the toolbars.
