@@ -25,7 +25,8 @@ This never relaxes the invariants, the protection of originals or the accessibil
 
 | File | Read it |
 |---|---|
-| [docs/ROADMAP.md](docs/ROADMAP.md) | For status, order of work and the decision log. New ideas go to "Later" |
+| [Up next, issue #243](https://github.com/chidori-photo/chidori/issues/243) | Before starting work: what is in progress and what comes next |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | For milestones, their status and the decision log. New ideas go to "Later" |
 | [PRODUCT.md](PRODUCT.md) | Before changing what chidori does: purpose, boundaries, accessibility floor, tone |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Before changing code: module map, source layout, dependency rules, glossary, invariants S1–S8 and D1–D19 |
 | [docs/SWIFT-GUIDE.md](docs/SWIFT-GUIDE.md) | Before writing Swift |
@@ -63,6 +64,8 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 - At most 6 subagents per session, better 4, their own included; on battery 2 and no benchmarks. Keep 50 GB of disk free.
 
 ## How to work
+
+**Take work from [Up next](https://github.com/chidori-photo/chidori/issues/243)** and follow the rules at its top: move the entry to "In progress" with your branch before you start, and remove it after the merge. The order is the maintainer's. Subagents leave this to whoever started them.
 
 1. **Scenario first.** A user-visible behavior starts as Given/When/Then in `features/<area>/*.feature`, in the glossary's words. Say what the user sees ("my selection stays"), not how the code does it. New terms go into the glossary first.
 2. **Failing test next.** No behavior without a test that requires it; a bug fix starts with a test that reproduces the bug.
