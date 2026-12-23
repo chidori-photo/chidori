@@ -155,8 +155,14 @@ public final class AppModel {
     var gridScrollRestore: BrowserScrollRestore?
     /// Set while the active photo is shown large in place of the grid.
     var loupe: LoupeState?
-    /// Whether Loupe view enlarges photos that are smaller than the view.
-    var enlargesSmallPhotos = false
+    /// Whether Loupe view enlarges photos that are smaller than the view. It does unless
+    /// the user turns that off, as Fit does in Lightroom Classic and Apple Photos.
+    var enlargesSmallPhotos: Bool {
+        didSet {
+            loupeDefaults?.set(enlargesSmallPhotos, forKey: Self.enlargesSmallPhotosKey)
+        }
+    }
+    private static let enlargesSmallPhotosKey = "enlargesSmallPhotos"
     var filmstripScrollRestore: BrowserScrollRestore?
 
     // Observable state and dependencies are internal so the focused AppModel
@@ -339,6 +345,8 @@ public final class AppModel {
         self.shuffleSettings = shuffleSettingsStore.loadSettings()
         self.shufflePresets = shuffleSettingsStore.loadPresets()
         self.loupeDefaults = loupeDefaults
+        // Not `bool(forKey:)`, which is false for a setting that was never saved.
+        self.enlargesSmallPhotos = loupeDefaults?.object(forKey: Self.enlargesSmallPhotosKey) as? Bool ?? true
         let resolvedBrowserStateStore = browserStateStore ?? BrowserStateStore.ephemeral()
         self.browserStateStore = resolvedBrowserStateStore
         self.browserStateWriter = BrowserStateWriter(store: resolvedBrowserStateStore)

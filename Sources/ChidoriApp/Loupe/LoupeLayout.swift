@@ -42,8 +42,7 @@ enum LoupeLayout {
         guard !isZoomed else {
             return CGSize(width: width, height: height)
         }
-        // Never enlarged.
-        let factor = min(1, area.width / width, area.height / height)
+        let factor = min(enlarges ? .infinity : 1, area.width / width, area.height / height)
         let fitted = CGSize(width: width * factor, height: height * factor)
         if let loaded {
             let own = CGSize(width: CGFloat(loaded.width) / scale, height: CGFloat(loaded.height) / scale)

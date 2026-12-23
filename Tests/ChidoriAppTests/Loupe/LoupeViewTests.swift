@@ -271,7 +271,8 @@ extension WindowTests {
         let gate = AppTestGate()
         defer { gate.open() }
         loader.block(with: gate)
-        let app = try await openApp(loader)
+        // Smaller than the photo at any resolution, so the photo isn't enlarged.
+        let app = try await openApp(loader, size: NSSize(width: 760, height: 700))
         defer { app.close() }
         for number in 1...3 {
             app.model.thumbnailStates[Int64(10_000 + number)] = .loaded(PreviewFixtures.thumbnailData(seed: 1))
@@ -333,31 +334,32 @@ extension WindowTests {
         }
     }
 
-    @Test func smallPhotosAreEnlargedIfIWantThat() async throws {
+    @Test func smallPhotosAreEnlargedUnlessITurnThatOff() async throws {
         // The photo has room in this window at any resolution.
         let app = try await openApp(size: NSSize(width: 2_600, height: 1_900))
         defer { app.close() }
         try await app.openLoupe(at: 1)
         await waitUntil { app.sharpNumber == 1 }
         await app.settle()
-        let full = NumberedPhotoLoader.fullSize
-        let own = try app.largePhotoFrame()
-        #expect(own.width == CGFloat(full.width) / app.window.backingScaleFactor)
-
-        try await app.choose("Enlarge Small Photos")
-        let area = try #require(app.largePhoto?.enclosingScrollView)
-        await waitUntil { app.largePhoto?.frame.width != own.width }
-        let enlarged = try app.largePhotoFrame()
-        #expect(abs(enlarged.width / area.frame.width - 1) < 0.01 || abs(enlarged.height / area.frame.height - 1) < 0.01)
-        #expect(enlarged.width <= area.frame.width && enlarged.height <= area.frame.height)
+        let photo = try #require(app.largePhoto)
+        let area = try #require(photo.enclosingScrollView).frame.size
+        let enlarged = photo.frame.size
+        let own = CGFloat(NumberedPhotoLoader.fullSize.width) / app.window.backingScaleFactor
+        #expect(enlarged.width > own)
+        #expect(abs(enlarged.width - area.width) < 1 || abs(enlarged.height - area.height) < 1)
+        #expect(enlarged.width <= area.width && enlarged.height <= area.height, "nothing is cut off")
         #expect(abs(enlarged.width / enlarged.height - 4.0 / 3) < 0.001)
+        #expect(photo.cursor == .zoomOut, "100% is smaller")
 
         try await app.press(.space)
-        await waitUntil { app.largePhoto?.frame.width == own.width }
+        await waitUntil { photo.frame.width == own }
         try await app.press(.space)
-        await waitUntil { app.largePhoto?.frame.width == enlarged.width }
+        await waitUntil { photo.frame.size == enlarged }
         try await app.choose("Enlarge Small Photos")
-        await waitUntil { app.largePhoto?.frame.width == own.width }
+        await waitUntil { photo.frame.width == own }
+        #expect(photo.cursor == .zoomIn)
+        try await app.choose("Enlarge Small Photos")
+        await waitUntil { photo.frame.size == enlarged }
     }
 
     @Test func zoomingKeepsWhatIClickedUnderThePointer() async throws {
@@ -591,10 +593,10 @@ extension WindowTests {
     let defaults = try #require(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
     let model = AppModel(loupeDefaults: defaults)
-    #expect(!model.enlargesSmallPhotos)
-    model.enlargesSmallPhotos = true
-    #expect(AppModel(loupeDefaults: defaults).enlargesSmallPhotos)
+    #expect(model.enlargesSmallPhotos)
     model.enlargesSmallPhotos = false
     #expect(!AppModel(loupeDefaults: defaults).enlargesSmallPhotos)
+    model.enlargesSmallPhotos = true
+    #expect(AppModel(loupeDefaults: defaults).enlargesSmallPhotos)
 }
 #endif

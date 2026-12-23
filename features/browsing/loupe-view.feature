@@ -111,10 +111,10 @@ Feature: Loupe view
     Scenario: Enlarging small photos
       Given a photo with fewer pixels than the view has room for
       When I show it in Loupe view
-      Then it has its own size
-      When I choose Enlarge Small Photos in the View menu
       Then it is as large as the view, with the same proportions and nothing cut off
-      And Space or Z still shows it at 100%
+      And Space, Z or a click shows it at 100%, which is smaller, and the pointer says so
+      When I turn off Enlarge Small Photos in the View menu
+      Then it has its own size
       And chidori remembers the choice when I open it again
 
     @ui
