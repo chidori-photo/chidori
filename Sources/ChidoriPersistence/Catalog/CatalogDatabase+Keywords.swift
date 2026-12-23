@@ -65,10 +65,7 @@ extension CatalogDatabase: KeywordCatalog {
                 let id = try Self.findOrCreateKeyword(db, choice, newKeywords: &newKeywords)
                 if !keywordIDs.contains(id) { keywordIDs.append(id) }
             }
-            let photos = try Self.changeLinks(
-                db, of: items, to: keywordIDs,
-                sql: "INSERT INTO media_item_keywords (item_id, keyword_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
-            )
+            let photos = try Self.changeLinks(db, .added, items.map { .init($0, keywordIDs: keywordIDs) })
             return KeywordChange(.added, photos: photos, newKeywords: newKeywords)
         }
     }
@@ -80,9 +77,9 @@ extension CatalogDatabase: KeywordCatalog {
         return try changeKeywords { db in
             let items = try Self.fetchItemsStillInPlace(db, shown)
             try Self.requireKeyword(db, keywordID)
+            let keywordIDs = [keywordID]
             return KeywordChange(.removed, photos: try Self.changeLinks(
-                db, of: items, to: [keywordID],
-                sql: "DELETE FROM media_item_keywords WHERE item_id = ? AND keyword_id = ?"
+                db, .removed, items.map { .init($0, keywordIDs: keywordIDs) }
             ))
         }
     }
@@ -112,21 +109,26 @@ extension CatalogDatabase: KeywordCatalog {
         }
     }
 
-    /// Runs `sql`, which adds or removes one link, for every item and keyword, and
-    /// returns the items for which it did something.
-    private static func changeLinks(
-        _ db: Database, of items: [MediaItem], to keywordIDs: [Int64], sql: String
+    /// Gives each photo its keywords, or takes them away. Returns the photos for which
+    /// that did something, with the keywords that they really got or lost.
+    static func changeLinks(
+        _ db: Database, _ kind: KeywordChange.Kind, _ photos: [KeywordChange.Photo]
     ) throws -> [KeywordChange.Photo] {
-        // Prepared once for thousands of items.
+        let sql = switch kind {
+        case .added: "INSERT INTO media_item_keywords (item_id, keyword_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
+        case .removed: "DELETE FROM media_item_keywords WHERE item_id = ? AND keyword_id = ?"
+        }
+        // Prepared once for thousands of photos.
         let statement = try db.makeStatement(sql: sql)
-        return try items.compactMap { item in
-            let changed = try keywordIDs.filter { keywordID in
-                try statement.execute(arguments: [item.id, keywordID])
+        return try photos.compactMap { photo in
+            let changed = try photo.keywordIDs.filter { keywordID in
+                try statement.execute(arguments: [photo.itemID, keywordID])
                 return db.changesCount > 0
             }
             guard !changed.isEmpty else { return nil }
             return KeywordChange.Photo(
-                itemID: item.id, fileSize: item.fileSize, modifiedAt: item.modifiedAt, keywordIDs: changed
+                itemID: photo.itemID, fileSize: photo.fileSize, modifiedAt: photo.modifiedAt,
+                keywordIDs: changed
             )
         }
     }
@@ -183,5 +185,13 @@ extension CatalogDatabase: KeywordCatalog {
         let keyword = Keyword(id: db.lastInsertedRowID, parentID: parentID, name: name)
         newKeywords.append(keyword)
         return keyword.id
+    }
+}
+
+private extension KeywordChange.Photo {
+    init(_ item: MediaItem, keywordIDs: [Int64]) {
+        self.init(
+            itemID: item.id, fileSize: item.fileSize, modifiedAt: item.modifiedAt, keywordIDs: keywordIDs
+        )
     }
 }

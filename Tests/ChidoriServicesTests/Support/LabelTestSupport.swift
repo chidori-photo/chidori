@@ -9,7 +9,7 @@ extension CatalogWriter where Self: CatalogStore {
         for id in ids where !items.contains(where: { $0.id == id }) {
             throw CatalogError.mediaItemNotFound(id)
         }
-        return try setMediaItemColorLabels(items, label: label)
+        return try setMediaItemColorLabels(items, label: label).items
     }
 
     func setMediaItemColorLabel(itemID: Int64, label: Label?) throws -> MediaItem {

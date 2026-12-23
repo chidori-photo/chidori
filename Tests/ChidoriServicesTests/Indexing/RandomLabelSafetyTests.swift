@@ -1,5 +1,5 @@
 // Covers "Labels and keywords never move to a photo I didn't give them to" in
-// features/indexing/folder-rescan.feature.
+// features/indexing/folder-rescan.feature, and features/labeling/undo.feature.
 import Foundation
 import GRDB
 import Testing
@@ -39,6 +39,30 @@ private final class RandomLibrary: @unchecked Sendable {
         var isReadable = true
     }
 
+    /// What one change did to one photo, as far as the user knows.
+    private struct ChangedPhoto {
+        enum Change {
+            case label(from: Label?, to: Label?)
+            case keyword(String, isAdded: Bool)
+        }
+
+        let itemID: Int64
+        /// The photo that the user saw. Its time says which file it was in.
+        let file: File
+        let change: Change
+    }
+
+    /// One change that the user can undo. The test keeps its own list of them, and works
+    /// out from it what undoing has to do.
+    private struct Step {
+        let photos: [ChangedPhoto]
+        /// Whether the change created the keyword with this name, or deleted it.
+        var created: String?
+        var deleted: String?
+
+        var isEmpty: Bool { photos.isEmpty && created == nil && deleted == nil }
+    }
+
     /// How a rescan or index job ends too early.
     private enum Ending: CaseIterable {
         case stop, disconnect, failedWrite
@@ -53,6 +77,8 @@ private final class RandomLibrary: @unchecked Sendable {
     private var replacementRandom: SplitMix64
     /// The same for what the user does with keywords.
     private var keywordRandom: SplitMix64
+    /// The same for undoing and redoing.
+    private var undoRandom: SplitMix64
     /// The item that got a label or keyword last.
     private var markedID: Int64?
     /// How many photos got a fingerprint right after they got a label or keyword.
@@ -83,6 +109,12 @@ private final class RandomLibrary: @unchecked Sendable {
     /// user set it, fewer once two items turned out to be the same photo.
     private var wishes: [Wish: Int] = [:]
 
+    /// What the app remembers for undo, and what it has to remember. All steps are kept,
+    /// because the limit has a test of its own.
+    private var history = UndoHistory(maxSteps: .max, maxPhotos: .max)
+    private var undoSteps: [Step] = []
+    private var redoSteps: [Step] = []
+
     /// The check of all folders, or what is left of it.
     private var check: ScheduledRescan?
     /// How many times the running action calls back before it is interrupted.
@@ -108,11 +140,21 @@ private final class RandomLibrary: @unchecked Sendable {
     /// How many photos were replaced by one of the same size while a rescan was
     /// about to read them, or was reading them.
     private(set) var replacements = 0
+    /// How many photos got back what they had, by undo and by redo, how many of them
+    /// were missing or in another place by then, and how many were left out.
+    private(set) var undonePhotos = 0
+    private(set) var redonePhotos = 0
+    private(set) var undoneElsewhere = 0
+    private(set) var leftOutPhotos = 0
+    /// How many new keywords an undo deleted, and how many it kept for other photos.
+    private(set) var undoneKeywords = 0
+    private(set) var keptKeywords = 0
 
     init(seed: UInt64) throws {
         random = SplitMix64(seed: seed)
         replacementRandom = SplitMix64(seed: ~seed)
         keywordRandom = SplitMix64(seed: seed &+ 1_000_000)
+        undoRandom = SplitMix64(seed: seed &+ 2_000_000)
         library = try MoveLibrary()
         for folder in folders {
             library.nas.addFolders(spelled(folder))
@@ -128,6 +170,7 @@ private final class RandomLibrary: @unchecked Sendable {
             look()
             if Int.random(in: 0..<3, using: &keywordRandom) == 0 { changeKeyword() }
             if Int.random(in: 0..<2, using: &keywordRandom) == 0 { markFoundPhoto() }
+            if Int.random(in: 0..<6, using: &undoRandom) == 0 { undoAndRedo() }
             if Int.random(in: 0..<3, using: &random) == 0 { window = known }
         }
     }
@@ -403,7 +446,8 @@ private final class RandomLibrary: @unchecked Sendable {
             let label = ([nil] + Label.allCases.prefix(2).map(Optional.some)).randomElement(using: &random)!
             steps.append("label item \(id) at \(shown.path.displayPath), photo \(seen.content): \(label?.rawValue ?? "none")")
             do {
-                _ = try library.catalog.database.setMediaItemColorLabels([shown], label: label)
+                let change = try library.catalog.database.setMediaItemColorLabels([shown], label: label).change
+                history.record(label.map(UndoHistory.Action.setLabel) ?? .removeLabel, .colorLabels(change))
             } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
                 steps.append("  refused")
                 refusals += 1
@@ -417,14 +461,13 @@ private final class RandomLibrary: @unchecked Sendable {
                 problem = "labeling failed: \(error)"
                 return
             }
-            if let old = known[id]?.colorLabel {
-                change(Wish(content: seen.content, mark: .label(old)), by: -1)
-            }
-            if let label {
-                change(Wish(content: seen.content, mark: .label(label)), by: 1)
+            let old = known[id]?.colorLabel
+            if old != label {
+                let photo = ChangedPhoto(itemID: id, file: seen, change: .label(from: old, to: label))
+                remember(Step(photos: [photo]))
+                expect(photo)
             }
             if label != nil { markedID = id }
-            known[id] = known[id]?.withColorLabel(label)
             window[id] = shown.withColorLabel(label)
             look()
         }
@@ -433,6 +476,103 @@ private final class RandomLibrary: @unchecked Sendable {
     private func change(_ wish: Wish, by difference: Int) {
         let count = (wishes[wish] ?? 0) + difference
         wishes[wish] = count > 0 ? count : nil
+    }
+
+    /// Remembers a change of the user's. It ends redo.
+    private func remember(_ step: Step) {
+        guard !step.isEmpty else { return }
+        undoSteps.append(step)
+        redoSteps = []
+    }
+
+    /// Changes what the user wants, and what the last look saw, by one change to one photo.
+    private func expect(_ photo: ChangedPhoto) {
+        let id = photo.itemID
+        let content = photo.file.content
+        switch photo.change {
+        case .label(let old, let new):
+            if let old { change(Wish(content: content, mark: .label(old)), by: -1) }
+            if let new { change(Wish(content: content, mark: .label(new)), by: 1) }
+            known[id] = known[id]?.withColorLabel(new)
+        case .keyword(let name, let isAdded):
+            change(Wish(content: content, mark: .keyword(name)), by: isAdded ? 1 : -1)
+            if isAdded {
+                knownKeywords[id, default: []].insert(name)
+            } else {
+                knownKeywords[id]?.remove(name)
+            }
+        }
+    }
+
+    /// Undoes up to three changes, and usually redoes some of them.
+    private func undoAndRedo() {
+        lock.withLock {
+            for _ in 0..<Int.random(in: 1...3, using: &undoRandom) { takeBack(isRedo: false) }
+            for _ in 0..<Int.random(in: 0...3, using: &undoRandom) { takeBack(isRedo: true) }
+        }
+    }
+
+    /// Undoes or redoes one step, and expects exactly what follows from it: every photo
+    /// that still has its file has what it had before, and all others are left out.
+    private func takeBack(isRedo: Bool) {
+        look()
+        guard problem == nil else { return }
+        let step = isRedo ? redoSteps.popLast() : undoSteps.popLast()
+        steps.append("\(isRedo ? "redo" : "undo") for items \(step?.photos.map(\.itemID) ?? [])")
+        let result: UndoHistory.Result?
+        do {
+            let database = library.catalog.database
+            result = try isRedo ? history.redo(database.undo) : history.undo(database.undo)
+        } catch {
+            problem = "undoing failed: \(error)"
+            return
+        }
+        guard let step, let result else {
+            if step != nil || result != nil { problem = "there was another number of steps to undo" }
+            return
+        }
+        // Each time belongs to one version of a file that the test wrote.
+        let unchanged = step.photos.filter { photo in
+            known[photo.itemID].flatMap(version)?.time == photo.file.time
+        }
+        let restored = unchanged.compactMap { photo -> ChangedPhoto? in
+            let change: ChangedPhoto.Change
+            switch photo.change {
+            case .label(let old, _):
+                let now = known[photo.itemID]?.colorLabel
+                if now == old { return nil }
+                change = .label(from: now, to: old)
+            case .keyword(let name, let wasAdded):
+                if knownKeywords[photo.itemID, default: []].contains(name) != wasAdded { return nil }
+                change = .keyword(name, isAdded: !wasAdded)
+            }
+            return ChangedPhoto(itemID: photo.itemID, file: photo.file, change: change)
+        }
+        restored.forEach(expect)
+        var inverse = Step(photos: restored, created: step.deleted)
+        if let name = step.deleted { createdKeywords.insert(name) }
+        if let name = step.created {
+            if knownKeywords.values.contains(where: { $0.contains(name) }) {
+                keptKeywords += 1
+            } else {
+                createdKeywords.remove(name)
+                inverse.deleted = name
+                undoneKeywords += 1
+            }
+        }
+        if !inverse.isEmpty {
+            if isRedo { undoSteps.append(inverse) } else { redoSteps.append(inverse) }
+        }
+        let leftOut = step.photos.count - unchanged.count
+        if result.undone.leftOutCount != leftOut || result.undone.change.itemIDs != restored.map(\.itemID) {
+            problem = "undoing says that it did something else: \(result), \(leftOut) left out, \(restored)"
+        }
+        leftOutPhotos += leftOut
+        if isRedo { redonePhotos += restored.count } else { undonePhotos += restored.count }
+        undoneElsewhere += restored.count { photo in
+            known[photo.itemID].map { $0.isMissing || files[place($0)]?.time != photo.file.time } ?? false
+        }
+        look()
     }
 
     /// Marks a photo that was found again but not yet matched with its missing item, if
@@ -469,7 +609,6 @@ private final class RandomLibrary: @unchecked Sendable {
                 let change: KeywordChange
                 if isAdded {
                     change = try library.keywords.add(typed: name, to: shown)
-                    createdKeywords.insert(name)
                 } else {
                     let keyword = try library.keywords.all().keywords.first { $0.name.text == name }
                     guard let keyword else { return }
@@ -480,15 +619,15 @@ private final class RandomLibrary: @unchecked Sendable {
                 if Set(change.photos.map(\.itemID)) != Set(expected.map(\.id)) {
                     problem = "the change says that it did something else: \(change)"
                 }
-                for item in expected {
-                    guard let file = version(of: item) else { continue }
-                    self.change(Wish(content: file.content, mark: .keyword(name)), by: isAdded ? 1 : -1)
-                    if isAdded {
-                        knownKeywords[item.id, default: []].insert(name)
-                    } else {
-                        knownKeywords[item.id]?.remove(name)
+                let photos = expected.compactMap { item in
+                    version(of: item).map {
+                        ChangedPhoto(itemID: item.id, file: $0, change: .keyword(name, isAdded: isAdded))
                     }
                 }
+                let isNew = isAdded && createdKeywords.insert(name).inserted
+                remember(Step(photos: photos, created: isNew ? name : nil))
+                photos.forEach(expect)
+                history.record(isAdded ? .addKeywords(count: 1) : .removeKeyword, .keywords(change))
             } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
                 steps.append("  refused")
                 keywordRefusals += 1
@@ -580,6 +719,7 @@ private final class RandomLibrary: @unchecked Sendable {
                 look()
                 if Int.random(in: 0..<10, using: &random) < labelChance { label() }
                 if Int.random(in: 0..<10, using: &keywordRandom) < labelChance { changeKeyword() }
+                if Int.random(in: 0..<30, using: &undoRandom) < labelChance { undoAndRedo() }
                 callsUntilEnding -= 1
                 guard callsUntilEnding == 0, let ending else { return false }
                 steps.append("  \(ending)")
@@ -723,7 +863,10 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
           "read \(total(\.earlyFingerprints)) photos right after the user marked them.",
           "Keywords: \(total(\.keywordMoves)) moves, \(total(\.keywordDepartures)) kept with replaced photos,",
           "\(total(\.keywordRefusals)) refused, \(total(\.combinations)) combined,",
-          "\(total(\.refusedMatches)) matches refused")
+          "\(total(\.refusedMatches)) matches refused.",
+          "Undone for \(total(\.undonePhotos)) photos and redone for \(total(\.redonePhotos)),",
+          "\(total(\.undoneElsewhere)) times for one that was missing or moved, left out \(total(\.leftOutPhotos)).",
+          "Of the new keywords, \(total(\.undoneKeywords)) were deleted again and \(total(\.keptKeywords)) kept")
     // Otherwise nothing was tested.
     #expect(total(\.moves) > 40)
     #expect(total(\.departures) > 40)
@@ -737,4 +880,10 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
     #expect(total(\.combinations) > 10)
     #expect(total(\.refusedMatches) > 10)
     #expect(total(\.earlyFingerprints) > 10)
+    #expect(total(\.undonePhotos) > 100)
+    #expect(total(\.redonePhotos) > 50)
+    #expect(total(\.undoneElsewhere) > 20)
+    #expect(total(\.leftOutPhotos) > 20)
+    #expect(total(\.undoneKeywords) > 10)
+    #expect(total(\.keptKeywords) > 3)
 }

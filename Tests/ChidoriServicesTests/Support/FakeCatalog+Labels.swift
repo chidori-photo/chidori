@@ -13,7 +13,10 @@ extension FakeCatalog {
         return folder
     }
 
-    func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem] {
+    func setMediaItemColorLabels(
+        _ shown: [MediaItem], label: Label?
+    ) throws -> (items: [MediaItem], change: ColorLabelChange) {
+        var photos: [ColorLabelChange.Photo] = []
         var updated = storedMediaItems
         var results: [MediaItem] = []
         for shown in shown {
@@ -26,8 +29,12 @@ extension FakeCatalog {
             let labeled = existing.withColorLabel(label)
             updated[shown.id] = labeled
             results.append(labeled)
+            if existing.colorLabel != label {
+                photos.append(.init(itemID: existing.id, fileSize: existing.fileSize, modifiedAt: existing.modifiedAt,
+                                    before: existing.colorLabel, after: label))
+            }
         }
         storedMediaItems = updated
-        return results
+        return (results, ColorLabelChange(photos: photos))
     }
 }

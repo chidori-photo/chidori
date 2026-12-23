@@ -403,7 +403,11 @@ public protocol CatalogWriter: Sendable {
     /// saw. So if any item has another path or file now
     /// (`MediaItem.isStillInPlace(_:)`), this throws `CatalogError.mediaItemMoved`.
     /// It checks and writes in one transaction, all or nothing.
-    func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem]
+    ///
+    /// Returns all the items as they are now, and what changed about them.
+    func setMediaItemColorLabels(
+        _ shown: [MediaItem], label: Label?
+    ) throws -> (items: [MediaItem], change: ColorLabelChange)
     /// Gives keywords to media items as the user sees them, creating new ones.
     ///
     /// It compares the items as `setMediaItemColorLabels` does, and does everything in
@@ -417,6 +421,15 @@ public protocol CatalogWriter: Sendable {
     func addKeywords(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange
     /// Takes a keyword away from media items, compared in the same way.
     func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange
+    /// Gives photos back what they had before a change, in one transaction.
+    ///
+    /// A photo whose item is gone, or has a file with another size or modification time
+    /// (`ChangedPhoto.hasSameFile`), is left out and counted. Its place doesn't matter.
+    /// Keywords that were created for the change are deleted again, unless a photo or
+    /// another keyword still uses them, and deleted ones come back with their old IDs.
+    ///
+    /// The change that it returns has only what it really did. Undoing that one is redo.
+    func undo(_ change: AnnotationChange) throws -> UndoneChange
     /// Saves the fingerprint that was read from the file of `item`, if the item is
     /// still in that place with that file (`MediaItem.isStillInPlace(_:)`) and has
     /// none yet. It compares and writes in one transaction. Returns whether it saved.
