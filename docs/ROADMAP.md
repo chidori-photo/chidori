@@ -20,7 +20,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 | **MVP** (0.1.0) | Browse and keyword |
 | **v0.2** | Find and organize |
 | **v0.3** | File operations |
-| **v0.4** | Rotate, flip and crop |
+| **v0.4** | Quick Develop: automatic fixes, rotate, flip and crop |
 
 **Why this order:** browsing and keywording is chidori's core purpose and contains the biggest technical risks (grid at 3.5M items, NAS indexing, thumbnails). File operations come after the catalog has proven itself on real data, because they are the only feature that changes the disk. Editing is the most self-contained part, so it comes last. If you need file operations sooner (for example, if NAS folders need cleaning up), swap v0.2 and v0.3.
 
@@ -43,7 +43,7 @@ Small milestones, each of which ends in something the user can do. Their issues 
 As in Lightroom Classic: switch between the grid and the large view, with the same selection and the same keywords panel on the right.
 - Decide how nested keywords are stored, and how they survive moves and renames on the NAS ([#246](https://github.com/chidori-photo/chidori/issues/246)).
 - Select several photos ([#247](https://github.com/chidori-photo/chidori/issues/247)).
-- Add and remove keywords, with autocomplete, in the right-hand panel ([#248](https://github.com/chidori-photo/chidori/issues/248)). In the grid they go to the whole selection, in Loupe view only to the photo shown.
+- Add and remove keywords, with autocomplete, in the right-hand panel ([#248](https://github.com/chidori-photo/chidori/issues/248)), and see all keywords there as a tree ([#268](https://github.com/chidori-photo/chidori/issues/268)). In the grid they go to the whole selection, in Loupe view only to the photo shown.
 - Loupe view for one photo at a time, with zoom and the next and previous photos loaded ahead ([#207](https://github.com/chidori-photo/chidori/issues/207)).
 - Undo and redo ([#249](https://github.com/chidori-photo/chidori/issues/249)); rename and delete keywords ([#251](https://github.com/chidori-photo/chidori/issues/251)).
 - Filter the open folder, with or without its subfolders, by keyword and color label ([#250](https://github.com/chidori-photo/chidori/issues/250)).
@@ -98,8 +98,10 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 - Stateful property tests with crash injection on a fake filesystem; integration tests on a real SMB share.
 - **Exit:** thousands of random moves, renames and undos, with injected crashes, always leave the catalog matching the disk.
 
-## v0.4: Rotate, flip and crop
+## v0.4: Quick Develop
 **Goal:** photos look right in chidori, without changing any file.
+- A Quick Develop section in the right-hand panel, for the whole selection in the grid and the photo shown in Loupe view.
+- One-click automatic fixes for light and for color, which the maintainer uses most in Lightroom Classic. No sliders. First compare what macOS offers (`CIImage.autoAdjustmentFilters`) with Lightroom on some of the maintainer's photos. It has no direct counterpart to Auto White Balance.
 - Rotate and flip; crop as a mode in Loupe view; reset. Photos only, not videos.
 - Thumbnails rendered with edits; cache keys include the edit version.
 - Quick Look, Reveal in Finder and other apps still show the original.
@@ -109,7 +111,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 - Subfolders as tiles in the grid ([#66](https://github.com/chidori-photo/chidori/issues/66)). The folder tree covers this for now.
 - Show a Live Photo (a photo with a short video beside it) as one item. Today they are two ([decision 0001](decisions/0001-media-handling.md)).
 - Find exact duplicates, using the stored fingerprints.
-- Quick Develop–style adjustments.
+- Adjustments by hand, such as exposure and white balance.
 
 ---
 
