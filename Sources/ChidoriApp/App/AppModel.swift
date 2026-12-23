@@ -176,6 +176,24 @@ public final class AppModel {
         }
     }
     private static let showsFilmstripKey = "showsFilmstrip"
+    /// The panel on the right, and which of its sections are open.
+    var showsRightPanel: Bool {
+        didSet {
+            loupeDefaults?.set(showsRightPanel, forKey: Self.showsRightPanelKey)
+        }
+    }
+    private static let showsRightPanelKey = "showsRightPanel"
+    var expandsKeywording: Bool {
+        didSet {
+            loupeDefaults?.set(expandsKeywording, forKey: Self.expandsKeywordingKey)
+        }
+    }
+    private static let expandsKeywordingKey = "expandsKeywording"
+    /// The keywords that were read last. `shownKeywords` says whether they still fit.
+    var selectionKeywords: SelectionKeywords?
+    /// How often the user asked to read them again after an error.
+    var keywordRetries = 0
+    @ObservationIgnored var keywordRead: Task<SelectionKeywords, Never>?
     /// What the filmstrip showed when it was hidden.
     @ObservationIgnored var hiddenFilmstrip: HiddenFilmstrip?
     /// Whether the sidebar is hidden, or nil while the window has none.
@@ -203,8 +221,8 @@ public final class AppModel {
     @ObservationIgnored let shuffleSettingsStore: ShuffleSettingsStore
     /// How long a random order may take before its progress is shown.
     let shuffleProgressDelay: Duration
-    /// Where `enlargesSmallPhotos` and `showsFilmstrip` are saved, or nil to keep them
-    /// in memory.
+    /// Where `enlargesSmallPhotos` and which panels are shown is saved, or nil to keep
+    /// it in memory.
     @ObservationIgnored let loupeDefaults: UserDefaults?
     @ObservationIgnored let browserStateStore: BrowserStateStore
     @ObservationIgnored let browserStateWriter: BrowserStateWriter
@@ -368,6 +386,8 @@ public final class AppModel {
         // Not `bool(forKey:)`, which is false for a setting that was never saved.
         self.enlargesSmallPhotos = loupeDefaults?.object(forKey: Self.enlargesSmallPhotosKey) as? Bool ?? true
         self.showsFilmstrip = loupeDefaults?.object(forKey: Self.showsFilmstripKey) as? Bool ?? true
+        self.showsRightPanel = loupeDefaults?.bool(forKey: Self.showsRightPanelKey) ?? false
+        self.expandsKeywording = loupeDefaults?.object(forKey: Self.expandsKeywordingKey) as? Bool ?? true
         let resolvedBrowserStateStore = browserStateStore ?? BrowserStateStore.ephemeral()
         self.browserStateStore = resolvedBrowserStateStore
         self.browserStateWriter = BrowserStateWriter(store: resolvedBrowserStateStore)

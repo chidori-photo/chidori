@@ -170,6 +170,7 @@ extension PreviewFixtures {
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
             setMediaItemColorLabels: SetMediaItemColorLabels(store: database, writer: database),
+            photoKeywords: PhotoKeywords(catalog: database, writer: database),
             shuffle: ShuffleServices(catalog: database, writer: database),
             resolveMediaItemAction: ResolveMediaItemAction(
                 store: database,
@@ -346,6 +347,17 @@ extension PreviewFixtures {
         for (name, label) in labels {
             if let item = byName[name] {
                 _ = try database.setMediaItemColorLabels([item], label: label)
+            }
+        }
+        let keywords: [(String, String)] = [
+            ("beach.jpg", "Italy > Rome, Family"),
+            ("sunset.jpg", "Family"),
+            ("forest.jpg", "Family"),
+        ]
+        for (name, typed) in keywords {
+            if let item = byName[name] {
+                let choices = try KeywordPath.list(in: typed).map { KeywordChoice.new($0, inside: nil) }
+                _ = try database.addKeywords(choices, to: [item])
             }
         }
         if let missing = byName["missing.jpg"] {

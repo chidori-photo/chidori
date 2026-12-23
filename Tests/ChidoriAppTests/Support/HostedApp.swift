@@ -130,7 +130,8 @@ final class HostedApp {
     }
 
     func folderTree() throws -> NSOutlineView {
-        try #require(views(NSOutlineView.self).first)
+        // SwiftUI's list in the panel on the right is an outline view too.
+        try #require(views(NSOutlineView.self).first { $0.accessibilityLabel() == "Folders" })
     }
 
     /// What the sidebar's button, View > Hide Sidebar and its shortcut do.
