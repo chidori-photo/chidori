@@ -25,8 +25,10 @@ public struct AppShellView: View {
             }
         }
         // Room for a full row of thumbnails, also in a folder that says why it
-        // couldn't be read while another message is shown.
-        .frame(minWidth: 720, minHeight: 500)
+        // couldn't be read while another message is shown. The panel on the right makes
+        // the window wider: next to the widest sidebar, SwiftUI would let the panel end
+        // outside of it.
+        .frame(minWidth: model.showsRightPanel && model.hasLibrary ? 1_010 : 720, minHeight: 500)
         .task { await model.start() }
         .task { await model.runScheduledRescans() }
         .task { await model.runScheduledCatalogBackups() }
@@ -502,9 +504,10 @@ private struct LibraryWorkspaceView: View {
     let snapshot: LibrarySnapshot
 
     var body: some View {
+        @Bindable var model = model
         // Gives the window a system sidebar, with a button in the toolbar that
         // hides it. The edge between the columns can be dragged.
-        NavigationSplitView {
+        return NavigationSplitView {
             LibraryFolderListView(model: model)
                 .navigationSplitViewColumnWidth(min: 210, ideal: 260, max: 300)
         } detail: {
@@ -518,6 +521,10 @@ private struct LibraryWorkspaceView: View {
                 .navigationSubtitle(model.librarySubtitle)
                 .toolbar {
                     LibraryToolbar(model: model, snapshot: snapshot)
+                }
+                .inspector(isPresented: $model.showsRightPanel) {
+                    RightPanel(model: model)
+                        .inspectorColumnWidth(min: 200, ideal: 240, max: 300)
                 }
         }
         .confirmsIndexActions(model: model)

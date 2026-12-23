@@ -70,7 +70,9 @@ final class LibraryPanelsView: NSView {
         super.viewDidMoveToWindow()
         observation = nil
         splitView = window == nil ? nil : sequence(first: self, next: \.superview).lazy
-            .compactMap { ($0 as? NSSplitView)?.delegate as? NSSplitViewController }.first
+            .compactMap { ($0 as? NSSplitView)?.delegate as? NSSplitViewController }
+            // The panel on the right can be in a split view of its own.
+            .first { $0.splitViewItems.contains { $0.behavior == .sidebar } }
         if window != nil {
             model.panels = self
         }
@@ -108,6 +110,16 @@ final class LibraryPanelsView: NSView {
 
     func filmstripWillHide() {
         photoViews.first(where: Self.isFilmstrip).map(handOverKeyboard)
+    }
+
+    func rightPanelWillHide() {
+        // SwiftUI has the panel in a split view of AppKit too.
+        let responder = window?.firstResponder as? NSView
+        let views = sequence(first: responder, next: { $0?.superview }).compactMap { $0 }
+        for controller in views.compactMap({ ($0 as? NSSplitView)?.delegate as? NSSplitViewController }) {
+            controller.splitViewItems.filter { $0.behavior == .inspector }
+                .forEach { handOverKeyboard(from: $0.viewController.view) }
+        }
     }
 
     /// Gives the keyboard to the grid or the large photo if a panel has it that goes

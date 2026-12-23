@@ -73,7 +73,41 @@ extension AppModel {
         selectionKeywords.flatMap { $0.itemIDs == itemsForKeywords ? $0 : nil }
     }
 
-    func readSelectionKeywords() async {}
+    /// Reads the keywords of the photos that the panel is about.
+    ///
+    /// The panel calls this for each new selection and cancels the call before. A read
+    /// that has started can't be interrupted, and a huge selection takes a second or
+    /// more. So only one runs at a time, and of those that wait only the newest starts.
+    /// Otherwise going through photos quickly would keep the catalog busy.
+    func readSelectionKeywords() async {
+        _ = await keywordRead?.value
+        let itemIDs = itemsForKeywords
+        guard !Task.isCancelled, !itemIDs.isEmpty, let keywords = environment?.photoKeywords else {
+            return
+        }
+        let read = Task.detached(priority: .userInitiated) {
+            do {
+                return SelectionKeywords(
+                    itemIDs: itemIDs,
+                    counts: try keywords.counts(ofSelection: itemIDs),
+                    tree: try keywords.all()
+                )
+            } catch {
+                return SelectionKeywords(notReadFor: itemIDs)
+            }
+        }
+        keywordRead = read
+        // If the selection is another one by now, `shownKeywords` doesn't show these.
+        selectionKeywords = await read.value
+    }
 
-    func toggleRightPanel() {}
+    /// The title of its menu item.
+    var rightPanelTitle: String { showsRightPanel ? "Hide Right Panel" : "Show Right Panel" }
+
+    func toggleRightPanel() {
+        if showsRightPanel {
+            panels?.rightPanelWillHide()
+        }
+        showsRightPanel.toggle()
+    }
 }
