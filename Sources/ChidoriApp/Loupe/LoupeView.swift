@@ -162,9 +162,7 @@ struct LoupeView: View {
         if loaded == nil, case .loaded(let data)? = model.thumbnailStates[item.id] {
             thumbnail = thumbnails.image(from: data)
         }
-        // Without its photo, a thumbnail has nothing more to show.
         let isZoomed = model.loupe?.isZoomed == true && model.canZoomLoupe
-            && (loaded != nil || message(for: item) == nil)
         let size: CGSize
         var isEnlarged = false
         if let full = loaded?.photo.fullSize ?? LoupeLayout.fullSize(of: item) {
@@ -184,6 +182,7 @@ struct LoupeView: View {
             size: size,
             isZoomed: isZoomed,
             isEnlarged: isEnlarged,
+            canZoom: model.canZoomLoupe,
             description: LoupeText.description(of: item)
         )
     }
@@ -273,6 +272,10 @@ struct LoupeView: View {
             }
             // Anything else is an error of the catalog.
             problem = Problem(item: item, error: error as? LargePhotoError ?? .unreadable)
+            // If only 100% failed, the user can still go back to the whole photo.
+            if loadedPhoto(of: item) == nil {
+                model.loupe?.failedItem = item
+            }
         }
     }
 
@@ -282,6 +285,7 @@ struct LoupeView: View {
         }
         loaded = LoadedPhoto(item: item, photo: photo, image: photo.makeCGImage())
         problem = nil
+        model.loupe?.failedItem = nil
     }
 }
 

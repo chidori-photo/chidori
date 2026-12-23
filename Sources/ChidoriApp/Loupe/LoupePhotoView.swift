@@ -8,6 +8,8 @@ struct LoupePicture {
     let isZoomed: Bool
     /// Whether it is drawn larger than its own size, so that 100% makes it smaller.
     var isEnlarged = false
+    /// Whether a click changes anything.
+    var canZoom = false
     /// What VoiceOver reads.
     let description: String
 }
@@ -159,6 +161,7 @@ final class LoupePhotoView: NSView, PhotoKeyView {
     private var image: CGImage?
     private var isZoomed = false
     private var isEnlarged = false
+    private var canZoom = false
     private var dragStart: CGPoint?
     private var hasDragged = false
 
@@ -205,7 +208,8 @@ final class LoupePhotoView: NSView, PhotoKeyView {
             needsDisplay = true
         }
         setAccessibilityLabel(picture.description)
-        if isZoomed != picture.isZoomed || isEnlarged != picture.isEnlarged {
+        if isZoomed != picture.isZoomed || isEnlarged != picture.isEnlarged || canZoom != picture.canZoom {
+            canZoom = picture.canZoom
             isZoomed = picture.isZoomed
             isEnlarged = picture.isEnlarged
             window?.invalidateCursorRects(for: self)
@@ -223,7 +227,10 @@ final class LoupePhotoView: NSView, PhotoKeyView {
 
     /// Says what a click or a drag does.
     var cursor: NSCursor {
-        isZoomed ? .openHand : isEnlarged ? .zoomOut : .zoomIn
+        guard canZoom else {
+            return .arrow
+        }
+        return isZoomed ? .openHand : isEnlarged ? .zoomOut : .zoomIn
     }
 
     // MARK: - Mouse

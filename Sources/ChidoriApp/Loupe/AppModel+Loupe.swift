@@ -8,6 +8,8 @@ struct LoupeState: Equatable {
     /// Whether one pixel of the photo is one pixel of the display. Otherwise the whole
     /// photo fits into the view. It stays on the way to the next photo, as in Lightroom.
     var isZoomed = false
+    /// The photo that couldn't be loaded last, so that only its thumbnail is there.
+    var failedItem: MediaItem?
 }
 
 /// Loupe view: the active photo, large, in place of the grid.
@@ -41,9 +43,13 @@ extension AppModel {
         }
     }
 
-    /// Only photos have more pixels to show. A video plays in another app.
+    /// Only photos have more pixels to show, and only once they could be loaded. A video
+    /// plays in another app.
     var canZoomLoupe: Bool {
-        loupe != nil && selectedItem.map { $0.kind == .photo && !$0.isMissing } == true
+        guard let loupe, let item = selectedItem, item.kind == .photo, !item.isMissing else {
+            return false
+        }
+        return loupe.failedItem.map { $0.id == item.id && $0.isSameFile(as: item) } != true
     }
 
     func toggleLoupeZoom() {
