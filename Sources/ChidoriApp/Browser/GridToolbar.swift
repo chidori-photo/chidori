@@ -131,7 +131,8 @@ struct GridToolbar: View {
             let isZoomed = model.loupe?.isZoomed == true
             wideOrShort(
                 isZoomed ? "Zoom to Fit" : "Zoom to 100%", short: isZoomed ? "Fit" : "100%",
-                symbol: isZoomed ? "minus.magnifyingglass" : "plus.magnifyingglass",
+                // 100% is smaller for a photo that was enlarged, so no plus or minus.
+                symbol: isZoomed ? "arrow.down.right.and.arrow.up.left" : "1.magnifyingglass",
                 action: model.toggleLoupeZoom
             )
             .disabled(!model.canZoomLoupe)
