@@ -12,6 +12,8 @@ extension AppModel {
         case itemsMoved
         /// So many are selected.
         case tooManyItems(Int)
+        /// So many replaced a labeled photo, and nobody has looked at them.
+        case labelsOfReplacedPhotos(Int)
         case failed
 
         var userMessage: String {
@@ -24,6 +26,8 @@ extension AppModel {
                 return "Some of the selected photos and videos have moved or changed, so none got the color label. Check the selection and set it once more."
             case .tooManyItems(let count):
                 return "\(count.formatted()) photos and videos are selected, but chidori labels at most \(AppModel.labelLimit.formatted()) at once. None got the color label. Select fewer."
+            case .labelsOfReplacedPhotos(let count):
+                return "\(count.formatted()) of the selected photos and videos took the place of labeled ones, and their label belongs to those. None got the color label. They are no longer selected, so set it once more for the others."
             case .failed:
                 return "Couldn't update the color label. Try again."
             }
@@ -118,9 +122,46 @@ extension AppModel {
             default:
                 setLabelError(.failed)
             }
+        } catch let error as UnseenItemsReplacedLabeledPhotos {
+            changeSelection { $0.remove(error.itemIDs, in: $1) }
+            setLabelError(.labelsOfReplacedPhotos(error.itemIDs.count))
         } catch {
             setLabelError(.failed)
         }
+    }
+
+    /// A label for many photos that waits for the user's answer.
+    struct LabelToConfirm: Equatable {
+        let label: Label?
+        let selection: MediaSelection
+
+        var title: String {
+            let count = "\(selection.count.formatted()) photos and videos"
+            return label.map { "Set the color label \(ColorLabelText.name(for: $0)) for \(count)?" }
+                ?? "Remove the color labels of \(count)?"
+        }
+    }
+
+    /// Labels the selection, but asks first if that reaches many photos, or some
+    /// that the user never scrolled to. One click on a selected photo keeps the others
+    /// selected, so it is easy to forget them, and a label can't be undone yet.
+    func chooseSelectedItemLabel(_ label: Label?) async {
+        let hasUnseen = selection.itemIDs.contains { folderContents?.loadedItems[$0] == nil }
+        if selection.count > 1, selection.count >= 100 || hasUnseen, selection.count <= Self.labelLimit {
+            labelToConfirm = LabelToConfirm(label: label, selection: selection)
+        } else {
+            await setSelectedItemLabel(label)
+        }
+    }
+
+    /// Sets the label that the user was asked about, unless a check changed the
+    /// selection meanwhile. Then the question named another number of photos.
+    func confirmLabel(_ confirmed: LabelToConfirm) async {
+        guard confirmed.selection.itemIDs == selection.itemIDs else {
+            setLabelError(.itemsMoved)
+            return
+        }
+        await setSelectedItemLabel(confirmed.label)
     }
 
     /// Refuses a label because the window doesn't show a selected photo as it is

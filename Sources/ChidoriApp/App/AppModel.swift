@@ -136,6 +136,8 @@ public final class AppModel {
     var labelError: LabelActionError?
     var labelErrorSequence = 0
     var isUpdatingLabel = false
+    /// The label for many photos that the user is asked about.
+    var labelToConfirm: LabelToConfirm?
     var folderSortOrder: FolderSortOrder = .filename
     var sortError: SortActionError?
     var isUpdatingSort = false

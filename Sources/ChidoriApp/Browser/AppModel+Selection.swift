@@ -47,7 +47,7 @@ extension AppModel {
     }
 
     /// `change` gets the selection and all items of the view in their order.
-    private func changeSelection(_ change: (inout MediaSelection, [Int64]) -> Void) {
+    func changeSelection(_ change: (inout MediaSelection, [Int64]) -> Void) {
         let activeBefore = selection.activeID
         change(&selection, folderContents?.snapshot.itemIDs ?? [])
         // The new active item can be far out of view, where no cell loads it.

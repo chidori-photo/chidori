@@ -347,6 +347,25 @@ func unseenItemsAreLabeledUnlessTheyWereSwappedSinceTheViewWasRead(kind: Catalog
     #expect(try test.all().filter { $0.colorLabel == .blue }.count == 2)
 }
 
+/// The label it has is for the earlier photo, which may still turn up elsewhere.
+@Test(arguments: CatalogKind.allCases)
+func anUnseenItemThatReplacedALabeledPhotoKeepsItsLabel(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let shown = try test.save("A/other.jpg", "c")
+    let old = try test.replacedItem()
+    let folder = try #require(test.folders["A"])
+    let unseen = UnseenMediaItems(ids: [old.id], in: FolderContents(
+        folder: folder, snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: [shown.id, old.id]), items: []))
+    #expect(throws: UnseenItemsReplacedLabeledPhotos(itemIDs: [old.id])) {
+        try SetMediaItemColorLabels(store: test.catalog, writer: test.catalog)
+            .execute([shown], unseen: unseen, label: .blue)
+    }
+    #expect(try test.item(shown.id)?.colorLabel == nil)
+    let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
+    #expect(try test.swap(old, new))
+    #expect(try test.item(old.id)?.colorLabel == .red)
+}
+
 @Test(arguments: CatalogKind.allCases)
 func anUnseenItemThatIsGoneRefusesTheLabel(kind: CatalogKind) throws {
     let test = try MatchCatalog(kind)

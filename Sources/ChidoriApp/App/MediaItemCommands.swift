@@ -40,7 +40,7 @@ public struct MediaItemCommands: Commands {
             Menu("Color Label") {
                 let current = model.selectedItem?.colorLabel
                 ColorLabelMenuItems(isChecked: { $0 == current }) { label in
-                    Task { await model.setSelectedItemLabel(label) }
+                    Task { await model.chooseSelectedItemLabel(label) }
                 }
             }
             .disabled(model.selectedItem == nil || model.isUpdatingLabel)

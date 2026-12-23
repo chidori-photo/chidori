@@ -513,6 +513,7 @@ private struct LibraryWorkspaceView: View {
                 }
         }
         .confirmsIndexActions(model: model)
+        .confirmsLabels(model: model)
         .showsShuffleSettings(model: model)
     }
 }

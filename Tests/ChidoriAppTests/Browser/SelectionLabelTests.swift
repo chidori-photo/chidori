@@ -246,3 +246,57 @@ func aSwappedPhotoThatIHaveSeenLeavesTheOthersSelected(isActive: Bool) async thr
     #expect(message.contains(100_001.formatted()) && message.contains(100_000.formatted()))
     #expect(try folder.environment.catalogStore.mediaItems(ids: ids).allSatisfy { $0.colorLabel == nil })
 }
+
+/// Its label is for the photo that was there before.
+@MainActor
+@Test func aPhotoThatReplacedALabeledOneIsLeftOutUntilILookAtIt() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let model = browser.model
+    model.selectItem(try #require(browser.shown.first))
+    let (old, _, _) = try await browser.prepareSwap()
+    model.selectAllItems(activating: nil)
+    let count = model.selection.count
+    #expect(model.selection.contains(old))
+
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.labelError == .labelsOfReplacedPhotos(1))
+    #expect(!model.selection.contains(old))
+    #expect(try browser.labels().values.allSatisfy { $0 != .blue })
+
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.labelError == nil)
+    #expect(try browser.labels().values.count { $0 == .blue } == count - 1)
+    #expect(try browser.item(old).colorLabel == .red)
+}
+
+@MainActor
+@Test func labelingPhotosIHaveNotSeenIsConfirmedFirst() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    func labeled() throws -> Int {
+        try folder.environment.catalogStore.mediaItems(ids: ids).count { $0.colorLabel == .green }
+    }
+    // One photo that I see needs no question.
+    model.selectItem(ids[0])
+    await model.chooseSelectedItemLabel(.green)
+    #expect(model.labelToConfirm == nil)
+    #expect(try labeled() == 1)
+
+    model.extendSelection(to: ids[7])
+    await model.chooseSelectedItemLabel(.green)
+    let question = try #require(model.labelToConfirm)
+    #expect(question.title == "Set the color label Green for 8 photos and videos?")
+    #expect(try labeled() == 1)
+    await model.confirmLabel(question)
+    #expect(try labeled() == 8)
+
+    // The selection changed while the question was open.
+    model.selectItem(ids[1])
+    model.extendSelection(to: ids[3])
+    await model.confirmLabel(.init(label: nil, selection: question.selection))
+    #expect(model.labelError == .itemsMoved)
+    #expect(try labeled() == 8)
+}

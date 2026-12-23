@@ -178,7 +178,7 @@ extension WindowTests {
         #expect(app.selected.isEmpty)
     }
 
-    @Test func aKeyOfTheMenuGoesToTheTextThatIsEdited() async throws {
+    @Test func aKeyOfTheMenuGoesToWhatHasTheKeyboard() async throws {
         let app = try await openApp()
         defer { app.close() }
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
@@ -189,12 +189,22 @@ extension WindowTests {
             charactersIgnoringModifiers: "/", isARepeat: false, keyCode: 44))
         var runs = 0
         app.window.makeFirstResponder(field)
-        SelectionMenuItems.unlessTyping(event: slash) { runs += 1 }
+        SelectionMenuItems.ifForPhotos(event: slash) { runs += 1 }
         #expect(runs == 0)
         #expect(field.currentEditor()?.string == "/")
-        app.window.makeFirstResponder(try app.grid())
-        SelectionMenuItems.unlessTyping(event: slash) { runs += 1 }
+        // The folder list, for example, which scrolls or looks for a name.
+        let list = KeyListener(frame: NSRect(x: 0, y: 30, width: 200, height: 24))
+        app.window.contentView?.addSubview(list)
+        #expect(app.window.makeFirstResponder(list))
+        SelectionMenuItems.ifForPhotos(event: slash) { runs += 1 }
+        #expect(runs == 0)
+        #expect(list.keys == ["/"])
+        app.window.makeFirstResponder(nil)
+        SelectionMenuItems.ifForPhotos(event: slash) { runs += 1 }
         #expect(runs == 1)
+        app.window.makeFirstResponder(try app.grid())
+        SelectionMenuItems.ifForPhotos(event: slash) { runs += 1 }
+        #expect(runs == 2)
     }
 
     @Test func selectingAllDoesNotLoadOrScroll() async throws {
@@ -439,3 +449,10 @@ func aRangeBeginsAnewInAnotherOrder(order: FolderSortOrder) async throws {
     #expect(model.selectedItem?.displayName == "e.jpg")
 }
 #endif
+
+/// A view with the keyboard that isn't the photos.
+private final class KeyListener: NSView {
+    private(set) var keys: [String] = []
+    override var acceptsFirstResponder: Bool { true }
+    override func keyDown(with event: NSEvent) { keys.append(event.characters ?? "") }
+}

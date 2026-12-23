@@ -27,6 +27,16 @@ public struct UnseenMediaItems: Sendable {
     }
 }
 
+/// Some unseen items replaced a labeled photo under the same name. Their label is
+/// meant for that photo, so a new one would erase it, and nobody has looked at them.
+public struct UnseenItemsReplacedLabeledPhotos: Error, Equatable, Sendable {
+    public let itemIDs: Set<Int64>
+
+    public init(itemIDs: Set<Int64>) {
+        self.itemIDs = itemIDs
+    }
+}
+
 /// Use case that sets or clears the color labels of a batch of media items.
 public struct SetMediaItemColorLabels: Sendable {
     private let store: any CatalogStore
@@ -42,6 +52,7 @@ public struct SetMediaItemColorLabels: Sendable {
     /// `shown` are the items as the window shows them. If one has moved since,
     /// this throws `CatalogError.mediaItemMoved`. It does the same for an unseen item
     /// that has left the view or stands for another photo since the view was read.
+    /// - Throws: Also `UnseenItemsReplacedLabeledPhotos`.
     public func execute(
         _ shown: [MediaItem], unseen: UnseenMediaItems? = nil, label: Label?
     ) throws -> [MediaItem] {
@@ -62,6 +73,10 @@ public struct SetMediaItemColorLabels: Sendable {
         }
         if items.count < unseen.ids.count, let gone = unseen.ids.subtracting(items.map(\.id)).first {
             throw CatalogError.mediaItemNotFound(gone)
+        }
+        let replacements = items.filter { $0.replacedPhoto != nil }
+        guard replacements.isEmpty else {
+            throw UnseenItemsReplacedLabeledPhotos(itemIDs: Set(replacements.map(\.id)))
         }
         return items
     }

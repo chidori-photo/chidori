@@ -101,6 +101,19 @@ Feature: Folder and media item color labels
       | while the label is being saved                |
 
   @ui
+  Scenario: Labeling many photos is confirmed first
+    Given I selected 100 photos or more, or some that I never scrolled to
+    When I choose a color label
+    Then I am asked first, with the number of photos
+
+  @services @ui
+  Scenario: A selected photo took the place of a labeled one
+    Given its label belongs to the photo that was there before, and I never scrolled to it
+    When I choose a color label for the selection
+    Then no photo gets it, and I am told why
+    And that photo is no longer selected, so that I can label the others
+
+  @ui
   Scenario: Too many photos for one label
     Given I selected more than 100,000 photos
     When I choose a color label
