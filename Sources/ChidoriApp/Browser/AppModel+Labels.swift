@@ -75,25 +75,31 @@ extension AppModel {
         loupe == nil ? selection : MediaSelection(selectedItemID)
     }
 
-    /// Sets or clears the color label of all `itemsToLabel`, or of none, and
-    /// updates the loaded items that the grid and the filmstrip show.
+    /// Sets or clears the color label of all `itemsToLabel`, or of none.
     func setSelectedItemLabel(_ label: Label?) async {
-        guard !selection.isEmpty, let environment, !isUpdatingLabel else {
+        await setLabel(label, for: itemsToLabel)
+    }
+
+    /// Labels these items and updates the loaded ones that the grid and the filmstrip
+    /// show. Whatever the user selects meanwhile gets no label.
+    private func setLabel(_ label: Label?, for target: MediaSelection) async {
+        guard !target.isEmpty, let environment, !isUpdatingLabel else {
             return
         }
-        let selected = itemsToLabel.itemIDs
+        let selected = target.itemIDs
         guard selected.count <= Self.labelLimit else {
             setLabelError(.tooManyItems(selected.count))
             return
         }
         isUpdatingLabel = true
         defer { isUpdatingLabel = false }
-        // A label is for the photos that the window shows, so their details go to the
-        // catalog too. Without those of the active one, nobody saw a photo here.
-        guard selectedItem != nil, let contents = folderContents else {
+        guard let contents = folderContents else {
             await refuseLabel(of: selected.count, using: environment)
             return
         }
+        // A label is for the photos that the window shows, so their details go to the
+        // catalog too. Of the others it needs only the IDs, also of the active one: its
+        // details may still be on their way, but the user knows which photo it is.
         let shown = selected.compactMap { contents.loadedItems[$0] }
         let unseen = UnseenMediaItems(
             ids: selected.subtracting(shown.map(\.id)),
@@ -161,12 +167,15 @@ extension AppModel {
 
     /// Sets the label that the user was asked about, unless a check changed the
     /// selection meanwhile. Then the question named another number of photos.
+    ///
+    /// The menu bar can open Loupe view while the question is open. The answer is still
+    /// about the photos that the question named, not about the one shown by then.
     func confirmLabel(_ confirmed: LabelToConfirm) async {
-        guard confirmed.selection.itemIDs == itemsToLabel.itemIDs else {
+        guard confirmed.selection.itemIDs == selection.itemIDs else {
             setLabelError(.itemsMoved)
             return
         }
-        await setSelectedItemLabel(confirmed.label)
+        await setLabel(confirmed.label, for: confirmed.selection)
     }
 
     /// Refuses a label because the window doesn't show a selected photo as it is
