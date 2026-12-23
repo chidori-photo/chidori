@@ -102,7 +102,7 @@ extension AppModel {
             return nil
         }
         await backUpWhatIsDueAfterTheRunningBackup(backups)
-        return catalogBackupStatus.flatMap(CatalogBackupText.failures)
+        return catalogBackupStatus.flatMap { CatalogBackupText.iCloudProblem($0.iCloud) }
     }
 
     private func backUpWhatIsDueAfterTheRunningBackup(_ backups: CatalogBackups) async {

@@ -39,15 +39,19 @@ public struct ICloudCopyHistory: Equatable, Sendable {
     }
 
     /// Notes what macOS has uploaded so far. Copies from before this was turned on
-    /// don't count.
-    public mutating func update(uploaded: [Date], waiting: [Date]) {
+    /// don't count, unless that time is wrong because the clock was set back since.
+    public mutating func update(uploaded: [Date], waiting: [Date], at now: Date) {
+        guard let turnedOn else {
+            return
+        }
         // The times in file names are whole seconds.
-        guard let start = turnedOn?.timeIntervalSince1970.rounded(.down),
-              let newest = uploaded.filter({ $0.timeIntervalSince1970 >= start }).max() else {
+        let start = turnedOn <= now ? turnedOn.timeIntervalSince1970.rounded(.down) : 0
+        guard let newest = uploaded.filter({ $0.timeIntervalSince1970 >= start }).max() else {
             return
         }
         lastUploaded = newest
-        waitingSince = waiting.filter { $0 > newest }.min()
+        // The copy that has waited longest may have been removed for newer ones.
+        waitingSince = (waiting + [waitingSince].compactMap(\.self)).filter { $0 > newest }.min()
     }
 
     /// Whether there have been no copies, or one has waited for its upload, for so

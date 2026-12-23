@@ -231,6 +231,26 @@ struct ICloudCopyTests {
         #expect(lab.iCloudNames().count == 5)
     }
 
+    /// The clock was a year ahead for one copy, and nothing is uploaded since.
+    @Test func aCopyFromTheFutureDoesNotTakeThePlaceOfTheLastUploadedOne() async throws {
+        let lab = try BackupLab(choosesFolder: false)
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(true)
+        await lab.check(backups)
+        let uploaded = try #require(lab.iCloudNames().first)
+        lab.clock.advance(by: 365 * BackupLab.day)
+        await lab.check(backups)
+        lab.clock.advance(by: -365 * BackupLab.day)
+
+        lab.iCloud.setUpload(.waiting)
+        for _ in 0..<6 {
+            lab.clock.advance(by: BackupLab.day)
+            await backups.backUp()
+        }
+
+        #expect(lab.iCloudNames().contains(uploaded))
+    }
+
     /// Today's copy needs a moment for its upload, like every other.
     @Test func aWeekWithoutChidoriIsNoReasonToWarn() async throws {
         let lab = try BackupLab(choosesFolder: false)

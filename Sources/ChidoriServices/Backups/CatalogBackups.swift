@@ -527,7 +527,7 @@ public actor CatalogBackups {
         try await iCloud { try $0.add(fileAtPath: copy.path, as: name.fileName) }
         // While uploads fail, new copies must not push out the last one that is
         // really in iCloud.
-        let uploaded = existing.filter { $0.upload == .done }.map(\.name).max { $0.time < $1.time }
+        let uploaded = existing.filter { $0.upload == .done && $0.name.time <= now }.map(\.name).max { $0.time < $1.time }
         for old in CatalogBackupName.outdated(among: backups, after: name) where old != uploaded {
             // The next copy tries again.
             try? await iCloud { try $0.remove(old.fileName) }
@@ -567,18 +567,17 @@ public actor CatalogBackups {
             }
             return
         }
-        // The user may have turned this off meanwhile.
-        var history = settings.loadICloudCopies()
-        guard history.isOn else {
-            return
-        }
         iCloudAccessError = nil
+        // Loaded only now, because the user may have turned this off meanwhile. Then
+        // `update` changes nothing.
+        var history = settings.loadICloudCopies()
         // Later ones were made before the clock was set back.
         let copies = Self.copies(among: files).filter { $0.name.time <= now }
         newestICloudCopy = copies.max { $0.name.time < $1.name.time }.map { ($0.name.time, $0.upload) }
         history.update(
             uploaded: copies.filter { $0.upload == .done }.map(\.name.time),
-            waiting: copies.filter { $0.upload != .done }.map(\.name.time)
+            waiting: copies.filter { $0.upload != .done }.map(\.name.time),
+            at: now
         )
         settings.saveICloudCopies(history)
     }
