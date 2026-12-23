@@ -63,7 +63,10 @@ extension CatalogIndexer {
                 try await giveWay(run)
                 let candidates = missing[fingerprint] ?? []
                 let match = candidates.isEmpty
-                    ? try swap(group, withReplaced: fingerprint, run: run, summary: &summary, rescan: &rescan)
+                    ? try await swap(
+                        group, withReplaced: fingerprint, connection: connection,
+                        run: run, summary: &summary, rescan: &rescan
+                    )
                     : try adopt(group, by: candidates, run: run, summary: &summary, rescan: &rescan)
                 if match == .none {
                     unmatched += group
@@ -152,13 +155,18 @@ extension CatalogIndexer {
 
     /// Lets the only labeled item that remembers this photo swap places with the
     /// only new item of the same name.
+    ///
+    /// The file in the old place must be known to be another photo: hashed, and
+    /// on the NAS still the one that was hashed. Otherwise the remembered photo
+    /// may be back there, and the new item is only a copy of it.
     private func swap(
         _ group: [MediaItem],
         withReplaced fingerprint: ContentFingerprint,
+        connection: RunConnection,
         run: RunToken,
         summary: inout MoveMatchSummary,
         rescan: inout ScheduledRescan
-    ) throws -> Match {
+    ) async throws -> Match {
         let replaced = try store.mediaItems(withReplacedFingerprint: fingerprint)
         guard replaced.count == 1, let old = replaced.first else {
             return .none
@@ -167,8 +175,15 @@ extension CatalogIndexer {
         guard sameName.count == 1, let provisional = sameName.first else {
             return .none
         }
-        guard !old.isReplacementUnreadable else {
+        guard !old.isReplacementUnreadable, old.contentFingerprint != nil else {
             return .undecided
+        }
+        switch try await probePresentItem(old, connection: connection, run: run) {
+        case .unchanged: break
+        case .changed:
+            rescan.changes.itemFolderIDs.insert(old.folderID)
+            return .undecided
+        case .gone, .unknown: return .undecided
         }
         guard try currentWriter(for: run).swapReplacedMediaItems(
             oldItemID: old.id,

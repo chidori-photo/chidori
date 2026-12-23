@@ -492,7 +492,12 @@ extension CatalogIndexer {
                     try checkCanContinue(run)
                     let key = disk.path.canonicalKey
                     let existing = existingByKey[key]
-                    let needsHash = existing == nil || existing?.contentFingerprint == nil
+                    // A changed file is hashed at once, because matching has to
+                    // know whether it is another photo than before.
+                    let needsHash = existing.map {
+                        $0.contentFingerprint == nil
+                            || $0.fileSize != disk.fileSize || $0.modifiedAt != disk.modifiedAt
+                    } ?? true
                     guard needsHash else {
                         continue
                     }

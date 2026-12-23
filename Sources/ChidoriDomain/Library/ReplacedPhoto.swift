@@ -84,8 +84,12 @@ extension MediaItem {
     /// Whether this item's label belongs to the photo of `newItem`, so that the
     /// two may swap places. The name keeps labels away from backups such as
     /// `IMG_0001.JPG_original`, which exiftool leaves when it corrects dates.
+    ///
+    /// Without a fingerprint of its own, this item's file may be the remembered
+    /// photo again. A new item with that photo is then only a copy.
     public func canSwapPlaces(with newItem: MediaItem) -> Bool {
-        guard let colorLabel, let replacedPhoto, !isReplacementUnreadable else {
+        guard let colorLabel, let replacedPhoto, !isReplacementUnreadable,
+              let contentFingerprint, contentFingerprint != replacedPhoto.fingerprint else {
             return false
         }
         return replacedPhoto.fingerprint == newItem.contentFingerprint
