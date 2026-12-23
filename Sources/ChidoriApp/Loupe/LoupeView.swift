@@ -166,10 +166,14 @@ struct LoupeView: View {
         let isZoomed = model.loupe?.isZoomed == true && model.canZoomLoupe
             && (loaded != nil || message(for: item) == nil)
         let size: CGSize
+        var isEnlarged = false
         if let full = loaded?.photo.fullSize ?? LoupeLayout.fullSize(of: item) {
             size = LoupeLayout.size(
-                full: full, loaded: loaded?.photo.size, area: area, scale: displayScale, isZoomed: isZoomed
+                full: full, loaded: loaded?.photo.size, area: area, scale: displayScale,
+                isZoomed: isZoomed, enlarges: model.enlargesSmallPhotos
             )
+            // Half a pixel more is only rounding.
+            isEnlarged = size.width * displayScale > CGFloat(full.width) + 0.5
         } else {
             size = thumbnail.map {
                 LoupeLayout.size(ofThumbnail: CGSize(width: $0.width, height: $0.height), area: area)
@@ -179,6 +183,7 @@ struct LoupeView: View {
             image: loaded?.image ?? thumbnail,
             size: size,
             isZoomed: isZoomed,
+            isEnlarged: isEnlarged,
             description: LoupeText.description(of: item)
         )
     }
