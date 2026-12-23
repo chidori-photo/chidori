@@ -40,6 +40,13 @@ Feature: Folder and media item color labels
     Then the folder tree, the details and the grid cell show the label by name
     And the labels persist after reopening the library
 
+  @ui
+  Scenario: Finding labeled folders at a glance
+    Given a folder with a color label
+    When I look at the folder tree
+    Then I see a dot in the label's color, next to the label's name
+    And VoiceOver still reads the whole label, such as "Red label"
+
   @services
   Scenario: The catalog labels only what the window shows
     Given a fake and a GRDB catalog with items that the window shows

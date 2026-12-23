@@ -99,6 +99,12 @@ public final class AppModel {
     /// `folderSnapshotRevision` counts only changes that reload the grid.
     @ObservationIgnored var folderContentsVersion = 0
     var browserError: BrowserError?
+    /// The folder that `browserError` is about when it is `.loadFailed`. Another one
+    /// may be shown, or none. Nil if chidori didn't know yet which one to open.
+    @ObservationIgnored var failedFolderID: Int64?
+    /// Goes up with every error, so that the same one is announced again when trying
+    /// again fails too.
+    var browserErrorSequence = 0
     /// Thumbnails that are loaded, loading or unavailable. Only items whose
     /// details are loaded have one.
     var thumbnailStates: [Int64: ThumbnailState] = [:] {
@@ -163,6 +169,19 @@ public final class AppModel {
         }
     }
     private static let enlargesSmallPhotosKey = "enlargesSmallPhotos"
+    /// Whether the user wants the filmstrip. In a low window it still has no room.
+    var showsFilmstrip: Bool {
+        didSet {
+            loupeDefaults?.set(showsFilmstrip, forKey: Self.showsFilmstripKey)
+        }
+    }
+    private static let showsFilmstripKey = "showsFilmstrip"
+    /// What the filmstrip showed when it was hidden.
+    @ObservationIgnored var hiddenFilmstrip: HiddenFilmstrip?
+    /// Whether the sidebar is hidden, or nil while the window has none.
+    var isSidebarHidden: Bool?
+    /// Reaches the panels of the window. The window owns it.
+    @ObservationIgnored weak var panels: LibraryPanelsView?
     var filmstripScrollRestore: BrowserScrollRestore?
 
     // Observable state and dependencies are internal so the focused AppModel
@@ -184,7 +203,8 @@ public final class AppModel {
     @ObservationIgnored let shuffleSettingsStore: ShuffleSettingsStore
     /// How long a random order may take before its progress is shown.
     let shuffleProgressDelay: Duration
-    /// Where `enlargesSmallPhotos` is saved, or nil to keep it in memory.
+    /// Where `enlargesSmallPhotos` and `showsFilmstrip` are saved, or nil to keep them
+    /// in memory.
     @ObservationIgnored let loupeDefaults: UserDefaults?
     @ObservationIgnored let browserStateStore: BrowserStateStore
     @ObservationIgnored let browserStateWriter: BrowserStateWriter
@@ -347,6 +367,7 @@ public final class AppModel {
         self.loupeDefaults = loupeDefaults
         // Not `bool(forKey:)`, which is false for a setting that was never saved.
         self.enlargesSmallPhotos = loupeDefaults?.object(forKey: Self.enlargesSmallPhotosKey) as? Bool ?? true
+        self.showsFilmstrip = loupeDefaults?.object(forKey: Self.showsFilmstripKey) as? Bool ?? true
         let resolvedBrowserStateStore = browserStateStore ?? BrowserStateStore.ephemeral()
         self.browserStateStore = resolvedBrowserStateStore
         self.browserStateWriter = BrowserStateWriter(store: resolvedBrowserStateStore)

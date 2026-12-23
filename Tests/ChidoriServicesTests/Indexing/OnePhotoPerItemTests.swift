@@ -10,7 +10,7 @@ enum ReplacementCheck: CaseIterable, Sendable {
     case indexJob, openingTheFolder, scheduledRescan
 }
 
-private extension MoveLibrary {
+extension MoveLibrary {
     func run(_ check: ReplacementCheck, in folder: String = "Library/Inbox") async throws {
         switch check {
         case .indexJob: try await indexEverything()

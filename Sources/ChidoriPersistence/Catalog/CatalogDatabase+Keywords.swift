@@ -1,0 +1,187 @@
+import GRDB
+import ChidoriDomain
+import ChidoriServices
+
+/// Keywords and which items have them (decision 0021).
+extension CatalogDatabase: KeywordCatalog {
+    public func keywordTree() throws -> KeywordTree {
+        do {
+            return try dbQueue.read { db in
+                let rows = try Row.fetchCursor(db, sql: "SELECT id, parent_id, name, canonical_name FROM keywords")
+                var keywords: [Keyword] = []
+                while let row = try rows.next() {
+                    let stored: String = row[2]
+                    // Anything else wasn't written by chidori, and comparing names
+                    // would give wrong answers.
+                    guard let name = try? KeywordName(stored), name.text.utf8.elementsEqual(stored.utf8),
+                          name.canonicalText.utf8.elementsEqual((row[3] as String).utf8) else {
+                        throw CatalogError.invalidStoredData
+                    }
+                    keywords.append(Keyword(id: row[0], parentID: row[1], name: name))
+                }
+                return try KeywordTree(keywords)
+            }
+        } catch CatalogError.invalidStoredData, CatalogError.invalidKeywordTree {
+            throw CatalogError.invalidStoredData
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    public func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> [Int64: Int] {
+        do {
+            let ids = try Self.json(Array(itemIDs))
+            return try dbQueue.read { db in
+                var counts: [Int64: Int] = [:]
+                let rows = try Row.fetchCursor(db, sql: Self.keywordCountsSQL, arguments: [ids])
+                while let row = try rows.next() {
+                    counts[row[0]] = row[1]
+                }
+                return counts
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Goes through the item IDs in a JSON array and finds the keywords of each in the
+    /// primary key. Without `CROSS JOIN`, SQLite could read all links instead.
+    static let keywordCountsSQL = """
+        SELECT links.keyword_id, COUNT(*)
+        FROM json_each(?) AS selected
+        CROSS JOIN media_item_keywords AS links ON links.item_id = selected.value
+        GROUP BY links.keyword_id
+        """
+
+    public func addKeywords(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange {
+        guard !choices.isEmpty, !shown.isEmpty else {
+            return KeywordChange(.added)
+        }
+        return try changeKeywords { db in
+            let items = try Self.fetchItemsStillInPlace(db, shown)
+            var newKeywords: [Keyword] = []
+            var keywordIDs: [Int64] = []
+            for choice in choices {
+                let id = try Self.findOrCreateKeyword(db, choice, newKeywords: &newKeywords)
+                if !keywordIDs.contains(id) { keywordIDs.append(id) }
+            }
+            let photos = try Self.changeLinks(
+                db, of: items, to: keywordIDs,
+                sql: "INSERT INTO media_item_keywords (item_id, keyword_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
+            )
+            return KeywordChange(.added, photos: photos, newKeywords: newKeywords)
+        }
+    }
+
+    public func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {
+        guard !shown.isEmpty else {
+            return KeywordChange(.removed)
+        }
+        return try changeKeywords { db in
+            let items = try Self.fetchItemsStillInPlace(db, shown)
+            try Self.requireKeyword(db, keywordID)
+            return KeywordChange(.removed, photos: try Self.changeLinks(
+                db, of: items, to: [keywordID],
+                sql: "DELETE FROM media_item_keywords WHERE item_id = ? AND keyword_id = ?"
+            ))
+        }
+    }
+
+    /// Gives `itemID` the keywords of another item, which then has none and can be
+    /// removed. SQLite refuses to delete an item that still has keywords.
+    static func handOverKeywords(_ db: Database, from oldItemID: Int64, to itemID: Int64) throws {
+        try db.execute(
+            sql: """
+                INSERT INTO media_item_keywords (item_id, keyword_id)
+                SELECT ?, keyword_id FROM media_item_keywords WHERE item_id = ?
+                ON CONFLICT DO NOTHING
+                """,
+            arguments: [itemID, oldItemID]
+        )
+        try db.execute(sql: "DELETE FROM media_item_keywords WHERE item_id = ?", arguments: [oldItemID])
+    }
+
+    /// Runs one change. If it throws, GRDB undoes everything it wrote.
+    private func changeKeywords(_ change: (Database) throws -> KeywordChange) throws -> KeywordChange {
+        do {
+            return try dbQueue.write(change)
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    /// Runs `sql`, which adds or removes one link, for every item and keyword, and
+    /// returns the items for which it did something.
+    private static func changeLinks(
+        _ db: Database, of items: [MediaItem], to keywordIDs: [Int64], sql: String
+    ) throws -> [KeywordChange.Photo] {
+        // Prepared once for thousands of items.
+        let statement = try db.makeStatement(sql: sql)
+        return try items.compactMap { item in
+            let changed = try keywordIDs.filter { keywordID in
+                try statement.execute(arguments: [item.id, keywordID])
+                return db.changesCount > 0
+            }
+            guard !changed.isEmpty else { return nil }
+            return KeywordChange.Photo(
+                itemID: item.id, fileSize: item.fileSize, modifiedAt: item.modifiedAt, keywordIDs: changed
+            )
+        }
+    }
+
+    private static func requireKeyword(_ db: Database, _ id: Int64) throws {
+        guard try Bool.fetchOne(
+            db, sql: "SELECT EXISTS(SELECT 1 FROM keywords WHERE id = ?)", arguments: [id]
+        ) ?? false else {
+            throw CatalogError.keywordNotFound(id)
+        }
+    }
+
+    /// Returns the ID of the chosen keyword. Names that are missing on the way to a new
+    /// one are created and added to `newKeywords`.
+    private static func findOrCreateKeyword(
+        _ db: Database, _ choice: KeywordChoice, newKeywords: inout [Keyword]
+    ) throws -> Int64 {
+        switch choice {
+        case .existing(let id):
+            try requireKeyword(db, id)
+            return id
+        case .new(let path, let parentID):
+            if let parentID { try requireKeyword(db, parentID) }
+            // Every further name goes inside the one before. `reduce` hands each
+            // result on to the next call.
+            let first = try findOrCreateKeyword(db, path.first, inside: parentID, newKeywords: &newKeywords)
+            return try path.rest.reduce(first) { parent, name in
+                try findOrCreateKeyword(db, name, inside: parent, newKeywords: &newKeywords)
+            }
+        }
+    }
+
+    private static func findOrCreateKeyword(
+        _ db: Database, _ name: KeywordName, inside parentID: Int64?, newKeywords: inout [Keyword]
+    ) throws -> Int64 {
+        // NULL never equals NULL, so the top level has a query of its own. Each uses
+        // one of the two unique indexes.
+        let known = if let parentID {
+            try Int64.fetchOne(
+                db, sql: "SELECT id FROM keywords WHERE parent_id = ? AND canonical_name = ?",
+                arguments: [parentID, name.canonicalText]
+            )
+        } else {
+            try Int64.fetchOne(
+                db, sql: "SELECT id FROM keywords WHERE parent_id IS NULL AND canonical_name = ?",
+                arguments: [name.canonicalText]
+            )
+        }
+        if let known { return known }
+        try db.execute(
+            sql: "INSERT INTO keywords (parent_id, name, canonical_name) VALUES (?, ?, ?)",
+            arguments: [parentID, name.text, name.canonicalText]
+        )
+        let keyword = Keyword(id: db.lastInsertedRowID, parentID: parentID, name: name)
+        newKeywords.append(keyword)
+        return keyword.id
+    }
+}

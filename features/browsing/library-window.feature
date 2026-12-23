@@ -109,6 +109,7 @@ Feature: The library window
       Given I don't use the mouse
       Then the menu bar has everything that the toolbars offer
       And each shortcut does only one thing
+      And a tooltip names a shortcut only if it does the same as the button
 
     @ui
     Scenario: Larger and smaller thumbnails
@@ -124,6 +125,41 @@ Feature: The library window
       Then I read it between the window's toolbar and the photos
       And several messages stand below each other, each with its buttons
       And without any, they take no space
+
+    @ui
+    Scenario Outline: A message offers what I can do about it
+      When I read that <problem>
+      Then I can choose <action> beside it
+
+      Examples:
+        | problem                                                  | action             |
+        | the volume isn't mounted                                 | Check Volume Again |
+        | a folder couldn't be loaded                              | Try Again          |
+        | the folder I chose is no longer there                    | Dismiss            |
+        | a label or a sort order couldn't be set                  | Dismiss            |
+        | folders couldn't be read or names exist in two spellings | Show Details       |
+
+    @ui
+    Scenario: Escape in Loupe view goes back to the grid first
+      Given Loupe view shows a photo and a message can be dismissed
+      When I press Escape
+      Then I see the grid and the message
+      When I press Escape again
+      Then the message is gone
+
+    @ui
+    Scenario: Opening a folder again that couldn't be loaded
+      Given I chose another folder and it couldn't be loaded
+      When I choose Try Again
+      Then that folder opens, and not the one that is still shown
+      And the message is gone
+
+    @ui
+    Scenario: No advice that can't be followed yet
+      Given the volume isn't mounted
+      When I open a folder that isn't completely indexed
+      Then I still read that it isn't
+      But nothing asks me to index it before the volume is back
 
     @ui
     Scenario: Many messages

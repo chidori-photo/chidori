@@ -27,6 +27,9 @@ public struct MediaItem: Hashable, Sendable {
     public let isMissing: Bool
     public let isProvisional: Bool
     public private(set) var colorLabel: Label?
+    /// Whether the item has any keywords. Which ones only `KeywordCatalog` says,
+    /// because nothing that handles many items needs to know.
+    public let hasKeywords: Bool
     /// A second name for this file in its folder's last listing, which differs
     /// only by case or Unicode form. Nil if there was just one.
     public let otherName: String?
@@ -45,6 +48,7 @@ public struct MediaItem: Hashable, Sendable {
         isMissing: Bool = false,
         isProvisional: Bool = false,
         colorLabel: Label? = nil,
+        hasKeywords: Bool = false,
         otherName: String? = nil
     ) throws {
         guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0 else {
@@ -73,7 +77,15 @@ public struct MediaItem: Hashable, Sendable {
         self.isMissing = isMissing
         self.isProvisional = isProvisional
         self.colorLabel = colorLabel
+        self.hasKeywords = hasKeywords
         self.otherName = otherName
+    }
+
+    /// Whether the user gave the item a color label or keywords. It then stands for
+    /// one photo for good (decision 0017, section 8). Whatever else the user can add
+    /// to an item later has to count here too.
+    public var isAnnotated: Bool {
+        colorLabel != nil || hasKeywords
     }
 
     /// Returns a copy carrying the supplied color label; nil clears it.
@@ -103,9 +115,9 @@ public struct MediaItem: Hashable, Sendable {
     }
 
     /// Whether this item, as the catalog has it now, is still where `shown` says,
-    /// with the same file. If not, a label meant for `shown` could end up on
+    /// with the same file. If not, a label or keyword meant for `shown` could end up on
     /// another photo. Everything else may differ, such as the spelling of the
-    /// name, so that a label for an unchanged photo is never refused.
+    /// name, so that a change to an unchanged photo is never refused.
     public func isStillInPlace(_ shown: MediaItem) -> Bool {
         folderID == shown.folderID
             && path.canonicalName == shown.path.canonicalName
@@ -113,7 +125,8 @@ public struct MediaItem: Hashable, Sendable {
     }
 
     /// Whether this missing item may take over the file of `newItem`, as far as
-    /// labels are concerned. Two different labels are never merged (D17).
+    /// labels are concerned. Two different labels are never merged (D17). Keywords
+    /// can't contradict each other, so they never prevent it.
     public func canTakeOverLabel(of newItem: MediaItem) -> Bool {
         colorLabel == nil || newItem.colorLabel == nil || colorLabel == newItem.colorLabel
     }

@@ -131,7 +131,7 @@ extension CatalogIndexer {
     /// for a queued or paused index job are left to it. While an index job
     /// runs, this throws `CatalogError.indexJobAlreadyActive`.
     ///
-    /// Labeled photos get their fingerprints first (`fingerprintLabeledItems`).
+    /// Photos with a label or keywords get their fingerprints first (`fingerprintAnnotatedItems`).
     ///
     /// Whole-library matching (`matchAcrossLibrary`) runs at the start, for what
     /// earlier rescans left over, and once everything else is done.
@@ -171,7 +171,7 @@ extension CatalogIndexer {
         do {
             // If only the matching at the end was interrupted, do just that.
             if !rescan.hasReachedLimit {
-                try await fingerprintLabeledItems(
+                try await fingerprintAnnotatedItems(
                     in: known, connection: connection, run: run, rescan: &rescan
                 )
                 let returned = try await findAgain(
@@ -527,7 +527,7 @@ extension CatalogIndexer {
                 }
                 let owner = comparison.item(for: disk, fingerprint: reading.fingerprint)
                 if let present = comparison.presentItem(named: disk), present.id != owner?.id,
-                   present.colorLabel != nil {
+                   present.isAnnotated {
                     newlyMissingIDs.insert(present.id)
                 }
                 let isUpdated = !isUnchanged || reading.media.map { $0.kind != .unsupported } ?? false

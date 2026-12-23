@@ -401,7 +401,7 @@ func rowsFitTheFolderPaneWithMarkLongNameAndColorLabel(alwaysShowsScrollBars: Bo
     let mark = OutlineMark(shape: .symbol("circle.lefthalf.filled"), text: "Partly indexed")
     let longName = "2024-08-17 Summer holidays with the whole family"
     let longestLabel = try #require(
-        Label.allCases.map(ColorLabelText.labelText).max { $0.count < $1.count }
+        Label.allCases.map(ColorLabelText.outlineDetail).max { $0.text.count < $1.text.count }
     )
     // The root folder and six levels inside it, such as year, month, event.
     var nodes: [OutlineNodeSnapshot<Int>] = []
@@ -434,13 +434,17 @@ func rowsFitTheFolderPaneWithMarkLongNameAndColorLabel(alwaysShowsScrollBars: Bo
         cell.layoutSubtreeIfNeeded()
         // Where the parts of the row are in the pane.
         let frames = cell.subviews.map { $0.convert($0.bounds, to: controller.scrollView) }
-        let (markFrame, title, label) = (frames[0], frames[1], frames[2])
+        let (markFrame, title, dot, label) = (frames[0], frames[1], frames[2], frames[3])
         #expect(markFrame.minX >= 0)
         #expect(markFrame.maxX <= title.minX)
-        #expect(title.maxX <= label.minX)
+        #expect(title.maxX <= dot.minX)
+        // Symbols can have a margin that isn't part of their size.
+        let dotView = cell.subviews[2]
+        #expect(dotView.alignmentRect(forFrame: dotView.frame).size == CGSize(width: 8, height: 8))
+        #expect(dot.maxX <= label.minX)
         #expect(label.maxX <= controller.scrollView.contentSize.width)
         // Color labels are never cut off, and enough of the name stays readable.
-        #expect(cell.subviews[2].frame.width >= cell.subviews[2].intrinsicContentSize.width)
+        #expect(cell.subviews[3].frame.width >= cell.subviews[3].intrinsicContentSize.width)
         #expect(title.width >= (alwaysShowsScrollBars ? 45 : 60), "\(title.width) points at depth \(row)")
     }
 }
