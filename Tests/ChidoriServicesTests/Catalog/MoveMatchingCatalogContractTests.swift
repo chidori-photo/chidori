@@ -52,14 +52,17 @@ private struct MatchCatalog {
         modifiedAt: Int64? = nil
     ) throws -> MediaItem {
         let folder = try #require(folders[String(path.prefix(1))])
+        let date = hasDate ? size(photo) : nil
+        let isVideo = path.hasSuffix(".mov")
+        let metadata: TechnicalMetadata = !isReadable ? .unsupported
+            : isVideo ? .video(try VideoMetadata(captureDate: date, width: 10, height: 10))
+            : .photo(try PhotoMetadata(captureDate: date, width: 10, height: 10))
         try catalog.upsertMediaItems([MediaItemDraft(
             volumeID: root.volumeID,
             folderID: folder.id,
-            kind: isReadable ? .photo : .unsupported,
+            kind: !isReadable ? .unsupported : isVideo ? .video : .photo,
             path: try RelativePath("Library/" + path),
-            metadata: isReadable
-                ? .photo(try PhotoMetadata(captureDate: hasDate ? size(photo) : nil, width: 10, height: 10))
-                : .unsupported,
+            metadata: metadata,
             fileSize: size(photo),
             modifiedAt: modifiedAt ?? size(photo) * 1_000,
             dateAdded: 5_000 + size(photo),
@@ -193,6 +196,31 @@ func missingItemStandsForThePhotoItRemembers(kind: CatalogKind, reason: String) 
     #expect(missing.captureDate == (try test.replacedPhoto("a")).captureDate)
     // The pixel size known here is that of the replacement.
     #expect(missing.metadata == .photo(try PhotoMetadata(captureDate: missing.captureDate)))
+}
+
+/// Only the replacement couldn't be read. The earlier photo or video could.
+@Test(arguments: CatalogKind.allCases, ["item", "folder"])
+func missingItemIsAPhotoAgainAfterAnUnreadableReplacement(kind: CatalogKind, reason: String) throws {
+    let test = try MatchCatalog(kind)
+    let names = ["A/IMG.jpg", "A/clip.mov"]
+    for name in names { try test.label(try test.save(name, "a"), .red) }
+    // Nothing is known about this one that was never readable.
+    let damaged = try test.save("A/damaged.jpg", "c", isReadable: false)
+    let items = try names.map { try test.save($0, "b", isReadable: false) } + [damaged]
+    if reason == "item" {
+        try test.catalog.markMediaItemsMissing(ids: items.map(\.id))
+    } else {
+        _ = try test.catalog.markFolderMissing(folderID: damaged.folderID)
+    }
+
+    let missing = try items.map { try #require(try test.item($0.id)) }
+    let date = try test.replacedPhoto("a").captureDate
+    #expect(missing.map(\.isMissing) == [true, true, true])
+    #expect(missing.map(\.metadata) == [
+        .photo(try PhotoMetadata(captureDate: date)),
+        .video(try VideoMetadata(captureDate: date)),
+        .unsupported,
+    ])
 }
 
 @Test(arguments: CatalogKind.allCases)

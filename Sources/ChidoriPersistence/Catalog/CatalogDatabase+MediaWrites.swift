@@ -275,6 +275,9 @@ extension CatalogDatabase {
     /// that photo again, so matching can follow it. It takes back everything that
     /// identifies the file, or else the replacement could bring the item back. The
     /// pixel size and the like belong to the replacement, so none are left.
+    ///
+    /// If the replacement couldn't be read, the item is a photo or video again. The
+    /// name says which: only a file that was read has a capture date to remember.
     static func markMediaItemMissing(_ db: Database, id: Int64) throws {
         try markMediaItemsMissing(db, where: "id = ?", id)
     }
@@ -289,16 +292,27 @@ extension CatalogDatabase {
         where condition: String,
         _ id: Int64
     ) throws {
+        for row in try Row.fetchAll(
+            db,
+            sql: """
+                SELECT id, display_name FROM media_items
+                WHERE \(condition) AND kind = 'unsupported' AND replaced_size IS NOT NULL
+                """,
+            arguments: [id]
+        ) {
+            let kind = EntryClassifier.mediaKind(forFileName: row["display_name"])
+            try db.execute(
+                sql: "UPDATE media_items SET kind = ? WHERE id = ?",
+                arguments: [kind.rawValue, row["id"] as Int64]
+            )
+        }
         try db.execute(
             sql: """
                 UPDATE media_items SET
                     file_size = COALESCE(replaced_size, file_size),
                     modified_at = COALESCE(replaced_modified_at, modified_at),
                     quick_hash = COALESCE(replaced_hash, quick_hash),
-                    capture_date = CASE
-                        WHEN kind = 'unsupported' THEN NULL
-                        ELSE COALESCE(replaced_capture_date, capture_date)
-                    END,
+                    capture_date = COALESCE(replaced_capture_date, capture_date),
                     width = CASE WHEN replaced_size IS NULL THEN width END,
                     height = CASE WHEN replaced_size IS NULL THEN height END,
                     orientation = CASE WHEN replaced_size IS NULL THEN orientation END,
