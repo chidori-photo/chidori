@@ -28,6 +28,11 @@ enum ColorLabelText {
         return "\(name(for: label)) label"
     }
 
+    /// The label at the end of a folder's row: a dot and the name.
+    static func outlineDetail(for label: ChidoriDomain.Label) -> OutlineDetail {
+        OutlineDetail(text: name(for: label), spokenText: labelText(for: label), dotColor: label.nsColor)
+    }
+
     /// Caption line for a grid or filmstrip cell. The label comes first and drops
     /// the word "label" before a state, so that a narrow cell shows its whole name.
     static func caption(detail: String, label: ChidoriDomain.Label?) -> String {
