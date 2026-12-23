@@ -132,10 +132,16 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
     private var listed: [String] = []
     private var beforeFailure: (@Sendable (String) -> Void)?
     private var beforeListing: (@Sendable (String) -> Void)?
+    private var beforeEntry: (@Sendable (String) -> Void)?
 
     /// Runs `action` at the start of every listing, with its path.
     func setBeforeListing(_ action: @escaping @Sendable (String) -> Void) {
         lock.withLock { beforeListing = action }
+    }
+
+    /// Runs `action` at the start of every single-name lookup, with its path.
+    func setBeforeEntry(_ action: @escaping @Sendable (String) -> Void) {
+        lock.withLock { beforeEntry = action }
     }
 
     func setBeforeFailure(_ action: (@Sendable (String) -> Void)?) {
@@ -184,7 +190,8 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
     }
 
     func entry(atPath path: String) throws -> FileEntry? {
-        lock.withLock {
+        lock.withLock { beforeEntry }?(path)
+        return lock.withLock {
             switch failures[path] {
             case .notFound: return nil
             case .notDirectory:

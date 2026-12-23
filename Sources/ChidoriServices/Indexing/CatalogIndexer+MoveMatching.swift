@@ -306,10 +306,10 @@ extension CatalogIndexer {
             return .changed
         } catch FileSystemError.unavailable {
             throw IndexingError.volumeDisconnected(folderID: folder.id)
-        } catch NASReadError.timedOut {
-            throw IndexingError.volumeDisconnected(folderID: folder.id)
-        } catch is FileSystemError {
-            try await requireConnection(connection, after: folder)
+        } catch where error is FileSystemError || error is NASReadError {
+            // One slow or unreadable file doesn't mean that the NAS is gone. If
+            // another file can be read, only this one stays undecided.
+            try await requireConnection(connection, after: folder, absence: Absence(items: [item]))
             return .unknown
         } catch {
             if FolderFailure(indexingError: error) != nil {
