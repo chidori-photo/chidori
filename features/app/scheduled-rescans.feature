@@ -159,3 +159,11 @@ Feature: Scheduled rescans
     Given two indexed folders, one checked before the other
     When a scheduled rescan runs
     Then the folder checked longest ago is checked first
+
+  @ui
+  Scenario: My selection stays on a photo that was recognized
+    Given a photo that was moved to another folder
+    And I opened that folder and selected the photo there
+    When a check of all folders finds out that it is the moved photo
+    Then the photo is still selected
+    And it has the color label it had before

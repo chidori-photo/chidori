@@ -60,7 +60,8 @@ extension FakeCatalog {
                     contentFingerprint: fingerprint,
                     isProvisional: draft.isProvisional,
                     colorLabel: existing.colorLabel,
-                    otherName: draft.otherName
+                    otherName: draft.otherName,
+                    replacedPhoto: existing.replacedPhoto(after: draft)
                 )
             } else {
                 let item = try MediaItem(
@@ -98,11 +99,13 @@ extension FakeCatalog {
 
     func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
         var updatedItems = storedMediaItems
-        let adopted = try applyAdoption(
+        guard let adopted = try applyAdoption(
             item,
             removingProvisionalID: nil,
             items: &updatedItems
-        )
+        ) else {
+            throw CatalogError.invalidMediaItem
+        }
         storedMediaItems = updatedItems
         return adopted
     }
@@ -120,21 +123,44 @@ extension FakeCatalog {
         }
         var results: [MediaItem] = []
         for adoption in adoptions {
-            results.append(try applyAdoption(
+            if let adopted = try applyAdoption(
                 adoption.item,
                 removingProvisionalID: adoption.removeProvisionalID,
                 items: &updatedItems
-            ))
+            ) {
+                results.append(adopted)
+            }
         }
         storedMediaItems = updatedItems
         return results
+    }
+
+    func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws -> Bool {
+        guard let old = storedMediaItems[oldItemID] else {
+            throw CatalogError.mediaItemNotFound(oldItemID)
+        }
+        guard let provisional = storedMediaItems[provisionalItemID] else {
+            throw CatalogError.mediaItemNotFound(provisionalItemID)
+        }
+        guard provisional.isProvisional, !provisional.isMissing else {
+            throw CatalogError.invalidMediaItem
+        }
+        guard old.canSwapPlaces(with: provisional) else {
+            return false
+        }
+        storedMediaItems[old.id] = try old.withFile(
+            of: provisional, label: old.colorLabel, replacedPhoto: nil, isProvisional: false)
+        storedMediaItems[provisional.id] = try provisional.withFile(
+            of: old, label: provisional.labelAfterSwap, replacedPhoto: provisional.replacedPhoto,
+            isProvisional: true)
+        return true
     }
 
     private func applyAdoption(
         _ item: MediaItem,
         removingProvisionalID: Int64?,
         items: inout [Int64: MediaItem]
-    ) throws -> MediaItem {
+    ) throws -> MediaItem? {
         guard !item.isMissing, !item.isProvisional else {
             throw CatalogError.invalidMediaItem
         }
@@ -155,18 +181,20 @@ extension FakeCatalog {
               item.path.isDirectChild(of: folder.path) else {
             throw CatalogError.invalidMediaItem
         }
+        var provisional: MediaItem?
         if let removingProvisionalID {
             guard removingProvisionalID != item.id else {
                 throw CatalogError.invalidMediaItem
             }
-            guard let provisional = items[removingProvisionalID] else {
+            guard let found = items[removingProvisionalID] else {
                 throw CatalogError.mediaItemNotFound(removingProvisionalID)
             }
-            guard provisional.isProvisional,
-                  provisional.volumeID == item.volumeID,
-                  provisional.path.canonicalKey == item.path.canonicalKey else {
+            guard found.isProvisional,
+                  found.volumeID == item.volumeID,
+                  found.path.canonicalKey == item.path.canonicalKey else {
                 throw CatalogError.invalidMediaItem
             }
+            provisional = found
         }
         let excludedProvisionalID = removingProvisionalID ?? -1
         if items.values.contains(where: {
@@ -181,10 +209,21 @@ extension FakeCatalog {
                 canonicalKey: item.path.canonicalKey
             )
         }
-        if let removingProvisionalID {
-            items.removeValue(forKey: removingProvisionalID)
+        if let provisional {
+            guard provisional.fileSize == item.fileSize,
+                  provisional.modifiedAt == item.modifiedAt,
+                  provisional.contentFingerprint == item.contentFingerprint,
+                  existing.canTakeOverLabel(of: provisional) else {
+                return nil
+            }
+            items.removeValue(forKey: provisional.id)
         }
-        let adopted = item.withColorLabel(existing.colorLabel)
+        let adopted = try existing.withFile(
+            of: item,
+            label: existing.colorLabel ?? provisional?.colorLabel,
+            replacedPhoto: existing.colorLabel == nil ? provisional?.replacedPhoto : nil,
+            isProvisional: false
+        )
         items[item.id] = adopted
         return adopted
     }
@@ -215,28 +254,64 @@ extension FakeCatalog: MediaTestSeeding {
             isMissing: existing.isMissing,
             isProvisional: existing.isProvisional,
             colorLabel: existing.colorLabel,
-            otherName: existing.otherName
+            otherName: existing.otherName,
+            replacedPhoto: existing.replacedPhoto
         )
     }
 }
 
 extension MediaItem {
-    /// A missing copy without a second name, because no listing shows it.
+    /// A missing copy without a second name, because no listing shows it. It
+    /// stands for the photo it remembers again.
     func markedMissing() throws -> MediaItem {
-        try MediaItem(
+        var restored = metadata
+        if let replacedPhoto {
+            // The other details are those of the replacement.
+            switch metadata {
+            case .photo: restored = .photo(try PhotoMetadata(captureDate: replacedPhoto.captureDate))
+            case .video: restored = .video(try VideoMetadata(captureDate: replacedPhoto.captureDate))
+            case .unsupported: break
+            }
+        }
+        return try MediaItem(
             id: id,
             volumeID: volumeID,
             folderID: folderID,
             kind: kind,
             path: path,
-            metadata: metadata,
-            fileSize: fileSize,
-            modifiedAt: modifiedAt,
+            metadata: restored,
+            fileSize: replacedPhoto?.fingerprint.fileSize ?? fileSize,
+            modifiedAt: replacedPhoto?.modifiedAt ?? modifiedAt,
             dateAdded: dateAdded,
-            contentFingerprint: contentFingerprint,
+            contentFingerprint: replacedPhoto?.fingerprint ?? contentFingerprint,
             isMissing: true,
             isProvisional: isProvisional,
             colorLabel: colorLabel
+        )
+    }
+
+    /// This item, present with the path and file of another one.
+    func withFile(
+        of item: MediaItem,
+        label: Label?,
+        replacedPhoto: ReplacedPhoto?,
+        isProvisional: Bool
+    ) throws -> MediaItem {
+        try MediaItem(
+            id: id,
+            volumeID: item.volumeID,
+            folderID: item.folderID,
+            kind: item.kind,
+            path: item.path,
+            metadata: item.metadata,
+            fileSize: item.fileSize,
+            modifiedAt: item.modifiedAt,
+            dateAdded: dateAdded,
+            contentFingerprint: item.contentFingerprint,
+            isProvisional: isProvisional,
+            colorLabel: label,
+            otherName: item.otherName,
+            replacedPhoto: replacedPhoto
         )
     }
 
@@ -255,7 +330,8 @@ extension MediaItem {
             isMissing: isMissing,
             isProvisional: isProvisional,
             colorLabel: colorLabel,
-            otherName: otherName
+            otherName: otherName,
+            replacedPhoto: replacedPhoto
         )
     }
 }

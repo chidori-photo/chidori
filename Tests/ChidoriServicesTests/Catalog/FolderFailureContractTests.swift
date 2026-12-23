@@ -12,7 +12,7 @@ enum CatalogKind: CaseIterable, Sendable {
     case fake
     case grdb
 
-    fileprivate func make() throws -> any Catalog {
+    func make() throws -> any CatalogStore & CatalogWriter & FolderTestSeeding {
         switch self {
         case .fake: FakeCatalog()
         case .grdb: try CatalogDatabase(path: ":memory:")

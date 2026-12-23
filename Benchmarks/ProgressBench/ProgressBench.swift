@@ -105,6 +105,13 @@ final class SyntheticFileSystem: FileSystem, @unchecked Sendable {
         return entries
     }
 
+    func entry(atPath path: String) throws -> FileEntry? {
+        guard let kind = try entryKind(atPath: path) else {
+            return nil
+        }
+        return FileEntry(name: String(path.split(separator: "/").last ?? ""), kind: kind)
+    }
+
     func entryKind(atPath path: String) throws -> FileEntryKind? {
         lock.withLock { listings[path] == nil ? nil : .directory }
     }

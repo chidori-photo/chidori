@@ -49,7 +49,7 @@ private func assertRenameMoveAdoptionContract(_ catalog: any CatalogStore & Cata
             folderID: root.id,
             path: newPath,
             dateAdded: 6_000,
-            fingerprint: nil,
+            fingerprint: fingerprint,
             isProvisional: true
         ),
     ])

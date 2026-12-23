@@ -36,7 +36,7 @@ extension CatalogDatabase: MediaTestSeeding {
                 arguments: [
                     CatalogDatabase.quickHash(of: fingerprint),
                     folderID,
-                    CatalogDatabase.canonicalName(of: try RelativePath(canonicalKey)),
+                    try RelativePath(canonicalKey).canonicalName,
                 ]
             )
         }

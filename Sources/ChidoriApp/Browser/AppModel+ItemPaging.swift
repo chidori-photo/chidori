@@ -52,8 +52,16 @@ extension AppModel {
             return
         }
         if !loaded.snapshot.itemIDs.contains(selectedItemID) {
-            selectItem(nil)
+            var replacement: Int64?
+            if let selectionReplacement, selectionReplacement.0 == selectedItemID,
+               loaded.snapshot.itemIDs.contains(selectionReplacement.by) {
+                replacement = selectionReplacement.by
+            }
+            selectItem(replacement)
             showReadItems([], removing: [selectedItemID])
+            if let replacement {
+                loadItemsIfNeeded(ids: [replacement])
+            }
         } else {
             loadItemsIfNeeded(ids: [selectedItemID])
         }

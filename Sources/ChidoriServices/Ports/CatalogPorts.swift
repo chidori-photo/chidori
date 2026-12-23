@@ -59,6 +59,14 @@ public protocol CatalogStore: Sendable {
     /// Returns when the last scheduled rescan finished or reached its hashing
     /// limit, or nil if none has completed yet (#111, #112).
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64?
+    /// Returns all media items of a file size, across the whole library, for
+    /// move matching (#109, #128). Uses the file size index.
+    func mediaItems(fileSize: Int64) throws -> [MediaItem]
+    /// Returns all provisional items across the library, for move matching.
+    func provisionalMediaItems() throws -> [MediaItem]
+    /// Returns present items that remember an earlier fingerprint, for
+    /// following replaced photos.
+    func mediaItems(withReplacedFingerprint fingerprint: ContentFingerprint) throws -> [MediaItem]
 }
 
 public extension CatalogStore {
@@ -66,6 +74,29 @@ public extension CatalogStore {
     /// the time with the volume.
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
         nil
+    }
+
+    /// Default for lightweight fakes and test stores; the real catalog queries
+    /// by file size and provisional state.
+    func mediaItems(fileSize: Int64) throws -> [MediaItem] {
+        try folders()
+            .flatMap { try mediaItems(inFolder: $0.id) }
+            .filter { $0.fileSize == fileSize }
+            .sorted { $0.id < $1.id }
+    }
+
+    func provisionalMediaItems() throws -> [MediaItem] {
+        try folders()
+            .flatMap { try mediaItems(inFolder: $0.id) }
+            .filter(\.isProvisional)
+            .sorted { $0.id < $1.id }
+    }
+
+    func mediaItems(withReplacedFingerprint fingerprint: ContentFingerprint) throws -> [MediaItem] {
+        try folders()
+            .flatMap { try mediaItems(inFolder: $0.id) }
+            .filter { $0.replacedPhoto?.fingerprint == fingerprint }
+            .sorted { $0.id < $1.id }
     }
 
     /// Default for lightweight fakes and test stores; adapters override with a
@@ -302,7 +333,9 @@ public protocol CatalogWriter: Sendable {
     /// paths, which take over the draft's spelling. `KnownFile.owner` decides
     /// which item a file belongs to: a missing item comes back only for the same
     /// file, and then the present item that took its place becomes missing. One
-    /// batch must not spell the same path in two ways.
+    /// batch must not spell the same path in two ways. Color labels stay, and the
+    /// catalog decides itself which replaced photo a labeled item remembers
+    /// (`MediaItem.replacedPhoto(after:)`).
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws
     /// Marks existing items missing in one transaction and forgets their second
     /// names; unknown IDs fail.
@@ -311,16 +344,38 @@ public protocol CatalogWriter: Sendable {
     func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem
     /// Atomically marks IDs missing, removes matched provisional items and
     /// adopts missing items at their new paths, all or nothing.
+    ///
+    /// Color labels come from the catalog, never from the given items. If those
+    /// of the two items can't be merged (`MediaItem.canTakeOverLabel(of:)`), or
+    /// the provisional item no longer has the given file, both stay as they are,
+    /// and the result leaves that adoption out.
     func applyRenameMoveAdoptions(
         markingMissingIDs: [Int64],
         adoptions: [RenameMoveAdoption]
     ) throws -> [MediaItem]
+    /// Swaps a labeled present item with a provisional item in one transaction
+    /// when a replacement photo under the same name was matched with the old
+    /// photo's earlier fingerprint. The labeled item takes the provisional
+    /// item's place, keeping its ID, label and date added. The provisional
+    /// item takes the replacement's place and stays provisional. A label it has
+    /// for the old photo stays with the old photo (`MediaItem.labelAfterSwap`).
+    ///
+    /// Returns false without changing anything if the two don't fit
+    /// (`MediaItem.canSwapPlaces(with:)`), for example because the user changed a
+    /// label after the caller found the match.
+    func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws -> Bool
     /// Transitions a folder to `stale` through the legal state table.
     func markFolderStale(folderID: Int64) throws -> Folder
     /// Sets or clears a folder's color label.
     func setFolderColorLabel(folderID: Int64, label: Label?) throws -> Folder
-    /// Sets or clears the color labels of a batch of media items atomically.
-    func setMediaItemColorLabels(ids: [Int64], label: Label?) throws -> [MediaItem]
+    /// Sets or clears the color labels of media items as the user sees them.
+    ///
+    /// `shown` are the items the window shows. Matching can give an item another
+    /// place before the window shows that, and the label is for the photo the user
+    /// saw. So if any item has another path or file now
+    /// (`MediaItem.isStillInPlace(_:)`), this throws `CatalogError.mediaItemMoved`.
+    /// It checks and writes in one transaction, all or nothing.
+    func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem]
     /// Stores the seed of a folder that was reshuffled.
     func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws
 }
@@ -342,14 +397,6 @@ public extension CatalogWriter {
             otherName: nil,
             indexState: indexState
         )
-    }
-
-    /// Sets or clears one media item's color label.
-    func setMediaItemColorLabel(itemID: Int64, label: Label?) throws -> MediaItem {
-        guard let item = try setMediaItemColorLabels(ids: [itemID], label: label).first else {
-            throw CatalogError.mediaItemNotFound(itemID)
-        }
-        return item
     }
 }
 

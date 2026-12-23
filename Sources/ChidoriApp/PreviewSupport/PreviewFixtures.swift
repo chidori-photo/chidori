@@ -770,7 +770,7 @@ enum PreviewFixtures {
         ]
         for (name, label) in labels {
             if let item = byName[name] {
-                _ = try database.setMediaItemColorLabel(itemID: item.id, label: label)
+                _ = try database.setMediaItemColorLabels([item], label: label)
             }
         }
         if let missing = byName["missing.jpg"] {
@@ -958,6 +958,13 @@ private struct PreviewFolderLocationResolver: FolderLocationResolver {
 private struct PreviewFileSystem: FileSystem {
     func listDirectory(atPath path: String) throws -> [FileEntry] {
         []
+    }
+
+    func entry(atPath path: String) throws -> FileEntry? {
+        guard let kind = try entryKind(atPath: path) else {
+            return nil
+        }
+        return FileEntry(name: String(path.split(separator: "/").last ?? ""), kind: kind)
     }
 
     func entryKind(atPath path: String) throws -> FileEntryKind? {

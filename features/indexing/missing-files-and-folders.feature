@@ -164,3 +164,11 @@ Feature: Missing files and folders
     When it is back
     Then I can choose Check for Changes
     And the folder is shown as indexed again
+
+  @services
+  Scenario: Renaming an indexed and hashed folder keeps the identity of photos inside
+    Given an indexed folder with a labeled and fingerprinted photo
+    When the folder is renamed on the NAS
+    And the folder list is rescanned, the new folder is indexed and rescanned for scheduled work
+    Then the photo keeps its ID, color label and date added
+    And no missing item for it remains

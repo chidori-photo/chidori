@@ -384,13 +384,7 @@ extension CatalogDatabase {
                         sql: "UPDATE folders SET other_name = NULL WHERE id = ?",
                         arguments: [folder.id]
                     )
-                    try db.execute(
-                        sql: """
-                            UPDATE media_items SET is_missing = 1, other_name = NULL
-                            WHERE folder_id = ? AND is_missing = 0
-                            """,
-                        arguments: [folder.id]
-                    )
+                    try Self.markMediaItemsMissing(db, inFolder: folder.id)
                 }
                 return Set(folders.map(\.id))
             }

@@ -21,7 +21,9 @@ public struct SetMediaItemColorLabels: Sendable {
         self.writer = writer
     }
 
-    public func execute(ids: [Int64], label: Label?) throws -> [MediaItem] {
-        try writer.setMediaItemColorLabels(ids: ids, label: label)
+    /// `shown` are the items as the window shows them. If one has moved since,
+    /// nothing changes and this throws `CatalogError.mediaItemMoved`.
+    public func execute(_ shown: [MediaItem], label: Label?) throws -> [MediaItem] {
+        try writer.setMediaItemColorLabels(shown, label: label)
     }
 }

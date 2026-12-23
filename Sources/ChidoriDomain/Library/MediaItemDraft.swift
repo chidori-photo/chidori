@@ -5,8 +5,14 @@
 /// exists, updating only the technical file state and the spelling of the name.
 /// A supplied fingerprint replaces the cached one; a nil fingerprint preserves it
 /// only when file size and modification time are unchanged and clears it
-/// otherwise. `isProvisional` marks a new item whose content has not been hashed yet. Like `MediaItem`, invalid ID, size or
-/// kind/metadata combinations cannot be represented.
+/// otherwise. `isProvisional` marks an item that wasn't compared with the others
+/// yet; an empty file never is, because it can't be told from other empty ones.
+///
+/// A draft says only what is on the NAS. It carries nothing that the user can
+/// change or that follows from it, such as a color label or a replaced photo
+/// (`MediaItem.replacedPhoto(after:)`): the draft may be older than the change.
+/// Like `MediaItem`, invalid ID, size or kind/metadata combinations cannot be
+/// represented.
 public struct MediaItemDraft: Hashable, Sendable {
     public let volumeID: Int64
     public let folderID: Int64
@@ -56,7 +62,7 @@ public struct MediaItemDraft: Hashable, Sendable {
         self.modifiedAt = modifiedAt
         self.dateAdded = dateAdded
         self.contentFingerprint = contentFingerprint
-        self.isProvisional = isProvisional
+        self.isProvisional = isProvisional && fileSize > 0
         self.otherName = otherName
     }
 
@@ -81,6 +87,11 @@ public struct MediaItemDraft: Hashable, Sendable {
             isProvisional: item.isProvisional && contentFingerprint == nil,
             otherName: otherName
         )
+    }
+
+    /// Like `MediaItem.captureDate`.
+    public var captureDate: Int64? {
+        metadata.captureDate
     }
 
     /// The file name shown in the UI: the last component of the display path.
