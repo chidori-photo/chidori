@@ -520,8 +520,7 @@ extension CatalogIndexer {
                     // A changed file is hashed at once, because matching has to
                     // know whether it is another photo than before.
                     let needsHash = existing.map {
-                        $0.contentFingerprint == nil
-                            || $0.fileSize != disk.fileSize || $0.modifiedAt != disk.modifiedAt
+                        $0.contentFingerprint == nil || !disk.isFile(of: $0)
                     } ?? true
                     guard needsHash else {
                         continue
@@ -546,7 +545,7 @@ extension CatalogIndexer {
                     let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
                     guard let fingerprint = try await rescanFingerprint(
                         atPath: absolutePath,
-                        expectedSize: disk.fileSize,
+                        of: disk,
                         folder: folder,
                         connection: connection
                     ) else {
@@ -555,9 +554,7 @@ extension CatalogIndexer {
                     }
                     diskFingerprints[key] = fingerprint
                     if let existing {
-                        if existing.isMissing
-                            || existing.fileSize != disk.fileSize
-                            || existing.modifiedAt != disk.modifiedAt {
+                        if existing.isMissing || !disk.isFile(of: existing) {
                             let resolved = try await resolveMedia(
                                 entryName: disk.entry.name,
                                 absolutePath: absolutePath,
@@ -674,9 +671,7 @@ extension CatalogIndexer {
             let key = disk.path.canonicalKey
             let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
             if let existing = existingByKey[key] {
-                let changed = existing.isMissing
-                    || existing.fileSize != disk.fileSize
-                    || existing.modifiedAt != disk.modifiedAt
+                let changed = existing.isMissing || !disk.isFile(of: existing)
                 // A photo or video stored as unsupported may only have failed to
                 // read once, for example during a NAS stall. Temporary failures
                 // look the same as damaged files, so each scheduled rescan
@@ -714,8 +709,7 @@ extension CatalogIndexer {
                     ))
                     let restoredSameProvisional = policy == .scheduled
                         && existing.isProvisional && existing.isMissing
-                        && existing.fileSize == disk.fileSize
-                        && existing.modifiedAt == disk.modifiedAt
+                        && disk.isFile(of: existing)
                     if !restoredSameProvisional {
                         updated += 1
                     }
@@ -863,29 +857,31 @@ extension CatalogIndexer {
         newItems.removeAll(keepingCapacity: true)
     }
 
-    /// Hashes one present path for a scheduled rescan. Cancellation and a
+    /// Hashes one listed file for a scheduled rescan. Cancellation and a
     /// disconnect end the rescan. If the volume is still connected, the error
     /// belongs to the file: its fingerprint stays absent, so the rescan can
-    /// still record it.
+    /// still record it. The same goes for a file that changed since it was
+    /// listed. The next rescan lists it as it is then.
     private func rescanFingerprint(
         atPath path: String,
-        expectedSize: Int64,
+        of listed: ListedEntry,
         folder: Folder,
         connection: RunConnection
     ) async throws -> ContentFingerprint? {
         let contentHasher = self.contentHasher
         do {
-            let fingerprint = try await reader.read {
-                try contentHasher.quickFingerprint(atPath: path)
+            return try await reader.read {
+                try contentHasher.quickFingerprint(
+                    atPath: path, size: listed.fileSize, modifiedAt: listed.modifiedAt
+                )
             }
-            guard fingerprint.fileSize == expectedSize else {
-                return nil
-            }
-            return fingerprint
         } catch is CancellationError {
             throw CancellationError()
         } catch ContentHashingError.unavailable {
             throw IndexingError.volumeDisconnected(folderID: folder.id)
+        } catch ContentHashingError.fileChanged {
+            // The NAS has just answered, so the connection needs no check.
+            return nil
         } catch {
             try await requireConnection(connection, after: folder)
             return nil

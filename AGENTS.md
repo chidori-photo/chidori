@@ -65,7 +65,14 @@ Use the recipes; `just --list` shows all. Raw `swift` only for what no recipe co
 
 ## How to work
 
-**Take work from [Up next](https://github.com/chidori-photo/chidori/issues/243)** and follow the rules at its top: move the entry to "In progress" with your branch before you start, and remove it after the merge. The order is the maintainer's. Subagents leave this to whoever started them.
+**Take work from [Up next](https://github.com/chidori-photo/chidori/issues/243).** The rules for editing it are at its top, and the order is the maintainer's. Update it at these moments, not later in one go:
+
+- **Before you start:** move the entry to "In progress", with your branch.
+- **In the same step as the merge:** remove it, before you start anything else.
+- **When something waits for the maintainer** (a decision, a try in the real app, a release): add it to that list, and say so in your reply too.
+- **Before a session ends:** what is unfinished stays under "In progress", with its branch pushed and one line on what is left in its issue.
+
+New ideas and findings become issues first; they enter "Next" only if the maintainer wants them there. Subagents leave the queue to whoever started them.
 
 1. **Scenario first.** A user-visible behavior starts as Given/When/Then in `features/<area>/*.feature`, in the glossary's words. Say what the user sees ("my selection stays"), not how the code does it. New terms go into the glossary first.
 2. **Failing test next.** No behavior without a test that requires it; a bug fix starts with a test that reproduces the bug.

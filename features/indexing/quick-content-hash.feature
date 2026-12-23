@@ -24,6 +24,18 @@ Feature: Quick content fingerprint and rename/move matching
     When I compute its quick fingerprint
     Then it fails with a typed error
 
+  @filesystem @services
+  Scenario Outline: A file that isn't the expected one gets no fingerprint
+    Given a file whose size and modification time I know
+    When another file <replaces it>
+    Then its quick fingerprint fails with a typed error
+    But a modification time that differs by less than a second is accepted
+
+    Examples:
+      | replaces it                         |
+      | takes its place before it is read   |
+      | is written into it while it is read |
+
   @domain
   Scenario: Rename and move matching only adopts unambiguous one-to-one matches
     Given missing media items and new paths with quick fingerprints

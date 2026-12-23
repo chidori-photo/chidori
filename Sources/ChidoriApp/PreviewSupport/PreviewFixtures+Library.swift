@@ -419,9 +419,9 @@ private struct PreviewFileSystem: FileSystem {
 }
 
 private struct PreviewContentHasher: ContentHasher {
-    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
         try ContentFingerprint(
-            fileSize: 100,
+            fileSize: size,
             sha256: String(repeating: "a", count: 64)
         )
     }

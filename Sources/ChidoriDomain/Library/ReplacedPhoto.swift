@@ -35,7 +35,7 @@ extension MediaItem {
         guard colorLabel != nil else {
             return nil
         }
-        let isUnchanged = fileSize == draft.fileSize && modifiedAt == draft.modifiedAt
+        let isUnchanged = KnownFile(self).isSameFile(size: draft.fileSize, modifiedAt: draft.modifiedAt)
         let ownFingerprint = draft.contentFingerprint ?? (isUnchanged ? contentFingerprint : nil)
         let earlier: ReplacedPhoto
         let isConfirmed: Bool

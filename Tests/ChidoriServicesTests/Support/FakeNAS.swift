@@ -29,6 +29,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     private var beforeLookup: (@Sendable (String) -> Void)?
     private var beforeMetadata: (@Sendable (String) -> Void)?
     private var beforeHash: (@Sendable (String) throws -> Void)?
+    private var afterReading: (@Sendable (String) -> Void)?
     private var unreadable: Set<String> = []
     private var lookupTimeOffset: Int64 = 0
 
@@ -130,6 +131,12 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     /// Runs `action` at the start of every fingerprint, which fails if it throws.
     func setBeforeHash(_ action: (@Sendable (String) throws -> Void)?) {
         lock.withLock { beforeHash = action }
+    }
+
+    /// Runs `action` with the file's path once its bytes were read for a
+    /// fingerprint, before the file is looked at again.
+    func setAfterReading(_ action: (@Sendable (String) -> Void)?) {
+        lock.withLock { afterReading = action }
     }
 
     // MARK: - Ports
@@ -238,12 +245,26 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         throw ImageDecodingError.unreadable
     }
 
-    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
         try lock.withLock { beforeHash }?(relative(path))
-        guard case .file(let size, _, let content) = node(path) else {
-            throw ContentHashingError.notFound
+        /// Looks at the file and returns its time and content if it is the expected one.
+        func look() throws -> (modifiedAt: Int64, content: Character) {
+            switch node(path) {
+            case nil: throw ContentHashingError.notFound
+            case .folder: throw ContentHashingError.notRegularFile
+            case .file(let nodeSize, let modified, let content):
+                guard nodeSize == size, KnownFile.isSameTime(modified, modifiedAt) else {
+                    throw ContentHashingError.fileChanged
+                }
+                return (modified, content)
+            }
         }
-        return try fingerprint(content, size: size)
+        let read = try look()
+        lock.withLock { afterReading }?(relative(path))
+        guard try look().modifiedAt == read.modifiedAt else {
+            throw ContentHashingError.fileChanged
+        }
+        return try fingerprint(read.content, size: size)
     }
 }
 

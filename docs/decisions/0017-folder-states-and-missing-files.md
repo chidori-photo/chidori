@@ -79,6 +79,10 @@ Matching covers the whole library instead of one folder. It runs at the start of
 - **Selected items that the window hasn't loaded** can get a label too, for example after selecting a whole folder ([#247](https://github.com/chidori-photo/chidori/issues/247)). Nobody saw their details, so they are read right before writing. The label is refused in the same way if one of them has left the view, or was swapped with another item after the view was read. The active item must always be loaded, and at most 100,000 items get a label at once.
 - Wait for the next pass if a lookup couldn't be trusted, or if another provisional item of the same size hasn't been hashed yet. A file that was tried and couldn't be hashed doesn't hold up others.
 
+**A fingerprint counts only for the file that was listed.** Another photo may take the name between the listing and the reading, and its fingerprint would later send the label to it. So the open file must have the listed size and modification time both before and after it is read. Otherwise it gets no fingerprint, and the next rescan reads it.
+
+**"Same modification time" always means to the second,** also when a rescan decides whether a file changed. An unchanged item keeps the time it has, so a smaller difference is never read or saved again.
+
 **Hashing** is limited to 50,000 files per pass, about one group, counting failed attempts. The number may change once #112 has measured it. No progress is stored: whatever has no fingerprint is still to do. Folders are checked in the order of their last check, oldest first, so a stopped pass continues with the folders it didn't reach.
 
 **Taking turns.** Opening a folder or starting an index job doesn't wait for a scheduled rescan to finish: the rescan gives way between folders, and while hashing between files. The user can stop it at the same points. What it already hashed is kept.
@@ -205,7 +209,7 @@ Each of these could have one. None is worth it: a photo that goes missing with i
 6. The catalog decides about labels and keywords itself, in the transaction that saves a file or makes a match.
 7. A change by the user names each photo as the window shows it, and is refused if the item has another place or file by now.
 
-**One rule is new: a fingerprint only counts if the file still has the listed size and time after it was read.** Today only the size is compared. If another photo of the same size takes the place between listing and hashing, its fingerprint is stored with the old item, and a later match would put the old label on that photo. This is fixed ahead of the rest, because it can happen today.
+**Built ahead of the rest,** because it could already put a label on the wrong photo: a fingerprint only counts for the file that was listed, and every check compares times to the second (section 4).
 
 These rules go: comparing capture dates, treating other changes as edits, waiting for an unreadable file, remembering the earlier photo, keeping the first of several, forgetting it in three cases, turning back into it when the item goes missing, following it only under the same name and only if no missing item fits, checking the file in the old place, and swapping two items.
 

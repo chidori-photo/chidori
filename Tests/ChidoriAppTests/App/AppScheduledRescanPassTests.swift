@@ -44,13 +44,13 @@ private final class BlockingAppHasher: ContentHasher, @unchecked Sendable {
         gates.values.forEach { $0.open() }
     }
 
-    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
         let call = lock.withLock {
             paths.append(path)
             return paths.count
         }
         guard let gate = gates[call] else {
-            return fingerprint
+            return try fingerprint.forFile(size: size)
         }
         lock.withLock { blockedCall = call }
         gate.blockUntilOpen()
@@ -59,7 +59,7 @@ private final class BlockingAppHasher: ContentHasher, @unchecked Sendable {
                 blockedCall = nil
             }
         }
-        return fingerprint
+        return try fingerprint.forFile(size: size)
     }
 }
 

@@ -153,7 +153,7 @@ final class RescanHasher: ContentHasher, @unchecked Sendable {
         return outcomes[path]
     }
 
-    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
         if let outcome = beginCall(path) {
             return try outcome.get()
         }

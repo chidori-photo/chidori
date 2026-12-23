@@ -48,3 +48,20 @@ private func owner(of size: Int64 = 100, _ modifiedAt: Int64 = 1_000, among file
 func modificationTimesAreComparedByWholeSeconds(lhs: Int64, rhs: Int64, areSame: Bool) {
     #expect(known(1, missing: true, modifiedAt: lhs).isSameFile(size: 100, modifiedAt: rhs) == areSame)
 }
+
+@Test(arguments: [(1_400, false), (2_000, true)] as [(Int64, Bool)])
+func labeledItemRemembersAPhotoOnlyIfItsFileChanged(modifiedAt: Int64, isRemembered: Bool) throws {
+    let hash = try ContentFingerprint(fileSize: 100, sha256: String(repeating: "a", count: 64))
+    let path = try RelativePath("Library/a.jpg")
+    let item = try MediaItem(
+        id: 1, volumeID: 1, folderID: 1, kind: .photo, path: path,
+        metadata: .photo(PhotoMetadata(captureDate: 1)), fileSize: 100, modifiedAt: 1_000,
+        dateAdded: 1, contentFingerprint: hash, colorLabel: .red
+    )
+    let draft = try MediaItemDraft(
+        volumeID: 1, folderID: 1, kind: .photo, path: path,
+        metadata: .photo(PhotoMetadata(captureDate: 2)), fileSize: 100, modifiedAt: modifiedAt,
+        dateAdded: 1
+    )
+    #expect((item.replacedPhoto(after: draft)?.fingerprint == hash) == isRemembered)
+}

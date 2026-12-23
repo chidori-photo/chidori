@@ -24,7 +24,7 @@ Feature: Catalog folder and media item writes for indexing
     When I upsert the same canonical path with updated metadata
     Then the item keeps its ID and date added
     And its metadata, size and modification time are updated
-    And a cached quick fingerprint is kept only while size and modification time are unchanged
+    And a cached quick fingerprint is kept only while the size and, to the second, the modification time are unchanged
 
   @persistence
   Scenario: A photo or folder in a new spelling is the same one

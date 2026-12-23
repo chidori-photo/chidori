@@ -27,12 +27,12 @@ enum Refresh: CaseIterable {
 /// Gives every file its own fingerprint, except that z.jpg has the content of
 /// e.jpg, so z.jpg can stand for e.jpg after a rename.
 private struct NameHasher: ContentHasher {
-    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
         let fileName = path.split(separator: "/").last.map(String.init) ?? path
         let name = fileName == "z.jpg" ? "e.jpg" : fileName
         let hex = name.utf8.map { String(format: "%02x", $0) }.joined()
         let padding = String(repeating: "0", count: max(0, 64 - hex.count))
-        return try ContentFingerprint(fileSize: 100, sha256: String((padding + hex).suffix(64)))
+        return try ContentFingerprint(fileSize: size, sha256: String((padding + hex).suffix(64)))
     }
 }
 
