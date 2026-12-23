@@ -360,7 +360,7 @@ typealias Node = OutlineNodeSnapshot<Int64>
 extension OutlineNodeSnapshot where ID == Int64 {
     /// The same node with changed children, or another text. What doesn't change
     /// is shared with the old tree, as in `makeTree(from:reusing:)`.
-    func with(detail: String? = nil, children: [Node]? = nil) -> Node {
+    func with(detail: OutlineDetail? = nil, children: [Node]? = nil) -> Node {
         Node(
             id: id,
             title: title,

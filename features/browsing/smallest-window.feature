@@ -22,7 +22,7 @@ Feature: Browse photos in a small window
   Scenario: A permanent scroll bar covers no photo in the filmstrip
     Given macOS always shows scroll bars, as it does with some mice
     When I look at the filmstrip
-    Then its photos and their names are fully visible above the scroll bar
+    Then its photos and what is written below them are fully visible above the scroll bar
 
   @ui
   Scenario: Titles of buttons are readable in the narrowest window

@@ -1,7 +1,7 @@
-Feature: Labels follow photos that I move soon
-  A label follows a moved photo only if chidori has its fingerprint. So chidori
+Feature: Labels and keywords follow photos that I move soon
+  A label or keyword follows a moved photo only if chidori has its fingerprint. So chidori
   reads it in the background right after I label the photo, and daily checks
-  read labeled photos before all others.
+  read photos with a label or keywords before all others.
 
   @services
   Scenario Outline: A label follows a photo that I move right after labeling it
@@ -19,6 +19,21 @@ Feature: Labels follow photos that I move soon
       | I open the old folder first                              |
       | only the new folder is checked for new photos            |
       | a check reaches its hashing limit after the new folder   |
+
+  @services
+  Scenario: A keyword follows a photo that I move right after adding it
+    Given an indexed photo that no check has read yet
+    When I give it a keyword, and it was read in the background
+    And I move it to another folder
+    And only the new folder is checked for new photos
+    Then the photo has its keyword in the new folder after the next scheduled rescan
+
+  @services
+  Scenario: Scheduled rescans read photos with keywords first
+    Given more photos without fingerprints than one check may hash
+    And I gave a keyword to the last of them
+    When a check runs
+    Then that photo has a fingerprint
 
   @services
   Scenario: A copy of a labeled photo stays without the label
