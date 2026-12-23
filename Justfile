@@ -104,6 +104,6 @@ bench-loaded-items:
 bench-shuffle-sessions:
     @{{slot}} --all 3600 swift run -c release --force-resolved-versions ShuffleSessionBench
 
-# Time adding, removing and counting keywords in a catalog with 1,000,000 photos (release; synthetic).
+# Time changing, counting and searching keywords in catalogs with 1,000,000 and 3,500,000 photos (release; synthetic).
 bench-keywords:
     @{{slot}} --all 3600 swift run -c release --force-resolved-versions KeywordBench
