@@ -12,8 +12,17 @@ import AppKit
 ///
 /// So its own selection stays empty. `AppModel.selection` is the only one, and the
 /// cells show it.
-final class ThumbnailCollectionView: NSCollectionView {
+final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
     weak var coordinator: ThumbnailGridView.Coordinator?
+    /// Whether it gets the keyboard as soon as it is in the window.
+    var takesKeyboard = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if takesKeyboard {
+            window?.makeFirstResponder(self)
+        }
+    }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         coordinator?.makeContextMenu(for: indexPath(at: event))
@@ -21,7 +30,12 @@ final class ThumbnailCollectionView: NSCollectionView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        coordinator?.click(indexPath(at: event), modifiers: event.modifierFlags)
+        let indexPath = indexPath(at: event)
+        coordinator?.click(indexPath, modifiers: event.modifierFlags)
+        if event.clickCount == 2, indexPath != nil,
+           event.modifierFlags.isDisjoint(with: [.shift, .command]) {
+            coordinator?.openLoupe()
+        }
     }
 
     private func indexPath(at event: NSEvent) -> IndexPath? {
@@ -29,6 +43,12 @@ final class ThumbnailCollectionView: NSCollectionView {
     }
 
     // MARK: - Keys
+
+    override func keyDown(with event: NSEvent) {
+        if coordinator?.performPhotoKey(event) != true {
+            super.keyDown(with: event)
+        }
+    }
 
     // AppKit turns keys and menu items into these messages to the focused view.
 
@@ -57,5 +77,16 @@ final class ThumbnailCollectionView: NSCollectionView {
 
     override func accessibilitySelectedChildren() -> [Any]? {
         coordinator?.selectedCellViews
+    }
+}
+
+/// Tells when macOS has arranged its parts, which it also does after the toolbars
+/// began to cover more or less of the photos.
+final class ThumbnailScrollView: NSScrollView {
+    var onTile: (() -> Void)?
+
+    override func tile() {
+        super.tile()
+        onTile?()
     }
 }

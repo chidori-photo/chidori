@@ -182,42 +182,6 @@ extension CatalogDatabase {
                 arguments: [provisional.id]
             )
         }
-        // The label and the photo it belongs to come from the same item. If the
-        // new item has the only label, the kept one takes over both.
-        try saveFile(
-            of: item,
-            to: item.id,
-            label: existing.colorLabel ?? provisional?.colorLabel,
-            replacedPhoto: existing.colorLabel == nil ? provisional?.replacedPhoto : nil,
-            isProvisional: false,
-            db
-        )
-        return try fetchMediaItem(db, id: item.id)
-    }
-
-    /// Reads one item inside a transaction.
-    static func fetchMediaItem(_ db: Database, id: Int64) throws -> MediaItem {
-        guard let row = try Row.fetchOne(
-            db,
-            sql: "SELECT \(mediaItemColumns) FROM media_items WHERE id = ?",
-            arguments: [id]
-        ) else {
-            throw CatalogError.mediaItemNotFound(id)
-        }
-        var folders: [Int64: Folder] = [:]
-        return try decodeMediaItem(row, db, folders: &folders)
-    }
-
-    /// Makes the item `id` present with the path and file of `item`. Its ID and
-    /// date added stay.
-    static func saveFile(
-        of item: MediaItem,
-        to id: Int64,
-        label: Label?,
-        replacedPhoto: ReplacedPhoto?,
-        isProvisional: Bool,
-        _ db: Database
-    ) throws {
         let columns = metadataColumns(for: item.metadata)
         try db.execute(
             sql: """
@@ -236,13 +200,9 @@ extension CatalogDatabase {
                     modified_at = ?,
                     quick_hash = ?,
                     other_name = ?,
-                    replaced_size = ?,
-                    replaced_hash = ?,
-                    replaced_modified_at = ?,
-                    replaced_capture_date = ?,
                     color_label = ?,
                     is_missing = 0,
-                    is_provisional = ?
+                    is_provisional = 0
                 WHERE id = ?
                 """,
             arguments: [
@@ -260,73 +220,39 @@ extension CatalogDatabase {
                 item.modifiedAt,
                 quickHash(of: item.contentFingerprint),
                 item.otherName,
-                replacedPhoto?.fingerprint.fileSize,
-                quickHash(of: replacedPhoto?.fingerprint),
-                replacedPhoto?.modifiedAt,
-                replacedPhoto?.captureDate,
-                label?.rawValue,
-                isProvisional,
-                id,
+                (existing.colorLabel ?? provisional?.colorLabel)?.rawValue,
+                item.id,
             ]
         )
+        return try fetchMediaItem(db, id: item.id)
     }
 
-    /// Marks one item missing. An item that remembers a replaced photo stands for
-    /// that photo again, so matching can follow it. It takes back everything that
-    /// identifies the file, or else the replacement could bring the item back. The
-    /// pixel size and the like belong to the replacement, so none are left.
-    ///
-    /// If the replacement couldn't be read, the item is a photo or video again. The
-    /// name says which: only a file that was read has a capture date to remember.
+    /// Reads one item inside a transaction.
+    static func fetchMediaItem(_ db: Database, id: Int64) throws -> MediaItem {
+        guard let row = try Row.fetchOne(
+            db,
+            sql: "SELECT \(mediaItemColumns) FROM media_items WHERE id = ?",
+            arguments: [id]
+        ) else {
+            throw CatalogError.mediaItemNotFound(id)
+        }
+        var folders: [Int64: Folder] = [:]
+        return try decodeMediaItem(row, db, folders: &folders)
+    }
+
+    /// Marks one item missing. It keeps everything it says about its file.
     static func markMediaItemMissing(_ db: Database, id: Int64) throws {
-        try markMediaItemsMissing(db, where: "id = ?", id)
+        try db.execute(
+            sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE id = ?",
+            arguments: [id]
+        )
     }
 
     /// The same for all items in a folder that are still present.
     static func markMediaItemsMissing(_ db: Database, inFolder folderID: Int64) throws {
-        try markMediaItemsMissing(db, where: "folder_id = ? AND is_missing = 0", folderID)
-    }
-
-    private static func markMediaItemsMissing(
-        _ db: Database,
-        where condition: String,
-        _ id: Int64
-    ) throws {
-        for row in try Row.fetchAll(
-            db,
-            sql: """
-                SELECT id, display_name FROM media_items
-                WHERE \(condition) AND kind = 'unsupported' AND replaced_size IS NOT NULL
-                """,
-            arguments: [id]
-        ) {
-            let kind = EntryClassifier.mediaKind(forFileName: row["display_name"])
-            try db.execute(
-                sql: "UPDATE media_items SET kind = ? WHERE id = ?",
-                arguments: [kind.rawValue, row["id"] as Int64]
-            )
-        }
         try db.execute(
-            sql: """
-                UPDATE media_items SET
-                    file_size = COALESCE(replaced_size, file_size),
-                    modified_at = COALESCE(replaced_modified_at, modified_at),
-                    quick_hash = COALESCE(replaced_hash, quick_hash),
-                    capture_date = COALESCE(replaced_capture_date, capture_date),
-                    width = CASE WHEN replaced_size IS NULL THEN width END,
-                    height = CASE WHEN replaced_size IS NULL THEN height END,
-                    orientation = CASE WHEN replaced_size IS NULL THEN orientation END,
-                    duration_ms = CASE WHEN replaced_size IS NULL THEN duration_ms END,
-                    codec = CASE WHEN replaced_size IS NULL THEN codec END,
-                    replaced_size = NULL,
-                    replaced_hash = NULL,
-                    replaced_modified_at = NULL,
-                    replaced_capture_date = NULL,
-                    other_name = NULL,
-                    is_missing = 1
-                WHERE \(condition)
-                """,
-            arguments: [id]
+            sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE folder_id = ? AND is_missing = 0",
+            arguments: [folderID]
         )
     }
 }

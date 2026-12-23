@@ -115,15 +115,11 @@ public struct FolderContents: Equatable, Sendable {
     public let folder: Folder
     public let snapshot: MediaIDSnapshot
     public let items: [MediaItem]
-    /// `MediaItemSwaps.number` from before the snapshot was read. Without it, every
-    /// swap counts as later, which refuses labels but never puts one on a wrong photo.
-    public let swapNumber: Int
 
-    public init(folder: Folder, snapshot: MediaIDSnapshot, items: [MediaItem], swapNumber: Int = 0) {
+    public init(folder: Folder, snapshot: MediaIDSnapshot, items: [MediaItem]) {
         self.folder = folder
         self.snapshot = snapshot
         self.items = items
-        self.swapNumber = swapNumber
     }
 }
 
@@ -214,35 +210,31 @@ public struct GetFolderContentsPage: Sendable {
         folderID: Int64,
         sortOrder: StoredSortOrder = .filename
     ) throws -> FolderContents {
-        let swapNumber = store.mediaItemSwaps().number
         let result = try GetFolderIDSnapshot(store: store).execute(
             folderID: folderID,
             sortOrder: sortOrder
         )
-        return try firstPage(of: result.snapshot, in: result.folder, swapNumber: swapNumber)
+        return try firstPage(of: result.snapshot, in: result.folder)
     }
 
     /// Loads the first page for an order that already exists, such as that of an
     /// ordering session. It may also have the items of subfolders.
-    ///
-    /// The caller notes `swapNumber` before it asks for that order.
-    public func execute(showing snapshot: MediaIDSnapshot, swapNumber: Int) throws -> FolderContents {
+    public func execute(showing snapshot: MediaIDSnapshot) throws -> FolderContents {
         guard let folder = try store.folder(id: snapshot.folderID) else {
             throw CatalogError.folderNotFound(snapshot.folderID)
         }
-        return try firstPage(of: snapshot, in: folder, swapNumber: swapNumber)
+        return try firstPage(of: snapshot, in: folder)
     }
 
     private func firstPage(
         of snapshot: MediaIDSnapshot,
-        in folder: Folder,
-        swapNumber: Int
+        in folder: Folder
     ) throws -> FolderContents {
         let pageIDs = Array(snapshot.itemIDs.prefix(pageSize))
         let items = try GetMediaItems(store: store).execute(ids: pageIDs).filter {
             snapshot.population.includes($0, openFolder: folder)
         }
-        return FolderContents(folder: folder, snapshot: snapshot, items: items, swapNumber: swapNumber)
+        return FolderContents(folder: folder, snapshot: snapshot, items: items)
     }
 }
 

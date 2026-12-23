@@ -182,6 +182,7 @@ extension AppModel {
         pendingItemLoads.removeAll()
         unavailableItemIDs.removeAll()
         itemLoadGeneration += 1
+        loupe = nil
         gridScrollRestore = nil
         filmstripScrollRestore = nil
         browserScrollAnchors.removeAll()

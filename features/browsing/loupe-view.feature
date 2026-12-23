@@ -1,0 +1,160 @@
+Feature: Loupe view
+  One photo is shown large in place of the grid, as in Lightroom Classic. The folder
+  tree and the filmstrip stay. The large photo is always the active one.
+
+  Rule: One key goes from the grid to a photo and back
+
+    @ui
+    Scenario Outline: Opening Loupe view
+      Given a photo is active in the grid
+      When I <action>
+      Then I see it large in place of the grid
+      And the folder tree and the filmstrip stay
+
+      Examples:
+        | action                         |
+        | press E, Return or Space       |
+        | double-click it                |
+        | choose Loupe in the View menu  |
+
+    @ui
+    Scenario: Opening it without a selection
+      Given nothing is selected and I scrolled into a folder
+      When I open Loupe view
+      Then I see the first photo large that was in view
+
+    @ui
+    Scenario: Going back
+      Given I scrolled into a folder, selected several photos and opened Loupe view
+      When I press G or Escape
+      Then the grid shows the same photos in the same place
+      And the same photos are selected, and the same one is active
+      And the keys act on the grid again
+
+    @ui
+    Scenario: Going back from another photo
+      Given I went to a photo in Loupe view that is far away in the grid
+      When I go back to the grid
+      Then I see that photo there
+
+    @ui
+    Scenario: Nothing is selected anymore
+      Given Loupe view is open
+      When I press Command-D
+      Then I read that no photo is selected
+      And Escape goes back to the grid
+
+    @ui
+    Scenario: Another folder
+      Given Loupe view is open
+      When I open another folder
+      Then I see its photos in the grid
+
+  Rule: The keys of the grid work here too
+
+    @domain @ui
+    Scenario: The next and the previous photo
+      Given one photo is selected and shown large
+      When I press the right or the left arrow key
+      Then I see the next or the previous photo in the order of the folder, also a random one
+      And it is the only one selected, in the filmstrip too
+      But at the end of the folder nothing changes
+
+    @domain @ui
+    Scenario: Several selected photos
+      Given several photos are selected and one is shown large
+      When I press the arrow keys
+      Then I only go through the selected photos, and they stay selected
+      But Home and End select only the first or the last photo of the folder, as in the grid
+
+    @ui
+    Scenario: Keys while I type
+      Given I'm typing a name
+      When I press G, E, Z or an arrow key
+      Then it goes into the text, and the view stays
+
+  Rule: I see the photo at once, and sharp as soon as possible
+
+    @ui
+    Scenario: The thumbnail comes first
+      Given the NAS takes a while
+      When I go to a photo in Loupe view
+      Then I see its thumbnail at once
+      And the sharp photo takes its place without moving or changing its size
+
+    @ui
+    Scenario: Displays with different resolutions
+      When I show a photo on a display with one or with two pixels per point
+      Then it has exactly as many pixels as the display can show
+
+    @ui
+    Scenario: Resizing the window
+      Given a photo is shown large
+      When I drag the edge of the window
+      Then the photo gets smaller or larger with it
+      And it is loaded again only once I let go
+
+    @ui
+    Scenario Outline: Zooming
+      Given a photo is shown as large as the view
+      When I <action>
+      Then one pixel of the photo is one pixel of the display
+      When I do it again
+      Then I see the whole photo
+
+      Examples:
+        | action               |
+        | press Space or Z     |
+        | click the photo      |
+
+    @ui
+    Scenario: The place I click
+      Given a photo is shown as large as the view
+      When I click something in it
+      Then it is still under the pointer at 100%
+      And I can drag and scroll to the rest of the photo
+
+    @ui
+    Scenario Outline: A photo that can't be shown large
+      Given a photo that <problem>
+      When I show it in Loupe view
+      Then I keep seeing its thumbnail
+      And I read why below it, and VoiceOver says it
+      And the next photo is shown
+
+      Examples:
+        | problem                            |
+        | is missing                         |
+        | is damaged                         |
+        | is on a NAS that doesn't answer    |
+        | takes too long                     |
+
+    @ui
+    Scenario: Trying again
+      Given a photo took too long
+      When I choose Try Again
+      Then I see it sharp
+
+    @ui
+    Scenario: A video
+      When I show a video in Loupe view
+      Then I see its still image
+      And a button opens it in the external player
+
+  Rule: A color label goes only to the photo I see
+
+    @ui
+    Scenario: A label with several photos selected
+      Given several photos are selected and one is shown large
+      When I set a color label
+      Then only the photo shown has it, and I am not asked about the others
+      And all of them stay selected
+
+  Rule: VoiceOver can use it
+
+    @ui
+    Scenario: What VoiceOver reads
+      Given a photo is shown large
+      Then it is described by its name, date and color label
+      And when I go to another photo, VoiceOver says the same about that one
+      And the buttons for zooming and for the external player have names

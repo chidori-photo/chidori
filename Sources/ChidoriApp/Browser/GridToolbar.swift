@@ -21,7 +21,17 @@ struct GridToolbar: View {
             FolderSortMenu(model: model)
                 .fixedSize()
             HStack(spacing: 12) {
-                if model.selection.count > 1 {
+                if model.loupe != nil {
+                    // Here the label is for this photo alone, so not how many are selected.
+                    if let item {
+                        Text(item.displayName)
+                            .font(.callout)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .layoutPriority(1)
+                            .help(item.displayName)
+                    }
+                } else if model.selection.count > 1 {
                     selectionCount
                 }
                 subfolderText(item)
@@ -35,13 +45,19 @@ struct GridToolbar: View {
                 accessibilityName: labelTarget(item).map { "Color label for \($0)" }
                     ?? "Item color label, nothing selected",
                 onSelect: { label in
-                    Task { await model.chooseSelectedItemLabel(label) }
+                    Task.immediate { await model.chooseSelectedItemLabel(label) }
                 }
             )
             .frame(width: labelWidth)
             .help(labelTarget(item).map { "Color label for \($0)" } ?? "Select a photo or video to label it")
-            thumbnailSizeSlider
-                .frame(minWidth: 60, idealWidth: 160, maxWidth: 160)
+            Group {
+                if model.loupe == nil {
+                    thumbnailSizeSlider
+                } else {
+                    loupeButton(item)
+                }
+            }
+            .frame(minWidth: 60, idealWidth: 160, maxWidth: 160)
         }
         .menuStyle(.button)
         .buttonStyle(.borderless)
@@ -61,7 +77,7 @@ struct GridToolbar: View {
     }
 
     private func labelTarget(_ item: MediaItem?) -> String? {
-        let count = model.selection.count
+        let count = model.itemsToLabel.count
         return count > 1 ? "\(count.formatted()) photos and videos" : item?.displayName
     }
 
@@ -103,6 +119,42 @@ struct GridToolbar: View {
         }
     }
 
+    /// What the slider's place is for in Loupe view: zooming a photo, or playing a video.
+    @ViewBuilder
+    private func loupeButton(_ item: MediaItem?) -> some View {
+        if item?.kind == .video {
+            wideOrShort("Open in External Player", short: "Open", symbol: "play.rectangle") {
+                Task { await model.performMediaItemAction(.openVideoExternally) }
+            }
+            .disabled(!model.canPerformMediaItemAction(.openVideoExternally))
+        } else {
+            let isZoomed = model.loupe?.isZoomed == true
+            wideOrShort(
+                isZoomed ? "Zoom to Fit" : "Zoom to 100%", short: isZoomed ? "Fit" : "100%",
+                symbol: isZoomed ? "minus.magnifyingglass" : "plus.magnifyingglass",
+                action: model.toggleLoupeZoom
+            )
+            .disabled(!model.canZoomLoupe)
+        }
+    }
+
+    /// A button that says less when there is no room for its whole title.
+    private func wideOrShort(
+        _ title: String, short: String, symbol: String, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            ViewThatFits(in: .horizontal) {
+                Label(title, systemImage: symbol)
+                Text(title)
+                Text(short)
+            }
+            .lineLimit(1)
+        }
+        .help(title)
+        .accessibilityLabel(title)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
     private var thumbnailSizeSlider: some View {
         Slider(
             value: Binding(
@@ -134,6 +186,13 @@ struct GridToolbar: View {
 #Preview("Several selected") {
     let model = PreviewFixtures.makeModel()
     model.selectAllItems(activating: nil)
+    return GridToolbar(model: model)
+        .frame(width: 900)
+}
+
+#Preview("Loupe view") {
+    let model = PreviewFixtures.makeModel()
+    model.loupe = LoupeState()
     return GridToolbar(model: model)
         .frame(width: 900)
 }

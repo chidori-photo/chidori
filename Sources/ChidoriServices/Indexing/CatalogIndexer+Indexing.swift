@@ -37,7 +37,8 @@ extension CatalogIndexer {
                 absolutePath: Self.absolutePath(
                     mountPath: connection.mount.path,
                     relative: listed.path
-                )
+                ),
+                readsFingerprint: comparison.needsFingerprint(listed)
             )
         }
 
@@ -46,11 +47,12 @@ extension CatalogIndexer {
         var mediaCount = 0
         var readFile: RelativePath?
         let decoder = self.decoder
+        let contentHasher = self.contentHasher
         let reader = self.reader
         // Reads end in any order. `finished` keeps those that ended before an
         // earlier file, so that files are stored in entry order: batches and
         // IDs don't depend on which read was fastest.
-        var finished: [Int: Result<ResolvedMedia?, any Error>] = [:]
+        var finished: [Int: Result<FileReading, any Error>] = [:]
         var nextToRead = 0
         var nextToStore = 0
         // When the last connection check started.
@@ -68,12 +70,16 @@ extension CatalogIndexer {
                 // The task returns a failure instead of throwing it, so that
                 // the files before it can still be stored.
                 group.addTask {
-                    let result: Result<ResolvedMedia?, any Error>
+                    let result: Result<FileReading, any Error>
                     do {
-                        result = .success(try await Self.readMedia(
-                            entryName: work.listed.entry.name,
-                            absolutePath: work.absolutePath,
+                        result = .success(try await Self.read(
+                            work.listed,
+                            atPath: work.absolutePath,
+                            in: folder,
+                            readsMedia: true,
+                            readsFingerprint: work.readsFingerprint,
                             decoder: decoder,
+                            contentHasher: contentHasher,
                             reader: reader
                         ))
                     } catch {
@@ -91,7 +97,7 @@ extension CatalogIndexer {
                 try checkCanContinue(run)
                 finished[read.index] = read.result
                 switch read.result {
-                case .success(nil):
+                case .success(let reading) where reading.needsConnectionCheck:
                     // Start nothing new until the NAS is known to answer. One
                     // check covers every read that ended before it started.
                     if checkedAt.map({ read.endedAt >= $0 }) ?? true {
@@ -109,27 +115,17 @@ extension CatalogIndexer {
                 while let result = finished.removeValue(forKey: nextToStore) {
                     let work = mediaWork[nextToStore]
                     nextToStore += 1
-                    let media = try result.get() ?? .unsupported
+                    let reading = try result.get()
                     // Only a file that was read and isn't empty can later show
                     // whether the NAS still answers.
-                    if media.kind != .unsupported, work.listed.fileSize > 0 {
+                    if reading.media?.kind != .unsupported, work.listed.fileSize > 0 {
                         readFile = work.listed.path
                     }
-                    let existing = comparison.item(for: work.listed)
-                    drafts.append(try MediaItemDraft(
-                        volumeID: volume.id,
-                        folderID: folder.id,
-                        kind: media.kind,
-                        path: work.listed.path,
-                        metadata: media.metadata,
-                        fileSize: work.listed.fileSize,
-                        modifiedAt: work.listed.modifiedAt,
-                        dateAdded: clock.nowMilliseconds(),
-                        // Every new item is provisional until a scheduled
-                        // rescan has hashed and compared it. Existing ones keep
-                        // their mark.
-                        isProvisional: existing?.isProvisional ?? true,
-                        otherName: work.listed.otherName
+                    drafts.append(try draft(
+                        for: work.listed,
+                        as: reading,
+                        owner: comparison.item(for: work.listed, fingerprint: reading.fingerprint),
+                        in: folder
                     ))
                     if drafts.count >= batchSize {
                         try currentWriter(for: run).upsertMediaItems(drafts)

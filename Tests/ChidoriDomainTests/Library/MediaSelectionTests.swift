@@ -1,4 +1,4 @@
-// Scenarios: features/browsing/selection.feature
+// Scenarios: features/browsing/selection.feature, features/browsing/loupe-view.feature
 import Testing
 import ChidoriDomain
 
@@ -105,4 +105,15 @@ private func selection(_ ids: Set<Int64>, active: Int64) -> MediaSelection {
     #expect(replaced == selection([3, 70], active: 70), "3 is still there")
     replaced.follow(from: [10, 3, 70, 1], to: [10, 3, 1], replacements: [70: 71])
     #expect(replaced == MediaSelection(3), "71 isn't in this view")
+}
+
+@Test func neighborsFollowTheOrderAndCanStayWithinTheSelection() {
+    let several = selection([10, 7, 9], active: 7)
+    let all = several.neighbors(in: order, withinSelection: false)
+    #expect(all.next == 1 && all.previous == 3)
+    let within = several.neighbors(in: order, withinSelection: true)
+    #expect(within.next == 9 && within.previous == 10)
+    let first = selection([10, 7], active: 10).neighbors(in: order, withinSelection: true)
+    #expect(first.next == 7 && first.previous == nil)
+    #expect(MediaSelection(99).neighbors(in: order, withinSelection: false) == (nil, nil))
 }

@@ -58,25 +58,25 @@ private func contextMenuItem(
         coordinator.makeContextMenu(for: IndexPath(item: 0, section: 0))
     )
     #expect(photoMenu.items.map(\.title) == [
-        "Quick Look", "Reveal in Finder", "Open in External Player",
+        "Reveal in Finder", "Open in External Player",
     ])
-    #expect(photoMenu.items.map(\.isEnabled) == [true, true, false])
+    #expect(photoMenu.items.map(\.isEnabled) == [true, false])
     #expect(model.selectedItemID == items[0].id)
 
     let videoMenu = try #require(
         coordinator.makeContextMenu(for: IndexPath(item: 1, section: 0))
     )
-    #expect(videoMenu.items.map(\.isEnabled) == [true, true, true])
+    #expect(videoMenu.items.map(\.isEnabled) == [true, true])
 
     let unsupportedMenu = try #require(
         coordinator.makeContextMenu(for: IndexPath(item: 2, section: 0))
     )
-    #expect(unsupportedMenu.items.map(\.isEnabled) == [false, true, false])
+    #expect(unsupportedMenu.items.map(\.isEnabled) == [true, false])
 
     let missingMenu = try #require(
         coordinator.makeContextMenu(for: IndexPath(item: 3, section: 0))
     )
-    #expect(missingMenu.items.map(\.isEnabled) == [false, false, false])
+    #expect(missingMenu.items.map(\.isEnabled) == [false, false])
 
     #expect(coordinator.makeContextMenu(for: nil) == nil)
     #expect(coordinator.makeContextMenu(for: IndexPath(item: 9, section: 0)) == nil)

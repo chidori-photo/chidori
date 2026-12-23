@@ -1,0 +1,64 @@
+import CoreGraphics
+import ChidoriDomain
+import ChidoriServices
+
+/// How large Loupe view draws a photo.
+///
+/// The photo's size is known before the photo is loaded, from what indexing read. So
+/// the thumbnail already has the size and place of the sharp photo, and nothing jumps
+/// when that arrives.
+enum LoupeLayout {
+    /// The size of the whole photo when upright. The catalog has it as stored in the file.
+    static func fullSize(of item: MediaItem) -> PixelSize? {
+        switch item.metadata {
+        case .photo(let photo):
+            // From 5 on, EXIF turns the photo by 90 degrees.
+            let isTurned = (photo.orientation?.rawValue ?? 1) >= 5
+            return PixelSize(
+                width: (isTurned ? photo.height : photo.width) ?? 0,
+                height: (isTurned ? photo.width : photo.height) ?? 0
+            )
+        case .video(let video):
+            return PixelSize(width: video.width ?? 0, height: video.height ?? 0)
+        case .unsupported:
+            return nil
+        }
+    }
+
+    /// The size in points to draw a photo with.
+    ///
+    /// - Parameters:
+    ///   - full: The size of the whole photo.
+    ///   - loaded: The size of the photo in memory. It can differ by a pixel from what
+    ///     this works out, and scaling it by that pixel would blur it.
+    ///   - area: The view's size in points.
+    ///   - scale: How many pixels the display has per point.
+    static func size(
+        full: PixelSize, loaded: PixelSize?, area: CGSize, scale: CGFloat, isZoomed: Bool
+    ) -> CGSize {
+        let width = CGFloat(full.width) / scale
+        let height = CGFloat(full.height) / scale
+        guard !isZoomed else {
+            return CGSize(width: width, height: height)
+        }
+        // Never enlarged.
+        let factor = min(1, area.width / width, area.height / height)
+        let fitted = CGSize(width: width * factor, height: height * factor)
+        if let loaded {
+            let own = CGSize(width: CGFloat(loaded.width) / scale, height: CGFloat(loaded.height) / scale)
+            if abs(own.width - fitted.width) * scale <= 1.5, abs(own.height - fitted.height) * scale <= 1.5 {
+                return own
+            }
+        }
+        return fitted
+    }
+
+    /// A thumbnail whose photo has no known size fills the area.
+    static func size(ofThumbnail thumbnail: CGSize, area: CGSize) -> CGSize {
+        guard thumbnail.width > 0, thumbnail.height > 0 else {
+            return .zero
+        }
+        let factor = min(area.width / thumbnail.width, area.height / thumbnail.height)
+        return CGSize(width: thumbnail.width * factor, height: thumbnail.height * factor)
+    }
+}

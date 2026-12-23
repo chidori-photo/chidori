@@ -5,10 +5,13 @@ import Testing
 import ChidoriDomain
 @testable import ChidoriPersistence
 
-/// What migrations 3 and 4 take away and add.
-private let changedSinceRelease4: Set = [
-    "random_key", "replaced_size", "replaced_hash", "replaced_modified_at", "replaced_capture_date",
+/// What migration 4 adds and migration 5 takes away again.
+private let rememberedPhoto: Set = [
+    "replaced_size", "replaced_hash", "replaced_modified_at", "replaced_capture_date",
 ]
+
+/// What the migrations since release 0.0.4 take away or add.
+private let changedSinceRelease4 = rememberedPhoto.union(["random_key"])
 
 /// Every row of the tables that hold the library, as text, and the highest ID
 /// that each table ever gave out. Columns that a migration changes are left out.
@@ -218,6 +221,96 @@ private func expectUpgrade(of old: OldCatalog, keeping before: [String]) throws 
     try expectUpgrade(of: old, keeping: old.read { try contents($0, without: changedSinceRelease4) })
 }
 
+/// Releases up to 0.0.9 have catalog number 4. There, items 11 to 16 show another
+/// file than the photo that their label is for: a photo, a video, a file that can't be
+/// read, an empty one, one that wasn't compared yet, and one that is missing itself.
+private let contentOfRelease9 = """
+    INSERT INTO folders
+        (id, volume_id, parent_id, display_name, display_path, canonical_key,
+         index_state, last_checked_at, is_missing, subfolders_known, is_chosen, color_label)
+    VALUES
+        (2, 1, 1, 'Trips', 'Library/Trips', 'library/trips', 'indexed', 5, 0, 1, 1, 'red'),
+        (3, 1, 1, 'Gone', 'Library/Gone', 'library/gone', 'stale', 5, 1, 1, 1, 'green'),
+        (4, 1, 1, 'Next', 'Library/Next', 'library/next', 'indexing', NULL, 0, 0, 1, NULL);
+    INSERT INTO media_items
+        (id, folder_id, kind, display_name, canonical_name, other_name, capture_date,
+         width, height, orientation, duration_ms, codec, file_size, modified_at, date_added,
+         quick_hash, is_missing, is_provisional, color_label)
+    VALUES
+        (1, 2, 'photo', '1.jpg', '1.jpg', '1.JPG', 100, 40, 30, 6, NULL, NULL, 10, 1, 2, zeroblob(32), 0, 0, 'red'),
+        (2, 2, 'photo', '2.jpg', '2.jpg', NULL, 100, 40, 30, 6, NULL, NULL, 10, 1, 2, NULL, 0, 1, NULL),
+        (3, 2, 'video', '3.mov', '3.mov', NULL, 100, 40, 30, NULL, 5, 'hvc1', 10, 1, 2, NULL, 0, 1, 'blue'),
+        (4, 2, 'photo', '1.jpg', '1.jpg', NULL, 100, 40, 30, 6, NULL, NULL, 11, 1, 2, NULL, 1, 0, 'purple'),
+        (5, 2, 'photo', '5.jpg', '5.jpg', NULL, 100, 40, 30, 6, NULL, NULL, 10, 1, 2, NULL, 1, 1, NULL),
+        (6, 3, 'photo', '6.jpg', '6.jpg', NULL, 100, 40, 30, 6, NULL, NULL, 10, 1, 2, NULL, 1, 0, 'yellow');
+    INSERT INTO media_items
+        (id, folder_id, kind, display_name, canonical_name, other_name, capture_date,
+         width, height, orientation, duration_ms, codec, file_size, modified_at, date_added,
+         quick_hash, is_missing, is_provisional, color_label,
+         replaced_size, replaced_hash, replaced_modified_at, replaced_capture_date)
+    VALUES
+        (11, 2, 'photo', 'A.jpg', 'a.jpg', 'a.JPG', 200, 40, 30, 6, NULL, NULL, 20, 2000, 7,
+         zeroblob(32), 0, 0, 'red', 10, randomblob(32), 1000, 100),
+        (12, 2, 'video', 'b.mov', 'b.mov', NULL, 200, 40, 30, NULL, 5000, 'hvc1', 21, 2000, 7,
+         NULL, 0, 0, 'green', 11, randomblob(32), 1000, 100),
+        (13, 2, 'unsupported', 'c.jpg', 'c.jpg', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 22, 2000, 7,
+         NULL, 0, 0, 'blue', 12, randomblob(32), 1000, 100),
+        (14, 2, 'unsupported', 'd.jpg', 'd.jpg', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 2000, 7,
+         NULL, 0, 0, 'purple', 13, randomblob(32), 1000, 100),
+        (15, 2, 'photo', 'e.jpg', 'e.jpg', NULL, 200, 40, 30, 1, NULL, NULL, 24, 2000, 7,
+         zeroblob(32), 0, 1, 'yellow', 14, randomblob(32), 1000, 100),
+        (16, 3, 'photo', 'f.jpg', 'f.jpg', NULL, 200, 40, 30, 1, NULL, NULL, 25, 2000, 7,
+         zeroblob(32), 1, 0, 'red', 15, randomblob(32), 1000, 100);
+    INSERT INTO index_jobs (id, scope_kind, status, is_automatic) VALUES (2, 'folders', 'interrupted', 1);
+    INSERT INTO index_job_folders (job_id, folder_id) VALUES (2, 2), (2, 4);
+    """
+
+@Test func aLabeledItemThatShowsAnotherPhotoBecomesTwo() throws {
+    let old = try OldCatalog(catalogNumber: 4, content: contentOfRelease9)
+    defer { old.remove() }
+    let before = try old.read { try contents($0, without: rememberedPhoto) }
+    let rows = try old.read { try Row.fetchAll($0, sql: "SELECT * FROM media_items WHERE id > 10 ORDER BY id") }
+
+    let catalog = try CatalogDatabase(path: old.path)
+    try catalog.read(expectNewestAndSound)
+
+    // Only those six rows changed, and the highest ID of the table.
+    let after = try catalog.read { try contents($0, without: rememberedPhoto) }
+    #expect(Set(before).subtracting(after).count == 6 + 1)
+    #expect(after.count == before.count + 5)
+
+    // Each is the photo its label is for again, which isn't there anymore.
+    let split = try catalog.read { try Row.fetchAll($0, sql: "SELECT * FROM media_items WHERE id > 10 ORDER BY id") }
+    try #require(split.count == 11)
+    for (row, item) in zip(rows, split) {
+        for column in ["id", "folder_id", "kind", "display_name", "canonical_name", "date_added", "is_provisional", "color_label"] {
+            #expect(item[column] as DatabaseValue == row[column] as DatabaseValue, "\(column) of \(item)")
+        }
+        #expect(item["is_missing"] == 1)
+        #expect(item["file_size"] == (row["replaced_size"] as Int64))
+        #expect(item["quick_hash"] as Data? == row["replaced_hash"] as Data?)
+        #expect(item["modified_at"] == 1000)
+        #expect(item["capture_date"] == (row["kind"] == "unsupported" ? nil : 100))
+        for column in ["other_name", "width", "height", "orientation", "duration_ms", "codec"] {
+            #expect(item[column] as DatabaseValue == .null, "\(column) of \(item)")
+        }
+    }
+    // The file that is there now has an item of its own, without the label.
+    for (row, item) in zip(rows.filter { $0["is_missing"] == 0 }, split.dropFirst(6)) {
+        for column in row.columnNames where !rememberedPhoto.contains(column)
+            && !["id", "is_provisional", "color_label"].contains(column) {
+            #expect(item[column] as DatabaseValue == row[column] as DatabaseValue, "\(column) of \(item)")
+        }
+        #expect(item["color_label"] as DatabaseValue == .null)
+        #expect(item["is_provisional"] == (row["file_size"] != 0))
+    }
+
+    // The app can read all of them.
+    #expect(try [2, 3].flatMap { try catalog.mediaItems(inFolder: $0) }.count == 6 + 11)
+    #expect(try catalog.provisionalMediaItems().count { !$0.isMissing } == 2 + 4)
+    #expect(try catalog.activeIndexJob()?.status == .interrupted)
+}
+
 /// Copies the catalog's files right before every commit, as a crash at that
 /// moment would leave them.
 private final class CrashCopies: TransactionObserver {
@@ -242,8 +335,7 @@ private final class CrashCopies: TransactionObserver {
 @Test func aCrashDuringTheUpgradeLeavesTheOldCatalogUsable() throws {
     let old = try OldCatalog(catalogNumber: 2, content: contentOfRelease4)
     defer { old.remove() }
-    let before = try old.read { try contents($0) }
-    let beforeWithoutRandomKey = try old.read { try contents($0, without: ["random_key"]) }
+    let before = try old.read { try contents($0, without: changedSinceRelease4) }
     // Like the app, with a write-ahead log. A tiny page cache makes SQLite write
     // changed pages to it before the commit.
     let pool = try DatabasePool(path: old.path)
@@ -259,14 +351,14 @@ private final class CrashCopies: TransactionObserver {
 
     // Each migration is a transaction of its own, so a crash before the commit
     // of number 4 leaves a complete catalog 3.
-    #expect(crash.copies.count == 2)
-    for (directory, catalogNumber) in zip(crash.copies, [2, 3]) {
+    #expect(crash.copies.count == 3)
+    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4]) {
         let copy = OldCatalog(directory: directory)
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))
         #expect(log.count > 100_000)
         #expect(try copy.read(RecordedCatalogs.record) == RecordedCatalogs.sql(catalogNumber: catalogNumber))
-        #expect(try copy.read { try contents($0) } == (catalogNumber == 2 ? before : beforeWithoutRandomKey))
-        try expectUpgrade(of: copy, keeping: copy.read { try contents($0, without: changedSinceRelease4) })
+        #expect(try copy.read { try contents($0, without: changedSinceRelease4) } == before)
+        try expectUpgrade(of: copy, keeping: before)
     }
 }

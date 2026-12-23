@@ -320,3 +320,60 @@ private final class SeedCounter: @unchecked Sendable {
         }
     }
 }
+
+/// What a check does to the catalog, step by step.
+extension ShuffledBrowser {
+    private var writer: any CatalogWriter {
+        get throws { try #require(store.base as? any CatalogWriter) }
+    }
+
+    /// Saves a photo whose size, time and fingerprint follow from `number`.
+    func save(_ number: Int64, as name: String, in folder: Folder, isProvisional: Bool = false) throws {
+        try writer.upsertMediaItems([MediaItemDraft(
+            volumeID: folder.volumeID, folderID: folder.id, kind: .photo,
+            path: try RelativePath("\(folder.path.displayPath)/\(name)"),
+            metadata: .photo(try PhotoMetadata(captureDate: number)),
+            fileSize: number, modifiedAt: number * 1_000, dateAdded: 1,
+            contentFingerprint: try ContentFingerprint(
+                fileSize: number, sha256: String(repeating: "a", count: 64)),
+            isProvisional: isProvisional)])
+    }
+
+    /// Marks an item missing and saves its photo `number` as a new one in Day. Returns
+    /// the new item, and what a check does once it recognizes the photo.
+    func prepareMatch(of itemID: Int64, showing number: Int64) throws -> (new: Int64, match: @Sendable () -> Void) {
+        let old = try item(itemID)
+        let writer = try writer
+        try writer.markMediaItemsMissing(ids: [itemID])
+        try save(number, as: old.displayName, in: day, isProvisional: true)
+        let found = try #require(try ids(in: day).map { try item($0) }.first { $0.displayName == old.displayName })
+        let adoption = RenameMoveAdoption(
+            item: try MediaItem(
+                id: old.id, volumeID: old.volumeID, folderID: found.folderID, kind: found.kind,
+                path: found.path, metadata: found.metadata, fileSize: found.fileSize,
+                modifiedAt: found.modifiedAt, dateAdded: old.dateAdded,
+                contentFingerprint: found.contentFingerprint),
+            removeProvisionalID: found.id)
+        return (found.id, {
+            _ = try? writer.applyRenameMoveAdoptions(markingMissingIDs: [], adoptions: [adoption])
+        })
+    }
+
+    /// Selects a photo of Trip and waits until the window shows it. Then another one
+    /// takes its place, and moves to Day before the window shows that. The item isn't
+    /// labeled, so it stands for the other photo and follows it. Returns the item.
+    func selectPhotoThatIsReplacedAndMoved() async throws -> Int64 {
+        let selected = try #require(ids(in: trip).first)
+        let name = try item(selected).displayName
+        try save(1, as: name, in: trip)
+        await model.refreshLibrary()
+        model.selectItem(selected)
+        model.loadItemsIfNeeded(ids: [selected])
+        await waitUntil { self.model.selectedItem?.fileSize == 1 }
+        try save(2, as: name, in: trip)
+        try prepareMatch(of: selected, showing: 2).match()
+        #expect(try item(selected).folderID == day.id)
+        #expect(try item(selected).fileSize == 2)
+        return selected
+    }
+}

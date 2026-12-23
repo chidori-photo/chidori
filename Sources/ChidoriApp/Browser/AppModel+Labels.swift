@@ -12,8 +12,6 @@ extension AppModel {
         case itemsMoved
         /// So many are selected.
         case tooManyItems(Int)
-        /// So many replaced a labeled photo, and nobody has looked at them.
-        case labelsOfReplacedPhotos(Int)
         case failed
 
         var userMessage: String {
@@ -26,8 +24,6 @@ extension AppModel {
                 return "Some of the selected photos and videos have moved or changed, so none got the color label. Check the selection and set it once more."
             case .tooManyItems(let count):
                 return "\(count.formatted()) photos and videos are selected, but chidori labels at most \(AppModel.labelLimit.formatted()) at once. None got the color label. Select fewer."
-            case .labelsOfReplacedPhotos(let count):
-                return "\(count.formatted()) of the selected photos and videos took the place of labeled ones, and their label belongs to those. None got the color label. They are no longer selected, so set it once more for the others."
             case .failed:
                 return "Couldn't update the color label. Try again."
             }
@@ -73,13 +69,19 @@ extension AppModel {
     /// and a label can't be undone yet.
     nonisolated static let labelLimit = 100_000
 
-    /// Sets or clears the color label of all selected media items, or of none, and
+    /// What a label goes to: the selection, but in Loupe view only the photo shown.
+    /// The others aren't in sight there.
+    var itemsToLabel: MediaSelection {
+        loupe == nil ? selection : MediaSelection(selectedItemID)
+    }
+
+    /// Sets or clears the color label of all `itemsToLabel`, or of none, and
     /// updates the loaded items that the grid and the filmstrip show.
     func setSelectedItemLabel(_ label: Label?) async {
         guard !selection.isEmpty, let environment, !isUpdatingLabel else {
             return
         }
-        let selected = selection.itemIDs
+        let selected = itemsToLabel.itemIDs
         guard selected.count <= Self.labelLimit else {
             setLabelError(.tooManyItems(selected.count))
             return
@@ -96,7 +98,7 @@ extension AppModel {
         let unseen = UnseenMediaItems(
             ids: selected.subtracting(shown.map(\.id)),
             in: FolderContents(
-                folder: contents.folder, snapshot: contents.snapshot, items: [], swapNumber: shownSwapNumber
+                folder: contents.folder, snapshot: contents.snapshot, items: []
             )
         )
         do {
@@ -122,9 +124,6 @@ extension AppModel {
             default:
                 setLabelError(.failed)
             }
-        } catch let error as UnseenItemsReplacedLabeledPhotos {
-            changeSelection { $0.remove(error.itemIDs, in: $1) }
-            setLabelError(.labelsOfReplacedPhotos(error.itemIDs.count))
         } catch {
             setLabelError(.failed)
         }
@@ -146,6 +145,7 @@ extension AppModel {
     /// that the user never scrolled to. One click on a selected photo keeps the others
     /// selected, so it is easy to forget them, and a label can't be undone yet.
     func chooseSelectedItemLabel(_ label: Label?) async {
+        let selection = itemsToLabel
         let hasUnseen = selection.itemIDs.contains { folderContents?.loadedItems[$0] == nil }
         if selection.count > 1, selection.count >= 100 || hasUnseen, selection.count <= Self.labelLimit {
             labelToConfirm = LabelToConfirm(label: label, selection: selection)
@@ -157,7 +157,7 @@ extension AppModel {
     /// Sets the label that the user was asked about, unless a check changed the
     /// selection meanwhile. Then the question named another number of photos.
     func confirmLabel(_ confirmed: LabelToConfirm) async {
-        guard confirmed.selection.itemIDs == selection.itemIDs else {
+        guard confirmed.selection.itemIDs == itemsToLabel.itemIDs else {
             setLabelError(.itemsMoved)
             return
         }
@@ -195,8 +195,7 @@ extension AppModel {
                     return item
                 }
                 return item.withColorLabel(labeled.colorLabel)
-            },
-            swapNumber: contents.swapNumber
+            }
         )
     }
 

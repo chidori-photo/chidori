@@ -112,15 +112,12 @@ public final class AppModel {
     /// The selected photos and videos, and which of them is active.
     var selection = MediaSelection()
     /// The active one of the selected items. Everything that is about a single photo
-    /// uses it, such as Quick Look, the details and the color label.
+    /// uses it, such as Loupe view, the details and the color label.
     var selectedItemID: Int64? { selection.activeID }
     /// The items that took the place of selected ones, because a check of all
     /// folders recognized their photos. The next refresh of the open folder selects
     /// them, unless the selected ones are still there.
     @ObservationIgnored var selectionReplacements: [Int64: Int64] = [:]
-    /// The number of the last swap (`MediaItemSwaps`) from before the open view was
-    /// read. An item swapped after it may stand for another photo than the window shows.
-    @ObservationIgnored var shownSwapNumber = 0
     var thumbnailSize: Double = ThumbnailGridMetrics.defaultSide
     var unavailableItemIDs: Set<Int64> = []
     var folderSnapshotRevision: Int = 0
@@ -156,6 +153,8 @@ public final class AppModel {
     var mediaActionErrorSequence = 0
     var isPerformingMediaItemAction = false
     var gridScrollRestore: BrowserScrollRestore?
+    /// Set while the active photo is shown large in place of the grid.
+    var loupe: LoupeState?
     var filmstripScrollRestore: BrowserScrollRestore?
 
     // Observable state and dependencies are internal so the focused AppModel

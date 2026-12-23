@@ -9,33 +9,20 @@ private let names = (0..<12).map { String(format: "%02d.jpg", $0) }
 
 @MainActor
 private extension ShuffledBrowser {
-    /// Makes one photo of Trip replace a labeled one, which then appears in Day.
-    /// Returns its item, and what a check does once it recognizes the labeled photo.
-    func prepareSwap() async throws -> (old: Int64, new: Int64, swap: @Sendable () -> Void) {
+    /// A labeled photo of Trip is missing and appears in Day. The window has loaded
+    /// neither item. Returns both, and what a check does once it recognizes the photo.
+    func prepareMatchOfUnseen() async throws -> (old: Int64, new: Int64, match: @Sendable () -> Void) {
         let active = try #require(shown.first)
         let old = try #require(try ids(in: trip).last {
             $0 != active && model.folderContents?.loadedItems[$0] == nil
         })
+        try save(1, as: item(old).displayName, in: trip)
         let writer = try #require(store.base as? any CatalogWriter)
-        let name = try item(old).displayName
-        func save(_ number: Int64, in folder: Folder, isProvisional: Bool = false) throws {
-            try writer.upsertMediaItems([MediaItemDraft(
-                volumeID: folder.volumeID, folderID: folder.id, kind: .photo,
-                path: try RelativePath("\(folder.path.displayPath)/\(name)"),
-                metadata: .photo(try PhotoMetadata(captureDate: number)),
-                fileSize: number, modifiedAt: number * 1_000, dateAdded: 1,
-                contentFingerprint: try ContentFingerprint(
-                    fileSize: number, sha256: String(repeating: "a", count: 64)),
-                isProvisional: isProvisional)])
-        }
-        try save(1, in: trip)
         _ = try writer.setMediaItemColorLabels([item(old)], label: .red)
-        try save(2, in: trip)
-        try save(1, in: day, isProvisional: true)
-        let new = try #require(try ids(in: day).first { try item($0).displayName == name })
+        let (new, match) = try prepareMatch(of: old, showing: 1)
         await model.refreshLibrary()
         try #require(model.folderContents?.loadedItems[old] == nil)
-        return (old, new, { _ = try? writer.swapReplacedMediaItems(oldItemID: old, provisionalItemID: new) })
+        return (old, new, match)
     }
 
     func labels() throws -> [Int64: ChidoriDomain.Label?] {
@@ -43,26 +30,27 @@ private extension ShuffledBrowser {
     }
 }
 
-/// With or without photos of subfolders. Without them, the swapped item leaves the view.
+/// With photos of subfolders, the new item was selected too, and is gone. Without
+/// them, the labeled one leaves the view.
 @MainActor
 @Test(arguments: [true, false], [true, false])
-func aSwapAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, isWhileSaving: Bool) async throws {
+func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, isWhileSaving: Bool) async throws {
     let browser = try await ShuffledBrowser(settings: showsSubfolders ? ShuffledBrowser.withSubfolders : .uniform)
     defer { browser.remove() }
     let model = browser.model
-    let (old, _, swap) = try await browser.prepareSwap()
+    let (old, _, match) = try await browser.prepareMatchOfUnseen()
     model.selectAllItems(activating: nil)
     try #require(model.selectedItem != nil)
     if isWhileSaving {
         // The unseen photos were just read, but nothing is written yet.
-        browser.items.afterNextItemsRead(swap)
+        browser.items.afterNextItemsRead(match)
     } else {
-        swap()
+        match()
     }
 
     await model.setSelectedItemLabel(.blue)
     #expect(model.labelError == .itemsMoved)
-    #expect(try browser.item(old).folderID == browser.day.id, "it was swapped")
+    #expect(try browser.item(old).folderID == browser.day.id, "it was matched")
     #expect(try browser.labels().values.allSatisfy { $0 == nil || $0 == .red })
     #expect(try browser.item(old).colorLabel == .red)
 
@@ -73,74 +61,23 @@ func aSwapAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, isWhileSav
     #expect(try browser.item(old).colorLabel == (showsSubfolders ? .blue : .red))
 }
 
-/// The refresh of a stored order reads other lists than that of a random one.
+/// The item is another one after the match, but it stands for the same photo.
 @MainActor
-@Test func aSwapInAnotherSortOrderRefusesTheLabelOnce() async throws {
-    let browser = try await ShuffledBrowser(order: .filename)
-    defer { browser.remove() }
-    let model = browser.model
-    let (old, new, swap) = try await browser.prepareSwap()
-    model.selectAllItems(activating: nil)
-    swap()
-    await model.setSelectedItemLabel(.blue)
-    #expect(model.labelError == .itemsMoved)
-    #expect(browser.shown.contains(new) && !browser.shown.contains(old))
-    model.selectAllItems(activating: nil)
-    await model.setSelectedItemLabel(.blue)
-    #expect(model.labelError == nil)
-    #expect(try browser.item(new).colorLabel == .blue)
-    #expect(try browser.item(old).colorLabel == .red)
-
-    // A random order that is worked out later has the swap already.
-    await model.setFolderSortOrder(.random)
-    try #require(model.folderContents?.loadedItems[new] == nil)
-    model.selectAllItems(activating: nil)
-    await model.setSelectedItemLabel(.green)
-    #expect(model.labelError == nil)
-    #expect(try browser.labels().values.allSatisfy { $0 == .green })
-}
-
-/// The photo that I selected is another item now, and the selected item another photo.
-@MainActor
-@Test(arguments: [true, false])
-func aSwappedPhotoThatIHaveNotSeenLeavesTheSelection(isSeenBeforeTheRefresh: Bool) async throws {
+@Test func aMissingPhotoThatIHaveNotSeenKeepsItsPlaceInTheSelection() async throws {
     let browser = try await ShuffledBrowser(settings: ShuffledBrowser.withSubfolders)
     defer { browser.remove() }
     let model = browser.model
-    let (old, new, swap) = try await browser.prepareSwap()
+    let (old, new, match) = try await browser.prepareMatchOfUnseen()
     let active = try #require(browser.shown.first)
     model.selectItem(active)
     model.toggleItem(old)
-    swap()
-    if isSeenBeforeTheRefresh {
-        model.loadItemsIfNeeded(ids: [old])
-        await waitUntil { model.folderContents?.loadedItems[old] != nil }
-    } else {
-        await model.refreshLibrary()
-    }
-    #expect(model.selection == MediaSelection(active))
-
-    // From now on it is what the window shows.
+    match()
     await model.refreshLibrary()
-    model.toggleItem(old)
-    await model.refreshLibrary()
-    #expect(model.selection.contains(old))
-
-    // Both photos of a pair are still selected if both items were.
-    #expect(browser.shown.contains(new))
-}
-
-@MainActor
-@Test func bothPhotosOfASwapStaySelected() async throws {
-    let browser = try await ShuffledBrowser(settings: ShuffledBrowser.withSubfolders)
-    defer { browser.remove() }
-    let model = browser.model
-    let (_, _, swap) = try await browser.prepareSwap()
-    model.selectAllItems(activating: nil)
-    let before = model.selection
-    swap()
-    await model.refreshLibrary()
-    #expect(model.selection == before)
+    #expect(model.selection.itemIDs == [active, old])
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.labelError == nil)
+    #expect(try browser.item(old).colorLabel == .blue)
+    #expect(!browser.shown.contains(new))
 }
 
 @MainActor
@@ -166,23 +103,20 @@ func aSwappedPhotoThatIHaveNotSeenLeavesTheSelection(isSeenBeforeTheRefresh: Boo
     #expect(try labels() == Array(repeating: nil, count: 12))
 }
 
-/// The window has the details of the swapped item, so reading them again tells.
+/// The window has the details of the item, so reading them again tells.
 @MainActor
 @Test(arguments: [true, false])
-func aSwappedPhotoThatIHaveSeenLeavesTheOthersSelected(isActive: Bool) async throws {
+func aReplacedPhotoThatIHaveSeenLeavesTheOthersSelected(isActive: Bool) async throws {
     let browser = try await ShuffledBrowser(settings: ShuffledBrowser.withSubfolders)
     defer { browser.remove() }
     let model = browser.model
-    let (old, _, swap) = try await browser.prepareSwap()
+    let old = try await browser.selectPhotoThatIsReplacedAndMoved()
     let others = browser.shown.prefix(2).filter { $0 != old }
-    model.loadItemsIfNeeded(ids: [old])
-    await waitUntil { model.folderContents?.loadedItems[old] != nil }
     model.selection = MediaSelection(Set(others + [old]), activeID: isActive ? old : others[0])
-    swap()
     await model.setSelectedItemLabel(.blue)
     #expect(model.labelError == .itemsMoved)
     #expect(model.selection.itemIDs == Set(others))
-    #expect(try browser.labels().values.allSatisfy { $0 == nil || $0 == .red })
+    #expect(try browser.labels().values.allSatisfy { $0 == nil })
 }
 
 /// The active photo is loaded, and one that I saw was replaced meanwhile.
@@ -245,29 +179,6 @@ func aSwappedPhotoThatIHaveSeenLeavesTheOthersSelected(isActive: Bool) async thr
     let message = try #require(model.labelError?.userMessage)
     #expect(message.contains(100_001.formatted()) && message.contains(100_000.formatted()))
     #expect(try folder.environment.catalogStore.mediaItems(ids: ids).allSatisfy { $0.colorLabel == nil })
-}
-
-/// Its label is for the photo that was there before.
-@MainActor
-@Test func aPhotoThatReplacedALabeledOneIsLeftOutUntilILookAtIt() async throws {
-    let browser = try await ShuffledBrowser()
-    defer { browser.remove() }
-    let model = browser.model
-    model.selectItem(try #require(browser.shown.first))
-    let (old, _, _) = try await browser.prepareSwap()
-    model.selectAllItems(activating: nil)
-    let count = model.selection.count
-    #expect(model.selection.contains(old))
-
-    await model.setSelectedItemLabel(.blue)
-    #expect(model.labelError == .labelsOfReplacedPhotos(1))
-    #expect(!model.selection.contains(old))
-    #expect(try browser.labels().values.allSatisfy { $0 != .blue })
-
-    await model.setSelectedItemLabel(.blue)
-    #expect(model.labelError == nil)
-    #expect(try browser.labels().values.count { $0 == .blue } == count - 1)
-    #expect(try browser.item(old).colorLabel == .red)
 }
 
 @MainActor

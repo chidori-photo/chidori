@@ -208,7 +208,9 @@ func fileInANewSpellingKeepsItsIdentity(kind: CatalogKind, newSize: Int64) throw
         folderID: rootID, canonicalKey: "library/img.jpg", fingerprint: hash
     )
     let id = try #require(try catalog.mediaItems(inFolder: rootID).first?.id)
-    _ = try catalog.setMediaItemColorLabels(ids: [id], label: .green)
+    // With a label, an item doesn't take over another file.
+    let label: Label? = newSize == 100 ? .green : nil
+    _ = try catalog.setMediaItemColorLabels(ids: [id], label: label)
 
     try catalog.upsertMediaItems([
         library.draft("Library/img.jpg", in: rootID, size: newSize, number: 99, otherName: "Img.jpg"),
@@ -220,7 +222,7 @@ func fileInANewSpellingKeepsItsIdentity(kind: CatalogKind, newSize: Int64) throw
     #expect(item.path.displayPath == "Library/img.jpg")
     #expect(item.otherName == "Img.jpg")
     #expect(item.dateAdded == 5_007)
-    #expect(item.colorLabel == .green)
+    #expect(item.colorLabel == label)
     #expect(item.fileSize == newSize)
     #expect(item.contentFingerprint == (newSize == 100 ? hash : nil))
 }

@@ -2,7 +2,6 @@ import ChidoriDomain
 
 /// User-visible actions available for a cataloged media item.
 public enum MediaItemBrowserAction: String, CaseIterable, Hashable, Sendable {
-    case quickLook
     case revealInFinder
     case openVideoExternally
 }

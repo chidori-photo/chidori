@@ -24,6 +24,20 @@ struct GridMenuItems: View {
 
     var body: some View {
         Divider()
+        // Never disabled, as those in the Edit menu that have a key without ⌘.
+        Button("Grid") {
+            SelectionMenuItems.ifForPhotos { model.closeLoupe() }
+        }
+        .keyboardShortcut("g", modifiers: [])
+        Button("Loupe") {
+            SelectionMenuItems.ifForPhotos { model.openLoupe() }
+        }
+        .keyboardShortcut("e", modifiers: [])
+        Button(model.loupe?.isZoomed == true ? "Zoom to Fit" : "Zoom to 100%") {
+            SelectionMenuItems.ifForPhotos { model.toggleLoupeZoom() }
+        }
+        .keyboardShortcut("z", modifiers: [])
+        Divider()
         Menu("Sort By") {
             FolderSortMenuItems(model: model)
         }
@@ -34,12 +48,12 @@ struct GridMenuItems: View {
         // The key with the plus sign, without Shift. With "+", macOS would only
         // react to Shift as well.
         .keyboardShortcut("=", modifiers: .command)
-        .disabled(!model.canStepThumbnailSize(1))
+        .disabled(model.loupe != nil || !model.canStepThumbnailSize(1))
         Button("Smaller Thumbnails") {
             model.stepThumbnailSize(-1)
         }
         .keyboardShortcut("-", modifiers: .command)
-        .disabled(!model.canStepThumbnailSize(-1))
+        .disabled(model.loupe != nil || !model.canStepThumbnailSize(-1))
         Divider()
     }
 }

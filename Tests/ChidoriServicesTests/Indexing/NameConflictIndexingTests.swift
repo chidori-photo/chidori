@@ -199,7 +199,8 @@ struct NameConflictIndexingTests {
         library.set("Library/Trips", [directory("Day"), file("a.jpg"), file("b.jpg")])
         library.set("Library/Trips/Day", [file("c.jpg"), file("Caf\u{00E9}.jpg")])
         try await library.indexEverything()
-        let ids = try library.items().map(\.id)
+        // With a label, b.jpg wouldn't take over another file.
+        let ids = try library.items().filter { $0.displayName != "b.jpg" }.map(\.id)
         _ = try library.database.setMediaItemColorLabels(ids: ids, label: .purple)
         for folder in try library.database.folders() {
             _ = try library.database.setFolderColorLabel(folderID: folder.id, label: .yellow)

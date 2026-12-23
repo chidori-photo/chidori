@@ -1,7 +1,6 @@
 Feature: Media item browser actions
-  Photos and videos can be opened in system views without modifying originals:
-  Quick Look previews stills and videos, Reveal in Finder shows the cataloged file,
-  and videos can open in an external player such as IINA.
+  Photos and videos can be opened outside of chidori without modifying originals:
+  Reveal in Finder shows the cataloged file, and videos can open in an external player such as IINA.
 
   @services
   Scenario: Resolve a cataloged item to its mounted path
@@ -26,7 +25,7 @@ Feature: Media item browser actions
   @ui
   Scenario: The app performs item actions using the system performer
     Given an open folder with a selected photo and a selected video
-    When the user invokes Quick Look, Reveal in Finder or Open in External Player
+    When the user invokes Reveal in Finder or Open in External Player
     Then the resolved target is handed to the system performer
     And incompatible or failed actions show plain recovery copy
     And path resolution runs off the main actor

@@ -1,6 +1,6 @@
 Feature: Select several photos
   I select photos as in Lightroom Classic. One of the selected photos is active: it
-  is the one that Quick Look and the details show. The grid and the filmstrip
+  is the one that Loupe view and the details show. The grid and the filmstrip
   always show the same selection.
 
   Rule: The mouse and the keyboard select in the grid and in the filmstrip
@@ -141,5 +141,5 @@ Feature: Select several photos
     @ui
     Scenario: Actions with several photos selected
       Given several photos are selected
-      When I use Quick Look, Reveal in Finder or Open in External Player
+      When I use Loupe view, Reveal in Finder or Open in External Player
       Then only the active photo is used

@@ -73,12 +73,9 @@ Feature: Catalog schema
     And the root folder can never be missing
 
   @persistence
-  Scenario: A replaced photo is remembered completely or not at all
-    Given a catalog with a media item
-    When it stores the fingerprint, size, modification time and capture date of an earlier photo
-    Then all are accepted
-    And storing only some of them is rejected
-    And finding earlier fingerprints, provisional items and items by file size each use an index
+  Scenario: Items for matching are found without reading all
+    Given a catalog with media items
+    Then finding provisional items and items by file size each use an index
 
   @persistence
   Scenario: Chosen folders can be counted without reading all folders
@@ -98,6 +95,14 @@ Feature: Catalog schema
     When I open it with this version
     Then everything is still there
     And only folders that were never completely indexed look as if they may have unknown subfolders
+
+  @persistence
+  Scenario: An update puts labels of replaced photos back on their photo
+    Given a catalog of release 0.0.6 with a labeled item that shows another photo than the labeled one
+    When I open it with this version of chidori
+    Then the labeled photo is a missing item with its label
+    And the photo that is there now is a new item without a label
+    And everything else is unchanged
 
   @persistence
   Scenario: An update that is cut short leaves my catalog as it was

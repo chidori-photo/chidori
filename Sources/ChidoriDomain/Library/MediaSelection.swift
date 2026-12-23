@@ -1,5 +1,5 @@
 /// The selected photos and videos. One of them is active, as in Lightroom Classic:
-/// Quick Look, the details and everything else that shows a single photo use it.
+/// Loupe view, the details and everything else that shows a single photo use it.
 ///
 /// It holds only IDs, so all photos of a view can be selected before any of their
 /// details are loaded. There is an active one exactly when something is selected.
@@ -83,6 +83,22 @@ public struct MediaSelection: Equatable, Sendable {
         itemIDs = Set(order)
         rangeEndID = nil
         activeID = [activeID, candidate].compactMap { $0 }.first(where: contains) ?? first
+    }
+
+    /// The items after and before the active one. Nil where the order ends.
+    ///
+    /// - Parameter withinSelection: Skips what isn't selected.
+    public func neighbors(
+        in order: [Int64], withinSelection: Bool
+    ) -> (next: Int64?, previous: Int64?) {
+        guard let activeID, let index = order.firstIndex(of: activeID) else {
+            return (nil, nil)
+        }
+        func isWanted(_ itemID: Int64) -> Bool { !withinSelection || contains(itemID) }
+        return (
+            order[(index + 1)...].first(where: isWanted),
+            order[..<index].last(where: isWanted)
+        )
     }
 
     /// Lets the next range start anew, because the items have another order now.
