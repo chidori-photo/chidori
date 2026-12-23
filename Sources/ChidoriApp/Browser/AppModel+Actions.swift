@@ -81,16 +81,29 @@ extension AppModel {
             guard actionRevision == mediaActionRevision else {
                 return
             }
-            setMediaActionError(error)
+            setMediaActionError(error, itemID: itemID)
         } catch {
             guard actionRevision == mediaActionRevision else {
                 return
             }
-            setMediaActionError(.actionFailed)
+            setMediaActionError(.actionFailed, itemID: itemID)
         }
     }
 
-    private func setMediaActionError(_ error: MediaItemActionError) {
+    /// The message about a failed action, with the name of the photo or video.
+    var mediaActionMessage: String? {
+        mediaActionError.map { error in
+            let message = Self.mediaActionMessage(for: error)
+            return mediaActionErrorItemName.map { "“\($0)”: \(message)" } ?? message
+        }
+    }
+
+    func dismissMediaActionError() {
+        mediaActionError = nil
+    }
+
+    private func setMediaActionError(_ error: MediaItemActionError, itemID: Int64) {
+        mediaActionErrorItemName = folderContents?.loadedItems[itemID]?.displayName
         mediaActionError = error
         mediaActionErrorSequence += 1
     }

@@ -23,7 +23,7 @@ extension AppModel {
     }
 
     /// Sets or clears a folder's color label and updates the visible tree and
-    /// folder header. Catalog I/O runs off the main actor.
+    /// the open folder. Catalog I/O runs off the main actor.
     func setFolderLabel(_ label: Label?, for folderID: Int64) async {
         guard !isUpdatingLabel, let environment else {
             return

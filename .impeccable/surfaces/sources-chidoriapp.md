@@ -24,7 +24,7 @@ related_targets: []
 
 **STORY:** The person opens chidori, recognizes the Library layout at once, picks a folder, sees thumbnails fill in smoothly and knows how much is indexed and whether the NAS is online; they rate, color-label and keyword the selection in one keystroke and trust the catalog as the sole source of truth.
 
-**FIRST VIEWPORT:** A 1440×900 macOS window: glass toolbar across the top with root path, index coverage and NAS status; left pane with folder tree and keywords; center dense uniform thumbnail grid with folder title, sort and coverage; right pane with color labels, rating, keywords and metadata; filmstrip along the bottom; primary labeling actions live in the right pane and on the keyboard, selection in flat system blue.
+**FIRST VIEWPORT:** A 1440×900 macOS window: glass toolbar across the top with the open folder as title, the index state as subtitle, and on the right the suggested index action, its menu and the details; system sidebar with the folder tree and later keywords; center dense uniform thumbnail grid that scrolls under the toolbar and under its own glass toolbar with sort, color label and thumbnail size; matte messages above the photos only when something needs attention; filmstrip along the bottom; later a right pane with color labels, rating, keywords and metadata. Labeling is on the keyboard, in the grid's toolbar and later in the right pane, selection in flat system blue.
 
 **FORM:** Category standard (canon) chosen through the standing exit on re-roll round 1; benchmarked against Lightroom Classic + Apple Photos; seed:34167e4f512c8eef.
 

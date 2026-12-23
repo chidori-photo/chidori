@@ -321,7 +321,11 @@ final class OutlineRowCellView: NSTableCellView {
 struct OutlineMenuItem {
     let title: String
     let isEnabled: Bool
-    let action: @MainActor () -> Void
+    var isChecked = false
+    var image: NSImage?
+    /// If there are any, the item opens a menu with them and does nothing itself.
+    var submenu: [OutlineMenuItem] = []
+    var action: @MainActor () -> Void = {}
 }
 
 /// An `NSMenuItem` normally sends a message to a target object. This one is its
@@ -335,6 +339,15 @@ private final class ClosureMenuItem: NSMenuItem {
         super.init(title: item.title, action: #selector(choose), keyEquivalent: "")
         target = self
         isEnabled = item.isEnabled
+        state = item.isChecked ? .on : .off
+        image = item.image
+        if !item.submenu.isEmpty {
+            let menu = NSMenu()
+            // Otherwise AppKit decides by itself which items are enabled.
+            menu.autoenablesItems = false
+            item.submenu.forEach { menu.addItem(ClosureMenuItem($0)) }
+            submenu = menu
+        }
     }
 
     required init(coder: NSCoder) {
@@ -433,11 +446,11 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
         outlineView.addTableColumn(outlineColumn)
         outlineView.outlineTableColumn = outlineColumn
         outlineView.headerView = nil
-        outlineView.rowHeight = OutlinePresentationMetrics.rowHeight
         outlineView.intercellSpacing = NSSize(width: 0, height: 0)
         outlineView.indentationPerLevel = OutlinePresentationMetrics.indentationPerLevel
         outlineView.columnAutoresizingStyle = .noColumnAutoresizing
-        outlineView.selectionHighlightStyle = .regular
+        // The look of a sidebar, with rounded selections and an inset.
+        outlineView.style = .sourceList
         outlineView.allowsMultipleSelection = true
         outlineView.allowsEmptySelection = true
         outlineView.autosaveExpandedItems = false
@@ -465,14 +478,15 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
 
     private func fitColumnWidth() {
         let viewport = outlineScrollView.contentSize.width
-        // NSOutlineView extends its cell views 16 pt past the column width;
-        // reserve that overhang in the document so a right-aligned detail is
-        // never clipped at the pane edge.
-        let overhang: CGFloat = 16
+        // NSOutlineView extends its cell views 16 pt past the column width, and
+        // a sidebar draws the selection 10 pt narrower than the row on each side.
+        // Without room for both, a right-aligned detail would stand outside the
+        // selection.
+        let overhang: CGFloat = 16 + 10
         // Scroll sideways only if the deepest title would get too short next to
-        // the longest color label. In a folder pane of 260 points, that is at
-        // more than six levels below the root, also next to a scroll bar.
-        let fits = columnWidth(forDeepestRow: 155) + overhang <= viewport
+        // the longest color label. In a sidebar of 260 points, that is at more
+        // than six levels below the root, also next to a scroll bar.
+        let fits = columnWidth(forDeepestRow: 140) + overhang <= viewport
         let documentWidth = fits ? viewport : max(viewport, scrollingColumnWidth + overhang)
         let columnWidth = max(0, documentWidth - overhang)
         if abs(outlineColumn.width - columnWidth) > 0.5 {

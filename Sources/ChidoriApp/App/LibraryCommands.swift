@@ -1,12 +1,16 @@
 import SwiftUI
 
-/// The Library menu: every indexing action, with keyboard shortcuts (#121).
+/// The Library menu: every indexing action, with keyboard shortcuts (#121), the
+/// color label of the selected folders, and the details.
 ///
 /// An item is enabled exactly when its button is, because both ask
 /// `AppModel.canPerform`. The buttons have no shortcuts of their own, or a key
 /// press would have two owners.
 public struct LibraryCommands: Commands {
     let model: AppModel
+
+    /// `AppModel.libraryMenu` must not use it as well.
+    static let detailsShortcut = KeyboardShortcut("i", modifiers: [.command, .control])
 
     public init(model: AppModel) {
         self.model = model
@@ -29,6 +33,19 @@ public struct LibraryCommands: Commands {
                     .disabled(item.control.map(model.canPerform) != true)
                 }
             }
+            Divider()
+            let labels = model.selectionLabelMenu
+            Menu(labels.title) {
+                ColorLabelMenuItems(isChecked: labels.isChecked) { label in
+                    Task { await model.setFolderLabel(label, for: labels) }
+                }
+            }
+            .disabled(!model.canLabelFolders(labels))
+            Button("Index Details") {
+                model.showDetails()
+            }
+            .keyboardShortcut(Self.detailsShortcut)
+            .disabled(!model.hasLibrary)
         }
     }
 }

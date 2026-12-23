@@ -392,7 +392,7 @@ private extension FolderMark {
     #expect(shallow.outlineView.frame.width >= shallowColumnWidth + 16)
 }
 
-/// The folder pane is 260 points wide when it opens (#191).
+/// The sidebar is 260 points wide when it opens (#191).
 /// macOS shows scroll bars over the rows, or always and next to them, for example
 /// while a mouse is connected. Then names get a little less room.
 @MainActor

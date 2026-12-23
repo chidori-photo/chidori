@@ -1,4 +1,5 @@
 import SwiftUI
+import ChidoriDomain
 
 /// One item of the Library menu.
 struct LibraryMenuItem {
@@ -8,10 +9,15 @@ struct LibraryMenuItem {
     var shortcut: KeyboardShortcut?
 }
 
-/// The indexing actions, which the status bar, the menus and the folder's header
-/// share.
+/// One time that the details are asked for. SwiftUI opens a popover for each new
+/// `Identifiable` value.
+struct DetailsRequest: Identifiable, Equatable {
+    let id: Int
+}
+
+/// The indexing actions, which the toolbar, the messages and the menus share.
 extension AppModel {
-    /// What the status bar says and offers now, or nil without a root folder.
+    /// What the window says about the index and offers now, or nil without a root folder.
     var libraryStatus: LibraryStatus? {
         guard let snapshot = currentSnapshot, let coverage = snapshot.coverage else {
             return nil
@@ -25,6 +31,29 @@ extension AppModel {
             selection: selectionIndexAction,
             canStopRescan: isScheduledRescanning
         )
+    }
+
+    /// The status in the toolbar, below the open folder's name.
+    var librarySubtitle: String {
+        let snapshot = currentSnapshot
+        return LibrarySummaryText.subtitle(
+            coverage: snapshot?.coverage,
+            volume: snapshot?.volumeStatus?.availability ?? .available,
+            isIndexing: isIndexing,
+            isRescanning: isRescanning,
+            progress: indexProgress,
+            mark: openFolder.map { folderList.marks.mark(for: $0) },
+            includesSubfolders: openContents?.snapshot.population.includesSubfolders ?? false
+        )
+    }
+
+    /// Opens the details. If they are open, they stay so.
+    ///
+    /// The popover belongs to a button in the toolbar. While that isn't there, as in
+    /// full screen, macOS can't open it and doesn't say so. The next request is a
+    /// new one, so SwiftUI sees a change and tries again.
+    func showDetails() {
+        detailsRequest = DetailsRequest(id: (detailsRequest?.id ?? 0) + 1)
     }
 
     /// Whether something runs that only one of can run at a time. A scheduled
@@ -142,6 +171,7 @@ extension AppModel {
     /// The menu that a right-click in the folder tree opens.
     func folderMenu(for folderIDs: [Int64]) -> [OutlineMenuItem] {
         let action = folderList.indexAction(for: folderIDs)
+        let labels = FolderLabelMenu(folders: folderList.known(folderIDs))
         return [
             OutlineMenuItem(
                 title: action?.folderTitle ?? "Index Folder",
@@ -151,7 +181,62 @@ extension AppModel {
                     self?.perform(.start(action))
                 }
             },
+            OutlineMenuItem(
+                title: labels.title,
+                isEnabled: canLabelFolders(labels),
+                submenu: ColorLabelText.choices.map { label in
+                    OutlineMenuItem(
+                        title: ColorLabelText.labelText(for: label),
+                        isEnabled: true,
+                        isChecked: labels.isChecked(label),
+                        image: label?.swatch
+                    ) { [weak self] in
+                        Task { await self?.setFolderLabel(label, for: labels) }
+                    }
+                }
+            ),
         ]
+    }
+
+    /// The color label of the folders selected in the tree, for the Library menu.
+    var selectionLabelMenu: FolderLabelMenu {
+        FolderLabelMenu(folders: folderList.known(selectedFolderIDs))
+    }
+
+    func canLabelFolders(_ menu: FolderLabelMenu) -> Bool {
+        !menu.folderIDs.isEmpty && !isUpdatingLabel
+    }
+
+    /// Labels all folders of a menu. Stops at the first one that fails, so that its
+    /// message stays.
+    func setFolderLabel(_ label: ChidoriDomain.Label?, for menu: FolderLabelMenu) async {
+        for id in menu.folderIDs {
+            await setFolderLabel(label, for: id)
+            guard labelError == nil else {
+                return
+            }
+        }
+    }
+}
+
+/// A menu that sets the color label of one or several folders.
+struct FolderLabelMenu: Equatable {
+    let folderIDs: [Int64]
+    /// The different labels that the folders have now. Nil stands for no label.
+    private let labels: Set<ChidoriDomain.Label?>
+
+    init(folders: [Folder]) {
+        folderIDs = folders.map(\.id)
+        labels = Set(folders.map(\.colorLabel))
+    }
+
+    var title: String {
+        folderIDs.count > 1 ? "Color Label for \(folderIDs.count) Folders" : "Folder Color Label"
+    }
+
+    /// Whether all the folders have this label.
+    func isChecked(_ label: ChidoriDomain.Label?) -> Bool {
+        labels == [label]
     }
 }
 

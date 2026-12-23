@@ -5,7 +5,7 @@ import SwiftUI
 /// How far it is isn't shown: the steps take very different times, so a bar would
 /// jump.
 struct ShuffleProgressView: View {
-    let onCancel: () -> Void
+    let model: AppModel
 
     var body: some View {
         HStack(spacing: 8) {
@@ -15,7 +15,9 @@ struct ShuffleProgressView: View {
                 .accessibilityHidden(true)
             Text(ShuffleText.progress)
                 .font(.callout)
-            Button("Cancel", action: onCancel)
+            Button("Cancel") {
+                Task { await model.cancelShuffle() }
+            }
                 .controlSize(.small)
                 .keyboardShortcut(.cancelAction)
                 .help("Stop shuffling (Esc)")
@@ -30,7 +32,7 @@ struct ShuffleProgressView: View {
 
 #if DEBUG
 #Preview("Shuffling") {
-    ShuffleProgressView(onCancel: {})
+    ShuffleProgressView(model: PreviewFixtures.makeShuffledModel(showsProgress: true))
         .padding(24)
 }
 #endif

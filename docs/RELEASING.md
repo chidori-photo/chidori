@@ -98,7 +98,7 @@ Do this before you use chidori with a new, empty catalog: each of its backups pu
    cp "/Volumes/<share>/<backup folder>/chidori-20270105T190000Z-catalog-v1.sqlite" Chidori/catalog.sqlite
    ```
 
-4. Open chidori and check your labels. If the status bar asks for a backup folder, choose it again. Keep `Chidori set aside` until you are sure that you don't need it. Then choose Check for Changes to pick up what changed on the NAS since the backup.
+4. Open chidori and check your labels. If a message asks for a backup folder, choose it again. Keep `Chidori set aside` until you are sure that you don't need it. Then choose Check for Changes to pick up what changed on the NAS since the backup.
 
 ## If chidori is missing from Applications
 
