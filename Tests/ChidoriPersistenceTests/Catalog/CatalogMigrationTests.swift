@@ -221,10 +221,10 @@ private func expectUpgrade(of old: OldCatalog, keeping before: [String]) throws 
     try expectUpgrade(of: old, keeping: old.read { try contents($0, without: changedSinceRelease4) })
 }
 
-/// Releases up to 0.0.6 have catalog number 4. There, items 11 to 16 show another
+/// Releases up to 0.0.9 have catalog number 4. There, items 11 to 16 show another
 /// file than the photo that their label is for: a photo, a video, a file that can't be
 /// read, an empty one, one that wasn't compared yet, and one that is missing itself.
-private let contentOfRelease6 = """
+private let contentOfRelease9 = """
     INSERT INTO folders
         (id, volume_id, parent_id, display_name, display_path, canonical_key,
          index_state, last_checked_at, is_missing, subfolders_known, is_chosen, color_label)
@@ -266,7 +266,7 @@ private let contentOfRelease6 = """
     """
 
 @Test func aLabeledItemThatShowsAnotherPhotoBecomesTwo() throws {
-    let old = try OldCatalog(catalogNumber: 4, content: contentOfRelease6)
+    let old = try OldCatalog(catalogNumber: 4, content: contentOfRelease9)
     defer { old.remove() }
     let before = try old.read { try contents($0, without: rememberedPhoto) }
     let rows = try old.read { try Row.fetchAll($0, sql: "SELECT * FROM media_items WHERE id > 10 ORDER BY id") }

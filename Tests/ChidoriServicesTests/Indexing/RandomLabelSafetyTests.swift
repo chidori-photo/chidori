@@ -535,7 +535,7 @@ private final class RandomLibrary: @unchecked Sendable {
 }
 
 /// `CHIDORI_RANDOM_SEEDS=3000 just test --filter randomChanges` tries more.
-private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEEDS"].flatMap(UInt64.init) ?? 55
+private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEEDS"].flatMap(UInt64.init) ?? 150
 
 // Every seed is one fixed series of steps, so a failure can be repeated.
 @Test func randomChangesNeverMisplaceOrLoseALabel() async throws {

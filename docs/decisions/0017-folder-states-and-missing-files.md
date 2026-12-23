@@ -186,7 +186,7 @@ Each of these could have one. None is worth it: a photo that goes missing with i
 | Case | What happens | What an exception would risk |
 |---|---|---|
 | **The file was still being copied** when it was read | If the user hadn't labeled it, the item takes over the finished file. If they had, the label stays with a missing item, because the half file never comes back | An unreadable file is no proof that the next one is the same photo. The label could end up on any photo that takes the name |
-| **The file can't be read for a while** | With the same size and time, nothing changes. With others it is another file. If that turns out to be the old photo, a later scheduled rescan brings the item back | As above |
+| **The file can't be read for a while** | With the same size and time, nothing changes. With others it is another file. If that turns out to be the old photo, a later scheduled rescan brings the item back. The same goes for a NAS that stalls during this one read and answers again right after it | As above |
 | **Same capture date, other content**, for example a file that other software has rewritten or an edited photo exported over the old one | The item goes missing with its label | A camera whose clock was reset gives different photos the same date and name, and copies made by an app often have no date of their own. If software ever rewrites many files, the missing items still have folder, name and capture date. A script can then put the labels back in one go |
 | **No fingerprint yet**, also if only the time changed | The item goes missing with its label. It only comes back if the same file returns to its place | Without a fingerprint, nothing is known about the old content |
 | **Videos** | The same as photos. Many have no capture date, which doesn't matter anymore | None is needed |
@@ -195,7 +195,7 @@ The catalog decides this in the transaction that saves the file, from the labels
 
 #### The migration
 
-`v5_one_photo_per_item`. Releases up to 0.0.6 have catalog 4, in which a labeled item can remember an earlier photo.
+`v5_one_photo_per_item`. Releases up to 0.0.9 have catalog 4, in which a labeled item can remember an earlier photo.
 
 - **Such an item can always be split,** because its label belongs to the photo it remembers: changing the label makes it forget that photo, and only labeled items remember one. It becomes a missing item for that photo, with its ID and label. The file that is there now gets a new item with its details and without a label, which the next scheduled rescan compares.
 - If the earlier photo was only the same one with a corrected date, its label is on the missing item afterwards. The maintainer doesn't correct dates.
