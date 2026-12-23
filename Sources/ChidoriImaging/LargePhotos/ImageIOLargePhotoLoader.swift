@@ -203,6 +203,13 @@ public struct ImageIOLargePhotoLoader: LargePhotoLoader, Sendable {
         context.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
         // Also takes over the memory if there is no photo in the end.
         let pixels = data(owning: memory, count: size.height * bytesPerRow)
+        // If the decoder rejects a HEIC, ImageIO returns an image anyway, and drawing
+        // it silently draws nothing. An opaque photo makes every pixel opaque, also a
+        // black one, so a transparent pixel means that nothing was drawn.
+        let isOpaque = [.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)
+        guard !isOpaque || pixels[pixels.startIndex + LargePhoto.bytesPerPixel - 1] != 0 else {
+            throw .damaged
+        }
         guard let photo = LargePhoto(size: size, fullSize: fullSize, pixels: pixels) else {
             throw .damaged
         }
