@@ -19,6 +19,12 @@ Feature: Browse photos in a small window
     Then the filmstrip is back and shows the selected photo
 
   @ui
+  Scenario: A permanent scroll bar covers no photo in the filmstrip
+    Given macOS always shows scroll bars, as it does with some mice
+    When I look at the filmstrip
+    Then its photos and their names are fully visible above the scroll bar
+
+  @ui
   Scenario: Titles of buttons are readable in the narrowest window
     Given the window is as small as it gets
     When I look at the buttons of the toolbars

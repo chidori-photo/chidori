@@ -8,11 +8,20 @@ import ChidoriServices
 struct FolderContentsView: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
+    /// Whether scroll bars are always visible and take space (`legacy`) or lie
+    /// over the photos while scrolling (`overlay`). It follows System Settings
+    /// and the connected mouse, so it can change while the window is open.
+    @State private var scrollerStyle = NSScroller.preferredScrollerStyle
 
     var body: some View {
         // Measures the height for the messages and the photos together.
         GeometryReader { space in
             content(messagesHeight: space.size.height * LibraryMessages.maxShare)
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)
+        ) { _ in
+            scrollerStyle = NSScroller.preferredScrollerStyle
         }
     }
 
@@ -71,7 +80,9 @@ struct FolderContentsView: View {
                         GridToolbar(model: model)
                     }
                 if !contents.snapshot.isEmpty, Self.showsItems(of: contents),
-                   ThumbnailGridMetrics.fitsFilmstrip(inHeight: space.size.height) {
+                   ThumbnailGridMetrics.fitsFilmstrip(
+                       inHeight: space.size.height, scrollerStyle: scrollerStyle
+                   ) {
                     Divider()
                     filmstrip(contents)
                 }
@@ -136,7 +147,7 @@ struct FolderContentsView: View {
             layout: .filmstrip,
             scrollRestore: model.filmstripScrollRestore
         )
-        .frame(height: ThumbnailGridMetrics.filmstripHeight)
+        .frame(height: ThumbnailGridMetrics.filmstripHeight(scrollerStyle: scrollerStyle))
     }
 }
 

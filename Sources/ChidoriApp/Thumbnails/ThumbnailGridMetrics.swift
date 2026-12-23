@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import Foundation
 
 /// Pure layout metrics for the recycled thumbnail grid and filmstrip.
@@ -17,8 +17,15 @@ enum ThumbnailGridMetrics {
 
     /// Space around the grid's cells.
     static let gridInset: Double = 16
-    /// The filmstrip's cells with 4 points above and below.
-    static let filmstripHeight: Double = 198
+    /// The filmstrip's cells with 4 points above and below, and a scroll bar that
+    /// is always visible. One that appears while scrolling lies over the cells.
+    @MainActor
+    static func filmstripHeight(scrollerStyle: NSScroller.Style) -> Double {
+        let cells = cellSize(layout: .filmstrip, requested: filmstripSide).height + 8
+        return scrollerStyle == .legacy
+            ? cells + NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+            : cells
+    }
 
     /// The toolbar that floats over the lower edge of the grid.
     static let gridToolbarHeight: Double = 44
@@ -26,9 +33,11 @@ enum ThumbnailGridMetrics {
     /// Whether the grid still shows a full row of thumbnails when the filmstrip
     /// is below it. Counts with the default size: moving the size slider must not
     /// show or hide the filmstrip.
-    static func fitsFilmstrip(inHeight height: Double) -> Bool {
+    @MainActor
+    static func fitsFilmstrip(inHeight height: Double, scrollerStyle: NSScroller.Style) -> Bool {
         let row = cellSize(layout: .grid, requested: defaultSide).height
-        return height >= row + 2 * gridInset + gridToolbarHeight + filmstripHeight
+        return height >= row + 2 * gridInset + gridToolbarHeight
+            + filmstripHeight(scrollerStyle: scrollerStyle)
     }
 
     static func clampedSide(_ requested: Double) -> Double {
