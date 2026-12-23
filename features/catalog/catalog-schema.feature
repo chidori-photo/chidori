@@ -73,11 +73,11 @@ Feature: Catalog schema
     And the root folder can never be missing
 
   @persistence
-  Scenario: A replaced photo remembers its earlier fingerprint as a pair
+  Scenario: A replaced photo is remembered completely or not at all
     Given a catalog with a media item
-    When it stores an earlier fingerprint and its size
-    Then both are accepted
-    And storing only one of them is rejected
+    When it stores the fingerprint, size, modification time and capture date of an earlier photo
+    Then all are accepted
+    And storing only some of them is rejected
     And finding earlier fingerprints, provisional items and items by file size each use an index
 
   @persistence

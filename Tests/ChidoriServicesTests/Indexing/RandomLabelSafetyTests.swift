@@ -43,6 +43,8 @@ private final class RandomLibrary: @unchecked Sendable {
     private var known: [Int64: MediaItem] = [:]
     private var labeledPhotos: [Int64: Int64] = [:]
 
+    /// The check of all folders, or what is left of it.
+    private var check: ScheduledRescan?
     /// How many times the running action calls back before it is interrupted.
     private var callsUntilEnding = 0
 
@@ -250,8 +252,15 @@ private final class RandomLibrary: @unchecked Sendable {
 
     private func rescan(limit: Int, interrupted: Bool) async throws {
         steps.append("rescan everything, limit \(limit)")
-        await watch(interrupted: interrupted) { [library] in
-            try await library.indexer.rescanScheduledFolders(hashingLimit: limit)
+        // An interrupted check goes on later, as in the app, also after changes.
+        if check == nil || limit != 50_000 {
+            check = ScheduledRescan(hashingLimit: limit)
+        }
+        await watch(interrupted: interrupted) { [self] in
+            var check = lock.withLock { self.check } ?? ScheduledRescan()
+            defer { lock.withLock { self.check = check } }
+            try await library.indexer.rescanScheduledFolders(&check)
+            check = ScheduledRescan()
         }
     }
 

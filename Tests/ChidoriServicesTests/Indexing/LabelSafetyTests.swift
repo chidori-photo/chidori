@@ -228,6 +228,64 @@ private final class CancelBox: @unchecked Sendable {
     #expect(try library.labels(archive) == [nil])
 }
 
+// MARK: - What the window has to show
+
+/// Both folders were up to date before, so only matching changes them.
+@Test(arguments: [true, false])
+func checkTellsWhichFoldersMatchingChanged(isReplaced: Bool) async throws {
+    let library = try await makeLabeledInbox()
+    library.nas.move(inbox, to: archive)
+    if isReplaced { library.nas.addPhoto(inbox, "b") }
+    _ = try await library.rescan("Library/Archive", policy: .folderOpen)
+    _ = try await library.rescan("Library/Inbox", policy: .folderOpen)
+
+    var check = ScheduledRescan()
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try library.labels(archive) == [.red])
+    #expect(check.changes.itemFolderIDs == (try [library.folder("Library/Archive").id, library.folder("Library/Inbox").id]))
+    #expect(!check.changes.hasFolderChanges)
+}
+
+/// A missing folder is shown only while it has items.
+@Test func checkTellsThatAMissingFolderLostItsLastItem() async throws {
+    let library = try await makeLabeledInbox()
+    library.nas.remove("Library/Inbox")
+    try await library.rescanAll()
+    library.nas.addPhoto(archive, "a")
+
+    var check = ScheduledRescan()
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try library.labels(archive) == [.red])
+    #expect(check.changes.hasFolderChanges)
+}
+
+/// Stopped while hashing, and again while matching at the end.
+@Test func interruptedCheckMatchesWhatWasLeftOverOnlyOnce() async throws {
+    let library = try await makeLabeledInbox()
+    library.nas.move(inbox, to: archive)
+    library.nas.failLookup(of: inbox, .permissionDenied)
+    _ = try await library.rescan("Library/Archive")
+    #expect(try library.item(archive).isProvisional)
+    let before = library.nas.lookups.count { $0 == inbox }
+
+    var check = ScheduledRescan()
+    library.nas.addPhoto("Library/Third/new.jpg", "b")
+    library.nas.setBeforeHash { _ in throw CancellationError() }
+    for _ in 0..<3 {
+        await #expect(throws: CancellationError.self) {
+            try await library.indexer.rescanScheduledFolders(&check)
+        }
+    }
+    // Once when matching started, and once for each listing of the folder.
+    let listings = library.nas.listings.count { $0 == "Library/Inbox" }
+    #expect(library.nas.lookups.count { $0 == inbox } - before <= 1 + listings)
+
+    library.nas.failLookup(of: inbox, nil)
+    library.nas.setBeforeHash(nil)
+    try await library.indexer.rescanScheduledFolders(&check)
+    #expect(try library.labels(archive) == [.red])
+}
+
 // MARK: - Modification times
 
 @Test func unchangedOriginalOfACopyKeepsItsFingerprint() async throws {

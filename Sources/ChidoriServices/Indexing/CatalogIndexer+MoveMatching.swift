@@ -32,7 +32,8 @@ extension CatalogIndexer {
         var blockedSizes = try await lookUpPresentItems(
             with: fingerprints,
             connection: connection,
-            run: run
+            run: run,
+            rescan: &rescan
         )
 
         // Work from the catalog again after lookups may have changed items.
@@ -62,8 +63,8 @@ extension CatalogIndexer {
                 try await giveWay(run)
                 let candidates = missing[fingerprint] ?? []
                 let match = candidates.isEmpty
-                    ? try swap(group, withReplaced: fingerprint, run: run, summary: &summary)
-                    : try adopt(group, by: candidates, run: run, summary: &summary)
+                    ? try swap(group, withReplaced: fingerprint, run: run, summary: &summary, rescan: &rescan)
+                    : try adopt(group, by: candidates, run: run, summary: &summary, rescan: &rescan)
                 if match == .none {
                     unmatched += group
                 } else if case .matched(let id) = match {
@@ -111,7 +112,8 @@ extension CatalogIndexer {
         _ group: [MediaItem],
         by candidates: [MediaItem],
         run: RunToken,
-        summary: inout MoveMatchSummary
+        summary: inout MoveMatchSummary,
+        rescan: inout ScheduledRescan
     ) throws -> Match {
         guard group.count == 1, candidates.count == 1,
               let provisional = group.first, let missing = candidates.first else {
@@ -139,6 +141,12 @@ extension CatalogIndexer {
         }
         summary.destinationFolderByProvisionalKey[provisional.path.canonicalKey] = provisional.folderID
         summary.originalFolderByItemID[missing.id] = missing.folderID
+        rescan.changes.itemFolderIDs.formUnion([provisional.folderID, missing.folderID])
+        rescan.changes.replacedItemIDs[provisional.id] = missing.id
+        // A missing folder is only shown while it has items.
+        if try store.folder(id: missing.folderID)?.isMissing == true {
+            rescan.changes.hasFolderChanges = true
+        }
         return .matched(provisional.id)
     }
 
@@ -148,7 +156,8 @@ extension CatalogIndexer {
         _ group: [MediaItem],
         withReplaced fingerprint: ContentFingerprint,
         run: RunToken,
-        summary: inout MoveMatchSummary
+        summary: inout MoveMatchSummary,
+        rescan: inout ScheduledRescan
     ) throws -> Match {
         let replaced = try store.mediaItems(withReplacedFingerprint: fingerprint)
         guard replaced.count == 1, let old = replaced.first else {
@@ -169,6 +178,9 @@ extension CatalogIndexer {
         }
         summary.destinationFolderByProvisionalKey[provisional.path.canonicalKey] = provisional.folderID
         summary.originalFolderByItemID[old.id] = old.folderID
+        rescan.changes.itemFolderIDs.formUnion([provisional.folderID, old.folderID])
+        rescan.changes.replacedItemIDs[provisional.id] = old.id
+        rescan.changes.replacedItemIDs[old.id] = provisional.id
         return .matched(provisional.id)
     }
 
@@ -178,7 +190,8 @@ extension CatalogIndexer {
     private func lookUpPresentItems(
         with fingerprints: Set<ContentFingerprint>,
         connection: RunConnection,
-        run: RunToken
+        run: RunToken,
+        rescan: inout ScheduledRescan
     ) async throws -> Set<Int64> {
         var present: [MediaItem] = []
         for size in Set(fingerprints.map(\.fileSize)).sorted() {
@@ -193,7 +206,8 @@ extension CatalogIndexer {
         for item in present {
             try checkCanContinue(run)
             switch try await probePresentItem(item, connection: connection, run: run) {
-            case .unchanged, .changed: break
+            case .unchanged: break
+            case .changed: rescan.changes.itemFolderIDs.insert(item.folderID)
             case .gone: goneItems.append(item)
             case .unknown: undecidedSizes.insert(item.fileSize)
             }
@@ -210,6 +224,9 @@ extension CatalogIndexer {
                     run: run
                 ).items.map(\.id))
                 try currentWriter(for: run).markMediaItemsMissing(ids: confirmedIDs.sorted())
+                if !confirmedIDs.isEmpty {
+                    rescan.changes.itemFolderIDs.insert(folderID)
+                }
             }
             for item in items where !confirmedIDs.contains(item.id) {
                 undecidedSizes.insert(item.fileSize)

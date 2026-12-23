@@ -801,3 +801,41 @@ func aCheckDoesNotStartWhileAnOpenedFolderIsBeingChecked() async throws {
     await opening.value
     #expect(model.folderContents?.items.map(\.displayName).contains("new.jpg") == true)
 }
+
+/// The new item is selected while the check finds out that it is a moved photo.
+/// The photo keeps its old item, so the selection has to change to that one.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func selectionStaysOnAPhotoThatWasRecognized() async throws {
+    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [])
+    let library = try await RescanLibrary(
+        listing: [
+            "Library/A": [rescanEntry("a.jpg")],
+            "Library/B": [rescanEntry("other.jpg", size: 200)],
+        ],
+        indexed: ["Library/A", "Library/B"],
+        hasher: hasher
+    )
+    defer { library.remove() }
+    #expect(await library.model.rescanIndexedFolders())
+    let folderA = try library.folder("Library/A")
+    let folderB = try library.folder("Library/B")
+    let original = try #require(try library.environment.catalogStore.mediaItems(inFolder: folderA.id).first)
+    let writer = try #require(library.environment.catalogStore as? any CatalogWriter)
+    _ = try writer.setMediaItemColorLabel(itemID: original.id, label: .red)
+
+    library.setFiles([], in: "Library/A")
+    library.fileSystem.setListing(
+        [rescanEntry("a.jpg"), rescanEntry("other.jpg", size: 200)],
+        at: library.absolute("Library/B")
+    )
+    await library.model.selectFolder(folderB.id)
+    let new = try #require(library.model.folderContents?.items.first { $0.displayName == "a.jpg" })
+    #expect(new.id != original.id)
+    library.model.selectItem(new.id)
+
+    #expect(await library.model.rescanIndexedFolders())
+    try #require(library.model.selectedItemID == original.id)
+    await waitUntil { library.model.selectedItem?.colorLabel == .red }
+    #expect(library.model.selectedItem?.displayName == "a.jpg")
+}
