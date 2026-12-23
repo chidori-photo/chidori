@@ -18,6 +18,7 @@ struct FolderContentsView: View {
         GeometryReader { space in
             content(messagesHeight: space.size.height * LibraryMessages.maxShare)
         }
+        .background(LibraryPanels(model: model))
         .onReceive(
             NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)
         ) { _ in
@@ -84,7 +85,7 @@ struct FolderContentsView: View {
                     .safeAreaBar(edge: .bottom, spacing: 0) {
                         GridToolbar(model: model)
                     }
-                if !contents.snapshot.isEmpty, Self.showsItems(of: contents),
+                if model.showsFilmstrip, !contents.snapshot.isEmpty, Self.showsItems(of: contents),
                    ThumbnailGridMetrics.fitsFilmstrip(
                        inHeight: space.size.height, scrollerStyle: scrollerStyle
                    ) {

@@ -9,3 +9,11 @@ Feature: Thumbnail size slider
     Then the grid cell size follows the slider side length
     And values below or above the range clamp to the nearest bound
     And the filmstrip keeps its compact cell size regardless of the grid slider
+
+  @ui
+  Scenario: The keys of Lightroom Classic
+    Given the grid or the filmstrip has the keyboard
+    When I press the key with the plus sign, without Shift or Command
+    Then the thumbnails get larger
+    And the minus key makes them smaller
+    But in Loupe view, and while I type, their size stays
