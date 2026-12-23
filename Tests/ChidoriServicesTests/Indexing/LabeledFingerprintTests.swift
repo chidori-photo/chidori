@@ -230,11 +230,34 @@ func anUnreadablePhotoDoesNotHoldUpTheOthers() async throws {
     #expect(try library.hashedNames() == ["2.jpg"])
 }
 
+/// For example, because they were moved before their turn.
+@Test(.timeLimit(.minutes(1)))
+func manyUnreadablePhotosDoNotHoldUpTheOthers() async throws {
+    let library = try MoveLibrary()
+    library.nas.addFolders("Library/Inbox")
+    let bad = (0..<5).map { "Library/Inbox/a\($0).jpg" }
+    let good = (10..<30).map { "Library/Inbox/b\($0).jpg" }
+    for path in bad + good { library.nas.addFile(path) }
+    try await library.indexEverything()
+    let tried = Mutex<[String]>([])
+    library.nas.setBeforeHash { path in
+        tried.withLock { $0.append(path) }
+        if bad.contains(path) { throw ContentHashingError.notFound }
+    }
+    for path in bad + good { try library.label(path) }
+    let ids = try (bad + good).map { try library.item($0).id }
+    await library.indexer.readFingerprints(ofItems: ids)
+    await library.indexer.waitForFingerprints()
+    #expect(tried.withLock { $0.sorted() } == bad + good)
+    #expect(try good.allSatisfy { try library.item($0).contentFingerprint != nil })
+}
+
 enum ReadingOutage: CaseIterable, Sendable {
     case unavailable, noAnswer, everyFileFails
 }
 
-/// It gives up at once, and the next scheduled rescan reads what is left.
+/// It gives up at once if the NAS is gone, and otherwise tries each photo once. The
+/// next scheduled rescan reads what is left.
 @Test(.timeLimit(.minutes(1)), arguments: ReadingOutage.allCases)
 func anOutageLeavesTheRestToTheNextCheck(outage: ReadingOutage) async throws {
     let hasher = StalledReads()
@@ -257,13 +280,13 @@ func anOutageLeavesTheRestToTheNextCheck(outage: ReadingOutage) async throws {
         timeLimit.pass()
     case .everyFileFails:
         // Something else can still be read, so this doesn't count as an outage.
-        for number in 1...CatalogIndexer.maxFailuresInARow {
+        for number in 1...names.count {
             try await hasher.waitForRead(number)
             hasher.release(number, throwing: ContentHashingError.ioFailure(5))
         }
     }
     await library.indexer.waitForFingerprints()
-    #expect(hasher.startedCount == (outage == .everyFileFails ? CatalogIndexer.maxFailuresInARow : 1))
+    #expect(hasher.startedCount == (outage == .everyFileFails ? names.count : 1))
     #expect(try library.hashedNames().isEmpty)
     #expect(try library.folder("Library/Inbox").indexState == .indexed)
 
@@ -309,7 +332,6 @@ private final class MutableMount: VolumeMountResolver, @unchecked Sendable {
     }
 }
 
-/// Otherwise their failures would keep the others from being read.
 @Test(.timeLimit(.minutes(1)))
 func missingPhotosAreNotRead() async throws {
     let hasher = StalledReads(blocks: { _ in false })
@@ -405,4 +427,31 @@ func aCheckFindsOutThatALabeledPhotoWasReplacedWhileItWasRead() async throws {
     #expect(items.map(\.colorLabel) == [.red, nil])
     #expect(items.map(\.isMissing) == [true, false])
     #expect(items.first?.contentFingerprint == nil)
+}
+
+/// The check makes way after a labeled photo couldn't be read.
+@Test(.timeLimit(.minutes(1)))
+func anInterruptedCheckDoesNotTryAnUnreadableLabeledPhotoAgain() async throws {
+    let hasher = StalledReads()
+    defer { hasher.open() }
+    let names = ["1.jpg", "2.jpg"]
+    let library = try await makeInbox(names, hasher: hasher)
+    for name in names { try library.label("Library/Inbox/" + name) }
+    let check = Task {
+        var rescan = ScheduledRescan()
+        await #expect(throws: CancellationError.self) {
+            try await library.indexer.rescanScheduledFolders(&rescan)
+        }
+        return rescan
+    }
+    try await hasher.waitForBlocked(1)
+    hasher.release(1, throwing: ContentHashingError.permissionDenied)
+    try await hasher.waitForRead(2)
+    check.cancel()
+    var rescan = await check.value
+
+    hasher.open()
+    try await library.indexer.rescanScheduledFolders(&rescan)
+    #expect(hasher.readPaths.filter { $0.hasSuffix("/1.jpg") }.count == 1)
+    #expect(try library.hashedNames() == ["2.jpg", "known.jpg"])
 }

@@ -69,7 +69,10 @@ public struct ScheduledRescan: Sendable {
 
     public var isOnlyForNewPhotos: Bool { lastRescanAt != nil }
 
-    public init(hashingLimit: Int = Self.defaultHashingLimit) {
+    public init(
+        continuing previous: ScheduledRescan? = nil,
+        hashingLimit: Int = Self.defaultHashingLimit
+    ) {
         self.hashingLimit = hashingLimit
         folderIDs = nil
         lastRescanAt = nil

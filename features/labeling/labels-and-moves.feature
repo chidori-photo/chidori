@@ -84,7 +84,7 @@ Feature: Labels follow photos that I move soon
       | problem                              | result                                   |
       | one photo can't be read              | the others are still read                |
       | the NAS goes away or doesn't answer  | chidori doesn't try the others           |
-      | five photos in a row can't be read   | chidori doesn't try the others           |
+      | many photos can't be read            | each is tried once, and the others are read |
       | the volume isn't mounted             | nothing is read                          |
       | some of them are missing             | the others are still read                |
 
@@ -108,3 +108,12 @@ Feature: Labels follow photos that I move soon
     Given a labeled photo that can't be read
     When a scheduled rescan runs
     Then it is tried once, and all other photos are read
+    When I open a folder during the check and it goes on afterwards
+    Then the photo isn't tried again
+
+  @ui
+  Scenario: Labeled photos that can't be read don't hold up a check
+    Given as many labeled photos that can't be read as one pass may hash
+    When a check reaches its hashing limit and goes on minutes later
+    Then it doesn't try them again, and reads the other photos
+    But the check on the next day tries them once more
