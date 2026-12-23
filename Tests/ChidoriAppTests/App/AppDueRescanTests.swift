@@ -862,7 +862,15 @@ func newPhotosThatWaitForAPausedJobStartNoCheck() async throws {
     _ = try writer.startNextIndexJob()
     _ = try writer.interruptActiveIndexJob()
     #expect(try library.folder("New", in: session.environment).indexState == .stale)
+    let model = session.model
+    let checks = OpenCounter()
+    withObservationTracking {
+        _ = model.isCheckingFolders
+    } onChange: {
+        checks.increment()
+    }
     await session.look()
+    #expect(checks.value == 0)
     #expect(library.hasher.takeNames().isEmpty)
     #expect(session.model.unfinishedNewPhotosRescan == nil)
     await session.quit()
@@ -941,6 +949,29 @@ func theMessageAboutAnOutageStaysUntilIDismissItAndIsNotRepeated() async throws 
     library.clock.advance(by: 24 * hour)
     await session.look()
     #expect(model.rescanError == .volumeDisconnected)
+    await session.quit()
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func aFinishedIndexJobRemovesTheMessageOfACheckThatLostTheNAS() async throws {
+    let library = try await DueLibrary()
+    defer { library.remove() }
+    let session = try await library.launch()
+    let model = session.model
+    library.hasher.setFails(true)
+    await session.look()
+    #expect(model.rescanError == .volumeDisconnected)
+    let a = try library.folder("A", in: session.environment)
+    let writer = try #require(session.environment.catalogStore as? any CatalogWriter)
+    let other = try writer.upsertFolder(
+        volumeID: a.volumeID, parentID: a.parentID,
+        path: try RelativePath("Library/Other"), indexState: .notIndexed
+    )
+    library.setFiles(["other.jpg"], in: "Other")
+    await model.indexFolders([other.id])
+    #expect(try library.folder("Other", in: session.environment).indexState == .indexed)
+    #expect(model.rescanError == nil)
     await session.quit()
 }
 
