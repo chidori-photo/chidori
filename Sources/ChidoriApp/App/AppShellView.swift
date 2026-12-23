@@ -87,7 +87,7 @@ public struct AppShellView: View {
         .onChange(of: ShownSelection(model: model)) { old, new in
             // Opening another folder clears the selection, but that isn't news.
             if old.folderID == new.folderID {
-                announce(SelectionText.announcement(new.selection, activeName: model.selectedItem?.displayName))
+                announce(model.selectionAnnouncement)
             }
         }
         .onReceive(
@@ -104,11 +104,14 @@ public struct AppShellView: View {
     private struct ShownSelection: Equatable {
         let folderID: Int64?
         let selection: MediaSelection
+        /// Its details can arrive later than the photo, and VoiceOver reads them.
+        let largeItemID: Int64?
 
         @MainActor
         init(model: AppModel) {
             folderID = model.folderContents?.folder.id
             selection = model.selection
+            largeItemID = model.loupe == nil ? nil : model.selectedItem?.id
         }
     }
 
@@ -127,17 +130,7 @@ public struct AppShellView: View {
     }
 
     private func announce(_ message: String?) {
-        guard let message else {
-            return
-        }
-        NSAccessibility.post(
-            element: NSApp as Any,
-            notification: .announcementRequested,
-            userInfo: [
-                .announcement: message,
-                .priority: NSAccessibilityPriorityLevel.high.rawValue,
-            ]
-        )
+        message.map(Announcement.post)
     }
 
     @ViewBuilder

@@ -100,6 +100,9 @@ struct FolderContentsView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(16)
+        } else if model.loupe != nil {
+            // Between the toolbars, so that nothing covers the photo.
+            LoupeView(model: model, contents: contents)
         } else {
             grid(contents)
                 // Photos scroll under the window's toolbar and the grid's own.

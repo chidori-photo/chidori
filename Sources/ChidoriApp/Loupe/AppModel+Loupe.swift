@@ -1,0 +1,108 @@
+import AppKit
+import ChidoriDomain
+import ChidoriServices
+
+/// What Loupe view shows besides the active photo. `AppModel.loupe` is nil while the
+/// grid is shown, so there can't be a zoom without a large photo.
+struct LoupeState: Equatable {
+    /// Whether one pixel of the photo is one pixel of the display. Otherwise the whole
+    /// photo fits into the view. It stays on the way to the next photo, as in Lightroom.
+    var isZoomed = false
+}
+
+/// Loupe view: the active photo, large, in place of the grid.
+extension AppModel {
+    /// Shows the active photo large. Without one, it begins with the first photo that
+    /// the user sees, as the arrow keys do.
+    func openLoupe() {
+        guard loupe == nil, let contents = openContents, !contents.snapshot.isEmpty,
+              FolderContentsView.showsItems(of: contents) else {
+            return
+        }
+        if selectedItemID == nil {
+            selectSeenItem(in: .grid)
+        }
+        loupe = LoupeState()
+    }
+
+    /// Goes back to the grid. It scrolls to where it was, and from there to the active
+    /// photo if that isn't in view.
+    func closeLoupe() {
+        guard loupe != nil else {
+            return
+        }
+        loupe = nil
+        // The grid is a new view now, which knows nothing about the old one.
+        if let anchor = browserScrollAnchors[.grid] {
+            scrollRestoreToken += 1
+            gridScrollRestore = BrowserScrollRestore(
+                anchor: anchor, token: scrollRestoreToken, isReturnFromLoupe: true
+            )
+        }
+    }
+
+    /// Only photos have more pixels to show. A video plays in another app.
+    var canZoomLoupe: Bool {
+        loupe != nil && selectedItem.map { $0.kind == .photo && !$0.isMissing } == true
+    }
+
+    func toggleLoupeZoom() {
+        if canZoomLoupe {
+            loupe?.isZoomed.toggle()
+        }
+    }
+
+    /// Goes to the next or the previous photo in the order of the view. In Loupe view
+    /// it stays within several selected photos, as in Lightroom Classic.
+    func stepToPhoto(forward: Bool) {
+        guard selectedItemID != nil else {
+            selectSeenItem(in: loupe == nil ? .grid : .filmstrip)
+            return
+        }
+        changeSelection { selection, order in
+            let staysWithin = loupe != nil && selection.count > 1
+            let neighbors = selection.neighbors(in: order, withinSelection: staysWithin)
+            if let itemID = forward ? neighbors.next : neighbors.previous {
+                // Keeps the others only if this one is selected as well.
+                staysWithin ? selection.choose(itemID) : (selection = MediaSelection(itemID))
+            }
+        }
+    }
+
+    private func selectSeenItem(in layout: ThumbnailGridViewLayout) {
+        guard let order = openContents?.snapshot.itemIDs else {
+            return
+        }
+        let seen = browserScrollAnchors[layout]?.itemID
+        selectItem(order.first { $0 == seen } ?? order.first)
+    }
+
+    /// Handles the keys that the views with photos share and that can't be shown in a
+    /// menu, because the item there already has another key: Space and Return beside E,
+    /// and Escape beside G. The menu has the arrow keys too, but asks these views.
+    ///
+    /// - Returns: Whether the key was one of them.
+    func performPhotoKey(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) else {
+            return false
+        }
+        switch (event.specialKey, event.charactersIgnoringModifiers) {
+        case (_, " "):
+            // Holding the key down would go back and forth.
+            if !event.isARepeat {
+                loupe == nil ? openLoupe() : toggleLoupeZoom()
+            }
+        case (.carriageReturn, _), (.enter, _):
+            openLoupe()
+        case (_, "\u{1b}") where loupe != nil:
+            closeLoupe()
+        case (.leftArrow, _) where loupe != nil:
+            stepToPhoto(forward: false)
+        case (.rightArrow, _) where loupe != nil:
+            stepToPhoto(forward: true)
+        default:
+            return false
+        }
+        return true
+    }
+}

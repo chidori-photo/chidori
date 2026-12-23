@@ -34,7 +34,7 @@ struct SelectionMenuItems: View {
         }
         .keyboardShortcut("d", modifiers: [.command, .shift])
         .disabled(model.selection.count < 2)
-        // The next three are never disabled. A menu takes its keys even then, so they
+        // The others are never disabled. A menu takes its keys even then, so they
         // couldn't be typed into a text field.
         Button("Deselect the Active Photo") {
             Self.ifForPhotos {
@@ -43,6 +43,14 @@ struct SelectionMenuItems: View {
         }
         .keyboardShortcut("/", modifiers: [])
         Divider()
+        Button("Previous Photo") {
+            step(forward: false)
+        }
+        .keyboardShortcut(.leftArrow, modifiers: [])
+        Button("Next Photo") {
+            step(forward: true)
+        }
+        .keyboardShortcut(.rightArrow, modifiers: [])
         Button("First Photo") {
             Self.ifForPhotos { model.selectFirstItem() }
         }
@@ -53,16 +61,46 @@ struct SelectionMenuItems: View {
         .keyboardShortcut(.end, modifiers: [])
     }
 
+    private func step(forward: Bool) {
+        Self.ifForPhotos {
+            // The grid scrolls no further than it has to if it moves by itself.
+            if model.loupe == nil, let grid = NSApp.currentEvent?.window?.firstResponder as? ThumbnailCollectionView {
+                forward ? grid.moveRight(nil) : grid.moveLeft(nil)
+            } else {
+                model.stepToPhoto(forward: forward)
+            }
+        }
+    }
+
     /// Runs the action, unless its key was pressed while something other than the
     /// photos has the keyboard: a text, the folder list or a control. macOS asks the
     /// menu first, so the key has to be handed on to that.
     static func ifForPhotos(event: NSEvent? = NSApp.currentEvent, _ action: () -> Void) {
-        guard let event, event.type == .keyDown, let window = event.window,
-              let focused = window.firstResponder, focused !== window,
-              !(focused is ThumbnailCollectionView) else {
-            // Also when the item was chosen with the mouse, or nothing has the keyboard.
+        guard let event, event.type == .keyDown, let window = event.window else {
+            // The item was chosen with the mouse.
             return action()
         }
-        focused.keyDown(with: event)
+        guard let focused = window.firstResponder, focused !== window else {
+            // Nothing has the keyboard. A sheet or the settings aren't about photos.
+            if let content = window.contentView, showsPhotos(content) {
+                action()
+            }
+            return
+        }
+        if focused is any PhotoKeyView {
+            action()
+        } else {
+            focused.keyDown(with: event)
+        }
+    }
+
+    private static func showsPhotos(_ view: NSView) -> Bool {
+        view is any PhotoKeyView || view.subviews.contains(where: showsPhotos)
     }
 }
+
+/// A view that shows photos: the grid, the filmstrip and the large photo. While one of
+/// them has the keyboard, keys without ⌘ are about the photos.
+///
+/// `AnyObject` and more is implied by `NSView`: only its subclasses can be one.
+protocol PhotoKeyView: NSView {}

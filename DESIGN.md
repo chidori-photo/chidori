@@ -63,18 +63,18 @@ One macOS window, one Library workspace. Structure follows Lightroom Classic's L
 - **Window toolbar:** the open folder's name as title and one short line of status as subtitle: what goes on in the library, or else how much of the folder is indexed. On the right the suggested index action, a menu with the others, and the details: whole status, folder counts, paths, problems. Search and filter controls join it in v0.2.
 - **Sidebar:** the folder tree in a system sidebar that can be hidden, 260 points wide until the user drags its edge, and at most 300, so that the grid's toolbar still fits beside it in the smallest window. One neutral mark stands before each name (empty, half or filled circle, a moving indicator, or a triangle); the words are in the tooltip, in VoiceOver and, for the open folder, in the subtitle. The keyword tree joins it (folder and keyword counts arrive in v0.2).
 - **Messages:** problems, errors, notices about the open folder and shuffle progress share one matte area between the window's toolbar and the photos. Each has a line of its own with its buttons. Together they take at most 40 percent of the height and scroll beyond that, so a full row of photos stays in view. Without any, the area is gone. Selecting a photo never adds or removes one.
-- **Photos:** a dense uniform thumbnail grid, later with subfolder tiles before media items, or one large photo in Loupe view (later).
-- **Grid toolbar:** one piece of glass over the lower edge of the grid with sort order, the active photo's color label and thumbnail size. All of it stays in place without a selection. With several photos selected, it says how many, and a label chosen there goes to all of them. When photos of subfolders are shown, it also says where the active one is.
+- **Photos:** a dense uniform thumbnail grid, later with subfolder tiles before media items, or one large photo in Loupe view. That lies between the toolbars, so nothing covers it at fit, and a line below it says why a photo can't be shown.
+- **Grid toolbar:** one piece of glass over the lower edge of the grid with sort order, the active photo's color label and thumbnail size. All of it stays in place without a selection. With several photos selected, it says how many, and a label chosen there goes to all of them. When photos of subfolders are shown, it also says where the active one is. In Loupe view it names the photo shown, a label goes only to that one, and the zoom takes the place of the thumbnail size. For a video, that is the button that opens the external player.
 - **Filmstrip:** along the bottom, matte, mirroring the grid's selection. It gives way when there would be no room for a full row of photos.
 - **Right pane** (later): color labels, rating, keywords and metadata.
 
-Whatever acts on something without a place in the toolbars is in its context menu and the menu bar: a folder's label and Index Folder, a photo's Quick Look, Reveal in Finder and Open in External Player. The menu bar has everything that the toolbars have.
+Whatever acts on something without a place in the toolbars is in its context menu and the menu bar: a folder's label and Index Folder, a photo's Reveal in Finder and Open in External Player. The menu bar has everything that the toolbars have.
 
 The smallest window has 720 by 500 points below its toolbar. Exact spacing rhythm is **[to be resolved during implementation]**.
 
 The window has two layers:
 
-- **Glass, for navigation and controls:** the window's and the grid's toolbar, the sidebar with the folder tree, the later right pane, menus and popovers, and the controls of Loupe view (M4b).
+- **Glass, for navigation and controls:** the window's and the grid's toolbar, the sidebar with the folder tree, the later right pane, menus and popovers, and the controls of Loupe view, which are in the grid's toolbar.
 - **Content, always matte:** photos, thumbnail cells, captions, the filmstrip, and notices about the open folder.
 
 Directional invariants:
@@ -108,14 +108,15 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 | `6` to `9` | Red, yellow, green, blue label; with `⇧` also go to the next photo | [#252](https://github.com/chidori-photo/chidori/issues/252) |
 | `1` to `5`, `0` | Set or remove the rating; with `⇧` also go to the next photo | ratings |
 | `F6`, `F7` | Show or hide the filmstrip, the sidebar | [#207](https://github.com/chidori-photo/chidori/issues/207) |
-| `⌘R` | Reveal in Finder | [#207](https://github.com/chidori-photo/chidori/issues/207) |
+| `⌘R` | Reveal in Finder. It is `⇧⌘R` for now, because `⌘R` is Retry Failed Folders in the Library menu | [#207](https://github.com/chidori-photo/chidori/issues/207) |
 | `=`, `-` | Larger, smaller thumbnails | [#207](https://github.com/chidori-photo/chidori/issues/207) |
 
 - **Keys without ⌘ or ⌥ do nothing while text is typed:** a G in the keyword field is a G.
 - **Every key is also a menu item** that shows it, so it can be found and works with Voice Control and Full Keyboard Access.
 - **`Tab` doesn't hide the panels,** unlike in Lightroom. On the Mac it moves between controls.
 - **Purple has no key,** as in Lightroom. It is in the menu.
-- **Quick Look goes away once Loupe view is there.** Until then, `Space` opens it.
+- **The arrow keys stay within several selected photos in Loupe view,** as in Lightroom, and stop at the first and the last. In the grid they select the next photo alone.
+- **The zoom stays** when going to another photo, as in Lightroom.
 
 ### Named Rules
 **The Active Photo Rule.** Every selected photo has the same blue outline. Among several, the active one also has a filled name, as selected files do in Finder. So it differs by shape and not only by color, and nothing more covers the photo.
@@ -123,7 +124,7 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 **The Fixed Cell Rule.** Every thumbnail cell keeps one fixed footprint and caption position regardless of filename length, label, rating or load state.
 
 ## Elevation & Depth
-Two layers: Liquid Glass chrome, drawn by macOS, above flat content. Content areas separate by neutral tone steps and 1px hairline seams, never by drop shadows, glows or gradients. Where content scrolls under the toolbar, the system's scroll edge effect separates them, not a line. Selection is a flat tint; state never changes elevation. The only shadows are the native macOS system shadows on the window, menus, popovers and Quick Look. Exact surface steps are **[to be resolved during implementation]**.
+Two layers: Liquid Glass chrome, drawn by macOS, above flat content. Content areas separate by neutral tone steps and 1px hairline seams, never by drop shadows, glows or gradients. Where content scrolls under the toolbar, the system's scroll edge effect separates them, not a line. Selection is a flat tint; state never changes elevation. The only shadows are the native macOS system shadows on the window, menus and popovers. Exact surface steps are **[to be resolved during implementation]**.
 
 ### Named Rules
 **The Hairline Depth Rule.** Inside the content, depth is a hairline seam or one neutral tone step; only the OS draws shadows and glass.

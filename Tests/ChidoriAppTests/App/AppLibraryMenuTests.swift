@@ -477,7 +477,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(view.count >= 2)
     shortcuts += view
     let selection = shortcutsInMenu(SelectionMenuItems(model: model))
-    #expect(selection.count == 5)
+    #expect(selection.count == 7)
     shortcuts += selection
     // Cut, Copy, Paste, Undo, Redo and Select All.
     shortcuts += ["x", "c", "v", "z", "a"].map { KeyboardShortcut($0) }
@@ -522,7 +522,7 @@ private func shortcutsInMenu(_ items: some View) -> [KeyboardShortcut] {
     }
     #expect(try press("=", 24))
     #expect(try press("-", 27))
-    let titles = menu.items.filter { !$0.keyEquivalent.isEmpty }.map { "\($0.title) ⌘\($0.keyEquivalent)" }
+    let titles = menu.items.filter { $0.keyEquivalentModifierMask == .command && !$0.keyEquivalent.isEmpty }.map { "\($0.title) ⌘\($0.keyEquivalent)" }
     #expect(titles == ["Larger Thumbnails ⌘=", "Smaller Thumbnails ⌘-"])
 }
 

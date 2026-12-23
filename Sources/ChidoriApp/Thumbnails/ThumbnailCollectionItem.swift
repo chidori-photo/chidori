@@ -63,7 +63,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     enum SelectionState {
         case none
         case selected
-        /// The one of several selected items that Quick Look and the details show.
+        /// The one of several selected items that Loupe view and the details show.
         case active
     }
 
