@@ -21,14 +21,17 @@ extension CatalogIndexer {
         run: RunToken,
         rescan: inout ScheduledRescan
     ) async throws -> MoveMatchSummary {
-        let fingerprints = Set(try store.provisionalMediaItems()
-            .filter { !$0.isMissing }
-            .compactMap(\.contentFingerprint))
-        guard !fingerprints.isEmpty else {
+        var newItemCounts: [ContentFingerprint: Int] = [:]
+        for item in try store.provisionalMediaItems() where !item.isMissing {
+            if let fingerprint = item.contentFingerprint {
+                newItemCounts[fingerprint, default: 0] += 1
+            }
+        }
+        guard !newItemCounts.isEmpty else {
             return MoveMatchSummary()
         }
         var blockedSizes = try await lookUpPresentItems(
-            with: fingerprints,
+            like: newItemCounts,
             connection: connection,
             run: run,
             rescan: &rescan
@@ -87,7 +90,7 @@ extension CatalogIndexer {
     /// Lets waiting calls run, such as opening a folder, and ends this run if one
     /// of them took over. An actor runs nothing else until its current call
     /// suspends, so a long loop without an `await` would hold up everything.
-    private func giveWay(_ run: RunToken) async throws {
+    func giveWay(_ run: RunToken) async throws {
         await Task.yield()
         try checkCanContinue(run)
     }
@@ -139,18 +142,25 @@ extension CatalogIndexer {
     /// Looks up present items that carry one of the fingerprints. A moved photo
     /// whose source folder hasn't been scanned yet still counts as present, but
     /// is gone from the NAS. Returns the sizes for which this can't be decided.
+    ///
+    /// A labeled photo has a fingerprint right away, so it may have moved while it was
+    /// provisional itself. If another provisional item has the same one, that may be
+    /// its new place, and it is looked up as well.
+    /// - Parameter newItemCounts: How many present provisional items have each fingerprint.
     private func lookUpPresentItems(
-        with fingerprints: Set<ContentFingerprint>,
+        like newItemCounts: [ContentFingerprint: Int],
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan
     ) async throws -> Set<Int64> {
         var present: [MediaItem] = []
-        for size in Set(fingerprints.map(\.fileSize)).sorted() {
+        for size in Set(newItemCounts.keys.map(\.fileSize)).sorted() {
             try await giveWay(run)
             present += try store.mediaItems(fileSize: size).filter { item in
-                !item.isMissing && !item.isProvisional
-                    && item.contentFingerprint.map(fingerprints.contains) == true
+                guard !item.isMissing, let count = item.contentFingerprint.flatMap({ newItemCounts[$0] }) else {
+                    return false
+                }
+                return !item.isProvisional || item.colorLabel != nil && count > 1
             }
         }
         var undecidedSizes: Set<Int64> = []

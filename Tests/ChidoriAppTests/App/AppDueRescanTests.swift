@@ -413,6 +413,46 @@ func aCheckAtItsHashingLimitGoesOnUntilEveryPhotoHasAFingerprint() async throws 
     await session.quit()
 }
 
+/// They come first in every pass, and would use up its limit.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func labeledPhotosThatCannotBeReadAreTriedOncePerCheck() async throws {
+    let library = try await DueLibrary()
+    defer { library.remove() }
+    let session = try await library.launch(hashingLimit: 2)
+    try await library.index("B", ["u1.jpg", "u2.jpg"], in: session.environment)
+    let store = session.environment.catalogStore
+    let labeled = try store.mediaItems(inFolder: library.folder("B", in: session.environment).id)
+    _ = try #require(store as? any CatalogWriter).setMediaItemColorLabels(labeled, label: .red)
+    library.hasher.setUnreadable(["u1.jpg", "u2.jpg"])
+    library.setFiles(["a.jpg", "new.jpg"], in: "A")
+
+    await session.look()
+    #expect(library.hasher.takeNames() == ["u1.jpg", "u2.jpg"])
+    await session.look()
+    #expect(library.hasher.takeNames() == ["a.jpg", "new.jpg"])
+    await session.look()
+    #expect(library.hasher.takeNames().isEmpty)
+
+    // The next day's check tries them again.
+    library.clock.advance(by: 24 * hour)
+    await session.look()
+    #expect(library.hasher.takeNames() == ["u1.jpg", "u2.jpg"])
+    await session.look()
+    #expect(library.hasher.takeNames().isEmpty)
+    // Stop Checking ends a check too, so the one after it starts afresh. The new file
+    // is left over when this one reaches its limit.
+    library.setFiles(["a.jpg", "new.jpg", "newer.jpg"], in: "A")
+    library.clock.advance(by: 24 * hour)
+    await session.look()
+    #expect(library.hasher.takeNames() == ["u1.jpg", "u2.jpg"])
+    session.model.lastRescanEnd = .givenUp(at: library.clock.nowMilliseconds())
+    library.clock.advance(by: 24 * hour)
+    await session.look()
+    #expect(library.hasher.takeNames() == ["u1.jpg", "u2.jpg"])
+    await session.quit()
+}
+
 @MainActor
 @Test(.timeLimit(.minutes(5)), arguments: [false, true])
 func newlyIndexedPhotosGetFingerprintsSoon(reopening: Bool) async throws {
@@ -872,7 +912,7 @@ func newPhotosThatWaitForAPausedJobStartNoCheck() async throws {
     await session.look()
     #expect(checks.value == 0)
     #expect(library.hasher.takeNames().isEmpty)
-    #expect(session.model.unfinishedNewPhotosRescan == nil)
+    #expect(session.model.unfinishedRescan == nil)
     await session.quit()
 }
 
