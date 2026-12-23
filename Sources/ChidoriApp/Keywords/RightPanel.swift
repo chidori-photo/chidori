@@ -3,15 +3,15 @@ import SwiftUI
 /// The panel on the right, with collapsible sections as in Lightroom Classic. It is the
 /// same next to the grid and next to Loupe view.
 struct RightPanel: View {
-    /// Room for the widest sidebar (300), the photos (410) and the widest panel (300).
-    static let smallestWindowWidth: CGFloat = 1_010
+    static let width: CGFloat = 240
+    /// Room for the widest sidebar (300), the photos (410), the panel and the lines
+    /// between them.
+    static let smallestWindowWidth: CGFloat = 960
 
     let model: AppModel
 
     /// What the keywords are read again for.
     private struct Request: Equatable {
-        /// SwiftUI keeps the panel's content while it is hidden.
-        let isShown: Bool
         let itemIDs: Set<Int64>
         /// A check of the folder can have moved keywords to one of its photos.
         let revision: Int
@@ -31,14 +31,11 @@ struct RightPanel: View {
         .accessibilityLabel("Keywords of the selection")
         // Another request cancels the one before.
         .task(id: Request(
-            isShown: model.showsRightPanel,
             itemIDs: model.itemsForKeywords,
             revision: model.folderSnapshotRevision,
             retries: model.keywordRetries
         )) {
-            if model.showsRightPanel {
-                await model.readSelectionKeywords()
-            }
+            await model.readSelectionKeywords()
         }
     }
 }

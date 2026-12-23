@@ -504,28 +504,31 @@ private struct LibraryWorkspaceView: View {
     let snapshot: LibrarySnapshot
 
     var body: some View {
-        @Bindable var model = model
         // Gives the window a system sidebar, with a button in the toolbar that
         // hides it. The edge between the columns can be dragged.
-        return NavigationSplitView {
+        NavigationSplitView {
             LibraryFolderListView(model: model)
                 .navigationSplitViewColumnWidth(min: 210, ideal: 260, max: 300)
         } detail: {
-            FolderContentsView(model: model, snapshot: snapshot)
-                // Together with the widest sidebar, this and what the grid's toolbar
-                // needs have to be less than the smallest window has. Otherwise the
-                // photos would end outside of it.
-                .frame(minWidth: 410, maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 0) {
+                FolderContentsView(model: model, snapshot: snapshot)
+                    // Together with the widest sidebar, this and what the grid's toolbar
+                    // needs have to be less than the smallest window has. Otherwise the
+                    // photos would end outside of it.
+                    .frame(minWidth: 410, maxWidth: .infinity, maxHeight: .infinity)
+                // Not `.inspector`. That slides, and F8 pressed meanwhile has no effect.
+                // It also reads the keywords while it is hidden.
+                if model.showsRightPanel {
+                    Divider()
+                    RightPanel(model: model)
+                        .frame(width: RightPanel.width)
+                }
+            }
                 // macOS shows both in the toolbar.
                 .navigationTitle(AppBuild.current.windowTitle(folder: model.openFolder?.displayName))
                 .navigationSubtitle(model.librarySubtitle)
                 .toolbar {
                     LibraryToolbar(model: model, snapshot: snapshot)
-                }
-                .inspector(isPresented: $model.showsRightPanel) {
-                    RightPanel(model: model)
-                        // Without a slide, it opens with the smallest width.
-                        .inspectorColumnWidth(min: 240, ideal: 240, max: 300)
                 }
         }
         .confirmsIndexActions(model: model)

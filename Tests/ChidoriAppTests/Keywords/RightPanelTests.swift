@@ -125,13 +125,6 @@ extension WindowTests {
         await app.settle()
     }
 
-    /// Where the photos end once the panel has stopped sliding.
-    private func photosEnd(_ app: HostedApp, at end: CGFloat) async throws {
-        await waitUntil { (try? app.gridFrame().maxX) == end }
-        await app.settle()
-        #expect(try app.gridFrame().maxX == end)
-    }
-
     private func all(_ view: NSView?) -> [NSView] {
         view.map { [$0] + $0.subviews.flatMap(all) } ?? []
     }
@@ -166,25 +159,29 @@ extension WindowTests {
         await app.settle()
         let before = try app.photosInView().range.lowerBound
         try await pressF8(app)
-        try await photosEnd(app, at: 960)
+        #expect(try app.gridFrame().maxX == 959)
         #expect(try app.photosInView().range.contains(before))
         try await pressF8(app)
-        try await photosEnd(app, at: 1_200)
+        #expect(try app.gridFrame().maxX == 1_200)
         #expect(try app.photosInView().range.lowerBound == before)
     }
 
-    @Test func pressingTheKeyTwiceQuicklyHidesThePanelAgain() async throws {
+    /// Pressed again before SwiftUI has shown the first change. On the screen, because
+    /// macOS sizes a window there that it leaves alone while it is hidden.
+    @Test(arguments: [720.0, 960, 1_100, 1_400])
+    func pressingTheKeyOftenKeepsTheWindowAndThePanelRight(width: CGFloat) async throws {
         let (model, _) = try makeModel()
-        let app = await openApp(model)
+        let app = await openApp(model, size: NSSize(width: width, height: 600))
         defer { app.close() }
-        try await pressF8(app)
-        #expect(try app.gridFrame().maxX == 960)
-        try await pressF8(app)
-        #expect(try app.gridFrame().maxX == 1_200)
-        // A slide would end now, and show the panel again.
-        try await pressF8(app)
-        try await pressF8(app)
-        try await photosEnd(app, at: 1_200)
+        app.window.orderFrontRegardless()
+        await app.settle()
+        let expected = max(width, 960)
+        for presses in [1, 2, 3] {
+            for _ in 1...presses { model.toggleRightPanel() }
+            await app.settle()
+            #expect(app.window.frame.width == expected)
+            #expect(try app.gridFrame().maxX == (model.showsRightPanel ? expected - 241 : expected))
+        }
         #expect(!model.showsRightPanel)
     }
 
@@ -208,19 +205,16 @@ extension WindowTests {
         defer { app.close() }
         #expect(try #require(app.window.contentView).frame.width == HostedApp.smallest.width)
         try await pressF8(app)
-        #expect(app.window.contentView?.frame.width == 1_010)
-        let smallest = NSSize(width: 1_010, height: HostedApp.smallest.height)
-        // As wide as the sidebar and the panel get.
+        #expect(app.window.contentView?.frame.width == 960)
+        // The user can't make it narrower either.
+        #expect(app.window.contentMinSize.width == 960)
+        let smallest = NSSize(width: 960, height: HostedApp.smallest.height)
+        // As wide as the sidebar gets.
         try app.splitView().setPosition(1_000, ofDividerAt: 0)
-        await app.settle()
-        let inner = try #require(all(app.window.contentView).compactMap { $0 as? NSSplitView }.first {
-            ($0.delegate as? NSSplitViewController)?.splitViewItems.contains { $0.behavior == .inspector } == true
-        })
-        inner.setPosition(0, ofDividerAt: inner.arrangedSubviews.count - 2)
         await app.settle()
         #expect(try app.folderPaneWidth() == 300)
         #expect(try app.gridFrame().width >= 410)
-        #expect(try app.gridFrame().maxX <= smallest.width - 240)
+        #expect(try app.gridFrame().maxX <= smallest.width - 241)
         #expect(try app.showsFullRow())
         for (name, frame) in try app.buttons() {
             #expect(app.window.convertFromScreen(frame).maxX <= smallest.width, "\(name)")
@@ -231,18 +225,35 @@ extension WindowTests {
         #expect(hidden.map(\.itemIdentifier.rawValue) == [])
     }
 
+    @Test func theWindowAtTheEdgeOfTheScreenStaysOnIt() async throws {
+        let (model, _) = try makeModel()
+        let app = await openApp(model, size: HostedApp.smallest)
+        defer { app.close() }
+        app.window.orderFrontRegardless()
+        let screen = try #require(app.window.screen).visibleFrame
+        app.window.setFrameOrigin(NSPoint(x: screen.maxX - 720, y: screen.minY))
+        await app.settle()
+        try await pressF8(app)
+        #expect(app.window.frame.maxX == screen.maxX)
+        #expect(app.window.frame.width == 960)
+        // Hiding the panel leaves the window alone, but it can be made smaller again.
+        try await pressF8(app)
+        #expect(app.window.frame.width == 960)
+        #expect(app.window.contentMinSize.width == 720)
+    }
+
     @Test func theWiderWindowStaysOnTheScreen() {
         let screen = NSRect(x: 100, y: 0, width: 1_400, height: 900)
         func start(from x: CGFloat) -> CGFloat {
             let frame = LibraryPanelsView.frame(
-                NSRect(x: x, y: 50, width: 720, height: 552), widenedTo: 1_010, on: screen)
-            #expect(frame.size == NSSize(width: 1_010, height: 552))
+                NSRect(x: x, y: 50, width: 720, height: 552), widenedTo: 960, on: screen)
+            #expect(frame.size == NSSize(width: 960, height: 552))
             return frame.minX
         }
         #expect(start(from: 200) == 200)
-        #expect(start(from: 780) == 490)
+        #expect(start(from: 780) == 540)
         let narrow = NSRect(x: 100, y: 0, width: 900, height: 900)
-        #expect(LibraryPanelsView.frame(screen, widenedTo: 1_010, on: narrow).minX == 100)
+        #expect(LibraryPanelsView.frame(screen, widenedTo: 960, on: narrow).minX == 100)
     }
 
     @Test func thePanelFollowsTheSelection() async throws {
@@ -318,7 +329,7 @@ extension WindowTests {
         await waitUntil { paths(model) == ["Family", "Italy > Rome"] }
         #expect(probe.readCount == 1)
         try await pressF8(app)
-        try await photosEnd(app, at: 1_200)
+        #expect(try app.gridFrame().maxX == 1_200)
         for name in ["harbor.jpg", "forest.jpg", "sunset.jpg"] {
             try await app.select(name)
         }
@@ -362,6 +373,12 @@ extension WindowTests {
         try #require(app.window.makeFirstResponder(panelList(app)))
         try await pressF8(app)
         #expect(app.window.firstResponder === (try app.grid()))
+
+        // Another view that has the keyboard keeps it.
+        try await pressF8(app)
+        try #require(app.window.makeFirstResponder(app.folderTree()))
+        try await pressF8(app)
+        #expect(app.window.firstResponder === (try app.folderTree()))
     }
 }
 #endif

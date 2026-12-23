@@ -71,8 +71,7 @@ final class LibraryPanelsView: NSView {
         observation = nil
         splitView = window == nil ? nil : sequence(first: self, next: \.superview).lazy
             .compactMap { ($0 as? NSSplitView)?.delegate as? NSSplitViewController }
-            // The panel on the right can be in a split view of its own.
-            .first { $0.splitViewItems.contains { $0.behavior == .sidebar } }
+            .first
         if window != nil {
             model.panels = self
         }
@@ -112,8 +111,8 @@ final class LibraryPanelsView: NSView {
         photoViews.first(where: Self.isFilmstrip).map(handOverKeyboard)
     }
 
-    /// Makes a narrow window wide enough first. SwiftUI would do it too, but adds the
-    /// width of the panel once more.
+    /// Makes a narrow window wide enough first. macOS would do it too, but not keep the
+    /// window on the screen.
     func rightPanelWillShow() {
         guard let window, window.frame.width < RightPanel.smallestWindowWidth else {
             return
@@ -135,12 +134,12 @@ final class LibraryPanelsView: NSView {
     }
 
     func rightPanelWillHide() {
-        // SwiftUI has the panel in a split view of AppKit too.
-        let responder = window?.firstResponder as? NSView
-        let views = sequence(first: responder, next: { $0?.superview }).compactMap { $0 }
-        for controller in views.compactMap({ ($0 as? NSSplitView)?.delegate as? NSSplitViewController }) {
-            controller.splitViewItems.filter { $0.behavior == .inspector }
-                .forEach { handOverKeyboard(from: $0.viewController.view) }
+        guard let window, let content = window.contentView, let responder = window.firstResponder as? NSView else {
+            return
+        }
+        // SwiftUI gives the panel no view of its own, but nothing else is in its place.
+        if responder.convert(responder.bounds, to: content).minX >= content.bounds.maxX - RightPanel.width {
+            handOverKeyboard(from: responder)
         }
     }
 
