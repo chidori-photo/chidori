@@ -8,7 +8,7 @@ extension CatalogIndexer {
     /// Reads the fingerprints of those items that have none yet, in the background.
     /// Returns before anything is read.
     ///
-    /// Call it after the user gave photos something, such as a color label. It
+    /// Call it after the user gave photos something, such as a color label or a keyword. It
     /// ignores items that are missing or have a fingerprint. An item that already
     /// waits isn't read twice.
     ///
@@ -63,7 +63,7 @@ extension CatalogIndexer {
 
     // MARK: - In a scheduled rescan
 
-    /// Reads the fingerprints of labeled items in these folders before the rescan
+    /// Reads the fingerprints of items with a label or keywords before the rescan
     /// uses up its hashing limit for others. After giving way, it goes on with those
     /// that still have none and weren't tried yet.
     ///

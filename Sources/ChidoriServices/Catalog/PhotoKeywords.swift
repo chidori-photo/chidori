@@ -30,6 +30,10 @@ public struct PhotoKeywords: Sendable {
     ///
     /// Throws a `KeywordTextError` if the text isn't valid, or if a name exists in
     /// several places. The user then picks one, for `add(_:to:)`.
+    ///
+    /// Afterwards, pass the IDs of `KeywordChange.photos` to
+    /// `CatalogIndexer.readFingerprints(ofItems:)`, so that a photo keeps its keywords
+    /// if it is moved soon.
     public func add(typed: String, to shown: [MediaItem]) throws -> KeywordChange {
         let paths = try KeywordPath.list(in: typed)
         let tree = try catalog.keywordTree()

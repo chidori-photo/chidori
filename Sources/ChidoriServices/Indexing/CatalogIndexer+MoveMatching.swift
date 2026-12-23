@@ -143,7 +143,7 @@ extension CatalogIndexer {
     /// whose source folder hasn't been scanned yet still counts as present, but
     /// is gone from the NAS. Returns the sizes for which this can't be decided.
     ///
-    /// A labeled photo has a fingerprint right away, so it may have moved while it was
+    /// A photo with a label or keywords has a fingerprint right away, so it may have moved while it was
     /// provisional itself. If another provisional item has the same one, that may be
     /// its new place, and it is looked up as well.
     /// - Parameter newItemCounts: How many present provisional items have each fingerprint.
@@ -160,7 +160,7 @@ extension CatalogIndexer {
                 guard !item.isMissing, let count = item.contentFingerprint.flatMap({ newItemCounts[$0] }) else {
                     return false
                 }
-                return !item.isProvisional || item.colorLabel != nil && count > 1
+                return !item.isProvisional || item.isAnnotated && count > 1
             }
         }
         var undecidedSizes: Set<Int64> = []

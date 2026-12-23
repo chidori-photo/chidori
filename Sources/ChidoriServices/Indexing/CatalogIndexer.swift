@@ -38,8 +38,8 @@ import ChidoriDomain
 ///
 /// Following up on a folder that was expanded in the tree
 /// (`updateKnownSubfolders`) takes a token only if no other is current, so it
-/// never ends other work. Reading the fingerprints of photos that the user just
-/// labeled (`readFingerprints`) takes none at all.
+/// never ends other work. Reading the fingerprints of photos that just got a
+/// label or keyword (`readFingerprints`) takes none at all.
 ///
 /// A run that lost its token writes nothing more and throws
 /// `CancellationError`, whatever its last read returned.

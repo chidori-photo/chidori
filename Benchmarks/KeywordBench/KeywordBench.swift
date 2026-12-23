@@ -108,6 +108,13 @@ struct KeywordBench {
             }
         }
         try measure("Load all \(keywordCount) keywords") { _ = try keywords.all() }
+        let folderIDs = try catalog.folders().map(\.id)
+        try measure("Find photos with labels or keywords but no fingerprint, whole library") {
+            for start in stride(from: 0, to: folderIDs.count, by: 200) {
+                _ = try catalog.annotatedItemIDsWithoutFingerprint(
+                    inFolders: Array(folderIDs[start..<min(start + 200, folderIDs.count)]))
+            }
+        }
         let tree = try keywords.all()
         try measure("Suggest keywords for one letter") { _ = tree.suggestions(for: "k") }
         try measure("Read the folder of \(selectionSize) photos") { _ = try catalog.mediaItems(inFolder: largeFolderID) }

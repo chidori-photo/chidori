@@ -69,9 +69,9 @@ public protocol CatalogStore: Sendable {
     func mediaItems(fileSize: Int64) throws -> [MediaItem]
     /// Returns all provisional items across the library, for move matching.
     func provisionalMediaItems() throws -> [MediaItem]
-    /// Returns the IDs of the labeled items directly in these folders that aren't
-    /// missing and have no fingerprint. Until they have one, their labels can't
-    /// follow a move.
+    /// Returns the IDs of the items with a label or keywords directly in these folders
+    /// that aren't missing and have no fingerprint. Until they have one, their labels
+    /// and keywords can't follow a move.
     func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
 }
 
@@ -126,7 +126,7 @@ public extension CatalogStore {
     func annotatedItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
         try folderIDs
             .flatMap { try mediaItems(inFolder: $0) }
-            .filter { !$0.isMissing && $0.colorLabel != nil && $0.contentFingerprint == nil }
+            .filter { !$0.isMissing && $0.isAnnotated && $0.contentFingerprint == nil }
             .map(\.id)
     }
 
@@ -411,6 +411,9 @@ public protocol CatalogWriter: Sendable {
     /// and no new keyword is left over. A keyword to create that exists there by now is
     /// used as it is. Throws `CatalogError.keywordNotFound` for a deleted one. Without
     /// items or keywords, it does nothing.
+    ///
+    /// The items it returns need a fingerprint now, so pass their IDs to
+    /// `CatalogIndexer.readFingerprints(ofItems:)`.
     func addKeywords(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange
     /// Takes a keyword away from media items, compared in the same way.
     func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange

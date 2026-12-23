@@ -131,7 +131,7 @@ extension CatalogIndexer {
     /// for a queued or paused index job are left to it. While an index job
     /// runs, this throws `CatalogError.indexJobAlreadyActive`.
     ///
-    /// Labeled photos get their fingerprints first (`fingerprintAnnotatedItems`).
+    /// Photos with a label or keywords get their fingerprints first (`fingerprintAnnotatedItems`).
     ///
     /// Whole-library matching (`matchAcrossLibrary`) runs at the start, for what
     /// earlier rescans left over, and once everything else is done.
