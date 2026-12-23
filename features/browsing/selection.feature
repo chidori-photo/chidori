@@ -121,8 +121,8 @@ Feature: Select several photos
     Scenario: The active photo looks different
       Given several photos are selected
       Then each has an outline
-      And the active one also has a filled background behind its name
-      And I can read that name in light and in dark mode
+      And the active one also has a filled background behind its name, or in the filmstrip a filled line below it
+      And I can read what is there in light and in dark mode
 
     @ui
     Scenario: The number of selected photos

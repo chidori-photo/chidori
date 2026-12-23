@@ -106,9 +106,14 @@ func itemAcceptsDetailsThatFitItsKind(change: String) throws {
     #expect(item.path.displayPath == "Library/TRIP/a.jpg")
 }
 
-/// Before SQLite deletes a folder, it looks for rows that still refer to it,
-/// with queries like these. Without an index, each one reads a whole table.
-@Test func deletingAFolderFindsWhatRefersToItThroughIndexes() throws {
+/// Before SQLite deletes a folder, a photo or a keyword, it looks for rows that still
+/// refer to it, with queries like these. Without an index, each one reads a whole table.
+@Test(arguments: [
+    ("folders", ["folders", "media_items", "index_job_folders"]),
+    ("media_items", ["media_item_keywords"]),
+    ("keywords", ["keywords", "media_item_keywords"]),
+] as [(String, Set<String>)])
+func deletingARowFindsWhatRefersToItThroughIndexes(target: String, referring: Set<String>) throws {
     let catalog = try makeDatabase()
     try catalog.read { db in
         let tables = try String.fetchAll(db, sql: """
@@ -118,7 +123,7 @@ func itemAcceptsDetailsThatFitItsKind(change: String) throws {
         for table in tables {
             // One row for each column of each foreign key; `id` numbers the keys.
             let columns = try Row.fetchAll(db, sql: "PRAGMA foreign_key_list(\(table))")
-                .filter { $0["table"] == "folders" }
+                .filter { $0["table"] == target }
             for (_, key) in Dictionary(grouping: columns, by: { $0["id"] as Int }) {
                 let condition = key.map { "\($0["from"] as String) = 1" }.joined(separator: " AND ")
                 let plan = try queryPlan(db, "SELECT 1 FROM \(table) WHERE \(condition)")
@@ -126,6 +131,6 @@ func itemAcceptsDetailsThatFitItsKind(change: String) throws {
                 checked.insert(table)
             }
         }
-        #expect(checked == ["folders", "media_items", "index_job_folders"])
+        #expect(checked == referring)
     }
 }

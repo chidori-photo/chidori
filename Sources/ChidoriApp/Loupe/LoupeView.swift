@@ -69,10 +69,10 @@ struct LoupeView: View {
         let request = request(item, neighbors)
         GeometryReader { space in
             VStack(spacing: 0) {
-                photo(item, in: CGSize(
+                photo(item, in: LoupeLayout.photoArea(in: CGSize(
                     width: space.size.width,
-                    height: max(0, space.size.height - (message == nil ? 0 : messageHeight))
-                ))
+                    height: space.size.height - (message == nil ? 0 : messageHeight)
+                )))
                 if let message {
                     messageLine(message)
                 }
@@ -162,9 +162,7 @@ struct LoupeView: View {
         if loaded == nil, case .loaded(let data)? = model.thumbnailStates[item.id] {
             thumbnail = thumbnails.image(from: data)
         }
-        // Without its photo, a thumbnail has nothing more to show.
-        let isZoomed = model.loupe?.isZoomed == true && model.canZoomLoupe
-            && (loaded != nil || message(for: item) == nil)
+        let isZoomed = model.isLoupeZoomed
         let size: CGSize
         var isEnlarged = false
         if let full = loaded?.photo.fullSize ?? LoupeLayout.fullSize(of: item) {
@@ -184,6 +182,7 @@ struct LoupeView: View {
             size: size,
             isZoomed: isZoomed,
             isEnlarged: isEnlarged,
+            canZoom: model.canZoomLoupe,
             description: LoupeText.description(of: item)
         )
     }
@@ -223,7 +222,8 @@ struct LoupeView: View {
     // MARK: - Loading
 
     private func pixels(in size: CGSize) -> PixelSize? {
-        PixelSize(width: Int(size.width * displayScale), height: Int(size.height * displayScale))
+        let area = LoupeLayout.photoArea(in: size)
+        return PixelSize(width: Int(area.width * displayScale), height: Int(area.height * displayScale))
     }
 
     private func request(_ item: MediaItem?, _ neighbors: (next: Int64?, previous: Int64?)) -> Request {
@@ -273,6 +273,10 @@ struct LoupeView: View {
             }
             // Anything else is an error of the catalog.
             problem = Problem(item: item, error: error as? LargePhotoError ?? .unreadable)
+            // If only 100% failed, the user can still go back to the whole photo.
+            if loadedPhoto(of: item) == nil {
+                model.loupe?.failedItem = item
+            }
         }
     }
 
@@ -282,6 +286,10 @@ struct LoupeView: View {
         }
         loaded = LoadedPhoto(item: item, photo: photo, image: photo.makeCGImage())
         problem = nil
+        // Every change of `loupe` updates all views that read it.
+        if model.loupe?.failedItem != nil {
+            model.loupe?.failedItem = nil
+        }
     }
 }
 

@@ -115,6 +115,51 @@ extension CatalogDatabase {
                 ALTER TABLE media_items DROP COLUMN replaced_size;
                 """)
         }
+        migrator.registerMigration("v6_keywords") { db in
+            // Nested keywords and which items have them (decision 0021). `RESTRICT`
+            // refuses to delete an item or keyword that is still linked, so a mistake
+            // fails instead of losing keywords.
+            try db.execute(sql: """
+                CREATE TABLE keywords (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    parent_id INTEGER REFERENCES keywords(id) ON DELETE RESTRICT,
+                    name TEXT NOT NULL CHECK (length(name) > 0),
+                    canonical_name TEXT NOT NULL CHECK (length(canonical_name) > 0),
+                    CHECK (parent_id IS NULL OR parent_id <> id)
+                ) STRICT;
+
+                -- Two indexes, because NULL never equals NULL in a unique index.
+                CREATE UNIQUE INDEX idx_keywords_nested_name
+                    ON keywords (parent_id, canonical_name) WHERE parent_id IS NOT NULL;
+                CREATE UNIQUE INDEX idx_keywords_top_level_name
+                    ON keywords (canonical_name) WHERE parent_id IS NULL;
+
+                -- Follows the parents of the new parent upward. The keyword mustn't be among them.
+                CREATE TRIGGER prevent_keyword_cycle
+                BEFORE UPDATE OF parent_id ON keywords
+                WHEN NEW.parent_id IS NOT NULL
+                BEGIN
+                    SELECT RAISE(ABORT, 'a keyword cannot be inside itself')
+                    WHERE NEW.id IN (
+                        WITH RECURSIVE above(id) AS (
+                            SELECT NEW.parent_id
+                            UNION
+                            SELECT keywords.parent_id FROM above JOIN keywords ON keywords.id = above.id
+                            WHERE keywords.parent_id IS NOT NULL
+                        )
+                        SELECT id FROM above
+                    );
+                END;
+
+                CREATE TABLE media_item_keywords (
+                    item_id INTEGER NOT NULL REFERENCES media_items(id) ON DELETE RESTRICT,
+                    keyword_id INTEGER NOT NULL REFERENCES keywords(id) ON DELETE RESTRICT,
+                    PRIMARY KEY (item_id, keyword_id)
+                ) STRICT, WITHOUT ROWID;
+                CREATE INDEX idx_media_item_keywords_keyword
+                    ON media_item_keywords (keyword_id, item_id);
+                """)
+        }
         return migrator
     }
 

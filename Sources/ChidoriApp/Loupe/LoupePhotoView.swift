@@ -8,6 +8,8 @@ struct LoupePicture {
     let isZoomed: Bool
     /// Whether it is drawn larger than its own size, so that 100% makes it smaller.
     var isEnlarged = false
+    /// Whether a click changes anything.
+    var canZoom = false
     /// What VoiceOver reads.
     let description: String
 }
@@ -23,16 +25,73 @@ struct LoupePhotoArea: NSViewRepresentable {
     /// Called with true when the user starts to resize the window, and with false at the end.
     let onLiveResize: (Bool) -> Void
 
-    func makeNSView(context: Context) -> LoupeScrollView {
-        let view = LoupeScrollView(model: model)
-        view.onLiveResize = onLiveResize
-        view.show(picture)
+    func makeNSView(context: Context) -> LoupeFocusFrame {
+        let view = LoupeFocusFrame(around: LoupeScrollView(model: model))
+        updateNSView(view, context: context)
         return view
     }
 
-    func updateNSView(_ view: LoupeScrollView, context: Context) {
-        view.onLiveResize = onLiveResize
-        view.show(picture)
+    func updateNSView(_ view: LoupeFocusFrame, context: Context) {
+        view.scrollView.onLiveResize = onLiveResize
+        view.scrollView.show(picture)
+    }
+}
+
+/// Draws a frame around the scroll view while the large photo has the keyboard. The room
+/// for it is always there, so it neither covers the photo nor moves it.
+///
+/// AppKit's own focus ring would be drawn around the photo, over what is beside it, and
+/// at 100% it would be out of view.
+final class LoupeFocusFrame: NSView {
+    let scrollView: LoupeScrollView
+
+    init(around scrollView: LoupeScrollView) {
+        self.scrollView = scrollView
+        super.init(frame: .zero)
+        wantsLayer = true
+        addSubview(scrollView)
+        scrollView.photo.onFocusChange = { [weak self] in
+            self?.showFocus()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func layout() {
+        super.layout()
+        scrollView.frame = bounds.insetBy(dx: LoupeLayout.frameWidth, dy: LoupeLayout.frameWidth)
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    /// AppKit also calls this when the appearance changes, so the color fits it. The
+    /// grid outlines selected photos with the same one.
+    override func updateLayer() {
+        layer?.borderColor = NSColor.controlAccentColor.cgColor
+    }
+
+    private func showFocus() {
+        let hasKeyboard = scrollView.photo.isFocused && window?.isKeyWindow == true
+        layer?.borderWidth = hasKeyboard ? LoupeLayout.frameWidth : 0
+    }
+
+    /// While another window is in front, that one has the keyboard.
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        let center = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            center.removeObserver(self, name: name, object: nil)
+            if let newWindow {
+                center.addObserver(self, selector: #selector(keyWindowDidChange), name: name, object: newWindow)
+            }
+        }
+    }
+
+    @objc private func keyWindowDidChange(_ notification: Notification) {
+        showFocus()
     }
 }
 
@@ -110,6 +169,11 @@ final class LoupeScrollView: NSScrollView {
         reflectScrolledClipView(contentView)
     }
 
+    /// Beside the photo too, as anywhere in a cell of the grid.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        photo.menu(for: event)
+    }
+
     /// AppKit calls this when the view or its scroll bars change size.
     override func tile() {
         super.tile()
@@ -156,9 +220,15 @@ final class LoupePhotoView: NSView, PhotoKeyView {
     let model: AppModel
     /// A click that didn't drag, in this view's coordinates.
     var onClick: ((CGPoint) -> Void)?
+    var onFocusChange: (() -> Void)?
+    /// Whether keys go to this view while its window is in front.
+    private(set) var isFocused = false {
+        didSet { onFocusChange?() }
+    }
     private var image: CGImage?
     private var isZoomed = false
     private var isEnlarged = false
+    private var canZoom = false
     private var dragStart: CGPoint?
     private var hasDragged = false
 
@@ -181,6 +251,16 @@ final class LoupePhotoView: NSView, PhotoKeyView {
     /// Counts from the top, as photos do.
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+
+    override func becomeFirstResponder() -> Bool {
+        isFocused = super.becomeFirstResponder()
+        return isFocused
+    }
+
+    override func resignFirstResponder() -> Bool {
+        isFocused = !super.resignFirstResponder()
+        return !isFocused
+    }
 
     /// With this, AppKit asks `updateLayer` for a picture instead of drawing one. A
     /// photo that was only put into the layer could be drawn over at any time.
@@ -205,7 +285,8 @@ final class LoupePhotoView: NSView, PhotoKeyView {
             needsDisplay = true
         }
         setAccessibilityLabel(picture.description)
-        if isZoomed != picture.isZoomed || isEnlarged != picture.isEnlarged {
+        if isZoomed != picture.isZoomed || isEnlarged != picture.isEnlarged || canZoom != picture.canZoom {
+            canZoom = picture.canZoom
             isZoomed = picture.isZoomed
             isEnlarged = picture.isEnlarged
             window?.invalidateCursorRects(for: self)
@@ -223,7 +304,10 @@ final class LoupePhotoView: NSView, PhotoKeyView {
 
     /// Says what a click or a drag does.
     var cursor: NSCursor {
-        isZoomed ? .openHand : isEnlarged ? .zoomOut : .zoomIn
+        guard canZoom else {
+            return .arrow
+        }
+        return isZoomed ? .openHand : isEnlarged ? .zoomOut : .zoomIn
     }
 
     // MARK: - Mouse
@@ -259,6 +343,13 @@ final class LoupePhotoView: NSView, PhotoKeyView {
             onClick?(convert(event.locationInWindow, from: nil))
         }
         dragStart = nil
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard model.selectedItemID != nil else {
+            return nil
+        }
+        return NSHostingMenu(rootView: MediaItemMenuItems(model: model, item: model.selectedItem))
     }
 
     // MARK: - Keys

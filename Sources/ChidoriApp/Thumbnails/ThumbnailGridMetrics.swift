@@ -7,13 +7,18 @@ enum ThumbnailGridMetrics {
     static let maximumSide: Double = 320
     static let defaultSide: Double = 160
     static let sizeStep: Double = 16
-    static let filmstripSide: Double = 152
+    /// About half the size of the grid's thumbnails, so that the strip shows many
+    /// neighbors and leaves the window to the photos above it.
+    static let filmstripSide: Double = 72
 
     /// Space in a cell around the thumbnail.
     static let margin: Double = 4
     /// The line with the name, and the one below it with label and state.
     static let nameHeight: Double = 16
     static let captionHeight: Double = 14
+    /// The only line in the filmstrip, for label, state and what else tells the
+    /// photos apart. It is filled below the active photo.
+    static let filmstripCaptionHeight: Double = 16
 
     /// Space around the grid's cells.
     static let gridInset: Double = 16
@@ -59,16 +64,23 @@ enum ThumbnailGridMetrics {
         }
     }
 
+    /// Whether the name is below a thumbnail of this size. The filmstrip has no
+    /// names, and its thumbnails are smaller than any in the grid.
+    static func showsName(side: Double) -> Bool {
+        side >= minimumSide
+    }
+
     /// The size of a cell, whatever it shows: the thumbnail with a margin on
-    /// each side, and its two lines of text.
+    /// each side, and its two lines of text, or one in the filmstrip.
     static func cellSize(
         layout: ThumbnailGridViewLayout,
         requested: Double
     ) -> CGSize {
         let side = thumbnailSide(layout: layout, requested: requested)
+        let textHeight = showsName(side: side) ? nameHeight + captionHeight : filmstripCaptionHeight
         return CGSize(
             width: side + 2 * margin,
-            height: side + 2 * margin + nameHeight + captionHeight
+            height: side + 2 * margin + textHeight
         )
     }
 }

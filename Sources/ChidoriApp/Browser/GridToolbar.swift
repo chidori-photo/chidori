@@ -41,9 +41,9 @@ struct GridToolbar: View {
             // that of all.
             ColorLabelMenu(
                 label: item?.colorLabel,
-                isDisabled: item == nil || model.isUpdatingLabel,
+                isDisabled: !model.canLabelSelectedItem,
                 accessibilityName: labelTarget(item).map { "Color label for \($0)" }
-                    ?? "Item color label, nothing selected",
+                    ?? (model.selectedItemID == nil ? "Item color label, nothing selected" : "Color label, photo still loading"),
                 onSelect: { label in
                     Task.immediate { await model.chooseSelectedItemLabel(label) }
                 }
@@ -128,7 +128,7 @@ struct GridToolbar: View {
             }
             .disabled(!model.canPerformMediaItemAction(.openVideoExternally))
         } else {
-            let isZoomed = model.loupe?.isZoomed == true
+            let isZoomed = model.isLoupeZoomed
             wideOrShort(
                 isZoomed ? "Zoom to Fit" : "Zoom to 100%", short: isZoomed ? "Fit" : "100%",
                 // 100% is smaller for a photo that was enlarged, so no plus or minus.

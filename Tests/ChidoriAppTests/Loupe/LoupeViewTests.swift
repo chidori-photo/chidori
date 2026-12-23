@@ -296,7 +296,9 @@ extension WindowTests {
             LoupeView(model: model, contents: contents).environment(\.displayScale, scale),
             width: 600, height: 500)
         defer { window.close() }
-        let box = try #require(PixelSize(width: Int(600 * scale), height: Int(500 * scale)))
+        // The frame that shows the keyboard focus takes the rest.
+        let area = LoupeLayout.photoArea(in: CGSize(width: 600, height: 500))
+        let box = try #require(PixelSize(width: Int(area.width * scale), height: Int(area.height * scale)))
         await waitUntil { loader.decodedSizes.contains(.fit(box)) }
     }
 
@@ -355,7 +357,8 @@ extension WindowTests {
     }
 
     @Test func zoomingKeepsWhatIClickedUnderThePointer() async throws {
-        let app = try await openApp(size: NSSize(width: 760, height: 700))
+        // Low enough that the zoomed photo is higher than its area and can be dragged.
+        let app = try await openApp(size: NSSize(width: 760, height: 600))
         defer { app.close() }
         try await app.openLoupe(at: 1)
         await waitUntil { app.sharpNumber == 1 }

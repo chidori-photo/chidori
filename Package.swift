@@ -24,6 +24,7 @@ let package = Package(
         .executable(name: "LoadedItemsBench", targets: ["LoadedItemsBench"]),
         .executable(name: "ShuffleSessionBench", targets: ["ShuffleSessionBench"]),
         .executable(name: "LargePhotoBench", targets: ["LargePhotoBench"]),
+        .executable(name: "KeywordBench", targets: ["KeywordBench"]),
     ],
     dependencies: [
         // SQLite catalog wrapper; approved for the M1 schema and catalog store.
@@ -125,6 +126,18 @@ let package = Package(
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
             path: "Benchmarks/ShuffleSessionBench"
+        ),
+        // Standalone benchmark of keywords in a large catalog (#248); not imported
+        // by production modules.
+        .executableTarget(
+            name: "KeywordBench",
+            dependencies: [
+                "ChidoriDomain",
+                "ChidoriServices",
+                "ChidoriPersistence",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ],
+            path: "Benchmarks/KeywordBench"
         ),
         // Standalone benchmark of reading and decoding large photos (#207); not
         // imported by production modules.
