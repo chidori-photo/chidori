@@ -242,9 +242,32 @@ Feature: Folder rescan for external changes
       | has no fingerprint yet |
 
   @services
+  Scenario Outline: A photo that is replaced while it is checked doesn't pass its label on
+    Given a labeled photo without a fingerprint
+    And a scheduled rescan that has listed its folder
+    When another photo of the same size takes its place <when>
+    And that photo is moved to another folder and found there by a later rescan
+    Then my label stays with the first photo, which is missing
+    And the other photo has no label
+
+    Examples:
+      | when                    |
+      | before chidori reads it |
+      | while chidori reads it  |
+
+  @services
+  Scenario: A file date that differs by less than a second is no change
+    Given a labeled photo with a fingerprint
+    When its modification time on the NAS differs by less than a second
+    And I open its folder, and it is rescanned for scheduled work twice
+    Then nothing is read from the photo again
+    And nothing about it changes
+
+  @services
   Scenario: Labels never move to a photo I didn't give them to
     Given photos that are moved, copied, edited, renamed, replaced, put back and relabeled in any order
     And a window that sometimes shows an older state than the catalog
+    And photos that are replaced while a rescan reads them
     And rescans that are stopped or reach their limit at any point
     Then every label is still there
     And every label belongs to a photo that I gave it to

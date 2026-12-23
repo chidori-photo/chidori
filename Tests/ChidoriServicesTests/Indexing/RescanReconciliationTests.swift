@@ -311,7 +311,9 @@ import ChidoriServices
     #expect(adopted.contentFingerprint == cachedFP)
 }
 
-@Test func scheduledRescanAdoptsRenameAfterProvisionalWentMissingAndReappeared() async throws {
+// A difference below a second doesn't make it another file.
+@Test(arguments: [1_000, 1_400] as [Int64])
+func scheduledRescanAdoptsRenameAfterProvisionalWentMissingAndReappeared(modifiedAt: Int64) async throws {
     let catalog = try makeRescanCatalog()
     let cachedFP = try fingerprint("5", size: 100)
     try catalog.database.upsertMediaItems([
@@ -357,7 +359,7 @@ import ChidoriServices
     #expect(bothMissing.contains(where: { $0.isProvisional }))
 
     fileSystem.set(folderPath, [
-        regularEntry("renamed.jpg", size: 100, modified: 1_000),
+        regularEntry("renamed.jpg", size: 100, modified: modifiedAt),
     ])
     let scheduledReport = try await indexer.rescanFolder(catalog.folder.id, policy: .scheduled)
     #expect(scheduledReport.adoptedRenameMoveCount == 1)

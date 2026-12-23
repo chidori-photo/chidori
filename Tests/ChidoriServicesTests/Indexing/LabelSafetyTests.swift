@@ -9,13 +9,16 @@ import ChidoriDomain
 private let inbox = "Library/Inbox/IMG_0001.JPG"
 private let archive = "Library/Archive/IMG_0001.JPG"
 
-/// A library whose photo `inbox`, with the content "a", is hashed and red.
-private func makeLabeledInbox() async throws -> MoveLibrary {
+/// A library whose photo `inbox`, with the content "a", is red, and hashed
+/// unless `isHashed` is false.
+private func makeLabeledInbox(isHashed: Bool = true) async throws -> MoveLibrary {
     let library = try MoveLibrary()
     library.nas.addFolders("Library/Inbox", "Library/Archive", "Library/Third")
     library.nas.addPhoto(inbox, "a")
     try await library.indexEverything()
-    try await library.rescanAll()
+    if isHashed {
+        try await library.rescanAll()
+    }
     try library.label(inbox, .red)
     return library
 }
@@ -335,6 +338,101 @@ func checkTellsWhichFoldersMatchingChanged(isReplaced: Bool) async throws {
     #expect(try library.item(inbox).contentFingerprint != nil)
     #expect(try library.labels(inbox) == [.red])
     #expect(try library.labels(archive) == [nil])
+}
+
+@Test func timeThatDiffersByLessThanASecondIsNoChange() async throws {
+    let library = try await makeLabeledInbox()
+    let before = try library.item(inbox)
+    library.nas.addFile(inbox, size: before.fileSize, modified: before.modifiedAt + 400, content: "a")
+    library.nas.setBeforeHash { Issue.record("read \($0) for a fingerprint") }
+    library.nas.setBeforeMetadata { Issue.record("read the metadata of \($0)") }
+
+    for policy in [RescanPolicy.folderOpen, .scheduled, .scheduled] {
+        #expect(try await !library.rescan("Library/Inbox", policy: policy).itemsChanged)
+        #expect(try library.item(inbox) == before)
+    }
+    #expect(before.contentFingerprint != nil)
+}
+
+@Test func missingPhotoIsBackWithATimeThatDiffersByLessThanASecond() async throws {
+    let library = try await makeLabeledInbox()
+    let before = try library.item(inbox)
+    library.nas.remove(inbox)
+    try await library.rescanAll()
+    #expect(try library.item(inbox).isMissing)
+
+    library.nas.addFile(inbox, size: before.fileSize, modified: before.modifiedAt + 400, content: "a")
+    library.nas.setBeforeHash { Issue.record("read \($0) for a fingerprint") }
+    try await library.rescanAll()
+    let after = try library.item(inbox)
+    #expect(!after.isMissing)
+    #expect(after.id == before.id)
+    #expect(after.contentFingerprint == before.contentFingerprint)
+}
+
+@Test func missingFingerprintIsAddedWithoutReadingAnythingElse() async throws {
+    let library = try await makeLabeledInbox(isHashed: false)
+    let before = try library.item(inbox)
+    library.nas.addFile(inbox, size: before.fileSize, modified: before.modifiedAt + 400, content: "a")
+    library.nas.setBeforeMetadata { Issue.record("read the metadata of \($0)") }
+
+    let report = try await library.rescan("Library/Inbox")
+    #expect(!report.itemsChanged)
+    #expect(try library.item(inbox).contentFingerprint != nil)
+    #expect(try library.item(inbox).modifiedAt == before.modifiedAt)
+
+    library.nas.setBeforeHash { if $0 == inbox { Issue.record("read it again for a fingerprint") } }
+    try await library.rescanAll()
+}
+
+// MARK: - Photos replaced while they are checked
+
+@Test(arguments: [false, true])
+func photoReplacedWhileItIsCheckedDoesNotPassItsLabelOn(duringReading: Bool) async throws {
+    let library = try await makeLabeledInbox(isHashed: false)
+    let first = try library.item(inbox)
+    #expect(first.contentFingerprint == nil)
+
+    // Another photo with the same size, after the check has listed the folder.
+    let once = Once()
+    let replace: @Sendable (String) -> Void = { [nas = library.nas] path in
+        guard path == inbox else { return }
+        once {
+            nas.addFile(inbox, size: first.fileSize, modified: 200_000, content: "b")
+            nas.setCaptureDate(200, of: inbox)
+        }
+    }
+    if duringReading {
+        library.nas.setAfterReading(replace)
+    } else {
+        library.nas.setBeforeHash(replace)
+    }
+    try await library.rescanAll()
+    #expect(try library.item(inbox) == first)
+
+    library.nas.move(inbox, to: archive)
+    try await library.rescanAll()
+
+    #expect(try library.item(inbox).id == first.id)
+    #expect(try library.item(inbox).isMissing)
+    #expect(try library.labels(inbox) == [.red])
+    #expect(try library.labels(archive) == [nil])
+}
+
+@Test func photoReplacedWhileItIsCheckedIsReadByTheNextCheck() async throws {
+    let library = try await makeLabeledInbox(isHashed: false)
+    let size = try library.item(inbox).fileSize
+    let once = Once()
+    library.nas.setBeforeHash { [nas = library.nas] path in
+        guard path == inbox else { return }
+        once { nas.addFile(inbox, size: size, modified: 200_000, content: "b") }
+    }
+    try await library.rescanAll()
+    #expect(try library.item(inbox).contentFingerprint == nil)
+
+    try await library.rescanAll()
+    #expect(try library.item(inbox).contentFingerprint == fingerprint("b", size: size))
+    #expect(try library.item(inbox).modifiedAt == 200_000)
 }
 
 // MARK: - Replaced photos

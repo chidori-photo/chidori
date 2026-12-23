@@ -115,7 +115,7 @@ final class StalledReads: ImageDecoder, ContentHasher, @unchecked Sendable {
         throw ImageDecodingError.unreadable
     }
 
-    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
         try read(path)
         return try fingerprint("a")
     }

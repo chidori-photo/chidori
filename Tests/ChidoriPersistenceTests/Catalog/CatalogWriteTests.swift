@@ -254,7 +254,7 @@ import ChidoriServices
     #expect(preserved.dateAdded == 2_000)
 
     // A changed modification time alone clears the stale fingerprint.
-    try database.upsertMediaItems([try draft(width: 20, fileSize: 100, modifiedAt: 1_001)])
+    try database.upsertMediaItems([try draft(width: 20, fileSize: 100, modifiedAt: 2_000)])
     #expect(try database.mediaItems(inFolder: folder.id).first?.contentFingerprint == nil)
 
     // A changed size alone also clears the fingerprint.
@@ -264,7 +264,7 @@ import ChidoriServices
             arguments: [Data(repeating: 0xaa, count: 32)]
         )
     }
-    try database.upsertMediaItems([try draft(width: 20, fileSize: 101, modifiedAt: 1_001)])
+    try database.upsertMediaItems([try draft(width: 20, fileSize: 101, modifiedAt: 2_000)])
     #expect(try database.mediaItems(inFolder: folder.id).first?.contentFingerprint == nil)
 }
 

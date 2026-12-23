@@ -41,8 +41,7 @@ extension FakeCatalog {
                     updatedItems[replaced.id] = try replaced.markedMissing()
                 }
                 let fingerprint: ContentFingerprint?
-                if existing.fileSize == draft.fileSize,
-                   existing.isMissing || existing.modifiedAt == draft.modifiedAt {
+                if owner.isSameFile(size: draft.fileSize, modifiedAt: draft.modifiedAt) {
                     fingerprint = draft.contentFingerprint ?? existing.contentFingerprint
                 } else {
                     fingerprint = draft.contentFingerprint

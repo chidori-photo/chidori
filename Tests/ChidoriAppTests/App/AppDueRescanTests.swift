@@ -62,7 +62,7 @@ private final class DueHasher: ContentHasher, @unchecked Sendable {
         }
     }
 
-    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
         let name = String(path.split(separator: "/").last ?? "")
         let (gate, fails, isUnreadable) = lock.withLock {
             names.append(name)

@@ -30,7 +30,13 @@ public struct KnownFile: Hashable, Sendable {
     /// since the Unix epoch, is the same one. Only whole seconds count, because
     /// not every way to copy a file back keeps the rest.
     public func isSameFile(size: Int64, modifiedAt: Int64) -> Bool {
-        fileSize == size && Self.second(of: self.modifiedAt) == Self.second(of: modifiedAt)
+        fileSize == size && Self.isSameTime(self.modifiedAt, modifiedAt)
+    }
+
+    /// The part of `isSameFile` about modification times, for code that has no
+    /// item yet.
+    public static func isSameTime(_ lhs: Int64, _ rhs: Int64) -> Bool {
+        second(of: lhs) == second(of: rhs)
     }
 
     /// Chooses the item that a file belongs to, among those with its name.

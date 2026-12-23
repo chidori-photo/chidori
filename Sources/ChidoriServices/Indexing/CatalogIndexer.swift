@@ -77,6 +77,12 @@ public actor CatalogIndexer {
         // Values a file has in the catalog if the NAS doesn't report them.
         var fileSize: Int64 { max(0, entry.fileSize ?? 0) }
         var modifiedAt: Int64 { entry.modifiedAt ?? 0 }
+
+        /// Whether this is the file that `item` was last seen with. If its time
+        /// differs by less than a second, the item keeps the one it has.
+        func isFile(of item: MediaItem) -> Bool {
+            KnownFile(item).isSameFile(size: fileSize, modifiedAt: modifiedAt)
+        }
     }
 
     struct MediaIndexWork: Sendable {
