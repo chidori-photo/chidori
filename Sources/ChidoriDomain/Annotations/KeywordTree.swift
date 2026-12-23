@@ -76,7 +76,7 @@ public struct KeywordTree: Equatable, Sendable {
         }
         self.keywordsByID = keywordsByID
         entries = keywords
-            .map { Entry(keyword: $0, searchText: CanonicalText.foldedWithoutAccents($0.name.text)) }
+            .map { Entry(keyword: $0, searchText: CanonicalText.foldedWithoutAccents($0.name.canonicalText)) }
             .sorted { ($0.searchText, $0.keyword.id) < ($1.searchText, $1.keyword.id) }
         keywordsByName = Dictionary(grouping: entries.map(\.keyword), by: \.name.canonicalText)
     }
@@ -119,10 +119,11 @@ public struct KeywordTree: Equatable, Sendable {
         return .one(.existing(keyword.id))
     }
 
-    /// The keywords whose name has `typed` in it, without regard to case and accents.
-    /// Those that start with it come first, each group by name.
+    /// The keywords whose name has `typed` in it, without regard to case, accents and
+    /// what `KeywordName` leaves out. Those that start with it come first, each group
+    /// by name.
     public func suggestions(for typed: String) -> [Keyword] {
-        let text = CanonicalText.foldedWithoutAccents(KeywordName.withSingleSpaces(typed.unicodeScalars))
+        let text = CanonicalText.foldedWithoutAccents(KeywordName.comparable(typed))
         guard !text.isEmpty else {
             return []
         }

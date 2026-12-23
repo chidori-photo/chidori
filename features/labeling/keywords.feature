@@ -23,7 +23,15 @@ Feature: Keywords
       | has                    |
       | , or ;                 |
       | < or >                 |
-      | nothing but spaces     |
+      | nothing visible        |
+
+  @domain @persistence
+  Scenario: Text from the web doesn't make a second keyword that looks the same
+    Given the keyword Rome
+    When I paste "Rome" with a zero-width space or another invisible character in it
+    Then I get the keyword that I already have
+    But emoji and scripts that need such characters keep them
+    And an emoji is the same keyword in color and in black
 
   @domain
   Scenario Outline: I type several and nested keywords at once

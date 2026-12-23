@@ -45,6 +45,16 @@ private func linkCount(_ catalog: CatalogDatabase) throws -> Int? {
     #expect(try reopened.mediaItems(inFolder: 1).map(\.hasKeywords) == [true, false, false])
 }
 
+/// A name that came back differently would make the whole tree unreadable.
+@Test func pastedNamesAreStoredWithoutInvisibleCharacters() throws {
+    let catalog = try makeCatalog()
+    let flag = "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"
+    let new = try add("Ro\0me\u{200B}, ❤\u{FE0F}, \(flag), \u{200D}", to: catalog).newKeywords
+    #expect(new.map { Array($0.name.text.utf8) } == ["Rome", "❤\u{FE0F}", flag].map { Array($0.utf8) })
+    #expect(try catalog.keywordTree().keywords.sorted { $0.id < $1.id } == new)
+    #expect(try add("\u{FEFF}rome, ❤", to: catalog, items: [2]).newKeywords.isEmpty)
+}
+
 /// The domain checks all of this first. SQLite does it again, in case of a mistake.
 @Test(arguments: [
     // One name twice under the same parent, and at the top.
@@ -97,6 +107,7 @@ func theCatalogRefusesWhatWouldDamageKeywords(sql: String) throws {
 @Test(arguments: [
     "UPDATE keywords SET name = 'a,b', canonical_name = 'a,b'",
     "UPDATE keywords SET name = ' Rome'",
+    "UPDATE keywords SET name = 'Rome' || char(8203)",
     "UPDATE keywords SET canonical_name = 'paris'",
 ])
 func aDamagedKeywordIsReported(sql: String) throws {

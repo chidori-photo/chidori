@@ -61,6 +61,19 @@ func suggestionsIgnoreCaseAndAccents(typed: String, expected: [String]) throws {
     #expect(try makeTree().suggestions(for: typed).map(\.name.text) == expected)
 }
 
+@Test func invisibleCharactersDontHideAKeyword() throws {
+    let tree = try KeywordTree([keyword(1, "Rome"), keyword(2, "❤\u{FE0F}"), keyword(3, "می\u{200C}خواهم")])
+    #expect(try tree.match(path("Ro\u{200B}me")) == .one(.existing(1)))
+    #expect(try tree.match(path("❤")) == .one(.existing(2)))
+    #expect(tree.suggestions(for: "o\u{200B}m\0").map(\.id) == [1])
+    #expect(tree.suggestions(for: "❤").map(\.id) == [2])
+    #expect(tree.suggestions(for: "میخ").map(\.id) == [3])
+    #expect(tree.suggestions(for: "\u{200D}").isEmpty)
+    #expect(throws: CatalogError.invalidKeywordTree) {
+        try KeywordTree([keyword(1, "❤"), keyword(2, "❤\u{FE0F}")])
+    }
+}
+
 @Test func namesAreUniqueOnlyUnderTheSameParent() throws {
     #expect(throws: CatalogError.invalidKeywordTree) {
         try KeywordTree([keyword(1, "Rome"), keyword(2, "ROME")])

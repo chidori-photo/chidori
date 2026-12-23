@@ -144,7 +144,10 @@ The history stays in memory and ends when chidori quits, so it needs no table. O
 
 ### 5. Names
 
-- Spaces at the ends are removed, and any other run of spaces, tabs or line breaks becomes one space. Nothing left means no keyword.
+- Spaces at the ends are removed, and any other run of spaces, tabs or line breaks becomes one space.
+- **Invisible characters are removed, not refused,** because text from the web brings them along, and they would make a second "Rome" that looks the same. These are all other control characters, NUL included, and those that Unicode calls default-ignorable, such as zero-width spaces, soft hyphens and marks for the writing direction.
+- **Emoji and some scripts need a few of them,** so these stay in the name: U+200C, U+200D, variation selectors, and the tag characters U+E0020 to U+E007F. For comparing and for suggestions, all of them but the tag characters are ignored, so "❤" in color and in black is one keyword. Only tag characters tell the flags of England and Scotland apart.
+- Nothing visible left means no keyword.
 - **`,` and `;` separate keywords, `>` nests them while typing:** `Italy > Rome` means Rome inside Italy, and `Italy > Rome, Family` is two keywords. `<` has no meaning, but isn't allowed in names either, so that it can get one later. That also holds when renaming.
 - **Every other character is ordinary,** `|` and `/` included. `|` has no meaning while typing, unlike in Lightroom.
 - An empty part, as in `Italy >`, creates nothing and says so. In a list, empty parts are skipped.
@@ -176,7 +179,7 @@ Next to it, plain tests for what random steps rarely reach. Removing any rule of
 - a new item with a keyword and a label that a match removes, and one whose label doesn't allow the match: the rescan finishes, and the next one doesn't compare it again;
 - undoing a deletion after its name was taken, and after one of its photos was replaced;
 - `RESTRICT` stops a match that forgot the keywords;
-- `KeywordName` accepts `|` and `/`, and refuses `,` `;` `<` and `>`.
+- `KeywordName` accepts `|` and `/`, refuses `,` `;` `<` and `>`, and reads each name that it made as the same one again.
 
 ### 8. The migration
 
