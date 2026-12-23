@@ -315,7 +315,8 @@ func photoReplacedWhileItIsCheckedDoesNotPassItsLabelOn(duringReading: Bool) asy
     } else {
         library.nas.setBeforeHash(replace)
     }
-    try await library.rescanAll()
+    // A check of all folders reads labeled photos before it lists them.
+    _ = try await library.rescan("Library/Inbox")
     #expect(try library.item(inbox) == first)
 
     library.nas.move(inbox, to: archive)
@@ -335,7 +336,7 @@ func photoReplacedWhileItIsCheckedDoesNotPassItsLabelOn(duringReading: Bool) asy
         guard path == inbox else { return }
         once { nas.addFile(inbox, size: size, modified: 200_000, content: "b") }
     }
-    try await library.rescanAll()
+    _ = try await library.rescan("Library/Inbox")
     #expect(try library.item(inbox).contentFingerprint == nil)
 
     try await library.rescanAll()

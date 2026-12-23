@@ -236,9 +236,9 @@ public final class AppModel {
     @ObservationIgnored let pauseBeforeDueCheck: @Sendable (Duration) async throws -> Void
     /// What the catalog doesn't know about when the next check is due.
     @ObservationIgnored var lastRescanEnd = RescanSchedule.LastEnd.finished
-    /// The last check for new photos, if it reached the hashing limit or lost the
-    /// volume. The next one goes on from there.
-    @ObservationIgnored var unfinishedNewPhotosRescan: ScheduledRescan?
+    /// The last check, if it reached the hashing limit or lost the volume. The next
+    /// one goes on from there.
+    @ObservationIgnored var unfinishedRescan: ScheduledRescan?
     /// Whether the user dismissed the message about an outage that isn't over yet.
     @ObservationIgnored var hasDismissedOutage = false
     @ObservationIgnored var thumbnailTasks: [Int64: Task<Void, Never>] = [:]
