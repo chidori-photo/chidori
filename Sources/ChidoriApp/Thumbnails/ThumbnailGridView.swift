@@ -105,7 +105,10 @@ struct ThumbnailGridView: NSViewRepresentable {
         collectionView.prefetchDataSource = context.coordinator
         collectionView.setAccessibilityLabel(accessibilityLabel)
 
-        let scrollView = NSScrollView()
+        let scrollView = ThumbnailScrollView()
+        scrollView.onTile = { [weak coordinator = context.coordinator] in
+            coordinator?.scrollViewDidTile()
+        }
         scrollView.hasVerticalScroller = layout == .grid
         scrollView.hasHorizontalScroller = layout == .filmstrip
         scrollView.autohidesScrollers = true
@@ -117,6 +120,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         context.coordinator.collectionView = collectionView
         context.coordinator.observeScroll(in: scrollView)
         collectionView.coordinator = context.coordinator
+        collectionView.takesKeyboard = scrollRestore?.isReturnFromLoupe == true
         context.coordinator.update(
             folderID: folderID,
             snapshot: snapshot,

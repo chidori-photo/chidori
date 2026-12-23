@@ -123,7 +123,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 | `Sources/ChidoriPersistence/` | `Catalog/` for `CatalogDatabase.swift` and its `CatalogDatabase+*.swift` aggregate extensions; `ThumbnailCache/` for the disposable cache database |
 | `Sources/ChidoriFileSystem/` | `Backups/`, `Files/`, `Hashing/`, `Resolvers/`, `Thumbnails/` |
 | `Sources/ChidoriImaging/` | `Decoding/`, `LargePhotos/`, `Metadata/`, `Thumbnails/`, `Process/` |
-| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Backups/`, `Onboarding/`, `Browser/`, `LargePhotos/`, `Thumbnails/`, `Outline/`, `PreviewSupport/` |
+| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Backups/`, `Onboarding/`, `Browser/`, `LargePhotos/`, `Loupe/`, `Thumbnails/`, `Outline/`, `PreviewSupport/` |
 | `Sources/Chidori/` | Thin `@main` executable scene entry point that wires the `ChidoriApp` library views and model |
 | `Sources/CatalogNumber/` | Executable for `just release` that prints the catalog number |
 | `Tests/` | Mirrors the same module and bounded-context folders, with shared test doubles in `Support/`; test names carry the BDD scenario tags |
@@ -254,7 +254,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Catalog number | The number of the newest migration in a catalog, or of the newest one a version of chidori knows. Shown as "catalog v1". Independent of the version. |
 | Media item | One indexed regular non-junk file: a photo, video or unsupported file. |
 | Selection | The selected photos and videos of the open view, by ID. The grid and the filmstrip share it. |
-| Active photo | The one selected photo or video that Quick Look, the details and everything else about a single photo use. There is one whenever something is selected. |
+| Active photo | The one selected photo or video that Loupe view, the details and everything else about a single photo use. There is one whenever something is selected. |
 | Photo / still | A supported still image (JPEG, PNG, GIF, WebP, PSD, HEIC/HEIF) that can produce a thumbnail. |
 | Video | A supported video container (MKV observed; MP4, M4V, MOV, WebM recognized) shown with a thumbnail and opened in an external player such as IINA. |
 | Unsupported file | A regular non-junk file that is not a supported photo or video (for example RAW or an unknown container); shown as a generic tile with no thumbnail. |
@@ -267,7 +267,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Implied keyword | A parent of a keyword that a photo has. It isn't stored with the photo, but a search for it finds the photo. |
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree, validated in the domain and compiled to SQL in persistence. |
-| Loupe view | Shows one photo large in the center of the window, in place of the grid. Part of the milestone "Keywords"; so far only the loading of its photos is built. |
+| Loupe view | Shows one photo large in the center of the window, in place of the grid. The folder tree and the filmstrip stay. |
 | Large photo | A photo decoded for Loupe view, either as large as fits into the view or with every pixel, for 100%. Kept only in memory. A video has none, so its thumbnail is shown. |
 | Edit | (v0.4) Non-destructive crop, rotate or flip stored in the catalog; originals never change. |
 | Population | The items a view can show: those the catalog has in a folder, or in the folder and everything below it. |

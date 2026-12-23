@@ -83,6 +83,17 @@ extension AppModel {
     }
 }
 
+extension AppModel {
+    /// What VoiceOver says after another photo became active, or others were selected.
+    /// In Loupe view that is the photo shown, once its details are there.
+    var selectionAnnouncement: String? {
+        if loupe != nil, !selection.isEmpty {
+            return selectedItem.map(LoupeText.description)
+        }
+        return SelectionText.announcement(selection, activeName: selectedItem?.displayName)
+    }
+}
+
 /// What the window and VoiceOver say about the selection.
 enum SelectionText {
     static func count(_ count: Int) -> String {

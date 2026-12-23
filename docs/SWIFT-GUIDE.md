@@ -421,13 +421,21 @@ process.waitUntilExit()
 - ImageIO metadata uses `CGImageSourceCopyPropertiesAtIndex` with `kCGImageSourceShouldCache: false`; only pixel dimensions, orientation and EXIF `DateTimeOriginal` are read. EXIF dates are parsed strictly and stored as if the camera's clock showed UTC, because EXIF has no time zone.
 - A video that recorded its time only in UTC is converted to local clock time with Foundation's `TimeZone.secondsFromGMT(for:)`, which gives the offset on that date, daylight saving time included. `secondsFromGMT()` without a date gives today's offset, which is wrong for half the year. The time zone is a parameter of `ChidoriImageDecoder` (default `.current`, the Mac's), so tests pass a fixed one ([decision 0002](decisions/0002-video-metadata-backend.md#capture-date)).
 
-## System UI actions: Quick Look, Reveal in Finder and external players
+## Loupe view: one photo in AppKit inside SwiftUI
+
+- `AppModel.loupe` is nil while the grid is shown. SwiftUI removes the grid then, so there is nothing hidden that keeps loading thumbnails. The way back uses the same scroll anchor as a restart (`BrowserScrollRestore`), which knows the topmost photo and not only a number of points.
+- `.task(id:)` starts a task when a view appears and again when `id` changes. It cancels the one before, and also when the view disappears. That is all `LoupeView` needs to load only the photo shown.
+- `LoupeLayout` works out the size of the photo from the catalog, before the file is read. So the thumbnail already has the right place.
+- `LoupeScrollView` is an `NSScrollView` with one layer that draws the `CGImage`. Its clip view overrides `constrainBoundsRect`, the function AppKit asks where it may scroll to, to keep a small photo in the middle.
+- A *live resize* is the time while the user drags the edge of the window. AppKit reports its start and end, and the photo is only loaded for the last size.
+- Keys without ⌘: macOS asks the menu before the focused view. `SelectionMenuItems.ifForPhotos` runs an item only if a `PhotoKeyView` has the keyboard, and hands the key on otherwise. A menu item has one key only, so the second ones (Space, Return, Escape) are in `performPhotoKey`, which those views call.
+
+## System UI actions: Reveal in Finder and external players
 
 Media item actions are split between off-main resolution and main-actor AppKit calls:
 
 - `ResolveMediaItemAction` (in `ChidoriServices`) reads the catalog item, checks missing/unsupported states, resolves the mounted volume path and probes the file (`LocalMediaItemFileProbe`); `AppModel` runs that work in `Task.detached`.
-- `SystemMediaItemActionPerformer` (in `ChidoriApp`) receives the resolved absolute path and runs AppKit work on the main actor: `QLPreviewPanel`, `NSWorkspace.activateFileViewerSelecting` for Reveal in Finder, and `NSWorkspace` async `open` with IINA preferred when installed.
-- `QLPreviewPanelDataSource` is an Objective-C protocol that predates Swift concurrency. The presenter is main-actor isolated and uses `@preconcurrency` on that conformance, and the shared presenter keeps the current preview URL alive while the panel is visible.
+- `SystemMediaItemActionPerformer` (in `ChidoriApp`) receives the resolved absolute path and runs AppKit work on the main actor: `NSWorkspace.activateFileViewerSelecting` for Reveal in Finder, and `NSWorkspace` async `open` with IINA preferred when installed.
 - Injected opener closures keep adapter tests free of real windows and installed apps.
 
 ## Where to read the code

@@ -41,6 +41,8 @@ extension ThumbnailGridView {
         private var anchoredWidth: CGFloat = 0
         /// A new view has no size yet and can't scroll to the selection.
         private var revealsSelectionOnceSized = false
+        /// The grid has just taken the place of Loupe view.
+        private var showsActiveItemOnceCovered = false
 
         convenience init(model: AppModel, isHorizontal: Bool = false) {
             self.init(model: model, layout: isHorizontal ? .filmstrip : .grid)
@@ -290,6 +292,21 @@ extension ThumbnailGridView {
             }
         }
 
+        /// Shows the active photo after Loupe view, if it isn't in view. That can only
+        /// be told once macOS has said how much the toolbars cover.
+        func scrollViewDidTile() {
+            guard showsActiveItemOnceCovered, let scrollView, let collectionView,
+                  scrollView.window != nil, scrollView.contentInsets.bottom > 0 else {
+                return
+            }
+            showsActiveItemOnceCovered = false
+            if let cell = selectedIndexPath.flatMap(collectionView.layoutAttributesForItem(at:)),
+               !Self.uncoveredRect(of: scrollView).contains(cell.frame) {
+                revealSelection(in: collectionView)
+                noteScrollAnchor()
+            }
+        }
+
         /// The part of the content that is in view and not under a toolbar.
         ///
         /// The grid also scrolls under the toolbars. macOS says how much they
@@ -358,6 +375,9 @@ extension ThumbnailGridView {
                 lastScrollRestoreToken = restore.token
                 pendingScrollRestore = nil
                 consumeRestoreInModel(token: restore.token)
+                if restore.isReturnFromLoupe {
+                    revealSelection(in: collectionView)
+                }
                 return
             }
             guard scroll(to: restore.anchor, ofItem: index, in: collectionView, scrollView) else {
@@ -367,6 +387,10 @@ extension ThumbnailGridView {
             lastScrollRestoreToken = restore.token
             pendingScrollRestore = nil
             consumeRestoreInModel(token: restore.token)
+            if restore.isReturnFromLoupe {
+                showsActiveItemOnceCovered = true
+                scrollViewDidTile()
+            }
         }
 
         /// Puts an item where the anchor has it, or as near as the content allows.
@@ -563,6 +587,14 @@ extension ThumbnailGridView {
                 model.chooseItem(itemID)
             }
             show(model.selection)
+        }
+
+        func openLoupe() {
+            model.openLoupe()
+        }
+
+        func performPhotoKey(_ event: NSEvent) -> Bool {
+            model.performPhotoKey(event)
         }
 
         enum Direction {
@@ -777,17 +809,6 @@ extension ThumbnailGridView {
             click(itemID: itemID, modifiers: [])
             let menu = NSMenu()
             menu.autoenablesItems = false
-            let quickLook = NSMenuItem(
-                title: "Quick Look",
-                action: #selector(quickLookFromMenu(_:)),
-                keyEquivalent: ""
-            )
-            quickLook.target = self
-            quickLook.representedObject = NSNumber(value: itemID)
-            quickLook.isEnabled = !model.isPerformingMediaItemAction
-                && item.map { !$0.isMissing && ($0.kind == .photo || $0.kind == .video) } == true
-            menu.addItem(quickLook)
-
             let reveal = NSMenuItem(
                 title: "Reveal in Finder",
                 action: #selector(revealFromMenu(_:)),
@@ -810,10 +831,6 @@ extension ThumbnailGridView {
                 && item.map { !$0.isMissing && $0.kind == .video } == true
             menu.addItem(openVideo)
             return menu
-        }
-
-        @objc private func quickLookFromMenu(_ sender: NSMenuItem) {
-            performMenuAction(.quickLook, sender: sender)
         }
 
         @objc private func revealFromMenu(_ sender: NSMenuItem) {

@@ -114,14 +114,14 @@ struct AppEnvironment: Sendable {
     /// This and the other `var`s can be replaced in a copy, for tests.
     var shuffle: ShuffleServices
     let resolveMediaItemAction: ResolveMediaItemAction
-    let mediaItemActionPerformer: any MediaItemActionPerforming
+    var mediaItemActionPerformer: any MediaItemActionPerforming
     let indexer: CatalogIndexer
     /// The clock the indexer saves times with.
     var clock: any CatalogClock = SystemCatalogClock()
     let thumbnailService: ThumbnailService
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
     /// Loads the photos for Loupe view.
-    let largePhotos: LargePhotos
+    var largePhotos: LargePhotos
     /// Frees large photos when memory runs short. Nothing calls it, but it works
     /// only as long as something holds it. Nil in previews.
     var memoryPressureObserver: (any Sendable)?

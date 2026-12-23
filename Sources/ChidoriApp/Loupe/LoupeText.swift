@@ -1,0 +1,44 @@
+import Foundation
+import ChidoriDomain
+import ChidoriServices
+
+/// What Loupe view says about a photo.
+enum LoupeText {
+    /// For VoiceOver: the name, the date and the color label.
+    static func description(of item: MediaItem) -> String {
+        let kind = LibrarySummaryText.mediaItemText(item)
+        return ColorLabelText.accessibilityLabel(
+            parts: [item.displayName, kind, item.captureDate.map(date)].compactMap { $0 },
+            label: item.colorLabel
+        )
+    }
+
+    /// The date is stored as if the camera's clock showed UTC, so it is read that way too.
+    static func date(_ milliseconds: Int64) -> String {
+        var style = Date.FormatStyle(date: .long, time: .shortened)
+        style.timeZone = .gmt
+        return Date(timeIntervalSince1970: Double(milliseconds) / 1_000).formatted(style)
+    }
+
+    /// Why only the thumbnail is shown, or nil if there is nothing more to show.
+    static func message(for error: LargePhotoError) -> String? {
+        switch error {
+        case .missing: "The file is missing."
+        case .disconnected: "The NAS doesn't answer."
+        case .tooSlow: "The file took too long to load."
+        case .unreadable: "The file couldn't be read."
+        case .damaged: "The file is damaged."
+        case .unsupported: "chidori can't show this kind of file."
+        case .tooLarge: "The photo is too large to show."
+        case .showThumbnail: nil
+        }
+    }
+
+    /// Whether the same file could load the next time.
+    static func canTryAgain(after error: LargePhotoError) -> Bool {
+        switch error {
+        case .disconnected, .tooSlow, .unreadable: true
+        case .missing, .damaged, .unsupported, .tooLarge, .showThumbnail: false
+        }
+    }
+}

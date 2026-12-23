@@ -69,13 +69,19 @@ extension AppModel {
     /// and a label can't be undone yet.
     nonisolated static let labelLimit = 100_000
 
-    /// Sets or clears the color label of all selected media items, or of none, and
+    /// What a label goes to: the selection, but in Loupe view only the photo shown.
+    /// The others aren't in sight there.
+    var itemsToLabel: MediaSelection {
+        loupe == nil ? selection : MediaSelection(selectedItemID)
+    }
+
+    /// Sets or clears the color label of all `itemsToLabel`, or of none, and
     /// updates the loaded items that the grid and the filmstrip show.
     func setSelectedItemLabel(_ label: Label?) async {
         guard !selection.isEmpty, let environment, !isUpdatingLabel else {
             return
         }
-        let selected = selection.itemIDs
+        let selected = itemsToLabel.itemIDs
         guard selected.count <= Self.labelLimit else {
             setLabelError(.tooManyItems(selected.count))
             return
@@ -139,6 +145,7 @@ extension AppModel {
     /// that the user never scrolled to. One click on a selected photo keeps the others
     /// selected, so it is easy to forget them, and a label can't be undone yet.
     func chooseSelectedItemLabel(_ label: Label?) async {
+        let selection = itemsToLabel
         let hasUnseen = selection.itemIDs.contains { folderContents?.loadedItems[$0] == nil }
         if selection.count > 1, selection.count >= 100 || hasUnseen, selection.count <= Self.labelLimit {
             labelToConfirm = LabelToConfirm(label: label, selection: selection)
@@ -150,7 +157,7 @@ extension AppModel {
     /// Sets the label that the user was asked about, unless a check changed the
     /// selection meanwhile. Then the question named another number of photos.
     func confirmLabel(_ confirmed: LabelToConfirm) async {
-        guard confirmed.selection.itemIDs == selection.itemIDs else {
+        guard confirmed.selection.itemIDs == itemsToLabel.itemIDs else {
             setLabelError(.itemsMoved)
             return
         }

@@ -20,7 +20,7 @@ Feature: Scroll through a very large folder
     Given I selected a photo in a large folder
     When I scroll through the whole folder
     Then I still see the name of my photo above the grid
-    And I can open it in Quick Look and give it a color label
+    And I can show it in Finder and give it a color label
 
   @ui
   Scenario: More photos are in view than chidori keeps in memory

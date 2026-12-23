@@ -175,7 +175,6 @@ private func copyEnvironment(
     let model = library.model
 
     model.selectItem(library.photo.id)
-    #expect(model.canPerformMediaItemAction(.quickLook))
     #expect(model.canPerformMediaItemAction(.revealInFinder))
     #expect(!model.canPerformMediaItemAction(.openVideoExternally))
 
@@ -183,26 +182,20 @@ private func copyEnvironment(
     #expect(model.canPerformMediaItemAction(.openVideoExternally))
 
     model.selectItem(library.unsupported.id)
-    #expect(!model.canPerformMediaItemAction(.quickLook))
     #expect(model.canPerformMediaItemAction(.revealInFinder))
     #expect(!model.canPerformMediaItemAction(.openVideoExternally))
 
     model.selectItem(library.photo.id)
-    await model.performMediaItemAction(.quickLook)
+    await model.performMediaItemAction(.revealInFinder)
     #expect(model.mediaActionError == nil)
     #expect(!model.isPerformingMediaItemAction)
     #expect(performer.performed.count == 1)
-    let quickTarget = try #require(performer.performed.first)
-    #expect(quickTarget.action == .quickLook)
-    #expect(quickTarget.item.id == library.photo.id)
-    #expect(quickTarget.absolutePath == "/Volumes/Test/Library/a.jpg")
+    let target = try #require(performer.performed.first)
+    #expect(target.action == .revealInFinder)
+    #expect(target.item.id == library.photo.id)
+    #expect(target.absolutePath == "/Volumes/Test/Library/a.jpg")
     #expect(!probe.ranOnMainThread)
     #expect(probe.callCount == 1)
-
-    model.selectItem(library.photo.id)
-    await model.performMediaItemAction(.revealInFinder)
-    #expect(performer.performed.last?.action == .revealInFinder)
-    #expect(performer.performed.last?.absolutePath == "/Volumes/Test/Library/a.jpg")
 
     model.selectItem(library.video.id)
     await model.performMediaItemAction(.openVideoExternally)
@@ -253,7 +246,7 @@ private func copyEnvironment(
     await missingModel.start()
     await missingModel.selectFolder(1)
     missingModel.selectItem(library.photo.id)
-    await missingModel.performMediaItemAction(.quickLook)
+    await missingModel.performMediaItemAction(.revealInFinder)
     #expect(missingModel.mediaActionError == .fileNotFound)
 
     // Unmounted volume.
@@ -269,7 +262,7 @@ private func copyEnvironment(
     await unmountedModel.start()
     await unmountedModel.selectFolder(1)
     unmountedModel.selectItem(library.photo.id)
-    await unmountedModel.performMediaItemAction(.quickLook)
+    await unmountedModel.performMediaItemAction(.revealInFinder)
     #expect(unmountedModel.mediaActionError == .volumeUnavailable)
 }
 
@@ -283,14 +276,14 @@ private func copyEnvironment(
 
     model.selectItem(library.photo.id)
     performer.error = .fileNotFound
-    await model.performMediaItemAction(.quickLook)
+    await model.performMediaItemAction(.revealInFinder)
     #expect(model.mediaActionError == .fileNotFound)
 
     await model.refreshLibrary()
     #expect(model.mediaActionError == nil)
 
     model.selectItem(library.photo.id)
-    await model.performMediaItemAction(.quickLook)
+    await model.performMediaItemAction(.revealInFinder)
     #expect(model.mediaActionError == .fileNotFound)
 
     await model.selectFolder(1)
@@ -298,7 +291,7 @@ private func copyEnvironment(
 
     model.selectItem(library.photo.id)
     performer.error = nil
-    await model.performMediaItemAction(.quickLook)
+    await model.performMediaItemAction(.revealInFinder)
     #expect(model.mediaActionError == nil)
 }
 
@@ -311,7 +304,7 @@ private func copyEnvironment(
     model.selectItem(library.photo.id)
 
     let first = Task {
-        await model.performMediaItemAction(.quickLook, forItemID: library.photo.id)
+        await model.performMediaItemAction(.revealInFinder, forItemID: library.photo.id)
     }
     await waitUntil { performer.startedCount == 1 }
     #expect(model.isPerformingMediaItemAction)
@@ -328,7 +321,7 @@ private func copyEnvironment(
 
     // A failure arriving after the selection changed is dropped.
     let second = Task {
-        await model.performMediaItemAction(.quickLook, forItemID: library.photo.id)
+        await model.performMediaItemAction(.revealInFinder, forItemID: library.photo.id)
     }
     await waitUntil { performer.startedCount == 2 }
     model.selectItem(library.video.id)

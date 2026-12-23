@@ -51,6 +51,10 @@ extension AppModel {
         ))
         showReadItems(loaded.items)
         updateSelection(from: previousOrder)
+        if loaded.snapshot.isEmpty {
+            // The large photo has left the window, and with it whatever handles G and Esc.
+            loupe = nil
+        }
     }
 
     /// Adds items just read from the catalog to the loaded ones, and drops
