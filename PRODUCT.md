@@ -90,7 +90,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - Grid showing photos and videos, thumbnail size slider, filmstrip
 - Sort by capture date, filename, date added, and stable random order with reshuffle
 - Loupe view: one photo large, with zoom, the filmstrip and the keywords panel, one key away from the grid
-- Quick Look, Reveal in Finder, remember last folder, selection and scroll position
+- Reveal in Finder (and Quick Look until there is Loupe view), remember last folder, selection and scroll position
 - Nested keywords with autocomplete; folder, photo and video color labels
 - Library menu with every indexing action, with shortcuts for the common ones
 - Selecting several items, keyboard shortcuts and batch labeling, all with undo
