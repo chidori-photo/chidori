@@ -191,6 +191,16 @@ func missingItemStandsForThePhotoItRemembers(kind: CatalogKind, reason: String) 
     #expect(missing.contentFingerprint == (try test.fingerprint("a")))
     #expect(missing.modifiedAt == (try test.replacedPhoto("a")).modifiedAt)
     #expect(missing.captureDate == (try test.replacedPhoto("a")).captureDate)
+    // The pixel size known here is that of the replacement.
+    #expect(missing.metadata == .photo(try PhotoMetadata(captureDate: missing.captureDate)))
+}
+
+@Test(arguments: CatalogKind.allCases)
+func missingItemThatRemembersNothingKeepsItsDetails(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let item = try test.save("A/IMG.jpg", "a")
+    try test.catalog.markMediaItemsMissing(ids: [item.id])
+    #expect(try test.item(item.id)?.metadata == item.metadata)
 }
 
 // MARK: - Adoption
