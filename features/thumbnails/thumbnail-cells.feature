@@ -23,6 +23,12 @@ Feature: Thumbnail cells
     And the state follows the name, and is cut off first if it is too long
 
   @ui
+  Scenario: Labels and states are easy to read
+    Given photos with a color label, and one that is missing
+    When I look at them in light or dark mode, with or without increased contrast
+    Then the text below their names has a contrast of at least 4.5 to 1
+
+  @ui
   Scenario: Cells never change their size
     Given photos with short and long names, in several scripts, with and without a label
     When they load, or turn out to be missing, unsupported or unavailable

@@ -24,13 +24,53 @@ import ChidoriServices
         colorLabel: .green
     )
     let nodes = FolderList(rows: [LibraryFolderRow(folder: folder, depth: 0)]).nodes
-    #expect(nodes.first?.detail == "Green label")
     #expect(nodes.first?.accessibilityLabel == "Photos, Indexed, Green label")
 
     var unlabeled = folder
     unlabeled.setColorLabel(nil)
     let unlabeledNodes = FolderList(rows: [LibraryFolderRow(folder: unlabeled, depth: 0)]).nodes
-    #expect(unlabeledNodes.first?.detail == nil)
+    #expect(unlabeledNodes.first?.accessibilityLabel == "Photos, Indexed")
+}
+
+/// The row of a folder in the tree.
+@MainActor
+private func folderRow(_ label: ChidoriDomain.Label?) throws -> OutlineRowCellView {
+    let folder = Folder(
+        id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed, colorLabel: label
+    )
+    let tree = OutlineTreeController<Int64>()
+    tree.setNodes(FolderList(rows: [LibraryFolderRow(folder: folder, depth: 0)]).nodes)
+    return try #require(tree.outlineView.view(atColumn: 0, row: 0, makeIfNecessary: true) as? OutlineRowCellView)
+}
+
+@MainActor
+@Test func aLabeledFolderHasADotInItsColorNextToTheName() throws {
+    /// The tints of the pictures that are shown, without the mark's.
+    func dots(_ row: OutlineRowCellView) -> [NSColor] {
+        row.subviews.compactMap { $0 as? NSImageView }.filter { !$0.isHidden }.compactMap(\.contentTintColor)
+    }
+    for label in ChidoriDomain.Label.allCases {
+        let row = try folderRow(label)
+        #expect(dots(row) == [label.nsColor], "\(label)")
+        #expect(row.detailText == ColorLabelText.name(for: label))
+        #expect(row.accessibilityLabel() == "Library, Indexed, \(ColorLabelText.labelText(for: label))")
+    }
+    let unlabeled = try folderRow(nil)
+    #expect(dots(unlabeled).isEmpty)
+    #expect(unlabeled.detailText == nil)
+}
+
+/// On the sidebar and on a selected row, whose colors come from macOS.
+@MainActor
+@Test func aFolderLabelIsEasyToRead() throws {
+    let row = try folderRow(.red)
+    let name = try #require(row.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue.hasPrefix("Red") })
+    let color = try #require(name.textColor)
+    for (appearance, whites) in [(NSAppearance.Name.aqua, [0.95, 0.90]), (.darkAqua, [0.15, 0.19])] {
+        for white in whites {
+            #expect(try contrast(of: color, onWhite: white, in: appearance) >= 4.5, "\(appearance.rawValue), \(white)")
+        }
+    }
 }
 
 @MainActor
@@ -119,7 +159,7 @@ private func indexedLibraryWithPhoto() async throws -> (
     #expect(model.folderRows.first?.folder.colorLabel == .red)
     #expect(model.folderContents?.folder.colorLabel == .red)
     #expect(try environment.catalogStore.folder(id: rootID)?.colorLabel == .red)
-    #expect(model.folderNodes.first?.detail == "Red label")
+    #expect(model.folderNodes.first?.accessibilityLabel.hasSuffix(", Red label") == true)
 
     await model.setSelectedItemLabel(.blue)
     #expect(model.labelError == nil)
