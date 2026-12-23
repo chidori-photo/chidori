@@ -380,6 +380,8 @@ Production catalog storage lives in `ChidoriPersistence/Catalog/CatalogDatabase.
 - `SystemBackupFileStore` uses C calls such as `openat` and `renameat` instead of `FileManager`. They work relative to a folder that is already open, a *file descriptor*, instead of a path. If the NAS disappears, the open folder still belongs to it and the call fails, while a path could suddenly lead to a folder on the Mac. `O_NOFOLLOW_ANY` refuses a path with a symlink in it, which could lead elsewhere. `defer { close(...) }` closes each descriptor when the function ends.
 - C functions report the reason of an error in the global `errno`. Read it right after the call, before anything else can change it.
 - `fcntl(file, F_NOCACHE, 1)` keeps data out of the Mac's file cache, but still answers from what is already in there. `msync` with `MS_INVALIDATE` drops that first, so reading a backup back really asks the NAS.
+- `clonefile` makes a copy that shares the original's blocks on the disk, in one step and without using space. `SystemICloudCopyStore` uses it, so iCloud never sees half a file. It only works within one volume.
+- `URL.resourceValues(forKeys:)` asks macOS about a file. For files in iCloud Drive that includes whether they are uploaded and why not. `FileManager.ubiquityIdentityToken` is nil when iCloud Drive is off.
 - `CatalogBackups` is an actor whose `backUp()` sets `isRunning` before its first `await`. Without it, a second backup could start while the first one waits.
 - `AppModel.backUpCatalog()` runs the backup in a `Task { }` of its own and awaits its `value`. SwiftUI cancels a `.task` when the window closes, but that doesn't cancel a task it only waits for. The model keeps the task, so that choosing another folder can wait for a running backup too.
 

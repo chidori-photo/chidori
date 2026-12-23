@@ -41,7 +41,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
 | `OrderingSessions` | The random order of the open view: starting, reshuffling, refreshing and canceling (decision [0019](decisions/0019-shuffle-strategies.md)). | M3 |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
-| `CatalogBackups` | Copies the catalog to the NAS once a day or on request, checks what arrived and keeps the five newest (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
+| `CatalogBackups` | Copies the catalog to the NAS once a day or on request, checks what arrived and keeps the five newest. Optionally puts the same copy into iCloud Drive (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
 | `Editing` | Crop, rotate and flip stored non-destructively | v0.4 |
 
 ### Domain — pure, no I/O
@@ -71,7 +71,8 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `VolumeConnection` | A volume's current mount and an uncached read of a known file, for the connection check (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeConnection` |
 | `CatalogCopier` | A checked copy of the open catalog in one file | GRDB + SQLite's backup function |
 | `BackupFileStore` | The temporary copy on the Mac and the files in the backup folder on the NAS | `SystemBackupFileStore` |
-| `CatalogBackupSettingsStore` | The backup folder, and when the last backup was made | `UserDefaults`, in the app target |
+| `ICloudCopyStore` | chidori's folder in iCloud Drive, and what macOS has uploaded from it | `SystemICloudCopyStore` |
+| `CatalogBackupSettingsStore` | The backup folder, whether iCloud copies are on, and when the last backup and iCloud copy were made | `UserDefaults`, in the app target |
 | `VolumeMonitor` | Mount, unmount and disconnect events for NAS volumes | `NSWorkspace` mount notifications |
 | `Clock` | Current time for date-added, cache access times and tests | System clock; fake clock in tests |
 
@@ -87,6 +88,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | Core Image | `Renderer` |
 | `SystemVolumeConnection` | `VolumeConnection` using the mount table and `F_NOCACHE` reads |
 | `SystemBackupFileStore` | `BackupFileStore`; each call checks that it reaches the NAS and not a folder left at its mount path |
+| `SystemICloudCopyStore` | `ICloudCopyStore`; the folder is an ordinary one on the Mac, which macOS uploads |
 | `NSWorkspace` mount events | `VolumeMonitor` |
 | In-memory fakes for tests | Every port, including a fake filesystem with crash injection and a fake clock |
 
@@ -211,7 +213,7 @@ System invariants span layers and are enforced by services, adapters and tests t
 | S3 | Disk changes are journaled: plan, journal, execute, commit; moves and renames stay on one volume; undo is planning the inverse (see D13–D14). | Planner/state-machine tests and fake-filesystem crash injection. |
 | S4 | The catalog is the source of truth for everything the user adds; the live catalog lives on the Mac's local SSD, never on the NAS; `CatalogWriter` is the single SQL writer. | Single write path, local-only storage rule and architecture tests. |
 | S5 | The UI never freezes on the NAS: no NAS or slow file I/O on the main thread; stalls and disconnects are detected and shown. | Main-actor/thread tests and fake slow/stalled filesystem tests. |
-| S6 | No cloud, account or network beyond the NAS; no offline browsing; catalog backups go to the NAS (which is itself backed up with rustic, decision [0005](decisions/0005-backup-destination.md)), run once a day, keep the five most recent versions (decision [0014](decisions/0014-backup-schedule-and-retention.md)), and a missed backup runs when the NAS is reachable again. | No cloud clients; network/storage boundary tests; backup/restore and retention tests. |
+| S6 | No cloud, account or network beyond the NAS, except for optional iCloud copies of the catalog backups, which macOS uploads; no offline browsing; catalog backups go to the NAS (which is itself backed up with rustic, decision [0005](decisions/0005-backup-destination.md)), run once a day, keep the five most recent versions (decision [0014](decisions/0014-backup-schedule-and-retention.md)), and a missed backup runs when the NAS is reachable again. | No cloud clients; network/storage boundary tests; backup/restore and retention tests. |
 | S7 | No rendered output files. | No image-rendering export path. |
 | S8 | Scope is fixed: macOS only, one user and one Mac, no camera tethering, no Lightroom Develop-style workspace or separate editing module. | Architecture/scope review; no feature outside the roadmap. |
 
@@ -242,6 +244,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Catalog | The local SQLite database on the Mac's SSD; the source of truth for everything the user adds. Never stored on the NAS. |
 | Catalog backup | A complete, checked copy of the catalog in the backup folder, named after its time and catalog number. |
 | Backup folder | An existing folder on the NAS that the user chose for catalog backups, outside the library and possibly on another share. chidori never creates it and only removes files there that it made. |
+| iCloud copy | A copy of the catalog like a catalog backup, but in the folder "Chidori Backups" in iCloud Drive. Off until the user turns it on. |
 | Release | A version of chidori installed with `just release`. Only a release opens the real catalog, thumbnail cache and settings (decision [0018](decisions/0018-versions-and-releases.md)). |
 | Development build | Any build that isn't a release, such as `just run`, the tests or a preview. It has its own catalog, thumbnail cache and settings, and says "Development build" in the window title. |
 | Catalog number | The number of the newest migration in a catalog, or of the newest one a version of chidori knows. Shown as "catalog v1". Independent of the version. |

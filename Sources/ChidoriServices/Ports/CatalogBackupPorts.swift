@@ -90,4 +90,7 @@ public protocol CatalogBackupSettingsStore: Sendable {
     func saveFolder(_ folder: FolderLocation)
     func loadHistory() -> CatalogBackupHistory
     func saveHistory(_ history: CatalogBackupHistory)
+    /// Whether copies go to iCloud Drive as well, and when that last happened.
+    func loadICloudCopies() -> ICloudCopyHistory
+    func saveICloudCopies(_ history: ICloudCopyHistory)
 }

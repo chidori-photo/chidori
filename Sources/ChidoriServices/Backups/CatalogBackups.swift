@@ -11,15 +11,48 @@ public struct CatalogBackupStatus: Equatable, Sendable {
     public var isOverdue: Bool
     /// Why the newest attempt failed, or nil if it worked or there was none.
     public var failure: CatalogBackupError?
+    public var iCloud: ICloudCopyStatus
 
     public init(
         folder: FolderLocation?,
         lastBackup: Date? = nil,
         isOverdue: Bool = false,
-        failure: CatalogBackupError? = nil
+        failure: CatalogBackupError? = nil,
+        iCloud: ICloudCopyStatus = ICloudCopyStatus()
     ) {
         self.folder = folder
         self.lastBackup = lastBackup
+        self.isOverdue = isOverdue
+        self.failure = failure
+        self.iCloud = iCloud
+    }
+}
+
+/// What the window shows about the copies in iCloud Drive.
+public struct ICloudCopyStatus: Equatable, Sendable {
+    public var isOn: Bool
+    public var lastCopy: Date?
+    /// How far the newest copy is, or nil if that isn't known.
+    public var upload: ICloudUpload?
+    /// When the newest copy was made that is uploaded.
+    public var lastUploaded: Date?
+    /// Whether copies or their uploads have been missing for several days.
+    public var isOverdue: Bool
+    /// Why the newest attempt failed, or nil if it worked or there was none.
+    public var failure: ICloudCopyError?
+
+    public init(
+        isOn: Bool = false,
+        lastCopy: Date? = nil,
+        upload: ICloudUpload? = nil,
+        lastUploaded: Date? = nil,
+        isOverdue: Bool = false,
+        failure: ICloudCopyError? = nil
+    ) {
+        self.isOn = isOn
+        self.lastCopy = lastCopy
+        self.upload = upload
+        self.lastUploaded = lastUploaded
         self.isOverdue = isOverdue
         self.failure = failure
     }
@@ -33,10 +66,13 @@ public enum BackupFolderError: Error, Equatable, Sendable {
     case insideLibrary
 }
 
-/// Backs up the catalog to a folder on the NAS that the user chose (decisions 0005
-/// and 0014).
+/// Backs up the catalog to a folder on the NAS that the user chose, and to iCloud
+/// Drive if that is on (decisions 0005 and 0014).
 ///
-/// A backup takes these steps, so that a file with the name of a backup is always
+/// Both places get the same copy if both are due, but neither waits for the other
+/// or fails because of it.
+///
+/// A backup on the NAS takes these steps, so that a file with the name of a backup is always
 /// a complete one, whatever goes wrong or whenever chidori quits:
 ///
 /// 1. Copy the catalog to a temporary file on the Mac and check the copy.
@@ -44,6 +80,8 @@ public enum BackupFolderError: Error, Equatable, Sendable {
 /// 3. Read it back from the NAS and compare checksums.
 /// 4. Rename it.
 /// 5. Remove backups that are no longer among the newest five.
+///
+/// The copy in iCloud Drive needs no steps 2 to 4, because it appears in one step.
 ///
 /// Nothing here runs on the main actor, and nothing waits for a blocked NAS call
 /// longer than `NASReader` allows. The file is sent in parts, so that this time
@@ -56,6 +94,7 @@ public actor CatalogBackups {
     private let store: any CatalogStore
     private let copier: any CatalogCopier
     private let files: any BackupFileStore
+    private let iCloudStore: any ICloudCopyStore
     private let connection: any VolumeConnection
     private let settings: any CatalogBackupSettingsStore
     private let clock: any CatalogClock
@@ -67,8 +106,21 @@ public actor CatalogBackups {
         maxReads: 1, maxThreads: 1, qualityOfService: .utility, afterTimeLimit: { _ in }
     )
 
+    /// iCloud Drive is on the Mac, but macOS can hold up calls there while it talks
+    /// to iCloud. So these have a time limit too.
+    private let iCloudReader = NASReader(maxReads: 1, maxThreads: 4, qualityOfService: .utility)
+
     private var isRunning = false
     private var failure: (error: CatalogBackupError, at: Date)?
+    private var iCloudFailure: (error: ICloudCopyError, at: Date)?
+    /// Why the folder in iCloud Drive couldn't be looked at last time.
+    private var iCloudAccessError: ICloudCopyError?
+    private var newestICloudCopy: (time: Date, upload: ICloudUpload)?
+    /// The copy on the Mac that the running backup uses for both places, or why
+    /// there is none. Nil until the first of them needs it.
+    private var prepared: Result<PreparedCopy, CatalogBackupError>?
+    /// Where that copy is.
+    private var temporaryFolder: String?
     /// The newest backup seen in the folder since launch, for the connection check.
     private var knownBackup: CatalogBackupName?
 
@@ -78,6 +130,7 @@ public actor CatalogBackups {
         store: any CatalogStore,
         copier: any CatalogCopier,
         files: any BackupFileStore,
+        iCloud: any ICloudCopyStore,
         connection: any VolumeConnection,
         settings: any CatalogBackupSettingsStore,
         clock: any CatalogClock,
@@ -87,6 +140,7 @@ public actor CatalogBackups {
         self.store = store
         self.copier = copier
         self.files = files
+        iCloudStore = iCloud
         self.connection = connection
         self.settings = settings
         self.clock = clock
@@ -98,13 +152,16 @@ public actor CatalogBackups {
         Date(timeIntervalSince1970: Double(clock.nowMilliseconds()) / 1_000)
     }
 
+    /// What is known now. It never waits for the NAS or iCloud; ask
+    /// `refreshICloudUploads()` first for the newest state there.
     public func status() -> CatalogBackupStatus {
         let known = settings.loadHistory()
         return CatalogBackupStatus(
             folder: settings.loadFolder(),
             lastBackup: known.lastBackup,
             isOverdue: known.isOverdue(at: now),
-            failure: failure?.error
+            failure: failure?.error,
+            iCloud: iCloudStatus()
         )
     }
 
@@ -127,27 +184,60 @@ public actor CatalogBackups {
         settings.saveHistory(CatalogBackupHistory(folderChosen: now))
     }
 
-    /// Whether it is time for the daily backup. Ask every few minutes: that way a
-    /// missed one is made soon after the NAS is back.
-    public func isBackupDue() -> Bool {
-        settings.loadFolder() != nil
-            && !isWaitingToRetry(at: now)
-            && readLibrary() != nil
-            && settings.loadHistory().isDue(at: now)
+    /// Turns the copies in iCloud Drive on or off. The first one is then due at
+    /// once. Copies that are already there stay when this is turned off.
+    public func setCopiesToICloud(_ isOn: Bool) {
+        guard isOn != settings.loadICloudCopies().isOn else {
+            return
+        }
+        iCloudFailure = nil
+        iCloudAccessError = nil
+        newestICloudCopy = nil
+        settings.saveICloudCopies(ICloudCopyHistory(turnedOn: isOn ? now : nil))
     }
 
-    /// Makes a backup, unless one is already being made, or there is no library or
-    /// backup folder yet. `status()` tells what went wrong.
-    /// - Returns: Whether the folder that is chosen now has a new backup.
+    /// Whether it is time for the daily backup in one of the places. Ask every few
+    /// minutes: that way a missed one is made soon after the NAS is back.
+    public func isBackupDue() -> Bool {
+        let mayUseFolder = settings.loadFolder() != nil && !isWaitingToRetry(at: now)
+        let mayUseICloud = settings.loadICloudCopies().isOn && !isWaitingToRetryICloud(at: now)
+        guard mayUseFolder || mayUseICloud, readLibrary() != nil else {
+            return false
+        }
+        return mayUseFolder && settings.loadHistory().isDue(at: now)
+            || mayUseICloud && settings.loadICloudCopies().isDue(at: now)
+    }
+
+    /// Makes a backup in the backup folder and in iCloud Drive, as far as they are
+    /// chosen, unless one is already being made or there is no library yet.
+    /// `status()` tells what went wrong.
+    /// - Parameter onlyWhereDue: Leaves out a place that already has the daily one.
+    /// - Returns: Whether every place it was meant for has a new backup and is
+    ///   still chosen.
     @discardableResult
-    public func backUp() async -> Bool {
+    public func backUp(onlyWhereDue: Bool = false) async -> Bool {
+        let iCloud = settings.loadICloudCopies()
+        let folder = settings.loadFolder().flatMap { folder in
+            let isDue = settings.loadHistory().isDue(at: now) && !isWaitingToRetry(at: now)
+            return onlyWhereDue && !isDue ? nil : folder
+        }
+        let toICloud = iCloud.isOn
+            && (!onlyWhereDue || iCloud.isDue(at: now) && !isWaitingToRetryICloud(at: now))
         // Set before the first `await`. An actor runs other calls while one of
         // them is suspended, so a second backup could start there.
-        guard !isRunning, let folder = settings.loadFolder(), let library = readLibrary() else {
+        guard !isRunning, folder != nil || toICloud, let library = readLibrary() else {
             return false
         }
         isRunning = true
         defer { isRunning = false }
+        // The NAS first, so that nothing about iCloud can hold it up.
+        let isInFolder = if let folder { await backUp(library, to: folder) } else { true }
+        let isInICloud = toICloud ? await copyToICloud() : true
+        await removePreparedCopy()
+        return isInICloud && isInFolder
+    }
+
+    private func backUp(_ library: Library, to folder: FolderLocation) async -> Bool {
         let result: Result<Date, CatalogBackupError>
         do {
             result = .success(try await makeBackup(of: library, in: folder))
@@ -239,37 +329,23 @@ public actor CatalogBackups {
             let backups = existing.compactMap(CatalogBackupName.init(fileName:))
             knownBackup = backups.max { $0.time < $1.time }
 
-            let folder = try await onMac { try $0.makeTemporaryFolder() }
-            // `Result` has no initializer for async work, so this keeps the
-            // outcome until the temporary folder is gone.
-            let outcome: Result<Date, any Error>
-            do {
-                outcome = .success(try await send(from: folder, to: target, besides: backups))
-            } catch {
-                outcome = .failure(error)
-            }
-            try? await onMac { try $0.removeTemporaryFolder(atPath: folder) }
-            return try outcome.get()
+            return try await send(preparedCopy(), to: target, besides: backups)
         } catch {
             throw await reason(for: error, volume: volume, folder: target, library: library)
         }
     }
 
     private func send(
-        from temporaryFolder: String,
+        _ copy: PreparedCopy,
         to folder: MountedBackupFolder,
         besides backups: [CatalogBackupName]
     ) async throws -> Date {
-        let copy = temporaryFolder + "/catalog.sqlite"
-        let copier = self.copier
-        let time = now
-        let number = try await mac.read { try copier.copyCatalog(toFileAtPath: copy) }
-        let name = CatalogBackupName(time: time, catalogNumber: number, notUsedIn: backups)
+        let name = CatalogBackupName(time: copy.time, catalogNumber: copy.catalogNumber, notUsedIn: backups)
         let unfinished = name.unfinishedFileName(id: UUID())
         do {
             let sent = try await checksum { offset, count in
                 let part = try await self.onMac {
-                    try $0.readTemporaryFile(atPath: copy, from: offset, count: count)
+                    try $0.readTemporaryFile(atPath: copy.path, from: offset, count: count)
                 }
                 if !part.isEmpty {
                     try await self.nas { try $0.write(part, to: unfinished, at: offset, in: folder) }
@@ -293,7 +369,7 @@ public actor CatalogBackups {
             // The new backup is complete either way, and the next one tries again.
             try? await nas { try $0.remove(old.fileName, in: folder) }
         }
-        return time
+        return copy.time
     }
 
     /// The SHA-256 checksum of a file that is read part by part until its end.
@@ -371,6 +447,168 @@ public actor CatalogBackups {
         let connection = self.connection
         let path = VolumeMountPath.absolutePath(mountPath: mount.path, relative: file)
         return (try? await reader.read { connection.readFirstBytes(atPath: path) }) ?? .failed
+    }
+
+    // MARK: - The copy on the Mac
+
+    private struct PreparedCopy {
+        let path: String
+        let time: Date
+        let catalogNumber: Int
+    }
+
+    /// Copies the catalog to a temporary file and checks it, once per backup.
+    private func preparedCopy() async throws -> PreparedCopy {
+        if let prepared {
+            return try prepared.get()
+        }
+        do {
+            let folder = try await onMac { try $0.makeTemporaryFolder() }
+            temporaryFolder = folder
+            let path = folder + "/catalog.sqlite"
+            let copier = self.copier
+            let time = now
+            let number = try await mac.read { try copier.copyCatalog(toFileAtPath: path) }
+            let copy = PreparedCopy(path: path, time: time, catalogNumber: number)
+            prepared = .success(copy)
+            return copy
+        } catch {
+            let error = error as? CatalogBackupError ?? .catalogNotCopied
+            prepared = .failure(error)
+            throw error
+        }
+    }
+
+    private func removePreparedCopy() async {
+        prepared = nil
+        guard let folder = temporaryFolder else {
+            return
+        }
+        temporaryFolder = nil
+        try? await onMac { try $0.removeTemporaryFolder(atPath: folder) }
+    }
+
+    // MARK: - iCloud Drive
+
+    private func copyToICloud() async -> Bool {
+        let result: Result<Date, ICloudCopyError>
+        do {
+            result = .success(try await makeICloudCopy())
+        } catch let error as CatalogBackupError {
+            result = .failure(error == .macFull ? .macFull : .catalog(error))
+        } catch {
+            result = .failure(error as? ICloudCopyError ?? .failed)
+        }
+        // The user may have turned this off meanwhile.
+        var history = settings.loadICloudCopies()
+        guard history.isOn else {
+            return false
+        }
+        switch result {
+        case .success(let time):
+            history.add(copyFrom: time)
+            settings.saveICloudCopies(history)
+            iCloudFailure = nil
+            iCloudAccessError = nil
+            newestICloudCopy = (time, .waiting)
+            return true
+        case .failure(let error):
+            iCloudFailure = (error, now)
+            return false
+        }
+    }
+
+    /// Returns when the copy was made.
+    private func makeICloudCopy() async throws -> Date {
+        let existing = Self.copies(among: try await iCloud { try $0.files() })
+        let backups = existing.map(\.name)
+        let copy = try await preparedCopy()
+        let name = CatalogBackupName(time: copy.time, catalogNumber: copy.catalogNumber, notUsedIn: backups)
+        try await iCloud { try $0.add(fileAtPath: copy.path, as: name.fileName) }
+        // While uploads fail, new copies must not push out the last one that is
+        // really in iCloud.
+        let uploaded = existing.filter { $0.upload == .done && $0.name.time <= now }.map(\.name).max { $0.time < $1.time }
+        for old in CatalogBackupName.outdated(among: backups, after: name) where old != uploaded {
+            // The next copy tries again.
+            try? await iCloud { try $0.remove(old.fileName) }
+        }
+        return copy.time
+    }
+
+    private func isWaitingToRetryICloud(at now: Date) -> Bool {
+        // Without iCloud Drive, an attempt ends before anything is copied.
+        guard let iCloudFailure, iCloudFailure.error != .unavailable else {
+            return false
+        }
+        return (0..<Self.retryDelay).contains(now.timeIntervalSince(iCloudFailure.at))
+    }
+
+    private static func copies(among files: [ICloudFile]) -> [(name: CatalogBackupName, upload: ICloudUpload)] {
+        files.compactMap { file in
+            CatalogBackupName(fileName: file.name).map { ($0, file.upload) }
+        }
+    }
+
+    /// Asks macOS what it has uploaded. The answer is remembered for later, when
+    /// iCloud Drive may be off.
+    ///
+    /// If macOS doesn't answer in time, nothing changes. Should that last, the
+    /// copies are overdue at some point.
+    public func refreshICloudUploads() async {
+        guard settings.loadICloudCopies().isOn else {
+            return
+        }
+        let files: [ICloudFile]
+        do {
+            files = try await iCloud { try $0.files() }
+        } catch {
+            if let error = error as? ICloudCopyError {
+                iCloudAccessError = error
+            }
+            return
+        }
+        iCloudAccessError = nil
+        // Loaded only now, because the user may have turned this off meanwhile. Then
+        // `update` changes nothing.
+        var history = settings.loadICloudCopies()
+        // Later ones were made before the clock was set back.
+        let copies = Self.copies(among: files).filter { $0.name.time <= now }
+        newestICloudCopy = copies.max { $0.name.time < $1.name.time }.map { ($0.name.time, $0.upload) }
+        history.update(
+            uploaded: copies.filter { $0.upload == .done }.map(\.name.time),
+            waiting: copies.filter { $0.upload != .done }.map(\.name.time),
+            at: now
+        )
+        settings.saveICloudCopies(history)
+    }
+
+    private func iCloudStatus() -> ICloudCopyStatus {
+        let history = settings.loadICloudCopies()
+        guard history.isOn else {
+            return ICloudCopyStatus()
+        }
+        // If the user removed the last copy, the state of an older one would be
+        // shown next to its time.
+        let upload = newestICloudCopy.flatMap { newest in
+            history.lastCopy.flatMap { newest.time >= $0.addingTimeInterval(-1) ? newest.upload : nil }
+        }
+        return ICloudCopyStatus(
+            isOn: true,
+            lastCopy: history.lastCopy,
+            upload: upload,
+            lastUploaded: history.lastUploaded,
+            isOverdue: history.isOverdue(at: now),
+            failure: iCloudAccessError ?? iCloudFailure?.error
+        )
+    }
+
+    // MARK: - Threads for blocking calls
+
+    private func iCloud<Value: Sendable>(
+        _ work: @escaping @Sendable (any ICloudCopyStore) throws -> Value
+    ) async throws -> Value {
+        let store = iCloudStore
+        return try await iCloudReader.read { try work(store) }
     }
 
     private func nas<Value: Sendable>(

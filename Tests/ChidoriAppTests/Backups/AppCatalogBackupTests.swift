@@ -96,6 +96,15 @@ private struct TemporaryVolume: VolumeConnection {
     func readFirstBytes(atPath path: String) -> UncachedReadResult { .succeeded }
 }
 
+private final class ICloudAccount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var signedIn = true
+    var isSignedIn: Bool {
+        get { lock.withLock { signedIn } }
+        set { lock.withLock { signedIn = newValue } }
+    }
+}
+
 /// A model that backs up a real catalog to a temporary folder.
 @MainActor
 private struct BackupApp {
@@ -105,6 +114,7 @@ private struct BackupApp {
     let picker: FakeFolderPicker
     let settings = EphemeralCatalogBackupSettingsStore()
     let clock = FakeClock(value: 1_800_000_000_000)
+    let iCloud = ICloudAccount()
 
     /// The picker returns `picking` when a backup folder is chosen.
     init(hasFolder: Bool = true, picking path: String? = nil) throws {
@@ -112,7 +122,7 @@ private struct BackupApp {
         files = ObservedBackupFiles(temporaryDirectory: directory)
         picker = FakeFolderPicker()
         picker.backupFolder = path.map { URL(fileURLWithPath: $0, isDirectory: true) }
-        for name in ["backups/nested", "other"] {
+        for name in ["backups/nested", "other", "icloud"] {
             try FileManager.default.createDirectory(
                 at: directory.appendingPathComponent(name), withIntermediateDirectories: true
             )
@@ -141,6 +151,9 @@ private struct BackupApp {
             store: environment.catalogStore,
             copier: try #require(environment.catalogStore as? any CatalogCopier),
             files: files,
+            iCloud: SystemICloudCopyStore(
+                drive: directory.appendingPathComponent("icloud"), isSignedIn: { [iCloud] in iCloud.isSignedIn }
+            ),
             connection: TemporaryVolume(url: directory),
             settings: settings,
             clock: clock,
@@ -584,4 +597,95 @@ private func backupFolder() throws -> FolderLocation {
     #expect(try reopened.loadFolder() == backupFolder())
     #expect(reopened.loadFolder()?.relativePath.displayPath == "some/Folder")
     #expect(reopened.loadHistory() == history)
+}
+
+// MARK: - iCloud Drive
+
+private let iCloudFolder = "icloud/\(SystemICloudCopyStore.folderName)"
+
+@MainActor
+@Test func turningOnICloudMakesTheFirstCopyAtOnce() async throws {
+    let app = try BackupApp()
+    defer { app.remove() }
+    let model = app.model
+    await model.start()
+    await model.backUpCatalog()
+
+    await model.setCopiesBackupsToICloud(true)
+
+    #expect(app.backupCount(in: iCloudFolder) == 1)
+    // The NAS already has today's backup.
+    #expect(app.backupCount() == 1)
+    #expect(model.catalogBackupStatus?.iCloud.isOn == true)
+    #expect(model.catalogBackupNotice == nil)
+    #expect(await model.backUpCatalogNow() == "The catalog is backed up.")
+    #expect(app.backupCount(in: iCloudFolder) == 2)
+    #expect(app.backupCount() == 2)
+
+    await model.setCopiesBackupsToICloud(false)
+    #expect(model.catalogBackupStatus?.iCloud == ICloudCopyStatus())
+    #expect(app.backupCount(in: iCloudFolder) == 2)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func settingsOfferICloudDriveAndSayWhenItIsOff() async throws {
+    let app = try BackupApp()
+    defer { app.remove() }
+    let model = app.model
+    await model.start()
+    await model.refreshCatalogBackupStatus()
+    let window = OffscreenWindow(BackupSettings(model: model))
+    defer { window.close() }
+    #expect(window.spokenNames(.checkBox) == ["Also copy to iCloud Drive"])
+
+    app.iCloud.isSignedIn = false
+    let failure = await model.setCopiesBackupsToICloud(true)
+
+    let reason = "The catalog couldn't be copied to iCloud Drive. iCloud Drive is off on this Mac. Turn it on in System Settings, or turn off the copies in chidori's Settings."
+    try #require(model.catalogBackupNotice == reason)
+    #expect(failure == reason)
+    await waitUntil { window.spokenNames(.staticText).contains(reason) }
+    #expect(app.backupCount() == 1)
+    #expect(await model.backUpCatalogNow() == reason)
+}
+
+@Test func iCloudIsReportedNextToTheNAS() throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    func notice(_ iCloud: ICloudCopyStatus, folder: FolderLocation?, failure: CatalogBackupError? = nil) -> String? {
+        CatalogBackupText.notice(
+            CatalogBackupStatus(folder: folder, lastBackup: now, failure: failure, iCloud: iCloud)
+        )
+    }
+    let folder = try backupFolder()
+    // A Mac that is offline for a while is normal.
+    #expect(notice(ICloudCopyStatus(isOn: true, lastCopy: now, upload: .waiting), folder: folder) == nil)
+    #expect(notice(ICloudCopyStatus(isOn: true, lastCopy: now, upload: .iCloudFull), folder: folder)?
+        .contains("your iCloud storage is full") == true)
+    #expect(notice(ICloudCopyStatus(isOn: true, lastCopy: now, upload: .waiting, isOverdue: true), folder: folder)
+        == "No copy of your catalog has been uploaded to iCloud yet. Check in Finder whether iCloud Drive is up to date.")
+    // One place never hides the other.
+    let both = try #require(notice(ICloudCopyStatus(isOn: true, failure: .noPermission), folder: folder, failure: .nasFull))
+    #expect(both.contains("enough space on the NAS") && both.contains("couldn't be copied to iCloud Drive"))
+    // Without a folder on the NAS, the labels aren't without any backup.
+    #expect(notice(ICloudCopyStatus(isOn: true, lastCopy: now, upload: .done), folder: nil)
+        == "Your labels are only copied to iCloud Drive. Choose a folder on the NAS for the backups too.")
+}
+
+@Test func theICloudCopiesAreRememberedInTheSettings() throws {
+    let defaults = try #require(MemoryDefaults(suiteName: nil))
+    let store = UserDefaultsCatalogBackupSettingsStore(defaults: defaults)
+    #expect(!store.loadICloudCopies().isOn)
+    let history = ICloudCopyHistory(
+        turnedOn: Date(timeIntervalSince1970: 1_700_000_000),
+        lastCopy: Date(timeIntervalSince1970: 1_800_000_000),
+        lastUploaded: Date(timeIntervalSince1970: 1_790_000_000),
+        waitingSince: Date(timeIntervalSince1970: 1_795_000_000)
+    )
+
+    store.saveICloudCopies(history)
+    #expect(UserDefaultsCatalogBackupSettingsStore(defaults: defaults).loadICloudCopies() == history)
+
+    store.saveICloudCopies(ICloudCopyHistory())
+    #expect(!store.loadICloudCopies().isOn)
 }
