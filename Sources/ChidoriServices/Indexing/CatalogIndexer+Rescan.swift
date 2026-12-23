@@ -531,12 +531,6 @@ extension CatalogIndexer {
         var destinationFolderByProvisionalKey: [String: Int64] = [:]
         /// Folder of an adopted missing item.
         var originalFolderByItemID: [Int64: Int64] = [:]
-        /// Provisional item IDs adopted or swapped in this match.
-        var matchedProvisionalIDs: Set<Int64> = []
-        /// Swapped labeled items and the folder they left.
-        var swappedOldFolders: [Int64] = []
-        /// Missing candidates whose earlier fingerprint was moved back to own.
-        var movedFromReplacedIDs: Set<Int64> = []
     }
 
     private func rescanFolderContents(
@@ -823,13 +817,6 @@ extension CatalogIndexer {
                 }
                 if let resolved, changed || resolved.kind != .unsupported {
                     let newFingerprint = diskFingerprints[key]
-                    let replaced = Self.replacedFingerprintForUpdate(
-                        existing: existing,
-                        kind: resolved.kind,
-                        newCaptureDate: Self.captureDate(of: resolved.metadata),
-                        ownFingerprint: newFingerprint ?? (changed ? nil : existing.contentFingerprint),
-                        unchangedFile: !changed
-                    )
                     drafts.append(try MediaItemDraft(
                         volumeID: volume.id,
                         folderID: folder.id,
@@ -842,8 +829,7 @@ extension CatalogIndexer {
                         contentFingerprint: newFingerprint,
                         isProvisional: existing.isProvisional
                             && (newFingerprint == nil || policy == .scheduled),
-                        otherName: disk.otherName,
-                        replacedFingerprint: replaced
+                        otherName: disk.otherName
                     ))
                     let restoredSameProvisional = policy == .scheduled
                         && existing.isProvisional && existing.isMissing
@@ -868,14 +854,7 @@ extension CatalogIndexer {
                     } else {
                         savedFingerprint = nil
                     }
-                    let replaced = Self.replacedFingerprintForUpdate(
-                        existing: existing,
-                        kind: existing.kind,
-                        newCaptureDate: existing.captureDate,
-                        ownFingerprint: savedFingerprint,
-                        unchangedFile: true
-                    )
-                    if isRenamed || clearsProvisional || replaced != existing.replacedFingerprint
+                    if isRenamed || clearsProvisional
                         || (fingerprint != nil && !savedFingerprintKeys.contains(key)) {
                         if existing.isProvisional, policy == .scheduled {
                             // Stay provisional until whole-library matching has
@@ -891,16 +870,14 @@ extension CatalogIndexer {
                                 dateAdded: existing.dateAdded,
                                 contentFingerprint: savedFingerprint,
                                 isProvisional: true,
-                                otherName: disk.otherName,
-                                replacedFingerprint: replaced
+                                otherName: disk.otherName
                             ))
                         } else {
                             drafts.append(try MediaItemDraft(
                                 unchanged: existing,
                                 path: disk.path,
                                 otherName: disk.otherName,
-                                contentFingerprint: savedFingerprint,
-                                replacedFingerprint: replaced
+                                contentFingerprint: savedFingerprint
                             ))
                         }
                     }
@@ -933,10 +910,9 @@ extension CatalogIndexer {
                     modifiedAt: disk.modifiedAt,
                     dateAdded: dateAdded,
                     contentFingerprint: diskFingerprints[key],
-                    // Every new non-empty item stays provisional until
-                    // whole-library matching has compared it. Empty files
-                    // are never provisional.
-                    isProvisional: disk.fileSize > 0,
+                    // Every new item stays provisional until whole-library
+                    // matching has compared it.
+                    isProvisional: true,
                     otherName: disk.otherName
                 ))
                 added += 1
@@ -973,47 +949,6 @@ extension CatalogIndexer {
             addedKeys: addedKeys,
             newlyMissingIDs: newlyMissingIDs
         )
-    }
-
-    /// The capture date stored in technical metadata, or nil when unavailable.
-    static func captureDate(of metadata: TechnicalMetadata) -> Int64? {
-        switch metadata {
-        case .photo(let photo): return photo.captureDate
-        case .video(let video): return video.captureDate
-        case .unsupported: return nil
-        }
-    }
-
-    /// Decides whether an updated item remembers its earlier fingerprint.
-    ///
-    /// A labeled item whose file changed to another capture date may be a
-    /// different photo under a repeated camera name, so the earlier
-    /// fingerprint is kept. Its first earlier fingerprint stays through
-    /// several replacements. When the item's own file has that fingerprint
-    /// again, the memory is forgotten (decision 0017).
-    static func replacedFingerprintForUpdate(
-        existing: MediaItem,
-        kind: MediaKind,
-        newCaptureDate: Int64?,
-        ownFingerprint: ContentFingerprint?,
-        unchangedFile: Bool
-    ) -> ContentFingerprint? {
-        var replaced = existing.replacedFingerprint
-        if !unchangedFile,
-           !existing.isMissing,
-           existing.colorLabel != nil,
-           existing.kind == kind,
-           let oldCapture = existing.captureDate,
-           let newCapture = newCaptureDate,
-           oldCapture != newCapture,
-           let oldFingerprint = existing.contentFingerprint,
-           replaced == nil {
-            replaced = oldFingerprint
-        }
-        if let replaced, let ownFingerprint, ownFingerprint == replaced {
-            return nil
-        }
-        return replaced
     }
 
     /// Writes fingerprints for items whose file didn't change in one batch.

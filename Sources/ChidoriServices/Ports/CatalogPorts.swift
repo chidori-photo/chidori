@@ -95,7 +95,7 @@ public extension CatalogStore {
     func mediaItems(withReplacedFingerprint fingerprint: ContentFingerprint) throws -> [MediaItem] {
         try folders()
             .flatMap { try mediaItems(inFolder: $0.id) }
-            .filter { $0.replacedFingerprint == fingerprint }
+            .filter { $0.replacedPhoto?.fingerprint == fingerprint }
             .sorted { $0.id < $1.id }
     }
 
@@ -333,7 +333,9 @@ public protocol CatalogWriter: Sendable {
     /// paths, which take over the draft's spelling. `KnownFile.owner` decides
     /// which item a file belongs to: a missing item comes back only for the same
     /// file, and then the present item that took its place becomes missing. One
-    /// batch must not spell the same path in two ways.
+    /// batch must not spell the same path in two ways. Color labels stay, and the
+    /// catalog decides itself which replaced photo a labeled item remembers
+    /// (`MediaItem.replacedPhoto(after:)`).
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws
     /// Marks existing items missing in one transaction and forgets their second
     /// names; unknown IDs fail.
@@ -342,6 +344,11 @@ public protocol CatalogWriter: Sendable {
     func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem
     /// Atomically marks IDs missing, removes matched provisional items and
     /// adopts missing items at their new paths, all or nothing.
+    ///
+    /// Color labels come from the catalog, never from the given items. If those
+    /// of the two items can't be merged (`MediaItem.canTakeOverLabel(of:)`), or
+    /// the provisional item no longer has the given file, both stay as they are,
+    /// and the result leaves that adoption out.
     func applyRenameMoveAdoptions(
         markingMissingIDs: [Int64],
         adoptions: [RenameMoveAdoption]
@@ -350,8 +357,13 @@ public protocol CatalogWriter: Sendable {
     /// when a replacement photo under the same name was matched with the old
     /// photo's earlier fingerprint. The labeled item takes the provisional
     /// item's place, keeping its ID, label and date added. The provisional
-    /// item takes the replacement's place and stays provisional.
-    func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws
+    /// item takes the replacement's place and stays provisional. A label it has
+    /// for the old photo stays with the old photo (`MediaItem.labelAfterSwap`).
+    ///
+    /// Returns false without changing anything if the two don't fit
+    /// (`MediaItem.canSwapPlaces(with:)`), for example because the user changed a
+    /// label after the caller found the match.
+    func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws -> Bool
     /// Transitions a folder to `stale` through the legal state table.
     func markFolderStale(folderID: Int64) throws -> Folder
     /// Sets or clears a folder's color label.

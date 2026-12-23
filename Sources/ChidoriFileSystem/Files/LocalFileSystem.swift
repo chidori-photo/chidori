@@ -139,9 +139,14 @@ public struct LocalFileSystem: FileSystem, Sendable {
         case S_IFLNK: kind = .symlink
         default: kind = .other
         }
-        let seconds = Int64(info.st_mtimespec.tv_sec)
-        let nanoseconds = Int64(info.st_mtimespec.tv_nsec)
-        let modifiedAt = seconds * 1_000 + nanoseconds / 1_000_000
+        // Listings get their times from Foundation. The same steps give the same
+        // time here: a `Date` counts seconds since 2001 as a `Double`, and
+        // `epochMilliseconds` rounds it.
+        let time = info.st_mtimespec
+        let modifiedAt = Self.epochMilliseconds(from: Date(
+            timeIntervalSinceReferenceDate: Double(time.tv_sec) - Date.timeIntervalBetween1970AndReferenceDate
+                + 1.0e-9 * Double(time.tv_nsec)
+        ))
         let name = String(path.split(separator: "/").last ?? "")
         return FileEntry(
             name: name,

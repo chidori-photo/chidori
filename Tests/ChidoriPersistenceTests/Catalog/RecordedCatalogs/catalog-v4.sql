@@ -85,9 +85,13 @@ CREATE TABLE media_items (
     color_label TEXT CHECK (
     color_label IS NULL
     OR color_label IN ('red', 'yellow', 'green', 'blue', 'purple')
-), replaced_size INTEGER
-    CHECK (replaced_size IS NULL OR replaced_size >= 0), replaced_hash BLOB
-    CHECK (replaced_hash IS NULL OR length(replaced_hash) = 32),
+), replaced_size INTEGER, replaced_hash BLOB, replaced_modified_at INTEGER, replaced_capture_date INTEGER CHECK (
+    (replaced_size IS NULL AND replaced_hash IS NULL
+        AND replaced_modified_at IS NULL AND replaced_capture_date IS NULL)
+    OR (replaced_size IS NOT NULL AND replaced_size >= 0
+        AND replaced_hash IS NOT NULL AND length(replaced_hash) = 32
+        AND replaced_modified_at IS NOT NULL AND replaced_capture_date IS NOT NULL)
+),
     CHECK (kind <> 'photo' OR (duration_ms IS NULL AND codec IS NULL)),
     CHECK (kind <> 'video' OR orientation IS NULL),
     CHECK (kind <> 'unsupported' OR (
@@ -145,20 +149,6 @@ CREATE INDEX idx_media_items_replaced
 
 CREATE INDEX idx_media_items_provisional
     ON media_items (file_size) WHERE is_provisional = 1;
-
-CREATE TRIGGER media_items_replaced_pair_insert
-    BEFORE INSERT ON media_items
-    WHEN (NEW.replaced_size IS NULL) <> (NEW.replaced_hash IS NULL)
-    BEGIN
-        SELECT RAISE(ABORT, 'replaced fingerprint needs size and hash together');
-    END;
-
-CREATE TRIGGER media_items_replaced_pair_update
-    BEFORE UPDATE OF replaced_size, replaced_hash ON media_items
-    WHEN (NEW.replaced_size IS NULL) <> (NEW.replaced_hash IS NULL)
-    BEGIN
-        SELECT RAISE(ABORT, 'replaced fingerprint needs size and hash together');
-    END;
 
 INSERT INTO grdb_migrations (identifier) VALUES ('v1_chosen_folders');
 

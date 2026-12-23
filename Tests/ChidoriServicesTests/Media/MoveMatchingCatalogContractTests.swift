@@ -5,141 +5,312 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriPersistence
 
-private func makeMatchDraft(
-    root: RootFolder,
-    folderID: Int64? = nil,
-    path: String,
-    dateAdded: Int64 = 5_000,
-    fileSize: Int64 = 100,
-    captureDate: Int64 = 100,
-    fingerprint: ContentFingerprint? = nil,
-    replacedFingerprint: ContentFingerprint? = nil,
-    isProvisional: Bool = false
-) throws -> MediaItemDraft {
-    try MediaItemDraft(
-        volumeID: root.volumeID,
-        folderID: folderID ?? root.id,
-        kind: .photo,
-        path: try RelativePath(path),
-        metadata: .photo(try PhotoMetadata(captureDate: captureDate, width: 10, height: 10)),
-        fileSize: fileSize,
-        modifiedAt: 1_000,
-        dateAdded: dateAdded,
-        contentFingerprint: fingerprint,
-        isProvisional: isProvisional,
-        replacedFingerprint: replacedFingerprint
-    )
-}
+/// Two folders, and photos whose size, time and capture date follow from their
+/// content: photo "a" is the same file everywhere.
+private struct MatchCatalog {
+    let catalog: any CatalogStore & CatalogWriter
+    let root: RootFolder
+    let folders: [String: Folder]
 
-private func assertMoveMatchingQueriesContract(
-    _ catalog: any CatalogStore & CatalogWriter
-) throws {
-    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let root = try catalog.addRootFolder(
-        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
-    )
-    let fpOld = try ContentFingerprint(fileSize: 100, sha256: String(repeating: "a", count: 64))
-    let fpNew = try ContentFingerprint(fileSize: 100, sha256: String(repeating: "b", count: 64))
-    try catalog.upsertMediaItems([
-        try makeMatchDraft(root: root, path: "Library/a.jpg", fingerprint: fpNew,
-                           replacedFingerprint: fpOld),
-        try makeMatchDraft(root: root, path: "Library/b.jpg", fingerprint: fpOld,
-                           isProvisional: true),
-        try makeMatchDraft(root: root, path: "Library/c.jpg", fileSize: 200,
-                           fingerprint: try ContentFingerprint(fileSize: 200,
-                               sha256: String(repeating: "c", count: 64))),
-    ])
-    let all = try catalog.mediaItems(inFolder: root.id)
-    let byPath = Dictionary(uniqueKeysWithValues: all.map { ($0.path.displayPath, $0) })
-
-    #expect(Set(try catalog.mediaItems(fileSize: 100).map(\.id)) == Set([
-        try #require(byPath["Library/a.jpg"]).id,
-        try #require(byPath["Library/b.jpg"]).id,
-    ]))
-    #expect(try catalog.provisionalMediaItems().map(\.path.displayPath) == ["Library/b.jpg"])
-    #expect(try catalog.mediaItems(withReplacedFingerprint: fpOld).map(\.path.displayPath)
-        == ["Library/a.jpg"])
-}
-
-@Test func fakeCatalogSatisfiesMoveMatchingQueriesContract() throws {
-    try assertMoveMatchingQueriesContract(FakeCatalog())
-}
-
-@Test func grdbCatalogSatisfiesMoveMatchingQueriesContract() throws {
-    try assertMoveMatchingQueriesContract(try CatalogDatabase(path: ":memory:"))
-}
-
-private func assertReplacementSwapContract(
-    _ catalog: any CatalogStore & CatalogWriter
-) throws {
-    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let root = try catalog.addRootFolder(
-        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
-    )
-    let folder = try catalog.upsertFolder(
-        volumeID: root.volumeID,
-        parentID: root.id,
-        path: try RelativePath("Library/Photos"),
-        indexState: .indexed
-    )
-    let fpOld = try ContentFingerprint(fileSize: 100, sha256: String(repeating: "a", count: 64))
-    let fpNew = try ContentFingerprint(fileSize: 150, sha256: String(repeating: "b", count: 64))
-    try catalog.upsertMediaItems([
-        try makeMatchDraft(root: root, folderID: folder.id, path: "Library/Photos/IMG.jpg",
-                           dateAdded: 5_000, fileSize: 150, captureDate: 200, fingerprint: fpNew),
-        try makeMatchDraft(root: root, folderID: folder.id,
-                           path: "Library/Photos/IMG.jpg_original",
-                           dateAdded: 6_000, fileSize: 100, captureDate: 100,
-                           fingerprint: fpOld, isProvisional: true),
-    ])
-    let seeded = try catalog.mediaItems(inFolder: folder.id)
-    let old = try #require(seeded.first { $0.path.displayPath == "Library/Photos/IMG.jpg" })
-    let provisional = try #require(
-        seeded.first { $0.path.displayPath == "Library/Photos/IMG.jpg_original" }
-    )
-    _ = try catalog.setMediaItemColorLabels(ids: [old.id], label: .red)
-    try catalog.upsertMediaItems([
-        try makeMatchDraft(root: root, folderID: folder.id, path: "Library/Photos/IMG.jpg",
-                           dateAdded: 5_000, fileSize: 150, captureDate: 200, fingerprint: fpNew,
-                           replacedFingerprint: fpOld),
-    ])
-
-    // The old row must be labeled and remember an earlier fingerprint.
-    let unlabeled = try catalog.mediaItems(inFolder: folder.id)
-        .first { $0.path.displayPath == "Library/Photos/IMG.jpg_original" }
-    #expect(throws: CatalogError.invalidMediaItem) {
-        try catalog.swapReplacedMediaItems(
-            oldItemID: try #require(unlabeled).id,
-            provisionalItemID: old.id
+    init(_ kind: CatalogKind) throws {
+        catalog = try kind.make()
+        let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+        root = try catalog.addRootFolder(
+            AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
         )
+        var folders: [String: Folder] = [:]
+        for name in ["A", "B"] {
+            folders[name] = try catalog.upsertFolder(
+                volumeID: root.volumeID,
+                parentID: root.id,
+                path: try RelativePath("Library/\(name)"),
+                indexState: .indexed
+            )
+        }
+        self.folders = folders
     }
-    #expect(try catalog.mediaItems(inFolder: folder.id).count == 2)
 
-    try catalog.swapReplacedMediaItems(oldItemID: old.id, provisionalItemID: provisional.id)
-    let after = try catalog.mediaItems(inFolder: folder.id)
-    #expect(after.count == 2)
-    let movedOld = try #require(after.first { $0.id == old.id })
-    #expect(movedOld.path.displayPath == "Library/Photos/IMG.jpg_original")
-    #expect(movedOld.colorLabel == .red)
-    #expect(movedOld.dateAdded == old.dateAdded)
-    #expect(!movedOld.isProvisional)
-    #expect(movedOld.fileSize == 100)
-    #expect(movedOld.contentFingerprint == fpOld)
-    #expect(movedOld.replacedFingerprint == nil)
-    let replacement = try #require(after.first { $0.id == provisional.id })
-    #expect(replacement.path.displayPath == "Library/Photos/IMG.jpg")
+    func fingerprint(_ photo: Character) throws -> ContentFingerprint {
+        try ContentFingerprint(fileSize: size(photo), sha256: String(repeating: photo, count: 64))
+    }
+
+    private func size(_ photo: Character) -> Int64 { Int64(photo.asciiValue ?? 0) }
+
+    func replacedPhoto(_ photo: Character) throws -> ReplacedPhoto {
+        ReplacedPhoto(fingerprint: try fingerprint(photo), modifiedAt: size(photo) * 1_000, captureDate: size(photo))
+    }
+
+    /// Saves a file as the indexer does, and returns its item.
+    @discardableResult
+    func save(
+        _ path: String,
+        _ photo: Character,
+        isProvisional: Bool = false,
+        isReadable: Bool = true,
+        modifiedAt: Int64? = nil
+    ) throws -> MediaItem {
+        let folder = try #require(folders[String(path.prefix(1))])
+        try catalog.upsertMediaItems([MediaItemDraft(
+            volumeID: root.volumeID,
+            folderID: folder.id,
+            kind: isReadable ? .photo : .unsupported,
+            path: try RelativePath("Library/" + path),
+            metadata: isReadable
+                ? .photo(try PhotoMetadata(captureDate: size(photo), width: 10, height: 10))
+                : .unsupported,
+            fileSize: size(photo),
+            modifiedAt: modifiedAt ?? size(photo) * 1_000,
+            dateAdded: 5_000 + size(photo),
+            contentFingerprint: try fingerprint(photo),
+            isProvisional: isProvisional
+        )])
+        return try #require(try catalog.mediaItems(inFolder: folder.id).first {
+            !$0.isMissing && $0.path.displayPath == "Library/" + path
+        })
+    }
+
+    func label(_ item: MediaItem, _ label: Label?) throws {
+        _ = try catalog.setMediaItemColorLabels(ids: [item.id], label: label)
+    }
+
+    func item(_ id: Int64) throws -> MediaItem? {
+        try catalog.mediaItems(ids: [id]).first
+    }
+
+    func all() throws -> [MediaItem] {
+        try folders.values.flatMap { try catalog.mediaItems(inFolder: $0.id) }.sorted { $0.id < $1.id }
+    }
+
+    /// A red item at "A/IMG.jpg" whose photo "a" was replaced by "b".
+    func replacedItem(_ name: String = "A/IMG.jpg") throws -> MediaItem {
+        try label(try save(name, "a"), .red)
+        return try save(name, "b")
+    }
+
+    /// Lets a missing item take over a new one, as the indexer does with what it
+    /// read before.
+    func adopt(_ new: MediaItem, by missing: MediaItem) throws -> [MediaItem] {
+        try catalog.applyRenameMoveAdoptions(markingMissingIDs: [], adoptions: [RenameMoveAdoption(
+            item: try MediaItem(
+                id: missing.id, volumeID: missing.volumeID, folderID: new.folderID, kind: new.kind,
+                path: new.path, metadata: new.metadata, fileSize: new.fileSize,
+                modifiedAt: new.modifiedAt, dateAdded: missing.dateAdded,
+                contentFingerprint: new.contentFingerprint
+            ),
+            removeProvisionalID: new.id
+        )])
+    }
+
+    func swap(_ old: MediaItem, _ new: MediaItem) throws -> Bool {
+        try catalog.swapReplacedMediaItems(oldItemID: old.id, provisionalItemID: new.id)
+    }
+}
+
+// MARK: - Queries
+
+@Test(arguments: CatalogKind.allCases)
+func matchingQueriesFindItsItems(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let later = try test.save("B/IMG.jpg", "a", isProvisional: true)
+    let old = try test.replacedItem()
+    let earlier = try test.save("A/z.jpg", "c", isProvisional: true)
+
+    #expect(try test.catalog.mediaItems(fileSize: later.fileSize).map(\.id) == [later.id])
+    #expect(try test.catalog.provisionalMediaItems().map(\.id) == [later.id, earlier.id])
+    #expect(try test.catalog.mediaItems(withReplacedFingerprint: test.fingerprint("a")).map(\.id) == [old.id])
+    #expect(try test.catalog.mediaItems(withReplacedFingerprint: test.fingerprint("b")).isEmpty)
+}
+
+// MARK: - Remembering a replaced photo
+
+@Test(arguments: CatalogKind.allCases)
+func catalogDecidesWhatAnItemRemembers(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let first = try test.replacedPhoto("a")
+
+    // Without a label, there is nothing to follow.
+    let item = try test.save("A/IMG.jpg", "a")
+    #expect(try test.save("A/IMG.jpg", "b").replacedPhoto == nil)
+    _ = try test.save("A/IMG.jpg", "a")
+    try test.label(item, .red)
+
+    #expect(try test.save("A/IMG.jpg", "a").replacedPhoto == nil)
+    #expect(try test.save("A/IMG.jpg", "b").replacedPhoto == first)
+    #expect(try test.save("A/IMG.jpg", "b").replacedPhoto == first)
+    #expect(try test.save("A/IMG.jpg", "c").replacedPhoto == first)
+    // The photo is back, although with another time.
+    #expect(try test.save("A/IMG.jpg", "a", modifiedAt: 1).replacedPhoto == nil)
+
+    // A draft made before the label changed can't undo the change.
+    #expect(try test.save("A/IMG.jpg", "b").replacedPhoto != nil)
+    try test.label(item, .blue)
+    #expect(try test.item(item.id)?.replacedPhoto == nil)
+    #expect(try test.save("A/IMG.jpg", "b").replacedPhoto == nil)
+}
+
+@Test(arguments: CatalogKind.allCases)
+func unreadableReplacementIsDecidedOnceItCanBeRead(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    try test.label(try test.save("A/IMG.jpg", "a"), .red)
+    let unreadable = try test.save("A/IMG.jpg", "b", isReadable: false)
+    #expect(unreadable.isReplacementUnreadable)
+    #expect(unreadable.replacedPhoto == (try test.replacedPhoto("a")))
+    let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
+    #expect(try !test.swap(unreadable, new))
+
+    let readable = try test.save("A/IMG.jpg", "b")
+    #expect(!readable.isReplacementUnreadable)
+    #expect(try test.swap(readable, new))
+}
+
+@Test(arguments: CatalogKind.allCases, ["item", "folder", "returning photo"])
+func missingItemStandsForThePhotoItRemembers(kind: CatalogKind, reason: String) throws {
+    let test = try MatchCatalog(kind)
+    if reason == "returning photo" {
+        let returning = try test.save("A/IMG.jpg", "d")
+        try test.catalog.markMediaItemsMissing(ids: [returning.id])
+    }
+    let old = try test.replacedItem()
+    switch reason {
+    case "item": try test.catalog.markMediaItemsMissing(ids: [old.id])
+    case "folder": _ = try test.catalog.markFolderMissing(folderID: old.folderID)
+    default: _ = try test.save("A/IMG.jpg", "d")
+    }
+
+    let missing = try #require(try test.item(old.id))
+    #expect(missing.isMissing)
+    #expect(missing.colorLabel == .red)
+    #expect(missing.replacedPhoto == nil)
+    #expect(missing.contentFingerprint == (try test.fingerprint("a")))
+    #expect(missing.modifiedAt == (try test.replacedPhoto("a")).modifiedAt)
+    #expect(missing.captureDate == (try test.replacedPhoto("a")).captureDate)
+}
+
+// MARK: - Adoption
+
+/// The user changes one of the labels after the indexer has read both items.
+@Test(arguments: CatalogKind.allCases)
+func adoptionUsesTheLabelsOfNow(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let missing = try test.save("A/IMG.jpg", "a")
+    try test.catalog.markMediaItemsMissing(ids: [missing.id])
+    let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
+
+    try test.label(missing, .red)
+    try test.label(new, .blue)
+    let before = try test.all()
+    #expect(try test.adopt(new, by: missing).isEmpty)
+    #expect(try test.all() == before)
+
+    try test.label(missing, nil)
+    let adopted = try test.adopt(new, by: missing)
+    #expect(adopted.map(\.id) == [missing.id])
+    #expect(adopted.map(\.colorLabel) == [.blue])
+    #expect(try test.all() == adopted)
+}
+
+@Test(arguments: CatalogKind.allCases)
+func adoptionNeedsTheFileThatWasMatched(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let missing = try test.save("A/IMG.jpg", "a")
+    try test.catalog.markMediaItemsMissing(ids: [missing.id])
+    let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
+    for (photo, time) in [("b", nil), ("a", 1)] as [(Character, Int64?)] {
+        try test.save("B/IMG.jpg", photo, isProvisional: true, modifiedAt: time)
+        let before = try test.all()
+        #expect(try test.adopt(new, by: missing).isEmpty)
+        #expect(try test.all() == before)
+    }
+}
+
+/// The new item's label can belong to a photo that its file replaced.
+@Test(arguments: CatalogKind.allCases)
+func adoptionKeepsTheLabelOfAPhotoThatTheNewFileReplaced(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let missing = try test.save("A/IMG.jpg", "b")
+    try test.catalog.markMediaItemsMissing(ids: [missing.id])
+    try test.label(try test.save("B/IMG.jpg", "a", isProvisional: true), .red)
+    let new = try test.save("B/IMG.jpg", "b", isProvisional: true)
+
+    // Both are red, but one label is for photo a and the other for photo b.
+    try test.label(missing, .red)
+    #expect(try test.adopt(new, by: missing).isEmpty)
+
+    try test.label(missing, nil)
+    let adopted = try #require(try test.adopt(new, by: missing).first)
+    #expect(adopted.colorLabel == .red)
+    #expect(adopted.replacedPhoto == (try test.replacedPhoto("a")))
+}
+
+// MARK: - Swap
+
+@Test(arguments: CatalogKind.allCases, [nil, .red] as [Label?])
+func swapLetsTheLabelFollowItsPhoto(kind: CatalogKind, newLabel: Label?) throws {
+    let test = try MatchCatalog(kind)
+    let old = try test.replacedItem()
+    // The same name in another case.
+    let new = try test.save("B/img.JPG", "a", isProvisional: true)
+    if let newLabel { try test.label(new, newLabel) }
+
+    #expect(try test.swap(old, new))
+    let moved = try #require(try test.item(old.id))
+    #expect(moved.path.displayPath == "Library/B/img.JPG")
+    #expect(moved.folderID == new.folderID)
+    #expect(moved.colorLabel == .red)
+    #expect(moved.dateAdded == old.dateAdded)
+    #expect(moved.contentFingerprint == new.contentFingerprint)
+    #expect(moved.fileSize == new.fileSize && moved.modifiedAt == new.modifiedAt)
+    #expect(moved.metadata == new.metadata)
+    #expect(!moved.isProvisional && !moved.isMissing && moved.replacedPhoto == nil)
+    let replacement = try #require(try test.item(new.id))
+    #expect(replacement.path.displayPath == "Library/A/IMG.jpg")
+    #expect(replacement.folderID == old.folderID)
     #expect(replacement.colorLabel == nil)
-    #expect(replacement.dateAdded == provisional.dateAdded)
-    #expect(replacement.isProvisional)
-    #expect(replacement.fileSize == 150)
-    #expect(replacement.contentFingerprint == fpNew)
-    #expect(replacement.replacedFingerprint == nil)
+    #expect(replacement.dateAdded == new.dateAdded)
+    #expect(replacement.contentFingerprint == old.contentFingerprint)
+    #expect(replacement.fileSize == old.fileSize && replacement.modifiedAt == old.modifiedAt)
+    #expect(replacement.metadata == old.metadata)
+    #expect(replacement.isProvisional && !replacement.isMissing)
 }
 
-@Test func fakeCatalogSatisfiesReplacementSwapContract() throws {
-    try assertReplacementSwapContract(FakeCatalog())
+@Test(arguments: CatalogKind.allCases)
+func swapKeepsTheLabelOfAnotherPhotoThatTheNewItemRemembers(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let old = try test.replacedItem()
+    try test.label(try test.save("B/IMG.jpg", "c", isProvisional: true), .red)
+    let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
+    #expect(try test.swap(old, new))
+    #expect(try test.item(new.id)?.colorLabel == .red)
+    #expect(try test.item(new.id)?.replacedPhoto == (try test.replacedPhoto("c")))
 }
 
-@Test func grdbCatalogSatisfiesReplacementSwapContract() throws {
-    try assertReplacementSwapContract(try CatalogDatabase(path: ":memory:"))
+@Test(arguments: CatalogKind.allCases)
+func swapChangesNothingUnlessBothItemsFit(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let old = try test.replacedItem()
+    func expectRefused(_ old: MediaItem, _ new: MediaItem) throws {
+        let before = try test.all()
+        #expect(try !test.swap(old, new))
+        #expect(try test.all() == before)
+    }
+    try expectRefused(old, try test.save("B/IMG.jpg_original", "a", isProvisional: true))
+    try expectRefused(old, try test.save("B/IMG.jpg", "c", isProvisional: true))
+    let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
+    try test.label(new, .blue)
+    try expectRefused(old, new)
+    try test.label(new, nil)
+    // Relabeled meanwhile, so the label belongs to the replacement now.
+    try test.label(old, .red)
+    try expectRefused(old, new)
+    try test.label(old, nil)
+    try expectRefused(old, new)
+
+    let ordinary = try test.save("B/IMG.jpg", "a")
+    #expect(throws: CatalogError.invalidMediaItem) { try test.swap(old, ordinary) }
+    _ = try test.save("B/IMG.jpg", "a", isProvisional: true)
+    try test.catalog.markMediaItemsMissing(ids: [new.id])
+    #expect(throws: CatalogError.invalidMediaItem) { try test.swap(old, new) }
+    #expect(throws: CatalogError.mediaItemNotFound(999)) {
+        try test.catalog.swapReplacedMediaItems(oldItemID: old.id, provisionalItemID: 999)
+    }
 }

@@ -30,10 +30,9 @@ public struct MediaItem: Hashable, Sendable {
     /// A second name for this file in its folder's last listing, which differs
     /// only by case or Unicode form. Nil if there was just one.
     public let otherName: String?
-    /// The fingerprint of a labeled photo before another photo replaced it
-    /// under the same name. It lets the label follow its photo without
-    /// confusing backups such as `IMG_0001.JPG_original` (decision 0017).
-    public private(set) var replacedFingerprint: ContentFingerprint?
+    /// The labeled photo that this file replaced under the same name. It lets the
+    /// label follow its photo (decision 0017).
+    public private(set) var replacedPhoto: ReplacedPhoto?
 
     public init(
         id: Int64,
@@ -50,7 +49,7 @@ public struct MediaItem: Hashable, Sendable {
         isProvisional: Bool = false,
         colorLabel: Label? = nil,
         otherName: String? = nil,
-        replacedFingerprint: ContentFingerprint? = nil
+        replacedPhoto: ReplacedPhoto? = nil
     ) throws {
         guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0 else {
             throw CatalogError.invalidMediaItem
@@ -79,27 +78,17 @@ public struct MediaItem: Hashable, Sendable {
         self.isProvisional = isProvisional
         self.colorLabel = colorLabel
         self.otherName = otherName
-        self.replacedFingerprint = replacedFingerprint
+        self.replacedPhoto = replacedPhoto
     }
 
     /// Returns a copy carrying the supplied color label; nil clears it.
     ///
-    /// Changing the label also forgets an earlier fingerprint: the user has
+    /// Changing the label also forgets a replaced photo: the user has
     /// then labeled the photo they see now (decision 0017).
     public func withColorLabel(_ label: Label?) -> MediaItem {
         var copy = self
         copy.colorLabel = label
-        copy.replacedFingerprint = nil
-        return copy
-    }
-
-    /// Returns a copy carrying the supplied earlier fingerprint. Only the
-    /// indexer uses this, which writes the record to the catalog itself.
-    public func withReplacedFingerprintWithoutClearingLabel(
-        _ fingerprint: ContentFingerprint?
-    ) -> MediaItem {
-        var copy = self
-        copy.replacedFingerprint = fingerprint
+        copy.replacedPhoto = nil
         return copy
     }
 
@@ -130,13 +119,6 @@ public struct MediaItem: Hashable, Sendable {
     /// The local clock time at capture, in milliseconds as if that clock showed
     /// UTC, or nil when unavailable.
     public var captureDate: Int64? {
-        switch metadata {
-        case .photo(let photo):
-            return photo.captureDate
-        case .video(let video):
-            return video.captureDate
-        case .unsupported:
-            return nil
-        }
+        metadata.captureDate
     }
 }

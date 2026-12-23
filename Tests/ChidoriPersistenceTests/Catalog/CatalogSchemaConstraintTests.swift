@@ -245,42 +245,33 @@ import ChidoriServices
     }
 }
 
-@Test func replacedFingerprintsAreStoredAsAPairAndIndexed() throws {
+@Test func replacedPhotosAreStoredCompletelyAndIndexed() throws {
     let database = try makeDatabase()
     try database.write { db in
         try insertVolume(db)
         try insertRootFolder(db)
         try insertMediaItem(db)
     }
-    try database.write { db in
-        try db.execute(sql: """
-            UPDATE media_items
-            SET replaced_size = 1234, replaced_hash = zeroblob(32)
-            WHERE id = 1
-            """)
-    }
-    let stored = try database.read { db in
-        try Int.fetchOne(
-            db,
-            sql: """
-                SELECT COUNT(*) FROM media_items
-                WHERE id = 1 AND replaced_size = 1234 AND replaced_hash = zeroblob(32)
-                """
-        )
-    }
-    #expect(stored == 1)
-    for corruption in [
-        "replaced_size = 1234, replaced_hash = NULL",
-        "replaced_size = NULL, replaced_hash = zeroblob(32)",
-        "replaced_size = -1, replaced_hash = zeroblob(32)",
-        "replaced_size = 1234, replaced_hash = zeroblob(31)",
-    ] {
-        #expect(throws: DatabaseError.self) {
-            try database.write { db in
-                try db.execute(sql: "UPDATE media_items SET \(corruption) WHERE id = 1")
-            }
+    let complete = [
+        "replaced_size": "1234", "replaced_hash": "zeroblob(32)",
+        "replaced_modified_at": "-5", "replaced_capture_date": "-6",
+    ]
+    func save(_ changes: [String: String] = [:]) throws {
+        let assignments = complete.merging(changes) { $1 }.map { "\($0) = \($1)" }.joined(separator: ", ")
+        try database.write { db in
+            try db.execute(sql: "UPDATE media_items SET \(assignments) WHERE id = 1")
         }
     }
+    try save()
+    for column in complete.keys {
+        #expect(throws: DatabaseError.self, "\(column)") { try save([column: "NULL"]) }
+        #expect(throws: DatabaseError.self, "\(column)") {
+            try save(complete.mapValues { _ in "NULL" }.merging([column: complete[column] ?? ""]) { $1 })
+        }
+    }
+    #expect(throws: DatabaseError.self) { try save(["replaced_size": "-1"]) }
+    #expect(throws: DatabaseError.self) { try save(["replaced_hash": "zeroblob(31)"]) }
+    try save(complete.mapValues { _ in "NULL" })
     try database.write { db in
         try db.execute(sql: """
             UPDATE media_items

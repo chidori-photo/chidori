@@ -460,7 +460,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         )
     }
 
-    func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws {
+    func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws -> Bool {
         lock.withLock { beforeMatch }?()
         return try base.swapReplacedMediaItems(
             oldItemID: oldItemID,

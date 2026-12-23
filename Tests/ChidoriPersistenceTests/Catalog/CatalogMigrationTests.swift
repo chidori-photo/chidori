@@ -5,6 +5,11 @@ import Testing
 import ChidoriDomain
 @testable import ChidoriPersistence
 
+/// What migrations 3 and 4 take away and add.
+private let changedSinceRelease4: Set = [
+    "random_key", "replaced_size", "replaced_hash", "replaced_modified_at", "replaced_capture_date",
+]
+
 /// Every row of the tables that hold the library, as text, and the highest ID
 /// that each table ever gave out. Columns that a migration changes are left out.
 private func contents(_ db: Database, without columns: Set<String> = []) throws -> [String] {
@@ -109,9 +114,7 @@ private func expectNewestAndSound(_ db: Database) throws {
         INSERT INTO index_job_folders (job_id, folder_id) VALUES (1, 2), (1, 5), (1, 6);
         """)
     defer { old.remove() }
-    let changed: Set = [
-        "subfolders_known", "random_key", "replaced_size", "replaced_hash",
-    ]
+    let changed = changedSinceRelease4.union(["subfolders_known"])
     let before = try old.read { try contents($0, without: changed) }
 
     let catalog = try CatalogDatabase(path: old.path)
@@ -165,7 +168,7 @@ private let contentOfRelease4 = """
 private func expectUpgrade(of old: OldCatalog, keeping before: [String]) throws {
     let catalog = try CatalogDatabase(path: old.path)
     try catalog.read { (db: Database) throws in
-        #expect(try contents(db, without: ["replaced_size", "replaced_hash"]) == before)
+        #expect(try contents(db, without: changedSinceRelease4) == before)
         try expectNewestAndSound(db)
     }
     #expect(try catalog.mediaItems(ids: [1, 2, 3, 5, 8]).map(\.colorLabel) == [.red, .purple, nil, .yellow, .blue])
@@ -175,9 +178,20 @@ private func expectUpgrade(of old: OldCatalog, keeping before: [String]) throws 
 @Test func aCatalogOfRelease4KeepsEverythingButTheOldRandomOrder() throws {
     let old = try OldCatalog(catalogNumber: 2, content: contentOfRelease4)
     defer { old.remove() }
-    let before = try old.read { try contents($0, without: ["random_key", "replaced_size", "replaced_hash"]) }
+    let before = try old.read { try contents($0, without: changedSinceRelease4) }
 
     try expectUpgrade(of: old, keeping: before)
+}
+
+@Test func aCatalogWithNumber3KeepsEverything() throws {
+    let old = try OldCatalog(catalogNumber: 2, content: contentOfRelease4)
+    defer { old.remove() }
+    let queue = try DatabaseQueue(path: old.path)
+    try CatalogDatabase.migrator.migrate(queue, upTo: "v3_no_random_keys")
+    try queue.close()
+    #expect(try old.read(RecordedCatalogs.record) == RecordedCatalogs.sql(catalogNumber: 3))
+
+    try expectUpgrade(of: old, keeping: old.read { try contents($0) })
 }
 
 /// The job covers a folder that doesn't exist. GRDB notices that at the end of
@@ -201,7 +215,7 @@ private func expectUpgrade(of old: OldCatalog, keeping before: [String]) throws 
     try change("DELETE FROM index_job_folders WHERE folder_id = 99")
     #expect(try old.read(RecordedCatalogs.record) == RecordedCatalogs.sql(catalogNumber: 2))
     #expect(try old.read { try contents($0) } == before)
-    try expectUpgrade(of: old, keeping: old.read { try contents($0, without: ["random_key", "replaced_size", "replaced_hash"]) })
+    try expectUpgrade(of: old, keeping: old.read { try contents($0, without: changedSinceRelease4) })
 }
 
 /// Copies the catalog's files right before every commit, as a crash at that
@@ -243,25 +257,16 @@ private final class CrashCopies: TransactionObserver {
     try CatalogDatabase.migrator.migrate(pool)
     try pool.close()
 
-    #expect(!crash.copies.isEmpty)
-    for directory in crash.copies {
+    // Each migration is a transaction of its own, so a crash before the commit
+    // of number 4 leaves a complete catalog 3.
+    #expect(crash.copies.count == 2)
+    for (directory, catalogNumber) in zip(crash.copies, [2, 3]) {
         let copy = OldCatalog(directory: directory)
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))
         #expect(log.count > 100_000)
-        let recorded = try copy.read(RecordedCatalogs.record)
-        let atCatalog2 = try RecordedCatalogs.sql(catalogNumber: 2)
-        let atCatalog3 = try RecordedCatalogs.sql(catalogNumber: 3)
-        if recorded == atCatalog2 {
-            #expect(try copy.read { try contents($0) } == before)
-        } else {
-            // The crash came after the random-key removal was committed and
-            // before the newest migration, so the catalog is at catalog 3.
-            #expect(recorded == atCatalog3)
-            #expect(try copy.read { try contents($0) } == beforeWithoutRandomKey)
-        }
-        try expectUpgrade(of: copy, keeping: copy.read {
-            try contents($0, without: ["random_key", "replaced_size", "replaced_hash"])
-        })
+        #expect(try copy.read(RecordedCatalogs.record) == RecordedCatalogs.sql(catalogNumber: catalogNumber))
+        #expect(try copy.read { try contents($0) } == (catalogNumber == 2 ? before : beforeWithoutRandomKey))
+        try expectUpgrade(of: copy, keeping: copy.read { try contents($0, without: changedSinceRelease4) })
     }
 }

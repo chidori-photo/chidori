@@ -8,233 +8,214 @@ extension CatalogIndexer {
     /// Present items that still carry a matching fingerprint are looked up on
     /// the NAS first, so a copy stays a copy and a moved original becomes a
     /// missing candidate. Missing candidates are then paired with provisional
-    /// items one-to-one. A labeled item whose replacement remembered an
-    /// earlier fingerprint swaps with a provisional item of the same name when
-    /// no missing item has that fingerprint.
+    /// items one-to-one. A labeled item that remembers a replaced photo swaps
+    /// with a provisional item of the same name when no missing item has that
+    /// photo's fingerprint.
     ///
     /// Without a match, fingerprinted provisional items become ordinary ones.
     /// Nothing is cleared when another provisional item of the same size has
     /// not been hashed yet in this pass.
+    ///
+    /// The user can change labels meanwhile, so only the catalog decides whether
+    /// they allow a match, in the transaction that makes it.
     func matchAcrossLibrary(
         connection: RunConnection,
         run: RunToken,
         pass: RescanPass
     ) async throws -> MoveMatchSummary {
-        var summary = MoveMatchSummary()
-        let initialProvisional = try store.provisionalMediaItems()
-            .filter { !$0.isMissing && $0.fileSize > 0 && $0.contentFingerprint != nil }
-        guard !initialProvisional.isEmpty else {
-            return summary
+        let fingerprints = Set(try store.provisionalMediaItems()
+            .filter { !$0.isMissing }
+            .compactMap(\.contentFingerprint))
+        guard !fingerprints.isEmpty else {
+            return MoveMatchSummary()
         }
-        let fingerprints = Set(initialProvisional.compactMap(\.contentFingerprint))
-        let sizes = Set(initialProvisional.map(\.fileSize))
+        var blockedSizes = try await lookUpPresentItems(
+            with: fingerprints,
+            connection: connection,
+            run: run
+        )
 
-        // Look up present items that still carry one of the fingerprints. A
-        // moved photo whose source folder hasn't been scanned yet is still
-        // present in the catalog, but gone from the NAS.
-        var presentByID: [Int64: MediaItem] = [:]
-        for size in sizes {
-            for item in try store.mediaItems(fileSize: size)
-            where !item.isMissing && !item.isProvisional {
-                if let fingerprint = item.contentFingerprint,
-                   fingerprints.contains(fingerprint) {
-                    presentByID[item.id] = item
+        // Work from the catalog again after lookups may have changed items.
+        var groupsBySize: [Int64: [ContentFingerprint: [MediaItem]]] = [:]
+        for item in try store.provisionalMediaItems() where !item.isMissing {
+            if let fingerprint = item.contentFingerprint {
+                groupsBySize[item.fileSize, default: [:]][fingerprint, default: []].append(item)
+            } else if !pass.attemptedPaths.contains(item.path.canonicalKey) {
+                blockedSizes.insert(item.fileSize)
+            }
+        }
+
+        var summary = MoveMatchSummary()
+        var unmatched: [MediaItem] = []
+        for size in groupsBySize.keys.sorted() where !blockedSizes.contains(size) {
+            guard let groups = groupsBySize[size] else {
+                continue
+            }
+            // Thousands of files can have the same size, so read them only once.
+            let missing = Dictionary(
+                grouping: try store.mediaItems(fileSize: size).filter {
+                    $0.isMissing && !($0.isProvisional && $0.colorLabel == nil)
+                },
+                by: \.contentFingerprint
+            )
+            for (fingerprint, group) in groups.sorted(by: { $0.key.sha256 < $1.key.sha256 }) {
+                try await giveWay(run)
+                let candidates = missing[fingerprint] ?? []
+                let match = candidates.isEmpty
+                    ? try swap(group, withReplaced: fingerprint, run: run, summary: &summary)
+                    : try adopt(group, by: candidates, run: run, summary: &summary)
+                if match == .none {
+                    unmatched += group
+                } else if case .matched(let id) = match {
+                    unmatched += group.filter { $0.id != id }
                 }
+            }
+        }
+
+        // Provisional items that were hashed and compared but found no match
+        // become ordinary.
+        for start in stride(from: 0, to: unmatched.count, by: batchSize) {
+            try await giveWay(run)
+            try currentWriter(for: run).upsertMediaItems(
+                unmatched[start..<min(start + batchSize, unmatched.count)].map {
+                    try MediaItemDraft(
+                        unchanged: $0,
+                        path: $0.path,
+                        otherName: $0.otherName,
+                        contentFingerprint: $0.contentFingerprint
+                    )
+                }
+            )
+        }
+        return summary
+    }
+
+    /// Lets waiting calls run, such as opening a folder, and ends this run if one
+    /// of them took over. An actor runs nothing else until its current call
+    /// suspends, so a long loop without an `await` would hold up everything.
+    private func giveWay(_ run: RunToken) async throws {
+        await Task.yield()
+        try checkCanContinue(run)
+    }
+
+    private enum Match: Equatable {
+        case none
+        /// The provisional item with this ID found its photo.
+        case matched(Int64)
+        /// It isn't known yet. The items stay provisional for the next pass.
+        case undecided
+    }
+
+    /// Lets the only missing candidate take over the only new item.
+    private func adopt(
+        _ group: [MediaItem],
+        by candidates: [MediaItem],
+        run: RunToken,
+        summary: inout MoveMatchSummary
+    ) throws -> Match {
+        guard group.count == 1, candidates.count == 1,
+              let provisional = group.first, let missing = candidates.first else {
+            return .none
+        }
+        let candidate = try MediaItem(
+            id: missing.id,
+            volumeID: missing.volumeID,
+            folderID: provisional.folderID,
+            kind: provisional.kind,
+            path: provisional.path,
+            metadata: provisional.metadata,
+            fileSize: provisional.fileSize,
+            modifiedAt: provisional.modifiedAt,
+            dateAdded: missing.dateAdded,
+            contentFingerprint: provisional.contentFingerprint,
+            otherName: provisional.otherName
+        )
+        let adopted = try currentWriter(for: run).applyRenameMoveAdoptions(
+            markingMissingIDs: [],
+            adoptions: [RenameMoveAdoption(item: candidate, removeProvisionalID: provisional.id)]
+        )
+        guard !adopted.isEmpty else {
+            return .none
+        }
+        summary.destinationFolderByProvisionalKey[provisional.path.canonicalKey] = provisional.folderID
+        summary.originalFolderByItemID[missing.id] = missing.folderID
+        return .matched(provisional.id)
+    }
+
+    /// Lets the only labeled item that remembers this photo swap places with the
+    /// only new item of the same name.
+    private func swap(
+        _ group: [MediaItem],
+        withReplaced fingerprint: ContentFingerprint,
+        run: RunToken,
+        summary: inout MoveMatchSummary
+    ) throws -> Match {
+        let replaced = try store.mediaItems(withReplacedFingerprint: fingerprint)
+        guard replaced.count == 1, let old = replaced.first else {
+            return .none
+        }
+        let sameName = group.filter { $0.path.canonicalName == old.path.canonicalName }
+        guard sameName.count == 1, let provisional = sameName.first else {
+            return .none
+        }
+        guard !old.isReplacementUnreadable else {
+            return .undecided
+        }
+        guard try currentWriter(for: run).swapReplacedMediaItems(
+            oldItemID: old.id,
+            provisionalItemID: provisional.id
+        ) else {
+            return .none
+        }
+        summary.destinationFolderByProvisionalKey[provisional.path.canonicalKey] = provisional.folderID
+        summary.originalFolderByItemID[old.id] = old.folderID
+        return .matched(provisional.id)
+    }
+
+    /// Looks up present items that carry one of the fingerprints. A moved photo
+    /// whose source folder hasn't been scanned yet still counts as present, but
+    /// is gone from the NAS. Returns the sizes for which this can't be decided.
+    private func lookUpPresentItems(
+        with fingerprints: Set<ContentFingerprint>,
+        connection: RunConnection,
+        run: RunToken
+    ) async throws -> Set<Int64> {
+        var present: [MediaItem] = []
+        for size in Set(fingerprints.map(\.fileSize)).sorted() {
+            try await giveWay(run)
+            present += try store.mediaItems(fileSize: size).filter { item in
+                !item.isMissing && !item.isProvisional
+                    && item.contentFingerprint.map(fingerprints.contains) == true
             }
         }
         var undecidedSizes: Set<Int64> = []
         var goneItems: [MediaItem] = []
-        for item in presentByID.values.sorted(by: { $0.id < $1.id }) {
+        for item in present {
             try checkCanContinue(run)
             switch try await probePresentItem(item, connection: connection, run: run) {
-            case .unchanged:
-                break
-            case .gone:
-                goneItems.append(item)
-            case .changed:
-                break
-            case .unknown:
-                undecidedSizes.insert(item.fileSize)
+            case .unchanged, .changed: break
+            case .gone: goneItems.append(item)
+            case .unknown: undecidedSizes.insert(item.fileSize)
             }
         }
-        if !goneItems.isEmpty {
-            // A missing file is only marked missing after its own lookup and a
-            // connection check before and after (decision 0016).
-            let groups = Dictionary(grouping: goneItems, by: \.folderID)
-            for folderID in groups.keys.sorted() {
-                guard let items = groups[folderID], let folder = try store.folder(id: folderID) else {
-                    for item in groups[folderID] ?? [] {
-                        undecidedSizes.insert(item.fileSize)
-                    }
-                    continue
-                }
-                let confirmed = try await confirm(
+        // A missing file is only marked missing after its own lookup and a
+        // connection check before and after (decision 0016).
+        for (folderID, items) in Dictionary(grouping: goneItems, by: \.folderID).sorted(by: { $0.key < $1.key }) {
+            var confirmedIDs: Set<Int64> = []
+            if let folder = try store.folder(id: folderID) {
+                confirmedIDs = Set(try await confirm(
                     Absence(items: items),
                     in: folder,
                     connection: connection,
                     run: run
-                )
-                let confirmedIDs = Set(confirmed.items.map(\.id))
-                if !confirmedIDs.isEmpty {
-                    try currentWriter(for: run).markMediaItemsMissing(
-                        ids: confirmedIDs.sorted()
-                    )
-                }
-                for item in items where !confirmedIDs.contains(item.id) {
-                    undecidedSizes.insert(item.fileSize)
-                }
+                ).items.map(\.id))
+                try currentWriter(for: run).markMediaItemsMissing(ids: confirmedIDs.sorted())
+            }
+            for item in items where !confirmedIDs.contains(item.id) {
+                undecidedSizes.insert(item.fileSize)
             }
         }
-
-        // Work from the catalog again after lookups may have changed items.
-        let provisionalAfterProbe = try store.provisionalMediaItems()
-        var blockedSizes: Set<Int64> = undecidedSizes
-        for provisional in provisionalAfterProbe
-        where !provisional.isMissing && provisional.fileSize > 0
-            && provisional.contentFingerprint == nil
-            && !pass.attemptedPaths.contains(provisional.path.canonicalKey) {
-            blockedSizes.insert(provisional.fileSize)
-        }
-        let fingerprintedProvisional = provisionalAfterProbe.filter {
-            !$0.isMissing && $0.fileSize > 0 && $0.contentFingerprint != nil
-        }
-        var itemsBySize: [Int64: [MediaItem]] = [:]
-        for size in Set(fingerprintedProvisional.map(\.fileSize)) {
-            itemsBySize[size] = try store.mediaItems(fileSize: size)
-        }
-
-        // Pair missing candidates with provisional items, one-to-one.
-        var matchedProvisionalIDs: Set<Int64> = []
-        let provisionalGroups = Dictionary(
-            grouping: fingerprintedProvisional,
-            by: { $0.contentFingerprint }
-        )
-        for fingerprint in provisionalGroups.keys.sorted(by: Self.fingerprintOrder) {
-            guard let fingerprint,
-                  let group = provisionalGroups[fingerprint],
-                  !blockedSizes.contains(fingerprint.fileSize) else {
-                continue
-            }
-            let items = itemsBySize[fingerprint.fileSize] ?? []
-            let missingCandidates = items.filter {
-                $0.isMissing
-                    && $0.contentFingerprint == fingerprint
-                    && !($0.isProvisional && $0.colorLabel == nil)
-            }
-            guard group.count == 1,
-                  missingCandidates.count == 1,
-                  let provisional = group.first,
-                  let missing = missingCandidates.first else {
-                continue
-            }
-            if let oldLabel = missing.colorLabel, let newLabel = provisional.colorLabel,
-               oldLabel != newLabel {
-                continue
-            }
-            let candidate = try MediaItem(
-                id: missing.id,
-                volumeID: missing.volumeID,
-                folderID: provisional.folderID,
-                kind: provisional.kind,
-                path: provisional.path,
-                metadata: provisional.metadata,
-                fileSize: provisional.fileSize,
-                modifiedAt: provisional.modifiedAt,
-                dateAdded: missing.dateAdded,
-                contentFingerprint: provisional.contentFingerprint,
-                colorLabel: provisional.colorLabel,
-                otherName: provisional.otherName,
-                replacedFingerprint: missing.replacedFingerprint
-            )
-            _ = try currentWriter(for: run).applyRenameMoveAdoptions(
-                markingMissingIDs: [],
-                adoptions: [RenameMoveAdoption(
-                    item: candidate,
-                    removeProvisionalID: provisional.id
-                )]
-            )
-            summary.destinationFolderByProvisionalKey[provisional.path.canonicalKey] = provisional.folderID
-            summary.originalFolderByItemID[missing.id] = missing.folderID
-            summary.matchedProvisionalIDs.insert(provisional.id)
-            matchedProvisionalIDs.insert(provisional.id)
-        }
-
-        // Match a labeled item that remembered an earlier fingerprint with a
-        // provisional item of the same file name, when no missing item has it.
-        let remainingProvisional = try store.provisionalMediaItems().filter {
-            !$0.isMissing && $0.fileSize > 0 && $0.contentFingerprint != nil
-                && !matchedProvisionalIDs.contains($0.id)
-        }
-        var swappedProvisionalIDs: Set<Int64> = []
-        let remainingGroups = Dictionary(
-            grouping: remainingProvisional,
-            by: { $0.contentFingerprint }
-        )
-        for fingerprint in remainingGroups.keys.sorted(by: Self.fingerprintOrder) {
-            guard let fingerprint,
-                  let group = remainingGroups[fingerprint],
-                  !blockedSizes.contains(fingerprint.fileSize) else {
-                continue
-            }
-            let missingWithFingerprint = try store.mediaItems(fileSize: fingerprint.fileSize)
-                .contains {
-                    $0.isMissing && $0.contentFingerprint == fingerprint
-                        && !($0.isProvisional && $0.colorLabel == nil)
-                }
-            guard !missingWithFingerprint else {
-                continue
-            }
-            let replaced = try store.mediaItems(withReplacedFingerprint: fingerprint)
-                .filter {
-                    !$0.isMissing && $0.colorLabel != nil
-                        && $0.replacedFingerprint == fingerprint
-                }
-            guard replaced.count == 1, let oldItem = replaced.first else {
-                continue
-            }
-            let sameName = group.filter {
-                Self.fileNameKey($0.path) == Self.fileNameKey(oldItem.path)
-            }
-            guard sameName.count == 1, let provisional = sameName.first else {
-                continue
-            }
-            if let oldLabel = oldItem.colorLabel, let newLabel = provisional.colorLabel,
-               oldLabel != newLabel {
-                continue
-            }
-            try currentWriter(for: run).swapReplacedMediaItems(
-                oldItemID: oldItem.id,
-                provisionalItemID: provisional.id
-            )
-            summary.destinationFolderByProvisionalKey[provisional.path.canonicalKey] = provisional.folderID
-            summary.originalFolderByItemID[oldItem.id] = oldItem.folderID
-            summary.matchedProvisionalIDs.insert(provisional.id)
-            summary.swappedOldFolders.append(oldItem.folderID)
-            swappedProvisionalIDs.insert(provisional.id)
-        }
-
-        // Provisional items that were hashed and compared but found no match
-        // become ordinary, unless a same-size provisional item is still
-        // waiting to be hashed.
-        let afterMatches = try store.provisionalMediaItems().filter {
-            !$0.isMissing && $0.fileSize > 0 && $0.contentFingerprint != nil
-                && !swappedProvisionalIDs.contains($0.id)
-                && !matchedProvisionalIDs.contains($0.id)
-                && !blockedSizes.contains($0.fileSize)
-        }
-        if !afterMatches.isEmpty {
-            let drafts = try afterMatches.map {
-                try MediaItemDraft(
-                    unchanged: $0,
-                    path: $0.path,
-                    otherName: $0.otherName,
-                    contentFingerprint: $0.contentFingerprint,
-                    replacedFingerprint: $0.replacedFingerprint
-                )
-            }
-            try currentWriter(for: run).upsertMediaItems(drafts)
-        }
-        return summary
+        return undecidedSizes
     }
 
     private enum PresentItemLookup {
@@ -267,7 +248,7 @@ extension CatalogIndexer {
             }
             let size = entry.fileSize ?? 0
             let modified = entry.modifiedAt ?? 0
-            if size == item.fileSize && modified == item.modifiedAt {
+            if KnownFile(item).isSameFile(size: size, modifiedAt: modified) {
                 return .unchanged
             }
             let resolved = try await resolveMedia(
@@ -275,13 +256,6 @@ extension CatalogIndexer {
                 absolutePath: absolutePath,
                 folder: folder,
                 connection: connection
-            )
-            let replaced = Self.replacedFingerprintForUpdate(
-                existing: item,
-                kind: resolved.kind,
-                newCaptureDate: Self.captureDate(of: resolved.metadata),
-                ownFingerprint: nil,
-                unchangedFile: false
             )
             let draft = try MediaItemDraft(
                 volumeID: item.volumeID,
@@ -294,8 +268,7 @@ extension CatalogIndexer {
                 dateAdded: item.dateAdded,
                 contentFingerprint: nil,
                 isProvisional: item.isProvisional,
-                otherName: item.otherName,
-                replacedFingerprint: replaced
+                otherName: item.otherName
             )
             try currentWriter(for: run).upsertMediaItems([draft])
             return .changed
@@ -312,27 +285,5 @@ extension CatalogIndexer {
             }
             throw error
         }
-    }
-
-    private static func fingerprintOrder(
-        _ lhs: ContentFingerprint?,
-        _ rhs: ContentFingerprint?
-    ) -> Bool {
-        let left = lhs?.sha256 ?? ""
-        let right = rhs?.sha256 ?? ""
-        if left != right {
-            return left < right
-        }
-        return (lhs?.fileSize ?? -1) < (rhs?.fileSize ?? -1)
-    }
-
-    /// The canonical last path component, for matching same names ignoring
-    /// case and Unicode form (decision 0017).
-    private static func fileNameKey(_ path: RelativePath) -> String {
-        let key = path.canonicalKey
-        guard let slash = key.utf8.lastIndex(of: UInt8(ascii: "/")) else {
-            return key
-        }
-        return String(key[key.utf8.index(after: slash)...])
     }
 }

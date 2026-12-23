@@ -105,6 +105,8 @@ func rescanRemembersThePhotoThatWasRelabeledMeanwhile(policy: RescanPolicy) asyn
     let library = try await makeLabeledInbox()
     library.nas.addPhoto(inbox, "b")
     try await library.rescanAll()
+    // A changed file gets its new fingerprint in the pass after.
+    try await library.rescanAll()
 
     // The user sees photo b and labels it, while chidori reads photo c.
     library.nas.addPhoto(inbox, "c")
@@ -361,6 +363,7 @@ func editThatIsUnreadableAtFirstKeepsTheLabel(captureDate: Int64?) async throws 
     try await library.rescanAll()
     let id = try library.item(inbox).id
     library.nas.addPhoto(inbox, "b")
+    try await library.rescanAll()
     try await library.rescanAll()
     library.nas.move(inbox, to: archive)
     try await library.rescanAll()

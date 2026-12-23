@@ -5,8 +5,14 @@
 /// exists, updating only the technical file state and the spelling of the name.
 /// A supplied fingerprint replaces the cached one; a nil fingerprint preserves it
 /// only when file size and modification time are unchanged and clears it
-/// otherwise. `isProvisional` marks a new item whose content has not been hashed yet. Like `MediaItem`, invalid ID, size or
-/// kind/metadata combinations cannot be represented.
+/// otherwise. `isProvisional` marks an item that wasn't compared with the others
+/// yet; an empty file never is, because it can't be told from other empty ones.
+///
+/// A draft says only what is on the NAS. It carries nothing that the user can
+/// change or that follows from it, such as a color label or a replaced photo
+/// (`MediaItem.replacedPhoto(after:)`): the draft may be older than the change.
+/// Like `MediaItem`, invalid ID, size or kind/metadata combinations cannot be
+/// represented.
 public struct MediaItemDraft: Hashable, Sendable {
     public let volumeID: Int64
     public let folderID: Int64
@@ -20,8 +26,6 @@ public struct MediaItemDraft: Hashable, Sendable {
     public let isProvisional: Bool
     /// A second name for this file in the listing, if there was one.
     public let otherName: String?
-    /// The earlier fingerprint of a labeled photo that another photo replaced.
-    public let replacedFingerprint: ContentFingerprint?
 
     public init(
         volumeID: Int64,
@@ -34,8 +38,7 @@ public struct MediaItemDraft: Hashable, Sendable {
         dateAdded: Int64,
         contentFingerprint: ContentFingerprint? = nil,
         isProvisional: Bool = false,
-        otherName: String? = nil,
-        replacedFingerprint: ContentFingerprint? = nil
+        otherName: String? = nil
     ) throws {
         guard volumeID > 0, folderID > 0, fileSize >= 0 else {
             throw CatalogError.invalidMediaItem
@@ -59,9 +62,8 @@ public struct MediaItemDraft: Hashable, Sendable {
         self.modifiedAt = modifiedAt
         self.dateAdded = dateAdded
         self.contentFingerprint = contentFingerprint
-        self.isProvisional = isProvisional
+        self.isProvisional = isProvisional && fileSize > 0
         self.otherName = otherName
-        self.replacedFingerprint = replacedFingerprint
     }
 
     /// Describes an item whose file didn't change, but whose name is spelled
@@ -83,34 +85,13 @@ public struct MediaItemDraft: Hashable, Sendable {
             dateAdded: item.dateAdded,
             contentFingerprint: contentFingerprint,
             isProvisional: item.isProvisional && contentFingerprint == nil,
-            otherName: otherName,
-            replacedFingerprint: item.replacedFingerprint
+            otherName: otherName
         )
     }
 
-    /// The same, with an explicit earlier fingerprint, for example to forget
-    /// one when the item's own file has that fingerprint again.
-    public init(
-        unchanged item: MediaItem,
-        path: RelativePath,
-        otherName: String?,
-        contentFingerprint: ContentFingerprint? = nil,
-        replacedFingerprint: ContentFingerprint?
-    ) throws {
-        try self.init(
-            volumeID: item.volumeID,
-            folderID: item.folderID,
-            kind: item.kind,
-            path: path,
-            metadata: item.metadata,
-            fileSize: item.fileSize,
-            modifiedAt: item.modifiedAt,
-            dateAdded: item.dateAdded,
-            contentFingerprint: contentFingerprint,
-            isProvisional: item.isProvisional && contentFingerprint == nil,
-            otherName: otherName,
-            replacedFingerprint: replacedFingerprint
-        )
+    /// Like `MediaItem.captureDate`.
+    public var captureDate: Int64? {
+        metadata.captureDate
     }
 
     /// The file name shown in the UI: the last component of the display path.

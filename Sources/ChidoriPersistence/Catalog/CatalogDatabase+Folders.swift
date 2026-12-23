@@ -384,14 +384,7 @@ extension CatalogDatabase {
                         sql: "UPDATE folders SET other_name = NULL WHERE id = ?",
                         arguments: [folder.id]
                     )
-                    let itemIDs = try Int64.fetchAll(
-                        db,
-                        sql: "SELECT id FROM media_items WHERE folder_id = ? AND is_missing = 0",
-                        arguments: [folder.id]
-                    )
-                    for itemID in itemIDs {
-                        try Self.markMediaItemMissing(db, id: itemID)
-                    }
+                    try Self.markMediaItemsMissing(db, inFolder: folder.id)
                 }
                 return Set(folders.map(\.id))
             }

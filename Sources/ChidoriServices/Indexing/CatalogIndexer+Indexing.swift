@@ -116,25 +116,6 @@ extension CatalogIndexer {
                         readFile = work.listed.path
                     }
                     let existing = comparison.item(for: work.listed)
-                    let replacedFingerprint: ContentFingerprint?
-                    if let existing, existing.isMissing == false,
-                       existing.colorLabel != nil,
-                       existing.fileSize == work.listed.fileSize,
-                       existing.modifiedAt == work.listed.modifiedAt {
-                        replacedFingerprint = existing.replacedFingerprint
-                    } else if let existing, existing.colorLabel != nil,
-                              existing.replacedFingerprint != nil {
-                        replacedFingerprint = existing.replacedFingerprint
-                    } else if let existing, existing.colorLabel != nil,
-                              existing.kind == media.kind,
-                              let oldCapture = existing.captureDate,
-                              let newCapture = Self.captureDate(of: media.metadata),
-                              oldCapture != newCapture,
-                              let oldFingerprint = existing.contentFingerprint {
-                        replacedFingerprint = oldFingerprint
-                    } else {
-                        replacedFingerprint = nil
-                    }
                     drafts.append(try MediaItemDraft(
                         volumeID: volume.id,
                         folderID: folder.id,
@@ -144,13 +125,11 @@ extension CatalogIndexer {
                         fileSize: work.listed.fileSize,
                         modifiedAt: work.listed.modifiedAt,
                         dateAdded: clock.nowMilliseconds(),
-                        // Every new non-empty item is provisional until a
-                        // scheduled rescan has hashed and compared it. Existing
-                        // ones keep their mark.
-                        isProvisional: existing.map(\.isProvisional)
-                            ?? (work.listed.fileSize > 0),
-                        otherName: work.listed.otherName,
-                        replacedFingerprint: replacedFingerprint
+                        // Every new item is provisional until a scheduled
+                        // rescan has hashed and compared it. Existing ones keep
+                        // their mark.
+                        isProvisional: existing?.isProvisional ?? true,
+                        otherName: work.listed.otherName
                     ))
                     if drafts.count >= batchSize {
                         try currentWriter(for: run).upsertMediaItems(drafts)

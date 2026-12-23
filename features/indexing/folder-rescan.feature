@@ -168,3 +168,46 @@ Feature: Folder rescan for external changes
     And the folders are rescanned for scheduled work
     Then the label stays on the edited photo
     And the copy stays an ordinary item without a label
+
+  @services
+  Scenario: A label I set while photos are matched is kept
+    Given a labeled photo that was moved to another folder
+    And a scheduled rescan that is about to match it with the new item there
+    When I give the new item another color label
+    Then both items keep their own labels
+
+  @services
+  Scenario: Changing the label of a replaced photo keeps it there
+    Given a labeled photo that another photo replaced under the same name
+    When I change its label while chidori reads its folder
+    And the first photo is found elsewhere
+    Then the label stays on the photo I saw
+    And the first photo has no label
+
+  @services
+  Scenario Outline: An interrupted rescan forgets nothing
+    Given a labeled photo that other photos replaced under the same name
+    And a scheduled rescan that <ends> right after reading the new photo
+    When the first photo is found elsewhere by a later rescan
+    Then the label follows the first photo
+
+    Examples:
+      | ends                      |
+      | reaches the hashing limit |
+      | is stopped                |
+      | loses the connection      |
+
+  @services
+  Scenario: A photo that is still being copied doesn't take over a label
+    Given a labeled photo that is replaced by a file that can't be read yet
+    When a scheduled rescan runs
+    Then the label stays there for now
+    When the file can be read and is another photo, and the first photo is found elsewhere
+    Then the label follows the first photo
+
+  @services
+  Scenario: Labels never move to a photo I didn't give them to
+    Given photos that are moved, copied, replaced and relabeled in any order
+    And rescans that are stopped or reach their limit at any point
+    Then every label is still there
+    And every label belongs to a photo that I gave it to

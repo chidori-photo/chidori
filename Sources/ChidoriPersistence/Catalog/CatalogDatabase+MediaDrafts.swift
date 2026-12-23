@@ -48,7 +48,9 @@ extension CatalogDatabase {
     /// modification time are unchanged) the cached quick fingerprint. It takes
     /// over the draft's spelling of the path, because it is still the same path
     /// (D4). Two spellings of one path in the same batch are rejected instead of
-    /// silently merging two files.
+    /// silently merging two files. Which replaced photo a labeled item remembers
+    /// is decided here, from what the catalog has now
+    /// (`MediaItem.replacedPhoto(after:)`).
     public func upsertMediaItems(_ drafts: [MediaItemDraft]) throws {
         guard !drafts.isEmpty else {
             return
@@ -83,7 +85,7 @@ extension CatalogDatabase {
                     }
                 }
 
-                try Self.bringBackMissingItems(db, for: drafts)
+                let labeledIDs = try Self.bringBackMissingItems(db, for: drafts)
 
                 // All folders are on the root's volume, so the path is enough.
                 var batchPaths: [String: RelativePath] = [:]
@@ -96,6 +98,9 @@ extension CatalogDatabase {
                         )
                     }
                     let columns = Self.metadataColumns(for: draft.metadata)
+                    let replacedPhoto = try labeledIDs[NameInFolder(draft)].flatMap {
+                        try Self.fetchMediaItem(db, id: $0).replacedPhoto(after: draft)
+                    }
                     try db.execute(
                         sql: """
                             INSERT INTO media_items (
@@ -103,8 +108,9 @@ extension CatalogDatabase {
                                 capture_date,
                                 width, height, orientation, duration_ms, codec,
                                 file_size, modified_at, date_added, is_provisional, quick_hash,
-                                other_name, replaced_size, replaced_hash
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                other_name, replaced_size, replaced_hash,
+                                replaced_modified_at, replaced_capture_date
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             ON CONFLICT (folder_id, canonical_name) WHERE is_missing = 0
                             DO UPDATE SET
                                 quick_hash = CASE
@@ -128,13 +134,15 @@ extension CatalogDatabase {
                                 modified_at = excluded.modified_at,
                                 is_provisional = excluded.is_provisional,
                                 replaced_size = excluded.replaced_size,
-                                replaced_hash = excluded.replaced_hash
+                                replaced_hash = excluded.replaced_hash,
+                                replaced_modified_at = excluded.replaced_modified_at,
+                                replaced_capture_date = excluded.replaced_capture_date
                             """,
                         arguments: [
                             draft.folderID,
                             draft.kind.rawValue,
                             draft.displayName,
-                            Self.canonicalName(of: draft.path),
+                            draft.path.canonicalName,
                             columns.captureDate,
                             columns.width,
                             columns.height,
@@ -147,8 +155,10 @@ extension CatalogDatabase {
                             draft.isProvisional,
                             Self.quickHash(of: draft.contentFingerprint),
                             draft.otherName,
-                            draft.replacedFingerprint?.fileSize,
-                            Self.quickHash(of: draft.replacedFingerprint),
+                            replacedPhoto?.fingerprint.fileSize,
+                            Self.quickHash(of: replacedPhoto?.fingerprint),
+                            replacedPhoto?.modifiedAt,
+                            replacedPhoto?.captureDate,
                         ]
                     )
                 }
@@ -165,10 +175,18 @@ extension CatalogDatabase {
     /// The unique name index covers only items that aren't missing, so this must
     /// happen before an upsert can find them. For the same reason, an item that
     /// took the place of one of them must become missing first.
-    private static func bringBackMissingItems(_ db: Database, for drafts: [MediaItemDraft]) throws {
+    ///
+    /// Returns the labeled items that the drafts describe. There are few, so the
+    /// upsert reads the rest of their columns only for them.
+    private static func bringBackMissingItems(
+        _ db: Database,
+        for drafts: [MediaItemDraft]
+    ) throws -> [NameInFolder: Int64] {
+        var labeledIDs: [NameInFolder: Int64] = [:]
         for (folderID, drafts) in Dictionary(grouping: drafts, by: \.folderID) {
             var known: [String: [KnownFile]] = [:]
-            let names = Set(drafts.map { canonicalName(of: $0.path) }).sorted()
+            var labeled: Set<Int64> = []
+            let names = Set(drafts.map { $0.path.canonicalName }).sorted()
             for start in stride(from: 0, to: names.count, by: 400) {
                 let chunk = names[start..<min(start + 400, names.count)]
                 for row in try Row.fetchAll(
@@ -176,6 +194,9 @@ extension CatalogDatabase {
                     sql: itemsByNameSQL(nameCount: chunk.count),
                     arguments: [folderID] + StatementArguments(chunk)
                 ) {
+                    if row["is_labeled"] {
+                        labeled.insert(row["id"])
+                    }
                     known[row["canonical_name"], default: []].append(KnownFile(
                         itemID: row["id"],
                         isMissing: row["is_missing"],
@@ -185,19 +206,22 @@ extension CatalogDatabase {
                 }
             }
             for draft in drafts {
-                let sameName = known[canonicalName(of: draft.path)] ?? []
+                let sameName = known[draft.path.canonicalName] ?? []
                 guard let owner = KnownFile.owner(
                     ofFileWithSize: draft.fileSize,
                     modifiedAt: draft.modifiedAt,
                     among: sameName
-                ), owner.isMissing else {
+                ) else {
+                    continue
+                }
+                if labeled.contains(owner.itemID) {
+                    labeledIDs[NameInFolder(draft)] = owner.itemID
+                }
+                guard owner.isMissing else {
                     continue
                 }
                 if let replaced = sameName.first(where: { !$0.isMissing }) {
-                    try db.execute(
-                        sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE id = ?",
-                        arguments: [replaced.itemID]
-                    )
+                    try markMediaItemMissing(db, id: replaced.itemID)
                 }
                 // The times may differ by less than a second. Taking over the
                 // new one here lets the upsert keep the fingerprint.
@@ -207,6 +231,18 @@ extension CatalogDatabase {
                 )
             }
         }
+        return labeledIDs
+    }
+
+    /// A name that at most one present item has.
+    private struct NameInFolder: Hashable {
+        let folderID: Int64
+        let canonicalName: String
+
+        init(_ draft: MediaItemDraft) {
+            folderID = draft.folderID
+            canonicalName = draft.path.canonicalName
+        }
     }
 
     /// Finds a folder's items by name. Missing ones aren't in the unique name
@@ -214,7 +250,8 @@ extension CatalogDatabase {
     static func itemsByNameSQL(nameCount: Int) -> String {
         let placeholders = Array(repeating: "?", count: nameCount).joined(separator: ",")
         return """
-            SELECT id, canonical_name, is_missing, file_size, modified_at
+            SELECT id, canonical_name, is_missing, file_size, modified_at,
+                color_label IS NOT NULL AS is_labeled
             FROM media_items
             WHERE folder_id = ? AND canonical_name IN (\(placeholders))
             """

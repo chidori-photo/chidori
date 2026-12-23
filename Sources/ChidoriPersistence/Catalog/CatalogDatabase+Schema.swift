@@ -49,33 +49,27 @@ extension CatalogDatabase {
                 """)
         }
         migrator.registerMigration("v4_move_matching") { db in
-            // Earlier fingerprint of a labeled photo that another photo
-            // replaced (#109), and indexes for finding matches across the
-            // whole library (#109, #128, #174).
+            // The labeled photo that another photo replaced (#109), and indexes
+            // for finding matches across the whole library (#109, #128, #174).
+            //
+            // Its four columns are set together or not at all. A new column's
+            // check is tested on every row, so one check covers all of them.
             try db.execute(sql: """
-                ALTER TABLE media_items
-                    ADD COLUMN replaced_size INTEGER
-                    CHECK (replaced_size IS NULL OR replaced_size >= 0);
-                ALTER TABLE media_items
-                    ADD COLUMN replaced_hash BLOB
-                    CHECK (replaced_hash IS NULL OR length(replaced_hash) = 32);
+                ALTER TABLE media_items ADD COLUMN replaced_size INTEGER;
+                ALTER TABLE media_items ADD COLUMN replaced_hash BLOB;
+                ALTER TABLE media_items ADD COLUMN replaced_modified_at INTEGER;
+                ALTER TABLE media_items ADD COLUMN replaced_capture_date INTEGER CHECK (
+                    (replaced_size IS NULL AND replaced_hash IS NULL
+                        AND replaced_modified_at IS NULL AND replaced_capture_date IS NULL)
+                    OR (replaced_size IS NOT NULL AND replaced_size >= 0
+                        AND replaced_hash IS NOT NULL AND length(replaced_hash) = 32
+                        AND replaced_modified_at IS NOT NULL AND replaced_capture_date IS NOT NULL)
+                );
                 CREATE INDEX idx_media_items_replaced
                     ON media_items (replaced_size, replaced_hash)
                     WHERE replaced_size IS NOT NULL;
                 CREATE INDEX idx_media_items_provisional
                     ON media_items (file_size) WHERE is_provisional = 1;
-                CREATE TRIGGER media_items_replaced_pair_insert
-                    BEFORE INSERT ON media_items
-                    WHEN (NEW.replaced_size IS NULL) <> (NEW.replaced_hash IS NULL)
-                    BEGIN
-                        SELECT RAISE(ABORT, 'replaced fingerprint needs size and hash together');
-                    END;
-                CREATE TRIGGER media_items_replaced_pair_update
-                    BEFORE UPDATE OF replaced_size, replaced_hash ON media_items
-                    WHEN (NEW.replaced_size IS NULL) <> (NEW.replaced_hash IS NULL)
-                    BEGIN
-                        SELECT RAISE(ABORT, 'replaced fingerprint needs size and hash together');
-                    END;
                 """)
         }
         return migrator

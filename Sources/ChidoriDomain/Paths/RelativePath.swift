@@ -30,6 +30,18 @@ public struct RelativePath: Hashable, Sendable {
         Self.scalarComponents(displayPath).last ?? displayPath
     }
 
+    /// The name part of `canonicalKey`. Two files have the same name, apart from
+    /// case and Unicode form, if these are equal.
+    ///
+    /// It looks for the last `/` as a byte: as a `Character`, a slash followed
+    /// by a combining mark would count as one other character.
+    public var canonicalName: String {
+        guard let slash = canonicalKey.utf8.lastIndex(of: UInt8(ascii: "/")) else {
+            return canonicalKey
+        }
+        return String(canonicalKey[canonicalKey.utf8.index(after: slash)...])
+    }
+
     /// The separator as a Unicode scalar, not a grapheme cluster.
     ///
     /// Swift `Character` groups a `/` with a following combining mark into one

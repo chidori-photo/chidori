@@ -65,7 +65,8 @@ extension CatalogDatabase {
                     try db.execute(
                         sql: """
                             UPDATE media_items
-                            SET color_label = ?, replaced_size = NULL, replaced_hash = NULL
+                            SET color_label = ?, replaced_size = NULL, replaced_hash = NULL,
+                                replaced_modified_at = NULL, replaced_capture_date = NULL
                             WHERE id = ?
                             """,
                         arguments: [label?.rawValue, item.id]

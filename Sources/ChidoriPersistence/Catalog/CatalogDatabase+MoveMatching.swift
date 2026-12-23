@@ -86,130 +86,42 @@ extension CatalogDatabase {
     /// Swaps a labeled present item with a provisional item. The labeled item
     /// follows the old photo to the provisional item's path. The provisional
     /// item takes over the replacement at the labeled item's old path and
-    /// stays provisional. Labels, IDs and dates added stay with their rows.
-    public func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws {
+    /// stays provisional. IDs and dates added stay with their rows.
+    public func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws -> Bool {
         do {
-            try dbQueue.write { db in
-                guard oldItemID != provisionalItemID else {
-                    throw CatalogError.invalidMediaItem
-                }
-                var folders: [Int64: Folder] = [:]
-                func load(_ id: Int64) throws -> MediaItem {
-                    guard let row = try Row.fetchOne(
-                        db,
-                        sql: """
-                            SELECT \(Self.mediaItemColumns)
-                            FROM media_items WHERE id = ? LIMIT 1
-                            """,
-                        arguments: [id]
-                    ) else {
-                        throw CatalogError.mediaItemNotFound(id)
-                    }
-                    return try Self.decodeMediaItem(row, db, folders: &folders)
-                }
-                let old = try load(oldItemID)
-                let provisional = try load(provisionalItemID)
-                guard !old.isMissing, !old.isProvisional, old.colorLabel != nil,
-                      old.replacedFingerprint != nil,
+            return try dbQueue.write { db in
+                let old = try Self.fetchMediaItem(db, id: oldItemID)
+                let provisional = try Self.fetchMediaItem(db, id: provisionalItemID)
+                guard !old.isMissing,
                       provisional.isProvisional, !provisional.isMissing,
                       old.volumeID == provisional.volumeID else {
                     throw CatalogError.invalidMediaItem
                 }
-                if let oldLabel = old.colorLabel, let newLabel = provisional.colorLabel,
-                   oldLabel != newLabel {
-                    throw CatalogError.invalidMediaItem
+                guard old.canSwapPlaces(with: provisional) else {
+                    return false
                 }
-
-                let oldColumns = Self.metadataColumns(for: old.metadata)
-                let provisionalColumns = Self.metadataColumns(for: provisional.metadata)
-
-                // Free the old path first, then move the provisional row to it.
-                // Finally the old row can take the provisional path, which is
-                // then free. All of it is one transaction.
+                // Free the old path first: a name is unique among present items.
                 try db.execute(
-                    sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE id = ?",
+                    sql: "UPDATE media_items SET is_missing = 1 WHERE id = ?",
                     arguments: [old.id]
                 )
-                try db.execute(
-                    sql: """
-                        UPDATE media_items SET
-                            folder_id = ?,
-                            kind = ?,
-                            display_name = ?,
-                            canonical_name = ?,
-                            capture_date = ?,
-                            width = ?,
-                            height = ?,
-                            orientation = ?,
-                            duration_ms = ?,
-                            codec = ?,
-                            file_size = ?,
-                            modified_at = ?,
-                            quick_hash = ?,
-                            other_name = ?,
-                            is_missing = 0,
-                            is_provisional = 1
-                        WHERE id = ?
-                        """,
-                    arguments: [
-                        old.folderID,
-                        old.kind.rawValue,
-                        old.displayName,
-                        Self.canonicalName(of: old.path),
-                        oldColumns.captureDate,
-                        oldColumns.width,
-                        oldColumns.height,
-                        oldColumns.orientation,
-                        oldColumns.durationMilliseconds,
-                        oldColumns.codec,
-                        old.fileSize,
-                        old.modifiedAt,
-                        Self.quickHash(of: old.contentFingerprint),
-                        old.otherName,
-                        provisional.id,
-                    ]
+                try Self.saveFile(
+                    of: old,
+                    to: provisional.id,
+                    label: provisional.labelAfterSwap,
+                    replacedPhoto: provisional.replacedPhoto,
+                    isProvisional: true,
+                    db
                 )
-                try db.execute(
-                    sql: """
-                        UPDATE media_items SET
-                            folder_id = ?,
-                            kind = ?,
-                            display_name = ?,
-                            canonical_name = ?,
-                            capture_date = ?,
-                            width = ?,
-                            height = ?,
-                            orientation = ?,
-                            duration_ms = ?,
-                            codec = ?,
-                            file_size = ?,
-                            modified_at = ?,
-                            quick_hash = ?,
-                            other_name = ?,
-                            is_missing = 0,
-                            is_provisional = 0,
-                            replaced_size = NULL,
-                            replaced_hash = NULL
-                        WHERE id = ?
-                        """,
-                    arguments: [
-                        provisional.folderID,
-                        provisional.kind.rawValue,
-                        provisional.displayName,
-                        Self.canonicalName(of: provisional.path),
-                        provisionalColumns.captureDate,
-                        provisionalColumns.width,
-                        provisionalColumns.height,
-                        provisionalColumns.orientation,
-                        provisionalColumns.durationMilliseconds,
-                        provisionalColumns.codec,
-                        provisional.fileSize,
-                        provisional.modifiedAt,
-                        Self.quickHash(of: provisional.contentFingerprint),
-                        provisional.otherName,
-                        old.id,
-                    ]
+                try Self.saveFile(
+                    of: provisional,
+                    to: old.id,
+                    label: old.colorLabel,
+                    replacedPhoto: nil,
+                    isProvisional: false,
+                    db
                 )
+                return true
             }
         } catch let error as CatalogError {
             throw error
