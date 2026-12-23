@@ -61,8 +61,9 @@ import ChidoriServices
 // SmallestWindowTests, with the scroll bars that the Mac happens to use.
 @MainActor
 @Test func filmstripHasRoomForAPermanentScrollBar() {
-    let cell = ThumbnailGridMetrics.cellSize(layout: .filmstrip, requested: 160).height
-    let bar = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+    // `#expect` calls a `Double` and an equal `CGFloat` different, so all are `Double`.
+    let cell = Double(ThumbnailGridMetrics.cellSize(layout: .filmstrip, requested: 160).height)
+    let bar = Double(NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy))
     #expect(ThumbnailGridMetrics.filmstripHeight(scrollerStyle: .overlay) == cell + 8)
     #expect(ThumbnailGridMetrics.filmstripHeight(scrollerStyle: .legacy) == cell + 8 + bar)
     // Never shown at the cost of the row of photos above it.
