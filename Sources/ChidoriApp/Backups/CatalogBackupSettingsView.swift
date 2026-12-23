@@ -23,7 +23,7 @@ struct CatalogBackupSettingsView: View {
                 }
                 HStack {
                     ChooseBackupFolderButton(model: model)
-                    if status.folder != nil {
+                    if status.folder != nil || status.iCloud.isOn {
                         CatalogBackupButton(model: model)
                     }
                     if model.isBackingUpCatalog {
@@ -43,6 +43,7 @@ struct CatalogBackupSettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                iCloud(status.iCloud)
             } else if let reason = model.catalogBackupUnavailableReason {
                 message(reason)
                     .foregroundStyle(.secondary)
@@ -50,6 +51,25 @@ struct CatalogBackupSettingsView: View {
         }
         // Runs whenever the section appears, and again once the catalog is open.
         .task(id: model.isCatalogOpen) { await model.refreshCatalogBackupStatus() }
+    }
+
+    @ViewBuilder
+    private func iCloud(_ status: ICloudCopyStatus) -> some View {
+        Toggle("Also copy to iCloud Drive", isOn: Binding(
+            get: { status.isOn },
+            set: { isOn in Task { await model.setCopiesBackupsToICloud(isOn) } }
+        ))
+        .disabled(!model.hasLibrary)
+        if status.isOn {
+            LabeledContent("Last iCloud copy", value: CatalogBackupText.lastICloudCopy(status))
+            if let problem = CatalogBackupText.iCloudProblem(status) {
+                message(problem)
+            }
+        }
+        Text("Keeps the five newest copies in the folder “Chidori Backups”, in case the Mac and the NAS are lost together. macOS uploads them.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func message(_ text: String) -> some View {
@@ -67,7 +87,7 @@ struct CatalogBackupNoticeButtons: View {
         if needsFolder {
             ChooseBackupFolderButton(model: model)
         }
-        if model.catalogBackupStatus?.folder != nil {
+        if let status = model.catalogBackupStatus, status.folder != nil || status.iCloud.isOn {
             CatalogBackupButton(model: model)
         }
     }
@@ -108,11 +128,22 @@ struct CatalogBackupButton: View {
             }
         }
         .disabled(model.isBackingUpCatalog || !model.hasLibrary)
-        .accessibilityHint("Copies the catalog with your labels to the NAS.")
+        .accessibilityHint("Copies the catalog with your labels to each place that is set up in Settings.")
     }
 }
 
 #if DEBUG
+#Preview("Catalog backup: iCloud is full") {
+    let model = PreviewFixtures.makeModel()
+    model.catalogBackupStatus = CatalogBackupStatus(
+        folder: PreviewFixtures.backupFolder, lastBackup: .now,
+        iCloud: ICloudCopyStatus(isOn: true, lastCopy: .now, upload: .iCloudFull)
+    )
+    return Form { CatalogBackupSettingsView(model: model) }
+        .formStyle(.grouped)
+        .frame(width: 420)
+}
+
 #Preview("Catalog backup: running") {
     let model = PreviewFixtures.makeModel()
     model.catalogBackupStatus = CatalogBackupStatus(folder: PreviewFixtures.backupFolder)

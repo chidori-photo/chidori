@@ -259,6 +259,7 @@ struct AppEnvironment: Sendable {
                     store: database,
                     copier: database,
                     files: SystemBackupFileStore(),
+                    iCloud: SystemICloudCopyStore(),
                     connection: connection,
                     settings: catalogBackupSettings,
                     clock: clock

@@ -51,7 +51,7 @@ Quiet, fast and trustworthy. A tool that stays out of the way of the photos.
 - MUST NOT freeze the interface when the NAS is slow or unreachable.
 - MUST NOT store the live catalog on the NAS.
 - MUST NOT resemble Lightroom's Develop module: no advanced editing, no separate editing workspace.
-- MUST NOT require an account, a cloud service or a network connection beyond the NAS.
+- MUST NOT require an account, a cloud service or a network connection beyond the NAS. Copies of the catalog backups in iCloud Drive are optional.
 
 ## Design Principles
 1. **The catalog is the source of truth for everything the user adds.** Labels, keywords, ratings, collections and edits live only in the database.
@@ -95,7 +95,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - Library menu with every indexing action, with shortcuts for the common ones
 - Selecting several items, keyboard shortcuts and batch labeling, all with undo
 - Filter the open folder by label, rating and keyword
-- Daily, versioned catalog backups on the NAS
+- Daily, versioned catalog backups on the NAS, and optionally in iCloud Drive
 - Lightroom Classic–style Library layout in a single workspace
 
 ### v0.2: Find and organize

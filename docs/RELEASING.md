@@ -100,6 +100,21 @@ Do this before you use chidori with a new, empty catalog: each of its backups pu
 
 4. Open chidori and check your labels. If a message asks for a backup folder, choose it again. Keep `Chidori set aside` until you are sure that you don't need it. Then choose Check for Changes to pick up what changed on the NAS since the backup.
 
+### From iCloud Drive
+
+If copies to iCloud Drive are on and the NAS is lost too, use the newest one from the folder `Chidori Backups` in iCloud Drive. On a new Mac, sign in to iCloud and turn on iCloud Drive first.
+
+Follow the steps above, with these differences:
+
+- A cloud symbol next to the file in Finder means that it isn't on this Mac. Choose Download Now from its shortcut menu and wait until the symbol is gone.
+- The command for step 3 is:
+
+  ```sh
+  cp ~/Library/"Mobile Documents/com~apple~CloudDocs/Chidori Backups/chidori-20270105T190000Z-catalog-v1.sqlite" Chidori/catalog.sqlite
+  ```
+
+- Turn off the copies in chidori's Settings, or copy the file somewhere else, until you are sure that the restored catalog is the right one. Each new copy pushes out an old one there as well.
+
 ## If chidori is missing from Applications
 
 This happens if the Mac stopped in the middle of installing, or if you deleted the app. Your catalog isn't affected, so don't delete anything.
