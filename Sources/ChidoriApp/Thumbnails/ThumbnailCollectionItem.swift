@@ -54,6 +54,11 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var configuredSide: Double?
     private var thumbnailWidthConstraint: NSLayoutConstraint?
     private var thumbnailHeightConstraint: NSLayoutConstraint?
+    private var nameHeightConstraint: NSLayoutConstraint?
+    private var captionHeightConstraint: NSLayoutConstraint?
+    /// What the line below the photo says.
+    private var captionDetail = ""
+    private var captionLabel: Label?
     private var configuredPlaceholderID: Int64?
     private var configuredUnavailableID: Int64?
     private(set) var representedItemID: Int64?
@@ -73,6 +78,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         didSet {
             if selectionState != oldValue {
                 updateSelectionAppearance()
+                updateCaption()
             }
         }
     }
@@ -82,9 +88,12 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         let isActive = selectionState == .active
         thumbnailView.isOutlined = isSelected
         // The active one also has a filled name, as selected files do in Finder. So
-        // it differs by more than color, and nothing covers the photo.
+        // it differs by more than color, and nothing covers the photo. The filmstrip
+        // has no names and fills its only line.
         nameLabel.drawsBackground = isActive
         nameLabel.backgroundColor = .selectedContentBackgroundColor
+        stateLabel.drawsBackground = isActive && !showsName
+        stateLabel.backgroundColor = .selectedContentBackgroundColor
         nameLabel.textColor = isActive ? .alternateSelectedControlTextColor : .labelColor
         view.setAccessibilitySelected(isSelected)
         view.setAccessibilityValue(isActive ? "Active" : nil)
@@ -133,8 +142,15 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         let heightConstraint = thumbnailView.heightAnchor.constraint(
             equalToConstant: ThumbnailGridMetrics.filmstripSide
         )
+        // Fixed heights, because some scripts and emoji make a line taller.
+        let nameHeight = nameLabel.heightAnchor.constraint(
+            equalToConstant: ThumbnailGridMetrics.nameHeight)
+        let captionHeight = stateLabel.heightAnchor.constraint(
+            equalToConstant: ThumbnailGridMetrics.captionHeight)
         thumbnailWidthConstraint = widthConstraint
         thumbnailHeightConstraint = heightConstraint
+        nameHeightConstraint = nameHeight
+        captionHeightConstraint = captionHeight
         NSLayoutConstraint.activate([
             thumbnailView.topAnchor.constraint(
                 equalTo: root.topAnchor, constant: ThumbnailGridMetrics.margin),
@@ -145,12 +161,11 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
                 equalTo: thumbnailView.bottomAnchor, constant: ThumbnailGridMetrics.margin),
             nameLabel.leadingAnchor.constraint(equalTo: thumbnailView.leadingAnchor),
             nameLabel.trailingAnchor.constraint(equalTo: thumbnailView.trailingAnchor),
-            // Fixed heights, because some scripts and emoji make a line taller.
-            nameLabel.heightAnchor.constraint(equalToConstant: ThumbnailGridMetrics.nameHeight),
+            nameHeight,
             stateLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor),
             stateLabel.leadingAnchor.constraint(equalTo: thumbnailView.leadingAnchor),
             stateLabel.trailingAnchor.constraint(equalTo: thumbnailView.trailingAnchor),
-            stateLabel.heightAnchor.constraint(equalToConstant: ThumbnailGridMetrics.captionHeight),
+            captionHeight,
         ])
         self.view = root
     }
@@ -161,11 +176,31 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         "\(item.id)|\(item.modifiedAt)|\(item.fileSize)|\(item.path.canonicalKey)|\(data.count)|\(data.hashValue)" as NSString
     }
 
+    private var showsName: Bool {
+        ThumbnailGridMetrics.showsName(side: configuredSide ?? ThumbnailGridMetrics.filmstripSide)
+    }
+
+    /// Gives the thumbnail this size. In the filmstrip's size, the line with label
+    /// and state takes the place of the name.
+    private func use(side: Double) {
+        guard configuredSide != side else {
+            return
+        }
+        configuredSide = side
+        thumbnailWidthConstraint?.constant = CGFloat(side)
+        thumbnailHeightConstraint?.constant = CGFloat(side)
+        nameLabel.isHidden = !showsName
+        nameHeightConstraint?.constant = showsName ? ThumbnailGridMetrics.nameHeight : 0
+        captionHeightConstraint?.constant = showsName
+            ? ThumbnailGridMetrics.captionHeight
+            : ThumbnailGridMetrics.filmstripCaptionHeight
+    }
+
     /// Shows a lightweight placeholder until the visible snapshot item's
     /// metadata page arrives, while still tracking its ID for cancellation.
     func configurePlaceholder(
         itemID: Int64,
-        thumbnailSide: Double = ThumbnailGridMetrics.filmstripSide
+        thumbnailSide: Double = ThumbnailGridMetrics.defaultSide
     ) {
         if configuredPlaceholderID == itemID,
            configuredItem == nil,
@@ -176,13 +211,11 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredUnavailableID = nil
         configuredItem = nil
         configuredState = nil
-        configuredSide = thumbnailSide
-        thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
-        thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)
+        use(side: thumbnailSide)
         representedItemID = itemID
         show(PlaceholderSymbol.photo)
         nameLabel.stringValue = "Loading…"
-        setCaption(detail: "", label: nil)
+        setCaption(detail: showsName ? "" : "Loading", label: nil)
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.group)
         updateSelectionAppearance()
@@ -193,7 +226,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     /// snapshot ID (catalog read failure or a vanished row).
     func configureUnavailable(
         itemID: Int64,
-        thumbnailSide: Double = ThumbnailGridMetrics.filmstripSide
+        thumbnailSide: Double = ThumbnailGridMetrics.defaultSide
     ) {
         if configuredUnavailableID == itemID,
            configuredItem == nil,
@@ -204,13 +237,11 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredPlaceholderID = nil
         configuredItem = nil
         configuredState = nil
-        configuredSide = thumbnailSide
-        thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
-        thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)
+        use(side: thumbnailSide)
         representedItemID = itemID
         show(PlaceholderSymbol.warning)
         nameLabel.stringValue = "Unavailable"
-        setCaption(detail: "", label: nil)
+        setCaption(detail: showsName ? "" : "Unavailable", label: nil)
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.group)
         updateSelectionAppearance()
@@ -221,7 +252,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         item: MediaItem,
         state: ThumbnailState?,
         imageCache: NSCache<NSString, NSImage>? = nil,
-        thumbnailSide: Double = ThumbnailGridMetrics.filmstripSide
+        thumbnailSide: Double = ThumbnailGridMetrics.defaultSide
     ) {
         if configuredItem == item,
            configuredState == state,
@@ -234,9 +265,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         configuredState = state
         configuredPlaceholderID = nil
         configuredUnavailableID = nil
-        configuredSide = thumbnailSide
-        thumbnailWidthConstraint?.constant = CGFloat(thumbnailSide)
-        thumbnailHeightConstraint?.constant = CGFloat(thumbnailSide)
+        use(side: thumbnailSide)
         representedItemID = item.id
         nameLabel.stringValue = item.displayName
         let kindText: String
@@ -319,6 +348,19 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     }
 
     private func setCaption(detail: String, label: Label?) {
-        stateLabel.attributedStringValue = CellCaption.text(detail: detail, label: label)
+        captionDetail = detail
+        captionLabel = label
+        updateCaption()
+    }
+
+    private func updateCaption() {
+        stateLabel.attributedStringValue = showsName
+            ? CellCaption.text(detail: captionDetail, label: captionLabel)
+            : FilmstripCaption.text(
+                detail: captionDetail,
+                label: captionLabel,
+                isVideo: configuredItem?.kind == .video,
+                isActive: selectionState == .active
+            )
     }
 }

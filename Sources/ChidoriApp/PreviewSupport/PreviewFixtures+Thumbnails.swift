@@ -61,7 +61,9 @@ extension PreviewFixtures {
                 height = 460
             case .filmstrip:
                 label = "Filmstrip"
-                height = 198
+                height = ThumbnailGridMetrics.filmstripHeight(
+                    scrollerStyle: NSScroller.preferredScrollerStyle
+                )
             }
             return AnyView(
                 ThumbnailGridView(
