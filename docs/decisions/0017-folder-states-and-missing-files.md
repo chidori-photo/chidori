@@ -146,12 +146,17 @@ Decided on 2026-12-23, not built yet. It holds for color labels, and from the st
 
 **The rule.** Other content is another photo, also under the same name, and whatever the capture dates say. When a check finds another file in an item's place:
 
-- **An item with a label or keywords goes missing** and keeps them, together with its size, time, capture date and fingerprint. The file there gets a new item, which starts empty.
+- **An item with a label or keywords** has the file's fingerprint compared at once, also in an index job and when a folder is opened. These items are few, and it takes one short read each.
+  - **The same fingerprint:** it is the same photo. The item only takes over the new time.
+  - **Another one, or the item has none:** the item goes missing and keeps what it has, together with its size, time, capture date and fingerprint. The file there gets a new item, which starts empty. Both are written in one transaction.
+  - **The file can't be read:** the same as another one. If the volume is gone, the check ends and nothing changes.
 - **An item without them takes over the new file.** Nothing the user added depends on it. It counts as new again, so the file is compared even if another cataloged photo was moved over this one.
 
 Nothing is ever shown on a photo it wasn't given to, not even for a while. If the old photo turns up elsewhere, the ordinary matching of missing items brings it back, under any name.
 
-**What counts as the same file:** the same size and, to the second, the same modification time, as for missing items that come back (section 3). Everything else is another file until the fingerprints say otherwise.
+**What counts as the same file:** the same size and, to the second, the same modification time (`KnownFile.isSameFile`), as for missing items that come back (section 3). Every place that asks whether a file changed uses this one comparison. Everything else is another file until the fingerprints say otherwise.
+
+**A missing item that fits comes first.** If a file has the size and time of a missing item with that name, that item comes back, and the present one follows the rule above: with a label or keywords it goes missing, without them it is removed.
 
 #### No exceptions
 
@@ -159,11 +164,10 @@ Each of these could have one. None is worth it: a photo that goes missing with i
 
 | Case | What happens | What an exception would risk |
 |---|---|---|
-| **Only the time changed**, for example after copying the photo back | The item goes missing. The next scheduled rescan sees the same content and brings it back. Until then, the photo has no label | None is needed |
 | **The file was still being copied** when it was read | If the user hadn't labeled it, the item takes over the finished file. If they had, the label stays with a missing item, because the half file never comes back | An unreadable file is no proof that the next one is the same photo. The label could end up on any photo that takes the name |
-| **The file can't be read for a while** | With the same size and time, nothing changes. With others it is another file. If that turns out to be the old photo, the next scheduled rescan brings the item back | As above |
+| **The file can't be read for a while** | With the same size and time, nothing changes. With others it is another file. If that turns out to be the old photo, a later scheduled rescan brings the item back | As above |
 | **Same capture date, other content**, for example a file that other software has rewritten or an edited photo exported over the old one | The item goes missing with its label | A camera whose clock was reset gives different photos the same date and name, and copies made by an app often have no date of their own. If software ever rewrites many files, the missing items still have folder, name and capture date. A script can then put the labels back in one go |
-| **No fingerprint yet** | The item goes missing with its label. It only comes back if the same file returns to its place | Without a fingerprint, nothing is known about the old content |
+| **No fingerprint yet**, also if only the time changed | The item goes missing with its label. It only comes back if the same file returns to its place | Without a fingerprint, nothing is known about the old content |
 | **Videos** | The same as photos. Many have no capture date, which doesn't matter anymore | None is needed |
 
 #### What remains of section 4
@@ -176,7 +180,7 @@ Each of these could have one. None is worth it: a photo that goes missing with i
 6. The catalog decides about labels and keywords itself, in the transaction that saves a file or makes a match.
 7. A change by the user names each photo as the window shows it, and is refused if the item has another place or file by now.
 
-**One rule is new: a fingerprint only counts if the file still has the listed size and time after it was read.** Today only the size is compared. If another photo of the same size takes the place between listing and hashing, its fingerprint is stored with the old item, and a later match would put the old label on that photo.
+**One rule is new: a fingerprint only counts if the file still has the listed size and time after it was read.** Today only the size is compared. If another photo of the same size takes the place between listing and hashing, its fingerprint is stored with the old item, and a later match would put the old label on that photo. This is fixed ahead of the rest, because it can happen today.
 
 These rules go: comparing capture dates, treating other changes as edits, waiting for an unreadable file, remembering the earlier photo, keeping the first of several, forgetting it in three cases, turning back into it when the item goes missing, following it only under the same name and only if no missing item fits, checking the file in the old place, and swapping two items.
 
@@ -240,6 +244,7 @@ Each holds for an index job, opening the folder and a scheduled rescan, unless i
 - A labeled photo is moved over an unlabeled one, or is first seen while it is still being copied. After the next scheduled rescan it has its label.
 - The user labels a photo while its folder is read and its file has just been replaced. The label is on the missing item, not on the new photo.
 - Another photo of the same size takes the place between listing and hashing. It never gets the label.
+- Only the time of a labeled photo with a fingerprint changes. It has its label right after an index job, after opening the folder and after a scheduled rescan, without ever being missing.
 - Quitting after any single write of a rescan loses no label and puts none on another photo.
 - A catalog 4 with an item that remembers a photo opens as two items. Its recorded successor and the upgrade test come with the migration ([decision 0018](0018-versions-and-releases.md)).
 - `RandomLabelSafetyTests` checks one thing after every step: **each label is on exactly the content it was given to.** Its exceptions `staysUnderItsName`, `mayKeepForGood` and `mayFollowACopy` are gone.
@@ -253,7 +258,10 @@ Each holds for an index job, opening the folder and a scheduled rescan, unless i
 | `ChidoriPersistence` | The same two functions, the four `replaced_*` columns with their index, and their part in reading items, saving drafts, setting labels and `saveFile`. Marking an item missing no longer changes what it says about its file |
 | `features/indexing/folder-rescan.feature` | The scenarios about exiftool's backup, editing in another app, changing the label of a replaced photo, and waiting for the file in the old place, with their tests. Those about a file still being copied, an interrupted rescan, and an original that is put back next to a copy change |
 
-**One more change stands alone:** a scheduled rescan fingerprints photos with a label or keywords first, before the 50,000 files of a pass are used up. In a library of 3.5 million, a photo could otherwise wait for many rescans before moving it is safe. Files that changed since are left to the check of their folder. Done when, with a limit of one, the labeled one of two photos gets its fingerprint.
+**Two more changes stand alone.** Both make a move safe sooner:
+
+- **Labeled or keyworded photos get their fingerprint right away.** After the user gives photos a label or keywords, those without a fingerprint are read in the background, a few at a time and after anything the window needs. Otherwise a photo that is tagged in an inbox and moved on before the next scheduled rescan would lose its keywords to a missing item for good. Done when a photo is labeled, moved a moment later and found again by the next scheduled rescan.
+- **A scheduled rescan fingerprints them first,** before the 50,000 files of a pass are used up. In a library of 3.5 million, a photo could otherwise wait for many rescans before moving it is safe. Files that changed since are left to the check of their folder. Done when, with a limit of one, the labeled one of two photos gets its fingerprint.
 
 #### What this gives up
 
@@ -264,7 +272,7 @@ Each holds for an index job, opening the folder and a scheduled rescan, unless i
 
 ## What this gives up
 
-- **A label is only safe from moves once its photo has a fingerprint.** Scheduled rescans add them, up to 50,000 per pass, and again after a file changes. A photo moved before that becomes missing, with its label, and a new item appears.
+- **A label is only safe from moves once its photo has a fingerprint.** Scheduled rescans add them, up to 50,000 per pass, and again after a file changes; with section 8, labeled photos get theirs right away. A photo moved before that becomes missing, with its label, and a new item appears.
 - **A photo that replaces another under the same name has the old one's label at first,** until a scheduled rescan finds the old photo elsewhere. It keeps the label if the old photo was deleted or renamed, had no fingerprint yet, is somewhere that isn't indexed, replaced another cataloged photo there, or if one of the two has no capture date. Swapping the names of two photos isn't noticed either.
 - **Correcting a labeled photo's capture date can move its label to a copy** with the same file name, if the copy was made after the last scheduled rescan.
 - **Changing the label of a replaced photo** gives up the old photo's label.

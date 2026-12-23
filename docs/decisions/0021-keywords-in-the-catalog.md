@@ -93,11 +93,12 @@ Browsing goes on during all of these, because the catalog has a write-ahead log.
 | **Copied** | The original keeps them. The copy is a photo of its own, without keywords |
 | **Replaced under the same name** | The item goes missing with its keywords. The photo that is there now has none |
 | **Missing**, or its folder is missing or was removed | The item keeps them. Nothing is deleted |
+| **Only its time changed** | The same item. Its fingerprint shows that it is the same photo |
 | **Back in its place**, same size and time | The same item, with the same keywords. What was given to the photo that was there meanwhile goes missing with that one |
 | **Back or found elsewhere**, same content | The next scheduled rescan brings the item back, if it has a fingerprint |
 | **Several new copies or several missing items** with the same content, or no fingerprint | Nothing is matched. The missing item keeps its keywords |
 
-**The guard is the one for labels.** A change names each photo with its ID, folder, name, size and modification time as the window showed them. The catalog compares all of them (`isStillInPlace`) and writes in the same transaction. If one has changed, nothing is written, and the window reloads. For selected photos that the window hasn't loaded, as after ⌘A, these details are read when they are selected and kept until the change. They must not be read again right before it, or the comparison would prove nothing.
+**The guard is the one for labels.** A change names each photo with its ID, folder, name, size and modification time as the window showed them. The catalog compares all of them (`isStillInPlace`) and writes in the same transaction. If one has changed, nothing is written, and the window reloads. A missing item can get keywords like any other, because it still stands for its photo. For selected photos that the window hasn't loaded, as after ⌘A, these details are read when they are selected and kept until the change. They must not be read again right before it, or the comparison would prove nothing.
 
 **Tested with a model** that uses the real schema: 3,000 random libraries with 60 steps each, and 32,000 more. Photos are moved, copied, replaced, rewritten, half copied, put back under their old names and given other times. Inboxes are refilled. The user adds and removes keywords and labels from a window that can be out of date, deletes keywords and undoes, also between the writes of a rescan. chidori quits between two writes, and files change while they are being read. After every write, **each keyword was on exactly the content it was given to**, and none was lost. In the 3,000, 12,149 items went missing because their file was replaced, and 5,193 followed a move. After two complete rescans, 91 % of the keywords whose photo was in exactly one place were on it. The others waited on a missing item: there had been several copies, two labels, or no fingerprint yet. These steps are far harsher than real use, so the share says nothing about a real library.
 
@@ -142,7 +143,7 @@ The history stays in memory and ends when chidori quits, so it needs no table. O
 ### 5. Names
 
 - Spaces at the ends are removed, and any other run of spaces, tabs or line breaks becomes one space. Nothing left means no keyword.
-- **`,` and `;` separate keywords, `>` and `<` nest them while typing:** `Italy > Rome` and `Rome < Italy` both mean Rome inside Italy, and `Italy > Rome, Family` is two keywords. One path uses only one of the two signs; mixing them creates nothing and says so. None of the four can be part of a name, also when renaming.
+- **`,` and `;` separate keywords, `>` nests them while typing:** `Italy > Rome` means Rome inside Italy, and `Italy > Rome, Family` is two keywords. `<` has no meaning, but isn't allowed in names either, so that it can get one later. That also holds when renaming.
 - **Every other character is ordinary,** `|` and `/` included. `|` has no meaning while typing, unlike in Lightroom.
 - An empty part, as in `Italy >`, creates nothing and says so. In a list, empty parts are skipped.
 - The spelling is kept as typed, in NFC. Names are compared as `CanonicalText.folded` does for paths, so "rome" finds "Rome" and changes nothing about it. Accents count: "Café" and "Cafe" are two keywords. Suggestions ignore them, so that typing "cafe" offers "Café".
@@ -220,7 +221,7 @@ CREATE INDEX idx_media_item_keywords_keyword
     ON media_item_keywords (keyword_id, item_id);
 ```
 
-As decision 0018 asks, it comes with the recorded catalog and a test that upgrades the one before it with labels, missing items and an unfinished job.
+As decision 0018 asks, it comes with the recorded catalog 6 and a test that upgrades the one before it with labels, missing items and an unfinished job.
 
 **Tried** on the recorded catalog 4 after the migration of decision 0017: every row stayed the same, and `integrity_check` and `foreign_key_check` found nothing. SQLite refused cycles, equal names under one parent, and deleting anything still linked. With 3.5 million photos it took 0.1 s.
 
@@ -230,7 +231,7 @@ As decision 0018 asks, it comes with the recorded catalog and a test that upgrad
 
 ## What this gives up
 
-- **A keyword is only safe from moves once its photo has a fingerprint,** as with labels. If the photo is moved, replaced or touched before that, its keywords stay with a missing item until v0.3 can relink it.
+- **A keyword is only safe from moves once its photo has a fingerprint,** as with labels. Photos get it in the background right after they are given a keyword. If the photo is moved, replaced or touched before that, its keywords stay with a missing item until v0.3 can relink it.
 - **A photo that other software rewrites** goes missing with its keywords, and so does one that got them while it was still being copied ([0017, section 8](0017-folder-states-and-missing-files.md#no-exceptions)).
 - **A photo that was moved and also changed** isn't recognized.
 
