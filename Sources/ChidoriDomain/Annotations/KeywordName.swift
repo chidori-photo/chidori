@@ -36,10 +36,10 @@ public struct KeywordName: Hashable, Sendable {
         canonicalText = Self.comparable(text)
     }
 
-    /// Typed text as names are compared. Joiners and variation selectors only change
+    /// Cleaned text as names are compared. Joiners and variation selectors only change
     /// how a character looks, so "❤" is the same name in color and in black.
-    static func comparable(_ typed: String) -> String {
-        let scalars = cleaned(typed).unicodeScalars.filter { !isJoinerOrVariation($0) }
+    static func comparable(_ cleaned: String) -> String {
+        let scalars = cleaned.unicodeScalars.filter { !isJoinerOrVariation($0) }
         return CanonicalText.folded(String(scalars))
     }
 

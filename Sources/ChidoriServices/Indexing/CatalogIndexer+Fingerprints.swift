@@ -75,11 +75,12 @@ extension CatalogIndexer {
         run: RunToken,
         rescan: inout ScheduledRescan
     ) async throws {
-        // In parts, so that a call that waits for this actor gets its turn soon.
-        for start in stride(from: 0, to: folders.count, by: 200) {
+        // In small steps, so that a call that waits for this actor gets its turn soon.
+        // More folders in each one don't make it faster (docs/benchmarks/keywords.md).
+        for start in stride(from: 0, to: folders.count, by: 50) {
             try await giveWay(run)
             let ids = try store.annotatedItemIDsWithoutFingerprint(
-                inFolders: folders[start..<min(start + 200, folders.count)].map(\.id)
+                inFolders: folders[start..<min(start + 50, folders.count)].map(\.id)
             )
             for start in stride(from: 0, to: ids.count, by: batchSize) {
                 let items = try store.mediaItems(ids: Array(ids[start..<min(start + batchSize, ids.count)]))

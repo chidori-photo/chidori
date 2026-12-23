@@ -4,19 +4,29 @@ Measured on 2026-12-23 for [decision 0021](../decisions/0021-keywords-in-the-cat
 
 | 10,000 selected photos | Median | Longest |
 |---|---:|---:|
-| Add a new keyword, one folder | 145 ms | 148 ms |
-| … all over the library | 157 ms | 158 ms |
-| Remove it, one folder | 116 ms | 118 ms |
-| … all over the library | 128 ms | 130 ms |
+| Add a new keyword, one folder | 141 ms | 142 ms |
+| … all over the library | 151 ms | 152 ms |
+| Remove it, one folder | 115 ms | 116 ms |
+| … all over the library | 127 ms | 128 ms |
 | Count the keywords of the selection, one folder | 11 ms | 11 ms |
-| … all over the library | 11 ms | 12 ms |
+| … all over the library | 11 ms | 11 ms |
 
 | Other | Median |
 |---|---:|
-| Load all 2,000 keywords | 4 ms |
+| Load all 2,000 keywords | 6 ms |
 | Suggest keywords for one letter | 0.2 ms |
-| Find all photos with a label or keywords but no fingerprint, as each scheduled rescan does | 0.6 s |
-| Read a folder of 10,000 photos, with whether each has keywords | 85 ms |
+| Read a folder of 10,000 photos, with whether each has keywords | 83 ms |
+
+**Each scheduled rescan looks for photos with a label or keywords but no fingerprint** ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#fingerprints-for-labeled-and-keyworded-photos)). This was measured in a second catalog with 3,500,000 photos in 3,900 folders, where only one in 34 has a fingerprint, as in a library that was indexed lately. A call that waits for the indexer, such as opening a folder, can wait as long as one step takes.
+
+| Whole library | Folders per step | Median | Longest step |
+|---|---:|---:|---:|
+| No keywords | 200 | 0.26 s | 14 ms |
+| | 50 | 0.26 s | 4 ms |
+| 206,000 photos with keywords, half of them without a fingerprint | 200 | 1.3 s | 75 ms |
+| | 50 | 1.3 s | 23 ms |
+
+So a step has 50 folders. The search doesn't take longer that way.
 
 - Adding and removing include comparing each photo with what the window shows. Most of the time goes into reading the photos for that. The links alone are much faster, as the decision measured.
 - SQLite goes through the selected IDs and finds the keywords of each in the primary key. `theKeywordsOfASelectionAreFoundThroughAnIndex` checks this plan:

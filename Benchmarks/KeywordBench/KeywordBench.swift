@@ -5,25 +5,25 @@ import ChidoriServices
 import ChidoriPersistence
 
 // Benchmark of keywords (decision 0021): how long do adding, removing and counting
-// them take for 10,000 selected photos?
+// them take for 10,000 selected photos? And how long does a scheduled rescan look for
+// photos with keywords but no fingerprint (decision 0017) in the largest library?
 //
-// It makes a catalog of its own in a temporary folder and removes it again. It never
+// It makes catalogs of its own in a temporary folder and removes them again. It never
 // opens the real one and never reads the NAS.
 
-private let photoCount = 1_000_000
-private let folderCount = 1_000
 private let largeFolderID: Int64 = 2
 private let selectionSize = 10_000
 private let keywordCount = 2_000
 
 /// Writes the rows with SQL, because indexing so many files would take too long. The
 /// production code makes the schema.
-private func fill(_ path: String) throws {
+/// - Parameter hashedEvery: 1 if every photo has a fingerprint, 2 if every second has one, and so on.
+private func fill(_ path: String, photoCount: Int, folderCount: Int, hashedEvery: Int) throws {
     _ = try CatalogDatabase(path: path)
     let queue = try DatabaseQueue(path: path)
     try queue.write { db in
         // The first folder below the root has 10,000 photos, and the others share the
-        // rest. Every third photo has 5 of the keywords, of which each has 9 inside it.
+        // rest. There are 10 keywords at the top, and each of the first ones has 10 inside it.
         try db.execute(sql: """
             INSERT INTO volumes (identity_key, kind) VALUES ('server/share', 'network');
             INSERT INTO folders (volume_id, parent_id, display_name, display_path, canonical_key, index_state)
@@ -35,22 +35,62 @@ private func fill(_ path: String) throws {
             WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < \(photoCount))
             INSERT INTO media_items (folder_id, kind, display_name, canonical_name, capture_date, width, height,
                 file_size, modified_at, date_added, quick_hash)
-            SELECT CASE WHEN n % 100 = 0 THEN \(largeFolderID) ELSE 3 + n % (\(folderCount) - 1) END, 'photo',
+            SELECT CASE WHEN n % \(photoCount / selectionSize) = 0 THEN \(largeFolderID)
+                    ELSE 3 + n % (\(folderCount) - 1) END, 'photo',
                 'img_20190304_' || n || '.jpg', 'img_20190304_' || n || '.jpg', 1100000000000 + n * 1000, 4032, 3024,
-                1000000 + n, 1100000000000 + n * 1000, 1, randomblob(32)
+                1000000 + n, 1100000000000 + n * 1000, 1, CASE WHEN n % \(hashedEvery) = 0 THEN randomblob(32) END
             FROM numbers;
 
             WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < \(keywordCount))
             INSERT INTO keywords (id, parent_id, name, canonical_name)
             SELECT n, CASE WHEN n > 10 THEN (n + 9) / 10 - 1 END, 'keyword ' || n, 'keyword ' || n FROM numbers;
-
-            INSERT INTO media_item_keywords (item_id, keyword_id)
-            SELECT items.id, 1 + (items.id * 31 + links.value * 397) % \(keywordCount)
-            FROM media_items AS items CROSS JOIN json_each('[1, 2, 3, 4, 5]') AS links WHERE items.id % 3 = 0;
             """)
     }
     try queue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
     try queue.close()
+}
+
+/// Gives 5 of the keywords to every photo whose ID can be divided by `divisor`.
+private func link(_ path: String, every divisor: Int) throws {
+    let queue = try DatabaseQueue(path: path)
+    try queue.write { db in
+        try db.execute(sql: """
+            INSERT INTO media_item_keywords (item_id, keyword_id)
+            SELECT items.id, 1 + (items.id * 31 + links.value * 397) % \(keywordCount)
+            FROM media_items AS items CROSS JOIN json_each('[1, 2, 3, 4, 5]') AS links WHERE items.id % \(divisor) = 0
+            """)
+    }
+    try queue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
+    try queue.close()
+}
+
+/// Times the search of a scheduled rescan through all folders five times. Between two
+/// steps, the app can do something else, so the longest step counts too.
+private func measureSearch(_ path: String, _ name: String) throws {
+    let catalog = try CatalogDatabase(path: path)
+    let folderIDs = try catalog.folders().map(\.id)
+    let clock = ContinuousClock()
+    for size in [200, 50] {
+        var totals: [Double] = []
+        var longest = 0.0
+        var found = 0
+        for _ in 0..<5 {
+            found = 0
+            var total = 0.0
+            for start in stride(from: 0, to: folderIDs.count, by: size) {
+                let step = Array(folderIDs[start..<min(start + size, folderIDs.count)])
+                let time = try clock.measure {
+                    found += try catalog.annotatedItemIDsWithoutFingerprint(inFolders: step).count
+                } / .milliseconds(1)
+                total += time
+                longest = max(longest, time)
+            }
+            totals.append(total)
+        }
+        totals.sort()
+        print("| \(name), \(found) found, \(size) folders per step |",
+              "\(String(format: "%.0f", totals[2])) ms | \(String(format: "%.1f", longest)) ms |")
+    }
 }
 
 /// Times `body` five times and prints the median and the longest one.
@@ -74,8 +114,22 @@ struct KeywordBench {
             .appendingPathComponent("chidori-keyword-bench-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let path = directory.appendingPathComponent("catalog.sqlite").path
-        try fill(path)
+        try measureKeywords(directory.appendingPathComponent("catalog.sqlite").path)
+
+        // Most photos have no fingerprint, as in a library that was just indexed.
+        // Every 17th gets keywords, and half of these have a fingerprint.
+        let path = directory.appendingPathComponent("large.sqlite").path
+        try fill(path, photoCount: 3_500_000, folderCount: 3_900, hashedEvery: 34)
+        print("\n| Search in 3500000 photos | Median | Longest step |\n|---|---:|---:|")
+        try measureSearch(path, "No keywords")
+        try link(path, every: 17)
+        try measureSearch(path, "\(3_500_000 / 17) photos with keywords")
+    }
+
+    private static func measureKeywords(_ path: String) throws {
+        let photoCount = 1_000_000
+        try fill(path, photoCount: photoCount, folderCount: 1_000, hashedEvery: 1)
+        try link(path, every: 3)
 
         let catalog = try CatalogDatabase(path: path)
         let keywords = PhotoKeywords(catalog: catalog, writer: catalog)
@@ -109,13 +163,6 @@ struct KeywordBench {
             }
         }
         try measure("Load all \(keywordCount) keywords") { _ = try keywords.all() }
-        let folderIDs = try catalog.folders().map(\.id)
-        try measure("Find photos with labels or keywords but no fingerprint, whole library") {
-            for start in stride(from: 0, to: folderIDs.count, by: 200) {
-                _ = try catalog.annotatedItemIDsWithoutFingerprint(
-                    inFolders: Array(folderIDs[start..<min(start + 200, folderIDs.count)]))
-            }
-        }
         let tree = try keywords.all()
         try measure("Suggest keywords for one letter") { _ = tree.suggestions(for: "k") }
         try measure("Read the folder of \(selectionSize) photos") { _ = try catalog.mediaItems(inFolder: largeFolderID) }

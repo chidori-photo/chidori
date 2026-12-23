@@ -155,7 +155,7 @@ public struct KeywordTree: Equatable, Sendable {
     /// what `KeywordName` leaves out. Those that start with it come first, each group
     /// by name.
     public func suggestions(for typed: String) -> [Keyword] {
-        let text = CanonicalText.foldedWithoutAccents(KeywordName.comparable(typed))
+        let text = CanonicalText.foldedWithoutAccents(KeywordName.comparable(KeywordName.cleaned(typed)))
         guard !text.isEmpty else {
             return []
         }
