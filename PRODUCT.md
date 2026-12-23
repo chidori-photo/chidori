@@ -89,16 +89,17 @@ Grouped by release. Everything not in the MVP builds on it.
 - Videos with grid thumbnails that open in an external player (e.g. IINA); unsupported non-junk files shown as generic tiles
 - Grid showing photos and videos, thumbnail size slider, filmstrip
 - Sort by capture date, filename, date added, and stable random order with reshuffle
-- Loupe view: one photo large, with zoom, the filmstrip and the labeling panels
+- Loupe view: one photo large, with zoom, the filmstrip and the keywords panel, one key away from the grid
 - Quick Look, Reveal in Finder, remember last folder, selection and scroll position
-- Nested keywords with autocomplete; folder, photo and video color labels; ratings
+- Nested keywords with autocomplete; folder, photo and video color labels
 - Library menu with every indexing action, with shortcuts for the common ones
 - Selecting several items, keyboard shortcuts and batch labeling, all with undo
-- Filter the open folder by label, rating and keyword
+- Filter the open folder by keyword and label
 - Daily, versioned catalog backups on the NAS, and optionally in iCloud Drive
 - Lightroom Classic–style Library layout in a single workspace
 
 ### v0.2: Find and organize
+- Ratings, with one key for ratings and color labels
 - Collections and smart collections
 - Filter bar for the whole library (label, rating, keyword, capture date, text)
 - Text search over filenames, folder paths and keywords

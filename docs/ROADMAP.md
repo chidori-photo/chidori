@@ -9,7 +9,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 ### Steps only the maintainer can do
 - Index the first real group and check it on the NAS ([#125](https://github.com/chidori-photo/chidori/issues/125)), and later measure thumbnails on it ([#145](https://github.com/chidori-photo/chidori/issues/145)).
 - Try each new part of the window by hand, with the keyboard and VoiceOver.
-- Restore a backup once, by hand.
+- Restore a backup once, by hand ([#70](https://github.com/chidori-photo/chidori/issues/70)).
 - Use chidori every day for two weeks before the MVP is done.
 - Provide a writable test folder on the NAS, away from the library, before v0.3.
 
@@ -17,58 +17,63 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 
 | Release | Theme |
 |---|---|
-| **MVP** (0.1.0) | Browse and label |
+| **MVP** (0.1.0) | Browse and keyword |
 | **v0.2** | Find and organize |
 | **v0.3** | File operations |
 | **v0.4** | Rotate, flip and crop |
 
-**Why this order:** browsing and labeling is chidori's core purpose and contains the biggest technical risks (grid at 3.5M items, NAS indexing, thumbnails). File operations come after the catalog has proven itself on real data, because they are the only feature that changes the disk. Editing is the most self-contained part, so it comes last. If you need file operations sooner (for example, if NAS folders need cleaning up), swap v0.2 and v0.3.
+**Why this order:** browsing and keywording is chidori's core purpose and contains the biggest technical risks (grid at 3.5M items, NAS indexing, thumbnails). File operations come after the catalog has proven itself on real data, because they are the only feature that changes the disk. Editing is the most self-contained part, so it comes last. If you need file operations sooner (for example, if NAS folders need cleaning up), swap v0.2 and v0.3.
 
 ---
 
-## MVP: Browse and label
-**Goal:** use chidori every day to browse and label the real library.
+## MVP: Browse and keyword
+**Goal:** use chidori every day to give photos keywords and find them again, without fear of losing that work.
+
+A fix or feature belongs here only if that goal needs it. Everything else waits, however useful it is.
 
 Small milestones, each of which ends in something the user can do. Their issues are in [GitHub's milestones](https://github.com/chidori-photo/chidori/milestones), and [Up next](https://github.com/chidori-photo/chidori/issues/243) has the order of work.
 
 **Built so far:** the catalog, indexing by groups of folders, checks for changes that recognize moved photos, thumbnails, the grid, the filmstrip and the folder tree, sorting and shuffling, color labels, Quick Look, daily catalog backups, releases, and the Liquid Glass window. Until 2026-12-23 the plan had the milestones M0 to M5, which older documents still name. M0 to M3 is what is built; what was left of M1 to M5 is below. Benchmarks are in [docs/benchmarks/](benchmarks/).
 
 ### 1. First real group
-- Index one group of about 50,000 photos, including one of the largest folders, and use it ([#125](https://github.com/chidori-photo/chidori/issues/125)).
-- Checks for changes also come due while chidori is closed ([#111](https://github.com/chidori-photo/chidori/issues/111)).
-- **Exit:** the group is completely indexed, survived an interruption, and is browsed and labeled. A labeled photo that moves to another folder keeps its label.
+- Index one group of about 50,000 photos, including one of the largest folders, and use it ([#125](https://github.com/chidori-photo/chidori/issues/125)). Whatever bothers there moves up.
+- Checks for changes also come due while chidori is closed ([#111](https://github.com/chidori-photo/chidori/issues/111)), because keywords can only follow a move that a check has prepared for.
+- **Exit:** the group is completely indexed, survived an interruption, and is browsed. A labeled photo that moves to another folder keeps its label.
 
-### 2. Safe to rely on
-- The NAS going away and coming back is noticed, and nothing stays outdated or empty because of it ([#116](https://github.com/chidori-photo/chidori/issues/116), [#113](https://github.com/chidori-photo/chidori/issues/113), [#142](https://github.com/chidori-photo/chidori/issues/142)).
-- Neither a stalled NAS nor a damaged thumbnail cache stops the app ([#135](https://github.com/chidori-photo/chidori/issues/135), [#139](https://github.com/chidori-photo/chidori/issues/139)).
-- A second copy of the catalog backups in iCloud Drive ([#239](https://github.com/chidori-photo/chidori/issues/239)).
-- **Exit:** a backup was restored once by hand, and a real outage and a stall caused no hang and no false "missing" ([#70](https://github.com/chidori-photo/chidori/issues/70)).
-
-### 3. Keywords
-Keywords matter more to the maintainer than color labels and ratings, so they come first.
+### 2. Keywords
+As in Lightroom Classic: switch between the grid and the large view, with the same selection and the same keywords panel on the right.
 - Decide how nested keywords are stored, and how they survive moves and renames on the NAS ([#246](https://github.com/chidori-photo/chidori/issues/246)).
-- Select several photos ([#247](https://github.com/chidori-photo/chidori/issues/247)), then add and remove keywords, with autocomplete, in the right-hand panel ([#248](https://github.com/chidori-photo/chidori/issues/248)).
+- Select several photos ([#247](https://github.com/chidori-photo/chidori/issues/247)).
+- Add and remove keywords, with autocomplete, in the right-hand panel ([#248](https://github.com/chidori-photo/chidori/issues/248)). In the grid they go to the whole selection, in Loupe view only to the photo shown.
+- Loupe view for one photo at a time, with zoom and the next and previous photos loaded ahead ([#207](https://github.com/chidori-photo/chidori/issues/207)).
 - Undo and redo ([#249](https://github.com/chidori-photo/chidori/issues/249)); rename and delete keywords ([#251](https://github.com/chidori-photo/chidori/issues/251)).
 - Filter the open folder, with or without its subfolders, by keyword and color label ([#250](https://github.com/chidori-photo/chidori/issues/250)).
-- **Exit:** 2,000 real photos get keywords in one session with the keyboard only. 10,000 selected photos get one within a second, ⌘Z restores what each had before, and the filter finds them.
+- **Exit:** 2,000 real photos get keywords in one session with the keyboard only, in the grid and in Loupe view. 10,000 selected photos get one within a second, ⌘Z restores what each had before, and the filter finds them.
 
-### 4. Fast in big folders
+### 3. Two weeks of daily use
+- Before thousands of photos have keywords, restore a backup once by hand ([#70](https://github.com/chidori-photo/chidori/issues/70)).
+- Accessibility pass of the whole window: VoiceOver, keyboard focus, contrast, full screen.
+- **Exit:** two weeks of daily use in which macOS records no hang over 2 seconds, `PRAGMA integrity_check` passes, and the numbers of labels and keywords only change between backups as the maintainer changed them. Then comes 0.1.0.
+
+---
+
+## After the MVP, or as soon as it bothers
+
+### NAS outages
+Until then, reopening chidori or Check for Changes helps in most cases.
+- The NAS going away and coming back is noticed, and nothing stays outdated or empty because of it ([#116](https://github.com/chidori-photo/chidori/issues/116), [#113](https://github.com/chidori-photo/chidori/issues/113), [#142](https://github.com/chidori-photo/chidori/issues/142)).
+- Neither a stalled NAS nor a damaged thumbnail cache stops the app ([#135](https://github.com/chidori-photo/chidori/issues/135), [#139](https://github.com/chidori-photo/chidori/issues/139)).
+- **Exit:** a real outage and a stall cause no hang and no false "missing".
+
+### Fast in big folders
 - Thumbnails that stay while a folder refreshes, are decoded off the main thread, and are sharp ([#138](https://github.com/chidori-photo/chidori/issues/138), [#140](https://github.com/chidori-photo/chidori/issues/140), [#141](https://github.com/chidori-photo/chidori/issues/141), [#143](https://github.com/chidori-photo/chidori/issues/143), [#144](https://github.com/chidori-photo/chidori/issues/144)), and show HDR videos as bright as they are ([#253](https://github.com/chidori-photo/chidori/issues/253)).
 - **Exit:** in a real folder of 10,000 photos, a first visit fills the screen within 2 seconds, scrolling stays smooth, and the cache stays under its limit ([#145](https://github.com/chidori-photo/chidori/issues/145)).
 
-### 5. Large view
-- Loupe view for one photo at a time, next to its labels and keywords, with zoom and the next and previous photos loaded ahead ([#207](https://github.com/chidori-photo/chidori/issues/207)).
-- **Exit:** a folder can be gone through photo by photo and keyworded without returning to the grid.
-
-### 6. Ratings and quick labels
+### Ratings and quick labels
 - Ratings, which survive moves like keywords do; one key rates or color-labels the whole selection ([#252](https://github.com/chidori-photo/chidori/issues/252)).
 - The right-hand panel also shows technical details: name, folder, capture date, dimensions, duration.
 - The filter also finds ratings.
 - **Exit:** one key rates 10,000 selected photos within a second, and the filter then finds them.
-
-### 7. Two weeks of daily use
-- Accessibility pass of the whole window: VoiceOver, keyboard focus, contrast, full screen.
-- **Exit:** two weeks of daily use in which macOS records no hang over 2 seconds, `PRAGMA integrity_check` passes, and the numbers of labels, ratings and keywords only change between backups as the maintainer changed them. Then comes 0.1.0.
 
 ---
 
