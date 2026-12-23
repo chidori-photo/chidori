@@ -264,7 +264,7 @@ extension WindowTests {
             app.model.thumbnailStates[Int64(10_000 + number)] = .loaded(PreviewFixtures.thumbnailData(seed: 1))
         }
         try await app.openLoupe(at: 1)
-        #expect(app.largePhoto?.image?.width == 320, "the thumbnail")
+        #expect(app.drawnImage?.width == 320, "the thumbnail")
         let before = try app.largePhotoFrame()
         #expect(before.width > 320)
         gate.open()
@@ -276,7 +276,7 @@ extension WindowTests {
             #expect(abs(old - new) <= 1)
         }
         // Each pixel of the photo is one of the display.
-        #expect(app.largePhoto?.image?.width == Int((after.width * app.window.backingScaleFactor).rounded()))
+        #expect(app.drawnImage?.width == Int((after.width * app.window.backingScaleFactor).rounded()))
     }
 
     @Test(arguments: [1, 2] as [CGFloat])
@@ -312,10 +312,10 @@ extension WindowTests {
         }
         for how in ["Space", "click", "menu"] {
             try await press(how)
-            await waitUntil { app.largePhoto?.image?.width == full.width }
+            await waitUntil { app.drawnImage?.width == full.width }
             #expect(try app.largePhotoFrame().width == CGFloat(full.width) / app.window.backingScaleFactor, "\(how)")
             try await press(how)
-            await waitUntil { app.largePhoto?.image?.width != full.width }
+            await waitUntil { app.drawnImage?.width != full.width }
             #expect(try app.largePhotoFrame() == fitting, "\(how)")
         }
     }
@@ -407,7 +407,7 @@ extension WindowTests {
         let message = try #require(LoupeText.message(for: error))
         await waitUntil { (try? app.texts().contains(message)) == true }
         await app.settle()
-        #expect(app.largePhoto?.image?.width == 320)
+        #expect(app.drawnImage?.width == 320)
         // The message is below the photo.
         let text = try #require(try app.controls(["AXStaticText"], named: {
             $0.value(forKey: "accessibilityValue") as? String ?? ""
@@ -440,7 +440,7 @@ extension WindowTests {
             try await app.select("clip.mkv")
             app.model.openLoupe()
             await app.settle()
-            #expect(try #require(app.largePhoto).image?.width == 320)
+            #expect(app.drawnImage?.width == 320)
             let button = try #require(try app.buttons()["Open in External Player"], "\(size)")
             #expect(button.maxX <= app.window.frame.maxX)
             let count = performer.performed.count

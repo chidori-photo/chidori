@@ -154,6 +154,7 @@ final class LoupePhotoView: NSView, PhotoKeyView {
     let model: AppModel
     /// A click that didn't drag, in this view's coordinates.
     var onClick: ((CGPoint) -> Void)?
+    private var image: CGImage?
     private var isZoomed = false
     private var dragStart: CGPoint?
     private var hasDragged = false
@@ -162,7 +163,9 @@ final class LoupePhotoView: NSView, PhotoKeyView {
         self.model = model
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.contentsGravity = .resize
+        // The picture gets the size of the view, and isn't made anew when that changes.
+        layerContentsPlacement = .scaleAxesIndependently
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
     }
@@ -176,8 +179,16 @@ final class LoupePhotoView: NSView, PhotoKeyView {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
-    /// What is drawn now, for tests.
-    var image: CGImage? {
+    /// With this, AppKit asks `updateLayer` for a picture instead of drawing one. A
+    /// photo that was only put into the layer could be drawn over at any time.
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.contents = image
+    }
+
+    /// What the layer has now, for tests.
+    var drawnImage: CGImage? {
         // `contents` can be anything, so its type has to be checked.
         guard let contents = layer?.contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else {
             return nil
@@ -186,7 +197,10 @@ final class LoupePhotoView: NSView, PhotoKeyView {
     }
 
     func show(_ picture: LoupePicture) {
-        layer?.contents = picture.image
+        if image !== picture.image {
+            image = picture.image
+            needsDisplay = true
+        }
         setAccessibilityLabel(picture.description)
         if isZoomed != picture.isZoomed {
             isZoomed = picture.isZoomed

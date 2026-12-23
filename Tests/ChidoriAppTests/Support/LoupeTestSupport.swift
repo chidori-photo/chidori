@@ -87,9 +87,16 @@ extension HostedApp {
     /// The large photo, or nil while the grid is shown.
     var largePhoto: LoupePhotoView? { views(LoupePhotoView.self).first }
 
+    /// The picture in the large view, a thumbnail or the photo.
+    var drawnImage: CGImage? {
+        // A window off the screen draws only when it is asked to.
+        largePhoto?.displayIfNeeded()
+        return largePhoto?.drawnImage
+    }
+
     /// The number of the sharp photo that is drawn. Nil for a thumbnail, which is smaller.
     var sharpNumber: Int? {
-        guard let image = largePhoto?.image, image.width > 320, let data = image.dataProvider?.data as Data? else {
+        guard let image = drawnImage, image.width > 320, let data = image.dataProvider?.data as Data? else {
             return nil
         }
         return data.first.map(Int.init)
