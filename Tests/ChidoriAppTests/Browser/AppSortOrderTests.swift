@@ -148,6 +148,7 @@ private final class GatedSortStore: CatalogStore, @unchecked Sendable {
         }
     }
 
+    func mediaItemSwaps() -> MediaItemSwaps { base.mediaItemSwaps() }
     func rootFolder() throws -> RootFolder? { try base.rootFolder() }
     func volume(matching identity: VolumeIdentity) throws -> Volume? {
         try base.volume(matching: identity)

@@ -27,14 +27,28 @@ struct BrowserScrollAnchor: Codable, Equatable, Sendable {
     }
 }
 
+/// A selected item. After the catalog was rebuilt, another item can have its ID, but
+/// not its path.
+struct SavedSelectedItem: Codable, Equatable, Sendable {
+    let id: Int64
+    let canonicalKey: String?
+}
+
 /// Saved browser state keyed to one catalog volume and root.
 struct PersistedBrowserState: Codable, Equatable, Sendable {
+    /// Of a larger selection, only the active item is saved. The path of every
+    /// selected item is read to save it, and compared to restore it.
+    static let selectionLimit = 1_000
     let volumeIdentityKey: String
     let rootCanonicalKey: String
     let folderID: Int64
     let folderCanonicalKey: String
+    /// The active one of the selected items.
     let selectedItemID: Int64?
     let selectedItemCanonicalKey: String?
+    /// The selected items besides the active one, by ID. Nil without any, and in what
+    /// chidori saved before several could be selected.
+    var otherSelectedItems: [SavedSelectedItem]?
     let gridScroll: BrowserScrollAnchor?
     let filmstripScroll: BrowserScrollAnchor?
 

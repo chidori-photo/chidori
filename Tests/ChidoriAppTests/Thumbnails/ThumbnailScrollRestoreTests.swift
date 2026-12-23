@@ -88,7 +88,7 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
         snapshot: snapshot,
         snapshotRevision: 1,
         loadedItems: LoadedMediaItems(items),
-        selectedItemID: nil,
+        selection: MediaSelection(),
         accessibilityLabel: "Items",
         scrollRestore: restore
     )
@@ -104,7 +104,7 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
         snapshot: snapshot,
         snapshotRevision: 1,
         loadedItems: LoadedMediaItems(items),
-        selectedItemID: nil,
+        selection: MediaSelection(),
         accessibilityLabel: "Items",
         scrollRestore: restore
     )

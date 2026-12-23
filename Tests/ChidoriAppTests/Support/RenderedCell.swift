@@ -110,6 +110,13 @@ final class CellOnScreen {
         window.appearance = NSAppearance(named: appearance)
     }
 
+    /// Where the photo's name is, in points from the cell's top left corner.
+    var nameFrame: CGRect {
+        CGRect(
+            x: 4, y: 4 + place.side + ThumbnailGridMetrics.margin,
+            width: place.side, height: ThumbnailGridMetrics.nameHeight)
+    }
+
     func show(_ item: MediaItem, _ state: ThumbnailState? = nil) {
         cell.configure(item: item, state: state, thumbnailSide: place.side)
     }

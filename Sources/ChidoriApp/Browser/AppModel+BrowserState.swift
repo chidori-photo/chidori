@@ -79,11 +79,10 @@ extension AppModel {
               contents.folder.id == folderID else {
             return
         }
-        let candidateIDs = Set(
-            [saved.selectedItemID, saved.gridScroll?.itemID, saved.filmstripScroll?.itemID]
-                .compactMap { $0 }
-                .filter { contents.snapshot.itemIDs.contains($0) }
-        )
+        let others = saved.otherSelectedItems ?? []
+        let savedIDs = [saved.selectedItemID, saved.gridScroll?.itemID, saved.filmstripScroll?.itemID]
+            .compactMap { $0 } + others.map(\.id)
+        let candidateIDs = Set(savedIDs).intersection(contents.snapshot.itemIDs)
         var fetchedByID: [Int64: MediaItem] = [:]
         if !candidateIDs.isEmpty {
             do {
@@ -108,8 +107,7 @@ extension AppModel {
             }
         }
         func matches(_ itemID: Int64?, _ canonicalKey: String?) -> Bool {
-            guard let itemID,
-                  contents.snapshot.itemIDs.contains(itemID) else {
+            guard let itemID, candidateIDs.contains(itemID) else {
                 return false
             }
             guard let canonicalKey else {
@@ -120,15 +118,19 @@ extension AppModel {
             }
             return item.path.canonicalKey == canonicalKey
         }
-        if matches(saved.selectedItemID, saved.selectedItemCanonicalKey) {
-            selectedItemID = saved.selectedItemID
+        let selectedOthers = Set(others.filter { matches($0.id, $0.canonicalKey) }.map(\.id))
+        let activeID = matches(saved.selectedItemID, saved.selectedItemCanonicalKey)
+            ? saved.selectedItemID
+            : selectedOthers.isEmpty ? nil : contents.snapshot.itemIDs.first(where: selectedOthers.contains)
+        if let activeID {
+            selection = MediaSelection(selectedOthers, activeID: activeID)
             // The item may be far beyond the first page, where no cell loads
-            // its details. The selection's details are shown anyway.
-            if let item = saved.selectedItemID.flatMap({ fetchedByID[$0] }) {
+            // its details. The active one's details are shown anyway.
+            if let item = fetchedByID[activeID] {
                 showReadItems([item])
             }
         } else {
-            selectedItemID = nil
+            selection = MediaSelection()
         }
         scrollRestoreToken += 1
         let token = scrollRestoreToken
@@ -161,38 +163,47 @@ extension AppModel {
               !isRestoringBrowserState else {
             return
         }
-        if let selectedItemID,
-           browserStateItemKeys[selectedItemID] == nil,
-           folderContents?.loadedItems[selectedItemID] == nil {
-            fetchBrowserStateItemKey(for: selectedItemID)
-        }
+        fetchBrowserStateItemKeys(for: savedSelectionIDs.filter {
+            browserStateItemKeys[$0] == nil && folderContents?.loadedItems[$0] == nil
+        })
         guard let state = currentBrowserState() else {
             return
         }
         scheduleBrowserStateSave(state)
     }
 
-    /// Fetches the canonical key for a selected item that is outside the
-    /// loaded lazy page, so the saved selection remains identity-checked.
-    private func fetchBrowserStateItemKey(for itemID: Int64) {
-        guard browserStatePendingKeyFetches.insert(itemID).inserted,
-              let environment else {
+    /// The selected items to save: all of them, or only the active one if there are
+    /// too many.
+    private var savedSelectionIDs: Set<Int64> {
+        selection.count <= PersistedBrowserState.selectionLimit
+            ? selection.itemIDs
+            : Set([selection.activeID].compactMap { $0 })
+    }
+
+    /// Fetches the canonical keys of selected items that aren't loaded, so the
+    /// saved selection remains identity-checked.
+    private func fetchBrowserStateItemKeys(for ids: Set<Int64>) {
+        let itemIDs = ids.subtracting(browserStatePendingKeyFetches)
+        guard !itemIDs.isEmpty, let environment else {
             return
         }
+        browserStatePendingKeyFetches.formUnion(itemIDs)
         Task { [weak self] in
-            defer { self?.browserStatePendingKeyFetches.remove(itemID) }
+            defer { self?.browserStatePendingKeyFetches.subtract(itemIDs) }
             let items: [MediaItem]
             do {
                 items = try await Task.detached(priority: .userInitiated) {
-                    try environment.getMediaItems.execute(ids: [itemID])
+                    try environment.getMediaItems.execute(ids: Array(itemIDs))
                 }.value
             } catch {
                 return
             }
-            guard let self, let item = items.first(where: { $0.id == itemID }) else {
+            guard let self, !items.isEmpty else {
                 return
             }
-            self.browserStateItemKeys[itemID] = item.path.canonicalKey
+            for item in items {
+                self.browserStateItemKeys[item.id] = item.path.canonicalKey
+            }
             if let state = self.currentBrowserState() {
                 self.scheduleBrowserStateSave(state)
             }
@@ -208,20 +219,23 @@ extension AppModel {
                   : folderRows.first(where: { $0.folder.id == folderID })?.folder else {
             return nil
         }
-        let selectedKey = selectedItemID.flatMap { id -> String? in
+        func canonicalKey(of id: Int64) -> String? {
             if let key = folderContents?.loadedItems[id]?.path.canonicalKey {
                 browserStateItemKeys[id] = key
                 return key
             }
             return browserStateItemKeys[id]
         }
+        let others = savedSelectionIDs.filter { $0 != selectedItemID }.sorted()
+            .map { SavedSelectedItem(id: $0, canonicalKey: canonicalKey(of: $0)) }
         return PersistedBrowserState(
             volumeIdentityKey: status.identity.canonicalKey,
             rootCanonicalKey: root.path.canonicalKey,
             folderID: folderID,
             folderCanonicalKey: folder.path.canonicalKey,
             selectedItemID: selectedItemID,
-            selectedItemCanonicalKey: selectedKey,
+            selectedItemCanonicalKey: selectedItemID.flatMap(canonicalKey),
+            otherSelectedItems: others.isEmpty ? nil : others,
             gridScroll: browserScrollAnchors[.grid],
             filmstripScroll: browserScrollAnchors[.filmstrip]
         )

@@ -134,6 +134,8 @@ extension FakeCatalog {
         return results
     }
 
+    func mediaItemSwaps() -> MediaItemSwaps { swaps }
+
     func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws -> Bool {
         guard let old = storedMediaItems[oldItemID] else {
             throw CatalogError.mediaItemNotFound(oldItemID)
@@ -152,6 +154,8 @@ extension FakeCatalog {
         storedMediaItems[provisional.id] = try provisional.withFile(
             of: old, label: provisional.labelAfterSwap, replacedPhoto: provisional.replacedPhoto,
             isProvisional: true)
+        swaps.begin(oldItemID: old.id, provisionalItemID: provisional.id)
+        swaps.end(isSaved: true)
         return true
     }
 

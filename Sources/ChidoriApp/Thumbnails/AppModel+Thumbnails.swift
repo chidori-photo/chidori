@@ -172,7 +172,8 @@ extension AppModel {
         thumbnailRecency.removeAll()
         thumbnailLoadedBytes = 0
         thumbnailStates.removeAll()
-        selectedItemID = nil
+        selection = MediaSelection()
+        selectionReplacements.removeAll()
         mediaActionRevision += 1
         mediaActionError = nil
         itemLoadFlushTask?.cancel()
@@ -184,15 +185,6 @@ extension AppModel {
         gridScrollRestore = nil
         filmstripScrollRestore = nil
         browserScrollAnchors.removeAll()
-    }
-
-    /// Mirrors grid and filmstrip selection.
-    func selectItem(_ itemID: Int64?) {
-        selectedItemID = itemID
-        // A message about the photo before stays. If it went away now, the photos
-        // would move while the user clicks on one.
-        mediaActionRevision += 1
-        recordBrowserStateChange()
     }
 
     /// Makes failed thumbnails retryable after an explicit refresh or remount

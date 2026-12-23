@@ -32,6 +32,16 @@ private final class ThumbnailSquareView: NSImageView {
     }
 }
 
+/// The whole cell, as VoiceOver sees it.
+private final class ThumbnailCellView: NSView {
+    var onPress: (() -> Void)?
+
+    override func accessibilityPerformPress() -> Bool {
+        onPress?()
+        return onPress != nil
+    }
+}
+
 /// Recycled grid cell showing one media item's thumbnail or generic tile.
 final class ThumbnailCollectionItem: NSCollectionViewItem {
     static let identifier = NSUserInterfaceItemIdentifier("ThumbnailCollectionItem")
@@ -47,20 +57,57 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var configuredPlaceholderID: Int64?
     private var configuredUnavailableID: Int64?
     private(set) var representedItemID: Int64?
+    /// Selects the item for VoiceOver, like a click with these keys held down.
+    var onAccessibilityClick: ((Int64, NSEvent.ModifierFlags) -> Void)?
 
-    override var isSelected: Bool {
+    enum SelectionState {
+        case none
+        case selected
+        /// The one of several selected items that Quick Look and the details show.
+        case active
+    }
+
+    /// Set instead of `isSelected`, which belongs to the collection view's own
+    /// selection (`ThumbnailCollectionView`).
+    var selectionState = SelectionState.none {
         didSet {
-            updateSelectionAppearance()
+            if selectionState != oldValue {
+                updateSelectionAppearance()
+            }
         }
     }
 
     private func updateSelectionAppearance() {
+        let isSelected = selectionState != .none
+        let isActive = selectionState == .active
         thumbnailView.isOutlined = isSelected
+        // The active one also has a filled name, as selected files do in Finder. So
+        // it differs by more than color, and nothing covers the photo.
+        nameLabel.drawsBackground = isActive
+        nameLabel.backgroundColor = .selectedContentBackgroundColor
+        nameLabel.textColor = isActive ? .alternateSelectedControlTextColor : .labelColor
         view.setAccessibilitySelected(isSelected)
+        view.setAccessibilityValue(isActive ? "Active" : nil)
+        view.setAccessibilityCustomActions([
+            NSAccessibilityCustomAction(name: isSelected ? "Remove from Selection" : "Add to Selection") { [weak self] in
+                self?.clickForAccessibility(.command) ?? false
+            },
+        ])
+    }
+
+    private func clickForAccessibility(_ modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard let representedItemID, let onAccessibilityClick else {
+            return false
+        }
+        onAccessibilityClick(representedItemID, modifiers)
+        return true
     }
 
     override func loadView() {
-        let root = NSView()
+        let root = ThumbnailCellView()
+        root.onPress = { [weak self] in
+            _ = self?.clickForAccessibility([])
+        }
         thumbnailView.imageScaling = .scaleProportionallyUpOrDown
         thumbnailView.translatesAutoresizingMaskIntoConstraints = false
         thumbnailView.wantsLayer = true

@@ -43,6 +43,7 @@ struct MadeUpCatalog: CatalogStore {
         )
     }
 
+    func mediaItemSwaps() -> MediaItemSwaps { MediaItemSwaps() }
     func rootFolder() throws -> RootFolder? { nil }
     func volume(matching identity: VolumeIdentity) throws -> Volume? { nil }
     func volume(id: Int64) throws -> Volume? { nil }
@@ -98,6 +99,7 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
     func mediaItemIDs(inFolder folderID: Int64, sortedBy order: StoredSortOrder) throws -> [Int64] {
         Array(1...last)
     }
+    func mediaItemSwaps() -> MediaItemSwaps { MediaItemSwaps() }
     func rootFolder() throws -> RootFolder? { nil }
     func volume(matching identity: VolumeIdentity) throws -> Volume? { nil }
     func volume(id: Int64) throws -> Volume? { nil }
@@ -308,7 +310,7 @@ struct Bench {
                         snapshot: snapshot,
                         snapshotRevision: model.folderSnapshotRevision,
                         loadedItems: loadedItems,
-                        selectedItemID: model.selectedItemID,
+                        selection: model.selection,
                         accessibilityLabel: "Items"
                     )
                 }
@@ -423,6 +425,107 @@ struct Bench {
         }
     }
 
+    /// The longest block of the main thread while the user changes a large
+    /// selection, with the grid and the filmstrip on screen.
+    func measureSelection() throws {
+        let (model, window) = try open(limit: 5_000)
+        defer { window.close() }
+        guard let grid = collectionViews(in: window.contentView ?? NSView()).first else { return }
+        let refreshed = FolderContents(folder: folder, snapshot: snapshot, items: try items(0..<512))
+        let steps: [(String, () -> Void)] = [
+            ("⌘A", { grid.selectAll(nil) }),
+            ("⇧→ with all selected", { grid.moveRightAndModifySelection(nil) }),
+            ("refresh with all selected", { model.showFolderContents(refreshed) }),
+            ("⌘-click on the active photo", { model.selection.activeID.map(model.toggleItem) }),
+            ("⇧-click from the first to the last photo", {
+                model.selectItem(snapshot.itemIDs[0])
+                model.extendSelection(to: snapshot.itemIDs[count - 1])
+            }),
+            ("Escape", { grid.cancelOperation(nil) }),
+        ]
+        var blocks = Array(repeating: [Double](), count: steps.count)
+        for _ in 0..<5 {
+            for (index, step) in steps.enumerated() {
+                let block = LongestBlock()
+                block.watch {
+                    // From the event loop, as a key press comes.
+                    Task { step.1() }
+                    Self.runLoop(for: 0.5)
+                }
+                blocks[index].append(block.longest)
+            }
+        }
+        for (step, times) in zip(steps, blocks) {
+            print("| \(count) | \(step.0) | "
+                + String(format: "%.1f | %.1f |", times.sorted()[2], times.max() ?? 0))
+        }
+    }
+
+    /// Labels all photos of a folder in a real catalog, of which only the first page
+    /// is loaded. Meanwhile, another thread reads photos as scrolling does.
+    static func measureLabels(
+        count: Int, in folder: Folder, _ environment: AppEnvironment, _ librarySnapshot: LibrarySnapshot
+    ) throws {
+        guard let writer = environment.catalogStore as? any CatalogWriter else { return }
+        for start in stride(from: 0, to: count, by: 1_000) {
+            try writer.upsertMediaItems((start..<min(start + 1_000, count)).map { number in
+                try MediaItemDraft(
+                    volumeID: folder.volumeID, folderID: folder.id, kind: .photo,
+                    path: try RelativePath("\(folder.path.displayPath)/IMG_\(number).jpg"),
+                    metadata: .photo(try PhotoMetadata(captureDate: Int64(number), width: 6_000, height: 4_000)),
+                    fileSize: 5_000_000, modifiedAt: Int64(number) * 1_000, dateAdded: 1, contentFingerprint: nil
+                )
+            })
+        }
+        let contents = try environment.getFolderContentsPage.execute(folderID: folder.id)
+        let (model, window) = try open(environment, librarySnapshot, limit: 5_000) {
+            $0.selectedFolderID = folder.id
+            $0.showFolderContents(contents)
+        }
+        defer { window.close() }
+        model.selectAllItems(activating: nil)
+        runLoop(for: 0.5)
+        let ids = Array(contents.snapshot.itemIDs.suffix(40))
+        let block = LongestBlock()
+        var waits: [Double] = [], blocks: [Double] = [], reads: [Double] = []
+        for label in [ChidoriDomain.Label.red, .green, nil] {
+            var isDone = false
+            let store = environment.catalogStore
+            let reading = Task.detached {
+                var longest = 0.0
+                while !Task.isCancelled {
+                    let start = DispatchTime.now().uptimeNanoseconds
+                    _ = try store.mediaItems(ids: ids)
+                    longest = max(longest, Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+                    try? await Task.sleep(for: .milliseconds(5))
+                }
+                return longest
+            }
+            let start = DispatchTime.now().uptimeNanoseconds
+            block.watch {
+                Task {
+                    await model.setSelectedItemLabel(label)
+                    waits.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+                    isDone = true
+                }
+                while !isDone { runLoop(for: 0.01) }
+                runLoop(for: 0.2)
+            }
+            blocks.append(block.longest)
+            reading.cancel()
+            var isRead = false
+            Task {
+                reads.append((try? await reading.value) ?? .infinity)
+                isRead = true
+            }
+            while !isRead { runLoop(for: 0.01) }
+            guard model.labelError == nil else { fatalError("not labeled") }
+        }
+        print("| \(count) | " + String(
+            format: "%.0f | %.0f | %.1f | %.1f |",
+            waits.sorted()[1], waits.max() ?? 0, blocks.max() ?? 0, reads.max() ?? 0))
+    }
+
     /// Scrolls screen by screen and compares the start with the end.
     func measureScrolling(screens: Int) throws {
         let (model, window) = try open(limit: 5_000)
@@ -492,6 +595,30 @@ struct LoadedItemsBench {
         // No Dock icon, no menu bar, and the window can't take the focus.
         NSApplication.shared.setActivationPolicy(.prohibited)
 
+        func printSelection() throws {
+            print("\nSelecting: longest time the main thread is busy at once, in ms of CPU (5 runs each).\n")
+            print("| Photos | Step | Median | Longest |")
+            print("|---:|---|---:|---:|")
+            for count in [10_000, 1_000_000] {
+                try Bench(count: count, environment: environment, librarySnapshot: librarySnapshot)
+                    .measureSelection()
+            }
+            print("\nA label for all photos of a folder, in ms (3 runs each).\n")
+            print("| Photos | Median | Longest | Main thread busy at once (CPU) | Longest read of 40 photos meanwhile |")
+            print("|---:|---:|---:|---:|---:|")
+            guard let writer = base.catalogStore as? any CatalogWriter,
+                  let root = try base.catalogStore.rootFolder() else { return }
+            for count in [10_000, 100_000] {
+                let folder = try writer.upsertFolder(
+                    volumeID: root.volumeID, parentID: root.id,
+                    path: try RelativePath("Library/Photos \(count)"), indexState: .indexed)
+                try Bench.measureLabels(count: count, in: folder, base, librarySnapshot)
+            }
+        }
+        if ProcessInfo.processInfo.environment["CHIDORI_SELECTION_ONLY"] != nil {
+            try printSelection()
+            return
+        }
         let counts = (ProcessInfo.processInfo.environment["CHIDORI_LOADED_ITEMS_COUNTS"] ?? "")
             .split(separator: ",").compactMap { Int($0) }.filter { $0 >= 20_000 }
         let benches = try (counts.isEmpty ? [200_000, 3_500_000] : counts).map {
@@ -518,6 +645,7 @@ struct LoadedItemsBench {
             try bench.measureRandomOrder()
         }
         guard !onlyRandomOrder else { return }
+        try printSelection()
         print("\nScrolling a screen at a time, CPU in ms per screen (median, longest):\n")
         print("| Photos | Scrolled to | 1st fifth | | 2nd | | 3rd | | 4th | | 5th | | Items kept | Thumbnails kept |")
         print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")

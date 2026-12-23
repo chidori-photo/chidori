@@ -321,7 +321,7 @@ private func messageHeight(_ model: AppModel) throws -> CGFloat {
     for text in expected {
         #expect(texts.contains(text), "\(text)")
     }
-    model.selectedItemID = nil
+    model.selection = MediaSelection()
     #expect(details.spokenNames(.staticText).contains("Nothing selected"))
 }
 

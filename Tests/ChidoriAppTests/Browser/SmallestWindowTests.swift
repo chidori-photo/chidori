@@ -185,7 +185,7 @@ extension WindowTests {
         await app.resize(to: NSSize(width: 720, height: 900))
         let filmstrip = try #require(app.filmstrip)
         let last = try #require(app.model.folderContents).snapshot.count - 1
-        #expect(filmstrip.selectionIndexPaths == [IndexPath(item: last, section: 0)])
+        #expect(app.selectedCells(in: filmstrip) == [last])
         let cell = try app.cellFrame(ofItem: last, in: filmstrip)
         #expect(filmstrip.convert(filmstrip.visibleRect, to: nil).contains(cell))
     }

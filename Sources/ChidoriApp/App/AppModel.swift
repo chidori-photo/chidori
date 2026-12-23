@@ -109,11 +109,18 @@ public final class AppModel {
     /// Goes up with every change to `thumbnailStates`. SwiftUI compares this
     /// number instead of all thumbnails to see whether the grid needs an update.
     private(set) var thumbnailChangeCount = 0
-    var selectedItemID: Int64?
-    /// The item that took the place of the selected one, because a check of all
-    /// folders recognized its photo. The next refresh of the open folder selects
-    /// it, unless the selected one is still there.
-    @ObservationIgnored var selectionReplacement: (Int64, by: Int64)?
+    /// The selected photos and videos, and which of them is active.
+    var selection = MediaSelection()
+    /// The active one of the selected items. Everything that is about a single photo
+    /// uses it, such as Quick Look, the details and the color label.
+    var selectedItemID: Int64? { selection.activeID }
+    /// The items that took the place of selected ones, because a check of all
+    /// folders recognized their photos. The next refresh of the open folder selects
+    /// them, unless the selected ones are still there.
+    @ObservationIgnored var selectionReplacements: [Int64: Int64] = [:]
+    /// The number of the last swap (`MediaItemSwaps`) from before the open view was
+    /// read. An item swapped after it may stand for another photo than the window shows.
+    @ObservationIgnored var shownSwapNumber = 0
     var thumbnailSize: Double = ThumbnailGridMetrics.defaultSide
     var unavailableItemIDs: Set<Int64> = []
     var folderSnapshotRevision: Int = 0
@@ -129,6 +136,8 @@ public final class AppModel {
     var labelError: LabelActionError?
     var labelErrorSequence = 0
     var isUpdatingLabel = false
+    /// The label for many photos that the user is asked about.
+    var labelToConfirm: LabelToConfirm?
     var folderSortOrder: FolderSortOrder = .filename
     var sortError: SortActionError?
     var isUpdatingSort = false

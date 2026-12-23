@@ -87,6 +87,7 @@ private func assertIDSnapshotContract<C: CatalogStore & CatalogWriter>(
 private struct CorruptIDStore: CatalogStore {
     let ids: [Int64]
 
+    func mediaItemSwaps() -> MediaItemSwaps { MediaItemSwaps() }
     func rootFolder() throws -> RootFolder? { nil }
     func volume(matching identity: VolumeIdentity) throws -> Volume? { nil }
     func volume(id: Int64) throws -> Volume? { nil }

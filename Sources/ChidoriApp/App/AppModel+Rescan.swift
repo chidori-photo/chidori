@@ -316,8 +316,8 @@ extension AppModel {
         _ changes: ScheduledRescan.Changes,
         using environment: AppEnvironment
     ) async {
-        if let selectedItemID, let other = changes.replacedItemIDs[selectedItemID] {
-            selectionReplacement = (selectedItemID, by: other)
+        for (itemID, other) in changes.replacedItemIDs where selection.contains(itemID) {
+            selectionReplacements[itemID] = other
         }
         var refresh: BrowserRefresh = []
         if changes.hasFolderChanges {

@@ -146,7 +146,7 @@ private func refreshDoesNotScrollBackToTheSelection(_ refresh: Refresh) async th
 
     #expect(folder.model.folderContents?.snapshot.itemIDs.count == manyNames.count + 1)
     #expect(folder.model.selectedItemID == selected.id)
-    #expect(grid.collectionView.selectionIndexPaths == [IndexPath(item: 50, section: 0)])
+    #expect(grid.coordinator.selectedIndexPath == IndexPath(item: 50, section: 0))
     #expect(grid.offset == offset)
 }
 

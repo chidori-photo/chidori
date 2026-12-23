@@ -66,7 +66,9 @@ extension PreviewFixtures {
         )
         model.folderSnapshotRevision = 1
         model.thumbnailStates = thumbnailStates(for: contents.items)
-        model.selectedItemID = contents.items.first(where: { $0.kind == .photo && !$0.isMissing })?.id
+        model.selection = MediaSelection(
+            contents.items.first(where: { $0.kind == .photo && !$0.isMissing })?.id
+        )
         return model
     }
 
@@ -167,7 +169,7 @@ extension PreviewFixtures {
             getFolderContentsPage: GetFolderContentsPage(store: database, pageSize: 512),
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
-            setMediaItemColorLabels: SetMediaItemColorLabels(writer: database),
+            setMediaItemColorLabels: SetMediaItemColorLabels(store: database, writer: database),
             shuffle: ShuffleServices(catalog: database, writer: database),
             resolveMediaItemAction: ResolveMediaItemAction(
                 store: database,

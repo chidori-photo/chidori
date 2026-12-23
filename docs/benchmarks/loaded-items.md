@@ -35,3 +35,29 @@ Measured on 2026-12-22 with `CHIDORI_RANDOM_ORDER_ONLY=1 CHIDORI_LOADED_ITEMS_CO
 - **Target met:** the model needs less than 1 ms, however long an order takes to work out. The rest is AppKit laying out the grid again.
 - **Thumbnails:** a new order brings new photos into view, whose thumbnails are decoded on the main thread ([#140](https://github.com/chidori-photo/chidori/issues/140)). Under heavier load, an earlier run had single blocks of up to 72 ms.
 - **Not measured:** the catalog, which the made-up photos bypass. `just bench-shuffle-sessions` measures that.
+
+## Selecting
+
+Measured on 2026-12-23 with `CHIDORI_SELECTION_ONLY=1 just bench-loaded-items` for [#247](https://github.com/chidori-photo/chidori/issues/247): release build, synthetic photos, the grid and the filmstrip in a window off the screen, 5 runs each. The times are the longest that the main thread was busy at once, with the window's update, as median / longest in ms of CPU.
+
+| Step | 10,000 photos | 1,000,000 photos |
+|---|---:|---:|
+| ⌘A | 9.3 / 13 | 35 / 39 |
+| ⇧→ with all selected | 5.1 / 6.3 | 3.7 / 5.7 |
+| Refresh with all selected | 20 / 21 | 58 / 60 |
+| ⌘-click on the active photo | 8.4 / 8.9 | 8.4 / 10 |
+| ⇧-click from the first to the last photo | 9.3 / 10 | 44 / 46 |
+| Escape | 8.7 / 9.6 | 8.8 / 9.2 |
+
+- **Why not `NSCollectionView`'s own selection:** in a debug build of a plain collection view with 1,000,000 items, its `selectAll` alone took 0.98 s, deselecting 0.93 s, and setting the selection again after a refresh 1.02 s. The grid and the filmstrip would each need that. With 10,000 items it was 6 ms.
+- **Not measured:** saving the selection for the next launch, which happens off the main thread and only up to 1,000 photos.
+
+A color label for all photos of a folder in a real, temporary catalog on the SSD, of which 512 were loaded (3 runs each). Meanwhile, another thread read 40 photos at a time, as scrolling does.
+
+| Photos | Time until all have it, median / longest | Main thread busy at once | Longest read meanwhile |
+|---:|---:|---:|---:|
+| 10,000 | 451 / 460 ms | 10 ms | 1.2 ms |
+| 100,000 | 4.6 / 4.7 s | 46 ms | 1.1 ms |
+
+- **Browsing isn't blocked,** because reads don't wait for a write. Other writes do, such as those of an index job.
+- **Not measured:** other writes at the same time.

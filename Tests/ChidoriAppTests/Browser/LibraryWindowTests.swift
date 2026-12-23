@@ -96,9 +96,11 @@ extension WindowTests {
         app.window.makeFirstResponder(grid)
         for (name, move) in [("down", grid.moveDown), ("up", grid.moveUp)] {
             for step in 1...8 {
+                let before = app.model.selectedItemID
                 move(nil)
                 await app.settle()
-                let index = try #require(grid.selectionIndexPaths.first).item
+                let index = Int(try #require(app.model.selectedItemID)) - 10_001
+                #expect(app.model.selectedItemID != before, "\(step) \(name)")
                 #expect(try app.showsWholeCell(ofItem: index), "photo \(index), \(step) \(name)")
             }
         }
@@ -138,7 +140,7 @@ extension WindowTests {
             let model = PreviewFixtures.makeModel()
             model.sortError = hasMessage ? .failed : nil
             model.folderContents = app.model.folderContents
-            model.selectedItemID = nil
+            model.selection = MediaSelection()
             model.gridScrollRestore = BrowserScrollRestore(anchor: anchor, token: 1)
             let next = await HostedApp(model)
             defer { next.close() }
@@ -150,7 +152,7 @@ extension WindowTests {
         try await app.scrollGrid(toEnd: false)
         let start = PreviewFixtures.makeModel()
         start.folderContents = app.model.folderContents
-        start.selectedItemID = nil
+        start.selection = MediaSelection()
         start.gridScrollRestore = BrowserScrollRestore(
             anchor: try #require(app.model.browserScrollAnchors[.grid]), token: 1
         )

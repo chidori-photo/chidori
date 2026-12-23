@@ -1,0 +1,111 @@
+import Foundation
+import ChidoriDomain
+import ChidoriServices
+
+/// The selected photos, which the grid and the filmstrip share.
+extension AppModel {
+    /// Selects only this item, or nothing.
+    func selectItem(_ itemID: Int64?) {
+        changeSelection { selection, _ in selection = MediaSelection(itemID) }
+    }
+
+    /// Selects the first item of the view. The grid and the filmstrip scroll to it.
+    func selectFirstItem() {
+        if let first = openContents?.snapshot.itemIDs.first {
+            selectItem(first)
+        }
+    }
+
+    func selectLastItem() {
+        if let last = openContents?.snapshot.itemIDs.last {
+            selectItem(last)
+        }
+    }
+
+    /// Makes a selected item the active one, or selects only this one.
+    func chooseItem(_ itemID: Int64) {
+        changeSelection { selection, _ in selection.choose(itemID) }
+    }
+
+    func toggleItem(_ itemID: Int64) {
+        changeSelection { $0.toggle(itemID, in: $1) }
+    }
+
+    func extendSelection(to itemID: Int64) {
+        changeSelection { $0.extend(to: itemID, in: $1) }
+    }
+
+    /// Selects the whole view, including what isn't loaded.
+    ///
+    /// - Parameter candidate: Becomes the active item if there is none.
+    func selectAllItems(activating candidate: Int64?) {
+        changeSelection { $0.selectAll(in: $1, activating: candidate) }
+    }
+
+    func deselectItem(_ itemID: Int64) {
+        changeSelection { $0.remove([itemID], in: $1) }
+    }
+
+    /// `change` gets the selection and all items of the view in their order.
+    func changeSelection(_ change: (inout MediaSelection, [Int64]) -> Void) {
+        let activeBefore = selection.activeID
+        change(&selection, folderContents?.snapshot.itemIDs ?? [])
+        // The new active item can be far out of view, where no cell loads it.
+        if let activeID = selection.activeID, activeID != activeBefore {
+            loadItemsIfNeeded(ids: [activeID])
+        }
+        // A message about the photo before stays. If it went away now, the photos
+        // would move while the user clicks on one.
+        mediaActionRevision += 1
+        recordBrowserStateChange()
+    }
+
+    /// Lets the selection follow a new list of items, for example after a rescan.
+    /// Items that are gone leave it, unless another one took their place.
+    ///
+    /// With photos of subfolders, an item can also stay in the view and stand for
+    /// another photo now. If its details are loaded, `showReadItems` notices that.
+    /// The others are dropped here, except if both of a pair are selected: then both
+    /// photos still are.
+    func updateSelection(from oldOrder: [Int64]) {
+        guard !selection.isEmpty, let order = folderContents?.snapshot.itemIDs else {
+            return
+        }
+        let before = selection
+        let others = swapsSinceShown.filter { itemID, other in
+            selection.contains(itemID) && !selection.contains(other)
+                && folderContents?.loadedItems[itemID] == nil
+        }
+        let gone = selection.follow(from: oldOrder, to: order, replacements: selectionReplacements)
+        selection.remove(Set(others.keys), in: order)
+        if selection != before {
+            showReadItems([], removing: gone)
+            mediaActionRevision += 1
+            recordBrowserStateChange()
+        }
+        // Its details are shown even while it is out of view.
+        if let activeID = selection.activeID {
+            loadItemsIfNeeded(ids: [activeID])
+        }
+    }
+}
+
+/// What the window and VoiceOver say about the selection.
+enum SelectionText {
+    static func count(_ count: Int) -> String {
+        "\(count.formatted()) selected"
+    }
+
+    /// - Parameter activeName: The name of the active item, or nil while it loads.
+    static func announcement(_ selection: MediaSelection, activeName: String?) -> String {
+        guard !selection.isEmpty else {
+            return "Nothing selected"
+        }
+        guard let activeName else {
+            return count(selection.count)
+        }
+        return selection.count == 1
+            ? "\(activeName) selected"
+            : "\(count(selection.count)), \(activeName) is active"
+    }
+}

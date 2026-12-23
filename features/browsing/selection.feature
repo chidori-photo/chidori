@@ -1,0 +1,145 @@
+Feature: Select several photos
+  I select photos as in Lightroom Classic. One of the selected photos is active: it
+  is the one that Quick Look and the details show. The grid and the filmstrip
+  always show the same selection.
+
+  Rule: The mouse and the keyboard select in the grid and in the filmstrip
+
+    @domain @ui
+    Scenario: Clicking
+      When I click a photo
+      Then only that photo is selected, and it is active
+      When I click another one with the Command key
+      Then both are selected, and the first one stays active
+      When I click one of them with the Command key again
+      Then it isn't selected anymore
+      When I click empty space or press Escape
+      Then nothing is selected
+
+    @domain @ui
+    Scenario: Another active photo
+      Given several photos are selected
+      When I click one of them, or open its context menu
+      Then it becomes the active one, and all of them stay selected
+
+    @domain @ui
+    Scenario: The active photo leaves the selection
+      Given several photos are selected
+      When I click the active one with the Command key
+      Then the nearest selected photo becomes the active one
+
+    @domain @ui
+    Scenario: A range
+      Given I clicked a photo
+      When I click another one with the Shift key
+      Then both and all between them are selected, in the order I see
+      And the photo I clicked first stays active
+      When I click a photo between them with the Shift key
+      Then the range ends there
+
+    @domain @ui
+    Scenario: A range with the keyboard
+      Given I clicked a photo
+      When I press the arrow keys with the Shift key
+      Then the range grows and shrinks photo by photo, or row by row in the grid
+      And I see the whole photo at its end
+      When I press an arrow key without the Shift key
+      Then only the photo beside the active one is selected
+
+    @ui
+    Scenario: The keyboard starts with what I see
+      Given nothing is selected and I scrolled into a folder
+      When I press an arrow key
+      Then the first photo that I see is selected
+
+    @ui
+    Scenario Outline: The keys of Lightroom Classic
+      Given several photos are selected
+      When I press <key> or choose <item> in the Edit menu
+      Then <result>
+
+      Examples:
+        | key                 | item                         | result                                                       |
+        | Command-D           | Select None                  | nothing is selected                                          |
+        | Shift-Command-D     | Select Only the Active Photo | only the active photo is selected                            |
+        | the slash           | Deselect the Active Photo    | the nearest selected photo becomes active                    |
+        | Home                | First Photo                  | only the first photo of the view is selected, and I see it   |
+        | End                 | Last Photo                   | only the last photo of the view is selected, and I see it    |
+
+    @ui
+    Scenario: Those keys while I type
+      Given I'm typing a name
+      When I press the slash, Home or End
+      Then it goes into the text, and the selection stays
+
+    @domain @ui
+    Scenario: The whole view
+      Given a folder with 10,000 photos, most of which aren't loaded yet
+      When I press Command-A
+      Then all of them are selected without being loaded
+      And the photos stay where they are
+
+  Rule: The selection stays with its photos
+
+    @domain @ui
+    Scenario Outline: The view changes
+      Given several photos are selected
+      When <change>
+      Then the same photos are selected, and the same one is active
+
+      Examples:
+        | change                                     |
+        | new photos appear in the folder            |
+        | I choose another sort order                |
+        | I shuffle the photos                       |
+        | I change the size of the thumbnails        |
+
+    @domain @ui
+    Scenario: A photo takes the place of a selected one
+      Given several photos are selected
+      When chidori finds out that one of them is a photo that was moved here
+      Then that photo is selected in its place
+
+    @domain @ui
+    Scenario: A selected photo is gone
+      Given several photos are selected
+      When one of them leaves the view
+      Then the others stay selected
+      And if it was the active one, the nearest selected photo becomes active
+
+    @ui
+    Scenario: Opening chidori again
+      Given several photos were selected when I quit
+      When I open chidori again
+      Then the same photos are selected, and the same one is active
+      But if there were more than 1,000, only the active one is
+      And a photo that is gone, or that isn't the same one anymore, isn't selected
+
+  Rule: I can tell what is selected
+
+    @ui
+    Scenario: The active photo looks different
+      Given several photos are selected
+      Then each has an outline
+      And the active one also has a filled background behind its name
+      And I can read that name in light and in dark mode
+
+    @ui
+    Scenario: The number of selected photos
+      When I select several photos
+      Then I read how many below the photos, also in the narrowest window
+      And no control of the toolbar moves
+
+    @ui
+    Scenario: VoiceOver
+      When the selection changes
+      Then VoiceOver says how many photos are selected and which one is active
+      And I can select a photo, and add it or remove it, with VoiceOver's own commands
+
+  Rule: What is about one photo uses the active one
+
+    @ui
+    Scenario: Actions with several photos selected
+      Given several photos are selected
+      When I use Quick Look, Reveal in Finder or Open in External Player
+      Then only the active photo is used

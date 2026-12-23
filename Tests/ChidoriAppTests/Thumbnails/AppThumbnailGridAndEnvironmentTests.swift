@@ -140,7 +140,7 @@ import ChidoriServices
 }
 
 @MainActor
-@Test func gridCoordinatorMirrorsSelectionIntoModel() async throws {
+@Test func aClickInTheFilmstripSelectsInTheModel() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
@@ -166,21 +166,15 @@ import ChidoriServices
     await model.selectFolder(folder.id)
     let contents = try #require(model.folderContents)
     let coordinator = ThumbnailGridView.Coordinator(model: model, isHorizontal: true)
-    let collectionView = NSCollectionView()
-    coordinator.collectionView = collectionView
     coordinator.update(
         folderID: folder.id,
         snapshot: contents.snapshot,
         loadedItems: contents.loadedItems,
-        selectedItemID: nil,
+        selection: MediaSelection(),
         accessibilityLabel: "Filmstrip"
     )
-    coordinator.collectionView(
-        collectionView,
-        didSelectItemsAt: [IndexPath(item: 0, section: 0)]
-    )
+    coordinator.click(IndexPath(item: 0, section: 0), modifiers: [])
     let item = try #require(contents.items.first)
-    await waitUntil { model.selectedItemID == item.id }
     #expect(model.selectedItemID == item.id)
     coordinator.tearDown()
 }

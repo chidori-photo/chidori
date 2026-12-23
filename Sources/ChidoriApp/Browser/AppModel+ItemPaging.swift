@@ -28,15 +28,15 @@ extension AppModel {
     /// the selection. The kept items may have changed too, but reading all of
     /// them again would be slow after a long scroll. They are marked as outdated
     /// instead, and each is read again when a cell shows or prefetches it. The
-    /// selected item is read right away, because its details are shown even
-    /// while it is out of view.
+    /// active item is read right away.
     ///
     /// Items that left the folder aren't looked for, which would take long in a
     /// folder of millions. Nothing shows them anymore, so they are soon released.
     func showFolderContents(_ loaded: FolderContents) {
         // Used once: later, the same item can stand for another photo.
-        defer { selectionReplacement = nil }
+        defer { selectionReplacements.removeAll() }
         let loadedItems: LoadedMediaItems
+        let previousOrder = folderContents?.snapshot.itemIDs ?? []
         if let previous = folderContents, previous.folder.id == loaded.folder.id {
             loadedItems = previous.loadedItems
             loadedItems.markAllOutdated()
@@ -50,23 +50,14 @@ extension AppModel {
             loadedItems: loadedItems
         ))
         showReadItems(loaded.items)
-        guard let selectedItemID else {
-            return
-        }
-        if !loaded.snapshot.itemIDs.contains(selectedItemID) {
-            var replacement: Int64?
-            if let selectionReplacement, selectionReplacement.0 == selectedItemID,
-               loaded.snapshot.itemIDs.contains(selectionReplacement.by) {
-                replacement = selectionReplacement.by
-            }
-            selectItem(replacement)
-            showReadItems([], removing: [selectedItemID])
-            if let replacement {
-                loadItemsIfNeeded(ids: [replacement])
-            }
-        } else {
-            loadItemsIfNeeded(ids: [selectedItemID])
-        }
+        updateSelection(from: previousOrder)
+        shownSwapNumber = loaded.swapNumber
+    }
+
+    /// The items that were swapped since the open view was read, each with the one
+    /// that has its photo now.
+    var swapsSinceShown: [Int64: Int64] {
+        environment?.catalogStore.mediaItemSwaps().partners(after: shownSwapNumber) ?? [:]
     }
 
     /// Adds items just read from the catalog to the loaded ones, and drops
@@ -77,10 +68,16 @@ extension AppModel {
             return
         }
         let changesBefore = loadedItems.changeCount
+        let swapped = selection.isEmpty ? [:] : swapsSinceShown
         for item in read {
-            if let old = loadedItems.insert(item), !item.isSameFile(as: old) {
-                invalidateThumbnail(for: item.id)
-                deselect(item, ifItIsAnotherPhotoThan: old)
+            if let old = loadedItems.insert(item) {
+                if !item.isSameFile(as: old) {
+                    invalidateThumbnail(for: item.id)
+                    deselect(item, ifItIsAnotherPhotoThan: old)
+                }
+            } else if let other = swapped[item.id], selection.contains(item.id), !selection.contains(other) {
+                // Nobody saw its details before, but it was selected as another photo.
+                deselectItem(item.id)
             }
         }
         if !unavailableItemIDs.isEmpty {
@@ -96,16 +93,16 @@ extension AppModel {
         releaseUnusedItems()
     }
 
-    /// Clears the selection if the selected item stands for another photo now.
+    /// Drops a selected item from the selection if it stands for another photo now.
     ///
     /// Matching can find out that an item belongs to an earlier photo (decision
     /// 0017). The item then has both another place and another file. If it stayed
     /// selected, the next label would go to a photo the user didn't choose.
     private func deselect(_ item: MediaItem, ifItIsAnotherPhotoThan old: MediaItem) {
-        if item.id == selectedItemID,
+        if selection.contains(item.id),
            item.path.canonicalKey != old.path.canonicalKey,
            !KnownFile(item).isSameFile(size: old.fileSize, modifiedAt: old.modifiedAt) {
-            selectItem(nil)
+            deselectItem(item.id)
         }
     }
 
@@ -125,7 +122,11 @@ extension AppModel {
         kept.formUnion(pendingItemLoads)
         kept.formUnion(queuedItemLoadIDs)
         kept.formUnion(thumbnailTasks.keys)
-        if let selectedItemID {
+        // What the user saw of a selected photo is what a label is for. Larger
+        // selections can't be labeled.
+        if selection.count <= Self.labelLimit {
+            kept.formUnion(selection.itemIDs)
+        } else if let selectedItemID {
             kept.insert(selectedItemID)
         }
         for id in loadedItems.release(downTo: loadedItemLimit, keeping: kept) {
@@ -172,15 +173,18 @@ extension AppModel {
         }
     }
 
-    /// Reads the selected item now and returns once it is shown, while
-    /// `loadItemsIfNeeded` doesn't wait.
-    func readSelectedItem(using environment: AppEnvironment) async {
-        guard let selectedItemID else {
+    /// Reads the active item now, and the selected ones that the window has details
+    /// of. It returns once they are shown, while `loadItemsIfNeeded` doesn't wait.
+    func readSelectedItems(using environment: AppEnvironment) async {
+        let ids = selection.itemIDs.filter {
+            $0 == selectedItemID || folderContents?.loadedItems[$0] != nil
+        }
+        guard !ids.isEmpty else {
             return
         }
         let service = environment.getMediaItems
         let read = try? await Task.detached(priority: .userInitiated) {
-            try service.execute(ids: [selectedItemID])
+            try service.execute(ids: Array(ids))
         }.value
         // Without an answer, the old details stay, and the next label is refused too.
         showReadItems(read ?? [])

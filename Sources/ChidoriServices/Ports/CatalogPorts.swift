@@ -3,6 +3,9 @@ import ChidoriDomain
 /// Read port for the catalog. Adapters implement this behind the service layer;
 /// GRDB and other foreign types stay inside `ChidoriPersistence`.
 public protocol CatalogStore: Sendable {
+    /// The items that matching swapped since the catalog was opened. Kept in memory,
+    /// so asking never waits for the database.
+    func mediaItemSwaps() -> MediaItemSwaps
     /// Returns the catalog's single root folder, or nil before one is added.
     func rootFolder() throws -> RootFolder?
     /// Returns the volume matching a normalized identity, if tracked.

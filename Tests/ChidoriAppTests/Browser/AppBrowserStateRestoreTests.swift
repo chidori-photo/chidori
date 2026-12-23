@@ -178,6 +178,75 @@ private func savedState(
     #expect(model.folderContents?.loadedItems[c.id] == c)
 }
 
+@MainActor
+@Test func relaunchRestoresSeveralSelectedPhotos() async throws {
+    let library = try await makeBrowserStateLibrary()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let store = BrowserStateStore.ephemeral()
+    // Only a.jpg is read with the folder, so the others have to be looked up.
+    let environment = copyStateEnvironment(
+        library.environment,
+        getFolderContentsPage: GetFolderContentsPage(store: library.environment.catalogStore, pageSize: 1)
+    )
+    let model = makeBrowserStateModel(environment: environment, store: store)
+    await model.start()
+    await model.selectFolder(library.photos.id)
+    let items = try ["a.jpg", "b.jpg", "c.jpg"].map { try #require(library.itemsByName[$0]) }
+    model.selectItem(items[1].id)
+    model.selectAllItems(activating: nil)
+    let expected = [items[0], items[2]].sorted { $0.id < $1.id }
+        .map { SavedSelectedItem(id: $0.id, canonicalKey: $0.path.canonicalKey) }
+    await waitUntil { store.load()?.selectedItemID == items[1].id }
+    try #require(store.load()?.otherSelectedItems != nil)
+    // Their paths follow once they were looked up.
+    await waitUntil { store.load()?.otherSelectedItems?.filter { expected.contains($0) } == expected }
+
+    let restored = makeBrowserStateModel(environment: environment, store: store)
+    await restored.start()
+    #expect(restored.selection.activeID == items[1].id)
+    #expect(restored.selection == model.selection)
+    #expect(restored.selection.count >= 3)
+}
+
+@MainActor
+@Test func onlySelectedPhotosThatAreStillTheSameAreRestored() async throws {
+    let library = try await makeBrowserStateLibrary()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let items = try ["a.jpg", "b.jpg", "c.jpg"].map { try #require(library.itemsByName[$0]) }
+    var state = savedState(library: library, folderID: library.photos.id, selectedItemID: 88_888)
+    state.otherSelectedItems = [
+        SavedSelectedItem(id: items[0].id, canonicalKey: "library/photos/another.jpg"),
+        SavedSelectedItem(id: items[2].id, canonicalKey: items[2].path.canonicalKey),
+        SavedSelectedItem(id: 99_999, canonicalKey: nil),
+    ]
+    let model = makeBrowserStateModel(environment: library.environment, store: .ephemeral(initial: state))
+    await model.start()
+    #expect(model.selection == MediaSelection(items[2].id))
+}
+
+@MainActor
+@Test func aVeryLargeSelectionIsRememberedAsItsActivePhoto() async throws {
+    let limit = PersistedBrowserState.selectionLimit
+    let folder = try await LargeFolder(names: (0...limit).map { String(format: "%04d.jpg", $0) })
+    defer { folder.remove() }
+    let store = BrowserStateStore.ephemeral()
+    let environment = folder.environment
+    let model = makeBrowserStateModel(environment: environment, store: store)
+    await model.start()
+    await model.selectFolder(folder.photos.id)
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    model.selectItem(ids[7])
+    model.selectAllItems(activating: nil)
+    #expect(model.selection.count == limit + 1)
+    model.flushBrowserStateSave()
+    #expect(store.load()?.selectedItemID == ids[7])
+    #expect(store.load()?.otherSelectedItems == nil)
+    // One less is small enough.
+    model.toggleItem(ids[0])
+    model.flushBrowserStateSave()
+    #expect(store.load()?.otherSelectedItems?.count == limit - 1)
+}
+
 private final class StateSaveRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var storedStates: [PersistedBrowserState] = []
@@ -394,6 +463,7 @@ private final class FailingRootStore: CatalogStore, @unchecked Sendable {
         self.base = base
     }
 
+    func mediaItemSwaps() -> MediaItemSwaps { base.mediaItemSwaps() }
     func rootFolder() throws -> RootFolder? { throw CatalogError.storageFailure }
     func volume(matching identity: VolumeIdentity) throws -> Volume? {
         try base.volume(matching: identity)
@@ -429,6 +499,7 @@ private final class FailFirstMediaItemsStore: CatalogStore, @unchecked Sendable 
         self.base = base
     }
 
+    func mediaItemSwaps() -> MediaItemSwaps { base.mediaItemSwaps() }
     func rootFolder() throws -> RootFolder? { try base.rootFolder() }
     func volume(matching identity: VolumeIdentity) throws -> Volume? {
         try base.volume(matching: identity)

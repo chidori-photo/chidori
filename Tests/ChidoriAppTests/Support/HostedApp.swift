@@ -107,7 +107,7 @@ final class HostedApp {
             snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: photos.map(\.id)),
             loadedItems: LoadedMediaItems(photos)
         )
-        model.selectedItemID = nil
+        model.selection = MediaSelection()
         model.folderSnapshotRevision += 1
         await settle()
     }
@@ -151,6 +151,77 @@ final class HostedApp {
         try #require(views(NSCollectionView.self).first {
             $0.accessibilityLabel()?.hasPrefix("Items in") == true
         })
+    }
+
+    /// The positions of the photos in view that look selected.
+    func selectedCells(in view: NSCollectionView, _ states: Set<ThumbnailCollectionItem.SelectionState> = [.selected, .active]) -> [Int] {
+        view.indexPathsForVisibleItems().filter { path in
+            (view.item(at: path) as? ThumbnailCollectionItem).map { states.contains($0.selectionState) } == true
+        }.map(\.item).sorted()
+    }
+
+    /// Clicks on a photo as the mouse does, or on the space beside the photos.
+    func click(_ index: Int?, in view: NSCollectionView, _ modifiers: NSEvent.ModifierFlags = []) async throws {
+        let point: NSPoint
+        if let index {
+            let cell = try cellFrame(ofItem: index, in: view)
+            point = NSPoint(x: cell.midX, y: cell.midY)
+        } else {
+            // The gap after a photo in the middle of the view.
+            let area = view.convert(view.visibleRect, to: nil).insetBy(dx: 20, dy: 0)
+            let cells = try view.indexPathsForVisibleItems().map { try cellFrame(ofItem: $0.item, in: view) }
+            let cell = try #require(cells.first { area.contains($0.insetBy(dx: 0, dy: $0.height / 3)) })
+            point = NSPoint(x: cell.maxX + 4, y: cell.midY)
+        }
+        let event = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: point, modifierFlags: modifiers, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        // A window that isn't in front would take the click only to come to the front,
+        // so the view under the mouse gets it directly.
+        let content = try #require(window.contentView)
+        let hit = try #require(content.hitTest(content.superview?.convert(point, from: nil) ?? point))
+        // Other views could wait for the mouse button to be released.
+        try #require(hit.isDescendant(of: view), "the photo has to be in view")
+        hit.mouseDown(with: event)
+        await settle()
+    }
+
+    /// Presses a key in the view that has the keyboard focus.
+    func press(_ key: Key, _ modifiers: NSEvent.ModifierFlags = []) async throws {
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: modifiers.union(key.flags), timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: key.characters,
+            charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.code))
+        try #require(window.firstResponder).keyDown(with: event)
+        await settle()
+    }
+
+    enum Key {
+        case left, right, down, up, escape
+
+        var code: UInt16 {
+            switch self {
+            case .left: 123
+            case .right: 124
+            case .down: 125
+            case .up: 126
+            case .escape: 53
+            }
+        }
+
+        var characters: String {
+            let scalar = switch self {
+            case .left: NSLeftArrowFunctionKey
+            case .right: NSRightArrowFunctionKey
+            case .down: NSDownArrowFunctionKey
+            case .up: NSUpArrowFunctionKey
+            case .escape: 0x1b
+            }
+            return UnicodeScalar(scalar).map { String(Character($0)) } ?? ""
+        }
+
+        /// macOS sets these for the arrow keys.
+        var flags: NSEvent.ModifierFlags { self == .escape ? [] : [.numericPad, .function] }
     }
 
     /// The whole grid, including what scrolls under the toolbars.

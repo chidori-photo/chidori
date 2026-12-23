@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import Synchronization
 import ChidoriDomain
 import ChidoriServices
 
@@ -13,6 +14,8 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     // can share it. `any DatabaseWriter` stands for either kind of GRDB
     // connection: a `DatabasePool` for files, a `DatabaseQueue` in memory.
     let dbQueue: any DatabaseWriter
+    /// A `Mutex` lets one thread at a time use the value inside.
+    let swaps = Mutex(MediaItemSwaps())
 
     /// Opens the catalog at `path` and applies pending migrations.
     ///
