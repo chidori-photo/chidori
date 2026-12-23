@@ -101,7 +101,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 ## v0.4: Quick Develop
 **Goal:** photos look right in chidori, without changing any file.
 - A Quick Develop section in the right-hand panel, for the whole selection in the grid and the photo shown in Loupe view.
-- One-click automatic fixes for light and for color, which the maintainer uses most in Lightroom Classic. No sliders. They needn't match Lightroom. The proposal, and the comparison on the maintainer's photos that comes first, are in [#270](https://github.com/chidori-photo/chidori/issues/270).
+- Four one-click fixes, as in Affinity Photo: Auto Levels, Auto Contrast, Auto Colors and Auto White Balance ([#270](https://github.com/chidori-photo/chidori/issues/270)). No sliders.
 - Rotate and flip; crop as a mode in Loupe view; reset. Photos only, not videos.
 - Thumbnails rendered with edits; cache keys include the edit version.
 - Quick Look, Reveal in Finder and other apps still show the original.
@@ -111,7 +111,6 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 - Subfolders as tiles in the grid ([#66](https://github.com/chidori-photo/chidori/issues/66)). The folder tree covers this for now.
 - Show a Live Photo (a photo with a short video beside it) as one item. Today they are two ([decision 0001](decisions/0001-media-handling.md)).
 - Find exact duplicates, using the stored fingerprints.
-- Adjustments by hand, such as exposure and white balance.
 
 ---
 
