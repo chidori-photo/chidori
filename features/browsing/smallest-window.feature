@@ -7,22 +7,23 @@ Feature: Browse photos in a small window
     Given the window is as small as it gets and thumbnails have their default size
     When I open a folder with photos
     Then I see at least one full row of thumbnails
-    And I still do while the status bar tells me about a problem
+    And I still do while one or many messages tell me about problems
     And I still do when the folder is stale or couldn't be read this time
 
   @ui
   Scenario: The filmstrip makes room for the photos in a short window
     Given a photo is selected
-    When I make the window too short for a row of photos and the filmstrip
+    When a message or a short window leaves no room for a row of photos and the filmstrip
     Then the filmstrip is hidden and the photos take its place
-    When I make the window taller again
+    When I make the window tall enough again
     Then the filmstrip is back and shows the selected photo
 
   @ui
   Scenario: Titles of buttons are readable in the narrowest window
     Given the window is as small as it gets
-    When I look at the buttons for the folder and the selected photo
+    When I look at the buttons of the toolbars
     Then no title is cut off, also with the longest color label and sort order
+    And neither is the progress of indexing below the window's title
     And I can still do everything that I can do in a wide window
 
   @ui
@@ -33,8 +34,9 @@ Feature: Browse photos in a small window
     And they also stay when a color label has a longer name than the one before
 
   @ui
-  Scenario: The folder pane keeps the width I give it
+  Scenario: The sidebar keeps the width I give it
     When I open chidori
-    Then the folder pane leaves most of the window to the photos
+    Then the sidebar leaves most of the window to the photos
     When I drag its edge and then resize the window
-    Then the pane keeps the width I gave it
+    Then the sidebar keeps the width I gave it
+    And nothing lies outside the window, also with the widest sidebar

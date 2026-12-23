@@ -43,7 +43,7 @@ Neutral graphite chrome with a single system-blue live state; photographs, the f
 
 **The Five Names Rule.** A color label is never shown as color alone: every mark carries its name and a distinct shape or position.
 
-**The Single Live Blue Rule.** System blue belongs to selection and primary action only; it is never decorative and never confusable with the blue color label.
+**The Single Live Blue Rule.** System blue belongs to selection and the primary action only. In the library window, that action is the one that starts or resumes indexing, while it is the suggested next step; Check for Changes, Pause and everything else are plain. With everything chosen indexed, no button is blue. It is never decorative and never confusable with the blue color label.
 
 ## Typography
 **[Font family and scale: to be resolved during implementation.]** Directionally: native macOS system type (San Francisco or a successor system UI face) at compact interface sizes, with tabular numerals wherever numbers appear; no display face and no decorative lettering.
@@ -55,18 +55,30 @@ Neutral graphite chrome with a single system-blue live state; photographs, the f
 - **Counts and index numbers**: tabular numerals for counts, dates, dimensions, ratings and frame numbers so columns align and live updates never jitter. **[to be resolved during implementation]**
 
 ### Named Rules
-**The Tabular Count Rule.** Every count, date, dimension, rating value and frame number is set in tabular numerals; a live-updating number never changes width.
+**The Tabular Count Rule.** Every count, date, dimension, rating value and frame number is set in tabular numerals; a live-updating number never changes width. The window's subtitle is the one exception: macOS draws it in its own font, whatever digits the app asks for. Nothing beside it moves, and the details have the same numbers in tabular numerals.
 
 ## Layout
-One macOS window, one Library workspace. Structure follows Lightroom Classic's Library module: a top toolbar carries the root path, index coverage, NAS status and sort, with search and filter controls joining it in v0.2; a left pane holds the folder tree, with one neutral mark before each name (empty, half or filled circle, a moving indicator, or a triangle; the words are in the tooltip, in VoiceOver and in the folder's header), and the keyword tree (folder and keyword counts arrive in v0.2); the center holds a dense uniform thumbnail grid with the folder title, sort control and coverage, subfolder tiles before media items, or one large photo in Loupe view (M4); a right pane holds color labels, rating, keywords and metadata; a filmstrip runs along the bottom and mirrors grid selection. Exact column counts, pane widths, spacing rhythm and breakpoints are **[to be resolved during implementation]**.
+One macOS window, one Library workspace. Structure follows Lightroom Classic's Library module, from top to bottom and left to right:
+
+- **Window toolbar:** the open folder's name as title and one short line of status as subtitle: what goes on in the library, or else how much of the folder is indexed. On the right the suggested index action, a menu with the others, and the details: whole status, folder counts, paths, problems. Search and filter controls join it in v0.2.
+- **Sidebar:** the folder tree in a system sidebar that can be hidden, 260 points wide until the user drags its edge, and at most 300, so that the grid's toolbar still fits beside it in the smallest window. One neutral mark stands before each name (empty, half or filled circle, a moving indicator, or a triangle); the words are in the tooltip, in VoiceOver and, for the open folder, in the subtitle. The keyword tree joins it (folder and keyword counts arrive in v0.2).
+- **Messages:** problems, errors, notices about the open folder and shuffle progress share one matte area between the window's toolbar and the photos. Each has a line of its own with its buttons. Together they take at most 40 percent of the height and scroll beyond that, so a full row of photos stays in view. Without any, the area is gone. Selecting a photo never adds or removes one.
+- **Photos:** a dense uniform thumbnail grid, subfolder tiles before media items, or one large photo in Loupe view (M4).
+- **Grid toolbar:** one piece of glass over the lower edge of the grid with sort order, the selected photo's color label and thumbnail size. All of it stays in place without a selection. When photos of subfolders are shown, it also says where the selected one is.
+- **Filmstrip:** along the bottom, matte, mirroring the grid's selection. It gives way when there would be no room for a full row of photos.
+- **Right pane** (M4): color labels, rating, keywords and metadata.
+
+Whatever acts on something without a place in the toolbars is in its context menu and the menu bar: a folder's label and Index Folder, a photo's Quick Look, Reveal in Finder and Open in External Player. The menu bar has everything that the toolbars have.
+
+The smallest window has 720 by 500 points below its toolbar. Exact spacing rhythm is **[to be resolved during implementation]**.
 
 The window has two layers:
 
-- **Glass, for navigation and controls:** the toolbar, the sidebar with the folder tree, the later right pane, menus and popovers, and the controls of Loupe view (M4b).
+- **Glass, for navigation and controls:** the window's and the grid's toolbar, the sidebar with the folder tree, the later right pane, menus and popovers, and the controls of Loupe view (M4b).
 - **Content, always matte:** photos, thumbnail cells, captions, the filmstrip, and notices about the open folder.
 
 Directional invariants:
-- Panes dock side by side and resize or collapse. The grid may scroll under the toolbar, but at rest nothing covers a photo.
+- Panes dock side by side and resize or collapse. The grid scrolls under both toolbars, but at either end nothing covers a photo, and a photo that is selected or returned to is shown whole. When the grid gets wider or narrower, the same photos stay in view.
 - Thumbnails are dense and uniform; the grid is built for 3.5M items with fixed cell footprints, recycled cells and ID snapshots, and selection never reflows the layout.
 - Chrome stays as thin as the task allows: every control and status must earn its space; the photos, folder title and coverage read first.
 - The workspace remembers the last folder, selection and scroll position; keyboard focus is always visible and every action is reachable from the keyboard.
@@ -81,7 +93,7 @@ Two layers: Liquid Glass chrome, drawn by macOS, above flat content. Content are
 ### Named Rules
 **The Hairline Depth Rule.** Inside the content, depth is a hairline seam or one neutral tone step; only the OS draws shadows and glass.
 
-**The Glass Is Chrome Rule.** Glass belongs to what floats above the photos and acts on them, never to the photos, their cells or text about them. It comes from standard toolbars, sidebars, inspectors and buttons; a custom `glassEffect` needs a reason, such as Loupe's controls. No glass on glass, no backgrounds of our own behind the system's bars, and no tint except on the one primary action. With Reduce Transparency or Increase Contrast, everything stays readable without it.
+**The Glass Is Chrome Rule.** Glass belongs to what floats above the photos and acts on them, never to the photos, their cells or text about them. It comes from standard toolbars, sidebars, inspectors and buttons; a custom `glassEffect` needs a reason, such as Loupe's controls. The grid's toolbar has one: macOS offers no toolbar for the lower edge, and SwiftUI's scroll edge effect doesn't reach an AppKit grid. It mixes in the window's background color, so that its text keeps a contrast of 4.5:1 over white and black photos. No glass on glass, no backgrounds of our own behind the system's bars, and no color tint except on the primary action (The Single Live Blue Rule). With Reduce Transparency or Increase Contrast, everything stays readable without it.
 
 ## Shapes
 Standard macOS control geometry: toolbar buttons and groups take the system's capsule shapes, and inputs, buttons and popovers its corner radii. Photos, thumbnails and grid cells are plain rectangles on a neutral matte; subfolder tiles share the same rectangular discipline. Dividers are hairlines. No pill-shaped cards in the content, floating card groups, organic masks, tilted elements or decorative borders. Exact radii are **[to be resolved during implementation]**.

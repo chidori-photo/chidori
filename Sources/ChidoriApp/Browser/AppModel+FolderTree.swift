@@ -83,9 +83,25 @@ extension AppModel {
     }
 
     /// The mark of the open folder. The folder itself is read more often than the
-    /// tree while a job runs, so its header never lags behind.
+    /// tree while a job runs, so what the window says about it never lags
+    /// behind.
     var openFolderMark: FolderMark? {
         folderContents.map { folderList.marks.mark(for: $0.folder) }
+    }
+
+    /// The contents of the open folder, or nil while another one is opening.
+    var openContents: OpenFolderContents? {
+        folderContents.flatMap { $0.folder.id == selectedFolderID ? $0 : nil }
+    }
+
+    /// The open folder, also while its contents are on their way.
+    var openFolder: Folder? {
+        openContents?.folder ?? selectedFolderID.flatMap { folderList.known([$0]).first }
+    }
+
+    /// The selected photo or video, if its details are loaded.
+    var selectedItem: MediaItem? {
+        selectedItemID.flatMap { openContents?.loadedItems[$0] }
     }
 
     /// Removes the message about a folder that couldn't be listed.

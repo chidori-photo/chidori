@@ -62,7 +62,7 @@ Feature: Rescan a folder when it is opened
     Given an open indexed folder with no changes on disk
     When I open the same folder again
     And I give the folder a color label before its items finish loading
-    Then the folder header keeps showing the color label
+    Then the folder tree keeps showing the color label
 
   @ui
   Scenario: Opening an unindexed folder does not rescan it
