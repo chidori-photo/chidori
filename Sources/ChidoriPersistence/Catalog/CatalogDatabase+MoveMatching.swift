@@ -112,6 +112,8 @@ extension CatalogDatabase {
         }
     }
 
+    static let unhashedItemsSQL = "SELECT ?, ? FROM media_items" // Not implemented yet.
+
     /// Swaps a labeled present item with a provisional item. The labeled item
     /// follows the old photo to the provisional item's path. The provisional
     /// item takes over the replacement at the labeled item's old path and

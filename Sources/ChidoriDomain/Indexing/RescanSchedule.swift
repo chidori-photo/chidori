@@ -16,6 +16,12 @@ public struct RescanSchedule: Equatable, Sendable {
         case givenUp(at: Int64)
     }
 
+    public enum Check: Equatable, Sendable {
+        case none
+        case allFolders
+        case newPhotos(since: Int64)
+    }
+
     /// The time saved in the catalog, or nil if no check has finished yet.
     public var lastRescanAt: Int64?
     /// Whether photos were indexed since then that have no fingerprint yet.
@@ -28,6 +34,10 @@ public struct RescanSchedule: Equatable, Sendable {
         self.lastRescanAt = lastRescanAt
         self.hasNewPhotos = hasNewPhotos
         self.lastEnd = lastEnd
+    }
+
+    public func dueCheck(at now: Int64) -> Check {
+        isDue(at: now) ? .allFolders : .none // Not implemented yet.
     }
 
     public func isDue(at now: Int64) -> Bool {

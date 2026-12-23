@@ -63,6 +63,9 @@ public protocol CatalogStore: Sendable {
     /// a new item without a fingerprint. If a scheduled rescan ended at `start`,
     /// only an index job can have added it to such a folder.
     func hasUnhashedItems(inFoldersCheckedAfter start: Int64, upTo end: Int64) throws -> Bool
+    /// Returns the IDs of the folders last checked after `start`, and not after
+    /// `end`, that have a new item without a fingerprint.
+    func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64>
     /// Returns all media items of a file size, across the whole library, for
     /// move matching (#109, #128). Uses the file size index.
     func mediaItems(fileSize: Int64) throws -> [MediaItem]
@@ -78,6 +81,10 @@ public extension CatalogStore {
     /// the time with the volume.
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
         nil
+    }
+
+    func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64> {
+        [] // Not implemented yet.
     }
 
     func hasUnhashedItems(inFoldersCheckedAfter start: Int64, upTo end: Int64) throws -> Bool {

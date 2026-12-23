@@ -72,8 +72,46 @@ Feature: Scheduled rescans
   Scenario: Newly indexed photos get their fingerprints soon
     Given all folders were checked for changes within the last day
     When I index more folders
-    Then a check starts within minutes after that, also if I reopen chidori first
-    And after it, the next one starts a day later
+    Then only the new folders are checked within minutes, also if I reopen chidori first
+    And moved photos in them get their color labels back
+    And all folders are checked again a day after the last time
+
+  @ui
+  Scenario: Many new photos get their fingerprints without waiting for the next day
+    Given a new folder with more photos than one check may hash
+    And some of them can't be read
+    When the check of that folder reaches its hashing limit
+    Then the next one goes on with the rest a few minutes later
+    And that goes on until every photo that can be read has a fingerprint
+
+  @ui
+  Scenario Outline: New photos that can't be read don't start checks again and again
+    Given <new photos>
+    When chidori stays open for a week, or I reopen it every day
+    Then they are tried once soon, and then once by each daily check
+
+    Examples:
+      | new photos                                       |
+      | a new photo that can't be read                   |
+      | a new folder that can't be read anymore          |
+
+  @ui
+  Scenario Outline: A check of new photos makes way like any other
+    Given a check of new photos
+    When <interruption>
+    Then <result>
+
+    Examples:
+      | interruption                   | result                                       |
+      | I open a folder                | it waits, and then goes on                   |
+      | I start an index job           | it waits, and then goes on                   |
+      | the NAS goes away              | it goes on minutes after the NAS is back     |
+      | I choose Stop Checking         | no check starts by itself for a day          |
+
+  @ui
+  Scenario: New photos that wait for a paused index job are left to it
+    Given a paused index job that still has to read a folder again
+    Then no check starts for the new photos in that folder
 
   @ui
   Scenario: A Mac clock that was set back starts one check
@@ -88,6 +126,16 @@ Feature: Scheduled rescans
     When I choose Stop Checking
     Then no other check starts by itself for a day, not even for new photos
     But if I reopen chidori, a check starts soon, because this one is still due
+
+  @ui
+  Scenario: A NAS that keeps disconnecting doesn't repeat its message
+    Given a check that lost the NAS and says so
+    Then the message stays while the window refreshes and further checks fail
+    And VoiceOver doesn't read it again
+    When I dismiss it
+    Then checks that start by themselves don't bring it back
+    But Check for Changes does if it fails
+    And after a check got through, the next outage is shown again
 
   @ui
   Scenario: A check that can't work isn't repeated all the time

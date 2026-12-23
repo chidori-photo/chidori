@@ -31,7 +31,9 @@ private func assertUnhashedItemsContract(_ catalog: any CatalogStore & CatalogWr
         )])
     }
     func isFound(after start: Int64, upTo end: Int64) throws -> Bool {
-        try catalog.hasUnhashedItems(inFoldersCheckedAfter: start, upTo: end)
+        let ids = try catalog.folderIDsWithUnhashedItems(checkedAfter: start, upTo: end)
+        #expect(ids.isSubset(of: [folder.id]))
+        return !ids.isEmpty
     }
     try save(hash: nil, isProvisional: true)
     #expect(try !isFound(after: 0, upTo: 9_000), "Its folder has no complete check yet.")
@@ -40,6 +42,11 @@ private func assertUnhashedItemsContract(_ catalog: any CatalogStore & CatalogWr
     #expect(try isFound(after: 999, upTo: 1_000))
     #expect(try !isFound(after: 1_000, upTo: 9_000))
     #expect(try !isFound(after: 0, upTo: 999))
+
+    // An outage left it stale. It can be rescanned, unlike a folder that is gone.
+    _ = try catalog.markFolderStale(folderID: folder.id)
+    #expect(try isFound(after: 0, upTo: 9_000))
+    _ = try catalog.markFolderIndexed(folderID: folder.id, checkedAt: 1_000)
 
     let id = try #require(try catalog.mediaItems(inFolder: folder.id).first?.id)
     try catalog.markMediaItemsMissing(ids: [id])

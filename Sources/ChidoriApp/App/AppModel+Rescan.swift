@@ -78,6 +78,11 @@ extension AppModel {
         return true
     }
 
+    /// Removes the message about a check at the user's request.
+    func dismissRescanError() {
+        rescanError = nil // Automatic checks bring it back.
+    }
+
     /// Runs `rescan`, or what is left of it, in a task that `makeWay` can cancel.
     ///
     /// What matching finds at its start is shown at once: until then, a label for a
