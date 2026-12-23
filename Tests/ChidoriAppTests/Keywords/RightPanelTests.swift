@@ -214,6 +214,7 @@ extension WindowTests {
         await app.settle()
         #expect(try app.folderPaneWidth() == 300)
         #expect(try app.gridFrame().width >= 410)
+        #expect(app.model.gridRow.columns >= 2)
         #expect(try app.gridFrame().maxX <= smallest.width - 241)
         #expect(try app.showsFullRow())
         for (name, frame) in try app.buttons() {
