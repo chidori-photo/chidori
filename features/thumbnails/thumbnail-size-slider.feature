@@ -1,14 +1,28 @@
 Feature: Thumbnail size slider
-  The folder grid exposes a thumbnail size slider that resizes recycled grid
-  cells while the filmstrip keeps its compact strip size.
+  I choose how large the thumbnails of the grid are. They always fill the rows, so
+  each size is one number of columns. The filmstrip keeps its own size.
 
   @ui
-  Scenario: The slider resizes grid cells within a bounded range
-    Given the library browser has a default thumbnail size
-    When the user moves the thumbnail size slider
-    Then the grid cell size follows the slider side length
-    And values below or above the range clamp to the nearest bound
-    And the filmstrip keeps its compact cell size regardless of the grid slider
+  Scenario Outline: Each step has an effect
+    Given a folder with many photos is open
+    When I go one step with <control>
+    Then the grid has one column fewer, with larger thumbnails, or one more, with smaller ones
+    And the slider stands at the size that I see, and VoiceOver reads it
+    When the thumbnails would get larger than 320 or smaller than 96 points
+    Then there is no further step
+
+    Examples:
+      | control                       |
+      | the slider and VoiceOver      |
+      | the items in the View menu    |
+      | the keys with plus and minus  |
+
+  @ui
+  Scenario: The window's width doesn't change what I chose
+    Given I chose a size
+    When I make the window small and then as large as before
+    Then the thumbnails have the size I chose
+    And the slider stood at the size I saw all the time
 
   @ui
   Scenario: The keys of Lightroom Classic

@@ -16,7 +16,7 @@ struct FolderContentsView: View {
     var body: some View {
         // Measures the height for the messages and the photos together.
         GeometryReader { space in
-            content(messagesHeight: space.size.height * LibraryMessages.maxShare)
+            content(messagesHeight: LibraryMessages.maxHeight(in: space.size.height))
         }
         .background(LibraryPanels(model: model))
         .onReceive(

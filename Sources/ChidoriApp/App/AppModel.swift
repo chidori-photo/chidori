@@ -124,7 +124,11 @@ public final class AppModel {
     /// folders recognized their photos. The next refresh of the open folder selects
     /// them, unless the selected ones are still there.
     @ObservationIgnored var selectionReplacements: [Int64: Int64] = [:]
+    /// The size that the user chose for the grid's thumbnails. The grid draws them a
+    /// little larger, so that they fill the rows (`gridRow`).
     var thumbnailSize: Double = ThumbnailGridMetrics.defaultSide
+    /// The width that the grid's rows have, or 0 before there was a grid.
+    var gridWidth: Double = 0
     var unavailableItemIDs: Set<Int64> = []
     var folderSnapshotRevision: Int = 0
     var thumbnailCacheSettings: ThumbnailCacheSettings
