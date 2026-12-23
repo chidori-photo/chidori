@@ -217,16 +217,30 @@ extension WindowTests {
         let app = try await openApp()
         defer { app.close() }
         var runs = 0
-        SelectionMenuItems.unlessTyping(event: try app.event(f6)) { runs += 1 }
+        SelectionMenuItems.unlessTyping(in: app.window, event: try app.event(f6)) { runs += 1 }
         #expect(runs == 1)
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
         app.window.contentView?.addSubview(field)
         app.window.makeFirstResponder(field)
-        SelectionMenuItems.unlessTyping(event: try app.event(f6)) { runs += 1 }
+        SelectionMenuItems.unlessTyping(in: app.window, event: try app.event(f6)) { runs += 1 }
         #expect(runs == 1)
         // With the mouse, the menu still works.
-        SelectionMenuItems.unlessTyping(event: nil) { runs += 1 }
+        SelectionMenuItems.unlessTyping(in: app.window, event: nil) { runs += 1 }
         #expect(runs == 2)
+    }
+
+    @Test func theKeysOfThePanelsDoNothingInSheetsAndOtherWindows() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        #expect(app.model.panels?.window === app.window)
+        // The settings are a window of their own, and so is every sheet.
+        let settings = NSWindow()
+        var runs = 0
+        SelectionMenuItems.unlessTyping(in: settings, event: try app.event(f6)) { runs += 1 }
+        SelectionMenuItems.unlessTyping(in: nil, event: try app.event(f6)) { runs += 1 }
+        #expect(runs == 0)
+        SelectionMenuItems.unlessTyping(in: app.window, event: try app.event(f6)) { runs += 1 }
+        #expect(runs == 1)
     }
 
     @Test func plusAndMinusChangeTheThumbnailsWithoutCommand() async throws {

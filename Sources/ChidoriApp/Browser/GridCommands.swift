@@ -28,12 +28,12 @@ struct GridMenuItems: View {
         Divider()
         // Not `SidebarCommands`, whose item has another key than Lightroom Classic.
         Button(model.isSidebarHidden == true ? "Show Sidebar" : "Hide Sidebar") {
-            SelectionMenuItems.unlessTyping { model.toggleSidebar() }
+            SelectionMenuItems.unlessTyping(in: model.panels?.window) { model.toggleSidebar() }
         }
         .keyboardShortcut(Self.f7, modifiers: [])
         .disabled(model.isSidebarHidden == nil)
         Button(model.showsFilmstrip ? "Hide Filmstrip" : "Show Filmstrip") {
-            SelectionMenuItems.unlessTyping { model.toggleFilmstrip() }
+            SelectionMenuItems.unlessTyping(in: model.panels?.window) { model.toggleFilmstrip() }
         }
         .keyboardShortcut(Self.f6, modifiers: [])
         Divider()

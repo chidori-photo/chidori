@@ -94,12 +94,18 @@ struct SelectionMenuItems: View {
         }
     }
 
-    /// Runs the action, unless its key was pressed while a text has the keyboard.
-    /// The photos don't need to have it, so that a panel can hide itself.
-    static func unlessTyping(event: NSEvent? = NSApp.currentEvent, _ action: () -> Void) {
-        // While a text field is edited, an `NSText` has the keyboard for it.
-        if event?.type == .keyDown, event?.window?.firstResponder is NSText {
-            return
+    /// Runs the action, unless its key was pressed while a text has the keyboard, or in
+    /// a sheet or another window than `library`. The photos don't need to have it, so
+    /// that a panel can hide itself.
+    static func unlessTyping(
+        in library: NSWindow?, event: NSEvent? = NSApp.currentEvent, _ action: () -> Void
+    ) {
+        if event?.type == .keyDown {
+            // A key goes to the sheet if there is one, because that is a window too.
+            // While a text field is edited, an `NSText` has the keyboard for it.
+            guard let window = event?.window, window === library, !(window.firstResponder is NSText) else {
+                return
+            }
         }
         action()
     }

@@ -30,6 +30,12 @@ Feature: Hide the panels around the photos
       When I press F6 or F7
       Then no panel changes
 
+    @ui
+    Scenario: Keys in another window
+      Given the settings or a sheet of the window have the keyboard
+      When I press F6 or F7
+      Then the panels stay as they are
+
   Rule: Hiding a panel changes nothing else
 
     @ui
