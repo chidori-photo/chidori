@@ -363,7 +363,8 @@ extension WindowTests {
     }
 
     @Test func zoomingKeepsWhatIClickedUnderThePointer() async throws {
-        let app = try await openApp(size: NSSize(width: 760, height: 700))
+        // Low enough that the zoomed photo is higher than its area and can be dragged.
+        let app = try await openApp(size: NSSize(width: 760, height: 600))
         defer { app.close() }
         try await app.openLoupe(at: 1)
         await waitUntil { app.sharpNumber == 1 }

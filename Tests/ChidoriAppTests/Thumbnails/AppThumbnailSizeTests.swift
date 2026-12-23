@@ -51,10 +51,10 @@ import ChidoriServices
     #expect(large.width == 328)
     #expect(large.height == 358)
 
-    #expect(ThumbnailGridMetrics.thumbnailSide(layout: .filmstrip, requested: 160) == 152)
+    #expect(ThumbnailGridMetrics.thumbnailSide(layout: .filmstrip, requested: 160) == 72)
     let filmstrip = ThumbnailGridMetrics.cellSize(layout: .filmstrip, requested: 300)
-    #expect(filmstrip.width == 160)
-    #expect(filmstrip.height == 190)
+    #expect(filmstrip.width == 80)
+    #expect(filmstrip.height == 96)
 }
 
 // features/browsing/smallest-window.feature. The window itself is tested in
