@@ -75,7 +75,9 @@ public struct SystemICloudCopyStore: ICloudCopyStore {
     }
 
     private func requireDrive() throws {
-        throw ICloudCopyError.failed
+        guard isSignedIn(), FileManager.default.fileExists(atPath: drive.path) else {
+            throw ICloudCopyError.unavailable
+        }
     }
 
     /// - Parameter isUploaded: Nil while macOS hasn't noticed the file yet.

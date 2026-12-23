@@ -188,6 +188,7 @@ public actor CatalogBackups {
             return
         }
         iCloudFailure = nil
+        settings.saveICloudCopies(ICloudCopyHistory(turnedOn: isOn ? now : nil))
     }
 
     /// Whether it is time for the daily backup in one of the places. Ask every few

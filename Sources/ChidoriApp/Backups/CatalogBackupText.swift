@@ -22,7 +22,7 @@ enum CatalogBackupText {
     /// The message above the photos about both places, or nil if nothing needs
     /// attention.
     static func notice(_ status: CatalogBackupStatus) -> String? {
-        folderNotice(status)
+        joined(folderNotice(status), iCloudNotice(status.iCloud))
     }
 
     /// Why the newest backup failed in either place, or nil if it didn't.
