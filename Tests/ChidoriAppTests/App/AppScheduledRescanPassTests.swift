@@ -801,3 +801,114 @@ func aCheckDoesNotStartWhileAnOpenedFolderIsBeingChecked() async throws {
     await opening.value
     #expect(model.folderContents?.items.map(\.displayName).contains("new.jpg") == true)
 }
+
+/// The new item is selected while the check finds out that it is a moved photo.
+/// The photo keeps its old item, so the selection has to change to that one.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func selectionStaysOnAPhotoThatWasRecognized() async throws {
+    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [])
+    let library = try await RescanLibrary(
+        listing: [
+            "Library/A": [rescanEntry("a.jpg")],
+            "Library/B": [rescanEntry("other.jpg", size: 200)],
+        ],
+        indexed: ["Library/A", "Library/B"],
+        hasher: hasher
+    )
+    defer { library.remove() }
+    #expect(await library.model.rescanIndexedFolders())
+    let folderA = try library.folder("Library/A")
+    let folderB = try library.folder("Library/B")
+    let original = try #require(try library.environment.catalogStore.mediaItems(inFolder: folderA.id).first)
+    let writer = try #require(library.environment.catalogStore as? any CatalogWriter)
+    _ = try writer.setMediaItemColorLabels([original], label: .red)
+
+    library.setFiles([], in: "Library/A")
+    library.fileSystem.setListing(
+        [rescanEntry("a.jpg"), rescanEntry("other.jpg", size: 200)],
+        at: library.absolute("Library/B")
+    )
+    await library.model.selectFolder(folderB.id)
+    let new = try #require(library.model.folderContents?.items.first { $0.displayName == "a.jpg" })
+    #expect(new.id != original.id)
+    library.model.selectItem(new.id)
+
+    #expect(await library.model.rescanIndexedFolders())
+    try #require(library.model.selectedItemID == original.id)
+    await waitUntil { library.model.selectedItem?.colorLabel == .red }
+    #expect(library.model.selectedItem?.displayName == "a.jpg")
+}
+
+/// The folder it left is open, so nothing there takes its place.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func selectedItemThatLeftTheFolderIsDeselected() async throws {
+    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [])
+    let library = try await RescanLibrary(
+        listing: [
+            "Library/A": [rescanEntry("a.jpg")],
+            "Library/B": [rescanEntry("other.jpg", size: 200)],
+        ],
+        indexed: ["Library/A", "Library/B"],
+        hasher: hasher
+    )
+    defer { library.remove() }
+    #expect(await library.model.rescanIndexedFolders())
+    let folderA = try library.folder("Library/A")
+    library.setFiles([], in: "Library/A")
+    await library.model.selectFolder(folderA.id)
+    let missing = try #require(library.model.folderContents?.items.first)
+    #expect(missing.isMissing)
+    library.model.selectItem(missing.id)
+
+    library.fileSystem.setListing(
+        [rescanEntry("a.jpg"), rescanEntry("other.jpg", size: 200)],
+        at: library.absolute("Library/B")
+    )
+    #expect(await library.model.rescanIndexedFolders())
+    #expect(library.model.folderContents?.snapshot.itemIDs.isEmpty == true)
+    #expect(library.model.selectedItemID == nil)
+}
+
+/// A check recognized a photo, but the window doesn't show that yet. It shows
+/// either the photo in its old folder, or the new item that is gone by now.
+@MainActor
+@Test(.timeLimit(.minutes(5)), arguments: ["Library/A", "Library/B"])
+func labelForAPhotoThatMovedMeanwhileIsRefusedAndTheWindowCatchesUp(open: String) async throws {
+    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [])
+    let library = try await RescanLibrary(
+        listing: [
+            "Library/A": [rescanEntry("a.jpg")],
+            "Library/B": [rescanEntry("other.jpg", size: 200)],
+        ],
+        indexed: ["Library/A", "Library/B"],
+        hasher: hasher
+    )
+    defer { library.remove() }
+    #expect(await library.model.rescanIndexedFolders())
+    let folderA = try library.folder("Library/A")
+    let original = try #require(try library.environment.catalogStore.mediaItems(inFolder: folderA.id).first)
+
+    func moveFile() {
+        library.setFiles([], in: "Library/A")
+        library.fileSystem.setListing(
+            [rescanEntry("a.jpg"), rescanEntry("other.jpg", size: 200)],
+            at: library.absolute("Library/B")
+        )
+    }
+    if open == "Library/B" { moveFile() }
+    await library.model.selectFolder(try library.folder(open).id)
+    let shown = try #require(library.model.folderContents?.items.first { $0.displayName == "a.jpg" })
+    library.model.selectItem(shown.id)
+    moveFile()
+    var check = ScheduledRescan()
+    try await library.environment.indexer.rescanScheduledFolders(&check)
+
+    await library.model.setSelectedItemLabel(.red)
+    #expect(library.model.labelError == .itemMoved)
+    #expect(try library.environment.catalogStore.mediaItems(ids: [original.id]).map(\.colorLabel) == [nil])
+    let names = library.model.folderContents?.items.map(\.displayName)
+    #expect(names == (open == "Library/A" ? [] : ["a.jpg", "other.jpg"]))
+    #expect(library.model.folderContents?.snapshot.itemIDs.contains(original.id) == (open == "Library/B"))
+}

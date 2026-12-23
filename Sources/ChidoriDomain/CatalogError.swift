@@ -44,10 +44,10 @@ public enum CatalogError: Error, Equatable, Sendable {
     case pathCollision(volumeID: Int64, canonicalKey: String)
     /// Index coverage counts or the active job are inconsistent with the root.
     case invalidIndexCoverage
-    /// Rename/move matching received duplicate item IDs or new paths.
-    case invalidFingerprintMatch
     /// No media item with this catalog ID exists.
     case mediaItemNotFound(Int64)
+    /// The media item has another place or file now than the one it was shown with.
+    case mediaItemMoved(Int64)
     /// The media item exists but is not currently marked missing.
     case mediaItemNotMissing(Int64)
     /// A thumbnail render spec has an invalid version, pixel size or quality.

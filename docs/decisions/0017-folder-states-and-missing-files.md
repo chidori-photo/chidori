@@ -66,12 +66,16 @@ Matching covers the whole library instead of one folder. It runs at the start of
 - **It is a move** when there is exactly one candidate, and exactly one provisional item that isn't missing has the fingerprint. The candidate takes over the new path and technical details, keeps its ID, color label and date added, and the provisional item is removed, all in one transaction.
 - If only the new item has a color label, the kept item takes it over. If both have different labels, they aren't matched and both stay.
 - Without exactly one match, the new items become ordinary ones.
-- **A labeled photo that was replaced can be followed too.** If the file of a present item with a color label changed and its capture date is now a different one, it may be another photo with a repeated camera name. The item then remembers its earlier fingerprint. Unless both files have a capture date, it counts as an edit.
+- **A labeled photo that was replaced can be followed too.** If the file of a present item with a color label changed and its capture date is now a different one, it may be another photo with a repeated camera name. The item then remembers the earlier photo: its fingerprint, modification time and capture date. Unless both files have a capture date, it counts as an edit.
+  - While the new file can't be read, for example because it is still being copied, nobody can tell. The item remembers the earlier photo until it can be read, and new items that may be that photo wait.
   - The item is a candidate for that fingerprint only if no missing item is one, and only for a provisional item with the same file name, ignoring case and Unicode form. The name keeps labels away from backups such as `IMG_0001.JPG_original`, which exiftool leaves when it corrects dates.
+  - The file in the old place must be known to be another photo: it has a fingerprint of its own, and the NAS still has it with the same size and modification time. Otherwise the earlier photo may be back there and the new item only a copy, so matching waits for the next pass. A changed file is therefore hashed in the pass that finds it.
   - The two items then swap places in one transaction. The old item follows its photo with its ID, label and date added. The provisional one takes over the new photo with its size, modification time, fingerprint and technical details, and stays provisional.
   - After several replacements, the first fingerprint stays, because the label belongs to that photo.
   - It is forgotten after the swap, when the item's own file has that fingerprint again, and when the user changes the item's color label, because they have then labeled the photo they see now.
-  - If the item goes missing, it takes the earlier fingerprint back as its own.
+  - If the item goes missing, it stands for the earlier photo again, with that one's fingerprint, size and times. So the replacement can't bring it back. Its pixel size, duration and codec aren't known anymore, so none are shown.
+- **The catalog decides about labels itself,** in the transaction that saves a file or makes a match, because the user can change labels while files are read and compared. If the labels don't allow a match anymore, both items stay as they are.
+- **A label is for the photo that the window shows.** Matching can change an item's place before the window shows it. So setting or clearing a label names each item with its folder, name, size and modification time as the window shows them, and the catalog compares them in the same transaction. If an item has moved or its file was replaced, nothing is written for the whole selection, the window reloads, and the user has to label it again.
 - Wait for the next pass if a lookup couldn't be trusted, or if another provisional item of the same size hasn't been hashed yet. A file that was tried and couldn't be hashed doesn't hold up others.
 
 **Hashing** is limited to 50,000 files per pass, about one group, counting failed attempts. The number may change once #112 has measured it. No progress is stored: whatever has no fingerprint is still to do. Folders are checked in the order of their last check, oldest first, so a stopped pass continues with the folders it didn't reach.
@@ -123,7 +127,7 @@ A rescan that gave way continues by itself, whether it was scheduled or started 
 | `folders`, `media_items` | `other_name`: the second spelling | #104 |
 | `media_items` | the name is unique per folder only among items that aren't missing | #108, #109 |
 | `media_items` | index on `file_size`, to find matches | #109, #128 |
-| `media_items` | `replaced_size` and `replaced_hash`, both or neither, with an index: the earlier fingerprint of a replaced photo | #109 |
+| `media_items` | `replaced_size`, `replaced_hash`, `replaced_modified_at` and `replaced_capture_date`, all or none, with an index: the earlier photo of a replaced one | #109 |
 | `volumes` | `last_rescan_at` | #111, #112 |
 
 These are part of the catalog's first migration. #103 added them as migration v8, on top of seven that were never released. [#177](https://github.com/chidori-photo/chidori/issues/177) replaced all eight with a single one. Since then an item stores only its name, and takes its path and volume from its folder, so a new spelling of a folder changes no item.
@@ -132,7 +136,7 @@ These are part of the catalog's first migration. #103 added them as migration v8
 
 Tested on synthetic catalogs: SQLite accepts the changes and refuses the forbidden combinations. With 1 million items, finding 20,000 moved files among 50,000 provisional ones took 0.9 s.
 
-The columns for #109 are added by that issue. #170 has added its own, with an index on chosen folders, and renamed the migration to `v1_chosen_folders`. Version 0.0.1 was released with it, so it stays as it is, and later changes are migrations of their own ([decision 0018](0018-versions-and-releases.md)).
+#109 added the replaced-fingerprint columns and the indexes for replaced fingerprints and provisional items in migration `v4_move_matching`. #170 added its own columns with an index on chosen folders, and renamed the migration to `v1_chosen_folders`. Version 0.0.1 was released with it, so it stays as it is, and later changes are migrations of their own ([decision 0018](0018-versions-and-releases.md)).
 
 ## What this gives up
 

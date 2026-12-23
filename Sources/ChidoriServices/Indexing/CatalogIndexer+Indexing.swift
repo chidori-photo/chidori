@@ -115,6 +115,7 @@ extension CatalogIndexer {
                     if media.kind != .unsupported, work.listed.fileSize > 0 {
                         readFile = work.listed.path
                     }
+                    let existing = comparison.item(for: work.listed)
                     drafts.append(try MediaItemDraft(
                         volumeID: volume.id,
                         folderID: folder.id,
@@ -124,10 +125,10 @@ extension CatalogIndexer {
                         fileSize: work.listed.fileSize,
                         modifiedAt: work.listed.modifiedAt,
                         dateAdded: clock.nowMilliseconds(),
-                        // An item that a folder-open rescan created without a
-                        // fingerprint stays provisional, so that a scheduled
-                        // rescan can still recognize a renamed file.
-                        isProvisional: comparison.item(for: work.listed)?.isProvisional ?? false,
+                        // Every new item is provisional until a scheduled
+                        // rescan has hashed and compared it. Existing ones keep
+                        // their mark.
+                        isProvisional: existing?.isProvisional ?? true,
                         otherName: work.listed.otherName
                     ))
                     if drafts.count >= batchSize {

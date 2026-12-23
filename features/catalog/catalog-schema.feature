@@ -73,6 +73,14 @@ Feature: Catalog schema
     And the root folder can never be missing
 
   @persistence
+  Scenario: A replaced photo is remembered completely or not at all
+    Given a catalog with a media item
+    When it stores the fingerprint, size, modification time and capture date of an earlier photo
+    Then all are accepted
+    And storing only some of them is rejected
+    And finding earlier fingerprints, provisional items and items by file size each use an index
+
+  @persistence
   Scenario: Chosen folders can be counted without reading all folders
     Given a catalog with chosen and other folders
     When I count the chosen folders by index state

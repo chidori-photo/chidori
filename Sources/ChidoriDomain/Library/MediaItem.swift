@@ -30,6 +30,9 @@ public struct MediaItem: Hashable, Sendable {
     /// A second name for this file in its folder's last listing, which differs
     /// only by case or Unicode form. Nil if there was just one.
     public let otherName: String?
+    /// The labeled photo that this file replaced under the same name. It lets the
+    /// label follow its photo (decision 0017).
+    public private(set) var replacedPhoto: ReplacedPhoto?
 
     public init(
         id: Int64,
@@ -45,7 +48,8 @@ public struct MediaItem: Hashable, Sendable {
         isMissing: Bool = false,
         isProvisional: Bool = false,
         colorLabel: Label? = nil,
-        otherName: String? = nil
+        otherName: String? = nil,
+        replacedPhoto: ReplacedPhoto? = nil
     ) throws {
         guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0 else {
             throw CatalogError.invalidMediaItem
@@ -74,12 +78,17 @@ public struct MediaItem: Hashable, Sendable {
         self.isProvisional = isProvisional
         self.colorLabel = colorLabel
         self.otherName = otherName
+        self.replacedPhoto = replacedPhoto
     }
 
     /// Returns a copy carrying the supplied color label; nil clears it.
+    ///
+    /// Changing the label also forgets a replaced photo: the user has
+    /// then labeled the photo they see now (decision 0017).
     public func withColorLabel(_ label: Label?) -> MediaItem {
         var copy = self
         copy.colorLabel = label
+        copy.replacedPhoto = nil
         return copy
     }
 
@@ -102,6 +111,16 @@ public struct MediaItem: Hashable, Sendable {
             && isMissing == other.isMissing
     }
 
+    /// Whether this item, as the catalog has it now, is still where `shown` says,
+    /// with the same file. If not, a label meant for `shown` could end up on
+    /// another photo. Everything else may differ, such as the spelling of the
+    /// name, so that a label for an unchanged photo is never refused.
+    public func isStillInPlace(_ shown: MediaItem) -> Bool {
+        folderID == shown.folderID
+            && path.canonicalName == shown.path.canonicalName
+            && KnownFile(self).isSameFile(size: shown.fileSize, modifiedAt: shown.modifiedAt)
+    }
+
     /// The file name shown in the UI: the last component of the display path.
     public var displayName: String {
         path.lastComponent
@@ -110,13 +129,6 @@ public struct MediaItem: Hashable, Sendable {
     /// The local clock time at capture, in milliseconds as if that clock showed
     /// UTC, or nil when unavailable.
     public var captureDate: Int64? {
-        switch metadata {
-        case .photo(let photo):
-            return photo.captureDate
-        case .video(let video):
-            return video.captureDate
-        case .unsupported:
-            return nil
-        }
+        metadata.captureDate
     }
 }

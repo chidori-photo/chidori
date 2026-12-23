@@ -132,10 +132,16 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
     private var listed: [String] = []
     private var beforeFailure: (@Sendable (String) -> Void)?
     private var beforeListing: (@Sendable (String) -> Void)?
+    private var beforeEntry: (@Sendable (String) -> Void)?
 
     /// Runs `action` at the start of every listing, with its path.
     func setBeforeListing(_ action: @escaping @Sendable (String) -> Void) {
         lock.withLock { beforeListing = action }
+    }
+
+    /// Runs `action` at the start of every single-name lookup, with its path.
+    func setBeforeEntry(_ action: @escaping @Sendable (String) -> Void) {
+        lock.withLock { beforeEntry = action }
     }
 
     func setBeforeFailure(_ action: (@Sendable (String) -> Void)?) {
@@ -180,15 +186,22 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
     /// Finds what the parent's listing shows, unless listing the path itself
     /// says that it is gone.
     func entryKind(atPath path: String) throws -> FileEntryKind? {
-        lock.withLock {
+        try entry(atPath: path)?.kind
+    }
+
+    func entry(atPath path: String) throws -> FileEntry? {
+        lock.withLock { beforeEntry }?(path)
+        return lock.withLock {
             switch failures[path] {
             case .notFound: return nil
-            case .notDirectory: return .regularFile
+            case .notDirectory:
+                let name = String(path.split(separator: "/").last ?? "")
+                return FileEntry(name: name, kind: .regularFile)
             default: break
             }
             let slash = path.lastIndex(of: "/") ?? path.startIndex
             let name = path[path.index(after: slash)...]
-            return entries[String(path[..<slash])]?.first { $0.name == name }?.kind
+            return entries[String(path[..<slash])]?.first { $0.name == name }
         }
     }
 
@@ -295,6 +308,14 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     private var interruptFailure = false
     private var mediaFailure: CatalogError?
     private var afterStoringSeed: (@Sendable () -> Void)?
+    private var beforeMatch: (@Sendable () -> Void)?
+
+    /// Runs `action` right before an item takes over or swaps places with a new
+    /// one. By then the indexer has decided, so this is what the user does at
+    /// the last moment.
+    func setBeforeMatch(_ action: (@Sendable () -> Void)?) {
+        lock.withLock { beforeMatch = action }
+    }
 
     /// Runs `action` whenever a shuffle seed has been stored.
     func setAfterStoringSeed(_ action: @escaping @Sendable () -> Void) {
@@ -437,9 +458,20 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         markingMissingIDs: [Int64],
         adoptions: [RenameMoveAdoption]
     ) throws -> [MediaItem] {
-        try base.applyRenameMoveAdoptions(
+        if !adoptions.isEmpty {
+            lock.withLock { beforeMatch }?()
+        }
+        return try base.applyRenameMoveAdoptions(
             markingMissingIDs: markingMissingIDs,
             adoptions: adoptions
+        )
+    }
+
+    func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws -> Bool {
+        lock.withLock { beforeMatch }?()
+        return try base.swapReplacedMediaItems(
+            oldItemID: oldItemID,
+            provisionalItemID: provisionalItemID
         )
     }
 
@@ -451,8 +483,8 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.setFolderColorLabel(folderID: folderID, label: label)
     }
 
-    func setMediaItemColorLabels(ids: [Int64], label: Label?) throws -> [MediaItem] {
-        try base.setMediaItemColorLabels(ids: ids, label: label)
+    func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem] {
+        try base.setMediaItemColorLabels(shown, label: label)
     }
 
     func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws {
@@ -524,6 +556,18 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
 
     func activeIndexJob() throws -> IndexJob? {
         try base.activeIndexJob()
+    }
+
+    func mediaItems(fileSize: Int64) throws -> [MediaItem] {
+        try base.mediaItems(fileSize: fileSize)
+    }
+
+    func provisionalMediaItems() throws -> [MediaItem] {
+        try base.provisionalMediaItems()
+    }
+
+    func mediaItems(withReplacedFingerprint fingerprint: ContentFingerprint) throws -> [MediaItem] {
+        try base.mediaItems(withReplacedFingerprint: fingerprint)
     }
 }
 

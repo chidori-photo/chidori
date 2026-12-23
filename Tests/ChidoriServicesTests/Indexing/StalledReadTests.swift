@@ -371,6 +371,9 @@ struct StalledReadTests {
         check: UncachedReadResult
     ) async throws {
         try addFolders(["A", "B"])
+        // Another size, so the provisional item in B doesn't make matching wait
+        // for it while A is checked alone.
+        fileSystem.set(absolute("Library/B"), [file("photo.jpg", size: 200)])
         _ = try queueEverything(catalog)
         _ = try await makeIndexer(decoder: TestDecoder()).runNextJob()
         let folderA = try folder("A")
@@ -396,6 +399,56 @@ struct StalledReadTests {
             }
         }
         #expect(stall.blockedCount == 1)
+    }
+
+    @Test func timedOutPresentLookupIsUndecidedWhenConnectionIsHealthy() async throws {
+        let fp = try fingerprint("a", size: 100)
+        fileSystem.set(absolute("Library"), [file("a.jpg"), file("new.jpg")])
+        _ = try queueEverything(catalog)
+        _ = try await makeIndexer(decoder: TestDecoder()).runNextJob()
+        func draft(path: String, isProvisional: Bool) throws -> MediaItemDraft {
+            try MediaItemDraft(
+                volumeID: catalog.root.volumeID,
+                folderID: catalog.root.id,
+                kind: .photo,
+                path: try RelativePath(path),
+                metadata: .photo(try PhotoMetadata(captureDate: 100, width: 10, height: 10)),
+                fileSize: 100,
+                modifiedAt: 1_000,
+                dateAdded: 5_000,
+                contentFingerprint: fp,
+                isProvisional: isProvisional
+            )
+        }
+        try catalog.database.upsertMediaItems([
+            try draft(path: "Library/a.jpg", isProvisional: false),
+            try draft(path: "Library/new.jpg", isProvisional: true),
+        ])
+        let stall = StalledReads()
+        defer { stall.open() }
+        fileSystem.setBeforeEntry { path in
+            if path.hasSuffix("a.jpg") {
+                try? stall.block()
+            }
+        }
+        let indexer = makeIndexer(decoder: TestDecoder())
+        let rescan = Task {
+            try await indexer.rescanFolder(catalog.root.id, policy: .scheduled)
+        }
+        try await stall.waitForBlocked(1)
+        timeLimit.pass()
+        stall.open()
+        _ = try await rescan.value
+
+        let items = try catalog.database.mediaItems(inFolder: catalog.root.id)
+        #expect(items.first { $0.path.displayPath == "Library/a.jpg" }?.isMissing == false)
+        // Matching waits instead of guessing (decision 0017), and the next check
+        // finishes it.
+        #expect(items.first { $0.path.displayPath == "Library/new.jpg" }?.isProvisional == true)
+        _ = try await indexer.rescanFolder(catalog.root.id, policy: .scheduled)
+        let later = try catalog.database.mediaItems(inFolder: catalog.root.id)
+        #expect(later.count == 2)
+        #expect(later.allSatisfy { !$0.isMissing && !$0.isProvisional })
     }
 
     // MARK: - Helpers

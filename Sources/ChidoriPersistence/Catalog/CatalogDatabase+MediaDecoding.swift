@@ -10,7 +10,8 @@ extension CatalogDatabase {
         id, folder_id, kind, display_name, canonical_name,
         capture_date, width, height,
         orientation, duration_ms, codec, file_size, modified_at,
-        date_added, quick_hash, is_missing, is_provisional, color_label, other_name
+        date_added, quick_hash, is_missing, is_provisional, color_label, other_name,
+        replaced_size, replaced_hash, replaced_modified_at, replaced_capture_date
         """
 
     /// Decodes an item whose folder isn't known yet. It reads each folder only
@@ -54,6 +55,8 @@ extension CatalogDatabase {
         let modifiedAt: Int64 = row["modified_at"]
         let dateAdded: Int64 = row["date_added"]
         let quickHash: Data? = row["quick_hash"]
+        let replacedSize: Int64? = row["replaced_size"]
+        let replacedHash: Data? = row["replaced_hash"]
         let isMissingValue: DatabaseValue = row["is_missing"]
         guard let isMissingRaw = Int.fromDatabaseValue(isMissingValue),
               isMissingRaw == 0 || isMissingRaw == 1 else {
@@ -153,6 +156,23 @@ extension CatalogDatabase {
         } else {
             fingerprint = nil
         }
+        // The catalog refuses rows that have only some of these.
+        let replacedPhoto: ReplacedPhoto?
+        if let replacedSize, let replacedHash,
+           let modifiedAt = row["replaced_modified_at"] as Int64?,
+           let captureDate = row["replaced_capture_date"] as Int64? {
+            do {
+                replacedPhoto = ReplacedPhoto(
+                    fingerprint: try ContentFingerprint(fileSize: replacedSize, sha256: hexText(replacedHash)),
+                    modifiedAt: modifiedAt,
+                    captureDate: captureDate
+                )
+            } catch {
+                throw CatalogError.invalidStoredData
+            }
+        } else {
+            replacedPhoto = nil
+        }
 
         do {
             return try MediaItem(
@@ -169,23 +189,12 @@ extension CatalogDatabase {
                 isMissing: isMissingRaw == 1,
                 isProvisional: isProvisionalRaw == 1,
                 colorLabel: colorLabel,
-                otherName: row["other_name"]
+                otherName: row["other_name"],
+                replacedPhoto: replacedPhoto
             )
         } catch {
             throw CatalogError.invalidStoredData
         }
-    }
-
-    /// The name part of a path's canonical key, for `canonical_name`.
-    ///
-    /// It looks for the last `/` as a byte: as a `Character`, a slash followed
-    /// by a combining mark would count as one other character.
-    static func canonicalName(of path: RelativePath) -> String {
-        let key = path.canonicalKey
-        guard let slash = key.utf8.lastIndex(of: UInt8(ascii: "/")) else {
-            return key
-        }
-        return String(key[key.utf8.index(after: slash)...])
     }
 
     /// The 32 bytes that a fingerprint writes as 64 hexadecimal digits, for

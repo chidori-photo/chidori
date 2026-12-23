@@ -104,3 +104,141 @@ Feature: Folder rescan for external changes
       | answers        | result                                          |
       | still answers  | the rescan finishes and updates the other files |
       | doesn't answer | I see that the volume disconnected              |
+
+  @services
+  Scenario: A file moved between folders keeps its identity whichever folder is rescanned first
+    Given two indexed folders, each with a labeled and fingerprinted photo
+    When one photo is moved to the other folder outside chidori
+    And I rescan the source folder and then the destination folder for scheduled work
+    Then the photo in the destination folder keeps its ID, color label and date added
+    And the same holds when I rescan the destination folder before the source folder
+
+  @services
+  Scenario: A file moved into a folder indexed later keeps its identity
+    Given an indexed folder with a labeled and fingerprinted photo
+    And an unindexed folder
+    When the photo is moved to the unindexed folder
+    And the folder is rescanned, then the new folder is indexed and rescanned for scheduled work
+    Then the photo keeps its ID, color label and date added
+
+  @services
+  Scenario: An ambiguous move between duplicates is never matched
+    Given two missing items and two new paths with the same content fingerprint in another folder
+    When the folders are rescanned for scheduled work
+    Then neither missing item is adopted
+    And both new paths become distinct ordinary items
+
+  @services
+  Scenario: Refilling an inbox under repeated camera names keeps each label with its photo
+    Given an indexed inbox with labeled and fingerprinted photos
+    And another indexed folder
+    When the old photos are moved to the other folder under the same names and new photos with the same names and other capture dates replace them
+    And the folders are rescanned for scheduled work
+    Then each label stays with the old photo in the other folder
+    And the new photos are separate items without those labels
+
+  @services
+  Scenario: A new item with its own label is never discarded
+    Given a missing item with a color label and a new path with the same content in another folder
+    And the new item already has another color label
+    When the folders are rescanned for scheduled work
+    Then both items stay with their labels
+    And when the new item is unlabeled the missing item takes over its path and keeps its ID
+
+  @services
+  Scenario: A replaced photo that goes missing is matched by its first fingerprint
+    Given a labeled photo with a fingerprint
+    When another photo replaces it under the same name
+    And it is rescanned, then the replacement disappears and the first photo appears elsewhere
+    And the folders are rescanned for scheduled work
+    Then the label follows the first photo to its new path
+
+  @services
+  Scenario: Correcting capture dates with exiftool keeps labels off the backup
+    Given a labeled photo with a fingerprint and a capture date
+    When its capture date is corrected and a backup with the original bytes is left under the _original name
+    And the folder is rescanned for scheduled work
+    Then the label stays on the corrected photo
+    And the backup becomes an ordinary item without a label
+
+  @services
+  Scenario: Editing a photo in another app keeps its label with a copy elsewhere
+    Given a labeled photo with a fingerprint and a copy of it in another folder
+    When the photo is edited under the same name with the same capture date
+    And the folders are rescanned for scheduled work
+    Then the label stays on the edited photo
+    And the copy stays an ordinary item without a label
+
+  @services
+  Scenario: A label I set while photos are matched is kept
+    Given a labeled photo that was moved to another folder
+    And a scheduled rescan that is about to match it with the new item there
+    When I give the new item another color label
+    Then both items keep their own labels
+
+  @services
+  Scenario: Changing the label of a replaced photo keeps it there
+    Given a labeled photo that another photo replaced under the same name
+    When I change its label while chidori reads its folder
+    And the first photo is found elsewhere
+    Then the label stays on the photo I saw
+    And the first photo has no label
+
+  @services
+  Scenario Outline: An interrupted rescan forgets nothing
+    Given a labeled photo that other photos replaced under the same name
+    And a scheduled rescan that <ends> right after reading the new photo
+    When the first photo is found elsewhere by a later rescan
+    Then the label follows the first photo
+
+    Examples:
+      | ends                      |
+      | reaches the hashing limit |
+      | is stopped                |
+      | loses the connection      |
+
+  @services
+  Scenario: A photo that is still being copied doesn't take over a label
+    Given a labeled photo that is replaced by a file that can't be read yet
+    When a scheduled rescan runs
+    Then the label stays there for now
+    When the file can be read and is another photo, and the first photo is found elsewhere
+    Then the label follows the first photo
+
+  @services
+  Scenario: A label I set for a photo that has moved since is refused
+    Given a labeled photo in my inbox that was moved to another folder and replaced under the same name
+    And a rescan that recognized it, which the window doesn't show yet
+    When I set or clear the label that the window shows
+    Then nothing changes
+    And the moved photo keeps its label
+
+  @services
+  Scenario: The original keeps its label when it is back in its place
+    Given a labeled photo that another photo replaced under the same name
+    When the original is put back and a copy of it appears in another folder
+    And only the folder of the copy is rescanned for scheduled work
+    Then the original keeps its label
+    And the copy has no label
+
+  @services
+  Scenario Outline: A label waits while the file in the old place isn't known
+    Given a labeled photo that another photo replaced under the same name
+    And the first photo is found in another folder
+    When the file in the old place <state>
+    Then the label stays there until a later rescan knows that file
+
+    Examples:
+      | state                   |
+      | has changed again      |
+      | is gone                |
+      | can't be looked up     |
+      | has no fingerprint yet |
+
+  @services
+  Scenario: Labels never move to a photo I didn't give them to
+    Given photos that are moved, copied, edited, replaced, put back and relabeled in any order
+    And a window that sometimes shows an older state than the catalog
+    And rescans that are stopped or reach their limit at any point
+    Then every label is still there
+    And every label belongs to a photo that I gave it to

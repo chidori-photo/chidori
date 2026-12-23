@@ -48,6 +48,30 @@ extension CatalogDatabase {
                 ALTER TABLE media_items DROP COLUMN random_key;
                 """)
         }
+        migrator.registerMigration("v4_move_matching") { db in
+            // The labeled photo that another photo replaced (#109), and indexes
+            // for finding matches across the whole library (#109, #128, #174).
+            //
+            // Its four columns are set together or not at all. A new column's
+            // check is tested on every row, so one check covers all of them.
+            try db.execute(sql: """
+                ALTER TABLE media_items ADD COLUMN replaced_size INTEGER;
+                ALTER TABLE media_items ADD COLUMN replaced_hash BLOB;
+                ALTER TABLE media_items ADD COLUMN replaced_modified_at INTEGER;
+                ALTER TABLE media_items ADD COLUMN replaced_capture_date INTEGER CHECK (
+                    (replaced_size IS NULL AND replaced_hash IS NULL
+                        AND replaced_modified_at IS NULL AND replaced_capture_date IS NULL)
+                    OR (replaced_size IS NOT NULL AND replaced_size >= 0
+                        AND replaced_hash IS NOT NULL AND length(replaced_hash) = 32
+                        AND replaced_modified_at IS NOT NULL AND replaced_capture_date IS NOT NULL)
+                );
+                CREATE INDEX idx_media_items_replaced
+                    ON media_items (replaced_size, replaced_hash)
+                    WHERE replaced_size IS NOT NULL;
+                CREATE INDEX idx_media_items_provisional
+                    ON media_items (file_size) WHERE is_provisional = 1;
+                """)
+        }
         return migrator
     }
 

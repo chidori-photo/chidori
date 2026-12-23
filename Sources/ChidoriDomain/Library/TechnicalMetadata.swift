@@ -98,4 +98,14 @@ public enum TechnicalMetadata: Hashable, Sendable {
     case photo(PhotoMetadata)
     case video(VideoMetadata)
     case unsupported
+
+    /// The local clock time at capture, in milliseconds as if that clock showed
+    /// UTC, or nil when unavailable.
+    public var captureDate: Int64? {
+        switch self {
+        case .photo(let photo): photo.captureDate
+        case .video(let video): video.captureDate
+        case .unsupported: nil
+        }
+    }
 }

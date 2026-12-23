@@ -36,34 +36,30 @@ extension CatalogDatabase {
 
     /// Sets or clears a batch of media items' color labels in one transaction.
     ///
-    /// Every ID must resolve before any change is kept; an unknown ID throws
-    /// `CatalogError.mediaItemNotFound` and rolls back the whole batch.
-    public func setMediaItemColorLabels(ids: [Int64], label: Label?) throws -> [MediaItem] {
-        let uniqueIDs = Array(Set(ids)).sorted()
-        guard !uniqueIDs.isEmpty else {
+    /// Every item must exist, with the path and file it was shown with, before any
+    /// change is kept. Otherwise `CatalogError.mediaItemNotFound` or
+    /// `.mediaItemMoved` rolls back the whole batch.
+    public func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem] {
+        guard !shown.isEmpty else {
             return []
         }
         do {
             return try dbQueue.write { db in
-                var updated: [MediaItem] = []
-                updated.reserveCapacity(uniqueIDs.count)
-                var folders: [Int64: Folder] = [:]
-                for id in uniqueIDs {
-                    guard let row = try Row.fetchOne(
-                        db,
-                        sql: """
-                            SELECT \(Self.mediaItemColumns)
-                            FROM media_items WHERE id = ? LIMIT 1
-                            """,
-                        arguments: [id]
-                    ) else {
-                        throw CatalogError.mediaItemNotFound(id)
+                let updated = try shown.map { shown in
+                    let item = try Self.fetchMediaItem(db, id: shown.id)
+                    guard item.isStillInPlace(shown) else {
+                        throw CatalogError.mediaItemMoved(shown.id)
                     }
-                    updated.append(try Self.decodeMediaItem(row, db, folders: &folders).withColorLabel(label))
+                    return item.withColorLabel(label)
                 }
                 for item in updated {
                     try db.execute(
-                        sql: "UPDATE media_items SET color_label = ? WHERE id = ?",
+                        sql: """
+                            UPDATE media_items
+                            SET color_label = ?, replaced_size = NULL, replaced_hash = NULL,
+                                replaced_modified_at = NULL, replaced_capture_date = NULL
+                            WHERE id = ?
+                            """,
                         arguments: [label?.rawValue, item.id]
                     )
                 }

@@ -110,6 +110,10 @@ public final class AppModel {
     /// number instead of all thumbnails to see whether the grid needs an update.
     private(set) var thumbnailChangeCount = 0
     var selectedItemID: Int64?
+    /// The item that took the place of the selected one, because a check of all
+    /// folders recognized its photo. The next refresh of the open folder selects
+    /// it, unless the selected one is still there.
+    @ObservationIgnored var selectionReplacement: (Int64, by: Int64)?
     var thumbnailSize: Double = ThumbnailGridMetrics.defaultSide
     var unavailableItemIDs: Set<Int64> = []
     var folderSnapshotRevision: Int = 0

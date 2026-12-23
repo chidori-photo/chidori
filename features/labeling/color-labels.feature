@@ -40,6 +40,21 @@ Feature: Folder and media item color labels
     Then the folder tree, the details and the grid cell show the label by name
     And the labels persist after reopening the library
 
+  @services
+  Scenario: The catalog labels only what the window shows
+    Given a fake and a GRDB catalog with items that the window shows
+    When one of the selected items has another place or file by now
+    And I set or clear their labels
+    Then no label changes
+
+  @ui
+  Scenario: Labeling a photo that moved meanwhile shows where things are now
+    Given a check that recognized a moved photo, which the window doesn't show yet
+    When I label it
+    Then no label changes
+    And I read that the photo has moved or changed and that I have to label it again
+    And the window shows the folder as it is now
+
   @ui
   Scenario: Clearing a label removes it everywhere
     Given a labeled folder and a labeled photo
