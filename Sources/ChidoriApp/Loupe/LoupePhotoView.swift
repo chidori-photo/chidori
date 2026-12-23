@@ -261,6 +261,13 @@ final class LoupePhotoView: NSView, PhotoKeyView {
         dragStart = nil
     }
 
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard model.selectedItemID != nil else {
+            return nil
+        }
+        return NSHostingMenu(rootView: MediaItemMenuItems(model: model, item: model.selectedItem))
+    }
+
     // MARK: - Keys
 
     override func keyDown(with event: NSEvent) {
