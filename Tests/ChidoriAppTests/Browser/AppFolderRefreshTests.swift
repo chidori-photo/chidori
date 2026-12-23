@@ -396,7 +396,7 @@ private func refreshDoesNotScrollBackToTheSelection(_ refresh: Refresh) async th
 
 /// The photo is beyond the first page, and no cell has asked for it yet.
 @MainActor
-@Test func labelForAPhotoThatWasNeverLoadedReloadsTheFolder() async throws {
+@Test func labelReachesAPhotoThatWasNeverLoaded() async throws {
     let folder = try await LargeFolder(names: names)
     defer { folder.remove() }
     let last = try #require(folder.model.folderContents?.snapshot.itemIDs.last)
@@ -406,13 +406,10 @@ private func refreshDoesNotScrollBackToTheSelection(_ refresh: Refresh) async th
     #expect(folder.model.selectedItem == nil)
 
     await folder.model.setSelectedItemLabel(.red)
-    #expect(folder.model.labelError == .itemMoved)
-    #expect(try folder.environment.catalogStore.mediaItems(ids: [last]).map(\.colorLabel) == [nil])
-    #expect(folder.model.folderContents?.snapshot.itemIDs.count == names.count + 1)
-    #expect(folder.model.selectedItem?.displayName == "f.jpg")
-
-    await folder.model.setSelectedItemLabel(.red)
     #expect(folder.model.labelError == nil)
+    #expect(try folder.environment.catalogStore.mediaItems(ids: [last]).map(\.colorLabel) == [.red])
+    await waitUntil { folder.model.selectedItem != nil }
+    #expect(folder.model.selectedItem?.displayName == "f.jpg")
     #expect(folder.model.selectedItem?.colorLabel == .red)
 }
 
