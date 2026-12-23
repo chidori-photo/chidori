@@ -13,3 +13,7 @@
 ## Why
 
 Sharded files avoid a multi-hundred-gigabyte blob table inside the catalog and keep backups small; deleting or losing the cache never risks user data, and directory sharding keeps each directory small even with millions of thumbnails.
+
+## Known and accepted
+
+The size cap counts file sizes, not the slightly larger space that files take on the disk.
