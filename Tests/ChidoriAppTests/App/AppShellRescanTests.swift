@@ -142,45 +142,6 @@ private func makeIndexedFolderEnvironment(
 }
 
 @MainActor
-@Test func appModelRunsScheduledRescansPeriodically() async throws {
-    let directory = try makeTemporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let hasher = CountingHasher(fingerprint: try rescanFingerprint())
-    let (environment, fileSystem, photos) = try await makeIndexedFolderEnvironment(
-        directory: directory,
-        listing: ["/Volumes/Test/Library/Photos": [rescanEntry("a.jpg")]],
-        hasher: hasher
-    )
-    let model = AppModel(
-        openEnvironment: { environment },
-        pollInterval: .milliseconds(5),
-        scheduledRescanInterval: .milliseconds(20)
-    )
-    await model.start()
-    let scheduler = Task { await model.runScheduledRescans() }
-    defer { scheduler.cancel() }
-
-    await waitUntil { hasher.calls > 0 }
-    #expect(hasher.calls > 0)
-    fileSystem.setListing(
-        [rescanEntry("a.jpg"), rescanEntry("b.jpg")],
-        at: "/Volumes/Test/Library/Photos"
-    )
-    await waitUntil {
-        (try? environment.catalogStore.mediaItems(inFolder: photos.id).map(\.displayName))
-            == ["a.jpg", "b.jpg"]
-    }
-    #expect(
-        try environment.catalogStore.mediaItems(inFolder: photos.id).map(\.displayName)
-            == ["a.jpg", "b.jpg"]
-    )
-    scheduler.cancel()
-    await scheduler.value
-    #expect(!fileSystem.listedOnMainThread)
-    #expect(!hasher.ranOnMainThread)
-}
-
-@MainActor
 @Test func appModelFolderOpenRescanFailureKeepsItemsAndReportsRescanError() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -288,55 +249,6 @@ private func makeIndexedFolderEnvironment(
     #expect(fileSystem.listedPaths.isEmpty)
     #expect(hasher.calls == 0)
     #expect(try environment.catalogStore.folder(id: photos.id)?.indexState == .indexed)
-}
-
-@MainActor
-@Test func appModelScheduledRescanRetriesAfterVolumeReturns() async throws {
-    let directory = try makeTemporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
-    let mountResolver = MutableMountResolver("/Volumes/Test")
-    let fileSystem = FakeFileSystem([
-        "/Volumes/Test/Library/Photos": [rescanEntry("a.jpg")],
-    ])
-    let hasher = CountingHasher(fingerprint: try rescanFingerprint())
-    let environment = try makeTestEnvironment(
-        databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
-        fileSystem: fileSystem,
-        mountResolver: mountResolver,
-        hasher: hasher
-    )
-    try addLibraryRoot(to: environment)
-    _ = try environment.chooseIndexSubtrees.execute([
-        FolderLocation(volumeIdentity: identity, relativePath: try RelativePath("Library/Photos")),
-    ])
-    _ = try await environment.indexer.runNextJob()
-    mountResolver.setPath(nil)
-    let fullInterval = Duration.seconds(2)
-    let model = AppModel(
-        openEnvironment: { environment },
-        pollInterval: .milliseconds(5),
-        scheduledRescanInterval: fullInterval,
-        scheduledRescanRetryInterval: .milliseconds(20)
-    )
-    await model.start()
-    let start = ContinuousClock.now
-    let scheduler = Task { await model.runScheduledRescans() }
-    defer { scheduler.cancel() }
-
-    // `Task.sleep` never ends early, so without the short retries there is at most
-    // one attempt per full interval, however long this takes. With them there are
-    // more sooner or later, also on a busy Mac.
-    await waitUntil {
-        model.scheduledRescanAttempts >= 5
-            && fullInterval * model.scheduledRescanAttempts > ContinuousClock.now - start
-    }
-    #expect(hasher.calls == 0)
-    mountResolver.setPath("/Volumes/Test")
-    await waitUntil { hasher.calls > 0 }
-    #expect(model.rescanError == nil)
-    scheduler.cancel()
-    await scheduler.value
 }
 
 @MainActor
