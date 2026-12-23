@@ -94,7 +94,7 @@ private func changedSelectedFileStaysSelectedWithNewDetailsAndThumbnail(
 }
 
 @MainActor
-@Test func selectedItemThatLeftTheFolderIsDeselected() async throws {
+@Test func selectionFollowsARenamedPhotoToItsOldItem() async throws {
     let folder = try await LargeFolder(names: names)
     defer { folder.remove() }
     // The first scheduled rescan stores the fingerprints that later tell
@@ -116,7 +116,7 @@ private func changedSelectedFileStaysSelectedWithNewDetailsAndThumbnail(
     await waitUntil { folder.item(renamed.id)?.displayName == "z.jpg" }
 
     #expect(folder.model.folderContents?.snapshot.itemIDs.contains(selected.id) == false)
-    #expect(folder.model.selectedItemID == nil)
+    #expect(folder.model.selectedItemID == renamed.id)
     #expect(folder.item(selected.id) == nil)
     #expect(folder.model.thumbnailStates[selected.id] == nil)
     #expect(remaining.allSatisfy { name in

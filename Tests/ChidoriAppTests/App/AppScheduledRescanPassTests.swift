@@ -839,3 +839,34 @@ func selectionStaysOnAPhotoThatWasRecognized() async throws {
     await waitUntil { library.model.selectedItem?.colorLabel == .red }
     #expect(library.model.selectedItem?.displayName == "a.jpg")
 }
+
+/// The folder it left is open, so nothing there takes its place.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func selectedItemThatLeftTheFolderIsDeselected() async throws {
+    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [])
+    let library = try await RescanLibrary(
+        listing: [
+            "Library/A": [rescanEntry("a.jpg")],
+            "Library/B": [rescanEntry("other.jpg", size: 200)],
+        ],
+        indexed: ["Library/A", "Library/B"],
+        hasher: hasher
+    )
+    defer { library.remove() }
+    #expect(await library.model.rescanIndexedFolders())
+    let folderA = try library.folder("Library/A")
+    library.setFiles([], in: "Library/A")
+    await library.model.selectFolder(folderA.id)
+    let missing = try #require(library.model.folderContents?.items.first)
+    #expect(missing.isMissing)
+    library.model.selectItem(missing.id)
+
+    library.fileSystem.setListing(
+        [rescanEntry("a.jpg"), rescanEntry("other.jpg", size: 200)],
+        at: library.absolute("Library/B")
+    )
+    #expect(await library.model.rescanIndexedFolders())
+    #expect(library.model.folderContents?.snapshot.itemIDs.isEmpty == true)
+    #expect(library.model.selectedItemID == nil)
+}
