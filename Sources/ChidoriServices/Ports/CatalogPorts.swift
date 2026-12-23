@@ -358,11 +358,11 @@ public protocol CatalogWriter: Sendable {
     func addSubfolders(_ listed: [ListedSubfolder], to folderID: Int64) throws -> FolderWithSubfolders
     /// Upserts a batch of indexed media item drafts, preserving identity on known
     /// paths, which take over the draft's spelling. `KnownFile.owner` decides
-    /// which item a file belongs to, from the labels in the catalog: a missing item
-    /// comes back only for the same file, and a labeled one never takes over
-    /// another photo. A present item that loses its place becomes missing if it has
-    /// a label, and is removed otherwise. One batch must not spell the same path in
-    /// two ways. Color labels stay.
+    /// which item a file belongs to, from the labels and keywords in the catalog: a missing item
+    /// comes back only for the same file, and one with a label or keywords never
+    /// takes over another photo. A present item that loses its place becomes missing
+    /// if it has any of them, and is removed otherwise. One batch must not spell the same path in
+    /// two ways. Color labels and keywords stay.
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws
     /// Marks existing items missing in one transaction and forgets their second
     /// names; unknown IDs fail.
@@ -372,7 +372,8 @@ public protocol CatalogWriter: Sendable {
     /// Atomically marks IDs missing, removes matched provisional items and
     /// adopts missing items at their new paths, all or nothing.
     ///
-    /// Color labels come from the catalog, never from the given items. If those
+    /// Color labels and keywords come from the catalog, never from the given items.
+    /// The adopted item gets the keywords of both. If the labels
     /// of the two items can't be merged (`MediaItem.canTakeOverLabel(of:)`), or
     /// the provisional item no longer has the given file, both stay as they are,
     /// and the result leaves that adoption out.
@@ -392,6 +393,16 @@ public protocol CatalogWriter: Sendable {
     /// (`MediaItem.isStillInPlace(_:)`), this throws `CatalogError.mediaItemMoved`.
     /// It checks and writes in one transaction, all or nothing.
     func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem]
+    /// Gives keywords to media items as the user sees them, creating new ones.
+    ///
+    /// It compares the items as `setMediaItemColorLabels` does, and does everything in
+    /// one transaction: if one item has moved or has another file, nothing is written
+    /// and no new keyword is left over. A keyword to create that exists there by now is
+    /// used as it is. Throws `CatalogError.keywordNotFound` for a deleted one. Without
+    /// items or keywords, it does nothing.
+    func addKeywords(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange
+    /// Takes a keyword away from media items, compared in the same way.
+    func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange
     /// Stores the seed of a folder that was reshuffled.
     func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws
 }

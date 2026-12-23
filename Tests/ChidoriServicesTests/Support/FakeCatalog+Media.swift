@@ -38,7 +38,7 @@ extension FakeCatalog {
                 among: samePath.map { KnownFile($0) }
             )
             if let present = samePath.first(where: { !$0.isMissing }), present.id != owner?.itemID {
-                updatedItems[present.id] = present.colorLabel == nil ? nil : try present.markedMissing()
+                updatedItems[present.id] = present.isAnnotated ? try present.markedMissing() : nil
             }
             if let owner, let existing = updatedItems[owner.itemID] {
                 let fingerprint: ContentFingerprint?
@@ -60,6 +60,7 @@ extension FakeCatalog {
                     contentFingerprint: fingerprint,
                     isProvisional: draft.isProvisional,
                     colorLabel: existing.colorLabel,
+                    hasKeywords: existing.hasKeywords,
                     otherName: draft.otherName
                 )
             } else {
@@ -98,14 +99,17 @@ extension FakeCatalog {
 
     func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
         var updatedItems = storedMediaItems
+        var updatedKeywords = itemKeywords
         guard let adopted = try applyAdoption(
             item,
             removingProvisionalID: nil,
-            items: &updatedItems
+            items: &updatedItems,
+            keywords: &updatedKeywords
         ) else {
             throw CatalogError.invalidMediaItem
         }
         storedMediaItems = updatedItems
+        itemKeywords = updatedKeywords
         return adopted
     }
 
@@ -114,6 +118,7 @@ extension FakeCatalog {
         adoptions: [RenameMoveAdoption]
     ) throws -> [MediaItem] {
         var updatedItems = storedMediaItems
+        var updatedKeywords = itemKeywords
         for id in markingMissingIDs {
             guard let existing = updatedItems[id] else {
                 throw CatalogError.mediaItemNotFound(id)
@@ -125,12 +130,14 @@ extension FakeCatalog {
             if let adopted = try applyAdoption(
                 adoption.item,
                 removingProvisionalID: adoption.removeProvisionalID,
-                items: &updatedItems
+                items: &updatedItems,
+                keywords: &updatedKeywords
             ) {
                 results.append(adopted)
             }
         }
         storedMediaItems = updatedItems
+        itemKeywords = updatedKeywords
         return results
     }
 
@@ -138,7 +145,8 @@ extension FakeCatalog {
     private func applyAdoption(
         _ item: MediaItem,
         removingProvisionalID: Int64?,
-        items: inout [Int64: MediaItem]
+        items: inout [Int64: MediaItem],
+        keywords: inout [Int64: Set<Int64>]
     ) throws -> MediaItem? {
         guard !item.isMissing, !item.isProvisional else {
             throw CatalogError.invalidMediaItem
@@ -196,10 +204,14 @@ extension FakeCatalog {
                 return nil
             }
             items.removeValue(forKey: provisional.id)
+            if let handedOver = keywords.removeValue(forKey: provisional.id) {
+                keywords[item.id, default: []].formUnion(handedOver)
+            }
         }
         let adopted = try existing.withFile(
             of: item,
-            label: existing.colorLabel ?? provisional?.colorLabel
+            label: existing.colorLabel ?? provisional?.colorLabel,
+            hasKeywords: !(keywords[item.id] ?? []).isEmpty
         )
         items[item.id] = adopted
         return adopted
@@ -231,6 +243,7 @@ extension FakeCatalog: MediaTestSeeding {
             isMissing: existing.isMissing,
             isProvisional: existing.isProvisional,
             colorLabel: existing.colorLabel,
+            hasKeywords: existing.hasKeywords,
             otherName: existing.otherName
         )
     }
@@ -252,12 +265,13 @@ extension MediaItem {
             contentFingerprint: contentFingerprint,
             isMissing: true,
             isProvisional: isProvisional,
-            colorLabel: colorLabel
+            colorLabel: colorLabel,
+            hasKeywords: hasKeywords
         )
     }
 
     /// This item, present with the path and file of another one.
-    func withFile(of item: MediaItem, label: Label?) throws -> MediaItem {
+    func withFile(of item: MediaItem, label: Label?, hasKeywords: Bool) throws -> MediaItem {
         try MediaItem(
             id: id,
             volumeID: item.volumeID,
@@ -270,11 +284,12 @@ extension MediaItem {
             dateAdded: dateAdded,
             contentFingerprint: item.contentFingerprint,
             colorLabel: label,
+            hasKeywords: hasKeywords,
             otherName: item.otherName
         )
     }
 
-    func copy(path: RelativePath) throws -> MediaItem {
+    func copy(path: RelativePath, hasKeywords: Bool? = nil) throws -> MediaItem {
         try MediaItem(
             id: id,
             volumeID: volumeID,
@@ -289,6 +304,7 @@ extension MediaItem {
             isMissing: isMissing,
             isProvisional: isProvisional,
             colorLabel: colorLabel,
+            hasKeywords: hasKeywords ?? self.hasKeywords,
             otherName: otherName
         )
     }

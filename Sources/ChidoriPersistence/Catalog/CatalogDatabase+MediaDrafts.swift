@@ -180,7 +180,7 @@ extension CatalogDatabase {
                         isMissing: row["is_missing"],
                         fileSize: row["file_size"],
                         modifiedAt: row["modified_at"],
-                        hasLabel: row["is_labeled"],
+                        isAnnotated: row["is_labeled"],
                         fingerprint: try fingerprint(fileSize: row["file_size"], quickHash: row["labeled_hash"])
                     ))
                 }
@@ -194,7 +194,7 @@ extension CatalogDatabase {
                     among: sameName
                 )
                 if let present = sameName.first(where: { !$0.isMissing }), present != owner {
-                    if present.hasLabel {
+                    if present.isAnnotated {
                         try markMediaItemMissing(db, id: present.itemID)
                     } else {
                         try db.execute(sql: "DELETE FROM media_items WHERE id = ?", arguments: [present.itemID])
