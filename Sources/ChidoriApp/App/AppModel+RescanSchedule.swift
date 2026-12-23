@@ -43,8 +43,9 @@ extension AppModel {
             return false
         }
         let lastEnd = lastRescanEnd
-        // Not off the main thread yet.
-        return await Task {
+        // `Task.detached` leaves the main actor, so that a busy catalog can't
+        // block the window.
+        return await Task.detached(priority: .utility) {
             let store = environment.catalogStore
             let now = environment.clock.nowMilliseconds()
             do {

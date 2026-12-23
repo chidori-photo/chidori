@@ -83,8 +83,33 @@ extension CatalogDatabase {
         }
     }
 
+    /// Whether such an item exists. Every new item is provisional until it was
+    /// compared, so only those are read.
     public func hasUnhashedItems(inFoldersCheckedAfter start: Int64, upTo end: Int64) throws -> Bool {
-        false // Not implemented yet.
+        do {
+            return try dbQueue.read { db in
+                // `INDEXED BY` and `CROSS JOIN` keep SQLite from reading all folders
+                // or all items instead.
+                try Bool.fetchOne(
+                    db,
+                    sql: """
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM media_items INDEXED BY idx_media_items_provisional
+                            CROSS JOIN folders ON folders.id = media_items.folder_id
+                            WHERE media_items.is_provisional = 1
+                                AND media_items.is_missing = 0
+                                AND media_items.quick_hash IS NULL
+                                AND folders.last_checked_at > ?
+                                AND folders.last_checked_at <= ?
+                        )
+                        """,
+                    arguments: [start, end]
+                ) ?? false
+            }
+        } catch {
+            throw CatalogError.storageFailure
+        }
     }
 
     /// Swaps a labeled present item with a provisional item. The labeled item

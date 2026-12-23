@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and the catalog schema
 
-- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7).
+- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: when checks start by themselves (section 4).
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
@@ -91,6 +91,22 @@ A rescan that gave way continues by itself, whether it was scheduled or started 
 
 **The time of the last scheduled rescan** is saved with the volume when a pass finishes or reaches the hashing limit, not when it gives way, is stopped or loses the connection. A new catalog has none, so its first rescan is due.
 
+#### When checks start by themselves
+
+While the window is open, chidori looks 30 seconds after launch and then every 5 minutes whether a scheduled rescan is due. None starts while an index job runs or the volume is away; it stays due, so it starts within minutes afterwards. It is due:
+
+| When | Because |
+|---|---|
+| No time is saved, or it is a day old | That also counts the time while chidori was closed. A restored backup brings back an older time, so a rescan comes sooner |
+| The saved time is in the future | The Mac's clock was set back. The rescan saves the new time, so this happens only once |
+| The last rescan reached the hashing limit | The rest of a group of 50,000 photos then gets its fingerprints minutes later, not a day later. The limit stays, because matching runs at the end of each pass, and the pause leaves the NAS to other work |
+| Photos without a fingerprint were indexed after the saved time | Labels follow them only once they have one, and a renamed folder gets its labels back sooner. Every rescan covers all folders, so it also runs after an automatic job |
+| The last rescan lost the volume | The NAS is usually back soon |
+
+- **Stop Checking** means "not now": nothing starts by itself for a day, not even for new photos. The user can still choose Check for Changes, and then the rules above apply again.
+- **A rescan that fails for another reason,** such as a missing ffprobe, also waits a day. Trying again soon would only repeat the message.
+- **How the last rescan ended is kept in memory only.** Reopening chidori therefore tries a stopped or failed rescan again if the saved time makes it due. After quitting before a group that needs several passes is done, the rest waits until the day is over. Saving it would need a change of the catalog for a wait of at most a day.
+
 ### 5. Names that differ only by case or Unicode form
 
 - **Two such names in one listing:** use one, and store the other spelling with it so the user can see the pair. Keep the spelling the catalog has, or else take the first in byte order. The job continues. The stored spelling is cleared once a listing no longer shows both.
@@ -104,7 +120,7 @@ A rescan that gave way continues by itself, whether it was scheduled or started 
 - After a scheduled rescan or after opening a folder, chidori queues an index job for all chosen folders that were never completely indexed, aren't missing, have no failure and aren't inside a missing or failed folder. If another job is queued, running or paused, they wait for it.
 - It is an ordinary index job: it shows progress and can be paused or abandoned. Abandoning it takes the mark away, so chidori doesn't start it again.
 - **The user's own jobs go first.** Queuing a scope while an automatic job is queued or paused deletes the automatic one. Its folders follow the stop rule but stay chosen, so chidori queues them again later.
-- Rescans don't wait for the job to finish; a running one only makes them give way, like any job. The next scheduled rescan hashes and compares its new items, so a renamed folder gets its labels back then.
+- Rescans don't wait for the job to finish; a running one only makes them give way, like any job. The next scheduled rescan, which is due after the job (section 4), hashes and compares its new items, so a renamed folder gets its labels back then.
 - Folders that were never chosen are never indexed automatically, no matter how they were found.
 
 **Finding subfolders.** Expanding a folder stores its subfolders as `notIndexed`, and that its subfolders are known (#158). Index jobs and rescans store the same when they list a folder.

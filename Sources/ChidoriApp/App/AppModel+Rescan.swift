@@ -58,6 +58,7 @@ extension AppModel {
         repeat {
             do {
                 try await runScheduledRescan(&rescan, using: environment)
+                lastRescanEnd = rescan.hasReachedLimit ? .cutShort : .finished
                 break
             } catch is CancellationError {
                 // It made way or was stopped, which `waitToContinue` tells apart.
@@ -66,8 +67,10 @@ extension AppModel {
                 await loadLibrary(using: environment, refreshing: .everything)
                 rescanError = mapped
                 guard mapped.isVolumeAvailabilityError else {
+                    lastRescanEnd = .givenUp(at: environment.clock.nowMilliseconds())
                     return true
                 }
+                lastRescanEnd = .cutShort
                 return false
             }
         } while await waitToContinue(&rescan, using: environment)
@@ -171,11 +174,12 @@ extension AppModel {
     /// Stop Checking: ends the check of all folders, also while it waits to go on.
     /// The next one starts by itself after a day, or once chidori is reopened.
     func stopScheduledRescan() async {
-        guard let check = folderCheckTask else {
+        guard let environment, let check = folderCheckTask else {
             return
         }
         check.cancel()
         _ = await check.value
+        lastRescanEnd = .givenUp(at: environment.clock.nowMilliseconds())
     }
 
     /// Rescans one indexed folder after it is opened, without hashing, and

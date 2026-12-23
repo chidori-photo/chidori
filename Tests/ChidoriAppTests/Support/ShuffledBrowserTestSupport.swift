@@ -221,6 +221,8 @@ final class ShuffledBrowser {
     ) -> AppModel {
         AppModel(
             openEnvironment: { environment }, pollInterval: pollInterval,
+            // Some tests show the window, which would start a check after a while.
+            scheduledRescansEnabled: false,
             sortPreferenceStore: sortStore, shuffleSettingsStore: settingsStore,
             shuffleProgressDelay: progressDelay, browserStateStore: stateStore,
             browserStateSaveDelay: .zero)

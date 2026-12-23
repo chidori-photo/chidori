@@ -81,7 +81,12 @@ public extension CatalogStore {
     }
 
     func hasUnhashedItems(inFoldersCheckedAfter start: Int64, upTo end: Int64) throws -> Bool {
-        false // Not implemented yet.
+        let folderIDs = Set(try folders().filter { folder in
+            folder.lastCheckedAt.map { $0 > start && $0 <= end } ?? false
+        }.map(\.id))
+        return try provisionalMediaItems().contains { item in
+            folderIDs.contains(item.folderID) && !item.isMissing && item.contentFingerprint == nil
+        }
     }
 
     /// Default for lightweight fakes and test stores; the real catalog queries

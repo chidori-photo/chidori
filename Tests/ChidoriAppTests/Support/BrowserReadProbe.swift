@@ -38,6 +38,7 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     private var itemsHook: Hook?
     private var itemReadsFail = false
     private var dueReads: [Bool] = []
+    private var dueReadsFail = false
 
     init(base: any CatalogStore) {
         self.base = base
@@ -47,6 +48,10 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
 
     /// Whether each read that decides if a check is due ran on the main thread.
     var dueReadsOnMainThread: [Bool] { lock.withLock { dueReads } }
+
+    func setDueReadsFail(_ fail: Bool) {
+        lock.withLock { dueReadsFail = fail }
+    }
 
     func resetFolderListReads() {
         lock.withLock { listReads = 0 }
@@ -146,7 +151,13 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     func activeIndexJob() throws -> IndexJob? { try base.activeIndexJob() }
 
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
-        lock.withLock { dueReads.append(Thread.isMainThread) }
+        let fails = lock.withLock {
+            dueReads.append(Thread.isMainThread)
+            return dueReadsFail
+        }
+        guard !fails else {
+            throw CatalogError.storageFailure
+        }
         return try base.lastScheduledRescanAt(volumeID: volumeID)
     }
 

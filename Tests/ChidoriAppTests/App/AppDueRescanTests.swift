@@ -325,6 +325,7 @@ func aCheckThatIQuitDuringIsDueAgainAtTheNextLaunch() async throws {
     let first = try await library.launch()
     try await first.lookAndHold(library.hasher)
     let quitting = Task { await first.quit() }
+    await waitUntil { first.model.folderCheckTask?.isCancelled ?? true }
     library.hasher.release()
     await quitting.value
     #expect(try library.savedTime(first.environment) == nil)
@@ -359,7 +360,8 @@ func aDueCheckWaitsForTheIndexJob() async throws {
     await waitUntil { model.isIndexing }
 
     let looks = await session.startLook()
-    await waitUntil { session.pauses.lengths.count > looks }
+    await waitUntil { session.pauses.lengths.count > looks || model.isCheckingFolders }
+    #expect(!model.isCheckingFolders)
     #expect(!library.wasChecked())
     #expect(library.hasher.takeNames().isEmpty)
 
@@ -562,5 +564,25 @@ func lookingWhetherACheckIsDueNeverBlocksTheWindow() async throws {
     let session = await DueSession(environment: environment)
     await session.look()
     #expect(probe.dueReadsOnMainThread == [false, false])
+    await session.quit()
+}
+
+/// For example while the disk is full. That says nothing about the last check.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func aSavedTimeThatCannotBeReadIsReadAgainLater() async throws {
+    let library = try await DueLibrary()
+    defer { library.remove() }
+    var environment = try library.open()
+    let probe = BrowserReadProbe(base: environment.catalogStore)
+    probe.setDueReadsFail(true)
+    environment.catalogStore = probe
+    let session = await DueSession(environment: environment)
+    library.fileSystem.resetCalls()
+    await session.look()
+    #expect(!library.wasChecked())
+    probe.setDueReadsFail(false)
+    await session.look()
+    #expect(library.wasChecked())
     await session.quit()
 }

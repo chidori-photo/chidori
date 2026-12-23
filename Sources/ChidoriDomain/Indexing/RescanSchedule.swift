@@ -22,6 +22,8 @@ public struct RescanSchedule: Equatable, Sendable {
     public var hasNewPhotos: Bool
     public var lastEnd: LastEnd
 
+    private static let day: Int64 = 24 * 60 * 60 * 1_000
+
     public init(lastRescanAt: Int64?, hasNewPhotos: Bool = false, lastEnd: LastEnd = .finished) {
         self.lastRescanAt = lastRescanAt
         self.hasNewPhotos = hasNewPhotos
@@ -29,6 +31,22 @@ public struct RescanSchedule: Equatable, Sendable {
     }
 
     public func isDue(at now: Int64) -> Bool {
-        false // Not implemented yet.
+        switch lastEnd {
+        case .cutShort:
+            return true
+        case .givenUp(let time):
+            return !Self.isWithinADay(since: time, at: now)
+        case .finished:
+            guard let lastRescanAt, !hasNewPhotos else {
+                return true
+            }
+            return !Self.isWithinADay(since: lastRescanAt, at: now)
+        }
+    }
+
+    private static func isWithinADay(since start: Int64, at now: Int64) -> Bool {
+        // Doesn't crash on a damaged time in the catalog, unlike `-`.
+        let (age, overflows) = now.subtractingReportingOverflow(start)
+        return !overflows && (0..<day).contains(age)
     }
 }
