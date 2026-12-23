@@ -300,16 +300,26 @@ enum LibrarySummaryText {
     }
 
     /// Shown above the photos of a `stale` folder, in the words of its mark.
-    static func staleText(wasFinished: Bool) -> String {
-        wasFinished
-            ? "May have changed. The photos below were indexed earlier. Index the folder again to refresh them."
-            : "Partly indexed. Index the folder again to see the rest."
+    /// Without the volume, `canIndex` is false and it doesn't ask for indexing.
+    static func staleText(wasFinished: Bool, canIndex: Bool = true) -> String {
+        let state = wasFinished
+            ? "May have changed. The photos below were indexed earlier."
+            : "Partly indexed."
+        guard canIndex else {
+            return state
+        }
+        return state + (wasFinished
+            ? " Index the folder again to refresh them."
+            : " Index the folder again to see the rest.")
     }
 
     /// Shown instead of the contents of a folder that isn't indexed.
-    static func notIndexedText(isRoot: Bool, showsSubfolders: Bool = false) -> String {
+    static func notIndexedText(isRoot: Bool, showsSubfolders: Bool = false, canIndex: Bool = true) -> String {
         if showsSubfolders {
             return "This folder isn't indexed yet. You see the photos of its indexed subfolders."
+        }
+        guard canIndex else {
+            return "Not indexed yet."
         }
         return isRoot
             ? "Not indexed yet. Choose folders to index. The first one opens here, and its photos appear as they are indexed."

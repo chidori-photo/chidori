@@ -99,6 +99,9 @@ public final class AppModel {
     /// `folderSnapshotRevision` counts only changes that reload the grid.
     @ObservationIgnored var folderContentsVersion = 0
     var browserError: BrowserError?
+    /// The folder that `browserError` is about when it is `.loadFailed`. Another one
+    /// may be shown, or none. Nil if chidori didn't know yet which one to open.
+    @ObservationIgnored var failedFolderID: Int64?
     /// Thumbnails that are loaded, loading or unavailable. Only items whose
     /// details are loaded have one.
     var thumbnailStates: [Int64: ThumbnailState] = [:] {

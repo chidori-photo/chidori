@@ -376,6 +376,7 @@ extension AppModel {
         } catch {
             // Only the shown view has a place for the message.
             if folderContents?.snapshot.population == population {
+                failedFolderID = population.folderID
                 browserError = .loadFailed
             }
         }
