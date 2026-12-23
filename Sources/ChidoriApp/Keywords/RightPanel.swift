@@ -19,9 +19,14 @@ struct RightPanel: View {
     }
 
     var body: some View {
+        let request = Request(
+            itemIDs: model.itemsForKeywords,
+            revision: model.folderSnapshotRevision,
+            retries: model.keywordRetries
+        )
         // `@Bindable` makes bindings to the properties of an observable object.
         @Bindable var model = model
-        List {
+        return List {
             Section("Keywording", isExpanded: $model.expandsKeywording) {
                 KeywordingRows(model: model)
             }
@@ -30,12 +35,8 @@ struct RightPanel: View {
         .listStyle(.sidebar)
         .accessibilityLabel("Keywords of the selection")
         // Another request cancels the one before.
-        .task(id: Request(
-            itemIDs: model.itemsForKeywords,
-            revision: model.folderSnapshotRevision,
-            retries: model.keywordRetries
-        )) {
-            await model.readSelectionKeywords()
+        .task(id: request) {
+            await model.readKeywords(of: request.itemIDs)
         }
     }
 }

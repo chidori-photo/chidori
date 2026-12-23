@@ -73,16 +73,16 @@ extension AppModel {
         selectionKeywords.flatMap { $0.itemIDs == itemsForKeywords ? $0 : nil }
     }
 
-    /// Reads the keywords of the photos that the panel is about.
+    /// Reads the keywords of these photos, if the panel is still about them.
     ///
     /// The panel calls this for each new selection and cancels the call before. A read
     /// that has started can't be interrupted, and a huge selection takes a second or
     /// more. So only one runs at a time, and of those that wait only the newest starts.
     /// Otherwise going through photos quickly would keep the catalog busy.
-    func readSelectionKeywords() async {
+    func readKeywords(of itemIDs: Set<Int64>) async {
         _ = await keywordRead?.value
-        let itemIDs = itemsForKeywords
-        guard !Task.isCancelled, !itemIDs.isEmpty, let keywords = environment?.photoKeywords else {
+        guard !Task.isCancelled, itemIDs == itemsForKeywords, !itemIDs.isEmpty,
+              let keywords = environment?.photoKeywords else {
             return
         }
         let read = Task.detached(priority: .userInitiated) {
@@ -107,9 +107,11 @@ extension AppModel {
     func toggleRightPanel() {
         if showsRightPanel {
             panels?.rightPanelWillHide()
+            showsRightPanel = false
+            panels?.rightPanelDidHide()
         } else {
             panels?.rightPanelWillShow()
+            showsRightPanel = true
         }
-        showsRightPanel.toggle()
     }
 }

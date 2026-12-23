@@ -51,6 +51,8 @@ final class LibraryPanelsView: NSView {
     private weak var splitView: NSSplitViewController?
     /// Ends by itself when it is released.
     private var observation: NSKeyValueObservation?
+    /// What the right panel did to a narrow window.
+    private var widening: (before: NSRect, after: NSRect)?
 
     init(model: AppModel) {
         self.model = model
@@ -117,10 +119,23 @@ final class LibraryPanelsView: NSView {
         guard let window, window.frame.width < RightPanel.smallestWindowWidth else {
             return
         }
+        let before = window.frame
         window.setFrame(
-            Self.frame(window.frame, widenedTo: RightPanel.smallestWindowWidth, on: window.screen?.visibleFrame),
+            Self.frame(before, widenedTo: RightPanel.smallestWindowWidth, on: window.screen?.visibleFrame),
             display: true
         )
+        widening = (before, window.frame)
+    }
+
+    /// Gives the window its former size and place back, unless the user has moved or
+    /// resized it since.
+    func rightPanelDidHide() {
+        if let window, let widening, window.frame == widening.after {
+            // SwiftUI still wants the width for the panel until it has laid out the change.
+            window.layoutIfNeeded()
+            window.setFrame(widening.before, display: true)
+        }
+        widening = nil
     }
 
     /// The window moves to the left if it would end outside of the screen.
@@ -134,12 +149,11 @@ final class LibraryPanelsView: NSView {
     }
 
     func rightPanelWillHide() {
-        guard let window, let content = window.contentView, let responder = window.firstResponder as? NSView else {
-            return
-        }
-        // SwiftUI gives the panel no view of its own, but nothing else is in its place.
-        if responder.convert(responder.bounds, to: content).minX >= content.bounds.maxX - RightPanel.width {
-            handOverKeyboard(from: responder)
+        // SwiftUI makes the panel's list an outline view. The folder tree is the only other.
+        let list = sequence(first: window?.firstResponder as? NSView, next: { $0?.superview })
+            .first { $0 is NSOutlineView }
+        if let list = list ?? nil, sidebar.map({ list.isDescendant(of: $0.viewController.view) }) != true {
+            handOverKeyboard(from: list)
         }
     }
 

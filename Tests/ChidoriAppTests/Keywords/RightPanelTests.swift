@@ -69,10 +69,10 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
 @Test func thePanelShowsTheKeywordsOfOnePhotoWithTheirParents() async throws {
     let (model, _) = try makeModel()
     try select(["beach.jpg"], in: model)
-    await model.readSelectionKeywords()
+    await model.readKeywords(of: model.itemsForKeywords)
     #expect(paths(model) == ["Family", "Italy > Rome"])
     try select(["harbor.jpg"], in: model)
-    await model.readSelectionKeywords()
+    await model.readKeywords(of: model.itemsForKeywords)
     #expect(paths(model) == [])
 }
 
@@ -80,7 +80,7 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
 @Test func thePanelSaysHowManyOfThePhotosHaveAKeyword() async throws {
     let (model, _) = try makeModel()
     try select(["beach.jpg", "sunset.jpg", "forest.jpg"], in: model)
-    await model.readSelectionKeywords()
+    await model.readKeywords(of: model.itemsForKeywords)
     let entries = try #require(model.shownKeywords?.entries)
     #expect(entries.map(\.count) == [3, 1])
     #expect(entries.map { KeywordText.share($0.count, of: 3) } == ["All 3", "1 of 3"])
@@ -97,14 +97,36 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
     try select(["beach.jpg", "sunset.jpg"], in: model)
     model.chooseItem(try #require(model.folderContents?.items.first { $0.displayName == "sunset.jpg" }).id)
     model.openLoupe()
-    await model.readSelectionKeywords()
+    await model.readKeywords(of: model.itemsForKeywords)
     #expect(model.itemsForKeywords.count == 1)
     #expect(paths(model) == ["Family"])
     model.stepToPhoto(forward: false)
     // Not for a moment those of the photo before.
     #expect(model.shownKeywords == nil)
-    await model.readSelectionKeywords()
+    await model.readKeywords(of: model.itemsForKeywords)
     #expect(paths(model) == ["Family", "Italy > Rome"])
+}
+
+/// The photos can change before the panel's task is canceled.
+@MainActor
+@Test func aRequestForPhotosThatAreNoLongerSelectedReadsNothing() async throws {
+    let (model, probe) = try makeModel()
+    try select(["beach.jpg"], in: model)
+    let earlier = model.itemsForKeywords
+    try select(["sunset.jpg"], in: model)
+    await model.readKeywords(of: earlier)
+    #expect(probe.readCount == 0)
+}
+
+@MainActor
+@Test func keywordsAreSortedAsInFinder() async throws {
+    let (model, _) = try makeModel()
+    let harbor = try #require(model.folderContents?.items.first { $0.displayName == "harbor.jpg" })
+    let choices = try KeywordPath.list(in: "10, 2, b, A").map { KeywordChoice.new($0, inside: nil) }
+    _ = try #require(model.environment).photoKeywords.add(choices, to: [harbor])
+    try select(["harbor.jpg"], in: model)
+    await model.readKeywords(of: model.itemsForKeywords)
+    #expect(paths(model) == ["2", "10", "A", "b"])
 }
 
 extension WindowTests {
@@ -114,15 +136,29 @@ extension WindowTests {
         await HostedApp(model, size: size)
     }
 
-    private func pressF8(_ app: HostedApp) async throws {
-        let menu = NSHostingMenu(rootView: GridMenuItems(model: app.model))
+    private func menuItem(_ model: AppModel) throws -> (menu: NSMenu, item: NSMenuItem) {
+        let menu = NSHostingMenu(rootView: GridMenuItems(model: model))
         menu.update()
+        return (menu, try #require(menu.items.first { $0.keyEquivalent == f8 }))
+    }
+
+    private func pressF8(_ app: HostedApp) async throws {
         let event = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: .function, timestamp: 0,
             windowNumber: app.window.windowNumber, context: nil, characters: f8,
             charactersIgnoringModifiers: f8, isARepeat: false, keyCode: 0))
-        try #require(menu.performKeyEquivalent(with: event), "a menu item takes the key")
+        // The menu item looks at the app's current event. Taking one from the queue would
+        // start the app, which ends the test process.
+        NSApplication.shared.setValue(event, forKey: "currentEvent")
+        defer { NSApplication.shared.setValue(nil, forKey: "currentEvent") }
+        try #require(NSApplication.shared.currentEvent === event)
+        try #require(menuItem(app.model).menu.performKeyEquivalent(with: event), "a menu item takes the key")
         await app.settle()
+    }
+
+    private func photosEnd(_ app: HostedApp, at end: CGFloat) async throws {
+        await waitUntil { (try? app.gridFrame().maxX) == end }
+        #expect(try app.gridFrame().maxX == end)
     }
 
     private func all(_ view: NSView?) -> [NSView] {
@@ -159,10 +195,10 @@ extension WindowTests {
         await app.settle()
         let before = try app.photosInView().range.lowerBound
         try await pressF8(app)
-        #expect(try app.gridFrame().maxX == 959)
+        try await photosEnd(app, at: 959)
         #expect(try app.photosInView().range.contains(before))
         try await pressF8(app)
-        #expect(try app.gridFrame().maxX == 1_200)
+        try await photosEnd(app, at: 1_200)
         #expect(try app.photosInView().range.lowerBound == before)
     }
 
@@ -175,12 +211,11 @@ extension WindowTests {
         defer { app.close() }
         app.window.orderFrontRegardless()
         await app.settle()
-        let expected = max(width, 960)
         for presses in [1, 2, 3] {
             for _ in 1...presses { model.toggleRightPanel() }
-            await app.settle()
+            let expected = model.showsRightPanel ? max(width, 960) : width
+            try await photosEnd(app, at: model.showsRightPanel ? expected - 241 : expected)
             #expect(app.window.frame.width == expected)
-            #expect(try app.gridFrame().maxX == (model.showsRightPanel ? expected - 241 : expected))
         }
         #expect(!model.showsRightPanel)
     }
@@ -234,12 +269,46 @@ extension WindowTests {
         let screen = try #require(app.window.screen).visibleFrame
         app.window.setFrameOrigin(NSPoint(x: screen.maxX - 720, y: screen.minY))
         await app.settle()
+        let before = app.window.frame
         try await pressF8(app)
+        await waitUntil { app.window.contentMinSize.width == 960 }
         #expect(app.window.frame.maxX == screen.maxX)
         #expect(app.window.frame.width == 960)
-        // Hiding the panel leaves the window alone, but it can be made smaller again.
         try await pressF8(app)
-        #expect(app.window.frame.width == 960)
+        await waitUntil { app.window.contentMinSize.width == 720 }
+        #expect(app.window.frame == before)
+
+        // What the user did to the window meanwhile stays.
+        try await pressF8(app)
+        await waitUntil { app.window.contentMinSize.width == 960 }
+        app.window.setFrameOrigin(NSPoint(x: screen.minX, y: screen.minY))
+        let moved = app.window.frame
+        try await pressF8(app)
+        await waitUntil { app.window.contentMinSize.width == 720 }
+        #expect(app.window.frame == moved)
+    }
+
+    @Test func theKeyDoesNothingWhileITypeAText() async throws {
+        let (model, _) = try makeModel()
+        let app = await openApp(model)
+        defer { app.close() }
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
+        app.window.contentView?.addSubview(field)
+        try #require(app.window.makeFirstResponder(field))
+        try await pressF8(app)
+        #expect(!model.showsRightPanel)
+        app.window.makeFirstResponder(try app.grid())
+        try await pressF8(app)
+        #expect(model.showsRightPanel)
+    }
+
+    @Test func withoutALibraryThereIsNoPanel() async throws {
+        let model = PreviewFixtures.makeNoRootModel()
+        #expect(try !menuItem(model).item.isEnabled)
+        #expect(try menuItem(makeModel().0).item.isEnabled)
+        model.showsRightPanel = true
+        let app = await openApp(model, size: HostedApp.smallest)
+        defer { app.close() }
         #expect(app.window.contentMinSize.width == 720)
     }
 
@@ -330,7 +399,7 @@ extension WindowTests {
         await waitUntil { paths(model) == ["Family", "Italy > Rome"] }
         #expect(probe.readCount == 1)
         try await pressF8(app)
-        #expect(try app.gridFrame().maxX == 1_200)
+        try await photosEnd(app, at: 1_200)
         for name in ["harbor.jpg", "forest.jpg", "sunset.jpg"] {
             try await app.select(name)
         }
@@ -380,6 +449,15 @@ extension WindowTests {
         try #require(app.window.makeFirstResponder(app.folderTree()))
         try await pressF8(app)
         #expect(app.window.firstResponder === (try app.folderTree()))
+
+        // So does one in the toolbar above the panel.
+        final class Control: NSView { override var acceptsFirstResponder: Bool { true } }
+        try await pressF8(app)
+        let control = Control(frame: NSRect(x: 1_150, y: 760, width: 20, height: 20))
+        try #require(app.window.contentView?.superview).addSubview(control)
+        try #require(app.window.makeFirstResponder(control))
+        try await pressF8(app)
+        #expect(app.window.firstResponder === control)
     }
 }
 #endif
