@@ -288,15 +288,16 @@ func connectionCheckFindsTheOnlyFileAmongAMillionIDs(id: Int64) throws {
 }
 
 /// Each scheduled rescan looks for them before anything else.
-@Test func labeledPhotosWithoutFingerprintAreFoundThroughAnIndex() throws {
+@Test func annotatedPhotosWithoutFingerprintAreFoundThroughAnIndex() throws {
     let database = try makeLibrary()
     let plan = try database.read { db in
-        try queryPlan(db, CatalogDatabase.labeledItemsWithoutFingerprintSQL, arguments: ["[1]"])
+        try queryPlan(db, CatalogDatabase.annotatedItemsWithoutFingerprintSQL, arguments: ["[1]"])
     }
     #expect(plan.contains {
         $0 == "SEARCH media_items USING INDEX idx_media_items_shuffle (folder_id=? AND is_missing=?)"
     }, "\(plan)")
-    #expect(!plan.contains { $0.hasPrefix("SCAN media_items") }, "\(plan)")
+    #expect(plan.contains { $0 == "SEARCH media_item_keywords USING PRIMARY KEY (item_id=?)" }, "\(plan)")
+    #expect(!plan.contains { $0.hasPrefix("SCAN media_item") }, "\(plan)")
 }
 
 @Test func newFolderSpellingFindsTheFoldersBelowThroughAnIndex() throws {

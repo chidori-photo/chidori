@@ -8,7 +8,7 @@ extension CatalogIndexer {
     /// Reads the fingerprints of those items that have none yet, in the background.
     /// Returns before anything is read.
     ///
-    /// Call it after the user gave photos something, such as a color label. It
+    /// Call it after the user gave photos something, such as a color label or a keyword. It
     /// ignores items that are missing or have a fingerprint. An item that already
     /// waits isn't read twice.
     ///
@@ -63,23 +63,24 @@ extension CatalogIndexer {
 
     // MARK: - In a scheduled rescan
 
-    /// Reads the fingerprints of labeled items in these folders before the rescan
+    /// Reads the fingerprints of items with a label or keywords before the rescan
     /// uses up its hashing limit for others. After giving way, it goes on with those
     /// that still have none and weren't tried yet.
     ///
     /// It doesn't look for changes. If another file is there by now, the item gets no
     /// fingerprint, and the check of its folder finds that out.
-    func fingerprintLabeledItems(
+    func fingerprintAnnotatedItems(
         in folders: [Folder],
         connection: RunConnection,
         run: RunToken,
         rescan: inout ScheduledRescan
     ) async throws {
-        // In parts, so that a call that waits for this actor gets its turn soon.
-        for start in stride(from: 0, to: folders.count, by: 200) {
+        // In small steps, so that a call that waits for this actor gets its turn soon.
+        // More folders in each one don't make it faster (docs/benchmarks/keywords.md).
+        for start in stride(from: 0, to: folders.count, by: 50) {
             try await giveWay(run)
-            let ids = try store.labeledItemIDsWithoutFingerprint(
-                inFolders: folders[start..<min(start + 200, folders.count)].map(\.id)
+            let ids = try store.annotatedItemIDsWithoutFingerprint(
+                inFolders: folders[start..<min(start + 50, folders.count)].map(\.id)
             )
             for start in stride(from: 0, to: ids.count, by: batchSize) {
                 let items = try store.mediaItems(ids: Array(ids[start..<min(start + batchSize, ids.count)]))

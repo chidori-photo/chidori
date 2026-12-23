@@ -9,10 +9,10 @@ public struct KnownFile: Hashable, Sendable {
     public let isMissing: Bool
     public let fileSize: Int64
     public let modifiedAt: Int64
-    /// Whether the user gave the item a color label. It then stands for this one
-    /// photo and never for another.
-    public let hasLabel: Bool
-    /// Only needed for a labeled item.
+    /// Whether the user gave the item a color label or keywords. It then stands for
+    /// this one photo and never for another.
+    public let isAnnotated: Bool
+    /// Only needed for an annotated item.
     public let fingerprint: ContentFingerprint?
 
     public init(
@@ -20,14 +20,14 @@ public struct KnownFile: Hashable, Sendable {
         isMissing: Bool,
         fileSize: Int64,
         modifiedAt: Int64,
-        hasLabel: Bool,
+        isAnnotated: Bool,
         fingerprint: ContentFingerprint?
     ) {
         self.itemID = itemID
         self.isMissing = isMissing
         self.fileSize = fileSize
         self.modifiedAt = modifiedAt
-        self.hasLabel = hasLabel
+        self.isAnnotated = isAnnotated
         self.fingerprint = fingerprint
     }
 
@@ -37,7 +37,7 @@ public struct KnownFile: Hashable, Sendable {
             isMissing: item.isMissing,
             fileSize: item.fileSize,
             modifiedAt: item.modifiedAt,
-            hasLabel: item.colorLabel != nil,
+            isAnnotated: item.isAnnotated,
             fingerprint: item.contentFingerprint
         )
     }
@@ -60,12 +60,12 @@ public struct KnownFile: Hashable, Sendable {
     /// - The present item keeps its file.
     /// - A missing item comes back only for the same file. Of several that fit, the
     ///   newest comes back.
-    /// - Any other file is another photo. A present item without a label takes it
-    ///   over. A labeled one doesn't, unless `fingerprint`, which is that of the new
-    ///   file, says that only the time changed.
+    /// - Any other file is another photo. A present item without a label or keywords
+    ///   takes it over. One with them doesn't, unless `fingerprint`, which is that of
+    ///   the new file, says that only the time changed.
     ///
     /// Returns nil if the file needs a new item. If the present item isn't the owner,
-    /// its file is gone. The caller marks it missing if it has a label, and removes it
+    /// its file is gone. The caller marks it missing if it is annotated, and removes it
     /// otherwise, because nothing the user added depends on it (decision 0017).
     public static func owner(
         ofFileWithSize size: Int64,
@@ -83,7 +83,7 @@ public struct KnownFile: Hashable, Sendable {
         if let returning {
             return returning
         }
-        guard let present, present.hasLabel else {
+        guard let present, present.isAnnotated else {
             return present
         }
         return fingerprint != nil && fingerprint == present.fingerprint ? present : nil

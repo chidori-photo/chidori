@@ -64,13 +64,17 @@ private struct LibraryIndexButtons: View {
 struct LibraryStatusButton: View {
     let model: AppModel
     let control: LibraryStatusControl
+    /// A shorter title, where the text beside the button says the rest.
+    var shortTitle: String?
 
     var body: some View {
-        Button(control.title) {
+        Button(shortTitle ?? control.title) {
             model.perform(control)
         }
         .disabled(!model.canPerform(control))
         .help(control.help ?? "")
+        // Contains the short title, so Voice Control finds the button by either.
+        .accessibilityLabel(control.title)
         .accessibilityHint(control.accessibilityHint)
     }
 }
