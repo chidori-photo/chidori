@@ -6,34 +6,29 @@ import ChidoriDomain
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
-/// Does random things to a library and keeps track of which photo the user gave
-/// which label. After every step, and between the writes of a rescan, it compares
+/// Does random things to a library and keeps track of which content the user gave
+/// which label. After every step, and between the writes of a check, it compares
 /// that with the catalog. Quitting at any of these moments leaves what it saw.
 ///
-/// Every version of a file has its own size and time, and the test remembers
-/// which photo it wrote with them (`versions`). So it knows which photo an item
-/// stands for without asking the catalog about identity: not by capture date, nor
-/// by what an item remembers. Edits may change the capture date.
+/// There is one rule without exceptions (decision 0017, section 8): each label is
+/// on exactly the content it was given to, and none is lost.
 ///
-/// These outcomes of decision 0017 are accepted, each where it is checked:
-/// - `staysUnderItsName`: a label stays in its place when another photo replaces
-///   the one it belongs to, until that one is found elsewhere.
-/// - `mayKeepForGood`: if the replaced photo had no fingerprint yet, its label
-///   may belong to the replacement from then on.
-/// - `mayFollowACopy`: a label can move to a copy with the same name when the
-///   original got another capture date in its place.
+/// Every version of a file has its own time, and the test remembers what it wrote
+/// with it (`versions`). So it knows which content an item stands for without asking
+/// the catalog about identity.
 private final class RandomLibrary: @unchecked Sendable {
-    /// What the user wants: this photo has this label.
+    /// What the user wants: this content has this label.
     private struct Wish: Hashable {
-        let photo: Int64
+        let content: Int64
         let label: Label
     }
 
     private struct File {
-        var photo: Int64
-        var captureDate: Int64
-        /// Stands for the bytes. Sixteen different files share each size.
-        var bytes: Int64
+        /// Stands for the bytes. Sixteen different ones share each size.
+        var content: Int64
+        /// Only the time tells two versions with the same bytes apart.
+        var time: Int64
+        var captureDate: Int64?
         var isReadable = true
     }
 
@@ -55,27 +50,22 @@ private final class RandomLibrary: @unchecked Sendable {
     private var folders = ["library/a", "library/b", "library/c"]
     private var spellings: [String: String] = [:]
     // Smaller numbers would give a file the size of another one in the library.
-    private var nextNumber: Int64 = 17
-    private var wishes: Set<Wish> = []
-    /// Every version of a file that was ever written, by its bytes.
+    private var nextContent: Int64 = 17
+    private var nextTime: Int64 = 100
+    /// Every version of a file that was ever written, by its time.
     private var versions: [Int64: File] = [:]
-    /// The photos that were ever at a path, and the file before the current one.
-    private var photosAt: [String: Set<Int64>] = [:]
+    /// The file that was at each path before the current one.
     private var previousFile: [String: File] = [:]
-    /// The bytes at each path that a complete check has seen since they were last
-    /// put there. A file that comes back is hashed again.
-    private var checkedBytes: [String: Set<Int64>] = [:]
-    /// Where another photo took the place of one that a rescan was about to read.
-    private var replacedWhileChecked: Set<String> = []
-    private var hasInterruptedJob = false
+    /// Files that are still being copied, and what they will be.
+    private var copying: [String: File] = [:]
 
     /// The items at the last look.
     private var known: [Int64: MediaItem] = [:]
     /// The items as the window shows them, which may be out of date.
     private var window: [Int64: MediaItem] = [:]
-    /// The photo that the label of an item was given to. More than one only if
-    /// decision 0017 accepts that nobody can tell (`mayKeepForGood`).
-    private var given: [Int64: Set<Int64>] = [:]
+    /// What the user wants, and how many items may have it: one for each time the
+    /// user set it, fewer once two items turned out to be the same photo.
+    private var wishes: [Wish: Int] = [:]
 
     /// The check of all folders, or what is left of it.
     private var check: ScheduledRescan?
@@ -84,9 +74,10 @@ private final class RandomLibrary: @unchecked Sendable {
 
     private(set) var steps: [String] = []
     private(set) var problem: String?
-    /// How many labels followed a moved photo, and how many a replaced one.
+    /// How many labels followed a moved photo, and how many went missing with one
+    /// that another file replaced.
     private(set) var moves = 0
-    private(set) var swaps = 0
+    private(set) var departures = 0
     /// How many labels were refused because the window was out of date.
     private(set) var refusals = 0
     /// How many photos were replaced by one of the same size while a rescan was
@@ -120,7 +111,7 @@ private final class RandomLibrary: @unchecked Sendable {
         case 5...8: transfer(isCopy: false, refill: true)
         case 9: transfer(isCopy: true)
         case 10: edit()
-        case 11: replaceWithUnreadable()
+        case 11: startCopying()
         case 12: finishCopying()
         case 13: remove()
         case 14: renameFolder()
@@ -129,21 +120,29 @@ private final class RandomLibrary: @unchecked Sendable {
         case 19: try await rescanFolder(.scheduled)
         case 20...24: try await rescan(limit: 50_000, interrupted: false)
         case 25: try await rescan(limit: Int.random(in: 1...3, using: &random), interrupted: false)
-        case 26: try await rescan(limit: 50_000, interrupted: true)
+        case 26, 39: try await rescan(limit: 50_000, interrupted: true)
         case 27...28: try await index(interrupted: false)
         case 29...31: try await bringBack()
         case 32...34: transfer(isCopy: false, refill: true)
         case 35: try await index(interrupted: true)
         case 36...38: respell()
-        default: edit()
+        case 40: touch()
+        default: swapNames()
         }
     }
 
     // MARK: - Files
 
-    private func number() -> Int64 {
-        defer { nextNumber += 1 }
-        return nextNumber
+    private func newPhoto() -> File {
+        defer { nextContent += 1 }
+        // Cameras repeat dates after a reset, and copies made by an app have none.
+        let date = [nextContent, 1, nil].randomElement(using: &random)!
+        return File(content: nextContent, time: newTime(), captureDate: date)
+    }
+
+    private func newTime() -> Int64 {
+        defer { nextTime += 1 }
+        return nextTime
     }
 
     private func somePath() -> String {
@@ -161,6 +160,10 @@ private final class RandomLibrary: @unchecked Sendable {
         let places = parts.indices.dropFirst().map { parts[...$0].joined(separator: "/") }
         return (["Library"] + places.map { spellings[$0] ?? lastPart(of: $0).uppercased() })
             .joined(separator: "/")
+    }
+
+    private func folder(of path: String) -> String {
+        String(path.dropLast(lastPart(of: path).count + 1))
     }
 
     private func lastPart(of path: String) -> String {
@@ -190,48 +193,59 @@ private final class RandomLibrary: @unchecked Sendable {
     }
 
     private func put(_ file: File, _ path: String) {
-        if let old = files[path], old.bytes != file.bytes { previousFile[path] = old }
-        checkedBytes[path]?.remove(file.bytes)
+        if let old = files[path], old.time != file.time { previousFile[path] = old }
         files[path] = file
-        versions[file.bytes] = file
-        photosAt[path, default: []].insert(file.photo)
-        let digit = Array("0123456789abcdef")[Int(file.bytes % 16)]
+        copying[path] = nil
+        versions[file.time] = file
         let name = spelled(path)
         library.nas.addFile(
             name,
-            size: 100 + file.bytes / 16,
-            modified: file.bytes * 1_000 + file.bytes * 37 % 1_000,
-            content: digit
+            size: size(file),
+            modified: file.time * 1_000 + file.time * 37 % 1_000,
+            content: digit(file)
         )
         library.nas.setCaptureDate(file.captureDate, of: name)
         library.nas.setUnreadable(name, !file.isReadable)
     }
 
+    private func size(_ file: File) -> Int64 { 100 + file.content / 16 }
+
+    private func digit(_ file: File) -> Character {
+        Array("0123456789abcdef")[Int(file.content % 16)]
+    }
+
     private func delete(_ path: String) {
         if let old = files[path] { previousFile[path] = old }
         files[path] = nil
+        copying[path] = nil
         library.nas.remove(spelled(path))
     }
 
-    private func addPhoto() {
-        let path = somePath()
-        steps.append("new photo \(nextNumber) at \(path)")
-        let new = number()
-        put(File(photo: new, captureDate: new, bytes: new), path)
+    private func addPhoto(at path: String? = nil) {
+        let path = path ?? somePath()
+        let new = newPhoto()
+        steps.append("new photo \(new.content) at \(path), date \(new.captureDate ?? 0)")
+        put(new, path)
     }
 
-    /// Sometimes puts another photo in the place of one that a rescan reads. Only
-    /// one of the same size, because any other size gives it away.
+    /// Sometimes puts another photo in the place of one that a check reads. Only one
+    /// of the same size, because any other size gives it away. The first one is
+    /// deleted or moved to another folder.
     private func replaceWhileChecked(_ name: String) {
         lock.withLock {
             let path = name.lowercased()
-            guard let old = files[path], nextNumber / 16 == old.bytes / 16,
+            guard let old = files[path], nextContent / 16 == old.content / 16,
                   Int.random(in: 0..<8, using: &replacementRandom) == 0 else { return }
-            let new = number()
             replacements += 1
-            steps.append("  new photo \(new) at \(path)")
-            replacedWhileChecked.insert(path)
-            put(File(photo: new, captureDate: new, bytes: new), path)
+            let target = folders.randomElement(using: &replacementRandom)! + "/moved\(nextTime).jpg"
+            if Bool.random(using: &replacementRandom) {
+                steps.append("  move \(path) to \(target)")
+                put(old, target)
+            }
+            let new = File(content: nextContent, time: newTime(), captureDate: nextContent)
+            nextContent += 1
+            steps.append("  new photo \(new.content) at \(path)")
+            put(new, path)
         }
     }
 
@@ -242,68 +256,78 @@ private final class RandomLibrary: @unchecked Sendable {
               let file = files[source] else { return }
         let keepsName = Int.random(in: 0..<4, using: &random) > 0
         let target = keepsName
-            ? folders.randomElement(using: &random)! + "/" + source.suffix(12)
+            ? folders.randomElement(using: &random)! + "/" + lastPart(of: source)
             : somePath()
         guard target != source, files[target] == nil || Int.random(in: 0..<4, using: &random) == 0 else { return }
         steps.append("\(isCopy ? "copy" : "move") \(source) to \(target)")
         if !isCopy { delete(source) }
         put(file, target)
-        if refill {
-            steps.append("new photo \(nextNumber) at \(source)")
-            let new = number()
-            put(File(photo: new, captureDate: new, bytes: new), source)
-        }
+        if refill { addPhoto(at: source) }
     }
 
-    /// Sometimes a copy of the original stays in another folder.
+    /// Two photos of a folder swap their names.
+    private func swapNames() {
+        guard let first = Bool.random(using: &random) ? someLabeledFile() : someFile(),
+              let second = files.keys.sorted().filter({ $0 != first }).randomElement(using: &random),
+              let file = files[first], let other = files[second] else { return }
+        steps.append("swap \(first) and \(second)")
+        put(other, first)
+        put(file, second)
+    }
+
+    /// Other software writes the file again. The capture date stays.
     private func edit() {
         guard let path = Bool.random(using: &random) ? someLabeledFile() : someFile(),
               var file = files[path] else { return }
-        let copy = folders.randomElement(using: &random)! + "/" + path.suffix(12)
-        if files[copy] == nil, Bool.random(using: &random) {
-            steps.append("copy \(path) to \(copy)")
-            put(file, copy)
-        }
-        file.bytes = number()
-        if Bool.random(using: &random) { file.captureDate = file.bytes }
-        steps.append("edit photo \(file.photo) at \(path), bytes \(file.bytes), date \(file.captureDate)")
+        steps.append("edit photo \(file.content) at \(path), now \(nextContent)")
+        file.content = nextContent
+        nextContent += 1
+        file.time = newTime()
         put(file, path)
     }
 
-    /// Either another photo or an edit starts to be written there.
-    private func replaceWithUnreadable() {
-        guard let path = someFile(), var file = files[path] else { return }
-        file.bytes = number()
-        if Bool.random(using: &random) {
-            file.photo = file.bytes
-            file.captureDate = file.bytes
-        }
-        file.isReadable = false
-        steps.append("unreadable photo \(file.photo) at \(path), bytes \(file.bytes)")
+    /// Changes only the time of a file.
+    private func touch() {
+        guard let path = Bool.random(using: &random) ? someLabeledFile() : someFile(),
+              var file = files[path] else { return }
+        file.time = newTime()
+        steps.append("touch photo \(file.content) at \(path)")
         put(file, path)
+    }
+
+    /// A photo starts to be written somewhere, usually one that is moved there.
+    private func startCopying() {
+        let path = somePath()
+        var final = newPhoto()
+        if let source = someLabeledFile(), source != path, let file = files[source] {
+            final = file
+            if Bool.random(using: &random) { delete(source) }
+        }
+        var part = newPhoto()
+        part.isReadable = false
+        steps.append("photo \(final.content) is copied to \(path), as \(part.content) so far")
+        put(part, path)
+        copying[path] = final
     }
 
     private func finishCopying() {
-        for path in files.keys.sorted() {
-            guard var file = files[path], !file.isReadable else { continue }
-            file.isReadable = true
-            file.bytes = number()
-            steps.append("photo \(file.photo) at \(path) is readable, bytes \(file.bytes)")
-            put(file, path)
+        for (path, final) in copying.sorted(by: { $0.key < $1.key }) {
+            steps.append("photo \(final.content) is complete at \(path)")
+            put(final, path)
         }
     }
 
     /// The file that was at a path before is there again, while a copy of it
     /// appears in another folder, whose turn comes first.
     private func bringBack() async throws {
-        guard let path = previousFile.keys.sorted().filter({ previousFile[$0]?.bytes != files[$0]?.bytes })
+        guard let path = previousFile.keys.sorted().filter({ previousFile[$0]?.time != files[$0]?.time })
             .randomElement(using: &random), let file = previousFile[path],
-            folders.contains(String(path.dropLast(13))) else { return }
-        steps.append("photo \(file.photo) is back at \(path), bytes \(file.bytes)")
+            folders.contains(folder(of: path)) else { return }
+        steps.append("photo \(file.content) is back at \(path)")
         put(file, path)
-        if Bool.random(using: &random) { try await rescanFolder(.folderOpen, String(path.dropLast(13))) }
+        if Bool.random(using: &random) { try await rescanFolder(.folderOpen, folder(of: path)) }
         let folder = folders.randomElement(using: &random)!
-        let copy = folder + "/" + path.suffix(12)
+        let copy = folder + "/" + lastPart(of: path)
         guard copy != path, files[copy] == nil else { return }
         steps.append("copy \(path) to \(copy)")
         put(file, copy)
@@ -319,13 +343,15 @@ private final class RandomLibrary: @unchecked Sendable {
     private func renameFolder() {
         let index = Int.random(in: 0..<folders.count, using: &random)
         let old = folders[index]
-        let new = "library/f\(number())"
+        let new = "library/f\(newTime())"
         steps.append("rename \(old) to \(new)")
         folders[index] = new
         library.nas.addFolders(spelled(new))
         for (path, file) in files where path.hasPrefix(old + "/") {
+            let final = copying[path]
             delete(path)
             put(file, new + path.dropFirst(old.count))
+            copying[new + path.dropFirst(old.count)] = final
         }
         library.nas.remove(spelled(old))
     }
@@ -339,17 +365,17 @@ private final class RandomLibrary: @unchecked Sendable {
             look()
             if Int.random(in: 0..<4, using: &random) == 0 { window = known }
             guard problem == nil, let id = window.keys.sorted().randomElement(using: &random),
-                  let shown = window[id], let seen = version(of: shown), seen.isReadable else {
+                  let shown = window[id], let seen = version(of: shown) else {
                 return
             }
             let label = ([nil] + Label.allCases.prefix(2).map(Optional.some)).randomElement(using: &random)!
-            steps.append("label item \(id) at \(shown.path.displayPath), photo \(seen.photo): \(label?.rawValue ?? "none")")
+            steps.append("label item \(id) at \(shown.path.displayPath), photo \(seen.content): \(label?.rawValue ?? "none")")
             do {
                 _ = try library.catalog.database.setMediaItemColorLabels([shown], label: label)
             } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
                 steps.append("  refused")
                 refusals += 1
-                if let now = known[id], place(now) == place(shown), version(of: now)?.bytes == seen.bytes {
+                if let now = known[id], place(now) == place(shown), version(of: now)?.time == seen.time {
                     problem = "a label for an unchanged photo was refused"
                 }
                 look()
@@ -359,28 +385,17 @@ private final class RandomLibrary: @unchecked Sendable {
                 problem = "labeling failed: \(error)"
                 return
             }
-            // The user took the old label away, unless another item has it too.
-            // For a replaced photo, decision 0017 accepts that its label is gone.
             if let old = known[id]?.colorLabel {
-                let photos = given[id] ?? []
-                given[id] = nil
-                for photo in photos where !isHeld(Wish(photo: photo, label: old)) {
-                    wishes.remove(Wish(photo: photo, label: old))
-                }
+                let count = (wishes[Wish(content: seen.content, label: old)] ?? 0) - 1
+                wishes[Wish(content: seen.content, label: old)] = count > 0 ? count : nil
             }
             if let label {
-                given[id] = [seen.photo]
-                wishes.insert(Wish(photo: seen.photo, label: label))
+                wishes[Wish(content: seen.content, label: label), default: 0] += 1
             }
             known[id] = known[id]?.withColorLabel(label)
             window[id] = shown.withColorLabel(label)
             look()
         }
-    }
-
-    /// Whether an item still has this label for this photo.
-    private func isHeld(_ wish: Wish) -> Bool {
-        known.values.contains { $0.colorLabel == wish.label && given[$0.id]?.contains(wish.photo) == true }
     }
 
     /// The file that an item describes. Its time says which one the test wrote.
@@ -407,22 +422,11 @@ private final class RandomLibrary: @unchecked Sendable {
         if check == nil || limit != 50_000 {
             check = ScheduledRescan(hashingLimit: limit)
         }
-        let isComplete = !interrupted && limit == 50_000 && !hasInterruptedJob && check?.checkedFolderIDs.isEmpty == true
-        let indexedFolders = Set(try library.catalog.database.folders()
-            .filter { $0.indexState == .indexed && !$0.isMissing }.map { $0.path.displayPath.lowercased() })
-        replacedWhileChecked = []
-        let isEverythingKnown = await watch(interrupted: interrupted) { [self] in
+        await watch(interrupted: interrupted) { [self] in
             var check = lock.withLock { self.check } ?? ScheduledRescan()
             defer { lock.withLock { self.check = check } }
             try await library.indexer.rescanScheduledFolders(&check)
             check = ScheduledRescan()
-        }
-        // Whatever was there has a fingerprint now, so its label is protected.
-        if isComplete, isEverythingKnown {
-            for (path, file) in files
-            where file.isReadable && !replacedWhileChecked.contains(path) && indexedFolders.contains(String(path.dropLast(13))) {
-                checkedBytes[path, default: []].insert(file.bytes)
-            }
         }
     }
 
@@ -433,13 +437,10 @@ private final class RandomLibrary: @unchecked Sendable {
             _ = try? queueEverything(library.catalog)
             _ = try await library.indexer.runNextJob()
         }
-        hasInterruptedJob = try library.catalog.database.activeIndexJob() != nil
     }
 
-    /// Runs `action`, and lets the user label photos in between. Returns whether it
-    /// ended normally, with all lookups answered.
-    @discardableResult
-    private func watch(interrupted: Bool, _ action: @escaping @Sendable () async throws -> Void) async -> Bool {
+    /// Runs `action`, and lets the user label photos in between.
+    private func watch(interrupted: Bool, _ action: @escaping @Sendable () async throws -> Void) async {
         let ending = interrupted ? Ending.allCases.randomElement(using: &random) : nil
         callsUntilEnding = Int.random(in: 1...8, using: &random)
         let labelChance = Int.random(in: 0...3, using: &random)
@@ -464,7 +465,10 @@ private final class RandomLibrary: @unchecked Sendable {
             }
         }
         library.catalog.writer.setBeforeMatch { _ = between() }
-        library.nas.setBeforeMetadata { _ in _ = between() }
+        library.nas.setBeforeMetadata { [self] in
+            replaceWhileChecked($0)
+            _ = between()
+        }
         library.nas.setAfterReading { [self] in replaceWhileChecked($0) }
         library.nas.setBeforeHash { [self] in
             replaceWhileChecked($0)
@@ -475,11 +479,9 @@ private final class RandomLibrary: @unchecked Sendable {
             case .failedWrite, nil: break
             }
         }
-        var isComplete = unknownPath == nil
         do {
             try await action()
         } catch {
-            isComplete = false
             if !interrupted { steps.append("  ended with \(error)") }
         }
         library.catalog.writer.setBeforeMatch(nil)
@@ -488,7 +490,6 @@ private final class RandomLibrary: @unchecked Sendable {
         library.nas.setBeforeHash(nil)
         library.nas.setAfterReading(nil)
         if let unknownPath { library.nas.failLookup(of: spelled(unknownPath), nil) }
-        return isComplete
     }
 
     // MARK: - Comparing
@@ -499,84 +500,37 @@ private final class RandomLibrary: @unchecked Sendable {
             guard problem == nil else { return }
             do {
                 let before = known
-                known = Dictionary(uniqueKeysWithValues: try library.allItems().map { ($0.id, $0) })
-                let givenBefore = given
-                for item in known.values.sorted(by: { $0.id < $1.id }) {
-                    try look(at: item, before: before[item.id], allBefore: before, givenBefore: givenBefore)
+                // The photo in Other is only there for connection checks.
+                known = Dictionary(uniqueKeysWithValues: try library.allItems()
+                    .filter { !place($0).hasPrefix("library/other/") }.map { ($0.id, $0) })
+                var found: [Wish: Int] = [:]
+                for item in known.values {
+                    guard let file = version(of: item), item.fileSize == size(file) else {
+                        problem = "unknown file: \(item)"
+                        return
+                    }
+                    if let hash = item.contentFingerprint,
+                       hash != (try fingerprint(digit(file), size: size(file))) {
+                        problem = "another photo's fingerprint: \(item)"
+                    }
+                    guard let label = item.colorLabel else { continue }
+                    found[Wish(content: file.content, label: label), default: 0] += 1
+                    if let old = before[item.id], place(old) != place(item) { moves += 1 }
+                    if before[item.id]?.isMissing == false, item.isMissing, files[place(item)] != nil {
+                        departures += 1
+                    }
                 }
-                given = given.filter { known[$0.key]?.colorLabel != nil }
-                for wish in wishes where !isHeld(wish) {
-                    problem = "photo \(wish.photo) lost its label \(wish.label)"
+                for (wish, count) in found where count > wishes[wish] ?? 0 {
+                    problem = "photo \(wish.content) got the label \(wish.label), which nobody gave it"
                 }
+                for wish in wishes.keys where found[wish] == nil {
+                    problem = "photo \(wish.content) lost its label \(wish.label)"
+                }
+                wishes = found
             } catch {
                 problem = "\(error)"
             }
         }
-    }
-
-    private struct WrongPhoto: Error, CustomStringConvertible {
-        let description: String
-    }
-
-    private func look(
-        at item: MediaItem,
-        before: MediaItem?,
-        allBefore: [Int64: MediaItem],
-        givenBefore: [Int64: Set<Int64>]
-    ) throws {
-        guard let label = item.colorLabel else { return }
-        func wrong(_ text: String) -> WrongPhoto {
-            WrongPhoto(description: "item \(item.id) \(text), \(label) is for \(given[item.id] ?? []): \(item)")
-        }
-        guard let file = version(of: item) else { throw wrong("has an unknown file") }
-        let path = place(item)
-
-        // A new item that turned out to be this photo hands over its label. It is
-        // gone then, or has another place without that label. A folder that turns out
-        // to be missing right after that takes the item along.
-        let isElsewhere = before.map(place) != path
-        let merged = allBefore.values.first {
-            $0.id != item.id && place($0) == path && !$0.isMissing
-                && $0.colorLabel == label && known[$0.id]?.colorLabel == nil
-                && (!item.isMissing || isElsewhere && known[$0.id] == nil)
-        }
-        let hasOwnLabel = before?.colorLabel == label
-        if !hasOwnLabel {
-            guard let merged else { throw wrong("got a label that nobody gave it") }
-            given[item.id] = givenBefore[merged.id]
-        }
-        guard var photos = given[item.id], !photos.isEmpty else { throw wrong("has a label for no photo") }
-        if hasOwnLabel, let merged {
-            let others = givenBefore[merged.id] ?? []
-            guard others.contains(file.photo) else { throw wrong("took over a label for \(others)") }
-            photos.formUnion(others)
-        }
-
-        if hasOwnLabel, let before, place(before) != path {
-            // A label may only move to a photo that it was given to.
-            guard photos.contains(file.photo) else {
-                throw wrong("moved from \(before.path.displayPath) to photo \(file.photo)")
-            }
-            let old = files[place(before)]
-            if !before.isMissing, let old, photos.contains(old.photo) {
-                let mayFollowACopy = old.captureDate != file.captureDate
-                    && before.path.canonicalName == item.path.canonicalName
-                guard mayFollowACopy else {
-                    throw wrong("left photo \(old.photo) in \(before.path.displayPath) for a copy")
-                }
-            }
-            if before.isMissing { moves += 1 } else { swaps += 1 }
-        } else if !photos.contains(file.photo) {
-            let staysUnderItsName = !photos.isDisjoint(with: photosAt[path] ?? [])
-            guard staysUnderItsName else { throw wrong("shows photo \(file.photo)") }
-            // The file that was replaced just now.
-            if let before, let replaced = version(of: before), photos.contains(replaced.photo),
-               checkedBytes[path]?.contains(replaced.bytes) != true {
-                let mayKeepForGood = file.photo
-                photos.insert(mayKeepForGood)
-            }
-        }
-        given[item.id] = photos
     }
 }
 
@@ -598,12 +552,12 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
         }
         return try await group.reduce(into: []) { $0.append($1) }
     }
-    print("Followed \(results.reduce(0) { $0 + $1.moves }) moves and \(results.reduce(0) { $0 + $1.swaps }) swaps,",
+    print("Followed \(results.reduce(0) { $0 + $1.moves }) moves, kept \(results.reduce(0) { $0 + $1.departures }) labels with replaced photos,",
           "refused \(results.reduce(0) { $0 + $1.refusals }) labels,",
           "replaced \(results.reduce(0) { $0 + $1.replacements }) photos of the same size")
     // Otherwise nothing was tested.
     #expect(results.reduce(0) { $0 + $1.moves } > 40)
-    #expect(results.reduce(0) { $0 + $1.swaps } > 20)
+    #expect(results.reduce(0) { $0 + $1.departures } > 40)
     #expect(results.reduce(0) { $0 + $1.refusals } > 20)
     #expect(results.reduce(0) { $0 + $1.replacements } > 20)
 }

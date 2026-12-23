@@ -15,7 +15,6 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     var jobs: [Int64: IndexJob] = [:]
     var nextJobID: Int64 = 1
     var storedMediaItems: [Int64: MediaItem] = [:]
-    var swaps = MediaItemSwaps()
     var nextMediaItemID: Int64 = 1
     var shuffleSeeds: [Int64: ShuffleSeed] = [:]
     var lastRescanAt: [Int64: Int64] = [:]

@@ -221,12 +221,11 @@ func missingItemComesBackOnlyForTheSameFile(kind: CatalogKind) throws {
     // The old file is back. Its time lost the milliseconds.
     try catalog.upsertMediaItems([library.draft("a.jpg", in: rootID, modifiedAt: 1_999, number: 4)])
     items = try library.items(in: rootID)
-    #expect(items.map(\.isMissing) == [false, true])
-    #expect(items.map(\.colorLabel) == [.red, nil])
-    #expect(items.map(\.dateAdded) == [5_001, 5_002])
+    #expect(items.map(\.isMissing) == [false])
+    #expect(items.map(\.colorLabel) == [.red])
+    #expect(items.map(\.dateAdded) == [5_001])
     #expect(items.first?.modifiedAt == 1_999)
     #expect(items.first?.contentFingerprint == hash)
-    #expect(items.last?.otherName == nil)
 }
 
 /// The new name may belong to a missing item, but not to a present one.

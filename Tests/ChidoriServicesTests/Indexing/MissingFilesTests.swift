@@ -558,18 +558,18 @@ struct MissingFilesTests {
         #expect(both.map(\.colorLabel) == [.red, nil])
         #expect(both.map(\.fileSize) == [100, 200])
 
-        // The old photo is back, so the file of the new one is gone. It needs
-        // no lookup of its own; whole-library matching may still look up
+        // The old photo is back, so the file of the new one is gone. Nothing was
+        // added to that one, so its item goes too. It needs no lookup of its own; whole-library matching may still look up
         // present items while comparing a provisional one.
         let pathLookups = library.nas.lookups.filter { $0 == path }.count
         library.nas.addFile(path, size: 100, modified: 1_000)
         try await library.run(check)
 
-        let swapped = try library.items(path)
-        #expect(swapped.map(\.id) == both.map(\.id))
-        #expect(swapped.map(\.isMissing) == [false, true])
-        #expect(swapped.map(\.colorLabel) == [.red, nil])
-        #expect(swapped.map(\.fileSize) == [100, 200])
+        let returned = try library.item(path)
+        #expect(returned.id == old.id)
+        #expect(!returned.isMissing)
+        #expect(returned.colorLabel == .red)
+        #expect(returned.fileSize == 100)
         #expect(library.nas.lookups.filter { $0 == path }.count == pathLookups)
     }
 
@@ -1000,7 +1000,8 @@ struct MissingFilesTests {
         nas.addFile("Library/a.jpg", size: 200, content: "c")
         try await library.rescanEverything()
         let both = try library.items("Library/a.jpg").map(\.id)
-        #expect(both.count == 2)
+        try #require(both.count == 2)
+        _ = try library.database.setMediaItemColorLabel(itemID: both[1], label: .red)
 
         nas.move("Library/a.jpg", to: "Library/new.jpg")
         nas.addFile("Library/a.jpg", content: "b")

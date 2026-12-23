@@ -27,58 +27,116 @@ extension CatalogIndexer {
         }
     }
 
-    /// Reads a file's metadata, or returns nil if the file can't be decoded or
-    /// took too long.
+    /// Reads a listed file's metadata, its fingerprint, or both.
     ///
-    /// The caller must then call `requireConnection`: a disconnected NAS makes
-    /// good files look undecodable too.
-    static func readMedia(
-        entryName: String,
-        absolutePath: String,
+    /// The fingerprint comes last. It counts only if the file is still the listed one
+    /// by then (`ContentHasher`), so the metadata are of the same file too.
+    ///
+    /// If `needsConnectionCheck` is set, the caller must call `requireConnection`
+    /// before it uses the result: a disconnected NAS makes good files look damaged. A
+    /// file that changed since it was listed needs none, because the NAS has just
+    /// answered. The next check lists it as it is then.
+    static func read(
+        _ listed: ListedEntry,
+        atPath absolutePath: String,
+        in folder: Folder,
+        readsMedia: Bool,
+        readsFingerprint: Bool,
         decoder: any ImageDecoder,
+        contentHasher: any ContentHasher,
         reader: NASReader
-    ) async throws -> ResolvedMedia? {
-        do {
-            switch EntryClassifier.mediaKind(forFileName: entryName) {
-            case .photo:
-                let metadata = try await reader.read {
-                    try decoder.photoMetadata(atPath: absolutePath)
+    ) async throws -> FileReading {
+        var reading = FileReading()
+        if readsMedia {
+            do {
+                switch EntryClassifier.mediaKind(forFileName: listed.entry.name) {
+                case .photo:
+                    reading.media = ResolvedMedia(kind: .photo, metadata: .photo(try await reader.read {
+                        try decoder.photoMetadata(atPath: absolutePath)
+                    }))
+                case .video:
+                    reading.media = ResolvedMedia(kind: .video, metadata: .video(try await reader.read {
+                        try decoder.videoMetadata(atPath: absolutePath)
+                    }))
+                case .unsupported:
+                    reading.media = .unsupported
                 }
-                return ResolvedMedia(kind: .photo, metadata: .photo(metadata))
-            case .video:
-                let metadata = try await reader.read {
-                    try decoder.videoMetadata(atPath: absolutePath)
-                }
-                return ResolvedMedia(kind: .video, metadata: .video(metadata))
-            case .unsupported:
-                return .unsupported
+            } catch ImageDecodingError.toolUnavailable {
+                throw IndexingError.imageDecoderUnavailable
+            } catch where error is ImageDecodingError || error as? NASReadError == .timedOut {
+                reading.media = .unsupported
+                reading.needsConnectionCheck = true
             }
-        } catch ImageDecodingError.toolUnavailable {
-            throw IndexingError.imageDecoderUnavailable
-        } catch is ImageDecodingError {
-            return nil
-        } catch NASReadError.timedOut {
-            return nil
         }
+        if readsFingerprint {
+            do {
+                reading.fingerprint = try await reader.read {
+                    try contentHasher.quickFingerprint(
+                        atPath: absolutePath, size: listed.fileSize, modifiedAt: listed.modifiedAt
+                    )
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch ContentHashingError.unavailable {
+                throw IndexingError.volumeDisconnected(folderID: folder.id)
+            } catch ContentHashingError.fileChanged {
+            } catch {
+                reading.needsConnectionCheck = true
+            }
+        }
+        return reading
     }
 
-    /// Reads one file's metadata for a rescan.
-    func resolveMedia(
-        entryName: String,
-        absolutePath: String,
-        folder: Folder,
-        connection: RunConnection
-    ) async throws -> ResolvedMedia {
-        if let media = try await Self.readMedia(
-            entryName: entryName,
-            absolutePath: absolutePath,
+    /// The same for one file of a rescan, with the connection check.
+    func read(
+        _ listed: ListedEntry,
+        in folder: Folder,
+        connection: RunConnection,
+        readsMedia: Bool,
+        readsFingerprint: Bool
+    ) async throws -> FileReading {
+        let reading = try await Self.read(
+            listed,
+            atPath: Self.absolutePath(mountPath: connection.mount.path, relative: listed.path),
+            in: folder,
+            readsMedia: readsMedia,
+            readsFingerprint: readsFingerprint,
             decoder: decoder,
+            contentHasher: contentHasher,
             reader: reader
-        ) {
-            return media
+        )
+        if reading.needsConnectionCheck {
+            try await requireConnection(connection, after: folder)
         }
-        try await requireConnection(connection, after: folder)
-        return .unsupported
+        return reading
+    }
+
+    /// Describes a listed file for the catalog. `owner` is the item it belongs to
+    /// (`Comparison.item(for:fingerprint:)`).
+    ///
+    /// Every new item is provisional until matching has compared it, and so is one
+    /// that takes over another file. One that keeps its photo keeps its mark.
+    func draft(
+        for listed: ListedEntry,
+        as reading: FileReading,
+        owner: MediaItem?,
+        in folder: Folder
+    ) throws -> MediaItemDraft {
+        let isUnchanged = owner.map(listed.isFile) ?? false
+        let isSamePhoto = isUnchanged || owner?.colorLabel != nil
+        return try MediaItemDraft(
+            volumeID: folder.volumeID,
+            folderID: folder.id,
+            kind: reading.media?.kind ?? owner?.kind ?? .unsupported,
+            path: listed.path,
+            metadata: reading.media?.metadata ?? owner?.metadata ?? .unsupported,
+            fileSize: listed.fileSize,
+            modifiedAt: isUnchanged ? owner?.modifiedAt ?? listed.modifiedAt : listed.modifiedAt,
+            dateAdded: clock.nowMilliseconds(),
+            contentFingerprint: reading.fingerprint,
+            isProvisional: isSamePhoto ? owner?.isProvisional ?? true : true,
+            otherName: listed.otherName
+        )
     }
 
     /// A folder's listing next to what the catalog has. Index jobs and rescans
@@ -96,15 +154,29 @@ extension CatalogIndexer {
         let listedFolders: [ListedEntry]
         let listedFiles: [ListedEntry]
 
-        /// The item that a listed file belongs to, or nil if it needs a new one.
-        func item(for listed: ListedEntry) -> MediaItem? {
+        /// The item that a listed file belongs to, or nil if it needs a new one. A
+        /// labeled item takes over a changed file only if `fingerprint` says that it
+        /// is the same photo.
+        func item(for listed: ListedEntry, fingerprint: ContentFingerprint? = nil) -> MediaItem? {
             let sameName = itemsByPath[listed.path.canonicalKey] ?? []
             let owner = KnownFile.owner(
                 ofFileWithSize: listed.fileSize,
                 modifiedAt: listed.modifiedAt,
+                fingerprint: fingerprint,
                 among: sameName.map { KnownFile($0) }
             )
             return owner.flatMap { owner in sameName.first { $0.id == owner.itemID } }
+        }
+
+        /// The present item with the name of a listed file, whether or not it is its.
+        func presentItem(named listed: ListedEntry) -> MediaItem? {
+            itemsByPath[listed.path.canonicalKey]?.first { !$0.isMissing }
+        }
+
+        /// Whether only a fingerprint can tell if a labeled photo is still there.
+        /// Without one of its own, nothing is known about it (decision 0017).
+        func needsFingerprint(_ listed: ListedEntry) -> Bool {
+            item(for: listed) == nil && presentItem(named: listed)?.contentFingerprint != nil
         }
 
         /// What the catalog has as present, but the listing doesn't show.

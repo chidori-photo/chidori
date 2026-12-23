@@ -4,22 +4,13 @@ import ChidoriDomain
 /// error, caught before a folder is marked checked or saved as a failure.
 private struct RescanHashingLimitReached: Error {}
 
-/// A new file whose metadata was read and whose fingerprint was taken while a
-/// scheduled rescan was hashing. Its draft stays provisional until matching has
-/// compared it; on a stop it is still saved with its fingerprint.
-private struct PreparedRescanItem {
-    let resolved: CatalogIndexer.ResolvedMedia
-    let dateAdded: Int64
-    let draft: MediaItemDraft
-}
-
 /// Folder rescanning and external-change reconciliation for `CatalogIndexer`.
 extension CatalogIndexer {
     /// Rescans one indexed folder for external additions, changes, restores,
     /// missing files and newly discovered child folders.
     ///
-    /// Folder-open rescans never call the content hasher, so browsing does not
-    /// block on sampled NAS reads; scheduled rescans backfill quick fingerprints
+    /// Folder-open rescans call the content hasher only for the few labeled photos
+    /// whose file changed, so browsing does not block on sampled NAS reads; scheduled rescans backfill quick fingerprints
     /// and auto-adopt unambiguous one-to-one renames or moves. They also read
     /// photos and videos again that are stored as unsupported. Any failure after
     /// the folder is validated marks it `stale` without deleting catalog items,
@@ -106,7 +97,7 @@ extension CatalogIndexer {
     }
 
     /// Adjusts a folder rescan report for identities that whole-library
-    /// matching adopted or swapped during the same scheduled rescan.
+    /// matching adopted during the same scheduled rescan.
     private func adjustedReport(
         _ result: FolderRescan,
         for folderID: Int64,
@@ -121,7 +112,7 @@ extension CatalogIndexer {
         return RescanReport(
             folderID: report.folderID,
             addedItemCount: report.addedItemCount - result.addedKeys.intersection(adoptedKeys).count,
-            updatedItemCount: report.updatedItemCount,
+            updatedItemCount: report.updatedItemCount - result.updatedKeys.intersection(adoptedKeys).count,
             newlyMissingItemCount: report.newlyMissingItemCount
                 - result.newlyMissingIDs.intersection(movedIDs).count,
             adoptedRenameMoveCount: adoptedKeys.count,
@@ -385,9 +376,10 @@ extension CatalogIndexer {
         let report: RescanReport
         /// Subfolders that were missing and are listed again.
         var returnedFolders: [Folder] = []
-        /// New item paths created by this scan, for adjusting the report when
-        /// whole-library matching adopts them right away.
+        /// Paths of the items that this scan created or changed, for adjusting the
+        /// report when whole-library matching replaces them right away.
         var addedKeys: Set<String> = []
+        var updatedKeys: Set<String> = []
         /// Items that became missing in this scan.
         var newlyMissingIDs: Set<Int64> = []
     }
@@ -477,341 +469,93 @@ extension CatalogIndexer {
             rescan.changes.hasFolderChanges = true
         }
 
-        // The item each listed file belongs to. Files without one are new.
-        var existingByKey: [String: MediaItem] = [:]
-        var ownerIDs: Set<Int64> = []
-        for file in comparison.listedFiles {
-            if let item = comparison.item(for: file) {
-                existingByKey[file.path.canonicalKey] = item
-                ownerIDs.insert(item.id)
-            }
-        }
-        // Items whose file is gone: missing ones that don't come back, those
-        // just confirmed, and present ones that lose their place to a missing
-        // one that does.
-        let confirmedIDs = Set(gone.items.map(\.id))
-        var replacedIDs: Set<Int64> = []
-        for item in comparison.items where !ownerIDs.contains(item.id) {
-            if !item.isMissing, existingByKey[item.path.canonicalKey] != nil {
-                replacedIDs.insert(item.id)
-            }
-        }
-        let newlyMissingIDs = confirmedIDs.union(replacedIDs)
-
         // If a lookup couldn't be trusted, a new file may be a renamed one whose
         // item still counts as present. Hashing waits for the next rescan then,
         // so that the new item stays provisional and can still be matched.
         let isHashing = policy == .scheduled && !gone.isUndecided
-        // Folder-open rescans never hash. Scheduled rescans hash every new path
-        // (so future renames can match and new items are backfilled) and any
-        // existing item still lacking a fingerprint.
-        var diskFingerprints: [String: ContentFingerprint] = [:]
-        var savedFingerprintKeys: Set<String> = []
-        var resolvedMediaByKey: [String: ResolvedMedia] = [:]
-        var preparedNewByKey: [String: PreparedRescanItem] = [:]
-        if isHashing {
-            var pendingDrafts: [MediaItemDraft] = []
-            pendingDrafts.reserveCapacity(min(batchSize, 1024))
-            do {
-                for disk in comparison.listedFiles {
-                    try checkCanContinue(run)
-                    let key = disk.path.canonicalKey
-                    let existing = existingByKey[key]
-                    // A changed file is hashed at once, because matching has to
-                    // know whether it is another photo than before.
-                    let needsHash = existing.map {
-                        $0.contentFingerprint == nil || !disk.isFile(of: $0)
-                    } ?? true
-                    guard needsHash else {
-                        continue
-                    }
-                    if let existing, !existing.isMissing,
-                       existing.fileSize == disk.fileSize,
-                       existing.modifiedAt == disk.modifiedAt,
-                       rescan.failedPaths.contains(key) {
-                        continue
-                    }
-                    // The allowance is checked before another attempt, so a
-                    // folder whose last needed file is the 50,000th completes.
-                    if rescan.hashAttempts >= rescan.hashingLimit {
-                        try savePreparedDrafts(
-                            &pendingDrafts,
-                            newItems: &preparedNewByKey,
-                            run: run
-                        )
-                        throw RescanHashingLimitReached()
-                    }
-                    rescan.countHashAttempt()
-                    let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
-                    guard let fingerprint = try await rescanFingerprint(
-                        atPath: absolutePath,
-                        of: disk,
-                        folder: folder,
-                        connection: connection
-                    ) else {
-                        rescan.recordHashFailure(of: key)
-                        continue
-                    }
-                    diskFingerprints[key] = fingerprint
-                    if let existing {
-                        if existing.isMissing || !disk.isFile(of: existing) {
-                            let resolved = try await resolveMedia(
-                                entryName: disk.entry.name,
-                                absolutePath: absolutePath,
-                                folder: folder,
-                                connection: connection
-                            )
-                            resolvedMediaByKey[key] = resolved
-                            pendingDrafts.append(try MediaItemDraft(
-                                volumeID: volume.id,
-                                folderID: folder.id,
-                                kind: resolved.kind,
-                                path: disk.path,
-                                metadata: resolved.metadata,
-                                fileSize: disk.fileSize,
-                                modifiedAt: disk.modifiedAt,
-                                dateAdded: existing.dateAdded,
-                                contentFingerprint: fingerprint,
-                                isProvisional: existing.isProvisional,
-                                otherName: disk.otherName
-                            ))
-                        } else if existing.isProvisional {
-                            // Keep it provisional until matching has compared
-                            // it; adoption removes that provisional item.
-                            pendingDrafts.append(try MediaItemDraft(
-                                volumeID: existing.volumeID,
-                                folderID: existing.folderID,
-                                kind: existing.kind,
-                                path: disk.path,
-                                metadata: existing.metadata,
-                                fileSize: existing.fileSize,
-                                modifiedAt: existing.modifiedAt,
-                                dateAdded: existing.dateAdded,
-                                contentFingerprint: fingerprint,
-                                isProvisional: true,
-                                otherName: disk.otherName
-                            ))
-                            savedFingerprintKeys.insert(key)
-                        } else {
-                            pendingDrafts.append(try MediaItemDraft(
-                                unchanged: existing,
-                                path: disk.path,
-                                otherName: disk.otherName,
-                                contentFingerprint: fingerprint
-                            ))
-                            savedFingerprintKeys.insert(key)
-                        }
-                    } else {
-                        let resolved = try await resolveMedia(
-                            entryName: disk.entry.name,
-                            absolutePath: absolutePath,
-                            folder: folder,
-                            connection: connection
-                        )
-                        let dateAdded = clock.nowMilliseconds()
-                        let draft = try MediaItemDraft(
-                            volumeID: volume.id,
-                            folderID: folder.id,
-                            kind: resolved.kind,
-                            path: disk.path,
-                            metadata: resolved.metadata,
-                            fileSize: disk.fileSize,
-                            modifiedAt: disk.modifiedAt,
-                            dateAdded: dateAdded,
-                            contentFingerprint: fingerprint,
-                            isProvisional: true,
-                            otherName: disk.otherName
-                        )
-                        preparedNewByKey[key] = PreparedRescanItem(
-                            resolved: resolved,
-                            dateAdded: dateAdded,
-                            draft: draft
-                        )
-                    }
-                    if pendingDrafts.count >= batchSize {
-                        try flushIncrementalFingerprints(&pendingDrafts, run: run)
-                    }
-                }
-                try flushIncrementalFingerprints(&pendingDrafts, run: run)
-            } catch is RescanHashingLimitReached {
-                throw RescanHashingLimitReached()
-            } catch is CancellationError {
-                // A stop keeps the hashes that were already made while the run
-                // still owns the catalog.
-                if currentRun == run {
-                    try? savePreparedDrafts(
-                        &pendingDrafts,
-                        newItems: &preparedNewByKey,
-                        run: run
-                    )
-                }
-                throw CancellationError()
-            } catch {
-                if currentRun == run {
-                    try? savePreparedDrafts(
-                        &pendingDrafts,
-                        newItems: &preparedNewByKey,
-                        run: run
-                    )
-                }
-                throw error
-            }
-        }
-
         // Move matching is not done inside one folder. The caller runs it for
         // the whole library at the start and end of a scheduled pass, or
         // around a single-folder scheduled rescan.
         var addedKeys: Set<String> = []
+        var newlyMissingIDs = Set(gone.items.map(\.id))
+        var updatedKeys: Set<String> = []
         var drafts: [MediaItemDraft] = []
         drafts.reserveCapacity(min(batchSize, 1024))
-        var added = 0
-        var updated = 0
-        for disk in comparison.listedFiles {
-            try checkCanContinue(run)
-            let key = disk.path.canonicalKey
-            let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
-            if let existing = existingByKey[key] {
-                let changed = existing.isMissing || !disk.isFile(of: existing)
+        func saveDrafts() throws {
+            let batch = drafts
+            drafts.removeAll(keepingCapacity: true)
+            if !batch.isEmpty {
+                try currentWriter(for: run).upsertMediaItems(batch)
+            }
+        }
+        do {
+            for disk in comparison.listedFiles {
+                try checkCanContinue(run)
+                let key = disk.path.canonicalKey
+                let known = comparison.item(for: disk)
+                let isUnchanged = known.map { !$0.isMissing && disk.isFile(of: $0) } ?? false
                 // A photo or video stored as unsupported may only have failed to
                 // read once, for example during a NAS stall. Temporary failures
                 // look the same as damaged files, so each scheduled rescan
-                // tries all of them once more. `resolveMedia` doesn't read files
-                // of other types.
-                let failedBefore = policy == .scheduled && existing.kind == .unsupported
-                var resolved: ResolvedMedia?
-                if changed || failedBefore {
-                    if let cached = resolvedMediaByKey[key] {
-                        resolved = cached
-                    } else {
-                        resolved = try await resolveMedia(
-                            entryName: disk.entry.name,
-                            absolutePath: absolutePath,
-                            folder: folder,
-                            connection: connection
-                        )
+                // tries all of them once more. Files of other types aren't read.
+                let failedBefore = policy == .scheduled && known?.kind == .unsupported
+                // Scheduled rescans hash whatever has no fingerprint of its file yet.
+                // Every other check hashes only what may not be the labeled photo
+                // anymore.
+                let lacksFingerprint = known?.contentFingerprint == nil || !(known.map(disk.isFile) ?? false)
+                let readsFingerprint = isHashing
+                    ? lacksFingerprint && !(isUnchanged && rescan.failedPaths.contains(key))
+                    : comparison.needsFingerprint(disk)
+                if readsFingerprint {
+                    // The allowance is checked before another attempt, so a
+                    // folder whose last needed file is the 50,000th completes.
+                    guard rescan.hashAttempts < rescan.hashingLimit else {
+                        try saveDrafts()
+                        throw RescanHashingLimitReached()
                     }
+                    rescan.countHashAttempt()
                 }
-                if let resolved, changed || resolved.kind != .unsupported {
-                    let newFingerprint = diskFingerprints[key]
-                    drafts.append(try MediaItemDraft(
-                        volumeID: volume.id,
-                        folderID: folder.id,
-                        kind: resolved.kind,
-                        path: disk.path,
-                        metadata: resolved.metadata,
-                        fileSize: disk.fileSize,
-                        modifiedAt: disk.modifiedAt,
-                        dateAdded: existing.dateAdded,
-                        contentFingerprint: newFingerprint,
-                        isProvisional: existing.isProvisional
-                            && (newFingerprint == nil || policy == .scheduled),
-                        otherName: disk.otherName
-                    ))
-                    let restoredSameProvisional = policy == .scheduled
-                        && existing.isProvisional && existing.isMissing
-                        && disk.isFile(of: existing)
-                    if !restoredSameProvisional {
-                        updated += 1
-                    }
-                } else {
-                    let isRenamed = !existing.isListed(as: disk.path, otherName: disk.otherName)
-                    // Hashed above only if the item still needed it. An item
-                    // with a fingerprint is no longer provisional.
-                    let fingerprint = diskFingerprints[key]
-                    let clearsProvisional = policy == .scheduled
-                        && existing.isProvisional
-                        && (fingerprint != nil || existing.contentFingerprint != nil)
-                    let savedFingerprint: ContentFingerprint?
-                    if let fingerprint {
-                        savedFingerprint = fingerprint
-                    } else if clearsProvisional {
-                        savedFingerprint = existing.contentFingerprint
-                    } else {
-                        savedFingerprint = nil
-                    }
-                    if isRenamed || clearsProvisional
-                        || (fingerprint != nil && !savedFingerprintKeys.contains(key)) {
-                        if existing.isProvisional, policy == .scheduled {
-                            // Stay provisional until whole-library matching has
-                            // compared it in this pass.
-                            drafts.append(try MediaItemDraft(
-                                volumeID: existing.volumeID,
-                                folderID: existing.folderID,
-                                kind: existing.kind,
-                                path: disk.path,
-                                metadata: existing.metadata,
-                                fileSize: existing.fileSize,
-                                modifiedAt: existing.modifiedAt,
-                                dateAdded: existing.dateAdded,
-                                contentFingerprint: savedFingerprint,
-                                isProvisional: true,
-                                otherName: disk.otherName
-                            ))
-                        } else {
-                            drafts.append(try MediaItemDraft(
-                                unchanged: existing,
-                                path: disk.path,
-                                otherName: disk.otherName,
-                                contentFingerprint: savedFingerprint
-                            ))
-                        }
-                    }
-                    if isRenamed {
-                        updated += 1
-                    }
+                let reading = try await read(
+                    disk,
+                    in: folder,
+                    connection: connection,
+                    readsMedia: !isUnchanged || failedBefore,
+                    readsFingerprint: readsFingerprint
+                )
+                if readsFingerprint, reading.fingerprint == nil {
+                    rescan.recordHashFailure(of: key)
                 }
-            } else {
-                let resolved: ResolvedMedia
-                let dateAdded: Int64
-                if let prepared = preparedNewByKey[key] {
-                    resolved = prepared.resolved
-                    dateAdded = prepared.dateAdded
-                } else {
-                    resolved = try await resolveMedia(
-                        entryName: disk.entry.name,
-                        absolutePath: absolutePath,
-                        folder: folder,
-                        connection: connection
-                    )
-                    dateAdded = clock.nowMilliseconds()
+                let owner = comparison.item(for: disk, fingerprint: reading.fingerprint)
+                if let present = comparison.presentItem(named: disk), present.id != owner?.id,
+                   present.colorLabel != nil {
+                    newlyMissingIDs.insert(present.id)
                 }
-                drafts.append(try MediaItemDraft(
-                    volumeID: volume.id,
-                    folderID: folder.id,
-                    kind: resolved.kind,
-                    path: disk.path,
-                    metadata: resolved.metadata,
-                    fileSize: disk.fileSize,
-                    modifiedAt: disk.modifiedAt,
-                    dateAdded: dateAdded,
-                    contentFingerprint: diskFingerprints[key],
-                    // Every new item stays provisional until whole-library
-                    // matching has compared it.
-                    isProvisional: true,
-                    otherName: disk.otherName
-                ))
-                added += 1
-                addedKeys.insert(key)
+                let isUpdated = !isUnchanged || reading.media.map { $0.kind != .unsupported } ?? false
+                    || !(owner?.isListed(as: disk.path, otherName: disk.otherName) ?? false)
+                if isUpdated || reading.fingerprint != nil {
+                    drafts.append(try draft(for: disk, as: reading, owner: owner, in: folder))
+                }
+                if owner == nil {
+                    addedKeys.insert(key)
+                } else if isUpdated {
+                    updatedKeys.insert(key)
+                }
+                if drafts.count >= batchSize {
+                    try saveDrafts()
+                }
             }
-            if drafts.count >= batchSize {
-                try currentWriter(for: run).upsertMediaItems(drafts)
-                drafts.removeAll(keepingCapacity: true)
-            }
-        }
-        if !drafts.isEmpty {
-            try currentWriter(for: run).upsertMediaItems(drafts)
+            try saveDrafts()
+        } catch {
+            // What was already read is kept, while the run still owns the catalog.
+            try? saveDrafts()
+            throw error
         }
         // Absent items are marked missing in one transaction.
-        if !newlyMissingIDs.isEmpty {
-            _ = try currentWriter(for: run).applyRenameMoveAdoptions(
-                markingMissingIDs: newlyMissingIDs.sorted(),
-                adoptions: []
-            )
-        }
+        try currentWriter(for: run).markMediaItemsMissing(ids: gone.items.map(\.id).sorted())
         let report = RescanReport(
             folderID: folder.id,
-            addedItemCount: added,
-            updatedItemCount: updated,
+            addedItemCount: addedKeys.count,
+            updatedItemCount: updatedKeys.count,
             newlyMissingItemCount: newlyMissingIDs.count,
             adoptedRenameMoveCount: 0,
             addedSubfolderCount: addedSubfolders,
@@ -822,69 +566,8 @@ extension CatalogIndexer {
             report: report,
             returnedFolders: returnedFolders,
             addedKeys: addedKeys,
+            updatedKeys: updatedKeys,
             newlyMissingIDs: newlyMissingIDs
         )
-    }
-
-    /// Writes fingerprints for items whose file didn't change in one batch.
-    private func flushIncrementalFingerprints(
-        _ drafts: inout [MediaItemDraft],
-        run: RunToken
-    ) throws {
-        guard !drafts.isEmpty else {
-            return
-        }
-        try currentWriter(for: run).upsertMediaItems(drafts)
-        drafts.removeAll(keepingCapacity: true)
-    }
-
-    /// Saves pending hashes and new provisional items before a pass stops,
-    /// reaches its limit or loses the volume.
-    private func savePreparedDrafts(
-        _ drafts: inout [MediaItemDraft],
-        newItems: inout [String: PreparedRescanItem],
-        run: RunToken
-    ) throws {
-        var all = drafts
-        all.append(contentsOf: newItems.values
-            .sorted { $0.draft.path.canonicalKey < $1.draft.path.canonicalKey }
-            .map(\.draft))
-        guard !all.isEmpty else {
-            return
-        }
-        try currentWriter(for: run).upsertMediaItems(all)
-        drafts.removeAll(keepingCapacity: true)
-        newItems.removeAll(keepingCapacity: true)
-    }
-
-    /// Hashes one listed file for a scheduled rescan. Cancellation and a
-    /// disconnect end the rescan. If the volume is still connected, the error
-    /// belongs to the file: its fingerprint stays absent, so the rescan can
-    /// still record it. The same goes for a file that changed since it was
-    /// listed. The next rescan lists it as it is then.
-    private func rescanFingerprint(
-        atPath path: String,
-        of listed: ListedEntry,
-        folder: Folder,
-        connection: RunConnection
-    ) async throws -> ContentFingerprint? {
-        let contentHasher = self.contentHasher
-        do {
-            return try await reader.read {
-                try contentHasher.quickFingerprint(
-                    atPath: path, size: listed.fileSize, modifiedAt: listed.modifiedAt
-                )
-            }
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch ContentHashingError.unavailable {
-            throw IndexingError.volumeDisconnected(folderID: folder.id)
-        } catch ContentHashingError.fileChanged {
-            // The NAS has just answered, so the connection needs no check.
-            return nil
-        } catch {
-            try await requireConnection(connection, after: folder)
-            return nil
-        }
     }
 }

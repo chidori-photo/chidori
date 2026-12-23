@@ -245,45 +245,19 @@ import ChidoriServices
     }
 }
 
-@Test func replacedPhotosAreStoredCompletelyAndIndexed() throws {
+@Test func itemsForMatchingAreFoundWithAnIndex() throws {
     let database = try makeDatabase()
     try database.write { db in
         try insertVolume(db)
         try insertRootFolder(db)
         try insertMediaItem(db)
     }
-    let complete = [
-        "replaced_size": "1234", "replaced_hash": "zeroblob(32)",
-        "replaced_modified_at": "-5", "replaced_capture_date": "-6",
-    ]
-    func save(_ changes: [String: String] = [:]) throws {
-        let assignments = complete.merging(changes) { $1 }.map { "\($0) = \($1)" }.joined(separator: ", ")
-        try database.write { db in
-            try db.execute(sql: "UPDATE media_items SET \(assignments) WHERE id = 1")
-        }
-    }
-    try save()
-    for column in complete.keys {
-        #expect(throws: DatabaseError.self, "\(column)") { try save([column: "NULL"]) }
-        #expect(throws: DatabaseError.self, "\(column)") {
-            try save(complete.mapValues { _ in "NULL" }.merging([column: complete[column] ?? ""]) { $1 })
-        }
-    }
-    #expect(throws: DatabaseError.self) { try save(["replaced_size": "-1"]) }
-    #expect(throws: DatabaseError.self) { try save(["replaced_hash": "zeroblob(31)"]) }
-    try save(complete.mapValues { _ in "NULL" })
     try database.write { db in
         try db.execute(sql: """
             UPDATE media_items
             SET is_provisional = 1, file_size = 4321, quick_hash = NULL
             WHERE id = 1
             """)
-        let replacedPlan = try queryPlan(
-            db,
-            "SELECT id FROM media_items WHERE replaced_size = ? AND replaced_hash = ?",
-            arguments: [1234, Data(repeating: 0, count: 32)]
-        )
-        #expect(replacedPlan.contains { $0.hasPrefix("SEARCH") }, "\(replacedPlan)")
         let provisionalPlan = try queryPlan(
             db,
             "SELECT id FROM media_items WHERE is_provisional = 1 AND file_size = ?",

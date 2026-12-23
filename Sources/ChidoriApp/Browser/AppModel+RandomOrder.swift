@@ -145,7 +145,6 @@ extension AppModel {
         defer { progress.cancel() }
 
         do {
-            let swapNumber = environment.catalogStore.mediaItemSwaps().number
             // A task of its own isn't canceled together with the caller, such as the
             // polling of progress when a job ends. Only the user cancels an order.
             let update = try await Task {
@@ -161,7 +160,7 @@ extension AppModel {
             defer { runningPageReads -= 1 }
             let page = environment.getFolderContentsPage
             let read = await Task.detached(priority: .userInitiated) {
-                Result { try page.execute(showing: update.session.snapshot, swapNumber: swapNumber) }
+                Result { try page.execute(showing: update.session.snapshot) }
             }.value
             guard pendingOrder?.request == request else {
                 return false
@@ -179,7 +178,7 @@ extension AppModel {
                     throw error
                 }
                 showNewOrder(update, page: FolderContents(
-                    folder: folder, snapshot: update.session.snapshot, items: [], swapNumber: swapNumber))
+                    folder: folder, snapshot: update.session.snapshot, items: []))
             }
             return true
         } catch {
@@ -232,8 +231,7 @@ extension AppModel {
         shownOrderRevision = order.revision
         selection.endRange()
         showFolderContents(withLabelsSetDuringLoad(FolderContents(
-            folder: page.folder, snapshot: order.session.snapshot, items: page.items,
-            swapNumber: page.swapNumber)))
+            folder: page.folder, snapshot: order.session.snapshot, items: page.items)))
         if isOutdated {
             folderContents?.loadedItems.markAllOutdated()
         }
@@ -308,7 +306,7 @@ extension AppModel {
         // With a new spelling of its path, the folder's items have new paths too.
         if refresh.contains(.contents) || !folder.path.hasSameDisplaySpelling(as: contents.folder.path) {
             showFolderContents(FolderContents(
-                folder: folder, snapshot: contents.snapshot, items: [], swapNumber: currentSwapNumber))
+                folder: folder, snapshot: contents.snapshot, items: []))
             if refresh.contains(.contents) {
                 clearUnavailableThumbnailStates()
             }
@@ -403,15 +401,7 @@ extension AppModel {
         shownOrder = newestOrder
         shownOrderRevision = newestOrder.revision
         showFolderContents(FolderContents(
-            folder: contents.folder, snapshot: newestOrder.session.snapshot, items: [],
-            swapNumber: currentSwapNumber))
-    }
-
-    /// For showing the open random order again. Its IDs may have been read earlier,
-    /// but `showFolderContents` compares the selection with every swap until now, and
-    /// a place in a random order doesn't say which photo an ID stands for.
-    private var currentSwapNumber: Int {
-        environment?.catalogStore.mediaItemSwaps().number ?? 0
+            folder: contents.folder, snapshot: newestOrder.session.snapshot, items: []))
     }
 
     /// Ends the session, because nothing shows its order.

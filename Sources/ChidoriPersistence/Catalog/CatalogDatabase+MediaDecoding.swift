@@ -10,8 +10,7 @@ extension CatalogDatabase {
         id, folder_id, kind, display_name, canonical_name,
         capture_date, width, height,
         orientation, duration_ms, codec, file_size, modified_at,
-        date_added, quick_hash, is_missing, is_provisional, color_label, other_name,
-        replaced_size, replaced_hash, replaced_modified_at, replaced_capture_date
+        date_added, quick_hash, is_missing, is_provisional, color_label, other_name
         """
 
     /// Decodes an item whose folder isn't known yet. It reads each folder only
@@ -54,9 +53,6 @@ extension CatalogDatabase {
         let fileSize: Int64 = row["file_size"]
         let modifiedAt: Int64 = row["modified_at"]
         let dateAdded: Int64 = row["date_added"]
-        let quickHash: Data? = row["quick_hash"]
-        let replacedSize: Int64? = row["replaced_size"]
-        let replacedHash: Data? = row["replaced_hash"]
         let isMissingValue: DatabaseValue = row["is_missing"]
         guard let isMissingRaw = Int.fromDatabaseValue(isMissingValue),
               isMissingRaw == 0 || isMissingRaw == 1 else {
@@ -146,34 +142,7 @@ extension CatalogDatabase {
             metadata = .unsupported
         }
 
-        let fingerprint: ContentFingerprint?
-        if let quickHash {
-            do {
-                fingerprint = try ContentFingerprint(fileSize: fileSize, sha256: hexText(quickHash))
-            } catch {
-                throw CatalogError.invalidStoredData
-            }
-        } else {
-            fingerprint = nil
-        }
-        // The catalog refuses rows that have only some of these.
-        let replacedPhoto: ReplacedPhoto?
-        if let replacedSize, let replacedHash,
-           let modifiedAt = row["replaced_modified_at"] as Int64?,
-           let captureDate = row["replaced_capture_date"] as Int64? {
-            do {
-                replacedPhoto = ReplacedPhoto(
-                    fingerprint: try ContentFingerprint(fileSize: replacedSize, sha256: hexText(replacedHash)),
-                    modifiedAt: modifiedAt,
-                    captureDate: captureDate
-                )
-            } catch {
-                throw CatalogError.invalidStoredData
-            }
-        } else {
-            replacedPhoto = nil
-        }
-
+        let fingerprint = try fingerprint(fileSize: fileSize, quickHash: row["quick_hash"])
         do {
             return try MediaItem(
                 id: id,
@@ -189,8 +158,7 @@ extension CatalogDatabase {
                 isMissing: isMissingRaw == 1,
                 isProvisional: isProvisionalRaw == 1,
                 colorLabel: colorLabel,
-                otherName: row["other_name"],
-                replacedPhoto: replacedPhoto
+                otherName: row["other_name"]
             )
         } catch {
             throw CatalogError.invalidStoredData
@@ -208,6 +176,18 @@ extension CatalogDatabase {
             byte < UInt8(ascii: "a") ? byte - UInt8(ascii: "0") : byte - UInt8(ascii: "a") + 10
         }
         return Data(stride(from: 0, to: digits.count, by: 2).map { digits[$0] << 4 | digits[$0 + 1] })
+    }
+
+    /// The fingerprint that a row stores as the file's size and a hash.
+    static func fingerprint(fileSize: Int64, quickHash: Data?) throws -> ContentFingerprint? {
+        guard let quickHash else {
+            return nil
+        }
+        do {
+            return try ContentFingerprint(fileSize: fileSize, sha256: hexText(quickHash))
+        } catch {
+            throw CatalogError.invalidStoredData
+        }
     }
 
     private static func hexText(_ bytes: Data) -> String {

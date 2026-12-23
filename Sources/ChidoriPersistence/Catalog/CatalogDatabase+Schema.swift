@@ -72,6 +72,49 @@ extension CatalogDatabase {
                     ON media_items (file_size) WHERE is_provisional = 1;
                 """)
         }
+        migrator.registerMigration("v5_one_photo_per_item") { db in
+            // An item stands for one photo (#261). Before, a labeled item stayed in
+            // its place when another file took it, and remembered its photo. Each
+            // such item becomes two. A TEMP table is only in this connection.
+            try db.execute(sql: """
+                DROP INDEX idx_media_items_replaced;
+
+                -- Items that show another photo than the one their label is for.
+                CREATE TEMP TABLE replaced AS
+                SELECT * FROM media_items WHERE replaced_size IS NOT NULL AND color_label IS NOT NULL;
+
+                -- The item stands for its labeled photo again, which isn't there anymore.
+                -- Its pixel size, duration and codec aren't known.
+                UPDATE media_items SET
+                    file_size = replaced_size,
+                    modified_at = replaced_modified_at,
+                    quick_hash = replaced_hash,
+                    capture_date = CASE WHEN kind = 'unsupported' THEN NULL ELSE replaced_capture_date END,
+                    width = NULL, height = NULL, orientation = NULL, duration_ms = NULL, codec = NULL,
+                    other_name = NULL, is_missing = 1
+                WHERE id IN (SELECT id FROM temp.replaced);
+
+                -- The photo that is there now is a new item, without the label.
+                INSERT INTO media_items (
+                    folder_id, kind, display_name, canonical_name, other_name,
+                    capture_date, width, height, orientation, duration_ms, codec,
+                    file_size, modified_at, date_added, quick_hash, is_provisional
+                )
+                SELECT
+                    folder_id, kind, display_name, canonical_name, other_name,
+                    capture_date, width, height, orientation, duration_ms, codec,
+                    file_size, modified_at, date_added, quick_hash, file_size > 0
+                FROM temp.replaced WHERE is_missing = 0 ORDER BY id;
+
+                DROP TABLE temp.replaced;
+
+                -- The last column holds the check on all four, so it goes first.
+                ALTER TABLE media_items DROP COLUMN replaced_capture_date;
+                ALTER TABLE media_items DROP COLUMN replaced_modified_at;
+                ALTER TABLE media_items DROP COLUMN replaced_hash;
+                ALTER TABLE media_items DROP COLUMN replaced_size;
+                """)
+        }
         return migrator
     }
 

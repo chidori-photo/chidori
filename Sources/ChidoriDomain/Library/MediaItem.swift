@@ -30,9 +30,6 @@ public struct MediaItem: Hashable, Sendable {
     /// A second name for this file in its folder's last listing, which differs
     /// only by case or Unicode form. Nil if there was just one.
     public let otherName: String?
-    /// The labeled photo that this file replaced under the same name. It lets the
-    /// label follow its photo (decision 0017).
-    public private(set) var replacedPhoto: ReplacedPhoto?
 
     public init(
         id: Int64,
@@ -48,8 +45,7 @@ public struct MediaItem: Hashable, Sendable {
         isMissing: Bool = false,
         isProvisional: Bool = false,
         colorLabel: Label? = nil,
-        otherName: String? = nil,
-        replacedPhoto: ReplacedPhoto? = nil
+        otherName: String? = nil
     ) throws {
         guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0 else {
             throw CatalogError.invalidMediaItem
@@ -78,17 +74,12 @@ public struct MediaItem: Hashable, Sendable {
         self.isProvisional = isProvisional
         self.colorLabel = colorLabel
         self.otherName = otherName
-        self.replacedPhoto = replacedPhoto
     }
 
     /// Returns a copy carrying the supplied color label; nil clears it.
-    ///
-    /// Changing the label also forgets a replaced photo: the user has
-    /// then labeled the photo they see now (decision 0017).
     public func withColorLabel(_ label: Label?) -> MediaItem {
         var copy = self
         copy.colorLabel = label
-        copy.replacedPhoto = nil
         return copy
     }
 
@@ -119,6 +110,12 @@ public struct MediaItem: Hashable, Sendable {
         folderID == shown.folderID
             && path.canonicalName == shown.path.canonicalName
             && KnownFile(self).isSameFile(size: shown.fileSize, modifiedAt: shown.modifiedAt)
+    }
+
+    /// Whether this missing item may take over the file of `newItem`, as far as
+    /// labels are concerned. Two different labels are never merged (D17).
+    public func canTakeOverLabel(of newItem: MediaItem) -> Bool {
+        colorLabel == nil || newItem.colorLabel == nil || colorLabel == newItem.colorLabel
     }
 
     /// The file name shown in the UI: the last component of the display path.

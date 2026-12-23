@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and the catalog schema
 
-- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [section 8](#8-an-item-stands-for-one-photo) replaces everything in section 4 about replaced photos. Until it is built, section 4 describes what chidori does. Also amended 2026-12-23: when checks start by themselves (section 4).
+- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4).
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
@@ -52,7 +52,7 @@ A folder's contents are compared with the catalog in the same way by index jobs 
 - **A missing folder** takes everything inside it along, folders and items, in one transaction. No further lookups are needed below it. An `indexed` folder becomes `stale`; one that was `indexing` follows the stop rule.
 - Nothing is deleted: items, labels and IDs stay.
 - **Coming back.** Every scheduled rescan looks up each missing folder whose parent isn't missing. If it is there again, it is no longer missing, it is rescanned if it was completely indexed before, and the missing folders inside it are looked up in the same way. Listing the parent brings it back too.
-- **A missing item comes back** only if a file at its path has the same size and, to the second, the same modification time. If another item took its place meanwhile, that one becomes missing, without the lookup, because its file was replaced. Any other file there becomes a new item next to the missing one, and matching (section 4) decides whether it is the same photo. Camera file names repeat, so a new `IMG_0001.JPG` must not get the label of an earlier one.
+- **A missing item comes back** only if a file at its path has the same size and, to the second, the same modification time. If another item took its place meanwhile, that one follows [section 8](#8-an-item-stands-for-one-photo), without a lookup, because its file was replaced. Any other file there becomes a new item next to the missing one, and matching (section 4) decides whether it is the same photo. Camera file names repeat, so a new `IMG_0001.JPG` must not get the label of an earlier one.
 - **The tree** shows a missing folder only if it, or something inside it, has a color label or items. Otherwise it is hidden.
 - The root folder is never marked missing. If it can't be found, that is reported as a volume problem.
 
@@ -60,26 +60,18 @@ A folder's contents are compared with the catalog in the same way by index jobs 
 
 Matching covers the whole library instead of one folder. It runs at the start of every scheduled rescan, for what earlier ones left over, and again when it finishes or reaches the hashing limit. It replaces the matching inside a single folder.
 
-- **Every newly created item is provisional**, whether an index job or a rescan created it. It stays provisional until it has a fingerprint and was compared. Empty files are never provisional and never matched.
+- **Every newly created item is provisional**, whether an index job or a rescan created it. So is an item that took over another file (section 8). It stays provisional until it has a fingerprint and was compared. Empty files are never provisional and never matched.
 - A provisional item is compared with all other items that have the same size and fingerprint. The **candidates** are those that are missing, not counting missing items that are provisional themselves and have no color label.
-- An item that still counts as present is looked up on the NAS first. This way it doesn't matter which of the two folders was rescanned first. If its file is gone, it is marked missing and is a candidate. If it is there with the same size and modification time, it is just a copy and doesn't count. If it changed, the change is handled first, because the item may be a replaced photo (below).
+- An item that still counts as present is looked up on the NAS first. This way it doesn't matter which of the two folders was rescanned first. If its file is gone, it is marked missing and is a candidate. If it is there with the same size and modification time, it is just a copy and doesn't count. If it changed, the change is handled first (section 8), and the item may be missing afterwards.
 - **It is a move** when there is exactly one candidate, and exactly one provisional item that isn't missing has the fingerprint. The candidate takes over the new path and technical details, keeps its ID, color label and date added, and the provisional item is removed, all in one transaction.
 - If only the new item has a color label, the kept item takes it over. If both have different labels, they aren't matched and both stay.
 - Without exactly one match, the new items become ordinary ones.
-- **A labeled photo that was replaced can be followed too.** If the file of a present item with a color label changed and its capture date is now a different one, it may be another photo with a repeated camera name. The item then remembers the earlier photo: its fingerprint, modification time and capture date. Unless both files have a capture date, it counts as an edit.
-  - While the new file can't be read, for example because it is still being copied, nobody can tell. The item remembers the earlier photo until it can be read, and new items that may be that photo wait.
-  - The item is a candidate for that fingerprint only if no missing item is one, and only for a provisional item with the same file name, ignoring case and Unicode form. The name keeps labels away from backups such as `IMG_0001.JPG_original`, which exiftool leaves when it corrects dates.
-  - The file in the old place must be known to be another photo: it has a fingerprint of its own, and the NAS still has it with the same size and modification time. Otherwise the earlier photo may be back there and the new item only a copy, so matching waits for the next pass. A changed file is therefore hashed in the pass that finds it.
-  - The two items then swap places in one transaction. The old item follows its photo with its ID, label and date added. The provisional one takes over the new photo with its size, modification time, fingerprint and technical details, and stays provisional.
-  - After several replacements, the first fingerprint stays, because the label belongs to that photo.
-  - It is forgotten after the swap, when the item's own file has that fingerprint again, and when the user changes the item's color label, because they have then labeled the photo they see now.
-  - If the item goes missing, it stands for the earlier photo again, with that one's fingerprint, size and times. So the replacement can't bring it back. Its pixel size, duration and codec aren't known anymore, so none are shown. It is a photo or video again, also if the replacement couldn't be read.
 - **The catalog decides about labels itself,** in the transaction that saves a file or makes a match, because the user can change labels while files are read and compared. If the labels don't allow a match anymore, both items stay as they are.
 - **A label is for the photo that the window shows.** Matching can change an item's place before the window shows it. So setting or clearing a label names each item with its folder, name, size and modification time as the window shows them, and the catalog compares them in the same transaction. If an item has moved or its file was replaced, nothing is written for the whole selection, the window reloads, and the user has to label it again.
-- **Selected items that the window hasn't loaded** can get a label too, for example after selecting a whole folder ([#247](https://github.com/chidori-photo/chidori/issues/247)). Nobody saw their details, so they are read right before writing. The label is refused in the same way if one of them has left the view, or was swapped with another item after the view was read. The active item must always be loaded, and at most 100,000 items get a label at once.
+- **Selected items that the window hasn't loaded** can get a label too, for example after selecting a whole folder ([#247](https://github.com/chidori-photo/chidori/issues/247)). Nobody saw their details, so they are read right before writing. The label is refused in the same way if one of them has left the view or the catalog. The ID is enough to know which photo was meant: a match gives a missing item a new place, but never another photo, and the new item it replaces is gone. An unlabeled item can have taken over another file in its place meanwhile. Then the label is for the photo that is there now, as for any photo of the folder that nobody looked at. The active item must always be loaded, and at most 100,000 items get a label at once.
 - Wait for the next pass if a lookup couldn't be trusted, or if another provisional item of the same size hasn't been hashed yet. A file that was tried and couldn't be hashed doesn't hold up others.
 
-**A fingerprint counts only for the file that was listed.** Another photo may take the name between the listing and the reading, and its fingerprint would later send the label to it. So the open file must have the listed size and modification time both before and after it is read. Otherwise it gets no fingerprint, and the next rescan reads it.
+**A fingerprint counts only for the file that was listed.** Another photo may take the name between the listing and the reading, and its fingerprint would later send the label to it. So the open file must have the listed size and modification time both before and after it is read. Otherwise it gets no fingerprint, and the next rescan reads it. The details, such as the capture date, are read before the fingerprint, so this comparison covers them too.
 
 **"Same modification time" always means to the second,** also when a rescan decides whether a file changed. An unchanged item keeps the time it has, so a smaller difference is never read or saved again.
 
@@ -156,7 +148,7 @@ While the window is open, chidori looks 30 seconds after launch and then every 5
 | `folders`, `media_items` | `other_name`: the second spelling | #104 |
 | `media_items` | the name is unique per folder only among items that aren't missing | #108, #109 |
 | `media_items` | index on `file_size`, to find matches | #109, #128 |
-| `media_items` | `replaced_size`, `replaced_hash`, `replaced_modified_at` and `replaced_capture_date`, all or none, with an index: the earlier photo of a replaced one | #109 |
+| `media_items` | `replaced_size`, `replaced_hash`, `replaced_modified_at` and `replaced_capture_date`, all or none, with an index: the earlier photo of a replaced one. Removed again by section 8 | #109 |
 | `volumes` | `last_rescan_at` | #111, #112 |
 
 These are part of the catalog's first migration. #103 added them as migration v8, on top of seven that were never released. [#177](https://github.com/chidori-photo/chidori/issues/177) replaced all eight with a single one. Since then an item stores only its name, and takes its path and volume from its folder, so a new spelling of a folder changes no item.
@@ -169,9 +161,9 @@ Tested on synthetic catalogs: SQLite accepts the changes and refuses the forbidd
 
 ### 8. An item stands for one photo
 
-Decided on 2026-12-23, not built yet. It holds for color labels, and from the start for keywords ([decision 0021](0021-keywords-in-the-catalog.md)). It is one change to labels, and comes before keywords because it removes code they would otherwise have to work with.
+Decided and built on 2026-12-23 ([#261](https://github.com/chidori-photo/chidori/issues/261)). It holds for color labels, and will hold for keywords from the start ([decision 0021](0021-keywords-in-the-catalog.md)).
 
-**Why now.** Section 4 lets a label stay in its place when the file there changes, because the file might be the same photo with a corrected date. The maintainer never changes a photo file: everything they add or edit is stored in the catalog. So chidori doesn't have to guess anymore.
+**Why.** Before, a label stayed in its place when the file there changed, because the file might be the same photo with a corrected date. The item remembered the earlier photo and swapped places with a new item once that photo was found. The maintainer never changes a photo file: everything they add or edit is stored in the catalog. So chidori doesn't have to guess.
 
 **The rule.** Other content is another photo, also under the same name, and whatever the capture dates say. When a check finds another file in an item's place:
 
@@ -194,28 +186,16 @@ Each of these could have one. None is worth it: a photo that goes missing with i
 | Case | What happens | What an exception would risk |
 |---|---|---|
 | **The file was still being copied** when it was read | If the user hadn't labeled it, the item takes over the finished file. If they had, the label stays with a missing item, because the half file never comes back | An unreadable file is no proof that the next one is the same photo. The label could end up on any photo that takes the name |
-| **The file can't be read for a while** | With the same size and time, nothing changes. With others it is another file. If that turns out to be the old photo, a later scheduled rescan brings the item back | As above |
+| **The file can't be read for a while** | With the same size and time, nothing changes. With others it is another file. If that turns out to be the old photo, a later scheduled rescan brings the item back. The same goes for a NAS that stalls during this one read and answers again right after it | As above |
 | **Same capture date, other content**, for example a file that other software has rewritten or an edited photo exported over the old one | The item goes missing with its label | A camera whose clock was reset gives different photos the same date and name, and copies made by an app often have no date of their own. If software ever rewrites many files, the missing items still have folder, name and capture date. A script can then put the labels back in one go |
 | **No fingerprint yet**, also if only the time changed | The item goes missing with its label. It only comes back if the same file returns to its place | Without a fingerprint, nothing is known about the old content |
 | **Videos** | The same as photos. Many have no capture date, which doesn't matter anymore | None is needed |
 
-#### What remains of section 4
-
-1. A new item is provisional until it was compared. So is one that took over another file.
-2. Before matching, present items with the same fingerprint are looked up on the NAS, so the order of the folders doesn't matter.
-3. It is a move if exactly one missing item and exactly one new one have the fingerprint. Missing items that were never compared only count if they have a label or keywords.
-4. The missing item takes over the new place and what the user gave to the new item: its keywords, and its label if it has none itself. With two different labels, nothing is matched and both items keep everything.
-5. Matching waits while a lookup can't be trusted, or a new file of the same size isn't hashed yet.
-6. The catalog decides about labels and keywords itself, in the transaction that saves a file or makes a match.
-7. A change by the user names each photo as the window shows it, and is refused if the item has another place or file by now.
-
-**Built ahead of the rest,** because it could already put a label on the wrong photo: a fingerprint only counts for the file that was listed, and every check compares times to the second (section 4).
-
-These rules go: comparing capture dates, treating other changes as edits, waiting for an unreadable file, remembering the earlier photo, keeping the first of several, forgetting it in three cases, turning back into it when the item goes missing, following it only under the same name and only if no missing item fits, checking the file in the old place, and swapping two items.
+The catalog decides this in the transaction that saves the file, from the labels it has then (`KnownFile.owner`). A label that the user sets while the file is read counts too.
 
 #### The migration
 
-`v5_one_photo_per_item`, or the next free number. Releases up to 0.0.6 have catalog 4, in which a labeled item can remember an earlier photo.
+`v5_one_photo_per_item`. Releases up to 0.0.9 have catalog 4, in which a labeled item can remember an earlier photo.
 
 - **Such an item can always be split,** because its label belongs to the photo it remembers: changing the label makes it forget that photo, and only labeled items remember one. It becomes a missing item for that photo, with its ID and label. The file that is there now gets a new item with its details and without a label, which the next scheduled rescan compares.
 - If the earlier photo was only the same one with a corrected date, its label is on the missing item afterwards. The maintainer doesn't correct dates.
@@ -262,49 +242,23 @@ ALTER TABLE media_items DROP COLUMN replaced_size;
 
 Tried on the recorded catalog 4 with SQLite 3.55, filled with labels, items that remember a photo (a photo, a video, an unreadable and an empty file, and a missing one), missing and provisional items, a missing folder and an unfinished job. Every label stayed on its item, each remembered photo and its replacement became two items, and all other rows were unchanged. `integrity_check` and `foreign_key_check` found nothing. With 3.5 million items, 1,750 of which remembered a photo, it took 7 seconds. In the model described in decision 0021, the label followed the earlier photo after the migration, wherever that was found.
 
-#### Done when
+#### Tests
 
-Each holds for an index job, opening the folder and a scheduled rescan, unless it says otherwise.
+`OnePhotoPerItemTests` has one test for each case above, for an index job, opening the folder and a scheduled rescan. `RandomLabelSafetyTests` moves, copies, rewrites and replaces photos at random, also while they are read, and checks one thing after every step: **each label is on exactly the content it was given to,** without exceptions.
 
-- A labeled photo is replaced under the same name, with another capture date, the same one or none. The new photo has no label from the start, and a missing item has it.
-- Three more photos take the same name, one after another. None has the label. The first photo turns up in another folder under another name, and after the next scheduled rescan it has its label, ID and date added.
-- The old photo is put back with its old size and time. An index job is enough to show the same item with its label again.
-- Two labeled photos swap their names. After the next scheduled rescan each has its own label.
-- A labeled photo is moved over an unlabeled one, or is first seen while it is still being copied. After the next scheduled rescan it has its label.
-- The user labels a photo while its folder is read and its file has just been replaced. The label is on the missing item, not on the new photo.
-- Another photo of the same size takes the place between listing and hashing. It never gets the label.
-- Only the time of a labeled photo with a fingerprint changes. It has its label right after an index job, after opening the folder and after a scheduled rescan, without ever being missing.
-- Quitting after any single write of a rescan loses no label and puts none on another photo.
-- A catalog 4 with an item that remembers a photo opens as two items. Its recorded successor and the upgrade test come with the migration ([decision 0018](0018-versions-and-releases.md)).
-- `RandomLabelSafetyTests` checks one thing after every step: **each label is on exactly the content it was given to.** Its exceptions `staysUnderItsName`, `mayKeepForGood` and `mayFollowACopy` are gone.
+#### Not built yet
 
-**Code that goes:**
-
-| Where | What |
-|---|---|
-| `ChidoriDomain` | `ReplacedPhoto`, `MediaItem.replacedPhoto`, `replacedPhoto(after:)`, `isReplacementUnreadable`, `canSwapPlaces(with:)`, `labelAfterSwap`. `canTakeOverLabel(of:)` only compares the two labels |
-| `ChidoriServices` | `CatalogIndexer.swap(…)` and `Match.undecided`; `mediaItems(withReplacedFingerprint:)` and `swapReplacedMediaItems` in the ports. A changed file gets the same draft as a new one |
-| `ChidoriPersistence` | The same two functions, the four `replaced_*` columns with their index, and their part in reading items, saving drafts, setting labels and `saveFile`. Marking an item missing no longer changes what it says about its file |
-| `features/indexing/folder-rescan.feature` | The scenarios about exiftool's backup, editing in another app, changing the label of a replaced photo, and waiting for the file in the old place, with their tests. Those about a file still being copied, an interrupted rescan, and an original that is put back next to a copy change |
-
-**Two more changes stand alone.** Both make a move safe sooner:
+[#262](https://github.com/chidori-photo/chidori/issues/262) makes a move safe sooner, in two ways:
 
 - **Labeled or keyworded photos get their fingerprint right away.** After the user gives photos a label or keywords, those without a fingerprint are read in the background, a few at a time and after anything the window needs. Otherwise a photo that is tagged in an inbox and moved on before the next scheduled rescan would lose its keywords to a missing item for good. Done when a photo is labeled, moved a moment later and found again by the next scheduled rescan.
 - **A scheduled rescan fingerprints them first,** before the 50,000 files of a pass are used up. In a library of 3.5 million, a photo could otherwise wait for many rescans before moving it is safe. Files that changed since are left to the check of their folder. Done when, with a limit of one, the labeled one of two photos gets its fingerprint.
 
-#### What this gives up
+## What this gives up
 
+- **A label is only safe from moves once its photo has a fingerprint.** Scheduled rescans add them, up to 50,000 per pass, and again after a file changes. A photo moved before that becomes missing, with its label, and a new item appears.
 - **A labeled photo that other software rewrites** loses its label to a missing item until v0.3 can relink it.
 - **A photo labeled while it was still being copied** can lose its label in the same way.
 - **An original that was replaced and is then put back next to a new copy:** if the copy's folder is checked first, the label goes to the copy. Both files have the same content.
-- The other limits below stay, but these end: a replacement no longer shows the old label, changing its label gives up nothing, swapped names are noticed, and a corrected date can't move a label to a copy.
-
-## What this gives up
-
-- **A label is only safe from moves once its photo has a fingerprint.** Scheduled rescans add them, up to 50,000 per pass, and again after a file changes; with section 8, labeled photos get theirs right away. A photo moved before that becomes missing, with its label, and a new item appears.
-- **A photo that replaces another under the same name has the old one's label at first,** until a scheduled rescan finds the old photo elsewhere. It keeps the label if the old photo was deleted or renamed, had no fingerprint yet, is somewhere that isn't indexed, replaced another cataloged photo there, or if one of the two has no capture date. Swapping the names of two photos isn't noticed either.
-- **Correcting a labeled photo's capture date can move its label to a copy** with the same file name, if the copy was made after the last scheduled rescan.
-- **Changing the label of a replaced photo** gives up the old photo's label.
 - **A renamed folder's photos show as missing** until chidori has indexed the new name and the check for new photos has compared them.
 - **Copying a photo and deleting the original later** isn't recognized as a move if a scheduled rescan ran in between, or the one that fingerprints new photos within minutes. The label stays with the missing item.
 - **A photo moved into a folder that wasn't chosen** shows as missing until the user indexes that folder.
@@ -314,8 +268,7 @@ Each holds for an index job, opening the folder and a scheduled rescan, unless i
 
 ## Alternatives not chosen
 
-- **Treating every replaced file as a new photo.** Editing a photo in another app would lose its label. Chosen on 2026-12-23 after all, because the maintainer never edits photo files (section 8).
-- **Treating a changed capture date alone as proof of another photo.** Correcting the clock of a whole trip would lose all its labels. It only makes chidori look for the old photo. Section 8 no longer looks at capture dates.
+- **Letting a label stay when a photo is replaced, until the old one is found.** That was built first, for photos edited in another app and for corrected capture dates. It put labels on the wrong photo for a while, or for good if the old one had no fingerprint, and the maintainer never edits photo files (section 8).
 - **Marking only the chosen folder and looking upward from new ones.** Abandoning part of a group couldn't be expressed, and chidori would start the abandoned work again.
 - **Letting a scheduled rescan wait for the automatic job.** A paused job would keep the rescan from ever finishing.
 - **New folder states such as `failed` or `missing`.** Every combination would need its own state, for example failed but indexed before.

@@ -88,14 +88,25 @@ public actor CatalogIndexer {
     struct MediaIndexWork: Sendable {
         let listed: ListedEntry
         let absolutePath: String
+        /// Whether the file may be another photo than a labeled one that was there.
+        let readsFingerprint: Bool
     }
 
-    /// How reading the file `index` of a folder ended. The result is nil if the
-    /// file couldn't be read.
+    /// How reading the file `index` of a folder ended.
     struct FinishedRead: Sendable {
         let index: Int
-        let result: Result<ResolvedMedia?, any Error>
+        let result: Result<FileReading, any Error>
         let endedAt: ContinuousClock.Instant
+    }
+
+    /// What was read from a file, of what the caller asked for.
+    struct FileReading: Sendable {
+        /// Nil if it wasn't read, and `.unsupported` if it can't be decoded.
+        var media: ResolvedMedia?
+        /// Nil if it wasn't read, or if that failed.
+        var fingerprint: ContentFingerprint?
+        /// Whether something failed that also fails when the NAS is gone.
+        var needsConnectionCheck = false
     }
 
     struct ResolvedMedia: Sendable {

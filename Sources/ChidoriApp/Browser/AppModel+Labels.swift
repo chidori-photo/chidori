@@ -12,8 +12,6 @@ extension AppModel {
         case itemsMoved
         /// So many are selected.
         case tooManyItems(Int)
-        /// So many replaced a labeled photo, and nobody has looked at them.
-        case labelsOfReplacedPhotos(Int)
         case failed
 
         var userMessage: String {
@@ -26,8 +24,6 @@ extension AppModel {
                 return "Some of the selected photos and videos have moved or changed, so none got the color label. Check the selection and set it once more."
             case .tooManyItems(let count):
                 return "\(count.formatted()) photos and videos are selected, but chidori labels at most \(AppModel.labelLimit.formatted()) at once. None got the color label. Select fewer."
-            case .labelsOfReplacedPhotos(let count):
-                return "\(count.formatted()) of the selected photos and videos took the place of labeled ones, and their label belongs to those. None got the color label. They are no longer selected, so set it once more for the others."
             case .failed:
                 return "Couldn't update the color label. Try again."
             }
@@ -96,7 +92,7 @@ extension AppModel {
         let unseen = UnseenMediaItems(
             ids: selected.subtracting(shown.map(\.id)),
             in: FolderContents(
-                folder: contents.folder, snapshot: contents.snapshot, items: [], swapNumber: shownSwapNumber
+                folder: contents.folder, snapshot: contents.snapshot, items: []
             )
         )
         do {
@@ -122,9 +118,6 @@ extension AppModel {
             default:
                 setLabelError(.failed)
             }
-        } catch let error as UnseenItemsReplacedLabeledPhotos {
-            changeSelection { $0.remove(error.itemIDs, in: $1) }
-            setLabelError(.labelsOfReplacedPhotos(error.itemIDs.count))
         } catch {
             setLabelError(.failed)
         }
@@ -195,8 +188,7 @@ extension AppModel {
                     return item
                 }
                 return item.withColorLabel(labeled.colorLabel)
-            },
-            swapNumber: contents.swapNumber
+            }
         )
     }
 
