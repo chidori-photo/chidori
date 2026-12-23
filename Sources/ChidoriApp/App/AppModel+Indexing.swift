@@ -191,6 +191,7 @@ extension AppModel {
             return .chosen(folderToOpen: try await choose(environment))
         }
         if hasFinished {
+            forgetOutage()
             // New folders had to wait for this job.
             await indexNewChosenFolders(using: environment)
         }

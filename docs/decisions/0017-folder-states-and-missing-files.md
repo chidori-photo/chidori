@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and the catalog schema
 
-- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [section 8](#8-an-item-stands-for-one-photo) replaces everything in section 4 about replaced photos. Until it is built, section 4 describes what chidori does.
+- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [section 8](#8-an-item-stands-for-one-photo) replaces everything in section 4 about replaced photos. Until it is built, section 4 describes what chidori does. Also amended 2026-12-23: when checks start by themselves (section 4).
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
@@ -18,7 +18,7 @@ It builds on [decision 0016](0016-nas-connection-checks.md) for telling an outag
 
 | Fact | Meaning |
 |---|---|
-| Last checked | When an index job or scheduled rescan last finished the folder. Empty means it was never completely indexed |
+| Last checked | When an index job or scheduled rescan last finished the folder. Empty means it was never completely indexed. A check for new photos (section 4) saves the time of the last scheduled rescan instead |
 | Failure | Why the folder couldn't be read: no permission, unreadable, or too slow. Empty when the last attempt worked |
 | Missing | The folder is gone from the NAS |
 | Chosen | The user wants this folder indexed, because they chose it or a folder above it (section 6) |
@@ -95,6 +95,30 @@ A rescan that gave way continues by itself, whether it was scheduled or started 
 
 **The time of the last scheduled rescan** is saved with the volume when a pass finishes or reaches the hashing limit, not when it gives way, is stopped or loses the connection. A new catalog has none, so its first rescan is due.
 
+#### When checks start by themselves
+
+While the window is open, chidori looks 30 seconds after launch and then every 5 minutes whether a scheduled rescan is due. None starts while an index job runs or the volume is away; it stays due, so it starts within minutes afterwards. It is due:
+
+| When | Because |
+|---|---|
+| No time is saved, or it is a day old | That also counts the time while chidori was closed. A restored backup brings back an older time, so a rescan comes sooner |
+| The saved time is in the future | The Mac's clock was set back. The rescan saves the new time, so this happens only once |
+| The last rescan reached the hashing limit | The rest of a group of 50,000 photos then gets its fingerprints minutes later, not a day later. The limit stays, because matching runs at the end of each pass, and the pause leaves the NAS to other work |
+| The last rescan lost the volume | The NAS is usually back soon |
+
+**New photos get a check of their own.** Labels follow a photo only once it has a fingerprint, and a renamed folder gets its labels back only after matching. So if no rescan is due, chidori looks which folders were last checked after the saved time and have photos without a fingerprint. Only an index job can have added those. It rescans only these folders and then matches once across the library. Checking all folders for them would keep the NAS busy for a long time after every index job.
+
+- It gives way, can be stopped and has a hashing limit like any scheduled rescan. After the limit or an outage it goes on minutes later with what is left, so a group of 50,000 photos doesn't wait for the next day.
+- It isn't the daily rescan: it saves no time for the volume and looks for no missing folders.
+- **It ends for good.** Each folder it finished or couldn't read gets the saved time as its last check, as if it had been part of the last scheduled rescan. So its photos aren't new anymore, also after quitting, and what couldn't be hashed is tried again once by each daily rescan. Within a folder that needs several passes, files that couldn't be hashed are remembered in memory, so that they don't use up the limit each time.
+- Folders that wait for a queued or paused index job are left to it.
+- The question starts from the folders checked since the saved time, not from the photos. With 1,000,000 synthetic photos in 5,000 folders, all without a fingerprint, it took 0.1 ms if no folder was checked since and 7 ms if all were. If all 1,000,000 had been indexed again and have fingerprints, it takes 0.2 s, off the main thread, until the next daily rescan.
+
+- **Stop Checking** means "not now": nothing starts by itself for a day, not even for new photos. That also holds if a check for new photos was stopped. The user can still choose Check for Changes, and then the rules above apply again.
+- **A rescan that fails for another reason,** such as a missing ffprobe, also waits a day. Trying again soon would only repeat the message.
+- **A message about an outage** stays until the user dismisses it, or until a check or index job gets through. While the NAS keeps disconnecting, checks that start by themselves neither bring it back nor announce it again. One that the user starts always answers.
+- **How the last rescan ended is kept in memory only.** Reopening chidori therefore tries a stopped or failed rescan again if the saved time makes it due. After quitting before a group that needs several passes is done, or before its photos were matched, the rest waits until the day is over. Saving it would need a change of the catalog for a wait of at most a day.
+
 ### 5. Names that differ only by case or Unicode form
 
 - **Two such names in one listing:** use one, and store the other spelling with it so the user can see the pair. Keep the spelling the catalog has, or else take the first in byte order. The job continues. The stored spelling is cleared once a listing no longer shows both.
@@ -108,7 +132,7 @@ A rescan that gave way continues by itself, whether it was scheduled or started 
 - After a scheduled rescan or after opening a folder, chidori queues an index job for all chosen folders that were never completely indexed, aren't missing, have no failure and aren't inside a missing or failed folder. If another job is queued, running or paused, they wait for it.
 - It is an ordinary index job: it shows progress and can be paused or abandoned. Abandoning it takes the mark away, so chidori doesn't start it again.
 - **The user's own jobs go first.** Queuing a scope while an automatic job is queued or paused deletes the automatic one. Its folders follow the stop rule but stay chosen, so chidori queues them again later.
-- Rescans don't wait for the job to finish; a running one only makes them give way, like any job. The next scheduled rescan hashes and compares its new items, so a renamed folder gets its labels back then.
+- Rescans don't wait for the job to finish; a running one only makes them give way, like any job. The check for new photos, which starts within minutes after the job (section 4), hashes and compares its new items, so a renamed folder gets its labels back then.
 - Folders that were never chosen are never indexed automatically, no matter how they were found.
 
 **Finding subfolders.** Expanding a folder stores its subfolders as `notIndexed`, and that its subfolders are known (#158). Index jobs and rescans store the same when they list a folder.
@@ -280,8 +304,8 @@ Each holds for an index job, opening the folder and a scheduled rescan, unless i
 - **A photo that replaces another under the same name has the old one's label at first,** until a scheduled rescan finds the old photo elsewhere. It keeps the label if the old photo was deleted or renamed, had no fingerprint yet, is somewhere that isn't indexed, replaced another cataloged photo there, or if one of the two has no capture date. Swapping the names of two photos isn't noticed either.
 - **Correcting a labeled photo's capture date can move its label to a copy** with the same file name, if the copy was made after the last scheduled rescan.
 - **Changing the label of a replaced photo** gives up the old photo's label.
-- **A renamed folder's photos show as missing** until chidori has indexed the new name and the next scheduled rescan has compared them.
-- **Copying a photo and deleting the original later** isn't recognized as a move if a scheduled rescan ran in between. The label stays with the missing item.
+- **A renamed folder's photos show as missing** until chidori has indexed the new name and the check for new photos has compared them.
+- **Copying a photo and deleting the original later** isn't recognized as a move if a scheduled rescan ran in between, or the one that fingerprints new photos within minutes. The label stays with the missing item.
 - **A photo moved into a folder that wasn't chosen** shows as missing until the user indexes that folder.
 - **A folder's own color label doesn't follow a rename**, except a change of case. The missing folder stays visible with its label, so the user can set it on the new one.
 - **Missing items stay in the catalog** until v0.3 adds relinking and removal.

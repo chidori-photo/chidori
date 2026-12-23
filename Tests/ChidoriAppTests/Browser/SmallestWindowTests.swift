@@ -61,7 +61,7 @@ extension WindowTests {
         // They don't shine through the window's title when they scroll.
         #expect(area.convert(area.bounds, to: nil).maxY <= app.window.contentLayoutRect.maxY)
         let names = [
-            "Retry Failed Folders", "Dismiss Indexing Message", "Back Up Now", "Dismiss Folder Message",
+            "Retry Failed Folders", "Dismiss Indexing Message", "Dismiss Check Message", "Back Up Now", "Dismiss Folder Message",
             "Dismiss Photo Message", "Try Again to Read Photos",
         ]
         let buttons = try app.buttons()
@@ -108,6 +108,7 @@ extension WindowTests {
         let model = PreviewFixtures.makeFailedFoldersModel(failure: .timedOut)
         model.catalogBackupStatus = PreviewFixtures.overdueCatalogBackupStatus
         model.indexingError = .failed
+        model.rescanError = .volumeDisconnected
         model.folderListingError = .init(folderName: "Trips", reason: .timedOut)
         model.mediaActionError = .fileNotFound
         model.mediaActionErrorItemName = "beach.jpg"

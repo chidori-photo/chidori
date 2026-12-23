@@ -37,12 +37,25 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     private var itemReads: [[Int64]] = []
     private var itemsHook: Hook?
     private var itemReadsFail = false
+    private var dueReads: [Bool] = []
+    private var dueReadsFail = false
+    private var unhashedReads = 0
 
     init(base: any CatalogStore) {
         self.base = base
     }
 
     var folderListReads: Int { lock.withLock { listReads } }
+
+    /// Whether each read that decides if a check is due ran on the main thread.
+    var dueReadsOnMainThread: [Bool] { lock.withLock { dueReads } }
+
+    /// How often the catalog was asked for folders with new photos.
+    var newPhotoReads: Int { lock.withLock { unhashedReads } }
+
+    func setDueReadsFail(_ fail: Bool) {
+        lock.withLock { dueReadsFail = fail }
+    }
 
     func resetFolderListReads() {
         lock.withLock { listReads = 0 }
@@ -140,4 +153,23 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
         return result
     }
     func activeIndexJob() throws -> IndexJob? { try base.activeIndexJob() }
+
+    func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
+        let fails = lock.withLock {
+            dueReads.append(Thread.isMainThread)
+            return dueReadsFail
+        }
+        guard !fails else {
+            throw CatalogError.storageFailure
+        }
+        return try base.lastScheduledRescanAt(volumeID: volumeID)
+    }
+
+    func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64> {
+        lock.withLock {
+            dueReads.append(Thread.isMainThread)
+            unhashedReads += 1
+        }
+        return try base.folderIDsWithUnhashedItems(checkedAfter: start, upTo: end)
+    }
 }

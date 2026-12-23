@@ -18,6 +18,9 @@ public enum RescanPolicy: Equatable, Sendable {
 /// other work. Calling it again with the same value continues the rescan, so its
 /// parts share one hashing limit. It lives in memory only: after a restart, the
 /// folders with the oldest check come first anyway.
+///
+/// It can also be only for photos that were indexed since the last one. Then it
+/// checks only their folders, and doesn't count as a rescan of the library.
 public struct ScheduledRescan: Sendable {
     /// What the rescan changed since `takeChanges` was last called.
     public struct Changes: Equatable, Sendable {
@@ -33,14 +36,16 @@ public struct ScheduledRescan: Sendable {
         public var isEmpty: Bool { !hasFolderChanges && itemFolderIDs.isEmpty }
     }
 
+    public static let defaultHashingLimit = 50_000
+
     /// How many files it may hash, counting failed attempts (decision 0017).
     let hashingLimit: Int
     private(set) var hashAttempts = 0
-    /// The files it tried to hash, also those where that failed. One that can't
-    /// be hashed doesn't hold up matching.
-    private(set) var attemptedPaths: Set<String> = []
+    /// The files that couldn't be hashed. They don't hold up matching, and aren't
+    /// tried again unless they change.
+    private(set) var failedPaths: Set<String> = []
     /// Whether it used up its limit, so that only matching is left to do.
-    var hasReachedLimit = false
+    public internal(set) var hasReachedLimit = false
     /// Whether it has matched what earlier rescans left over.
     var hasMatchedLeftovers = false
     /// The missing folders it has looked for already.
@@ -48,15 +53,50 @@ public struct ScheduledRescan: Sendable {
     /// The folders it has checked, or couldn't read.
     var checkedFolderIDs: Set<Int64> = []
     public internal(set) var changes = Changes()
+    /// The folders it is limited to, or nil for all.
+    let folderIDs: Set<Int64>?
+    /// When the last rescan of the library ended, if this one is only for the
+    /// photos indexed since.
+    ///
+    /// The folders it checks get this time as well, as if they had been part of
+    /// that rescan. So their photos aren't new anymore, also after a restart, even
+    /// if some can't be hashed.
+    let lastRescanAt: Int64?
 
-    public init(hashingLimit: Int = 50_000) {
+    public var isOnlyForNewPhotos: Bool { lastRescanAt != nil }
+
+    public init(hashingLimit: Int = Self.defaultHashingLimit) {
         self.hashingLimit = hashingLimit
+        folderIDs = nil
+        lastRescanAt = nil
     }
 
-    /// Counts one attempt to hash the file at this canonical path.
-    mutating func countHashAttempt(of pathKey: String) {
+    /// A rescan of the folders whose photos were indexed after `lastRescanAt`. It
+    /// matches only once, at its end.
+    ///
+    /// `previous` is one that reached its hashing limit or lost the volume. What
+    /// it couldn't hash isn't tried again. Otherwise a folder with more such files
+    /// than the limit would never be done.
+    public init(
+        newPhotosIn folderIDs: Set<Int64>,
+        since lastRescanAt: Int64,
+        continuing previous: ScheduledRescan? = nil,
+        hashingLimit: Int = Self.defaultHashingLimit
+    ) {
+        self.hashingLimit = hashingLimit
+        self.folderIDs = folderIDs
+        self.lastRescanAt = lastRescanAt
+        failedPaths = previous?.failedPaths ?? []
+        hasMatchedLeftovers = true
+    }
+
+    mutating func countHashAttempt() {
         hashAttempts += 1
-        attemptedPaths.insert(pathKey)
+    }
+
+    /// Remembers that the file at this canonical path couldn't be hashed.
+    mutating func recordHashFailure(of pathKey: String) {
+        failedPaths.insert(pathKey)
     }
 
     /// Returns the changes that weren't shown yet, and forgets them.

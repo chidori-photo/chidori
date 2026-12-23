@@ -33,6 +33,10 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
         lock.unlock()
     }
 
+    func listing(at path: String) -> [FileEntry] {
+        lock.withLock { listing[path] ?? [] }
+    }
+
     /// Makes every listing of `path` throw `error`; `nil` lets it succeed again.
     func setFailure(_ error: FileSystemError?, at path: String) {
         lock.lock()
@@ -304,6 +308,7 @@ func makeTestEnvironment(
     decoder: any ImageDecoder = FakeDecoder(),
     mountResolver: any VolumeMountResolver = FakeMountResolver(path: "/Volumes/Test"),
     hasher: (any ContentHasher)? = nil,
+    clock: any CatalogClock = FakeClock(value: 1_234),
     folderLocationResolver: any FolderLocationResolver = FakeFolderLocationResolver(outcomes: [:]),
     thumbnailGenerator: any ThumbnailGenerator = FakeThumbnailGenerator(),
     thumbnailCacheDirectoryURL: URL? = nil,
@@ -332,7 +337,7 @@ func makeTestEnvironment(
         // A read that a test holds must not fail after a minute.
         indexingReader: NASReader(timeLimit: .never),
         folderTreeReader: NASReader(maxReads: 4, maxThreads: 16, timeLimit: .never),
-        clock: FakeClock(value: 1_234),
+        clock: clock,
         folderLocationResolver: folderLocationResolver,
         randomSeed: 7,
         thumbnailGenerator: thumbnailGenerator,
