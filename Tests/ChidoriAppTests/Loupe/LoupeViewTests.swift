@@ -26,10 +26,10 @@ private extension HostedApp {
 
     func openLoupe(at number: Int) async throws {
         model.selectItem(Int64(10_000 + number))
-        await settle()
         model.openLoupe()
+        await waitUntil { self.largePhoto?.accessibilityLabel()?.hasPrefix("photo-\(number).jpg") == true }
+        // Most tests go on to measure the layout.
         await settle()
-        try #require(largePhoto != nil, "Loupe view is open")
     }
 
     func showsGrid() -> Bool {
@@ -55,7 +55,7 @@ extension WindowTests {
         case "menu": try await app.choose("Loupe")
         default: try await app.click(2, in: try app.grid(), clickCount: 2)
         }
-        try #require(app.largePhoto != nil)
+        await waitUntil { app.largePhoto != nil }
         #expect(!app.showsGrid())
         #expect(app.filmstrip != nil)
         #expect(try app.folderPaneWidth() == 260)
@@ -86,9 +86,8 @@ extension WindowTests {
         let first = try app.photosInView().range.lowerBound + 1
         try #require(first > 1)
         app.model.openLoupe()
-        await app.settle()
         #expect(app.activeNumber == first)
-        #expect(app.largePhoto != nil)
+        await waitUntil { app.largePhoto != nil }
     }
 
     @Test(arguments: ["Escape", "menu"])
@@ -103,18 +102,16 @@ extension WindowTests {
         try await app.click(first + 3, in: try app.grid(), .command)
         let selection = app.model.selection
         try await app.press(.space)
-        try #require(app.largePhoto != nil)
+        await waitUntil { app.largePhoto != nil }
 
         if how == "Escape" {
             try await app.press(.escape)
         } else {
             try await app.choose("Grid")
         }
-        #expect(app.largePhoto == nil)
+        await waitUntil { app.largePhoto == nil && (try? app.photosInView().range) == before.range }
         #expect(app.model.selection == selection)
-        let after = try app.photosInView()
-        #expect(after.range == before.range)
-        #expect(abs(after.distance - before.distance) < 1)
+        #expect(abs(try app.photosInView().distance - before.distance) < 1)
         #expect(app.window.firstResponder === (try app.grid()))
     }
 
@@ -124,9 +121,8 @@ extension WindowTests {
         for number in [200, 90, 1] {
             try await app.openLoupe(at: 100)
             app.model.selectItem(Int64(10_000 + number))
-            await app.settle()
             try await app.press(.escape)
-            #expect(try app.showsWholeCell(ofItem: number - 1), "photo \(number)")
+            await waitUntil { (try? app.showsWholeCell(ofItem: number - 1)) == true }
         }
         // Also just below the edge, where a part of it is in view.
         try await app.scrollGrid(toEnd: false)
@@ -134,9 +130,8 @@ extension WindowTests {
         let hidden = try #require((1...20).map { last + $0 }.first { try !app.showsWholeCell(ofItem: $0 - 1) })
         try await app.openLoupe(at: 1)
         app.model.selectItem(Int64(10_000 + hidden))
-        await app.settle()
         try await app.press(.escape)
-        #expect(try app.showsWholeCell(ofItem: hidden - 1))
+        await waitUntil { (try? app.showsWholeCell(ofItem: hidden - 1)) == true }
     }
 
     /// The smallest window has no filmstrip that could take the keyboard.
@@ -145,18 +140,16 @@ extension WindowTests {
         defer { app.close() }
         try await app.openLoupe(at: 1)
         app.model.selectItem(nil)
-        await app.settle()
-        #expect(app.largePhoto?.accessibilityLabel() == "No photo selected")
+        await waitUntil { app.largePhoto?.accessibilityLabel() == "No photo selected" }
         try await app.press(.escape)
-        #expect(app.showsGrid())
+        await waitUntil { app.showsGrid() }
     }
 
     @Test func anotherFolderOpensInTheGrid() async throws {
         let app = await HostedApp(try makeLoupeModel(NumberedPhotoLoader()), size: windowSize)
         defer { app.close() }
         app.model.openLoupe()
-        await app.settle()
-        try #require(app.largePhoto != nil)
+        await waitUntil { app.largePhoto != nil }
         let videos = try #require(PreviewFixtures.folderID(for: .videos, in: app.model.folderRows))
         await app.model.selectFolder(videos)
         #expect(app.model.loupe == nil)
@@ -166,8 +159,7 @@ extension WindowTests {
         let app = await HostedApp(try makeLoupeModel(NumberedPhotoLoader()), size: windowSize)
         defer { app.close() }
         app.model.openLoupe()
-        await app.settle()
-        try #require(app.largePhoto != nil)
+        await waitUntil { app.largePhoto != nil }
         // As after a check, when all its photos were deleted on the NAS.
         let folder = try #require(app.model.folderContents).folder
         app.model.showFolderContents(FolderContents(
@@ -200,12 +192,12 @@ extension WindowTests {
         await waitUntil { app.sharpNumber == 3 }
         // The filmstrip follows, and its keys do the same.
         let filmstrip = try #require(app.filmstrip)
-        #expect(app.selectedCells(in: filmstrip) == [0])
+        await waitUntil { app.selectedCells(in: filmstrip) == [0] }
         app.window.makeFirstResponder(filmstrip)
         try await app.press(.right)
         #expect(app.activeNumber == 1)
         try await app.press(.escape)
-        #expect(app.showsGrid())
+        await waitUntil { app.showsGrid() }
         #expect(app.selectedNumbers == [1])
     }
 
@@ -425,6 +417,36 @@ extension WindowTests {
         await waitUntil { Set(loader.decodedSizes) != before }
     }
 
+    /// AppKit slides the sidebar as it resizes a window: in steps, between the same two
+    /// calls.
+    @Test func slidingTheSidebarLoadsThePhotoOnlyAtTheEnd() async throws {
+        let loader = NumberedPhotoLoader()
+        let app = try await openApp(loader)
+        defer { app.close() }
+        try await app.openLoupe(at: 1)
+        await waitUntil { app.sharpNumber == 1 && loader.reads.contains("photo-2.jpg") }
+        await app.settle()
+        let before = Set(loader.decodedSizes)
+        let area = try #require(app.largePhoto?.enclosingScrollView)
+        var widths: Set<CGFloat> = []
+        area.postsFrameChangedNotifications = true
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: area, queue: nil
+        ) { _ in
+            // AppKit changes its views on the main thread only.
+            MainActor.assumeIsolated { _ = widths.insert(area.frame.width) }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let controller = try #require(try app.splitView().delegate as? NSSplitViewController)
+        controller.toggleSidebar(nil)
+        await waitUntil { app.drawnImage != nil && Set(loader.decodedSizes) != before && !area.inLiveResize }
+        await app.settle()
+        #expect(widths.count > 2, "it slides")
+        let scale = app.window.backingScaleFactor
+        let box = try #require(PixelSize(width: Int(area.frame.width * scale), height: Int(area.frame.height * scale)))
+        #expect(Set(loader.decodedSizes).subtracting(before) == [.fit(box)])
+    }
+
     @Test func goingBackFreesTheMemory() async throws {
         let app = try await openApp()
         defer { app.close() }
@@ -447,14 +469,13 @@ extension WindowTests {
         app.model.thumbnailStates[10_002] = .loaded(PreviewFixtures.thumbnailData(seed: 2))
         try await app.openLoupe(at: 2)
         let message = try #require(LoupeText.message(for: error))
-        await waitUntil { (try? app.texts().contains(message)) == true }
-        await app.settle()
-        #expect(app.drawnImage?.width == 320)
-        // The message is below the photo.
-        let text = try #require(try app.controls(["AXStaticText"], named: {
-            $0.value(forKey: "accessibilityValue") as? String ?? ""
-        })[message])
-        #expect(try app.window.convertFromScreen(text).maxY <= app.largePhotoFrame().minY + 1)
+        func isBelowThePhoto() throws -> Bool {
+            let text = try app.controls(["AXStaticText"], named: {
+                $0.value(forKey: "accessibilityValue") as? String ?? ""
+            })[message]
+            return try text.map { try app.window.convertFromScreen($0).maxY <= app.largePhotoFrame().minY + 1 } ?? false
+        }
+        await waitUntil { (try? isBelowThePhoto()) == true && app.drawnImage?.width == 320 }
         try await app.press(.right)
         await waitUntil { app.sharpNumber == 3 }
         #expect(try !app.texts().contains(message))
@@ -481,8 +502,7 @@ extension WindowTests {
             defer { app.close() }
             try await app.select("clip.mkv")
             app.model.openLoupe()
-            await app.settle()
-            #expect(app.drawnImage?.width == 320)
+            await waitUntil { app.drawnImage?.width == 320 }
             try await app.press(.space)
             #expect(app.model.loupe?.isZoomed == false, "or the next photo would open at 100%")
             let button = try #require(try app.buttons()["Open in External Player"], "\(size)")
@@ -503,12 +523,10 @@ extension WindowTests {
         app.model.selectAllItems(activating: nil)
         let selection = app.model.selection
         app.model.openLoupe()
-        await app.settle()
         let store = try #require(app.model.environment).catalogStore
         let others = { try store.mediaItems(ids: Array(selection.itemIDs)).filter { $0.displayName != "beach.jpg" } }
         let before = try others()
         await app.model.chooseSelectedItemLabel(.purple)
-        await app.settle()
         #expect(app.model.labelToConfirm == nil)
         #expect(app.model.selectedItem?.colorLabel == .purple)
         #expect(try others() == before)
@@ -519,12 +537,13 @@ extension WindowTests {
     @Test func aLabelHereNeedsNoQuestion() async throws {
         let app = try await openApp()
         defer { app.close() }
+        func isLabelMenu(for target: String) -> Bool {
+            (try? app.buttons().keys.contains("Color label for \(target)")) == true
+        }
         app.model.selectAllItems(activating: nil)
-        await app.settle()
-        #expect(try app.buttons().keys.contains("Color label for 200 photos and videos"))
+        await waitUntil { isLabelMenu(for: "200 photos and videos") }
         app.model.openLoupe()
-        await app.settle()
-        #expect(try app.buttons().keys.contains("Color label for photo-1.jpg"))
+        await waitUntil { isLabelMenu(for: "photo-1.jpg") }
         await app.model.chooseSelectedItemLabel(.red)
         #expect(app.model.labelToConfirm == nil)
         #expect(app.model.loupe != nil)
@@ -535,23 +554,21 @@ extension WindowTests {
         defer { app.close() }
         try await app.select("beach.jpg")
         app.model.openLoupe()
-        await app.settle()
+        await waitUntil { app.largePhoto?.accessibilityLabel()?.hasPrefix("beach.jpg, Photo, ") == true }
         let photo = try #require(app.largePhoto)
         #expect(photo.accessibilityRole() == .image)
         let beach = try #require(photo.accessibilityLabel())
-        #expect(beach.hasPrefix("beach.jpg, Photo, "))
         #expect(beach.contains("2023") && beach.hasSuffix("Red label"))
         #expect(app.model.selectionAnnouncement == beach)
         #expect(try app.controls(["AXImage"]).keys.contains(beach), "found from the window")
         #expect(try app.buttons().keys.contains("Zoom to 100%"))
         #expect(photo.accessibilityPerformPress())
-        await app.settle()
-        #expect(try app.buttons().keys.contains("Zoom to Fit"))
+        await waitUntil { (try? app.buttons().keys.contains("Zoom to Fit")) == true }
 
         try await app.select("sunset.jpg")
         let sunset = try #require(app.model.selectionAnnouncement)
         #expect(sunset.hasPrefix("sunset.jpg, Photo, ") && sunset.hasSuffix("Yellow label"))
-        #expect(photo.accessibilityLabel() == sunset)
+        await waitUntil { photo.accessibilityLabel() == sunset }
         // Its details are still on their way.
         app.model.selection = MediaSelection(99_999)
         #expect(app.model.selectionAnnouncement == nil)
