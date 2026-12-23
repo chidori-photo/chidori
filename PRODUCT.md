@@ -129,7 +129,7 @@ Grouped by release. Everything not in the MVP builds on it.
 ## Deviations from Lightroom Classic
 - One Library workspace instead of separate modules; crop is a mode in Loupe view.
 - The grid shows subfolders as tiles before photos, like Finder.
-- No Quick Develop panel.
+- Quick Develop has automatic fixes, rotating, flipping and cropping, but no sliders (v0.4).
 - "Add root folder" plus an explicit index scope replaces the Import dialog. No files are copied, moved, renamed or converted.
 - Stable random order is a built-in sort option.
 - No XMP read or write.
