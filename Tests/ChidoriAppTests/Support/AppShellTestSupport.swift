@@ -153,11 +153,22 @@ struct FakeVolumeConnection: VolumeConnection {
     }
 }
 
+extension ContentFingerprint {
+    /// This fingerprint for a file of its size. For any other, it fails as
+    /// `ContentHasher` requires.
+    func forFile(size: Int64) throws -> ContentFingerprint {
+        guard fileSize == size else {
+            throw ContentHashingError.fileChanged
+        }
+        return self
+    }
+}
+
 struct FakeHasher: ContentHasher {
     let fingerprint: ContentFingerprint
 
-    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
-        fingerprint
+    func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
+        try fingerprint.forFile(size: size)
     }
 }
 
@@ -199,9 +210,9 @@ final class CountingHasher: ContentHasher, @unchecked Sendable {
         lock.unlock()
     }
 
-    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
         increment()
-        return fingerprint
+        return try fingerprint.forFile(size: size)
     }
 }
 

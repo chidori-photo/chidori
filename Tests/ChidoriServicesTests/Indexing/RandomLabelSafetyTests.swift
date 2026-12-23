@@ -46,6 +46,9 @@ private final class RandomLibrary: @unchecked Sendable {
     private let lock = NSRecursiveLock()
     private let library: MoveLibrary
     private var random: SplitMix64
+    /// Decides which photos are replaced while they are checked. With numbers of
+    /// its own, this leaves the other steps of a seed as they are.
+    private var replacementRandom: SplitMix64
     // The share ignores case, so all paths here are lowercase. `spellings` has the
     // last part of each folder and file as the NAS spells it.
     private var files: [String: File] = [:]
@@ -62,6 +65,8 @@ private final class RandomLibrary: @unchecked Sendable {
     /// The bytes at each path that a complete check has seen since they were last
     /// put there. A file that comes back is hashed again.
     private var checkedBytes: [String: Set<Int64>] = [:]
+    /// Where another photo took the place of one that a rescan was about to read.
+    private var replacedWhileChecked: Set<String> = []
     private var hasInterruptedJob = false
 
     /// The items at the last look.
@@ -84,9 +89,13 @@ private final class RandomLibrary: @unchecked Sendable {
     private(set) var swaps = 0
     /// How many labels were refused because the window was out of date.
     private(set) var refusals = 0
+    /// How many photos were replaced by one of the same size while a rescan was
+    /// about to read them, or was reading them.
+    private(set) var replacements = 0
 
     init(seed: UInt64) throws {
         random = SplitMix64(seed: seed)
+        replacementRandom = SplitMix64(seed: ~seed)
         library = try MoveLibrary()
         for folder in folders {
             library.nas.addFolders(spelled(folder))
@@ -209,6 +218,21 @@ private final class RandomLibrary: @unchecked Sendable {
         steps.append("new photo \(nextNumber) at \(path)")
         let new = number()
         put(File(photo: new, captureDate: new, bytes: new), path)
+    }
+
+    /// Sometimes puts another photo in the place of one that a rescan reads. Only
+    /// one of the same size, because any other size gives it away.
+    private func replaceWhileChecked(_ name: String) {
+        lock.withLock {
+            let path = name.lowercased()
+            guard let old = files[path], nextNumber / 16 == old.bytes / 16,
+                  Int.random(in: 0..<8, using: &replacementRandom) == 0 else { return }
+            let new = number()
+            replacements += 1
+            steps.append("  new photo \(new) at \(path)")
+            replacedWhileChecked.insert(path)
+            put(File(photo: new, captureDate: new, bytes: new), path)
+        }
     }
 
     /// Usually takes a labeled photo and keeps its name. `refill` puts another
@@ -386,6 +410,7 @@ private final class RandomLibrary: @unchecked Sendable {
         let isComplete = !interrupted && limit == 50_000 && !hasInterruptedJob && check?.checkedFolderIDs.isEmpty == true
         let indexedFolders = Set(try library.catalog.database.folders()
             .filter { $0.indexState == .indexed && !$0.isMissing }.map { $0.path.displayPath.lowercased() })
+        replacedWhileChecked = []
         let isEverythingKnown = await watch(interrupted: interrupted) { [self] in
             var check = lock.withLock { self.check } ?? ScheduledRescan()
             defer { lock.withLock { self.check = check } }
@@ -395,7 +420,7 @@ private final class RandomLibrary: @unchecked Sendable {
         // Whatever was there has a fingerprint now, so its label is protected.
         if isComplete, isEverythingKnown {
             for (path, file) in files
-            where file.isReadable && indexedFolders.contains(String(path.dropLast(13))) {
+            where file.isReadable && !replacedWhileChecked.contains(path) && indexedFolders.contains(String(path.dropLast(13))) {
                 checkedBytes[path, default: []].insert(file.bytes)
             }
         }
@@ -440,7 +465,9 @@ private final class RandomLibrary: @unchecked Sendable {
         }
         library.catalog.writer.setBeforeMatch { _ = between() }
         library.nas.setBeforeMetadata { _ in _ = between() }
-        library.nas.setBeforeHash { _ in
+        library.nas.setAfterReading { [self] in replaceWhileChecked($0) }
+        library.nas.setBeforeHash { [self] in
+            replaceWhileChecked($0)
             guard between() else { return }
             switch ending {
             case .stop: throw CancellationError()
@@ -459,6 +486,7 @@ private final class RandomLibrary: @unchecked Sendable {
         library.catalog.writer.setMediaFailure(nil)
         library.nas.setBeforeMetadata(nil)
         library.nas.setBeforeHash(nil)
+        library.nas.setAfterReading(nil)
         if let unknownPath { library.nas.failLookup(of: spelled(unknownPath), nil) }
         return isComplete
     }
@@ -553,7 +581,7 @@ private final class RandomLibrary: @unchecked Sendable {
 }
 
 /// `CHIDORI_RANDOM_SEEDS=3000 just test --filter randomChanges` tries more.
-private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEEDS"].flatMap(UInt64.init) ?? 100
+private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEEDS"].flatMap(UInt64.init) ?? 150
 
 // Every seed is one fixed series of steps, so a failure can be repeated.
 @Test func randomChangesNeverMisplaceOrLoseALabel() async throws {
@@ -571,9 +599,11 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
         return try await group.reduce(into: []) { $0.append($1) }
     }
     print("Followed \(results.reduce(0) { $0 + $1.moves }) moves and \(results.reduce(0) { $0 + $1.swaps }) swaps,",
-          "refused \(results.reduce(0) { $0 + $1.refusals }) labels")
+          "refused \(results.reduce(0) { $0 + $1.refusals }) labels,",
+          "replaced \(results.reduce(0) { $0 + $1.replacements }) photos of the same size")
     // Otherwise nothing was tested.
     #expect(results.reduce(0) { $0 + $1.moves } > 40)
     #expect(results.reduce(0) { $0 + $1.swaps } > 20)
     #expect(results.reduce(0) { $0 + $1.refusals } > 20)
+    #expect(results.reduce(0) { $0 + $1.replacements } > 20)
 }

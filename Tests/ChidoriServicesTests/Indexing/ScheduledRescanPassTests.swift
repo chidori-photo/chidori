@@ -22,10 +22,13 @@ private final class RescanPassHasher: ContentHasher, @unchecked Sendable {
         return paths
     }
 
-    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
         lock.lock()
         paths.append(path)
         lock.unlock()
+        guard fingerprint.fileSize == size else {
+            throw ContentHashingError.fileChanged
+        }
         return fingerprint
     }
 }

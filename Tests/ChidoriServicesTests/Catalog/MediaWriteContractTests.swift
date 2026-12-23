@@ -280,12 +280,28 @@ private func assertMediaUpsertContract(
     )))
     #expect(preserved.dateAdded == 5_000)
 
-    let changedModified = try makePhotoDraft(
+    // A difference below a second isn't a change.
+    let sameSecond = try makePhotoDraft(
         volumeID: root.volumeID,
         folderID: child.id,
         width: 250,
         fileSize: 150,
         modifiedAt: 1_600,
+        dateAdded: 7_777
+    )
+    try catalog.upsertMediaItems([sameSecond])
+    let sameFile = try #require(
+        try catalog.mediaItems(inFolder: child.id).first(where: { $0.id == updated.id })
+    )
+    #expect(sameFile.contentFingerprint == fingerprint)
+    #expect(sameFile.modifiedAt == 1_600)
+
+    let changedModified = try makePhotoDraft(
+        volumeID: root.volumeID,
+        folderID: child.id,
+        width: 250,
+        fileSize: 150,
+        modifiedAt: 2_600,
         dateAdded: 7_778
     )
     try catalog.upsertMediaItems([changedModified])
@@ -305,7 +321,7 @@ private func assertMediaUpsertContract(
         folderID: child.id,
         width: 250,
         fileSize: 160,
-        modifiedAt: 1_600,
+        modifiedAt: 2_600,
         dateAdded: 7_779
     )
     try catalog.upsertMediaItems([changedSize])

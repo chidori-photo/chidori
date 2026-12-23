@@ -537,7 +537,7 @@ extension CatalogIndexer {
                     let absolutePath = Self.absolutePath(mountPath: mountPath, relative: disk.path)
                     guard let fingerprint = try await rescanFingerprint(
                         atPath: absolutePath,
-                        expectedSize: disk.fileSize,
+                        of: disk,
                         folder: folder,
                         connection: connection
                     ) else {
@@ -859,16 +859,18 @@ extension CatalogIndexer {
     /// still record it.
     private func rescanFingerprint(
         atPath path: String,
-        expectedSize: Int64,
+        of listed: ListedEntry,
         folder: Folder,
         connection: RunConnection
     ) async throws -> ContentFingerprint? {
         let contentHasher = self.contentHasher
         do {
             let fingerprint = try await reader.read {
-                try contentHasher.quickFingerprint(atPath: path)
+                try contentHasher.quickFingerprint(
+                    atPath: path, size: listed.fileSize, modifiedAt: listed.modifiedAt
+                )
             }
-            guard fingerprint.fileSize == expectedSize else {
+            guard fingerprint.fileSize == listed.fileSize else {
                 return nil
             }
             return fingerprint

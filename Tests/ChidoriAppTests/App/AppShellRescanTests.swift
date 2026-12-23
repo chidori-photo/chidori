@@ -13,7 +13,7 @@ private func rescanFingerprint() throws -> ContentFingerprint {
 }
 
 private struct UnavailableHasher: ContentHasher {
-    func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
+    func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
         throw ContentHashingError.unavailable
     }
 }

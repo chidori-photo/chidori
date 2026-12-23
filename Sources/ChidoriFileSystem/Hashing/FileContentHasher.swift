@@ -14,22 +14,28 @@ import ChidoriServices
 public struct FileContentHasher: ContentHasher, Sendable {
     static let sampleSize = 65_536
 
-    public init() {}
+    /// Runs between the last read and the second look at the file. Only tests
+    /// set it, to change a file at that moment.
+    private let afterReading: (@Sendable () throws -> Void)?
 
-    public func quickFingerprint(atPath path: String) throws -> ContentFingerprint {
-        try Self.compute(atPath: path)
+    public init() {
+        self.init(afterReading: nil)
     }
 
-    static func compute(atPath path: String) throws -> ContentFingerprint {
+    init(afterReading: (@Sendable () throws -> Void)?) {
+        self.afterReading = afterReading
+    }
+
+    public func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
         let flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK
-        let descriptor = try openDescriptor(path: path, flags: flags)
+        let descriptor = try Self.openDescriptor(path: path, flags: flags)
         // A read-only descriptor has no buffered writes to flush; all sampled
         // bytes were read through pread before this point, so a deferred close
         // error cannot change the fingerprint.
         defer { _ = close(descriptor) }
 
         var info = stat()
-        try loadStat(descriptor, into: &info)
+        try Self.loadStat(descriptor, into: &info)
         guard (info.st_mode & S_IFMT) == S_IFREG else {
             throw ContentHashingError.notRegularFile
         }
@@ -39,34 +45,36 @@ public struct FileContentHasher: ContentHasher, Sendable {
         }
 
         var hasher = SHA256()
-        if fileSize <= Int64(sampleSize * 3) {
-            try hashRange(
+        if fileSize <= Int64(Self.sampleSize * 3) {
+            try Self.hashRange(
                 descriptor: descriptor,
                 offset: 0,
                 length: Int(fileSize),
                 into: &hasher
             )
         } else {
-            let sample = Int64(sampleSize)
+            let sample = Int64(Self.sampleSize)
             let offsets: [Int64] = [
                 0,
                 (fileSize - sample) / 2,
                 fileSize - sample,
             ]
             for offset in offsets {
-                try hashRange(
+                try Self.hashRange(
                     descriptor: descriptor,
                     offset: offset,
-                    length: sampleSize,
+                    length: Self.sampleSize,
                     into: &hasher
                 )
             }
         }
 
+        try afterReading?()
+
         // A file that changed size while sampled would yield a torn hash;
         // reject it instead of storing a fingerprint for a different file.
         var after = stat()
-        try loadStat(descriptor, into: &after)
+        try Self.loadStat(descriptor, into: &after)
         guard (after.st_mode & S_IFMT) == S_IFREG,
               Int64(after.st_size) == fileSize else {
             throw ContentHashingError.ioFailure(EIO)
