@@ -174,11 +174,7 @@ extension CatalogIndexer {
         let run = try beginRescan()
         defer { endRun(run) }
         let connection = try await connectToRoot()
-        // What earlier checks left over, once per check and not for every part.
-        if !rescan.hasMatchedLeftovers {
-            _ = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
-            rescan.hasMatchedLeftovers = true
-        }
+        try await matchLeftovers(connection: connection, run: run, rescan: &rescan)
         do {
             // If only the matching at the end was interrupted, do just that.
             if !rescan.hasReachedLimit {
@@ -203,6 +199,32 @@ extension CatalogIndexer {
             volumeID: connection.volume.id,
             at: clock.nowMilliseconds()
         )
+    }
+
+    /// Runs only the matching that `rescanScheduledFolders` starts with, so that the
+    /// caller can show what it found before the long rest. Calling that next with
+    /// the same `rescan` doesn't repeat it. It ends early in the same ways.
+    public func matchLeftovers(_ rescan: inout ScheduledRescan) async throws {
+        try Task.checkCancellation()
+        guard !rescan.hasMatchedLeftovers else {
+            return
+        }
+        let run = try beginRescan()
+        defer { endRun(run) }
+        try await matchLeftovers(connection: connectToRoot(), run: run, rescan: &rescan)
+    }
+
+    /// Matches what earlier checks left over, once per check and not for every part.
+    private func matchLeftovers(
+        connection: RunConnection,
+        run: RunToken,
+        rescan: inout ScheduledRescan
+    ) async throws {
+        guard !rescan.hasMatchedLeftovers else {
+            return
+        }
+        _ = try await matchAcrossLibrary(connection: connection, run: run, rescan: &rescan)
+        rescan.hasMatchedLeftovers = true
     }
 
     /// The folders that the active index job will index when it starts or is

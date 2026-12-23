@@ -265,9 +265,12 @@ extension MediaItem {
     /// stands for the photo it remembers again.
     func markedMissing() throws -> MediaItem {
         var restored = metadata
+        var kind = kind
         if let replacedPhoto {
-            // The other details are those of the replacement.
-            switch metadata {
+            // The other details are those of the replacement, which may have been
+            // unreadable.
+            kind = EntryClassifier.mediaKind(forFileName: displayName)
+            switch kind {
             case .photo: restored = .photo(try PhotoMetadata(captureDate: replacedPhoto.captureDate))
             case .video: restored = .video(try VideoMetadata(captureDate: replacedPhoto.captureDate))
             case .unsupported: break

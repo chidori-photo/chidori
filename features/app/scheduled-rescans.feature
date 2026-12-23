@@ -123,6 +123,14 @@ Feature: Scheduled rescans
     Then the check ends and says that the volume is unavailable
 
   @ui
+  Scenario: Moved photos that a check recognizes at its start are shown at once
+    Given a moved photo that an earlier check didn't get to compare
+    And I selected the photo in its new folder
+    When all folders are checked for changes
+    Then the photo is still selected and has its earlier color label
+    And I can label it while the check goes on
+
+  @ui
   Scenario: What a check found doesn't hold up the folder I open
     Given a check that has already found changes
     When I open a folder

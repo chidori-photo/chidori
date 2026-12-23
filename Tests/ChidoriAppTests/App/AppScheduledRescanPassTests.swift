@@ -912,3 +912,55 @@ func labelForAPhotoThatMovedMeanwhileIsRefusedAndTheWindowCatchesUp(open: String
     #expect(names == (open == "Library/A" ? [] : ["a.jpg", "other.jpg"]))
     #expect(library.model.folderContents?.snapshot.itemIDs.contains(original.id) == (open == "Library/B"))
 }
+
+/// An earlier check was interrupted before it compared the moved photo, so the next
+/// one recognizes it first. Then it hashes for a long time.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func whatACheckMatchedAtItsStartIsShownWhileItGoesOn() async throws {
+    let hasher = BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [3])
+    let library = try await RescanLibrary(
+        listing: [
+            "Library/A": [rescanEntry("a.jpg")],
+            "Library/B": [rescanEntry("other.jpg", size: 200)],
+        ],
+        indexed: ["Library/A", "Library/B"],
+        hasher: hasher
+    )
+    defer {
+        hasher.openAll()
+        library.remove()
+    }
+    let model = library.model
+    #expect(await model.rescanIndexedFolders())
+    let folderA = try library.folder("Library/A")
+    let folderB = try library.folder("Library/B")
+    let original = try #require(try library.environment.catalogStore.mediaItems(inFolder: folderA.id).first)
+    library.setFiles([], in: "Library/A")
+    library.fileSystem.setListing(
+        [rescanEntry("a.jpg"), rescanEntry("other.jpg", size: 200)],
+        at: library.absolute("Library/B")
+    )
+    await model.selectFolder(folderB.id)
+    let new = try #require(model.folderContents?.items.first { $0.displayName == "a.jpg" })
+    #expect(new.id != original.id)
+    let writer = try #require(library.environment.catalogStore as? any CatalogWriter)
+    try writer.upsertMediaItems([MediaItemDraft(
+        volumeID: new.volumeID, folderID: new.folderID, kind: new.kind, path: new.path,
+        metadata: new.metadata, fileSize: new.fileSize, modifiedAt: new.modifiedAt,
+        dateAdded: new.dateAdded, contentFingerprint: try rescanFingerprint(), isProvisional: true
+    )])
+    model.selectItem(new.id)
+
+    let check = Task { await model.rescanIndexedFolders() }
+    await waitUntil { hasher.isBlocked(on: 3) }
+    await waitUntil { model.selectedItem?.id == original.id }
+    #expect(model.isScheduledRescanning)
+    await model.setSelectedItemLabel(.red)
+    #expect(model.labelError == nil)
+    #expect(try library.environment.catalogStore.mediaItems(ids: [original.id]).map(\.colorLabel) == [.red])
+
+    hasher.openAll()
+    #expect(await check.value)
+    #expect(model.selectedItem?.colorLabel == .red)
+}
