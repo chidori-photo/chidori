@@ -86,6 +86,15 @@ extension FakeCatalog {
         nextMediaItemID = nextID
     }
 
+    func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool {
+        guard let existing = storedMediaItems[item.id], existing.isStillInPlace(item),
+              existing.contentFingerprint == nil else {
+            return false
+        }
+        storedMediaItems[item.id] = try existing.withFingerprint(fingerprint)
+        return true
+    }
+
     func markMediaItemsMissing(ids: [Int64]) throws {
         var updatedItems = storedMediaItems
         for id in ids {
@@ -229,27 +238,31 @@ extension FakeCatalog: MediaTestSeeding {
         }) else {
             throw CatalogError.storageFailure
         }
-        storedMediaItems[existing.id] = try MediaItem(
-            id: existing.id,
-            volumeID: existing.volumeID,
-            folderID: existing.folderID,
-            kind: existing.kind,
-            path: existing.path,
-            metadata: existing.metadata,
-            fileSize: existing.fileSize,
-            modifiedAt: existing.modifiedAt,
-            dateAdded: existing.dateAdded,
-            contentFingerprint: fingerprint,
-            isMissing: existing.isMissing,
-            isProvisional: existing.isProvisional,
-            colorLabel: existing.colorLabel,
-            hasKeywords: existing.hasKeywords,
-            otherName: existing.otherName
-        )
+        storedMediaItems[existing.id] = try existing.withFingerprint(fingerprint)
     }
 }
 
 extension MediaItem {
+    func withFingerprint(_ fingerprint: ContentFingerprint) throws -> MediaItem {
+        try MediaItem(
+            id: id,
+            volumeID: volumeID,
+            folderID: folderID,
+            kind: kind,
+            path: path,
+            metadata: metadata,
+            fileSize: fileSize,
+            modifiedAt: modifiedAt,
+            dateAdded: dateAdded,
+            contentFingerprint: fingerprint,
+            isMissing: isMissing,
+            isProvisional: isProvisional,
+            colorLabel: colorLabel,
+            hasKeywords: hasKeywords,
+            otherName: otherName
+        )
+    }
+
     /// A missing copy without a second name, because no listing shows it.
     func markedMissing() throws -> MediaItem {
         try MediaItem(

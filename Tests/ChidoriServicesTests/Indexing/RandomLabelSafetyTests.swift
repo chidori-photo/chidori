@@ -53,6 +53,10 @@ private final class RandomLibrary: @unchecked Sendable {
     private var replacementRandom: SplitMix64
     /// The same for what the user does with keywords.
     private var keywordRandom: SplitMix64
+    /// The item that got a label last.
+    private var labeledID: Int64?
+    /// How many photos got a fingerprint right after they were labeled.
+    private(set) var earlyFingerprints = 0
     // The share ignores case, so all paths here are lowercase. `spellings` has the
     // last part of each folder and file as the NAS spells it.
     private var files: [String: File] = [:]
@@ -139,7 +143,9 @@ private final class RandomLibrary: @unchecked Sendable {
         case 12: finishCopying()
         case 13: remove()
         case 14: renameFolder()
-        case 15...17: label()
+        case 15...17:
+            label()
+            if Int.random(in: 0..<4, using: &random) > 0 { try await readFingerprintOfLabeledItem() }
         case 18: try await rescanFolder(.folderOpen)
         case 19: try await rescanFolder(.scheduled)
         case 20...24: try await rescan(limit: 50_000, interrupted: false)
@@ -417,6 +423,7 @@ private final class RandomLibrary: @unchecked Sendable {
             if let label {
                 change(Wish(content: seen.content, mark: .label(label)), by: 1)
             }
+            if label != nil { labeledID = id }
             known[id] = known[id]?.withColorLabel(label)
             window[id] = shown.withColorLabel(label)
             look()
@@ -515,6 +522,21 @@ private final class RandomLibrary: @unchecked Sendable {
         await watch(interrupted: false) { [library] in
             _ = try await library.indexer.rescanFolder(folder.id, policy: policy)
         }
+    }
+
+    /// What the app does after a label. The photo can be replaced meanwhile.
+    private func readFingerprintOfLabeledItem() async throws {
+        guard let id = labeledID else { return }
+        func hasFingerprint() throws -> Bool {
+            try library.catalog.database.mediaItems(ids: [id]).first?.contentFingerprint != nil
+        }
+        let hadOne = try hasFingerprint()
+        steps.append("read the fingerprint of item \(id)")
+        await watch(interrupted: false) { [library] in
+            await library.indexer.readFingerprints(ofItems: [id])
+            await library.indexer.waitForFingerprints()
+        }
+        if try !hadOne && hasFingerprint() { earlyFingerprints += 1 }
     }
 
     private func rescan(limit: Int, interrupted: Bool) async throws {
@@ -696,7 +718,8 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
     func total(_ count: KeyPath<RandomLibrary, Int>) -> Int { results.reduce(0) { $0 + $1[keyPath: count] } }
     print("Followed \(total(\.moves)) moves, kept \(total(\.departures)) labels with replaced photos,",
           "refused \(total(\.refusals)) labels,",
-          "replaced \(total(\.replacements)) photos of the same size.",
+          "replaced \(total(\.replacements)) photos of the same size,",
+          "read \(total(\.earlyFingerprints)) photos right after labeling them.",
           "Keywords: \(total(\.keywordMoves)) moves, \(total(\.keywordDepartures)) kept with replaced photos,",
           "\(total(\.keywordRefusals)) refused, \(total(\.combinations)) combined,",
           "\(total(\.refusedMatches)) matches refused")
@@ -710,4 +733,5 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
     #expect(total(\.keywordRefusals) > 20)
     #expect(total(\.combinations) > 10)
     #expect(total(\.refusedMatches) > 10)
+    #expect(total(\.earlyFingerprints) > 10)
 }

@@ -1,9 +1,5 @@
 import ChidoriDomain
 
-/// Ends a scheduled pass that used up its hashing allowance. It is a control
-/// error, caught before a folder is marked checked or saved as a failure.
-private struct RescanHashingLimitReached: Error {}
-
 /// Folder rescanning and external-change reconciliation for `CatalogIndexer`.
 extension CatalogIndexer {
     /// Rescans one indexed folder for external additions, changes, restores,
@@ -135,6 +131,8 @@ extension CatalogIndexer {
     /// for a queued or paused index job are left to it. While an index job
     /// runs, this throws `CatalogError.indexJobAlreadyActive`.
     ///
+    /// Labeled photos get their fingerprints first (`fingerprintLabeledItems`).
+    ///
     /// Whole-library matching (`matchAcrossLibrary`) runs at the start, for what
     /// earlier rescans left over, and once everything else is done.
     ///
@@ -173,6 +171,9 @@ extension CatalogIndexer {
         do {
             // If only the matching at the end was interrupted, do just that.
             if !rescan.hasReachedLimit {
+                try await fingerprintLabeledItems(
+                    in: known, connection: connection, run: run, rescan: &rescan
+                )
                 let returned = try await findAgain(
                     missing, connection: connection, run: run, rescan: &rescan
                 )
@@ -509,11 +510,10 @@ extension CatalogIndexer {
                 if readsFingerprint {
                     // The allowance is checked before another attempt, so a
                     // folder whose last needed file is the 50,000th completes.
-                    guard rescan.hashAttempts < rescan.hashingLimit else {
+                    if rescan.hashAttempts >= rescan.hashingLimit {
                         try saveDrafts()
-                        throw RescanHashingLimitReached()
                     }
-                    rescan.countHashAttempt()
+                    try rescan.countHashAttempt()
                 }
                 let reading = try await read(
                     disk,
