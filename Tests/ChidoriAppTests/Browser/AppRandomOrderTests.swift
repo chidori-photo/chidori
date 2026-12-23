@@ -927,6 +927,35 @@ private func startHeld(
     #expect(model.folderContents?.loadedItems[labeled]?.colorLabel == .purple)
 }
 
+/// The photo was read again and isn't in the folder anymore, but the order that
+/// leaves it out is still on its way.
+@MainActor
+@Test func labelForAPhotoThatLeftTheFolderSaysThatItMoved() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let model = browser.model
+    let photo = try #require(browser.shown.last)
+    model.loadItemsIfNeeded(ids: [photo])
+    model.selectItem(photo)
+    await waitUntil { model.selectedItem != nil }
+    try browser.move(photo, to: browser.other)
+    browser.catalog.hold(refreshes: true)
+    let refresh = Task { await model.refreshLibrary() }
+    await waitUntil { model.selectedItem == nil }
+    #expect(model.selectedItemID == photo)
+
+    let labeling = Task { await model.setSelectedItemLabel(.red) }
+    await waitUntil { model.isUpdatingLabel || model.labelError != nil }
+    browser.catalog.release()
+    await labeling.value
+    await refresh.value
+
+    #expect(model.labelError == .itemMoved)
+    #expect(try browser.item(photo).colorLabel == nil)
+    #expect(!browser.shown.contains(photo))
+    #expect(model.selectedItemID == nil)
+}
+
 @MainActor
 @Test func changesFoundWhileThePageIsReadAreShown() async throws {
     let browser = try await ShuffledBrowser()

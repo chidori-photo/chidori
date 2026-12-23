@@ -341,6 +341,55 @@ private func refreshDoesNotScrollBackToTheSelection(_ refresh: Refresh) async th
     #expect(folder.model.thumbnailStates == thumbnails)
 }
 
+/// The refresh after the refused label only reads the first page, where the photo
+/// isn't.
+@MainActor
+@Test func labelIsSetRightAfterOneThatWasRefused() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let selected = try await folder.scrollAndSelect("f.jpg")
+    folder.fileSystem.setListing(
+        names.map { file($0, modifiedAt: $0 == "f.jpg" ? 2_000 : 1_000) },
+        at: photosPath
+    )
+    _ = try await folder.environment.indexer.rescanFolder(folder.photos.id, policy: .folderOpen)
+    func savedLabel() throws -> Label? {
+        try folder.environment.catalogStore.mediaItems(ids: [selected.id]).first?.colorLabel
+    }
+
+    await folder.model.setSelectedItemLabel(.red)
+    #expect(folder.model.labelError == .itemMoved)
+    #expect(try savedLabel() == nil)
+    // The label is for what the window shows, so it has to show the new file first.
+    #expect(folder.model.selectedItem?.modifiedAt == 2_000)
+
+    await folder.model.setSelectedItemLabel(.red)
+    #expect(folder.model.labelError == nil)
+    #expect(try savedLabel() == .red)
+}
+
+/// The photo is beyond the first page, and no cell has asked for it yet.
+@MainActor
+@Test func labelForAPhotoThatWasNeverLoadedReloadsTheFolder() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let last = try #require(folder.model.folderContents?.snapshot.itemIDs.last)
+    folder.fileSystem.setListing((names + ["g.jpg"]).map { file($0) }, at: photosPath)
+    _ = try await folder.environment.indexer.rescanFolder(folder.photos.id, policy: .folderOpen)
+    folder.model.selectItem(last)
+    #expect(folder.model.selectedItem == nil)
+
+    await folder.model.setSelectedItemLabel(.red)
+    #expect(folder.model.labelError == .itemMoved)
+    #expect(try folder.environment.catalogStore.mediaItems(ids: [last]).map(\.colorLabel) == [nil])
+    #expect(folder.model.folderContents?.snapshot.itemIDs.count == names.count + 1)
+    #expect(folder.model.selectedItem?.displayName == "f.jpg")
+
+    await folder.model.setSelectedItemLabel(.red)
+    #expect(folder.model.labelError == nil)
+    #expect(folder.model.selectedItem?.colorLabel == .red)
+}
+
 /// Starts a refresh and returns once it has read the first page, but before it
 /// shows it. The refresh goes on when the test releases the gate.
 @MainActor

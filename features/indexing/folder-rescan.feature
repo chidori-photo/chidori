@@ -206,6 +206,12 @@ Feature: Folder rescan for external changes
     Then the label follows the first photo
 
   @services
+  Scenario: A photo that is gone is still a photo after an unreadable replacement
+    Given a labeled photo or video that is replaced by a file that can't be read yet
+    When that file disappears too
+    Then the missing item has the kind and capture date of the earlier photo or video
+
+  @services
   Scenario: A label I set for a photo that has moved since is refused
     Given a labeled photo in my inbox that was moved to another folder and replaced under the same name
     And a rescan that recognized it, which the window doesn't show yet

@@ -54,6 +54,21 @@ Feature: Folder and media item color labels
     Then no label changes
     And I read that the photo has moved or changed and that I have to label it again
     And the window shows the folder as it is now
+    When I label the photo that is selected then
+    Then it gets the label at once
+
+  @ui
+  Scenario Outline: Labeling a selected photo whose details aren't there
+    Given a selected photo that <reason>
+    When I label it
+    Then no label changes
+    And I read that the photo has moved or changed and that I have to label it again
+    And the window shows the folder as it is now
+
+    Examples:
+      | reason                                                     |
+      | the window hasn't loaded yet                               |
+      | left the folder while its random order is brought up to date |
 
   @ui
   Scenario: Clearing a label removes it everywhere
