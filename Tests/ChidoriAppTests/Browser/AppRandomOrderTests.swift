@@ -957,6 +957,71 @@ private func startHeld(
 }
 
 @MainActor
+@Test func photoThatMovedToASubfolderCanBeLabeledRightAfterTheRefusal() async throws {
+    let browser = try await ShuffledBrowser(settings: withSubfolders)
+    defer { browser.remove() }
+    let model = browser.model
+    let photo = try #require(browser.ids(in: browser.trip).first)
+    model.selectItem(photo)
+    model.loadItemsIfNeeded(ids: [photo])
+    await waitUntil { model.selectedItem != nil }
+    try browser.move(photo, to: browser.day)
+
+    await model.setSelectedItemLabel(.red)
+    #expect(model.labelError == .itemMoved)
+    #expect(model.selectedItem?.folderID == browser.day.id)
+    await model.setSelectedItemLabel(.red)
+    #expect(try browser.item(photo).colorLabel == .red)
+}
+
+/// I see the photo that replaced a labeled one. Then the labeled one is recognized
+/// in the subfolder, and the selected item follows it there.
+@MainActor
+@Test func labelAfterARefusedOneNeverGoesToThePhotoFromBefore() async throws {
+    let browser = try await ShuffledBrowser(settings: withSubfolders)
+    defer { browser.remove() }
+    let model = browser.model
+    let selected = try #require(browser.ids(in: browser.trip).first)
+    let writer = try #require(browser.store.base as? any CatalogWriter)
+    let name = try browser.item(selected).displayName
+    func save(_ number: Int64, in folder: Folder, isProvisional: Bool = false) throws {
+        try writer.upsertMediaItems([MediaItemDraft(
+            volumeID: folder.volumeID, folderID: folder.id, kind: .photo,
+            path: try RelativePath("\(folder.path.displayPath)/\(name)"),
+            metadata: .photo(try PhotoMetadata(captureDate: number)),
+            fileSize: number, modifiedAt: number * 1_000, dateAdded: 1,
+            contentFingerprint: try ContentFingerprint(
+                fileSize: number, sha256: String(repeating: "a", count: 64)),
+            isProvisional: isProvisional)])
+    }
+    try save(1, in: browser.trip)
+    _ = try writer.setMediaItemColorLabels([browser.item(selected)], label: .red)
+    try save(2, in: browser.trip)
+    await model.refreshLibrary()
+    model.selectItem(selected)
+    model.loadItemsIfNeeded(ids: [selected])
+    await waitUntil { model.selectedItem?.fileSize == 2 }
+    try save(1, in: browser.day, isProvisional: true)
+    let new = try #require(browser.ids(in: browser.day).first { try browser.item($0).displayName == name })
+    #expect(try writer.swapReplacedMediaItems(oldItemID: selected, provisionalItemID: new))
+
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.labelError == .itemMoved)
+    #expect(browser.shown.contains(selected))
+    await model.setSelectedItemLabel(.blue)
+    #expect(try browser.item(selected).colorLabel == .red)
+    #expect(try browser.item(new).colorLabel == nil)
+
+    // The photo I saw has another item now.
+    model.selectItem(new)
+    model.loadItemsIfNeeded(ids: [new])
+    await waitUntil { model.selectedItem != nil }
+    await model.setSelectedItemLabel(.blue)
+    #expect(try browser.item(new).colorLabel == .blue)
+    #expect(try browser.item(selected).colorLabel == .red)
+}
+
+@MainActor
 @Test func changesFoundWhileThePageIsReadAreShown() async throws {
     let browser = try await ShuffledBrowser()
     defer { browser.remove() }

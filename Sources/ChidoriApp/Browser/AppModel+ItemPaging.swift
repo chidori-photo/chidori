@@ -156,6 +156,20 @@ extension AppModel {
         }
     }
 
+    /// Reads the selected item now and returns once it is shown, while
+    /// `loadItemsIfNeeded` doesn't wait.
+    func readSelectedItem(using environment: AppEnvironment) async {
+        guard let selectedItemID else {
+            return
+        }
+        let service = environment.getMediaItems
+        let read = try? await Task.detached(priority: .userInitiated) {
+            try service.execute(ids: [selectedItemID])
+        }.value
+        // Without an answer, the old details stay, and the next label is refused too.
+        showReadItems(read ?? [])
+    }
+
     /// Whether an item should be read and no read of it is running. One that
     /// can't be read isn't tried again until the folder is refreshed.
     private func canRequest(_ id: Int64, in contents: OpenFolderContents) -> Bool {
