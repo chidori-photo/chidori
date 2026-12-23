@@ -37,6 +37,9 @@ struct GridMenuItems: View {
             SelectionMenuItems.ifForPhotos { model.toggleLoupeZoom() }
         }
         .keyboardShortcut("z", modifiers: [])
+        Toggle("Enlarge Small Photos", isOn: Binding(
+            get: { model.enlargesSmallPhotos }, set: { model.enlargesSmallPhotos = $0 }
+        ))
         Divider()
         Menu("Sort By") {
             FolderSortMenuItems(model: model)

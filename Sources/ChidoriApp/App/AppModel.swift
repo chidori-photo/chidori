@@ -155,6 +155,14 @@ public final class AppModel {
     var gridScrollRestore: BrowserScrollRestore?
     /// Set while the active photo is shown large in place of the grid.
     var loupe: LoupeState?
+    /// Whether Loupe view enlarges photos that are smaller than the view. It does unless
+    /// the user turns that off, as Fit does in Lightroom Classic and Apple Photos.
+    var enlargesSmallPhotos: Bool {
+        didSet {
+            loupeDefaults?.set(enlargesSmallPhotos, forKey: Self.enlargesSmallPhotosKey)
+        }
+    }
+    private static let enlargesSmallPhotosKey = "enlargesSmallPhotos"
     var filmstripScrollRestore: BrowserScrollRestore?
 
     // Observable state and dependencies are internal so the focused AppModel
@@ -176,6 +184,8 @@ public final class AppModel {
     @ObservationIgnored let shuffleSettingsStore: ShuffleSettingsStore
     /// How long a random order may take before its progress is shown.
     let shuffleProgressDelay: Duration
+    /// Where `enlargesSmallPhotos` is saved, or nil to keep it in memory.
+    @ObservationIgnored let loupeDefaults: UserDefaults?
     @ObservationIgnored let browserStateStore: BrowserStateStore
     @ObservationIgnored let browserStateWriter: BrowserStateWriter
     @ObservationIgnored let browserStateSaveDelay: Duration
@@ -274,6 +284,7 @@ public final class AppModel {
             thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore(),
             sortPreferenceStore: FolderSortPreferenceStore(),
             shuffleSettingsStore: ShuffleSettingsStore(defaults: .standard),
+            loupeDefaults: .standard,
             browserStateStore: BrowserStateStore(),
             catalogBackupSettings: UserDefaultsCatalogBackupSettingsStore()
         )
@@ -305,6 +316,7 @@ public final class AppModel {
         sortPreferenceStore: FolderSortPreferenceStore = .ephemeral(),
         shuffleSettingsStore: ShuffleSettingsStore = .ephemeral(),
         shuffleProgressDelay: Duration = .milliseconds(500),
+        loupeDefaults: UserDefaults? = nil,
         browserStateStore: BrowserStateStore? = nil,
         browserStateSaveDelay: Duration = .milliseconds(350),
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
@@ -332,6 +344,9 @@ public final class AppModel {
         self.shuffleProgressDelay = shuffleProgressDelay
         self.shuffleSettings = shuffleSettingsStore.loadSettings()
         self.shufflePresets = shuffleSettingsStore.loadPresets()
+        self.loupeDefaults = loupeDefaults
+        // Not `bool(forKey:)`, which is false for a setting that was never saved.
+        self.enlargesSmallPhotos = loupeDefaults?.object(forKey: Self.enlargesSmallPhotosKey) as? Bool ?? true
         let resolvedBrowserStateStore = browserStateStore ?? BrowserStateStore.ephemeral()
         self.browserStateStore = resolvedBrowserStateStore
         self.browserStateWriter = BrowserStateWriter(store: resolvedBrowserStateStore)
