@@ -9,8 +9,8 @@
 /// yet; an empty file never is, because it can't be told from other empty ones.
 ///
 /// A draft says only what is on the NAS. It carries nothing that the user can
-/// change or that follows from it, such as a color label or a replaced photo
-/// (`MediaItem.replacedPhoto(after:)`): the draft may be older than the change.
+/// change, such as a color label: the draft may be older than the change. So the
+/// catalog decides which item the file belongs to (`KnownFile.owner`).
 /// Like `MediaItem`, invalid ID, size or kind/metadata combinations cannot be
 /// represented.
 public struct MediaItemDraft: Hashable, Sendable {

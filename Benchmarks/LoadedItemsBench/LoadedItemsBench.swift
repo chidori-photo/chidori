@@ -43,7 +43,6 @@ struct MadeUpCatalog: CatalogStore {
         )
     }
 
-    func mediaItemSwaps() -> MediaItemSwaps { MediaItemSwaps() }
     func rootFolder() throws -> RootFolder? { nil }
     func volume(matching identity: VolumeIdentity) throws -> Volume? { nil }
     func volume(id: Int64) throws -> Volume? { nil }
@@ -99,7 +98,6 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
     func mediaItemIDs(inFolder folderID: Int64, sortedBy order: StoredSortOrder) throws -> [Int64] {
         Array(1...last)
     }
-    func mediaItemSwaps() -> MediaItemSwaps { MediaItemSwaps() }
     func rootFolder() throws -> RootFolder? { nil }
     func volume(matching identity: VolumeIdentity) throws -> Volume? { nil }
     func volume(id: Int64) throws -> Volume? { nil }

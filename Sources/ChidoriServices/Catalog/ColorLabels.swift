@@ -19,21 +19,10 @@ public struct UnseenMediaItems: Sendable {
     let ids: Set<Int64>
     let contents: FolderContents
 
-    /// - Parameter contents: What the window shows, with the number of the last swap
-    ///   from before it was read. Its items don't matter.
+    /// - Parameter contents: What the window shows. Its items don't matter.
     public init(ids: Set<Int64>, in contents: FolderContents) {
         self.ids = ids
         self.contents = contents
-    }
-}
-
-/// Some unseen items replaced a labeled photo under the same name. Their label is
-/// meant for that photo, so a new one would erase it, and nobody has looked at them.
-public struct UnseenItemsReplacedLabeledPhotos: Error, Equatable, Sendable {
-    public let itemIDs: Set<Int64>
-
-    public init(itemIDs: Set<Int64>) {
-        self.itemIDs = itemIDs
     }
 }
 
@@ -51,8 +40,7 @@ public struct SetMediaItemColorLabels: Sendable {
     ///
     /// `shown` are the items as the window shows them. If one has moved since,
     /// this throws `CatalogError.mediaItemMoved`. It does the same for an unseen item
-    /// that has left the view or stands for another photo since the view was read.
-    /// - Throws: Also `UnseenItemsReplacedLabeledPhotos`.
+    /// that has left the view.
     public func execute(
         _ shown: [MediaItem], unseen: UnseenMediaItems? = nil, label: Label?
     ) throws -> [MediaItem] {
@@ -61,22 +49,18 @@ public struct SetMediaItemColorLabels: Sendable {
 
     /// Reads the items as they are now. The writer compares them once more, so
     /// whatever changes after this is noticed there.
+    ///
+    /// An ID is enough to know what the user meant. When matching gives a missing item
+    /// a new place, it is still the same photo, and the new item it replaces is gone
+    /// from the catalog.
     private func read(_ unseen: UnseenMediaItems) throws -> [MediaItem] {
         let contents = unseen.contents
         let items = try GetMediaItems(store: store).execute(ids: Array(unseen.ids))
-        // Asked only now, so that it has every swap that the items already show.
-        let swapped = store.mediaItemSwaps().partners(after: contents.swapNumber)
-        for item in items
-        where swapped[item.id] != nil
-            || !contents.snapshot.population.includes(item, openFolder: contents.folder) {
+        for item in items where !contents.snapshot.population.includes(item, openFolder: contents.folder) {
             throw CatalogError.mediaItemMoved(item.id)
         }
         if items.count < unseen.ids.count, let gone = unseen.ids.subtracting(items.map(\.id)).first {
             throw CatalogError.mediaItemNotFound(gone)
-        }
-        let replacements = items.filter { $0.replacedPhoto != nil }
-        guard replacements.isEmpty else {
-            throw UnseenItemsReplacedLabeledPhotos(itemIDs: Set(replacements.map(\.id)))
         }
         return items
     }

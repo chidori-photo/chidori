@@ -34,12 +34,13 @@ extension FakeCatalog {
             let owner = KnownFile.owner(
                 ofFileWithSize: draft.fileSize,
                 modifiedAt: draft.modifiedAt,
+                fingerprint: draft.contentFingerprint,
                 among: samePath.map { KnownFile($0) }
             )
+            if let present = samePath.first(where: { !$0.isMissing }), present.id != owner?.itemID {
+                updatedItems[present.id] = present.colorLabel == nil ? nil : try present.markedMissing()
+            }
             if let owner, let existing = updatedItems[owner.itemID] {
-                if existing.isMissing, let replaced = samePath.first(where: { !$0.isMissing }) {
-                    updatedItems[replaced.id] = try replaced.markedMissing()
-                }
                 let fingerprint: ContentFingerprint?
                 if owner.isSameFile(size: draft.fileSize, modifiedAt: draft.modifiedAt) {
                     fingerprint = draft.contentFingerprint ?? existing.contentFingerprint
@@ -59,8 +60,7 @@ extension FakeCatalog {
                     contentFingerprint: fingerprint,
                     isProvisional: draft.isProvisional,
                     colorLabel: existing.colorLabel,
-                    otherName: draft.otherName,
-                    replacedPhoto: existing.replacedPhoto(after: draft)
+                    otherName: draft.otherName
                 )
             } else {
                 let item = try MediaItem(
@@ -134,30 +134,6 @@ extension FakeCatalog {
         return results
     }
 
-    func mediaItemSwaps() -> MediaItemSwaps { swaps }
-
-    func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws -> Bool {
-        guard let old = storedMediaItems[oldItemID] else {
-            throw CatalogError.mediaItemNotFound(oldItemID)
-        }
-        guard let provisional = storedMediaItems[provisionalItemID] else {
-            throw CatalogError.mediaItemNotFound(provisionalItemID)
-        }
-        guard provisional.isProvisional, !provisional.isMissing else {
-            throw CatalogError.invalidMediaItem
-        }
-        guard old.canSwapPlaces(with: provisional) else {
-            return false
-        }
-        storedMediaItems[old.id] = try old.withFile(
-            of: provisional, label: old.colorLabel, replacedPhoto: nil, isProvisional: false)
-        storedMediaItems[provisional.id] = try provisional.withFile(
-            of: old, label: provisional.labelAfterSwap, replacedPhoto: provisional.replacedPhoto,
-            isProvisional: true)
-        swaps.begin(oldItemID: old.id, provisionalItemID: provisional.id)
-        swaps.end(isSaved: true)
-        return true
-    }
 
     private func applyAdoption(
         _ item: MediaItem,
@@ -223,9 +199,7 @@ extension FakeCatalog {
         }
         let adopted = try existing.withFile(
             of: item,
-            label: existing.colorLabel ?? provisional?.colorLabel,
-            replacedPhoto: existing.colorLabel == nil ? provisional?.replacedPhoto : nil,
-            isProvisional: false
+            label: existing.colorLabel ?? provisional?.colorLabel
         )
         items[item.id] = adopted
         return adopted
@@ -257,39 +231,25 @@ extension FakeCatalog: MediaTestSeeding {
             isMissing: existing.isMissing,
             isProvisional: existing.isProvisional,
             colorLabel: existing.colorLabel,
-            otherName: existing.otherName,
-            replacedPhoto: existing.replacedPhoto
+            otherName: existing.otherName
         )
     }
 }
 
 extension MediaItem {
-    /// A missing copy without a second name, because no listing shows it. It
-    /// stands for the photo it remembers again.
+    /// A missing copy without a second name, because no listing shows it.
     func markedMissing() throws -> MediaItem {
-        var restored = metadata
-        var kind = kind
-        if let replacedPhoto {
-            // The other details are those of the replacement, which may have been
-            // unreadable.
-            kind = EntryClassifier.mediaKind(forFileName: displayName)
-            switch kind {
-            case .photo: restored = .photo(try PhotoMetadata(captureDate: replacedPhoto.captureDate))
-            case .video: restored = .video(try VideoMetadata(captureDate: replacedPhoto.captureDate))
-            case .unsupported: break
-            }
-        }
-        return try MediaItem(
+        try MediaItem(
             id: id,
             volumeID: volumeID,
             folderID: folderID,
             kind: kind,
             path: path,
-            metadata: restored,
-            fileSize: replacedPhoto?.fingerprint.fileSize ?? fileSize,
-            modifiedAt: replacedPhoto?.modifiedAt ?? modifiedAt,
+            metadata: metadata,
+            fileSize: fileSize,
+            modifiedAt: modifiedAt,
             dateAdded: dateAdded,
-            contentFingerprint: replacedPhoto?.fingerprint ?? contentFingerprint,
+            contentFingerprint: contentFingerprint,
             isMissing: true,
             isProvisional: isProvisional,
             colorLabel: colorLabel
@@ -297,12 +257,7 @@ extension MediaItem {
     }
 
     /// This item, present with the path and file of another one.
-    func withFile(
-        of item: MediaItem,
-        label: Label?,
-        replacedPhoto: ReplacedPhoto?,
-        isProvisional: Bool
-    ) throws -> MediaItem {
+    func withFile(of item: MediaItem, label: Label?) throws -> MediaItem {
         try MediaItem(
             id: id,
             volumeID: item.volumeID,
@@ -314,10 +269,8 @@ extension MediaItem {
             modifiedAt: item.modifiedAt,
             dateAdded: dateAdded,
             contentFingerprint: item.contentFingerprint,
-            isProvisional: isProvisional,
             colorLabel: label,
-            otherName: item.otherName,
-            replacedPhoto: replacedPhoto
+            otherName: item.otherName
         )
     }
 
@@ -336,8 +289,7 @@ extension MediaItem {
             isMissing: isMissing,
             isProvisional: isProvisional,
             colorLabel: colorLabel,
-            otherName: otherName,
-            replacedPhoto: replacedPhoto
+            otherName: otherName
         )
     }
 }

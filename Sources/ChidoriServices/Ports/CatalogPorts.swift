@@ -3,9 +3,6 @@ import ChidoriDomain
 /// Read port for the catalog. Adapters implement this behind the service layer;
 /// GRDB and other foreign types stay inside `ChidoriPersistence`.
 public protocol CatalogStore: Sendable {
-    /// The items that matching swapped since the catalog was opened. Kept in memory,
-    /// so asking never waits for the database.
-    func mediaItemSwaps() -> MediaItemSwaps
     /// Returns the catalog's single root folder, or nil before one is added.
     func rootFolder() throws -> RootFolder?
     /// Returns the volume matching a normalized identity, if tracked.
@@ -72,9 +69,6 @@ public protocol CatalogStore: Sendable {
     func mediaItems(fileSize: Int64) throws -> [MediaItem]
     /// Returns all provisional items across the library, for move matching.
     func provisionalMediaItems() throws -> [MediaItem]
-    /// Returns present items that remember an earlier fingerprint, for
-    /// following replaced photos.
-    func mediaItems(withReplacedFingerprint fingerprint: ContentFingerprint) throws -> [MediaItem]
 }
 
 public extension CatalogStore {
@@ -129,13 +123,6 @@ public extension CatalogStore {
         try folders()
             .flatMap { try mediaItems(inFolder: $0.id) }
             .filter(\.isProvisional)
-            .sorted { $0.id < $1.id }
-    }
-
-    func mediaItems(withReplacedFingerprint fingerprint: ContentFingerprint) throws -> [MediaItem] {
-        try folders()
-            .flatMap { try mediaItems(inFolder: $0.id) }
-            .filter { $0.replacedPhoto?.fingerprint == fingerprint }
             .sorted { $0.id < $1.id }
     }
 
@@ -371,11 +358,11 @@ public protocol CatalogWriter: Sendable {
     func addSubfolders(_ listed: [ListedSubfolder], to folderID: Int64) throws -> FolderWithSubfolders
     /// Upserts a batch of indexed media item drafts, preserving identity on known
     /// paths, which take over the draft's spelling. `KnownFile.owner` decides
-    /// which item a file belongs to: a missing item comes back only for the same
-    /// file, and then the present item that took its place becomes missing. One
-    /// batch must not spell the same path in two ways. Color labels stay, and the
-    /// catalog decides itself which replaced photo a labeled item remembers
-    /// (`MediaItem.replacedPhoto(after:)`).
+    /// which item a file belongs to, from the labels in the catalog: a missing item
+    /// comes back only for the same file, and a labeled one never takes over
+    /// another photo. A present item that loses its place becomes missing if it has
+    /// a label, and is removed otherwise. One batch must not spell the same path in
+    /// two ways. Color labels stay.
     func upsertMediaItems(_ drafts: [MediaItemDraft]) throws
     /// Marks existing items missing in one transaction and forgets their second
     /// names; unknown IDs fail.
@@ -393,17 +380,6 @@ public protocol CatalogWriter: Sendable {
         markingMissingIDs: [Int64],
         adoptions: [RenameMoveAdoption]
     ) throws -> [MediaItem]
-    /// Swaps a labeled present item with a provisional item in one transaction
-    /// when a replacement photo under the same name was matched with the old
-    /// photo's earlier fingerprint. The labeled item takes the provisional
-    /// item's place, keeping its ID, label and date added. The provisional
-    /// item takes the replacement's place and stays provisional. A label it has
-    /// for the old photo stays with the old photo (`MediaItem.labelAfterSwap`).
-    ///
-    /// Returns false without changing anything if the two don't fit
-    /// (`MediaItem.canSwapPlaces(with:)`), for example because the user changed a
-    /// label after the caller found the match.
-    func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws -> Bool
     /// Transitions a folder to `stale` through the legal state table.
     func markFolderStale(folderID: Int64) throws -> Folder
     /// Sets or clears a folder's color label.

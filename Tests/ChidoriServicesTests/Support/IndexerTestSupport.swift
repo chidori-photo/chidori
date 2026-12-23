@@ -311,7 +311,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     private var afterStoringSeed: (@Sendable () -> Void)?
     private var beforeMatch: (@Sendable () -> Void)?
 
-    /// Runs `action` right before an item takes over or swaps places with a new
+    /// Runs `action` right before an item takes over the place of a new
     /// one. By then the indexer has decided, so this is what the user does at
     /// the last moment.
     func setBeforeMatch(_ action: (@Sendable () -> Void)?) {
@@ -487,14 +487,6 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         )
     }
 
-    func swapReplacedMediaItems(oldItemID: Int64, provisionalItemID: Int64) throws -> Bool {
-        lock.withLock { beforeMatch }?()
-        return try base.swapReplacedMediaItems(
-            oldItemID: oldItemID,
-            provisionalItemID: provisionalItemID
-        )
-    }
-
     func markFolderStale(folderID: Int64) throws -> Folder {
         try base.markFolderStale(folderID: folderID)
     }
@@ -534,7 +526,6 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
         return foldersCalls
     }
 
-    func mediaItemSwaps() -> MediaItemSwaps { base.mediaItemSwaps() }
     func rootFolder() throws -> RootFolder? {
         try base.rootFolder()
     }
@@ -587,9 +578,6 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
         try base.provisionalMediaItems()
     }
 
-    func mediaItems(withReplacedFingerprint fingerprint: ContentFingerprint) throws -> [MediaItem] {
-        try base.mediaItems(withReplacedFingerprint: fingerprint)
-    }
 }
 
 struct TestCatalog {

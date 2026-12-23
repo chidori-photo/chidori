@@ -63,21 +63,14 @@ extension AppModel {
     /// Lets the selection follow a new list of items, for example after a rescan.
     /// Items that are gone leave it, unless another one took their place.
     ///
-    /// With photos of subfolders, an item can also stay in the view and stand for
-    /// another photo now. If its details are loaded, `showReadItems` notices that.
-    /// The others are dropped here, except if both of a pair are selected: then both
-    /// photos still are.
+    /// An item that stays in the view can stand for another photo now, but only if its
+    /// details are loaded did anybody see the first one. `showReadItems` notices that.
     func updateSelection(from oldOrder: [Int64]) {
         guard !selection.isEmpty, let order = folderContents?.snapshot.itemIDs else {
             return
         }
         let before = selection
-        let others = swapsSinceShown.filter { itemID, other in
-            selection.contains(itemID) && !selection.contains(other)
-                && folderContents?.loadedItems[itemID] == nil
-        }
         let gone = selection.follow(from: oldOrder, to: order, replacements: selectionReplacements)
-        selection.remove(Set(others.keys), in: order)
         if selection != before {
             showReadItems([], removing: gone)
             mediaActionRevision += 1

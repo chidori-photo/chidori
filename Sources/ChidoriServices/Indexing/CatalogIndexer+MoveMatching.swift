@@ -1,6 +1,6 @@
 import ChidoriDomain
 
-/// Whole-library matching of provisional items with missing and replaced
+/// Whole-library matching of provisional items with missing
 /// items (decision 0017, section 4; issues #109 and #128).
 extension CatalogIndexer {
     /// Runs one matching round over the whole library.
@@ -8,9 +8,7 @@ extension CatalogIndexer {
     /// Present items that still carry a matching fingerprint are looked up on
     /// the NAS first, so a copy stays a copy and a moved original becomes a
     /// missing candidate. Missing candidates are then paired with provisional
-    /// items one-to-one. A labeled item that remembers a replaced photo swaps
-    /// with a provisional item of the same name when no missing item has that
-    /// photo's fingerprint.
+    /// items one-to-one.
     ///
     /// Without a match, fingerprinted provisional items become ordinary ones.
     /// Nothing is cleared when another provisional item of the same size has
@@ -62,16 +60,8 @@ extension CatalogIndexer {
             for (fingerprint, group) in groups.sorted(by: { $0.key.sha256 < $1.key.sha256 }) {
                 try await giveWay(run)
                 let candidates = missing[fingerprint] ?? []
-                let match = candidates.isEmpty
-                    ? try await swap(
-                        group, withReplaced: fingerprint, connection: connection,
-                        run: run, summary: &summary, rescan: &rescan
-                    )
-                    : try adopt(group, by: candidates, run: run, summary: &summary, rescan: &rescan)
-                if match == .none {
+                if try !adopt(group, by: candidates, run: run, summary: &summary, rescan: &rescan) {
                     unmatched += group
-                } else if case .matched(let id) = match {
-                    unmatched += group.filter { $0.id != id }
                 }
             }
         }
@@ -102,25 +92,18 @@ extension CatalogIndexer {
         try checkCanContinue(run)
     }
 
-    private enum Match: Equatable {
-        case none
-        /// The provisional item with this ID found its photo.
-        case matched(Int64)
-        /// It isn't known yet. The items stay provisional for the next pass.
-        case undecided
-    }
-
-    /// Lets the only missing candidate take over the only new item.
+    /// Lets the only missing candidate take over the only new item. Returns whether
+    /// it did.
     private func adopt(
         _ group: [MediaItem],
         by candidates: [MediaItem],
         run: RunToken,
         summary: inout MoveMatchSummary,
         rescan: inout ScheduledRescan
-    ) throws -> Match {
+    ) throws -> Bool {
         guard group.count == 1, candidates.count == 1,
               let provisional = group.first, let missing = candidates.first else {
-            return .none
+            return false
         }
         let candidate = try MediaItem(
             id: missing.id,
@@ -140,7 +123,7 @@ extension CatalogIndexer {
             adoptions: [RenameMoveAdoption(item: candidate, removeProvisionalID: provisional.id)]
         )
         guard !adopted.isEmpty else {
-            return .none
+            return false
         }
         summary.destinationFolderByProvisionalKey[provisional.path.canonicalKey] = provisional.folderID
         summary.originalFolderByItemID[missing.id] = missing.folderID
@@ -150,53 +133,7 @@ extension CatalogIndexer {
         if try store.folder(id: missing.folderID)?.isMissing == true {
             rescan.changes.hasFolderChanges = true
         }
-        return .matched(provisional.id)
-    }
-
-    /// Lets the only labeled item that remembers this photo swap places with the
-    /// only new item of the same name.
-    ///
-    /// The file in the old place must be known to be another photo: hashed, and
-    /// on the NAS still the one that was hashed. Otherwise the remembered photo
-    /// may be back there, and the new item is only a copy of it.
-    private func swap(
-        _ group: [MediaItem],
-        withReplaced fingerprint: ContentFingerprint,
-        connection: RunConnection,
-        run: RunToken,
-        summary: inout MoveMatchSummary,
-        rescan: inout ScheduledRescan
-    ) async throws -> Match {
-        let replaced = try store.mediaItems(withReplacedFingerprint: fingerprint)
-        guard replaced.count == 1, let old = replaced.first else {
-            return .none
-        }
-        let sameName = group.filter { $0.path.canonicalName == old.path.canonicalName }
-        guard sameName.count == 1, let provisional = sameName.first else {
-            return .none
-        }
-        guard !old.isReplacementUnreadable, old.contentFingerprint != nil else {
-            return .undecided
-        }
-        switch try await probePresentItem(old, connection: connection, run: run) {
-        case .unchanged: break
-        case .changed:
-            rescan.changes.itemFolderIDs.insert(old.folderID)
-            return .undecided
-        case .gone, .unknown: return .undecided
-        }
-        guard try currentWriter(for: run).swapReplacedMediaItems(
-            oldItemID: old.id,
-            provisionalItemID: provisional.id
-        ) else {
-            return .none
-        }
-        summary.destinationFolderByProvisionalKey[provisional.path.canonicalKey] = provisional.folderID
-        summary.originalFolderByItemID[old.id] = old.folderID
-        rescan.changes.itemFolderIDs.formUnion([provisional.folderID, old.folderID])
-        rescan.changes.replacedItemIDs[provisional.id] = old.id
-        rescan.changes.replacedItemIDs[old.id] = provisional.id
-        return .matched(provisional.id)
+        return true
     }
 
     /// Looks up present items that carry one of the fingerprints. A moved photo
@@ -278,31 +215,23 @@ extension CatalogIndexer {
             guard entry.kind == .regularFile else {
                 return .gone
             }
-            let size = entry.fileSize ?? 0
-            let modified = entry.modifiedAt ?? 0
-            if KnownFile(item).isSameFile(size: size, modifiedAt: modified) {
+            if KnownFile(item).isSameFile(size: entry.fileSize ?? 0, modifiedAt: entry.modifiedAt ?? 0) {
                 return .unchanged
             }
-            let resolved = try await resolveMedia(
-                entryName: item.displayName,
-                absolutePath: absolutePath,
-                folder: folder,
-                connection: connection
+            // Another file is there. The catalog may let the item go missing for it.
+            let comparison = try compare([entry], with: folder)
+            guard let listed = comparison.listedFiles.first else {
+                return .unknown
+            }
+            let reading = try await read(
+                listed, in: folder, connection: connection, readsMedia: true, readsFingerprint: true
             )
-            let draft = try MediaItemDraft(
-                volumeID: item.volumeID,
-                folderID: item.folderID,
-                kind: resolved.kind,
-                path: item.path,
-                metadata: resolved.metadata,
-                fileSize: size,
-                modifiedAt: modified,
-                dateAdded: item.dateAdded,
-                contentFingerprint: nil,
-                isProvisional: item.isProvisional,
-                otherName: item.otherName
-            )
-            try currentWriter(for: run).upsertMediaItems([draft])
+            try currentWriter(for: run).upsertMediaItems([draft(
+                for: listed,
+                as: reading,
+                owner: comparison.item(for: listed, fingerprint: reading.fingerprint),
+                in: folder
+            )])
             return .changed
         } catch FileSystemError.unavailable {
             throw IndexingError.volumeDisconnected(folderID: folder.id)
