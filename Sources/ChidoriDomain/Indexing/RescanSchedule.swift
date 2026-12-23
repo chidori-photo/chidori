@@ -1,4 +1,4 @@
-/// Decides when the next check of all indexed folders is due (decision 0017).
+/// Decides which check for changes is due (decision 0017).
 ///
 /// All times are in milliseconds since 1970. One later than now can only come from
 /// a clock that was set back since. It says nothing about how long ago that was, so
@@ -19,38 +19,33 @@ public struct RescanSchedule: Equatable, Sendable {
     public enum Check: Equatable, Sendable {
         case none
         case allFolders
+        /// Only of folders with photos that were indexed after `since` and have no
+        /// fingerprint yet, if there are any.
         case newPhotos(since: Int64)
     }
 
     /// The time saved in the catalog, or nil if no check has finished yet.
     public var lastRescanAt: Int64?
-    /// Whether photos were indexed since then that have no fingerprint yet.
-    public var hasNewPhotos: Bool
     public var lastEnd: LastEnd
 
     private static let day: Int64 = 24 * 60 * 60 * 1_000
 
-    public init(lastRescanAt: Int64?, hasNewPhotos: Bool = false, lastEnd: LastEnd = .finished) {
+    public init(lastRescanAt: Int64?, lastEnd: LastEnd = .finished) {
         self.lastRescanAt = lastRescanAt
-        self.hasNewPhotos = hasNewPhotos
         self.lastEnd = lastEnd
     }
 
     public func dueCheck(at now: Int64) -> Check {
-        isDue(at: now) ? .allFolders : .none // Not implemented yet.
-    }
-
-    public func isDue(at now: Int64) -> Bool {
         switch lastEnd {
         case .cutShort:
-            return true
+            return .allFolders
         case .givenUp(let time):
-            return !Self.isWithinADay(since: time, at: now)
+            return Self.isWithinADay(since: time, at: now) ? .none : .allFolders
         case .finished:
-            guard let lastRescanAt, !hasNewPhotos else {
-                return true
+            guard let lastRescanAt, Self.isWithinADay(since: lastRescanAt, at: now) else {
+                return .allFolders
             }
-            return !Self.isWithinADay(since: lastRescanAt, at: now)
+            return .newPhotos(since: lastRescanAt)
         }
     }
 

@@ -59,12 +59,10 @@ public protocol CatalogStore: Sendable {
     /// Returns when the last scheduled rescan finished or reached its hashing
     /// limit, or nil if none has completed yet (#111, #112).
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64?
-    /// Returns whether a folder last checked after `start`, and not after `end`, has
-    /// a new item without a fingerprint. If a scheduled rescan ended at `start`,
-    /// only an index job can have added it to such a folder.
-    func hasUnhashedItems(inFoldersCheckedAfter start: Int64, upTo end: Int64) throws -> Bool
     /// Returns the IDs of the folders last checked after `start`, and not after
-    /// `end`, that have a new item without a fingerprint.
+    /// `end`, that have a new item without a fingerprint and can be rescanned. If a
+    /// scheduled rescan ended at `start`, only an index job can have added it to
+    /// such a folder.
     func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64>
     /// Returns all media items of a file size, across the whole library, for
     /// move matching (#109, #128). Uses the file size index.
@@ -84,16 +82,35 @@ public extension CatalogStore {
     }
 
     func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64> {
-        [] // Not implemented yet.
+        let checked = Set(try folders().filter { folder in
+            !folder.isMissing && folder.failure == nil
+                && (folder.indexState == .indexed || folder.indexState == .stale)
+                && folder.lastCheckedAt.map { $0 > start && $0 <= end } ?? false
+        }.map(\.id))
+        return Set(try provisionalMediaItems()
+            .filter { !$0.isMissing && $0.contentFingerprint == nil }
+            .map(\.folderID))
+            .intersection(checked)
     }
 
-    func hasUnhashedItems(inFoldersCheckedAfter start: Int64, upTo end: Int64) throws -> Bool {
-        let folderIDs = Set(try folders().filter { folder in
-            folder.lastCheckedAt.map { $0 > start && $0 <= end } ?? false
-        }.map(\.id))
-        return try provisionalMediaItems().contains { item in
-            folderIDs.contains(item.folderID) && !item.isMissing && item.contentFingerprint == nil
+    /// Returns the folders that the active index job will index when it starts or is
+    /// resumed. A rescan must not mark them `indexed`: the job would then skip
+    /// them, but only an index job reads every file again.
+    ///
+    /// Without a job it doesn't read the folders, because a rescan asks again
+    /// whenever missing folders came back, which can be thousands of times.
+    func foldersWaitingForActiveJob() throws -> Set<Int64> {
+        guard let job = try activeIndexJob() else {
+            return []
         }
+        return try job.folderIDsToResume(in: folders())
+    }
+
+    /// Returns the folders with photos that were indexed after the last scheduled
+    /// rescan and have no fingerprint yet, except those left to an index job.
+    func foldersWithNewPhotos(since lastRescanAt: Int64, upTo now: Int64) throws -> Set<Int64> {
+        let found = try folderIDsWithUnhashedItems(checkedAfter: lastRescanAt, upTo: now)
+        return found.isEmpty ? [] : found.subtracting(try foldersWaitingForActiveJob())
     }
 
     /// Default for lightweight fakes and test stores; the real catalog queries

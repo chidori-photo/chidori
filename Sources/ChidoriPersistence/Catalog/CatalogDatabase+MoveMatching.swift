@@ -83,36 +83,32 @@ extension CatalogDatabase {
         }
     }
 
-    /// Whether such an item exists. Every new item is provisional until it was
-    /// compared, so only those are read.
-    public func hasUnhashedItems(inFoldersCheckedAfter start: Int64, upTo end: Int64) throws -> Bool {
+    /// Starts from the few folders checked in that time, and stops at the first such
+    /// item of each. So items that can never be hashed cost nothing.
+    public func folderIDsWithUnhashedItems(
+        checkedAfter start: Int64,
+        upTo end: Int64
+    ) throws -> Set<Int64> {
         do {
             return try dbQueue.read { db in
-                // `INDEXED BY` and `CROSS JOIN` keep SQLite from reading all folders
-                // or all items instead.
-                try Bool.fetchOne(
-                    db,
-                    sql: """
-                        SELECT EXISTS (
-                            SELECT 1
-                            FROM media_items INDEXED BY idx_media_items_provisional
-                            CROSS JOIN folders ON folders.id = media_items.folder_id
-                            WHERE media_items.is_provisional = 1
-                                AND media_items.is_missing = 0
-                                AND media_items.quick_hash IS NULL
-                                AND folders.last_checked_at > ?
-                                AND folders.last_checked_at <= ?
-                        )
-                        """,
-                    arguments: [start, end]
-                ) ?? false
+                try Int64.fetchSet(db, sql: Self.unhashedItemsSQL, arguments: [start, end])
             }
         } catch {
             throw CatalogError.storageFailure
         }
     }
 
-    static let unhashedItemsSQL = "SELECT ?, ? FROM media_items" // Not implemented yet.
+    /// `INDEXED BY` keeps SQLite from reading all provisional items for each folder.
+    static let unhashedItemsSQL = """
+        SELECT id FROM folders
+        WHERE last_checked_at > ? AND last_checked_at <= ?
+            AND index_state IN ('indexed', 'stale') AND failure IS NULL AND is_missing = 0
+            AND EXISTS (
+                SELECT 1 FROM media_items INDEXED BY idx_media_items_present_name
+                WHERE folder_id = folders.id AND is_missing = 0
+                    AND is_provisional = 1 AND quick_hash IS NULL
+            )
+        """
 
     /// Swaps a labeled present item with a provisional item. The labeled item
     /// follows the old photo to the provisional item's path. The provisional

@@ -13,10 +13,16 @@ extension AppModel {
     /// index job doesn't keep folders from being checked, only a running one.
     ///
     /// Returns once the check has ended, however often it had to make way
-    /// (`checkIndexedFolders`). Returns false if it couldn't start or lost the
-    /// volume.
+    /// (`runCheck`). Returns false if it couldn't start or lost the volume.
     @discardableResult
     func rescanIndexedFolders() async -> Bool {
+        await checkFolders(with: ScheduledRescan(hashingLimit: rescanHashingLimit), isAutomatic: false)
+    }
+
+    /// Does what `rescanIndexedFolders` describes, for all folders or only those with
+    /// new photos. One that starts by itself doesn't repeat a message about an outage.
+    @discardableResult
+    func checkFolders(with rescan: ScheduledRescan, isAutomatic: Bool) async -> Bool {
         guard !isCheckingFolders,
               !isBusyWithIndexing,
               let environment,
@@ -26,15 +32,21 @@ extension AppModel {
             return false
         }
         isCheckingFolders = true
-        rescanError = nil
+        if !isAutomatic {
+            hasDismissedOutage = false
+            rescanError = nil
+        } else if rescanError?.isVolumeAvailabilityError == false {
+            rescanError = nil
+        }
         // A task of its own, so that Stop can cancel it whoever started it.
         // `Task` would start it a moment later, when something else may run already.
         // `Task.immediate` starts it now and returns at its first real `await`.
         let check = Task.immediate {
-            let hasEnded = await checkIndexedFolders(using: environment)
+            let hasEnded = await runCheck(rescan, isAutomatic: isAutomatic, using: environment)
             isCheckingFolders = false
             folderCheckTask = nil
-            if !Task.isCancelled {
+            // Without the volume, indexing would fail too.
+            if hasEnded, !Task.isCancelled {
                 await indexNewChosenFolders(using: environment)
             }
             return hasEnded
@@ -53,24 +65,34 @@ extension AppModel {
     /// Two things can cancel it, and they must not be mixed up: `makeWay` cancels
     /// only the rescan that is running, `scheduledRescanTask`. Stop and quitting
     /// cancel the whole check, `folderCheckTask`, which runs this function.
-    private func checkIndexedFolders(using environment: AppEnvironment) async -> Bool {
-        var rescan = ScheduledRescan(hashingLimit: rescanHashingLimit)
+    private func runCheck(
+        _ rescan: ScheduledRescan,
+        isAutomatic: Bool,
+        using environment: AppEnvironment
+    ) async -> Bool {
+        var rescan = rescan
         repeat {
             do {
                 try await runScheduledRescan(&rescan, using: environment)
-                lastRescanEnd = rescan.hasReachedLimit ? .cutShort : .finished
+                recordEnd(of: rescan, isCutShort: rescan.hasReachedLimit)
+                forgetOutage()
                 break
             } catch is CancellationError {
                 // It made way or was stopped, which `waitToContinue` tells apart.
             } catch {
                 let mapped = mapRescanError(error)
                 await loadLibrary(using: environment, refreshing: .everything)
-                rescanError = mapped
                 guard mapped.isVolumeAvailabilityError else {
+                    rescanError = mapped
                     lastRescanEnd = .givenUp(at: environment.clock.nowMilliseconds())
                     return true
                 }
-                lastRescanEnd = .cutShort
+                let isKnown = hasDismissedOutage || rescanError?.isVolumeAvailabilityError == true
+                // Even the same value again would update the window.
+                if !isAutomatic || !isKnown {
+                    rescanError = mapped
+                }
+                recordEnd(of: rescan, isCutShort: true)
                 return false
             }
         } while await waitToContinue(&rescan, using: environment)
@@ -78,9 +100,31 @@ extension AppModel {
         return true
     }
 
-    /// Removes the message about a check at the user's request.
+    /// Remembers what the catalog doesn't know about the end of a check. One for new
+    /// photos says nothing about when all folders are due.
+    private func recordEnd(of rescan: ScheduledRescan, isCutShort: Bool) {
+        if rescan.isOnlyForNewPhotos {
+            unfinishedNewPhotosRescan = isCutShort ? rescan : nil
+        } else {
+            lastRescanEnd = isCutShort ? .cutShort : .finished
+            unfinishedNewPhotosRescan = nil
+        }
+    }
+
+    /// Removes the message about a check at the user's request. Checks that start by
+    /// themselves don't bring one about an outage back until one got through.
     func dismissRescanError() {
-        rescanError = nil // Automatic checks bring it back.
+        hasDismissedOutage = rescanError?.isVolumeAvailabilityError == true
+        rescanError = nil
+    }
+
+    /// The NAS was there long enough for a whole check or index job, so the message
+    /// about an outage is no longer true, and the next outage is a new one.
+    func forgetOutage() {
+        hasDismissedOutage = false
+        if rescanError?.isVolumeAvailabilityError == true {
+            rescanError = nil
+        }
     }
 
     /// Runs `rescan`, or what is left of it, in a task that `makeWay` can cancel.

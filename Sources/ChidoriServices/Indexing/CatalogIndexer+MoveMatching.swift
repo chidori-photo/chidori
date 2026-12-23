@@ -41,7 +41,7 @@ extension CatalogIndexer {
         for item in try store.provisionalMediaItems() where !item.isMissing {
             if let fingerprint = item.contentFingerprint {
                 groupsBySize[item.fileSize, default: [:]][fingerprint, default: []].append(item)
-            } else if !rescan.attemptedPaths.contains(item.path.canonicalKey) {
+            } else if !rescan.failedPaths.contains(item.path.canonicalKey) {
                 blockedSizes.insert(item.fileSize)
             }
         }
