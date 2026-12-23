@@ -68,7 +68,7 @@ extension AppModel {
         // The label is for the photo that the window shows, so its details go to
         // the catalog too. Without them, nobody saw a photo here.
         guard let shown = selectedItem else {
-            await refuseLabel(for: nil, using: environment)
+            await refuseLabel(using: environment)
             return
         }
         do {
@@ -88,7 +88,7 @@ extension AppModel {
             case .mediaItemMoved, .mediaItemNotFound:
                 // Matching gave the item another place, or removed it because an
                 // older item belongs to this photo.
-                await refuseLabel(for: shown, using: environment)
+                await refuseLabel(using: environment)
             default:
                 setLabelError(.failed)
             }
@@ -98,20 +98,14 @@ extension AppModel {
     }
 
     /// Refuses a label because the window doesn't show the selected photo as it is
-    /// now, and shows that. `shown` is what the window had, if anything.
+    /// now, and shows that. If the item stands for another photo by then, it is
+    /// deselected (`showReadItems`).
     ///
     /// `isUpdatingLabel` stays set until the selected photo has been read again, so
     /// the next label is for what the window shows by then.
-    private func refuseLabel(for shown: MediaItem?, using environment: AppEnvironment) async {
+    private func refuseLabel(using environment: AppEnvironment) async {
         await loadLibrary(using: environment, refreshing: .everything)
         await readSelectedItem(using: environment)
-        // If the same item has another place and another file, matching found out that
-        // it belongs to another photo. The next label mustn't go to that one.
-        if let shown, let now = selectedItem, now.id == shown.id,
-           now.path.canonicalKey != shown.path.canonicalKey,
-           !KnownFile(now).isSameFile(size: shown.fileSize, modifiedAt: shown.modifiedAt) {
-            selectItem(nil)
-        }
         setLabelError(.itemMoved)
     }
 
