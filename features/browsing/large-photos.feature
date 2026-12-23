@@ -120,6 +120,7 @@ Feature: Large photos
       | problem                                   | reason      |
       | was cut off while it was copied           | damaged     |
       | is empty                                  | damaged     |
+      | is complete, but can't be decoded         | damaged     |
       | contains something else                   | unsupported |
       | is a folder or a symlink                  | unsupported |
       | is tiny but claims billions of pixels     | damaged     |

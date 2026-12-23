@@ -288,6 +288,29 @@ struct LargePhotoDecodingTests {
         }
     }
 
+    /// The file is complete, but the decoder rejects the picture in it. ImageIO
+    /// then returns an image anyway, and drawing it draws nothing.
+    @Test(arguments: [LargePhotoSize.full, .fit(PixelSize(width: 100, height: 100)!)])
+    func photoWhosePictureCantBeDecodedIsDamaged(size: LargePhotoSize) throws {
+        var file = try encode(makeQuarters(), as: .heic)
+        // Only the second half: without the headers there is no image at all.
+        let picture = try #require(file.firstRange(of: Data("mdat".utf8))).upperBound..<file.endIndex
+        for position in picture.lowerBound + picture.count / 2..<picture.upperBound {
+            file[position] ^= 0x5A
+        }
+        #expect(throws: LargePhotoError.damaged) {
+            try loader.decode(file, at: size)
+        }
+    }
+
+    @Test(arguments: [UTType.jpeg, .heic, .png])
+    func blackPhotoIsntDamaged(type: UTType) throws {
+        // New memory is black.
+        let image = try #require(makeContext(width: 400, height: 200).makeImage())
+        let photo = try loader.decode(encode(image, as: type), at: .full)
+        #expect(photo.quarters.allSatisfy { $0.isClose(to: Color(red: 0, green: 0, blue: 0)) })
+    }
+
     @Test func progressiveJPEGIsWholeOrDamaged() throws {
         let file = try encode(makeQuarters(), as: .jpeg, [
             kCGImagePropertyJFIFDictionary: [kCGImagePropertyJFIFIsProgressive: true],
