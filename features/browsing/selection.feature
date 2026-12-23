@@ -121,5 +121,5 @@ Feature: Select several photos
     @ui
     Scenario: Actions with several photos selected
       Given several photos are selected
-      When I use Quick Look, Reveal in Finder, Open in External Player or a color label
+      When I use Quick Look, Reveal in Finder or Open in External Player
       Then only the active photo is used

@@ -111,6 +111,7 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
         self.dropID = dropID
     }
 
+    func mediaItemSwaps() -> MediaItemSwaps { base.mediaItemSwaps() }
     func rootFolder() throws -> RootFolder? { try base.rootFolder() }
     func volume(matching identity: VolumeIdentity) throws -> Volume? {
         try base.volume(matching: identity)
@@ -225,12 +226,12 @@ private final class MutatedPageStore: CatalogStore, @unchecked Sendable {
         let snapshot = try MediaIDSnapshot(
             population: Population(folderID: trip.id, includesSubfolders: includesSubfolders),
             itemIDs: [3, 2, 1, 4])
-        let contents = try page.execute(showing: snapshot)
+        let contents = try page.execute(showing: snapshot, swapNumber: 0)
         #expect(contents.folder.id == trip.id)
         #expect(contents.snapshot == snapshot)
         #expect(contents.items.map(\.displayName) == names)
     }
     #expect(throws: CatalogError.folderNotFound(99)) {
-        _ = try page.execute(showing: MediaIDSnapshot(folderID: 99, itemIDs: [1]))
+        _ = try page.execute(showing: MediaIDSnapshot(folderID: 99, itemIDs: [1]), swapNumber: 0)
     }
 }

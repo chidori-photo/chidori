@@ -118,9 +118,9 @@ public final class AppModel {
     /// folders recognized their photos. The next refresh of the open folder selects
     /// them, unless the selected ones are still there.
     @ObservationIgnored var selectionReplacements: [Int64: Int64] = [:]
-    /// Selected items that a check of all folders gave another photo. If one is
-    /// still in the view after the next refresh, it isn't what the user selected.
-    @ObservationIgnored var swappedItemIDs: Set<Int64> = []
+    /// The number of the last swap (`MediaItemSwaps`) from before the open view was
+    /// read. An item swapped after it may stand for another photo than the window shows.
+    @ObservationIgnored var shownSwapNumber = 0
     var thumbnailSize: Double = ThumbnailGridMetrics.defaultSide
     var unavailableItemIDs: Set<Int64> = []
     var folderSnapshotRevision: Int = 0

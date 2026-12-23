@@ -78,6 +78,35 @@ Feature: Folder and media item color labels
       | the window hasn't loaded yet                               |
       | left the folder while its random order is brought up to date |
 
+  @services @ui
+  Scenario: Labeling all selected photos
+    Given I selected all photos of a folder, and most of them aren't loaded
+    When I choose a color label
+    Then all of them get it, whether I saw them or not
+    And the menu showed the label of the active one before
+
+  @services @ui
+  Scenario Outline: One of the selected photos isn't the same anymore
+    Given I selected all photos of a view, and most of them aren't loaded
+    When a check recognizes one of them as an earlier photo <moment>
+    And I choose a color label
+    Then no label changes
+    And I read that some of the photos have moved or changed
+    When I select all photos and choose the label again
+    Then all of them get it
+
+    Examples:
+      | moment                                        |
+      | after I selected them                         |
+      | while the label is being saved                |
+
+  @ui
+  Scenario: Too many photos for one label
+    Given I selected more than 100,000 photos
+    When I choose a color label
+    Then no label changes
+    And I read how many are selected and how many can get a label at once
+
   @ui
   Scenario: Clearing a label removes it everywhere
     Given a labeled folder and a labeled photo

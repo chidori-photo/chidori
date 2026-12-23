@@ -42,12 +42,22 @@ Measured on 2026-12-23 with `CHIDORI_SELECTION_ONLY=1 just bench-loaded-items` f
 
 | Step | 10,000 photos | 1,000,000 photos |
 |---|---:|---:|
-| ⌘A | 9.9 / 10.1 | 33 / 38 |
-| ⇧→ with all selected | 4.6 / 5.4 | 4.3 / 6.0 |
-| Refresh with all selected | 17 / 19 | 54 / 62 |
-| ⌘-click on the active photo | 6.7 / 7.3 | 10 / 12 |
-| ⇧-click from the first to the last photo | 6.9 / 7.9 | 49 / 51 |
-| Escape | 8.0 / 8.5 | 9.0 / 9.0 |
+| ⌘A | 9.3 / 13 | 35 / 39 |
+| ⇧→ with all selected | 5.1 / 6.3 | 3.7 / 5.7 |
+| Refresh with all selected | 20 / 21 | 58 / 60 |
+| ⌘-click on the active photo | 8.4 / 8.9 | 8.4 / 10 |
+| ⇧-click from the first to the last photo | 9.3 / 10 | 44 / 46 |
+| Escape | 8.7 / 9.6 | 8.8 / 9.2 |
 
 - **Why not `NSCollectionView`'s own selection:** in a debug build of a plain collection view with 1,000,000 items, its `selectAll` alone took 0.98 s, deselecting 0.93 s, and setting the selection again after a refresh 1.02 s. The grid and the filmstrip would each need that. With 10,000 items it was 6 ms.
-- **Not measured:** saving the selection, which happens off the main thread and only up to 1,000 photos.
+- **Not measured:** saving the selection for the next launch, which happens off the main thread and only up to 1,000 photos.
+
+A color label for all photos of a folder in a real, temporary catalog on the SSD, of which 512 were loaded (3 runs each). Meanwhile, another thread read 40 photos at a time, as scrolling does.
+
+| Photos | Time until all have it, median / longest | Main thread busy at once | Longest read meanwhile |
+|---:|---:|---:|---:|
+| 10,000 | 451 / 460 ms | 10 ms | 1.2 ms |
+| 100,000 | 4.6 / 4.7 s | 46 ms | 1.1 ms |
+
+- **Browsing isn't blocked,** because reads don't wait for a write. Other writes do, such as those of an index job.
+- **Not measured:** other writes at the same time.

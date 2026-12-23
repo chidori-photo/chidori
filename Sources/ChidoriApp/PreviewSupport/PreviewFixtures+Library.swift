@@ -169,7 +169,7 @@ extension PreviewFixtures {
             getFolderContentsPage: GetFolderContentsPage(store: database, pageSize: 512),
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
-            setMediaItemColorLabels: SetMediaItemColorLabels(writer: database),
+            setMediaItemColorLabels: SetMediaItemColorLabels(store: database, writer: database),
             shuffle: ShuffleServices(catalog: database, writer: database),
             resolveMediaItemAction: ResolveMediaItemAction(
                 store: database,

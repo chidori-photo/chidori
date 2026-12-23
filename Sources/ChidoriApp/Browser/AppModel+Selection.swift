@@ -29,6 +29,10 @@ extension AppModel {
         changeSelection { $0.selectAll(in: $1, activating: candidate) }
     }
 
+    func deselectItem(_ itemID: Int64) {
+        changeSelection { $0.remove([itemID], in: $1) }
+    }
+
     /// `change` gets the selection and all items of the view in their order.
     private func changeSelection(_ change: (inout MediaSelection, [Int64]) -> Void) {
         let activeBefore = selection.activeID
@@ -44,23 +48,23 @@ extension AppModel {
     }
 
     /// Lets the selection follow a new list of items, for example after a rescan.
-    /// Items that are gone leave it, unless another one took their place. So do
-    /// items that stand for another photo now, whether their details are loaded or
-    /// not. With photos of subfolders, both of a swapped pair can be in the view.
+    /// Items that are gone leave it, unless another one took their place.
+    ///
+    /// With photos of subfolders, an item can also stay in the view and stand for
+    /// another photo now. If its details are loaded, `showReadItems` notices that.
+    /// The others are dropped here, except if both of a pair are selected: then both
+    /// photos still are.
     func updateSelection(from oldOrder: [Int64]) {
         guard !selection.isEmpty, let order = folderContents?.snapshot.itemIDs else {
             return
         }
         let before = selection
-        // If both of a pair are selected, both photos still are.
-        let swapped = swappedItemIDs.filter { itemID in
-            selection.contains(itemID) && selectionReplacements[itemID].map(selection.contains) != true
+        let others = swapsSinceShown.filter { itemID, other in
+            selection.contains(itemID) && !selection.contains(other)
+                && folderContents?.loadedItems[itemID] == nil
         }
         let gone = selection.follow(from: oldOrder, to: order, replacements: selectionReplacements)
-        selection.remove(swapped, in: order)
-        swappedItemIDs.removeAll()
-        // What isn't selected anymore can't be replaced later.
-        selectionReplacements = selectionReplacements.filter { selection.contains($0.key) }
+        selection.remove(Set(others.keys), in: order)
         if selection != before {
             showReadItems([], removing: gone)
             mediaActionRevision += 1

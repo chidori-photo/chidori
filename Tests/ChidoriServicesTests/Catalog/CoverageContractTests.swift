@@ -137,6 +137,7 @@ private func assertCoverageContract(
 private struct MismatchedJobStore: CatalogStore {
     let rootID: Int64
 
+    func mediaItemSwaps() -> MediaItemSwaps { MediaItemSwaps() }
     func rootFolder() throws -> RootFolder? {
         RootFolder(
             id: rootID,

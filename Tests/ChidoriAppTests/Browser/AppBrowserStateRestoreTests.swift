@@ -463,6 +463,7 @@ private final class FailingRootStore: CatalogStore, @unchecked Sendable {
         self.base = base
     }
 
+    func mediaItemSwaps() -> MediaItemSwaps { base.mediaItemSwaps() }
     func rootFolder() throws -> RootFolder? { throw CatalogError.storageFailure }
     func volume(matching identity: VolumeIdentity) throws -> Volume? {
         try base.volume(matching: identity)
@@ -498,6 +499,7 @@ private final class FailFirstMediaItemsStore: CatalogStore, @unchecked Sendable 
         self.base = base
     }
 
+    func mediaItemSwaps() -> MediaItemSwaps { base.mediaItemSwaps() }
     func rootFolder() throws -> RootFolder? { try base.rootFolder() }
     func volume(matching identity: VolumeIdentity) throws -> Volume? {
         try base.volume(matching: identity)

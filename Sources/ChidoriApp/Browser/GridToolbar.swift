@@ -27,17 +27,19 @@ struct GridToolbar: View {
                 subfolderText(item)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // With several selected, it shows the label of the active one and sets
+            // that of all.
             ColorLabelMenu(
                 label: item?.colorLabel,
                 isDisabled: item == nil || model.isUpdatingLabel,
-                accessibilityName: item.map { "Color label for \($0.displayName)" }
+                accessibilityName: labelTarget(item).map { "Color label for \($0)" }
                     ?? "Item color label, nothing selected",
                 onSelect: { label in
                     Task { await model.setSelectedItemLabel(label) }
                 }
             )
             .frame(width: labelWidth)
-            .help(item.map { "Color label for \($0.displayName)" } ?? "Select a photo or video to label it")
+            .help(labelTarget(item).map { "Color label for \($0)" } ?? "Select a photo or video to label it")
             thumbnailSizeSlider
                 .frame(minWidth: 60, idealWidth: 160, maxWidth: 160)
         }
@@ -56,6 +58,11 @@ struct GridToolbar: View {
         .frame(height: ThumbnailGridMetrics.gridToolbarHeight)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Photo toolbar")
+    }
+
+    private func labelTarget(_ item: MediaItem?) -> String? {
+        let count = model.selection.count
+        return count > 1 ? "\(count.formatted()) photos and videos" : item?.displayName
     }
 
     private var selectionCount: some View {

@@ -514,6 +514,7 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
         return foldersCalls
     }
 
+    func mediaItemSwaps() -> MediaItemSwaps { base.mediaItemSwaps() }
     func rootFolder() throws -> RootFolder? {
         try base.rootFolder()
     }

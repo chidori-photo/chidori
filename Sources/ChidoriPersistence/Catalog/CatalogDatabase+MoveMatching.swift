@@ -83,6 +83,10 @@ extension CatalogDatabase {
         }
     }
 
+    public func mediaItemSwaps() -> MediaItemSwaps {
+        swaps.withLock { $0 }
+    }
+
     /// Swaps a labeled present item with a provisional item. The labeled item
     /// follows the old photo to the provisional item's path. The provisional
     /// item takes over the replacement at the labeled item's old path and
@@ -98,6 +102,14 @@ extension CatalogDatabase {
                 guard old.canSwapPlaces(with: provisional) else {
                     return false
                 }
+                self.swaps.withLock {
+                    $0.begin(oldItemID: old.id, provisionalItemID: provisional.id)
+                }
+                // Runs before the next write starts, so swaps end in their order.
+                db.afterNextTransaction(
+                    onCommit: { _ in self.swaps.withLock { $0.end(isSaved: true) } },
+                    onRollback: { _ in self.swaps.withLock { $0.end(isSaved: false) } }
+                )
                 // Free the old path first: a name is unique among present items.
                 try db.execute(
                     sql: "UPDATE media_items SET is_missing = 1 WHERE id = ?",

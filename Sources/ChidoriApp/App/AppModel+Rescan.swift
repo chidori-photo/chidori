@@ -308,9 +308,6 @@ extension AppModel {
     ) async {
         for (itemID, other) in changes.replacedItemIDs where selection.contains(itemID) {
             selectionReplacements[itemID] = other
-            if changes.replacedItemIDs[other] == itemID {
-                swappedItemIDs.insert(itemID)
-            }
         }
         var refresh: BrowserRefresh = []
         if changes.hasFolderChanges {

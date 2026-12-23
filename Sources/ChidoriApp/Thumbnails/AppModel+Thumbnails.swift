@@ -174,7 +174,6 @@ extension AppModel {
         thumbnailStates.removeAll()
         selection = MediaSelection()
         selectionReplacements.removeAll()
-        swappedItemIDs.removeAll()
         mediaActionRevision += 1
         mediaActionError = nil
         itemLoadFlushTask?.cancel()

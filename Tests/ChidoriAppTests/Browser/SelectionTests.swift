@@ -128,8 +128,10 @@ extension WindowTests {
         try await app.press(.left)
         try await app.press(.up)
         #expect(app.selected == [0])
-        for _ in 0..<31 { try await app.press(.down) }
-        #expect(app.selected == [30], "the last row may be too short")
+        // The last of six rows has only one photo.
+        try await app.click(2, in: grid)
+        for _ in 0..<6 { try await app.press(.down) }
+        #expect(app.selected == [30], "there is none right below")
         try await app.press(.right)
         #expect(app.selected == [30])
     }
@@ -212,14 +214,19 @@ extension WindowTests {
             }
             try await app.click(0, in: try app.grid())
             #expect(try !texts().contains { $0.hasSuffix(" selected") }, "one needs no number")
-            let controls = try app.controls(HostedApp.buttonRoles.union(["AXSlider"]))
+            /// Without names, because that of the label menu says what it is for.
+            func frames() throws -> [NSRect] {
+                try app.controls(HostedApp.buttonRoles.union(["AXSlider"])).values
+                    .sorted { ($0.minX, $0.minY) < ($1.minX, $1.minY) }
+            }
+            let before = try frames()
             try await app.click(1, in: try app.grid(), .command)
             #expect(try texts().contains(SelectionText.count(2)), "\(size)")
             try app.grid().selectAll(nil)
             await app.settle()
             #expect(try texts().contains(SelectionText.count(1_200)), "\(size)")
-            let after = try app.controls(HostedApp.buttonRoles.union(["AXSlider"]))
-            #expect(after == controls, "\(size)")
+            #expect(try frames() == before, "\(size)")
+            #expect(try app.buttons().keys.contains("Color label for \(1_200.formatted()) photos and videos"))
         }
     }
 
@@ -303,10 +310,44 @@ private func severalPhotosStaySelectedAfterARefresh(_ refresh: Refresh) async th
     await model.setFolderSortOrder(.random)
     await model.reshuffleCurrentFolder()
     #expect(model.selection.itemIDs == selected && model.selectedItemID == ids[1])
-    // The next range begins anew, so nothing between the old ends is dropped.
-    let shuffled = try #require(model.folderContents?.snapshot.itemIDs)
-    model.extendSelection(to: try #require(shuffled.first { !selected.contains($0) }))
-    #expect(model.selection.itemIDs.isSuperset(of: selected))
+}
+
+/// In another order, other photos are between the ends of the range.
+@MainActor
+@Test(arguments: [FolderSortOrder.random, .filename])
+func aRangeBeginsAnewInAnotherOrder(order: FolderSortOrder) async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    await model.setFolderSortOrder(order == .random ? .filename : .random)
+    let before = try #require(model.folderContents?.snapshot.itemIDs)
+    // Two photos beside each other that aren't at an end of the other order.
+    let start = before[2]
+    model.selectItem(start)
+    model.extendSelection(to: before[3])
+    await model.setFolderSortOrder(order)
+    let after = try #require(model.folderContents?.snapshot.itemIDs)
+    let from = try #require(after.firstIndex(of: start))
+    let end = try #require(after.firstIndex(of: before[3]))
+    // Away from the old end, or else not as far.
+    let beside = end > from ? from - 1 : from + 1
+    model.extendSelection(to: after.indices.contains(beside) ? after[beside] : start)
+    #expect(model.selection.itemIDs.isSuperset(of: [start, before[3]]))
+}
+
+@MainActor
+@Test func theNextActivePhotoLoadsItsDetails() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    model.selectItem(ids[0])
+    model.toggleItem(ids[5])
+    #expect(folder.item(ids[5]) == nil)
+    model.toggleItem(ids[0])
+    #expect(model.selectedItemID == ids[5])
+    await waitUntil { model.selectedItem != nil }
+    #expect(model.selectedItem?.displayName == "f.jpg")
 }
 
 @MainActor
@@ -348,17 +389,5 @@ private func severalPhotosStaySelectedAfterARefresh(_ refresh: Refresh) async th
     // Nothing shows the new active one, but the details and the label need it.
     await waitUntil { model.selectedItem != nil }
     #expect(model.selectedItem?.displayName == "e.jpg")
-}
-
-@MainActor
-@Test func aLabelGoesOnlyToTheActivePhoto() async throws {
-    let folder = try await LargeFolder(names: names)
-    defer { folder.remove() }
-    let active = try await folder.scrollAndSelect("c.jpg")
-    folder.model.selectAllItems(activating: nil)
-    #expect(folder.model.selection.count == 6)
-    await folder.model.setSelectedItemLabel(.red)
-    let labeled = try folder.environment.catalogStore.mediaItems(inFolder: folder.photos.id).filter { $0.colorLabel != nil }
-    #expect(labeled.map(\.id) == [active.id])
 }
 #endif

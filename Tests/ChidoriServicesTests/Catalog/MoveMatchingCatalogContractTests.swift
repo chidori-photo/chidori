@@ -298,6 +298,69 @@ func adoptionKeepsTheLabelOfAPhotoThatTheNewFileReplaced(kind: CatalogKind) thro
     #expect(adopted.replacedPhoto == (try test.replacedPhoto("a")))
 }
 
+// MARK: - Labels for selected items that the window hasn't loaded
+
+@Test func aSwapCountsOnceItIsSavedButIsKnownBefore() {
+    var swaps = MediaItemSwaps()
+    swaps.begin(oldItemID: 1, provisionalItemID: 2)
+    swaps.end(isSaved: true)
+    swaps.begin(oldItemID: 3, provisionalItemID: 4)
+    #expect(swaps.number == 1)
+    #expect(swaps.partners(after: 0) == [1: 2, 2: 1, 3: 4, 4: 3])
+    #expect(swaps.partners(after: 1) == [3: 4, 4: 3])
+    swaps.end(isSaved: false)
+    #expect(swaps.number == 1)
+    #expect(swaps.partners(after: 1).isEmpty)
+}
+
+@Test(arguments: CatalogKind.allCases)
+func unseenItemsAreLabeledUnlessTheyWereSwappedSinceTheViewWasRead(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let shown = try test.save("A/other.jpg", "c")
+    let old = try test.replacedItem()
+    let root = try #require(try test.catalog.folders().first { $0.parentID == nil })
+    let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
+    let label = SetMediaItemColorLabels(store: test.catalog, writer: test.catalog)
+    func view(_ folder: Folder, swapNumber: Int) throws -> UnseenMediaItems {
+        let population = Population(folderID: folder.id, includesSubfolders: folder.parentID == nil)
+        return UnseenMediaItems(ids: [old.id], in: FolderContents(
+            folder: folder, snapshot: try MediaIDSnapshot(population: population, itemIDs: [shown.id, old.id]),
+            items: [], swapNumber: swapNumber))
+    }
+    let folderA = try #require(test.folders["A"])
+    #expect(test.catalog.mediaItemSwaps().number == 0)
+    #expect(try test.swap(old, new))
+    #expect(test.catalog.mediaItemSwaps().number == 1)
+    // This one is refused, so it doesn't count.
+    #expect(try !test.swap(old, new))
+    #expect(test.catalog.mediaItemSwaps().number == 1)
+
+    let before = try test.all()
+    for unseen in [try view(root, swapNumber: 0), try view(folderA, swapNumber: 1)] {
+        #expect(throws: CatalogError.mediaItemMoved(old.id)) {
+            try label.execute([shown], unseen: unseen, label: .blue)
+        }
+    }
+    #expect(try test.all() == before)
+    let labeled = try label.execute([shown], unseen: try view(root, swapNumber: 1), label: .blue)
+    #expect(Set(labeled.map(\.id)) == [shown.id, old.id])
+    #expect(try test.all().filter { $0.colorLabel == .blue }.count == 2)
+}
+
+@Test(arguments: CatalogKind.allCases)
+func anUnseenItemThatIsGoneRefusesTheLabel(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let shown = try test.save("A/other.jpg", "c")
+    let folder = try #require(test.folders["A"])
+    let unseen = UnseenMediaItems(ids: [999], in: FolderContents(
+        folder: folder, snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: [shown.id, 999]), items: []))
+    #expect(throws: CatalogError.mediaItemNotFound(999)) {
+        try SetMediaItemColorLabels(store: test.catalog, writer: test.catalog)
+            .execute([shown], unseen: unseen, label: .blue)
+    }
+    #expect(try test.item(shown.id)?.colorLabel == nil)
+}
+
 // MARK: - Labels for what the window shows
 
 /// One item of a selection has another place or file by now, so none is labeled.

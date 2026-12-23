@@ -110,7 +110,7 @@ struct AppEnvironment: Sendable {
     var getFolderContentsPage: GetFolderContentsPage
     var getMediaItems: GetMediaItems
     let setFolderColorLabel: SetFolderColorLabel
-    let setMediaItemColorLabels: SetMediaItemColorLabels
+    var setMediaItemColorLabels: SetMediaItemColorLabels
     /// This and the other `var`s can be replaced in a copy, for tests.
     var shuffle: ShuffleServices
     let resolveMediaItemAction: ResolveMediaItemAction
@@ -240,7 +240,7 @@ struct AppEnvironment: Sendable {
             getFolderContentsPage: GetFolderContentsPage(store: database, pageSize: folderPageSize),
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
-            setMediaItemColorLabels: SetMediaItemColorLabels(writer: database),
+            setMediaItemColorLabels: SetMediaItemColorLabels(store: database, writer: database),
             shuffle: ShuffleServices(catalog: database, writer: database),
             resolveMediaItemAction: ResolveMediaItemAction(
                 store: database,

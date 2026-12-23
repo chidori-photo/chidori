@@ -372,6 +372,7 @@ private final class FindingStore: CatalogStore, @unchecked Sendable {
         return folders
     }
 
+    func mediaItemSwaps() -> MediaItemSwaps { base.mediaItemSwaps() }
     func rootFolder() throws -> RootFolder? { try base.rootFolder() }
     func volume(matching identity: VolumeIdentity) throws -> Volume? { try base.volume(matching: identity) }
     func volume(id: Int64) throws -> Volume? { try base.volume(id: id) }

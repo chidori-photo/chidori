@@ -29,6 +29,9 @@ private func selection(_ ids: Set<Int64>, active: Int64) -> MediaSelection {
     toggled.toggle(4, in: order)
     toggled.toggle(10, in: order)
     #expect(toggled == selection([10, 7, 4], active: 7))
+    var middle = selection([10, 3, 7, 9, 4], active: 7)
+    middle.toggle(7, in: order)
+    #expect(middle.activeID == 9)
     // The next one in the order follows, or else the one before.
     toggled.toggle(7, in: order)
     #expect(toggled == selection([10, 4], active: 4))
