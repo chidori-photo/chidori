@@ -115,7 +115,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - Catalog check that compares the database to the disk
 
 ### v0.4: Quick Develop
-- One-click automatic fixes for light and color, without sliders
+- Four one-click fixes: Auto Levels, Auto Contrast, Auto Colors and Auto White Balance
 - Non-destructive crop, rotate and flip (crop as a mode in Loupe view)
 - Reset of edits
 - Thumbnails rendered with edits
@@ -124,7 +124,6 @@ Grouped by release. Everything not in the MVP builds on it.
 - Subfolders as tiles in the grid
 - Live Photos as one item instead of two
 - Finding exact duplicates
-- Adjustments by hand, such as exposure and white balance
 
 ## Deviations from Lightroom Classic
 - One Library workspace instead of separate modules; crop is a mode in Loupe view.
@@ -135,7 +134,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - No XMP read or write.
 
 ## Boundaries
-- Not an editor: no masking, healing, presets, profiles, curves or local adjustments.
+- Not an editor: no sliders for exposure or color, no masking, healing, presets, profiles, curves or local adjustments.
 - Not an exporter: no rendered output files.
 - Not a backup tool for photos, and not a sync or sharing service.
 - Not cross-platform: macOS only.
