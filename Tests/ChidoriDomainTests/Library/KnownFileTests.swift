@@ -11,7 +11,7 @@ private func known(
 ) -> KnownFile {
     KnownFile(
         itemID: id, isMissing: missing, fileSize: size, modifiedAt: modifiedAt,
-        hasLabel: labeledHash != nil, fingerprint: labeledHash ?? nil
+        isAnnotated: labeledHash != nil, fingerprint: labeledHash ?? nil
     )
 }
 
