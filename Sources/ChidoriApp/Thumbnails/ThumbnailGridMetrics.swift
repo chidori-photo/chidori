@@ -81,7 +81,7 @@ enum ThumbnailGridMetrics {
         let available = available(width: width)
         let fitting = (available / (clampedSide(requested) + aroundSide)).rounded(.down)
         let needed = (available / (maximumSide + aroundSide)).rounded(.up)
-        return gridRow(width: width, columns: Int(max(1, fitting)))
+        return gridRow(width: width, columns: Int(max(1, fitting, needed)))
     }
 
     /// So many columns that fill the row.

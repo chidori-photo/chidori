@@ -133,6 +133,10 @@ extension WindowTests {
         // In a higher window, there is room for all, and the photos get the rest.
         await app.resize(to: NSSize(width: 720, height: 1_200))
         #expect(area.contentView.bounds.height == area.documentView?.frame.height)
+
+        // In between, the photos keep more than half of the height.
+        await app.resize(to: NSSize(width: 720, height: 640))
+        #expect(area.frame.height <= 256, "40 percent")
     }
 
     /// As when the NAS is having a bad day.
