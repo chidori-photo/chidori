@@ -10,7 +10,7 @@
 - **Missed backups:** if the NAS is unreachable at the scheduled time, the backup runs once when the NAS becomes reachable again (consistent with [decision 0005](0005-backup-destination.md)).
 - **Retention:** keep the five most recent backup versions. After a new version is successfully written, remove chidori-managed backup versions older than the newest five.
 - **Scope:** backups go to the NAS ([decision 0005](0005-backup-destination.md)) and exclude thumbnails and caches ([decision 0010](0010-thumbnail-storage.md)). Pruning only touches backup versions managed by chidori inside its backup area, never other files on the NAS.
-- **Restore:** the backup must be restorable, and the restore path is tested as part of M5.
+- **Restore:** the backup must be restorable, and the restore path is tested by hand once ([#70](https://github.com/chidori-photo/chidori/issues/70)).
 
 ## How it works
 

@@ -50,7 +50,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 
 | Component | Responsibility | Milestone |
 |---|---|---|
-| Keyword tree and cycle checks | Nested keywords; prevent cycles when moving or merging | M4 |
+| Keyword tree and cycle checks | Nested keywords; prevent cycles when moving or merging | Keywords |
 | Smart-collection rule tree | Rule model and validation; persistence compiles it to SQL and tests it with golden files | v0.2 |
 | Move/rename planner | Pure plan for same-volume moves, renames, collisions, case-only and Unicode cases | v0.3 |
 | Journal state machine | Legal states and transitions for crash-safe execution and undo | v0.3 |
@@ -168,7 +168,7 @@ The bounded contexts and aggregates that own the domain invariants. Components f
 | Volumes and roots | `Volume`, `RootFolder` | M1 |
 | Folder tree | `Folder`, `RelativePath`, `IndexState` | M1 |
 | Library | `MediaItem`, `MediaIDSnapshot`, `MediaKind`, `TechnicalMetadata`, `ContentFingerprint`, `ThumbnailSpec`, `ThumbnailKey`, `ThumbnailCacheEntry`, `ThumbnailCacheBudget` | M1/M2 |
-| Labeling | `Label`, `Rating`, `Keyword`, `KeywordTree`, item/folder annotation links | M3/M4 |
+| Labeling | `Label`, `Rating`, `Keyword`, `KeywordTree`, item/folder annotation links | M3, Keywords, Ratings |
 | Browsing order | `FolderSortOrder`, `StoredSortOrder`, `Population`, `ShuffleConfiguration`, `ShuffleSeed`, `OrderingSession` | M1/M3 |
 | File operations | `OperationPlan`, `PlannedMove`, `JournalEntry`, journal state machine | v0.3 |
 | Collections | `Collection`, `SmartCollection`, `RuleTree` | v0.2 |
@@ -260,7 +260,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Keyword | A nested user term stored in a closure table, identified by ID; names are unique under the same parent, lookup/autocomplete use NFC + case-fold names, and cycle checks guard moves and merges. |
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree, validated in the domain and compiled to SQL in persistence. |
-| Loupe view | (M4b) Shows one photo large in the center of the window, in place of the grid. |
+| Loupe view | (Later) Shows one photo large in the center of the window, in place of the grid. |
 | Edit | (v0.4) Non-destructive crop, rotate or flip stored in the catalog; originals never change. |
 | Population | The items a view can show: those the catalog has in a folder, or in the folder and everything below it. |
 | Shuffle strategy | How a population is put in random order: uniform, stratified, weighted, distributed or hierarchical (decision [0019](decisions/0019-shuffle-strategies.md)). |

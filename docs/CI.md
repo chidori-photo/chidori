@@ -9,7 +9,7 @@ The `Protect main` ruleset requires:
 - **`Local check`** — `just local-check`, run on the maintainer's Mac. See below.
 - **`Pull request title`** — `.github/workflows/pr-title.yml`. The title must be a Conventional Commit; run `just check-pr-title "<title>"` locally.
 
-Pull requests are squash-merged with linear history; force pushes and branch deletion on `main` are blocked. A branch must be up to date with `main` to merge.
+Pull requests are squash-merged with linear history; force pushes and branch deletion on `main` are blocked. A branch must be up to date with `main` to merge. The maintainer, as the owner of the organization, can bypass all of this, for a day when a check itself is broken. Agents never do.
 
 ## Local check
 
