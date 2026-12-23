@@ -115,6 +115,12 @@ Feature: Loupe view
         | press Space or Z     |
         | click the photo      |
 
+    @ui
+    Scenario: Holding Space
+      Given a photo is shown as large as the view
+      When I hold Space down
+      Then it goes to 100% and stays there
+
     @domain @ui
     Scenario: Enlarging small photos
       Given a photo with fewer pixels than the view has room for
@@ -152,6 +158,14 @@ Feature: Loupe view
       Given a photo took too long
       When I choose Try Again
       Then I see it sharp
+
+    @ui
+    Scenario: Zooming needs the photo
+      Given a photo couldn't be loaded
+      When I look at its thumbnail in Loupe view
+      Then I can't zoom, and the button and the pointer say so
+      When I choose Try Again and see it sharp, or go to the next photo
+      Then I can zoom again
 
     @ui
     Scenario: A video
