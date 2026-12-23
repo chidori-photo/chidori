@@ -169,6 +169,11 @@ final class LoupeScrollView: NSScrollView {
         reflectScrolledClipView(contentView)
     }
 
+    /// Beside the photo too, as anywhere in a cell of the grid.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        photo.menu(for: event)
+    }
+
     /// AppKit calls this when the view or its scroll bars change size.
     override func tile() {
         super.tile()
@@ -338,6 +343,13 @@ final class LoupePhotoView: NSView, PhotoKeyView {
             onClick?(convert(event.locationInWindow, from: nil))
         }
         dragStart = nil
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard model.selectedItemID != nil else {
+            return nil
+        }
+        return NSHostingMenu(rootView: MediaItemMenuItems(model: model, item: model.selectedItem))
     }
 
     // MARK: - Keys
