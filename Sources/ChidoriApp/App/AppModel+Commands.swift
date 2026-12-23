@@ -258,7 +258,7 @@ extension LibraryStatusControl {
     var help: String? {
         switch self {
         case .abandon: return "Stop for good and keep what is already indexed (⇧⌘⌫)"
-        case .retryFailed: return "Try to index these folders again (⌘R)"
+        case .retryFailed: return "Try to index these folders again"
         case .stopRescan: return "Stop checking folders for changes (⌘.)"
         case .pause, .resume, .checkVolume, .start: return nil
         }

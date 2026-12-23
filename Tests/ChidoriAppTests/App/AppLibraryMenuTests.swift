@@ -1,6 +1,7 @@
 // Covers the Library menu and Index Folder in
 // features/browsing/folder-tree.feature and
-// features/indexing/indexing-flow.feature.
+// features/indexing/indexing-flow.feature, and the shortcuts in
+// features/browsing/library-window.feature.
 #if DEBUG
 import AppKit
 import Foundation
@@ -485,6 +486,28 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     for (index, shortcut) in shortcuts.enumerated() {
         #expect(!shortcuts[..<index].contains(shortcut), "\(shortcut)")
     }
+}
+
+/// The shortcut in a tooltip is a text, so nothing else keeps it true.
+@MainActor
+@Test func tooltipsNameTheShortcutOfTheirMenuItem() {
+    func text(_ shortcut: KeyboardShortcut) -> String {
+        let modifiers: [(EventModifiers, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+        let key = shortcut.key == .delete ? "⌫" : String(shortcut.key.character).uppercased()
+        return modifiers.filter { shortcut.modifiers.contains($0.0) }.map(\.1).joined() + key
+    }
+    var named = 0
+    for model in [PreviewFixtures.makeModel(), PreviewFixtures.makeNotIndexedModel(job: .interrupted)] {
+        for item in model.libraryMenu.joined() {
+            guard let help = item.control?.help, help.hasSuffix(")"), let start = help.lastIndex(of: "(") else {
+                continue
+            }
+            named += 1
+            let shortcut = String(help[help.index(after: start)...].dropLast())
+            #expect(shortcut == item.shortcut.map(text), "\(item.title)")
+        }
+    }
+    #expect(named >= 4)
 }
 
 /// The shortcuts of what chidori adds to a menu, from the menu that macOS shows.

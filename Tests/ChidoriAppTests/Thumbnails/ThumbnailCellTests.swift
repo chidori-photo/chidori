@@ -98,6 +98,22 @@ func labelIsBelowThePhotoAndNextToItsName(place: CellPlace, shape: PhotoShape) t
 }
 
 @MainActor
+@Test func labelsAndStatesAreEasyToRead() throws {
+    let shown = CellOnScreen(.filmstrip)
+    defer { shown.close() }
+    for item in [try cellItem(label: .red), try cellItem(isMissing: true)] {
+        shown.show(item, .loading)
+        let text = try texts(of: shown.cell).caption.attributedStringValue
+        // The dot is first and has the label's color, so this looks at the last letter.
+        let color = try #require(
+            text.attribute(.foregroundColor, at: text.length - 1, effectiveRange: nil) as? NSColor)
+        for (appearance, white) in zip(appearances, [1, 0.12, 1, 0.12]) {
+            #expect(try contrast(of: color, onWhite: white, in: appearance) >= 4.5, "\(text.string), \(appearance.rawValue)")
+        }
+    }
+}
+
+@MainActor
 @Test(arguments: CellPlace.allCases)
 func cellsKeepTheirSizeAndTheirTextsInPlace(place: CellPlace) throws {
     let shown = CellOnScreen(place)
