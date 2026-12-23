@@ -10,8 +10,6 @@ public struct GridCommands: Commands {
     }
 
     public var body: some Commands {
-        // Hide Sidebar, with the system's shortcut.
-        SidebarCommands()
         CommandGroup(after: .sidebar) {
             GridMenuItems(model: model)
         }
@@ -22,7 +20,22 @@ public struct GridCommands: Commands {
 struct GridMenuItems: View {
     let model: AppModel
 
+    /// AppKit has a character for each function key (`NSF6FunctionKey`).
+    private static let f6 = KeyEquivalent("\u{F709}")
+    private static let f7 = KeyEquivalent("\u{F70A}")
+
     var body: some View {
+        Divider()
+        // Not `SidebarCommands`, whose item has another key than Lightroom Classic.
+        Button(model.isSidebarHidden == true ? "Show Sidebar" : "Hide Sidebar") {
+            SelectionMenuItems.unlessTyping(in: model.panels?.window) { model.toggleSidebar() }
+        }
+        .keyboardShortcut(Self.f7, modifiers: [])
+        .disabled(model.isSidebarHidden == nil)
+        Button(model.showsFilmstrip ? "Hide Filmstrip" : "Show Filmstrip") {
+            SelectionMenuItems.unlessTyping(in: model.panels?.window) { model.toggleFilmstrip() }
+        }
+        .keyboardShortcut(Self.f6, modifiers: [])
         Divider()
         // Never disabled, as those in the Edit menu that have a key without ⌘.
         Button("Grid") {
@@ -49,7 +62,7 @@ struct GridMenuItems: View {
             model.stepThumbnailSize(1)
         }
         // The key with the plus sign, without Shift. With "+", macOS would only
-        // react to Shift as well.
+        // react to Shift as well. `performPhotoKey` has the same keys without ⌘.
         .keyboardShortcut("=", modifiers: .command)
         .disabled(model.loupe != nil || !model.canStepThumbnailSize(1))
         Button("Smaller Thumbnails") {
