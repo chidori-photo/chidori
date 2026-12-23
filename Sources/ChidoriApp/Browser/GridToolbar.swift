@@ -52,7 +52,7 @@ struct GridToolbar: View {
             .help(labelTarget(item).map { "Color label for \($0)" } ?? "Select a photo or video to label it")
             Group {
                 if model.loupe == nil {
-                    thumbnailSizeSlider
+                    ThumbnailSizeSlider(model: model)
                 } else {
                     loupeButton(item)
                 }
@@ -154,20 +154,6 @@ struct GridToolbar: View {
         .help(title)
         .accessibilityLabel(title)
         .frame(maxWidth: .infinity, alignment: .trailing)
-    }
-
-    private var thumbnailSizeSlider: some View {
-        Slider(
-            value: Binding(
-                get: { model.thumbnailSize },
-                set: { model.setThumbnailSize($0) }
-            ),
-            in: ThumbnailGridMetrics.minimumSide...ThumbnailGridMetrics.maximumSide,
-            step: ThumbnailGridMetrics.sizeStep
-        )
-        .help("Thumbnail size")
-        .accessibilityLabel("Thumbnail size")
-        .accessibilityValue("\(Int(model.thumbnailSize)) points")
     }
 }
 

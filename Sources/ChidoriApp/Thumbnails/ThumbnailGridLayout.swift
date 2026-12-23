@@ -8,7 +8,10 @@ import AppKit
 /// However many photos there are, another width is one calculation, and scrolling
 /// asks only for the cells in view.
 final class ThumbnailGridLayout: NSCollectionViewLayout {
-    /// The size that the slider asks for.
+    /// Called with the width that the rows have, while AppKit lays out the grid.
+    var onRowWidth: ((Double) -> Void)?
+
+    /// The size that the user chose.
     var requestedSide = ThumbnailGridMetrics.defaultSide {
         didSet {
             if requestedSide != oldValue {
@@ -35,8 +38,9 @@ final class ThumbnailGridLayout: NSCollectionViewLayout {
         }
         itemCount = collectionView.numberOfSections > 0 ? collectionView.numberOfItems(inSection: 0) : 0
         width = collectionView.bounds.width
-        row = ThumbnailGridMetrics.gridRow(
-            width: width - spaceForScrollBar, requested: requestedSide)
+        let rowWidth = width - spaceForScrollBar
+        row = ThumbnailGridMetrics.gridRow(width: rowWidth, requested: requestedSide)
+        onRowWidth?(rowWidth)
     }
 
     override var collectionViewContentSize: NSSize {

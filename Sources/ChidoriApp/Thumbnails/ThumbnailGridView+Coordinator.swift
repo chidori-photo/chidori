@@ -41,6 +41,8 @@ extension ThumbnailGridView {
         private var anchoredWidth: CGFloat = 0
         /// Where the noted photo was found last.
         private var lastNotedIndex: Int?
+        /// The width of the rows that the model knows about, or soon will.
+        private var notedRowWidth: Double = 0
         /// A new view has no size yet and can't scroll to the selection.
         private var revealsSelectionOnceSized = false
         /// The grid has just taken the place of Loupe view.
@@ -293,6 +295,19 @@ extension ThumbnailGridView {
                 offsetX: anchor.offsetX, offsetY: max(anchor.offsetY, -(half ?? 0)))
             _ = scroll(to: place, ofItem: index, in: collectionView, scrollView)
             isApplyingScrollRestore = false
+        }
+
+        /// Tells the model how wide the rows are, which decides about the sizes to
+        /// choose from. Later, because SwiftUI may be updating its views now.
+        func noteRowWidth(_ width: Double) {
+            guard width > 0, width != notedRowWidth else {
+                return
+            }
+            notedRowWidth = width
+            let model = self.model
+            Task { @MainActor in
+                model.gridWidth = width
+            }
         }
 
         /// Looks through all photos only once for each noted one, and not again at

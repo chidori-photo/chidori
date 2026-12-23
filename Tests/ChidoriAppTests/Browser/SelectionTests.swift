@@ -241,7 +241,7 @@ extension WindowTests {
         try await app.click(2, in: try app.grid())
         try await app.click(5, in: try app.grid(), .shift)
         let before = app.model.selection
-        app.model.setThumbnailSize(ThumbnailGridMetrics.minimumSide)
+        app.model.thumbnailSize = ThumbnailGridMetrics.minimumSide
         await app.settle()
         #expect(app.model.selection == before)
         try app.expectBothShowTheSelection("smaller thumbnails")

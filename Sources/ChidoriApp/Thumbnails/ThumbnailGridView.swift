@@ -76,6 +76,9 @@ struct ThumbnailGridView: NSViewRepresentable {
         case .grid:
             let gridLayout = ThumbnailGridLayout()
             gridLayout.requestedSide = ThumbnailGridMetrics.clampedSide(thumbnailSize)
+            gridLayout.onRowWidth = { [weak coordinator = context.coordinator] width in
+                coordinator?.noteRowWidth(width)
+            }
             collectionLayout = gridLayout
         case .filmstrip:
             let flowLayout = NSCollectionViewFlowLayout()

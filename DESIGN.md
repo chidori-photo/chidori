@@ -109,7 +109,7 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 | `1` to `5`, `0` | Set or remove the rating; with `⇧` also go to the next photo | ratings |
 | `F6`, `F7` | Show or hide the filmstrip, the sidebar | [#276](https://github.com/chidori-photo/chidori/issues/276) |
 | `⌘R` | Reveal in Finder | [#207](https://github.com/chidori-photo/chidori/issues/207) |
-| `=`, `-` | Larger, smaller thumbnails | [#276](https://github.com/chidori-photo/chidori/issues/276) |
+| `=`, `-` | Larger, smaller thumbnails: one column fewer, one more | [#276](https://github.com/chidori-photo/chidori/issues/276) |
 
 - **Keys without ⌘ or ⌥ do nothing while text is typed:** a G in the keyword field is a G.
 - **Every key is also a menu item** that shows it, so it can be found and works with Voice Control and Full Keyboard Access.
@@ -125,7 +125,9 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 ### Named Rules
 **The Active Photo Rule.** Every selected photo has the same blue outline. Among several, the active one also has a filled name, as selected files do in Finder. In the filmstrip, which has no names, the line below the photo is filled instead, with a white edge around the label's dot, and a small triangle if it has nothing else to say. So it differs by shape and not only by color, and nothing more covers the photo.
 
-**The Fixed Cell Rule.** Every thumbnail cell of the grid, and every one of the filmstrip, keeps one fixed footprint and caption position regardless of filename length, label, rating or load state. Only the width of the grid and the size slider change the grid's, for all cells at once: as many columns as have room at the chosen size, which then grow to fill the row, at most to 320 points. A size at which they would grow beyond that gets one more column. All sizes are whole points.
+**The Fixed Cell Rule.** Every thumbnail cell of the grid, and every one of the filmstrip, keeps one fixed footprint and caption position regardless of filename length, label, rating or load state. Only the width of the grid and the chosen size change the grid's, for all cells at once: as many columns as have room at that size, which then grow to fill the row, at most to 320 points. A size at which they would grow beyond that gets one more column. All sizes are whole points.
+
+**The One Column Rule.** Each step of the slider, the keys and the menu is one column fewer or one more, so none is without effect. The slider has a stop for each number of columns that keeps the thumbnails between 96 and 320 points, and stands at the size that is drawn. Resizing the window doesn't change the chosen size: back at the former width, the thumbnails are as large as before.
 
 ## Elevation & Depth
 Two layers: Liquid Glass chrome, drawn by macOS, above flat content. Content areas separate by neutral tone steps and 1px hairline seams, never by drop shadows, glows or gradients. Where content scrolls under the toolbar, the system's scroll edge effect separates them, not a line. Selection is a flat tint; state never changes elevation. The only shadows are the native macOS system shadows on the window, menus and popovers. Exact surface steps are **[to be resolved during implementation]**.

@@ -1,17 +1,17 @@
-// Covers features/thumbnails/grid-rows.feature.
+// Covers features/thumbnails/grid-rows.feature and, for the steps from one size to the
+// next, features/thumbnails/thumbnail-size-slider.feature.
 #if DEBUG
 import AppKit
+import SwiftUI
 import Testing
 import ChidoriDomain
 @testable import ChidoriApp
 
-private let sliderSizes = Array(stride(
-    from: ThumbnailGridMetrics.minimumSide, through: ThumbnailGridMetrics.maximumSide,
-    by: ThumbnailGridMetrics.sizeStep))
+private let sizes = Array(stride(from: 96.0, through: 320, by: 16))
 
 /// From the narrowest grid, beside the widest sidebar, to a very large display.
 @Test func rowsAreFilledAtEveryWidthAndSize() {
-    for requested in sliderSizes {
+    for requested in sizes {
         var last: ThumbnailGridMetrics.GridRow?
         var problems: [String] = []
         for width in stride(from: 404.0, through: 3_000, by: 1) {
@@ -33,25 +33,48 @@ private let sliderSizes = Array(stride(
     }
 }
 
+/// Each number of columns is one size to choose. None is left out, and choosing one
+/// gives just that one.
+@Test func theSizesToChooseFromAreAllDifferent() {
+    var problems: [String] = []
+    for width in stride(from: 404.0, through: 3_000, by: 1) {
+        let choices = ThumbnailGridMetrics.columnChoices(width: width)
+        // The width of a cell with these columns, without rounding.
+        func side(_ columns: Int) -> Double { (width - 20) / Double(columns) - 20 }
+        let rows = choices.map { ThumbnailGridMetrics.gridRow(width: width, columns: $0) }
+        let areChosen = rows.allSatisfy { ThumbnailGridMetrics.gridRow(width: width, requested: $0.side) == $0 }
+        let getSmaller = zip(rows, rows.dropFirst()).allSatisfy { $0.side > $1.side }
+        let areComplete = side(choices.lowerBound - 1) > 320 && side(choices.upperBound + 1) < 96
+        if !areChosen || !getSmaller || !areComplete || !rows.allSatisfy({ (96...320).contains($0.side) }) {
+            problems.append("\(width): \(rows)")
+        }
+    }
+    #expect(problems.isEmpty, "\(problems.prefix(3))")
+}
+
 /// Otherwise it could come and go without end: it makes the thumbnails smaller, and
 /// then they fit without it.
 @MainActor
 @Test func aPermanentScrollBarDoesNotChangeTheSize() throws {
     let bar = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
-    func cellWidth(contentWidth: CGFloat) throws -> CGFloat {
+    /// The width of a cell, and that of the rows as the model gets it.
+    func widths(contentWidth: CGFloat) throws -> [CGFloat] {
         let photos = PhotoCount(200)
         let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 1_000, height: 600))
         scrollView.scrollerStyle = .legacy
         let view = NSCollectionView(frame: NSRect(x: 0, y: 0, width: contentWidth, height: 600))
-        view.collectionViewLayout = ThumbnailGridLayout()
+        let layout = ThumbnailGridLayout()
+        var rowWidth: Double = 0
+        layout.onRowWidth = { rowWidth = $0 }
+        view.collectionViewLayout = layout
         view.dataSource = photos
         scrollView.documentView = view
         view.setFrameSize(NSSize(width: contentWidth, height: 600))
         view.collectionViewLayout?.invalidateLayout()
         view.layoutSubtreeIfNeeded()
-        return try #require(view.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))).frame.width
+        return [try #require(view.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))).frame.width, rowWidth]
     }
-    #expect(try cellWidth(contentWidth: 1_000) == cellWidth(contentWidth: 1_000 - bar))
+    #expect(try widths(contentWidth: 1_000) == widths(contentWidth: 1_000 - bar))
 }
 
 private final class PhotoCount: NSObject, NSCollectionViewDataSource {
@@ -66,29 +89,187 @@ private final class PhotoCount: NSObject, NSCollectionViewDataSource {
     }
 }
 
+/// The three ways to change the size.
+private enum SizeControl: CaseIterable {
+    case menu, key, slider
+}
+
+@MainActor
+private extension HostedApp {
+    func frame(_ index: Int) throws -> NSRect {
+        try #require(try grid().layoutAttributesForItem(at: IndexPath(item: index, section: 0))).frame
+    }
+
+    /// Counted in the grid itself.
+    func drawnColumns() throws -> Int {
+        let first = try frame(0)
+        return try grid().collectionViewLayout?.layoutAttributesForElements(in: first.insetBy(dx: -10_000, dy: 0)).count ?? 0
+    }
+
+    func slider() throws -> NSObject {
+        var slider: NSObject?
+        _ = try controls(["AXSlider"], named: { element in
+            slider = element
+            return ""
+        })
+        return try #require(slider)
+    }
+
+    /// Waits until the grid draws so many columns, and the slider stands there and says
+    /// their size.
+    func waitForColumns(_ columns: Int) async {
+        await waitUntil {
+            self.window.layoutIfNeeded()
+            guard (try? self.drawnColumns()) == columns, let side = try? self.frame(0).width - 8 else {
+                return false
+            }
+            guard let slider = try? self.slider() else {
+                return false
+            }
+            return slider.value(forKey: "accessibilityValueDescription") as? String == "\(Int(side)) points"
+                && slider.value(forKey: "accessibilityValue") as? Double == -Double(columns)
+        }
+    }
+
+    func isEnabled(larger: Bool) throws -> Bool {
+        let menu = NSHostingMenu(rootView: GridMenuItems(model: model))
+        menu.update()
+        return try #require(menu.items.first { $0.keyEquivalent == (larger ? "=" : "-") }).isEnabled
+    }
+
+    func change(_ control: SizeControl, larger: Bool) throws {
+        let key = larger ? "=" : "-"
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: control == .menu ? .command : [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: key,
+            charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0))
+        switch control {
+        case .menu:
+            let menu = NSHostingMenu(rootView: GridMenuItems(model: model))
+            menu.update()
+            _ = menu.performKeyEquivalent(with: event)
+        case .key:
+            try grid().keyDown(with: event)
+        case .slider:
+            // What VoiceOver does.
+            _ = try slider().perform(Selector((larger ? "accessibilityPerformIncrement" : "accessibilityPerformDecrement")))
+        }
+    }
+
+    /// Waits until the photos at this place have cells.
+    func scrollGridAndWait(to y: CGFloat) async throws {
+        try scrollGrid(to: y)
+        await waitUntil {
+            self.window.layoutIfNeeded()
+            return (try? self.photosInView().range.lowerBound).map { $0 > 0 } == true
+        }
+    }
+}
+
 extension WindowTests {
-    private func frame(_ index: Int, _ app: HostedApp) throws -> NSRect {
-        try #require(try app.grid().layoutAttributesForItem(at: IndexPath(item: index, section: 0))).frame
+    @Test(arguments: [
+        (NSSize(width: 1_440, height: 848), true, 4...10),
+        (NSSize(width: 1_440, height: 848), false, 5...12),
+        (NSSize(width: 720, height: 500), true, 2...3),
+        (NSSize(width: 720, height: 500), false, 3...6),
+    ])
+    func eachStepChangesTheColumnsByOne(size: NSSize, hasSidebar: Bool, choices: ClosedRange<Int>) async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: size)
+        defer { app.close() }
+        try await app.showPhotos(200)
+        if !hasSidebar {
+            try await app.toggleSidebar(photosStartAt: 0)
+        }
+        for control in SizeControl.allCases {
+            app.model.thumbnailSize = 320
+            await app.waitForColumns(choices.lowerBound)
+            for larger in [false, true] {
+                let order = larger ? Array(choices.reversed()) : Array(choices)
+                for columns in order.dropFirst() {
+                    #expect(try app.isEnabled(larger: larger), "before \(columns) with \(control)")
+                    try app.change(control, larger: larger)
+                    await app.waitForColumns(columns)
+                }
+                // At the end, nothing goes on.
+                #expect(try !app.isEnabled(larger: larger))
+                let end = app.model.thumbnailSize
+                try app.change(control, larger: larger)
+                #expect(app.model.thumbnailSize == end, "\(control)")
+            }
+        }
+    }
+
+    @Test func aFormerWidthBringsBackTheChosenSize() async throws {
+        let large = NSSize(width: 1_440, height: 848)
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: large)
+        defer { app.close() }
+        try await app.showPhotos(200)
+        await app.waitForColumns(6)
+        app.model.stepThumbnailSize(-1)
+        app.model.stepThumbnailSize(-1)
+        await app.waitForColumns(8)
+        let chosen = try app.frame(0).width
+
+        await app.resize(to: HostedApp.smallest)
+        await app.waitForColumns(3)
+        #expect(try app.frame(0).width != chosen)
+        // The slider is at this stop already.
+        app.model.chooseColumns(3)
+        await app.resize(to: large)
+        await app.waitForColumns(8)
+        #expect(try app.frame(0).width == chosen)
+    }
+
+    @Test func withoutPhotosThereIsNoSizeToChoose() async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel())
+        defer { app.close() }
+        await app.waitForColumns(2)
+        #expect(app.model.canStepThumbnailSize(-1))
+        app.model.openLoupe()
+        #expect(!app.model.canStepThumbnailSize(-1))
+        app.model.closeLoupe()
+        #expect(app.model.canStepThumbnailSize(-1))
+        func sliderIs(enabled: Bool) async {
+            await waitUntil {
+                (try? app.slider().value(forKey: "accessibilityEnabled") as? Bool) == enabled
+            }
+        }
+        await sliderIs(enabled: true)
+        let contents = try #require(app.model.folderContents)
+        let folder = contents.folder
+        let notIndexed = Folder(
+            id: folder.id, volumeID: folder.volumeID, parentID: folder.parentID, path: folder.path,
+            indexState: .notIndexed, colorLabel: nil, failure: nil)
+        // The first has no photos, and the second shows a message in their place.
+        for (folder, itemIDs) in [(folder, []), (notIndexed, contents.snapshot.itemIDs)] {
+            app.model.folderContents = OpenFolderContents(
+                folder: folder,
+                snapshot: try MediaIDSnapshot(folderID: folder.id, itemIDs: itemIDs),
+                loadedItems: contents.loadedItems)
+            #expect(!app.model.canStepThumbnailSize(-1))
+            await sliderIs(enabled: false)
+        }
     }
 
     /// The window of 1440 by 900 points has 848 below its toolbar.
     @Test func theGapsStayNarrowInEveryWindow() async throws {
-        for (size, columns, whole) in [(NSSize(width: 1_440, height: 848), 6, 12), (HostedApp.smallest, 2, 2)] {
+        for (size, columns, whole) in [(NSSize(width: 1_440, height: 848), 6, 18), (HostedApp.smallest, 2, 2)] {
             let app = await HostedApp(PreviewFixtures.makeModel(), size: size)
             defer { app.close() }
             // The last row has one photo less than the others.
             let count = columns * 40 - 1
             try await app.showPhotos(count)
-            let first = try frame(0, app)
+            #expect(app.filmstrip != nil, "in \(size)")
+            let first = try app.frame(0)
             for index in 0..<count {
-                let cell = try frame(index, app)
+                let cell = try app.frame(index)
                 #expect(cell.minX == first.minX + CGFloat(index % columns) * (first.width + 12), "\(index) in \(size)")
                 #expect(cell.minY == first.minY + CGFloat(index / columns) * (first.height + 12), "\(index) in \(size)")
                 #expect(cell.size == first.size, "\(index) in \(size)")
             }
             #expect(first == first.integral)
             #expect(first.minX == 16)
-            let end = try app.grid().bounds.width - frame(columns - 1, app).maxX
+            let end = try app.grid().bounds.width - app.frame(columns - 1).maxX
             #expect((16..<16 + CGFloat(columns) + NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy))
                 .contains(end), "\(end) in \(size)")
             #expect(try app.showsFullRow(), "in \(size)")
@@ -116,12 +297,12 @@ extension WindowTests {
         try await app.showPhotos(10_000)
         let picture = ThumbnailState.loaded(try thumbnailData(.landscape))
         app.model.thumbnailStates = Dictionary(uniqueKeysWithValues: (10_001...20_000).map { (Int64($0), picture) })
-        try app.scrollGrid(to: 200_000)
-        await app.settle()
+        try await app.scrollGridAndWait(to: 200_000)
         // Selecting it here scrolls the grid to it.
-        let selected = Int64(10_001 + (try app.photosInView().range.lowerBound))
+        let index = try app.photosInView().range.lowerBound
+        let selected = Int64(10_001 + index)
         app.model.chooseItem(selected)
-        await app.settle()
+        await waitUntil { (try? app.selectedCells(in: app.grid())) == [index] }
         let before = try app.photosInView()
         let first = before.range.lowerBound
         func image() throws -> NSImage? {
@@ -129,7 +310,7 @@ extension WindowTests {
             return cell.view.subviews.compactMap { $0 as? NSImageView }.first?.image
         }
         let shown = try #require(try image())
-        let width = try frame(0, app).width
+        let width = try app.frame(0).width
         var widths: Set<CGFloat> = []
         // Narrower step by step, as when dragging the window's edge, and back.
         for windowWidth in Array(stride(from: 1_430.0, through: 1_200, by: -23)) + [1_440] {
@@ -138,10 +319,10 @@ extension WindowTests {
             #expect(now.range.contains(first), "photo \(first) is in \(now.range) at \(windowWidth)")
             #expect(try image() === shown, "not decoded anew at \(windowWidth)")
             #expect(app.model.selectedItemID == selected)
-            widths.insert(try frame(0, app).width)
+            widths.insert(try app.frame(0).width)
         }
         #expect(widths.count > 3, "the size follows the width")
-        #expect(try frame(0, app).width == width)
+        #expect(try app.frame(0).width == width)
         #expect(try app.photosInView().range == before.range, "ends where it began")
     }
 
@@ -149,12 +330,12 @@ extension WindowTests {
         let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 1_440, height: 848))
         defer { app.close() }
         try await app.showPhotos(10_000)
-        try app.scrollGrid(to: 200_000)
-        await app.settle()
+        try await app.scrollGridAndWait(to: 200_000)
         let before = try app.photosInView().range
-        for size in [320.0, 96, 240, 160] {
-            app.model.setThumbnailSize(size)
-            await app.settle()
+        // From end to end, and back to the default.
+        for (size, columns) in [(320.0, 4), (96, 10), (240, 4), (160, 6)] {
+            app.model.thumbnailSize = size
+            await app.waitForColumns(columns)
             #expect(try app.photosInView().range.contains(before.lowerBound), "at \(size)")
         }
         #expect(try app.photosInView().range == before, "ends where it began")
