@@ -109,6 +109,7 @@ Feature: The library window
       Given I don't use the mouse
       Then the menu bar has everything that the toolbars offer
       And each shortcut does only one thing
+      And a tooltip names a shortcut only if it does the same as the button
 
     @ui
     Scenario: Larger and smaller thumbnails
