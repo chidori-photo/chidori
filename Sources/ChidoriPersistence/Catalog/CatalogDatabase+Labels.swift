@@ -45,13 +45,7 @@ extension CatalogDatabase {
         }
         do {
             return try dbQueue.write { db in
-                let updated = try shown.map { shown in
-                    let item = try Self.fetchMediaItem(db, id: shown.id)
-                    guard item.isStillInPlace(shown) else {
-                        throw CatalogError.mediaItemMoved(shown.id)
-                    }
-                    return item.withColorLabel(label)
-                }
+                let updated = try Self.fetchItemsStillInPlace(db, shown).map { $0.withColorLabel(label) }
                 for item in updated {
                     try db.execute(
                         sql: "UPDATE media_items SET color_label = ? WHERE id = ?",

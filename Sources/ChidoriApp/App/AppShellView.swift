@@ -66,8 +66,8 @@ public struct AppShellView: View {
         .onChange(of: model.folderListingError) { _, error in
             announce(error?.userMessage)
         }
-        .onChange(of: model.browserError) { _, error in
-            announce(error?.userMessage)
+        .onChange(of: model.browserErrorSequence) { _, _ in
+            announce(model.browserError?.userMessage)
         }
         .onChange(of: model.sortError) { _, error in
             announce(error?.userMessage)
@@ -300,16 +300,26 @@ enum LibrarySummaryText {
     }
 
     /// Shown above the photos of a `stale` folder, in the words of its mark.
-    static func staleText(wasFinished: Bool) -> String {
-        wasFinished
-            ? "May have changed. The photos below were indexed earlier. Index the folder again to refresh them."
-            : "Partly indexed. Index the folder again to see the rest."
+    /// Without the volume, `canIndex` is false and it doesn't ask for indexing.
+    static func staleText(wasFinished: Bool, canIndex: Bool = true) -> String {
+        let state = wasFinished
+            ? "May have changed. The photos below were indexed earlier."
+            : "Partly indexed."
+        guard canIndex else {
+            return state
+        }
+        return state + (wasFinished
+            ? " Index the folder again to refresh them."
+            : " Index the folder again to see the rest.")
     }
 
     /// Shown instead of the contents of a folder that isn't indexed.
-    static func notIndexedText(isRoot: Bool, showsSubfolders: Bool = false) -> String {
+    static func notIndexedText(isRoot: Bool, showsSubfolders: Bool = false, canIndex: Bool = true) -> String {
         if showsSubfolders {
             return "This folder isn't indexed yet. You see the photos of its indexed subfolders."
+        }
+        guard canIndex else {
+            return "Not indexed yet."
         }
         return isRoot
             ? "Not indexed yet. Choose folders to index. The first one opens here, and its photos appear as they are indexed."
@@ -358,16 +368,21 @@ enum LibrarySummaryText {
         "Missing. This folder is no longer on the NAS. Its items and color labels are kept in case it comes back."
 
     /// Shown in a folder that couldn't be read.
-    static func failureNotice(_ failure: FolderFailure, showsItems: Bool) -> String {
-        let notice = switch failure {
+    /// Without the volume, `canIndex` is false and it doesn't ask to try again.
+    static func failureNotice(_ failure: FolderFailure, showsItems: Bool, canIndex: Bool = true) -> String {
+        let (reason, advice) = switch failure {
         case .permissionDenied:
-            "chidori has no permission to open this folder. Change its permissions on the NAS, then try again."
+            ("chidori has no permission to open this folder.",
+             "Change its permissions on the NAS, then try again.")
         case .unreadable:
-            "This folder couldn't be read. It may have been moved, renamed or damaged. Check it on the NAS, then try again."
+            ("This folder couldn't be read. It may have been moved, renamed or damaged.",
+             "Check it on the NAS, then try again.")
         case .timedOut:
-            "This folder took too long to answer. Wait until the NAS is less busy, then try again."
+            ("This folder took too long to answer.",
+             "Wait until the NAS is less busy, then try again.")
         }
-        return showsItems ? "\(notice) The photos below were indexed earlier." : notice
+        return [reason, canIndex ? advice : nil, showsItems ? "The photos below were indexed earlier." : nil]
+            .compactMap { $0 }.joined(separator: " ")
     }
 
     /// What VoiceOver reads for one folder in the list of failed folders.

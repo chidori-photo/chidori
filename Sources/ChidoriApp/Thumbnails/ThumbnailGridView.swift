@@ -86,7 +86,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         flowLayout.sectionInset = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
         if layout == .filmstrip {
             flowLayout.scrollDirection = .horizontal
-            // Keep the 190 pt cell fully inside the 198 pt filmstrip band.
+            // `filmstripHeight` counts with these 4 points above and below.
             flowLayout.sectionInset = NSEdgeInsets(top: 4, left: 16, bottom: 4, right: 16)
         }
 

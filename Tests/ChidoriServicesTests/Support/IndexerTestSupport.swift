@@ -308,6 +308,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     private var interruptFailure = false
     private var mediaFailure: CatalogError?
     private var writesLeft: Int?
+    private var refusals = 0
     private var afterStoringSeed: (@Sendable () -> Void)?
     private var beforeMatch: (@Sendable () -> Void)?
 
@@ -326,6 +327,9 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     init(base: CatalogDatabase) {
         self.base = base
     }
+
+    /// How many matches the catalog refused, for example because of two labels.
+    var refusedMatches: Int { lock.withLock { refusals } }
 
     var batchSizes: [Int] {
         lock.lock()
@@ -481,10 +485,12 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
             lock.withLock { beforeMatch }?()
         }
         try countWrite()
-        return try base.applyRenameMoveAdoptions(
+        let adopted = try base.applyRenameMoveAdoptions(
             markingMissingIDs: markingMissingIDs,
             adoptions: adoptions
         )
+        lock.withLock { refusals += adoptions.count - adopted.count }
+        return adopted
     }
 
     func markFolderStale(folderID: Int64) throws -> Folder {
@@ -497,6 +503,14 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
 
     func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem] {
         try base.setMediaItemColorLabels(shown, label: label)
+    }
+
+    func addKeywords(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange {
+        try base.addKeywords(choices, to: shown)
+    }
+
+    func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {
+        try base.removeKeyword(keywordID, from: shown)
     }
 
     func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool {

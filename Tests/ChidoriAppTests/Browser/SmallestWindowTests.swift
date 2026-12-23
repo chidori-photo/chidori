@@ -170,10 +170,8 @@ extension WindowTests {
     }
 
     @Test func filmstripMakesRoomForThePhotosInAShortWindow() async throws {
-        // The smallest window has room for both, unless a message takes some of it.
-        let app = await HostedApp(
-            PreviewFixtures.makeFailedFoldersModel(), size: NSSize(width: 720, height: 900)
-        )
+        // The smallest window has room for both, unless messages take much of it.
+        let app = await HostedApp(manyMessages(), size: NSSize(width: 720, height: 900))
         defer { app.close() }
         #expect(app.filmstrip != nil)
 

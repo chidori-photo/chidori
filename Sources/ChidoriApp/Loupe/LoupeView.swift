@@ -69,10 +69,10 @@ struct LoupeView: View {
         let request = request(item, neighbors)
         GeometryReader { space in
             VStack(spacing: 0) {
-                photo(item, in: CGSize(
+                photo(item, in: LoupeLayout.photoArea(in: CGSize(
                     width: space.size.width,
-                    height: max(0, space.size.height - (message == nil ? 0 : messageHeight))
-                ))
+                    height: space.size.height - (message == nil ? 0 : messageHeight)
+                )))
                 if let message {
                     messageLine(message)
                 }
@@ -222,7 +222,8 @@ struct LoupeView: View {
     // MARK: - Loading
 
     private func pixels(in size: CGSize) -> PixelSize? {
-        PixelSize(width: Int(size.width * displayScale), height: Int(size.height * displayScale))
+        let area = LoupeLayout.photoArea(in: size)
+        return PixelSize(width: Int(area.width * displayScale), height: Int(area.height * displayScale))
     }
 
     private func request(_ item: MediaItem?, _ neighbors: (next: Int64?, previous: Int64?)) -> Request {

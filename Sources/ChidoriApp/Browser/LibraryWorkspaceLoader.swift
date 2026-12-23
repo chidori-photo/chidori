@@ -52,6 +52,8 @@ enum LibraryWorkspaceLoader {
         let selection: Int64?
         let contents: ContentsUpdate
         let browserError: AppModel.BrowserError?
+        /// The folder that `browserError` is about.
+        var failedSelection: Int64?
         /// Set only when the load was asked to restore a saved folder. A `var`
         /// with a default value can be left out of the generated initializer.
         var savedFolder: SavedFolderMatch = .unknown
@@ -155,7 +157,8 @@ enum LibraryWorkspaceLoader {
                     folderList: nil,
                     selection: preferredSelection,
                     contents: .unchanged,
-                    browserError: mapBrowserError(error)
+                    browserError: mapBrowserError(error),
+                    failedSelection: preferredSelection
                 )
             }
         }
@@ -240,6 +243,7 @@ enum LibraryWorkspaceLoader {
                 selection: nil,
                 contents: .loaded(nil),
                 browserError: mapBrowserError(error),
+                failedSelection: selection,
                 savedFolder: savedFolder
             )
         }

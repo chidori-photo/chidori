@@ -73,6 +73,14 @@ Feature: Loupe view
       When I press G, E, Z or an arrow key
       Then it goes into the text, and the view stays
 
+    @ui
+    Scenario: Where the keyboard is
+      Given a photo is shown large
+      Then a frame around it shows that the keys act on it
+      And the frame covers nothing of the photo, also at 100%
+      When I click into a text field, or bring another window to the front
+      Then the frame is gone, and the photo doesn't move
+
   Rule: I see the photo at once, and sharp as soon as possible
 
     @ui

@@ -6,7 +6,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-// Steps for features/browsing/folder-refresh.feature.
+// Steps for features/browsing/folder-refresh.feature, and for folders that couldn't be
+// loaded in features/browsing/library-window.feature.
 
 private let photosPath = LargeFolder.photosPath
 
@@ -314,6 +315,69 @@ private func refreshDoesNotScrollBackToTheSelection(_ refresh: Refresh) async th
     #expect(folder.item(last.id)?.modifiedAt == 2_000)
 }
 
+/// Scenario "Opening a folder again that couldn't be loaded" in
+/// features/browsing/library-window.feature.
+@MainActor
+@Test func tryingAgainOpensTheFolderThatCouldNotBeLoaded() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    await model.selectFolder(folder.travel.id)
+    folder.pageProbe.setItemReadsFail(true)
+    await model.selectFolder(folder.photos.id)
+    #expect(model.browserError == .loadFailed)
+    #expect(model.folderContents?.folder.id == folder.travel.id)
+    // VoiceOver reads the same error again.
+    let errors = model.browserErrorSequence
+    await model.loadFailedFolderAgain()
+    #expect(model.browserError == .loadFailed)
+    #expect(model.browserErrorSequence == errors + 1)
+
+    folder.pageProbe.setItemReadsFail(false)
+    let window = OffscreenWindow(AppShellView(model: model))
+    defer { window.close() }
+    try #require(window.pressButton("Try Again to Load the Folder"))
+    await waitUntil { model.browserError == nil }
+    #expect(model.browserError == nil)
+    #expect(model.folderContents?.folder.id == folder.photos.id)
+}
+
+/// The open folder left the library, and the root folder in its place can't be loaded.
+@MainActor
+@Test func tryingAgainOpensTheFolderThatShouldHaveReplacedMine() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    model.selectedFolderID = 999_999
+    folder.pageProbe.setOrderReadsFail(true)
+    await model.refreshLibrary()
+    #expect(model.browserError == .loadFailed)
+    folder.pageProbe.setOrderReadsFail(false)
+    await model.loadFailedFolderAgain()
+    #expect(model.browserError == nil)
+    #expect(model.folderContents?.folder.isRoot == true)
+}
+
+/// The same when no folder is shown, because the open one couldn't be loaded again.
+@MainActor
+@Test func tryingAgainOpensTheFolderThatIsNoLongerShown() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    folder.pageProbe.setItemReadsFail(true)
+    await model.refreshLibrary()
+    #expect(model.browserError == .loadFailed)
+    #expect(model.folderContents == nil)
+
+    folder.pageProbe.setItemReadsFail(false)
+    let window = OffscreenWindow(AppShellView(model: model))
+    defer { window.close() }
+    try #require(window.pressButton("Try Again to Load the Folder"))
+    await waitUntil { model.browserError == nil }
+    #expect(model.browserError == nil)
+    #expect(model.folderContents?.folder.id == folder.photos.id)
+}
+
 @MainActor
 @Test func colorLabelSetDuringARefreshStaysAndKeepsTheThumbnail() async throws {
     let folder = try await LargeFolder(names: names)
@@ -396,7 +460,7 @@ private func refreshDoesNotScrollBackToTheSelection(_ refresh: Refresh) async th
 
 /// The photo is beyond the first page, and no cell has asked for it yet.
 @MainActor
-@Test func labelForAPhotoThatWasNeverLoadedReloadsTheFolder() async throws {
+@Test func labelReachesAPhotoThatWasNeverLoaded() async throws {
     let folder = try await LargeFolder(names: names)
     defer { folder.remove() }
     let last = try #require(folder.model.folderContents?.snapshot.itemIDs.last)
@@ -406,13 +470,10 @@ private func refreshDoesNotScrollBackToTheSelection(_ refresh: Refresh) async th
     #expect(folder.model.selectedItem == nil)
 
     await folder.model.setSelectedItemLabel(.red)
-    #expect(folder.model.labelError == .itemMoved)
-    #expect(try folder.environment.catalogStore.mediaItems(ids: [last]).map(\.colorLabel) == [nil])
-    #expect(folder.model.folderContents?.snapshot.itemIDs.count == names.count + 1)
-    #expect(folder.model.selectedItem?.displayName == "f.jpg")
-
-    await folder.model.setSelectedItemLabel(.red)
     #expect(folder.model.labelError == nil)
+    #expect(try folder.environment.catalogStore.mediaItems(ids: [last]).map(\.colorLabel) == [.red])
+    await waitUntil { folder.model.selectedItem != nil }
+    #expect(folder.model.selectedItem?.displayName == "f.jpg")
     #expect(folder.model.selectedItem?.colorLabel == .red)
 }
 
