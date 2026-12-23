@@ -52,6 +52,26 @@ Feature: Select several photos
       When I press an arrow key
       Then the first photo that I see is selected
 
+    @ui
+    Scenario Outline: The keys of Lightroom Classic
+      Given several photos are selected
+      When I press <key> or choose <item> in the Edit menu
+      Then <result>
+
+      Examples:
+        | key                 | item                         | result                                                       |
+        | Command-D           | Select None                  | nothing is selected                                          |
+        | Shift-Command-D     | Select Only the Active Photo | only the active photo is selected                            |
+        | the slash           | Deselect the Active Photo    | the nearest selected photo becomes active                    |
+        | Home                | First Photo                  | only the first photo of the view is selected, and I see it   |
+        | End                 | Last Photo                   | only the last photo of the view is selected, and I see it    |
+
+    @ui
+    Scenario: Those keys while I type
+      Given I'm typing a name
+      When I press the slash, Home or End
+      Then it goes into the text, and the selection stays
+
     @domain @ui
     Scenario: The whole view
       Given a folder with 10,000 photos, most of which aren't loaded yet

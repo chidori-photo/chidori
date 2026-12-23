@@ -473,17 +473,23 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     shortcuts.append(LibraryCommands.detailsShortcut)
     // macOS has these in the View menu: Hide Sidebar and Enter Full Screen.
     shortcuts += ["s", "f"].map { KeyboardShortcut($0, modifiers: [.command, .control]) }
-    let view = viewMenuShortcuts(model)
+    let view = shortcutsInMenu(GridMenuItems(model: model))
     #expect(view.count >= 2)
     shortcuts += view
+    let selection = shortcutsInMenu(SelectionMenuItems(model: model))
+    #expect(selection.count == 5)
+    shortcuts += selection
+    // Cut, Copy, Paste, Undo, Redo and Select All.
+    shortcuts += ["x", "c", "v", "z", "a"].map { KeyboardShortcut($0) }
+    shortcuts.append(KeyboardShortcut("z", modifiers: [.command, .shift]))
     for (index, shortcut) in shortcuts.enumerated() {
         #expect(!shortcuts[..<index].contains(shortcut), "\(shortcut)")
     }
 }
 
-/// The shortcuts of what chidori adds to the View menu, from the menu that macOS shows.
+/// The shortcuts of what chidori adds to a menu, from the menu that macOS shows.
 @MainActor
-private func viewMenuShortcuts(_ model: AppModel) -> [KeyboardShortcut] {
+private func shortcutsInMenu(_ items: some View) -> [KeyboardShortcut] {
     func shortcuts(_ menu: NSMenu) -> [KeyboardShortcut] {
         menu.update()
         return menu.items.flatMap { item -> [KeyboardShortcut] in
@@ -498,7 +504,7 @@ private func viewMenuShortcuts(_ model: AppModel) -> [KeyboardShortcut] {
             return inside + [KeyboardShortcut(KeyEquivalent(key), modifiers: EventModifiers(modifiers))]
         }
     }
-    return shortcuts(NSHostingMenu(rootView: GridMenuItems(model: model)))
+    return shortcuts(NSHostingMenu(rootView: items))
 }
 
 /// Without Shift, as in other Mac apps.

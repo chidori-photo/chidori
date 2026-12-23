@@ -149,6 +149,54 @@ extension WindowTests {
         #expect(app.selected == [first])
     }
 
+    @Test func theEditMenuChangesTheSelection() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        func choose(_ title: String) async throws {
+            let menu = NSHostingMenu(rootView: SelectionMenuItems(model: app.model))
+            menu.update()
+            let item = try #require(menu.items.first { $0.title == title }, "\(title)")
+            try #require(item.isEnabled, "\(title)")
+            #expect(NSApplication.shared.sendAction(try #require(item.action), to: item.target, from: item))
+            await app.settle()
+        }
+        app.model.selectItem(10_002)
+        app.model.extendSelection(to: 10_005)
+        try await choose("Deselect the Active Photo")
+        #expect(app.selected == [2, 3, 4] && app.active == 2)
+        try await choose("Select Only the Active Photo")
+        #expect(app.selected == [2])
+        try await choose("Last Photo")
+        #expect(app.selected == [199])
+        #expect(try app.showsWholeCell(ofItem: 199))
+        try await choose("First Photo")
+        #expect(app.selected == [0])
+        #expect(try app.showsWholeCell(ofItem: 0))
+        try await choose("Select None")
+        #expect(app.selected.isEmpty)
+        try await choose("Deselect the Active Photo")
+        #expect(app.selected.isEmpty)
+    }
+
+    @Test func aKeyOfTheMenuGoesToTheTextThatIsEdited() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
+        app.window.contentView?.addSubview(field)
+        let slash = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: app.window.windowNumber, context: nil, characters: "/",
+            charactersIgnoringModifiers: "/", isARepeat: false, keyCode: 44))
+        var runs = 0
+        app.window.makeFirstResponder(field)
+        SelectionMenuItems.unlessTyping(event: slash) { runs += 1 }
+        #expect(runs == 0)
+        #expect(field.currentEditor()?.string == "/")
+        app.window.makeFirstResponder(try app.grid())
+        SelectionMenuItems.unlessTyping(event: slash) { runs += 1 }
+        #expect(runs == 1)
+    }
+
     @Test func selectingAllDoesNotLoadOrScroll() async throws {
         let app = try await openApp(photos: 10_000)
         defer { app.close() }

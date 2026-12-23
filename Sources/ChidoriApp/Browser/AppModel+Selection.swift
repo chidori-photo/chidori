@@ -9,6 +9,19 @@ extension AppModel {
         changeSelection { selection, _ in selection = MediaSelection(itemID) }
     }
 
+    /// Selects the first item of the view. The grid and the filmstrip scroll to it.
+    func selectFirstItem() {
+        if let first = openContents?.snapshot.itemIDs.first {
+            selectItem(first)
+        }
+    }
+
+    func selectLastItem() {
+        if let last = openContents?.snapshot.itemIDs.last {
+            selectItem(last)
+        }
+    }
+
     /// Makes a selected item the active one, or selects only this one.
     func chooseItem(_ itemID: Int64) {
         changeSelection { selection, _ in selection.choose(itemID) }
