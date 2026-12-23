@@ -1,6 +1,6 @@
 # 0004: Labels, ratings and keywords
 
-- **Status:** Accepted — 2026-12-20.
+- **Status:** Accepted — 2026-12-20. [Decision 0021](0021-keywords-in-the-catalog.md) adds how keywords are stored and what their names may contain.
 - **Decides:** the rating-scale, color-label and keyword-uniqueness open decisions in [docs/ROADMAP.md](../ROADMAP.md) (domain invariants D8, D9, D10).
 
 ## Decision

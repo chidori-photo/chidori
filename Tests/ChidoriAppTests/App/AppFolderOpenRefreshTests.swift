@@ -111,7 +111,8 @@ private struct OpenedLibrary {
             mediaItemActionPerformer: base.mediaItemActionPerformer,
             indexer: base.indexer,
             thumbnailService: base.thumbnailService,
-            thumbnailRequestBuilder: base.thumbnailRequestBuilder
+            thumbnailRequestBuilder: base.thumbnailRequestBuilder,
+            largePhotos: base.largePhotos
         )
         self.probe = probe
         self.environment = environment
