@@ -218,8 +218,8 @@ extension WindowTests {
         #expect(try app.photosInView().range.contains(first))
     }
 
-    /// Another order or size puts other photos on screen without any scrolling.
-    /// Those are the ones to keep then.
+    /// Another order puts other photos on screen without any scrolling. Those are the
+    /// ones to keep then, also when the size changes after that.
     @Test func thePhotosThatStayAreTheOnesOnScreen() async throws {
         let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 1_440, height: 850))
         defer { app.close() }
@@ -243,9 +243,9 @@ extension WindowTests {
 
         app.model.setThumbnailSize(ThumbnailGridMetrics.minimumSide)
         await app.settle()
-        let small = try app.photosInView().range.lowerBound
+        #expect(try app.photosInView().range.contains(reversed), "after changing the size")
         try await app.toggleSidebar(photosStartAt: 260)
-        #expect(try app.photosInView().range.contains(small), "after changing the size")
+        #expect(try app.photosInView().range.contains(reversed), "after changing the size and the width")
     }
 
     @Test func onlyTheButtonThatStartsOrResumesIndexingIsBlue() async throws {

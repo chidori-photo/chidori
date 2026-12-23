@@ -40,6 +40,16 @@ enum ThumbnailGridMetrics {
             + filmstripHeight(scrollerStyle: scrollerStyle)
     }
 
+    /// How the thumbnails share the width of a row.
+    struct GridRow: Equatable {
+        let columns: Int
+        let side: Double
+    }
+
+    static func gridRow(width: Double, requested: Double) -> GridRow {
+        GridRow(columns: 1, side: requested)
+    }
+
     static func clampedSide(_ requested: Double) -> Double {
         guard requested.isFinite else {
             return defaultSide
