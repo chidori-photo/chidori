@@ -108,6 +108,11 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 - **Exit:** edits look identical in the grid, filmstrip and Loupe view, and no photo file has changed.
 
 ## Later (not scheduled)
+- **Analyzing photos on the Mac,** with Apple's Vision framework and never in the cloud. chidori only suggests; it saves nothing the user hasn't accepted. In this order:
+  - Suggest keywords for untagged photos ([#273](https://github.com/chidori-photo/chidori/issues/273)).
+  - Find photos by the text in them, such as signs, receipts and screenshots.
+  - Show nearly identical photos as a group, so that they can be tagged together.
+  - Straighten the horizon with one click when cropping (v0.4, if it is simple).
 - Subfolders as tiles in the grid ([#66](https://github.com/chidori-photo/chidori/issues/66)). The folder tree covers this for now.
 - Show a Live Photo (a photo with a short video beside it) as one item. Today they are two ([decision 0001](decisions/0001-media-handling.md)).
 - Find exact duplicates, using the stored fingerprints.

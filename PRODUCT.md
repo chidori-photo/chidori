@@ -121,6 +121,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - Thumbnails rendered with edits
 
 ### Later
+- Keyword suggestions, search for text in photos, and groups of similar photos, all analyzed on the Mac
 - Subfolders as tiles in the grid
 - Live Photos as one item instead of two
 - Finding exact duplicates
@@ -135,6 +136,7 @@ Grouped by release. Everything not in the MVP builds on it.
 
 ## Boundaries
 - Not an editor: no sliders for exposure or color, no masking, healing, presets, profiles, curves or local adjustments.
+- Doesn't recognize people, and never adds keywords by itself.
 - Not an exporter: no rendered output files.
 - Not a backup tool for photos, and not a sync or sharing service.
 - Not cross-platform: macOS only.
