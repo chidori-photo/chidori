@@ -6,6 +6,8 @@ import ChidoriServices
 /// connection check all see the same files, so a deleted one is gone for all of
 /// them. Tests can also make it answer wrongly, as during an outage.
 ///
+/// Like the share, it finds a file or folder also under a name with other case.
+///
 /// Paths are relative to the volume, such as "Library/Trip/a.jpg".
 final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, @unchecked Sendable {
     private enum Node {
@@ -75,6 +77,9 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
             for (key, node) in nodes where key == path || key.hasPrefix(path + "/") {
                 nodes[key] = nil
                 nodes[newPath + key.dropFirst(path.count)] = node
+                if unreadable.remove(key) != nil {
+                    unreadable.insert(newPath + key.dropFirst(path.count))
+                }
                 if let date = captureDates.removeValue(forKey: key) {
                     captureDates.updateValue(date, forKey: newPath + key.dropFirst(path.count))
                 }
@@ -96,7 +101,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     }
 
     func failLookup(of path: String, _ error: FileSystemError?) {
-        lock.withLock { lookupErrors[path] = error }
+        lock.withLock { lookupErrors[path.lowercased()] = error }
     }
 
     /// Makes lookups of one name report another modification time than listings.
@@ -129,12 +134,21 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
 
     // MARK: - Ports
 
+    /// The path on the volume, spelled as the file or folder there is.
     private func relative(_ path: String) -> String {
-        String(path.dropFirst(testMountPath.count + 1))
+        let name = String(path.dropFirst(testMountPath.count + 1))
+        return lock.withLock {
+            guard nodes[name] == nil else {
+                return name
+            }
+            let lowercased = name.lowercased()
+            return nodes.keys.first { $0.lowercased() == lowercased } ?? name
+        }
     }
 
     private func node(_ path: String) -> Node? {
-        lock.withLock { isConnected ? nodes[relative(path)] : nil }
+        let name = relative(path)
+        return lock.withLock { isConnected ? nodes[name] : nil }
     }
 
     func listDirectory(atPath path: String) throws -> [FileEntry] {
@@ -181,7 +195,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         lock.withLock { beforeLookup }?(name)
         let error = lock.withLock {
             lookedUp.append(name)
-            return lookupErrors[name]
+            return lookupErrors[name.lowercased()]
         }
         if let error {
             throw error

@@ -54,6 +54,29 @@ Feature: Folder and media item color labels
     Then no label changes
     And I read that the photo has moved or changed and that I have to label it again
     And the window shows the folder as it is now
+    When I label the photo that is selected then
+    Then it gets the label at once
+
+  @ui
+  Scenario: The next label after a refused one never goes to another photo
+    Given a selected photo that replaced a labeled one under the same name
+    And a check that recognized the labeled one in a subfolder that I see too
+    When I label the selected photo twice in a row
+    Then the labeled photo keeps its label
+    And I have to select the photo I saw before I can label it
+
+  @ui
+  Scenario Outline: Labeling a selected photo whose details aren't there
+    Given a selected photo that <reason>
+    When I label it
+    Then no label changes
+    And I read that the photo has moved or changed and that I have to label it again
+    And the window shows the folder as it is now
+
+    Examples:
+      | reason                                                     |
+      | the window hasn't loaded yet                               |
+      | left the folder while its random order is brought up to date |
 
   @ui
   Scenario: Clearing a label removes it everywhere

@@ -73,7 +73,7 @@ Matching covers the whole library instead of one folder. It runs at the start of
   - The two items then swap places in one transaction. The old item follows its photo with its ID, label and date added. The provisional one takes over the new photo with its size, modification time, fingerprint and technical details, and stays provisional.
   - After several replacements, the first fingerprint stays, because the label belongs to that photo.
   - It is forgotten after the swap, when the item's own file has that fingerprint again, and when the user changes the item's color label, because they have then labeled the photo they see now.
-  - If the item goes missing, it stands for the earlier photo again, with that one's fingerprint, size and times. So the replacement can't bring it back. Its pixel size, duration and codec aren't known anymore, so none are shown.
+  - If the item goes missing, it stands for the earlier photo again, with that one's fingerprint, size and times. So the replacement can't bring it back. Its pixel size, duration and codec aren't known anymore, so none are shown. It is a photo or video again, also if the replacement couldn't be read.
 - **The catalog decides about labels itself,** in the transaction that saves a file or makes a match, because the user can change labels while files are read and compared. If the labels don't allow a match anymore, both items stay as they are.
 - **A label is for the photo that the window shows.** Matching can change an item's place before the window shows it. So setting or clearing a label names each item with its folder, name, size and modification time as the window shows them, and the catalog compares them in the same transaction. If an item has moved or its file was replaced, nothing is written for the whole selection, the window reloads, and the user has to label it again.
 - Wait for the next pass if a lookup couldn't be trusted, or if another provisional item of the same size hasn't been hashed yet. A file that was tried and couldn't be hashed doesn't hold up others.
@@ -87,7 +87,7 @@ A rescan that gave way continues by itself, whether it was scheduled or started 
 - **When:** once no other rescan or index job runs and the user hasn't opened a folder for about 2 seconds. While they keep opening folders, it continues after about 20 seconds anyway, as soon as the last opened folder has been checked. So a burst of clicks interrupts it only once.
 - **With what:** the folders it didn't reach, oldest check first. Folders it checked or couldn't read, and missing folders it looked up, aren't tried again.
 - **The hashing limit** covers the rescan with all its interruptions. The count and the folders it is done with are kept in memory only. After quitting, the next rescan starts with the folders checked longest ago, which comes to nearly the same.
-- **What it found** is shown after the opened folder has been checked, and only the parts that changed are loaded again.
+- **What it found** is shown after the opened folder has been checked, and only the parts that changed are loaded again. What matching recognizes at the start of a rescan is shown right away.
 
 **The time of the last scheduled rescan** is saved with the volume when a pass finishes or reaches the hashing limit, not when it gives way, is stopped or loses the connection. A new catalog has none, so its first rescan is due.
 

@@ -1,0 +1,413 @@
+import Foundation
+import ChidoriDomain
+
+/// Loads the photos that Loupe view shows, one at a time, with the next and the
+/// previous one ahead.
+///
+/// The view calls it whenever another photo is shown or its size changes, with
+/// the items as the catalog has them now:
+///
+///     // The view's size in pixels, which is points times `backingScaleFactor`.
+///     guard let box = PixelSize(width: …, height: …) else { return }
+///     let photo = try await photos.show(item, fitting: box, next: next, previous: previous)
+///     layer.contents = photo.makeCGImage()
+///
+/// - Until the photo arrives, show its thumbnail. For `LargePhotoError`, keep the
+///   thumbnail and say why.
+/// - Ignore `CancellationError`. Only the newest call returns something: a new one
+///   ends all earlier ones with that error, also if they already have a photo.
+/// - For 100%, call `fullSize(of:)`. It counts as a new call too. `LargePhoto.fullSize`
+///   already tells how large the photo will be.
+/// - While the window is being resized, scale the photo you have and call `show`
+///   once at the end, because another size means reading the file again.
+/// - When the view closes, cancel the task that called and call `freeMemory()`.
+///
+/// Only one photo is read at a time, so that nothing slows down the one the user
+/// waits for. Reads can block for a long time while the NAS is stalled, and
+/// nothing can end them (decision 0016). The `reader` frees their place at once
+/// when another photo is asked for, up to its limit of threads. It must not be
+/// shared with indexing or anything else that could use up its places.
+///
+/// An `actor`, because calls overlap: while one waits for the NAS, the next one
+/// must be able to replace it.
+public actor LargePhotos {
+    /// Names a decoded photo by its file's path, size and modification time, so
+    /// a file that changed on the NAS is loaded again.
+    private struct Key: Hashable {
+        let volumeID: Int64
+        let path: String
+        let fileSize: Int64
+        let modifiedAt: Int64
+        let size: LargePhotoSize
+
+        func isSameFile(as other: Key) -> Bool {
+            volumeID == other.volumeID && path == other.path
+                && fileSize == other.fileSize && modifiedAt == other.modifiedAt
+        }
+    }
+
+    private struct Wanted {
+        let key: Key
+        let item: MediaItem
+
+        init(_ item: MediaItem, _ size: LargePhotoSize) {
+            self.item = item
+            key = Key(
+                volumeID: item.volumeID,
+                path: item.path.canonicalKey,
+                fileSize: item.fileSize,
+                modifiedAt: item.modifiedAt,
+                size: size
+            )
+        }
+    }
+
+    private struct Load {
+        let id: Int
+        let key: Key
+        let task: Task<LargePhoto, any Error>
+    }
+
+    private let store: any CatalogStore
+    private let connection: any VolumeConnection
+    private let loader: any LargePhotoLoader
+    private let reader: NASReader
+    private let decodingThreads: NASReader
+    private let memoryLimit: Int
+    private var random: SplitMix64
+
+    /// How many calls there were. The number of a call tells whether it is still
+    /// the newest.
+    private(set) var callCount = 0
+    /// What the newest call asked for.
+    private var asked: Wanted?
+    /// The photo in the view and those to load ahead, the most useful first.
+    private var shown: Wanted?
+    private var neighbors: [Wanted] = []
+    /// The neighbors that haven't been tried yet.
+    private var waitingAhead: [Wanted] = []
+    private var running: Load?
+    private var loadCount = 0
+    /// Decoded photos, the most recently used last.
+    private var cache: [(key: Key, photo: LargePhoto)] = []
+
+    /// - Parameters:
+    ///   - reader: Reads one photo at a time, for this service only.
+    ///   - decodingThreads: Gives decoding threads of its own too. Decoding can't
+    ///     be stopped, so a photo that isn't needed anymore may still be decoded
+    ///     next to the new one, but never more than that.
+    ///   - memoryLimit: How many bytes of decoded photos to keep. Decoding takes
+    ///     more for a moment, measured as about three times the photo's own size,
+    ///     for up to two photos at once. Three photos that
+    ///     fill a 6K display and one with 48 megapixels need about 380 MB.
+    ///   - randomSeed: Chooses the files that the connection check reads.
+    public init(
+        store: any CatalogStore,
+        connection: any VolumeConnection,
+        loader: any LargePhotoLoader,
+        reader: NASReader,
+        decodingThreads: NASReader = NASReader(maxReads: 1, maxThreads: 2),
+        memoryLimit: Int = 512 << 20,
+        randomSeed: UInt64
+    ) {
+        self.store = store
+        self.connection = connection
+        self.loader = loader
+        self.reader = reader
+        self.decodingThreads = decodingThreads
+        self.memoryLimit = memoryLimit
+        random = SplitMix64(seed: randomSeed)
+    }
+
+    var isLoading: Bool { running != nil }
+    var cachedBytes: Int { cache.reduce(0) { $0 + $1.photo.pixels.count } }
+
+    /// Returns a photo as large as fits into `box`, then loads `next` and
+    /// `previous` ahead. Whatever else was being loaded is dropped.
+    ///
+    /// - Throws: `LargePhotoError`; `CancellationError` if the calling task was
+    ///   canceled or a newer call replaced this one; or an error of the catalog.
+    ///   A canceled call can end later if a newer one waits for the same photo.
+    public func show(
+        _ item: MediaItem,
+        fitting box: PixelSize,
+        next: MediaItem? = nil,
+        previous: MediaItem? = nil
+    ) async throws -> LargePhoto {
+        // A canceled call may arrive after the one that replaced it.
+        try Task.checkCancellation()
+        let wanted = Wanted(item, .fit(box))
+        shown = wanted
+        neighbors = [next, previous].compactMap { $0 }
+            .filter { Self.reasonNotToLoad($0) == nil }
+            .map { Wanted($0, .fit(box)) }
+        return try await photo(wanted)
+    }
+
+    /// Returns a photo with all its pixels, and throws like `show`. The neighbors
+    /// given to `show` stay in memory if they fit.
+    public func fullSize(of item: MediaItem) async throws -> LargePhoto {
+        try Task.checkCancellation()
+        let full = Wanted(item, .full)
+        // A photo smaller than the view was already decoded with all its pixels.
+        let sufficient = cache.last { $0.key.isSameFile(as: full.key) && $0.photo.isFullSize }
+        return try await photo(sufficient.map { Wanted(item, $0.key.size) } ?? full)
+    }
+
+    /// Forgets all decoded photos, and stops loading ahead until the next call.
+    /// A photo that a caller waits for still arrives.
+    public func freeMemory() {
+        cache.removeAll()
+        stopLoadingAhead()
+    }
+
+    // MARK: - Choosing what to load
+
+    private func photo(_ wanted: Wanted) async throws -> LargePhoto {
+        callCount += 1
+        let call = callCount
+        asked = wanted
+        waitingAhead = neighbors
+        if let reason = Self.reasonNotToLoad(wanted.item) {
+            stopRunning(unless: neighbors.map(\.key))
+            loadNext()
+            throw reason
+        }
+        if let index = cache.firstIndex(where: { $0.key == wanted.key }) {
+            let entry = cache.remove(at: index)
+            cache.append(entry)
+            stopRunning(unless: neighbors.map(\.key))
+            loadNext()
+            return entry.photo
+        }
+        // Even a neighbor has to make way. It is loaded again afterwards.
+        stopRunning(unless: [wanted.key])
+        let load = running ?? start(wanted)
+        let result = await withTaskCancellationHandler {
+            await load.task.result
+        } onCancel: {
+            Task { await self.cancel(call) }
+        }
+        guard call == callCount, !Task.isCancelled else {
+            throw CancellationError()
+        }
+        return try result.get()
+    }
+
+    /// Why an item has no large photo, without looking at its file.
+    private static func reasonNotToLoad(_ item: MediaItem) -> LargePhotoError? {
+        switch item.kind {
+        case .photo: item.isMissing ? .missing : nil
+        case .video: .showThumbnail
+        case .unsupported: .unsupported
+        }
+    }
+
+    private func cancel(_ call: Int) {
+        guard call == callCount else {
+            return
+        }
+        asked = nil
+        stopLoadingAhead()
+    }
+
+    private func stopLoadingAhead() {
+        neighbors = []
+        waitingAhead = []
+        stopRunning(unless: [asked?.key].compactMap { $0 })
+    }
+
+    private func stopRunning(unless keys: [Key]) {
+        guard let running, !keys.contains(running.key) else {
+            return
+        }
+        running.task.cancel()
+        self.running = nil
+    }
+
+    private func start(_ wanted: Wanted) -> Load {
+        loadCount += 1
+        let id = loadCount
+        let load = Load(id: id, key: wanted.key, task: Task { try await run(wanted, id: id) })
+        running = load
+        return load
+    }
+
+    /// Starts the next photo to load ahead, if nothing else is being loaded.
+    private func loadNext() {
+        while running == nil, !waitingAhead.isEmpty {
+            let wanted = waitingAhead.removeFirst()
+            if !cache.contains(where: { $0.key == wanted.key }) {
+                _ = start(wanted)
+            }
+        }
+    }
+
+    // MARK: - Loading one photo
+
+    private func run(_ wanted: Wanted, id: Int) async throws -> LargePhoto {
+        let result: Result<LargePhoto, any Error>
+        do {
+            result = .success(try await load(wanted))
+        } catch {
+            result = .failure(error)
+        }
+        // Another photo may have taken this one's place meanwhile.
+        guard running?.id == id else {
+            throw CancellationError()
+        }
+        running = nil
+        switch result {
+        case .success(let photo):
+            keep(photo, for: wanted.key)
+        case .failure(LargePhotoError.disconnected), .failure(LargePhotoError.tooSlow):
+            // The others would only block more threads.
+            waitingAhead = []
+        case .failure:
+            break
+        }
+        loadNext()
+        return try result.get()
+    }
+
+    private func load(_ wanted: Wanted) async throws -> LargePhoto {
+        guard let volume = try store.volume(id: wanted.item.volumeID) else {
+            throw CatalogError.invalidStoredData
+        }
+        let mount = try await currentMount(of: volume)
+        let file: Data
+        do {
+            file = try await readFile(
+                atPath: VolumeMountPath.absolutePath(mountPath: mount.path, relative: wanted.item.path)
+            )
+        } catch {
+            throw await reason(for: error, loading: wanted, from: volume, mount: mount)
+        }
+        do {
+            return try await decodingThreads.read { [loader] in
+                try loader.decode(file, at: wanted.key.size)
+            }
+        } catch NASReadError.timedOut {
+            throw LargePhotoError.damaged
+        }
+    }
+
+    private func currentMount(of volume: Volume) async throws -> VolumeMount {
+        do {
+            let mount = try await reader.read { [connection] in connection.currentMount(of: volume) }
+            guard let mount, VolumeMountPath.isUsable(mount.path) else {
+                throw LargePhotoError.disconnected
+            }
+            return mount
+        } catch NASReadError.timedOut {
+            throw LargePhotoError.disconnected
+        }
+    }
+
+    private func readFile(atPath path: String) async throws -> Data {
+        // `reader` stops waiting for a read, but can't end it. This does, at the
+        // next part of the file, however this function ends.
+        let cancellation = ReadCancellation()
+        defer { cancellation.cancel() }
+        return try await reader.read { [loader] in
+            try loader.readFile(atPath: path) { cancellation.isCanceled }
+        }
+    }
+
+    /// Finds out whether a failed read was the file's fault or an outage. Nobody
+    /// sees the errors of photos loaded ahead, so those skip the check.
+    private func reason(
+        for error: any Error,
+        loading wanted: Wanted,
+        from volume: Volume,
+        mount: VolumeMount
+    ) async -> any Error {
+        let reason: LargePhotoError
+        switch error {
+        case NASReadError.timedOut: reason = .tooSlow
+        case LargePhotoError.missing: reason = .missing
+        case LargePhotoError.unreadable: reason = .unreadable
+        default: return error
+        }
+        guard asked?.key == wanted.key else {
+            return reason
+        }
+        do {
+            let isConnected = try await isConnected(volume, mount: mount, without: wanted.item)
+            return isConnected ? reason : LargePhotoError.disconnected
+        } catch is CancellationError {
+            return CancellationError()
+        } catch {
+            return LargePhotoError.disconnected
+        }
+    }
+
+    /// The connection check of decision 0016: the volume still has the same mount,
+    /// and a file from another folder can be read. One that is gone proves nothing,
+    /// so up to three are tried.
+    ///
+    /// It is simpler than the check of `CatalogIndexer`, because it only decides
+    /// what the user reads. Nothing is marked missing because of it.
+    private func isConnected(
+        _ volume: Volume,
+        mount: VolumeMount,
+        without item: MediaItem
+    ) async throws -> Bool {
+        guard try await reader.read({ [connection] in connection.currentMount(of: volume) }) == mount else {
+            return false
+        }
+        for attempt in 1...3 {
+            guard let file = try store.randomPresentItemPath(
+                using: &random, outside: [], notDirectlyIn: item.folderID
+            ) else {
+                // Without any file to read, only the mount can be checked.
+                return attempt == 1
+            }
+            let path = VolumeMountPath.absolutePath(mountPath: mount.path, relative: file)
+            switch try await reader.read({ [connection] in connection.readFirstBytes(atPath: path) }) {
+            case .succeeded: return true
+            case .failed: return false
+            case .gone: continue
+            }
+        }
+        return false
+    }
+
+    // MARK: - Memory
+
+    /// Keeps a photo, and drops the least useful ones until the limit is kept. That
+    /// can be the new photo itself, so loading ahead never displaces the photo
+    /// that is shown.
+    private func keep(_ photo: LargePhoto, for key: Key) {
+        cache.append((key, photo))
+        while cachedBytes > memoryLimit {
+            var least = 0
+            // `>` keeps the first of equal ones, which wasn't used for longest.
+            for index in cache.indices
+            where uselessness(of: cache[index].key) > uselessness(of: cache[least].key) {
+                least = index
+            }
+            cache.remove(at: least)
+        }
+    }
+
+    /// 0 for the most useful photo. All that aren't wanted now are equal.
+    private func uselessness(of key: Key) -> Int {
+        let useful = [asked, shown].compactMap { $0 } + neighbors
+        return useful.firstIndex { $0.key == key } ?? useful.count
+    }
+}
+
+/// Tells a thread that nobody waits for its read anymore.
+///
+/// `@unchecked Sendable` tells the compiler that `lock` protects the state.
+private final class ReadCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var canceled = false
+
+    var isCanceled: Bool { lock.withLock { canceled } }
+
+    func cancel() {
+        lock.withLock { canceled = true }
+    }
+}

@@ -41,6 +41,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
 | `OrderingSessions` | The random order of the open view: starting, reshuffling, refreshing and canceling (decision [0019](decisions/0019-shuffle-strategies.md)). | M3 |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
+| `LargePhotos` | The photo Loupe view shows, decoded as large as the view or with every pixel, and its neighbors ahead. Keeps the last few decoded photos within a memory limit | Keywords |
 | `CatalogBackups` | Copies the catalog to the NAS once a day or on request, checks what arrived and keeps the five newest. Optionally puts the same copy into iCloud Drive (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
 | `Editing` | Crop, rotate and flip stored non-destructively | v0.4 |
 
@@ -67,6 +68,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `ShuffleCatalog` | Reads a whole population as numbers for a shuffle, and the seeds of folders | GRDB + SQLite (WAL) |
 | `ImageDecoder` | Technical image metadata and video metadata via ImageIO/ffprobe | ImageIO; ffprobe |
 | `ThumbnailGenerator` | Thumbnail JPEG bytes for stills and videos at the versioned spec | `ChidoriImageDecoder` with ImageIO stills and ffmpeg video poster frames |
+| `LargePhotoLoader` | Reads a photo file completely, then decodes it upright, in Display P3 and standard range | `ImageIOLargePhotoLoader` |
 | `Renderer` | Rendered previews with edits applied | Core Image |
 | `VolumeConnection` | A volume's current mount and an uncached read of a known file, for the connection check (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeConnection` |
 | `CatalogCopier` | A checked copy of the open catalog in one file | GRDB + SQLite's backup function |
@@ -84,6 +86,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `FileManager` and `rename()` | `FileSystem` |
 | `SystemFolderLocationResolver` | `FolderLocationResolver` using mounted-volume identities |
 | ImageIO | `ImageDecoder` and `ThumbnailGenerator` for stills |
+| `ImageIOLargePhotoLoader` | `LargePhotoLoader`; reads the file itself and gives ImageIO the bytes, so that a read can be canceled and a disconnect is an error ([measurements](benchmarks/large-photos.md)) |
 | ffprobe/ffmpeg | Video metadata and poster frames in `ChidoriImaging` (decision [0002](decisions/0002-video-metadata-backend.md)) |
 | Core Image | `Renderer` |
 | `SystemVolumeConnection` | `VolumeConnection` using the mount table and `F_NOCACHE` reads |
@@ -116,11 +119,11 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 | Target | Subfolders |
 |---|---|
 | `Sources/ChidoriDomain/` | `Shared/` (cross-context helpers), `Paths/`, `Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Shuffle/`, `Annotations/`, `Backups/`, `Thumbnails/`; `CatalogError.swift` sits at the target root |
-| `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, `NASReads/` for `NASReader`, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer` and rescans), `Backups/`, `Shuffle/` and `Thumbnails/` |
+| `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, `NASReads/` for `NASReader`, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer` and rescans), `Backups/`, `LargePhotos/`, `Shuffle/` and `Thumbnails/` |
 | `Sources/ChidoriPersistence/` | `Catalog/` for `CatalogDatabase.swift` and its `CatalogDatabase+*.swift` aggregate extensions; `ThumbnailCache/` for the disposable cache database |
 | `Sources/ChidoriFileSystem/` | `Backups/`, `Files/`, `Hashing/`, `Resolvers/`, `Thumbnails/` |
-| `Sources/ChidoriImaging/` | `Decoding/`, `Metadata/`, `Thumbnails/`, `Process/` |
-| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Backups/`, `Onboarding/`, `Browser/`, `Thumbnails/`, `Outline/`, `PreviewSupport/` |
+| `Sources/ChidoriImaging/` | `Decoding/`, `LargePhotos/`, `Metadata/`, `Thumbnails/`, `Process/` |
+| `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Backups/`, `Onboarding/`, `Browser/`, `LargePhotos/`, `Thumbnails/`, `Outline/`, `PreviewSupport/` |
 | `Sources/Chidori/` | Thin `@main` executable scene entry point that wires the `ChidoriApp` library views and model |
 | `Sources/CatalogNumber/` | Executable for `just release` that prints the catalog number |
 | `Tests/` | Mirrors the same module and bounded-context folders, with shared test doubles in `Support/`; test names carry the BDD scenario tags |
@@ -139,9 +142,10 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 
 ## Concurrency and threading
 
-- Swift 6 strict concurrency from the start; actors for shared mutable services (`CatalogWriter`, `Indexer`, `OrderingSessions`, `Thumbnails`, `FileOperations`, `Editing`). The domain stays pure and synchronous.
+- Swift 6 strict concurrency from the start; actors for shared mutable services (`CatalogWriter`, `Indexer`, `OrderingSessions`, `Thumbnails`, `LargePhotos`, `FileOperations`, `Editing`). The domain stays pure and synchronous.
 - The main actor is reserved for UI. No NAS or slow file I/O runs on the main thread; NAS stalls and disconnects are detected and shown without hanging the interface.
 - `NASReader` runs every NAS call of index jobs and rescans on threads of its own, never on Swift's shared pool: mount lookups, listings, lookups of single names, metadata, fingerprints and the connection check. It allows 16 reads at once, gives up after 60 s or when the job is paused, and limits the stuck reads this leaves behind (decision [0016](decisions/0016-nas-connection-checks.md)). The volume status shown in the app has an instance of its own and uses the last known answer while a lookup is slow. Folders expanded in the tree have one too, with 4 reads at once: so they never wait for indexing, and leave the NAS free for thumbnails. Catalog backups have one as well, at a low priority; they send the catalog in parts, so that the time limit applies to each part. Thumbnails will get another (planned, #135).
+- `LargePhotos` loads one photo at a time: first the one the user asked for, then the next and the previous one. Asking for another photo drops whatever isn't needed anymore. It has a `NASReader` of its own with four threads, so neither indexing nor a stalled thumbnail holds it up, and holding an arrow key during a stall leaves at most four reads behind. Decoding has threads of its own too, two at most. After an error that could also come from an outage it runs the connection check. macOS tells the app when memory is short, and the decoded photos are freed.
 - `Thumbnails` prioritizes visible cells, prefetches a band ahead, cancels work for cells that scroll away, and shares in-flight jobs for the same item and edit version.
 - `Indexer` works only within an explicit index scope (the whole root or selected folders), keeps 16 metadata reads going inside each folder while catalog writes stay serialized, inserts in batches, keeps partial results browsable while indexing continues, and supports cancellation, resume and abandoning. A folder that can't be read is recorded with the reason and skipped, unless the connection check shows a disconnect (decisions [0016](decisions/0016-nas-connection-checks.md) and [0017](decisions/0017-folder-states-and-missing-files.md)). Unselected folders are not walked or indexed, but expanding one in the tree lists its direct subfolders (below); uncovered counts and results are marked as partial (decision [0015](decisions/0015-index-scope.md)). `ChooseIndexSubtrees` registers picked folders inside the root (creating missing ancestors as `notIndexed`) and queues only the selected subtrees; `IndexScope.planRemaining` queues only `notIndexed` and `stale` folders so Index Remaining never rewalks already indexed subtrees. `GetLibraryFolders` and `GetFolderContents` feed the shell's folder list and partial-result browser, which labels `notIndexed`, `stale` and `indexing` folders explicitly instead of showing them as empty indexed folders.
 - `ListSubfolders` lists a folder that the user expands in the tree, at any time and next to a running index job or rescan. It only adds folders as `notIndexed` and never takes the run of the `Indexer` away. New spellings and folders that were deleted or came back are looked up and stored afterwards by the `Indexer` itself, and only while nothing else runs; otherwise the next expansion or the job does it. A job indexes subfolders that were added this way if it hasn't listed their folder yet. Those inside a chosen folder that it has passed already wait like any new folder. Collapsing the folder doesn't stop the listing, so expanding it again never starts a second one (decision [0017](decisions/0017-folder-states-and-missing-files.md), section 6).
@@ -261,7 +265,8 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Implied keyword | A parent of a keyword that a photo has. It isn't stored with the photo, but a search for it finds the photo. |
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree, validated in the domain and compiled to SQL in persistence. |
-| Loupe view | (Later) Shows one photo large in the center of the window, in place of the grid. |
+| Loupe view | Shows one photo large in the center of the window, in place of the grid. Part of the milestone "Keywords"; so far only the loading of its photos is built. |
+| Large photo | A photo decoded for Loupe view, either as large as fits into the view or with every pixel, for 100%. Kept only in memory. A video has none, so its thumbnail is shown. |
 | Edit | (v0.4) Non-destructive crop, rotate or flip stored in the catalog; originals never change. |
 | Population | The items a view can show: those the catalog has in a folder, or in the folder and everything below it. |
 | Shuffle strategy | How a population is put in random order: uniform, stratified, weighted, distributed or hierarchical (decision [0019](decisions/0019-shuffle-strategies.md)). |

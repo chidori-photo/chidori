@@ -20,8 +20,8 @@ import ChidoriDomain
 ///   the one it belongs to, until that one is found elsewhere.
 /// - `mayKeepForGood`: if the replaced photo had no fingerprint yet, its label
 ///   may belong to the replacement from then on.
-/// - `mayFollowACopy`: a label can move to a copy when the original was missing
-///   for the catalog, or was edited in its place.
+/// - `mayFollowACopy`: a label can move to a copy with the same name when the
+///   original got another capture date in its place.
 private final class RandomLibrary: @unchecked Sendable {
     /// What the user wants: this photo has this label.
     private struct Wish: Hashable {
@@ -46,8 +46,11 @@ private final class RandomLibrary: @unchecked Sendable {
     private let lock = NSRecursiveLock()
     private let library: MoveLibrary
     private var random: SplitMix64
+    // The share ignores case, so all paths here are lowercase. `spellings` has the
+    // last part of each folder and file as the NAS spells it.
     private var files: [String: File] = [:]
-    private var folders = ["Library/A", "Library/B", "Library/C"]
+    private var folders = ["library/a", "library/b", "library/c"]
+    private var spellings: [String: String] = [:]
     // Smaller numbers would give a file the size of another one in the library.
     private var nextNumber: Int64 = 17
     private var wishes: Set<Wish> = []
@@ -86,7 +89,7 @@ private final class RandomLibrary: @unchecked Sendable {
         random = SplitMix64(seed: seed)
         library = try MoveLibrary()
         for folder in folders {
-            library.nas.addFolders(folder)
+            library.nas.addFolders(spelled(folder))
         }
     }
 
@@ -102,7 +105,7 @@ private final class RandomLibrary: @unchecked Sendable {
     }
 
     private func step() async throws {
-        switch Int.random(in: 0..<36, using: &random) {
+        switch Int.random(in: 0..<42, using: &random) {
         case 0: addPhoto()
         case 1...4: transfer(isCopy: false)
         case 5...8: transfer(isCopy: false, refill: true)
@@ -121,7 +124,9 @@ private final class RandomLibrary: @unchecked Sendable {
         case 27...28: try await index(interrupted: false)
         case 29...31: try await bringBack()
         case 32...34: transfer(isCopy: false, refill: true)
-        default: try await index(interrupted: true)
+        case 35: try await index(interrupted: true)
+        case 36...38: respell()
+        default: edit()
         }
     }
 
@@ -133,12 +138,46 @@ private final class RandomLibrary: @unchecked Sendable {
     }
 
     private func somePath() -> String {
-        let name = ["IMG_0001.JPG", "IMG_0002.JPG"].randomElement(using: &random)!
+        let name = ["img_0001.jpg", "img_0002.jpg"].randomElement(using: &random)!
         return folders.randomElement(using: &random)! + "/" + name
     }
 
     private func someFile() -> String? {
         files.keys.sorted().randomElement(using: &random)
+    }
+
+    /// A path as the NAS spells it. Names are uppercase until `respell` changes them.
+    private func spelled(_ path: String) -> String {
+        let parts = path.split(separator: "/")
+        let places = parts.indices.dropFirst().map { parts[...$0].joined(separator: "/") }
+        return (["Library"] + places.map { spellings[$0] ?? lastPart(of: $0).uppercased() })
+            .joined(separator: "/")
+    }
+
+    private func lastPart(of path: String) -> String {
+        String(path.split(separator: "/").last!)
+    }
+
+    /// Where an item is, for the dictionaries of this class.
+    private func place(_ item: MediaItem) -> String {
+        item.path.displayPath.lowercased()
+    }
+
+    /// Changes only the case of a file's or a folder's name.
+    private func respell() {
+        let path = Bool.random(using: &random) ? someFile() : folders.randomElement(using: &random)
+        guard let path else { return }
+        let old = spelled(path)
+        let name = lastPart(of: old)
+        spellings[path] = name == name.uppercased() ? name.lowercased() : name.uppercased()
+        steps.append("rename \(old) to \(spelled(path))")
+        library.nas.move(old, to: spelled(path))
+    }
+
+    private func someLabeledFile() -> String? {
+        known.values
+            .filter { $0.colorLabel != nil && files[place($0)] != nil }
+            .map(place).sorted().randomElement(using: &random)
     }
 
     private func put(_ file: File, _ path: String) {
@@ -148,20 +187,21 @@ private final class RandomLibrary: @unchecked Sendable {
         versions[file.bytes] = file
         photosAt[path, default: []].insert(file.photo)
         let digit = Array("0123456789abcdef")[Int(file.bytes % 16)]
+        let name = spelled(path)
         library.nas.addFile(
-            path,
+            name,
             size: 100 + file.bytes / 16,
             modified: file.bytes * 1_000 + file.bytes * 37 % 1_000,
             content: digit
         )
-        library.nas.setCaptureDate(file.captureDate, of: path)
-        library.nas.setUnreadable(path, !file.isReadable)
+        library.nas.setCaptureDate(file.captureDate, of: name)
+        library.nas.setUnreadable(name, !file.isReadable)
     }
 
     private func delete(_ path: String) {
         if let old = files[path] { previousFile[path] = old }
         files[path] = nil
-        library.nas.remove(path)
+        library.nas.remove(spelled(path))
     }
 
     private func addPhoto() {
@@ -174,10 +214,7 @@ private final class RandomLibrary: @unchecked Sendable {
     /// Usually takes a labeled photo and keeps its name. `refill` puts another
     /// photo in the old place, as when an inbox is emptied and filled again.
     private func transfer(isCopy: Bool, refill: Bool = false) {
-        let labeled = known.values
-            .filter { $0.colorLabel != nil && files[$0.path.displayPath] != nil }
-            .map(\.path.displayPath).sorted()
-        guard let source = Bool.random(using: &random) ? labeled.randomElement(using: &random) : someFile(),
+        guard let source = Bool.random(using: &random) ? someLabeledFile() : someFile(),
               let file = files[source] else { return }
         let keepsName = Int.random(in: 0..<4, using: &random) > 0
         let target = keepsName
@@ -194,8 +231,15 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
+    /// Sometimes a copy of the original stays in another folder.
     private func edit() {
-        guard let path = someFile(), var file = files[path] else { return }
+        guard let path = Bool.random(using: &random) ? someLabeledFile() : someFile(),
+              var file = files[path] else { return }
+        let copy = folders.randomElement(using: &random)! + "/" + path.suffix(12)
+        if files[copy] == nil, Bool.random(using: &random) {
+            steps.append("copy \(path) to \(copy)")
+            put(file, copy)
+        }
         file.bytes = number()
         if Bool.random(using: &random) { file.captureDate = file.bytes }
         steps.append("edit photo \(file.photo) at \(path), bytes \(file.bytes), date \(file.captureDate)")
@@ -251,15 +295,15 @@ private final class RandomLibrary: @unchecked Sendable {
     private func renameFolder() {
         let index = Int.random(in: 0..<folders.count, using: &random)
         let old = folders[index]
-        let new = "Library/\(number())"
+        let new = "library/f\(number())"
         steps.append("rename \(old) to \(new)")
         folders[index] = new
-        library.nas.addFolders(new)
+        library.nas.addFolders(spelled(new))
         for (path, file) in files where path.hasPrefix(old + "/") {
             delete(path)
             put(file, new + path.dropFirst(old.count))
         }
-        library.nas.remove(old)
+        library.nas.remove(spelled(old))
     }
 
     // MARK: - The user
@@ -281,7 +325,7 @@ private final class RandomLibrary: @unchecked Sendable {
             } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
                 steps.append("  refused")
                 refusals += 1
-                if let now = known[id], now.path == shown.path, version(of: now)?.bytes == seen.bytes {
+                if let now = known[id], place(now) == place(shown), version(of: now)?.bytes == seen.bytes {
                     problem = "a label for an unchanged photo was refused"
                 }
                 look()
@@ -323,8 +367,8 @@ private final class RandomLibrary: @unchecked Sendable {
     // MARK: - Rescans and index jobs
 
     private func rescanFolder(_ policy: RescanPolicy, _ path: String? = nil) async throws {
-        let indexed = try library.catalog.database.folders().filter { 
-            $0.indexState == .indexed && !$0.isMissing && (path == nil || $0.path.displayPath == path)
+        let indexed = try library.catalog.database.folders().filter {
+            $0.indexState == .indexed && !$0.isMissing && (path == nil || $0.path.displayPath.lowercased() == path)
         }
         guard let folder = indexed.randomElement(using: &random) else { return }
         steps.append("rescan \(folder.path.displayPath), \(policy)")
@@ -341,7 +385,7 @@ private final class RandomLibrary: @unchecked Sendable {
         }
         let isComplete = !interrupted && limit == 50_000 && !hasInterruptedJob && check?.checkedFolderIDs.isEmpty == true
         let indexedFolders = Set(try library.catalog.database.folders()
-            .filter { $0.indexState == .indexed && !$0.isMissing }.map(\.path.displayPath))
+            .filter { $0.indexState == .indexed && !$0.isMissing }.map { $0.path.displayPath.lowercased() })
         let isEverythingKnown = await watch(interrupted: interrupted) { [self] in
             var check = lock.withLock { self.check } ?? ScheduledRescan()
             defer { lock.withLock { self.check = check } }
@@ -378,7 +422,7 @@ private final class RandomLibrary: @unchecked Sendable {
         let unknownPath = Int.random(in: 0..<5, using: &random) == 0 ? somePath() : nil
         if let unknownPath {
             steps.append("  no lookup of \(unknownPath)")
-            library.nas.failLookup(of: unknownPath, .permissionDenied)
+            library.nas.failLookup(of: spelled(unknownPath), .permissionDenied)
         }
         /// Returns whether the action has to end here.
         let between: @Sendable () -> Bool = { [self] in
@@ -415,7 +459,7 @@ private final class RandomLibrary: @unchecked Sendable {
         library.catalog.writer.setMediaFailure(nil)
         library.nas.setBeforeMetadata(nil)
         library.nas.setBeforeHash(nil)
-        if let unknownPath { library.nas.failLookup(of: unknownPath, nil) }
+        if let unknownPath { library.nas.failLookup(of: spelled(unknownPath), nil) }
         return isComplete
     }
 
@@ -457,13 +501,16 @@ private final class RandomLibrary: @unchecked Sendable {
             WrongPhoto(description: "item \(item.id) \(text), \(label) is for \(given[item.id] ?? []): \(item)")
         }
         guard let file = version(of: item) else { throw wrong("has an unknown file") }
-        let path = item.path.displayPath
+        let path = place(item)
 
         // A new item that turned out to be this photo hands over its label. It is
-        // gone then, or has another place without that label.
-        let merged = item.isMissing ? nil : allBefore.values.first {
-            $0.id != item.id && $0.path == item.path && !$0.isMissing
+        // gone then, or has another place without that label. A folder that turns out
+        // to be missing right after that takes the item along.
+        let isElsewhere = before.map(place) != path
+        let merged = allBefore.values.first {
+            $0.id != item.id && place($0) == path && !$0.isMissing
                 && $0.colorLabel == label && known[$0.id]?.colorLabel == nil
+                && (!item.isMissing || isElsewhere && known[$0.id] == nil)
         }
         let hasOwnLabel = before?.colorLabel == label
         if !hasOwnLabel {
@@ -477,14 +524,14 @@ private final class RandomLibrary: @unchecked Sendable {
             photos.formUnion(others)
         }
 
-        if hasOwnLabel, let before, before.path != item.path {
+        if hasOwnLabel, let before, place(before) != path {
             // A label may only move to a photo that it was given to.
             guard photos.contains(file.photo) else {
                 throw wrong("moved from \(before.path.displayPath) to photo \(file.photo)")
             }
-            let old = files[before.path.displayPath]
+            let old = files[place(before)]
             if !before.isMissing, let old, photos.contains(old.photo) {
-                let mayFollowACopy = old.bytes != file.bytes
+                let mayFollowACopy = old.captureDate != file.captureDate
                     && before.path.canonicalName == item.path.canonicalName
                 guard mayFollowACopy else {
                     throw wrong("left photo \(old.photo) in \(before.path.displayPath) for a copy")
@@ -514,7 +561,7 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
         for seed in UInt64(1)...seedCount {
             group.addTask {
                 let library = try RandomLibrary(seed: seed)
-                try await library.run(stepCount: 60)
+                try await library.run(stepCount: 70)
                 if let problem = library.problem {
                     Issue.record("Seed \(seed): \(problem)\n\(library.steps.joined(separator: "\n"))")
                 }

@@ -206,6 +206,12 @@ Feature: Folder rescan for external changes
     Then the label follows the first photo
 
   @services
+  Scenario: A photo that is gone is still a photo after an unreadable replacement
+    Given a labeled photo or video that is replaced by a file that can't be read yet
+    When that file disappears too
+    Then the missing item has the kind and capture date of the earlier photo or video
+
+  @services
   Scenario: A label I set for a photo that has moved since is refused
     Given a labeled photo in my inbox that was moved to another folder and replaced under the same name
     And a rescan that recognized it, which the window doesn't show yet
@@ -237,8 +243,9 @@ Feature: Folder rescan for external changes
 
   @services
   Scenario: Labels never move to a photo I didn't give them to
-    Given photos that are moved, copied, edited, replaced, put back and relabeled in any order
+    Given photos that are moved, copied, edited, renamed, replaced, put back and relabeled in any order
     And a window that sometimes shows an older state than the catalog
     And rescans that are stopped or reach their limit at any point
     Then every label is still there
     And every label belongs to a photo that I gave it to
+    And a label only leaves a photo for a copy if the photo got another capture date

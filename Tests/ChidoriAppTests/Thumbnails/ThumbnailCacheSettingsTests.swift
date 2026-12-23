@@ -345,7 +345,8 @@ private func withThumbnailService(
         mediaItemActionPerformer: environment.mediaItemActionPerformer,
         indexer: environment.indexer,
         thumbnailService: service,
-        thumbnailRequestBuilder: environment.thumbnailRequestBuilder
+        thumbnailRequestBuilder: environment.thumbnailRequestBuilder,
+        largePhotos: environment.largePhotos
     )
 }
 

@@ -1,0 +1,519 @@
+// Covers features/browsing/large-photos.feature.
+import Foundation
+import Testing
+import ChidoriDomain
+@testable import ChidoriServices
+@testable import ChidoriPersistence
+
+// The time limit only ends a test that would otherwise wait forever.
+@Suite(.timeLimit(.minutes(1)))
+struct LargePhotosTests {
+    /// Every photo has 40 x 30 pixels, so decoded at this size it takes 1,200 bytes.
+    private static let box = PixelSize(width: 20, height: 15)!
+    private static let photoBytes = 20 * 15 * 4
+
+    private let catalog: TestCatalog
+    private let mounts = SwitchableMountResolver(path: testMountPath)
+    private let connection: FakeVolumeConnection
+    private let loader = FakeLargePhotoLoader()
+    private let stall = StalledReads()
+    private let timeLimit = ManualTimeLimit()
+
+    init() throws {
+        catalog = try makeCatalog()
+        connection = FakeVolumeConnection(mountResolver: mounts)
+        // A file elsewhere, which the connection check can read.
+        let other = try catalog.database.seedFolder(
+            parentID: catalog.root.id, path: "Library/Other", indexState: .indexed
+        )
+        _ = try addItem("other.jpg", folderID: other.id, folder: "Library/Other")
+    }
+
+    private func makePhotos(memoryLimit: Int = 1 << 20) -> LargePhotos {
+        LargePhotos(
+            store: catalog.database,
+            connection: connection,
+            loader: loader,
+            reader: makeReader(maxThreads: 4),
+            memoryLimit: memoryLimit,
+            randomSeed: 7
+        )
+    }
+
+    /// A reader whose time limit passes when the test says so.
+    private func makeReader(maxThreads: Int) -> NASReader {
+        NASReader(maxReads: 1, maxThreads: maxThreads) { [timeLimit] in timeLimit.schedule($0) }
+    }
+
+    /// Adds an item to the catalog, or changes it if there already is one.
+    private func addItem(
+        _ name: String,
+        kind: MediaKind = .photo,
+        folderID: Int64? = nil,
+        folder: String = "Library",
+        modifiedAt: Int64 = 1_000
+    ) throws -> MediaItem {
+        let folderID = folderID ?? catalog.root.id
+        let metadata: TechnicalMetadata = switch kind {
+        case .photo: .photo(try PhotoMetadata())
+        case .video: .video(try VideoMetadata())
+        case .unsupported: .unsupported
+        }
+        try catalog.database.upsertMediaItems([
+            MediaItemDraft(
+                volumeID: catalog.root.volumeID,
+                folderID: folderID,
+                kind: kind,
+                path: try RelativePath("\(folder)/\(name)"),
+                metadata: metadata,
+                fileSize: 100,
+                modifiedAt: modifiedAt,
+                dateAdded: 1_000
+            ),
+        ])
+        return try #require(
+            try catalog.database.mediaItems(inFolder: folderID).first { $0.displayName == name }
+        )
+    }
+
+    /// Adds photos called 0.jpg, 1.jpg and so on, with their files.
+    private func addPhotos(_ count: Int) throws -> [MediaItem] {
+        try (0..<count).map { number in
+            loader.setFile(absolute("Library/\(number).jpg"), "40 30")
+            return try addItem("\(number).jpg")
+        }
+    }
+
+    /// Makes reads of these files block until the test lets them go on.
+    private func blockReads(of names: Set<String>) {
+        loader.setBeforeRead { [stall] name in
+            if names.contains(name) {
+                try stall.block()
+            }
+        }
+    }
+
+    private func waitUntilIdle(_ photos: LargePhotos) async throws {
+        try await waitUntil { await !photos.isLoading }
+    }
+
+    // MARK: - Order
+
+    @Test func photoAskedForIsLoadedBeforeItsNeighbors() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(3)
+        blockReads(of: ["1.jpg"])
+        let photos = makePhotos()
+        let asked = Task {
+            try await photos.show(items[1], fitting: Self.box, next: items[2], previous: items[0])
+        }
+        try await stall.waitForBlocked(1)
+        #expect(loader.reads == ["1.jpg"])
+
+        stall.open()
+        let photo = try await asked.value
+        #expect(photo.size == Self.box)
+        #expect(photo.fullSize == PixelSize(width: 40, height: 30))
+        try await waitUntilIdle(photos)
+        #expect(loader.reads == ["1.jpg", "2.jpg", "0.jpg"])
+        #expect(loader.decodes.allSatisfy { $0.size == .fit(Self.box) })
+        #expect(loader.ranOnlyOnOwnThreads)
+    }
+
+    @Test func goingToTheNextPhotoReadsOnlyTheOneAfterIt() async throws {
+        let items = try addPhotos(4)
+        let photos = makePhotos()
+        _ = try await photos.show(items[1], fitting: Self.box, next: items[2], previous: items[0])
+        try await waitUntilIdle(photos)
+
+        _ = try await photos.show(items[2], fitting: Self.box, next: items[3], previous: items[1])
+        try await waitUntilIdle(photos)
+        #expect(loader.reads == ["1.jpg", "2.jpg", "0.jpg", "3.jpg"])
+    }
+
+    @Test func photoThatIsAlreadyBeingLoadedAheadIsntStartedAgain() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(2)
+        blockReads(of: ["1.jpg"])
+        let photos = makePhotos()
+        _ = try await photos.show(items[0], fitting: Self.box, next: items[1])
+        try await stall.waitForBlocked(1)
+
+        let next = Task { try await photos.show(items[1], fitting: Self.box) }
+        try await waitUntil { await photos.callCount == 2 }
+        stall.open()
+        _ = try await next.value
+        #expect(loader.reads == ["0.jpg", "1.jpg"])
+    }
+
+    @Test func onlyTheNewestCallForAPhotoReturnsIt() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(1)
+        blockReads(of: ["0.jpg"])
+        let photos = makePhotos()
+        let first = Task { try await photos.show(items[0], fitting: Self.box) }
+        try await stall.waitForBlocked(1)
+        let second = Task { try await photos.show(items[0], fitting: Self.box) }
+        try await waitUntil { await photos.callCount == 2 }
+        stall.open()
+        _ = try await second.value
+        await #expect(throws: CancellationError.self) { try await first.value }
+        #expect(loader.reads == ["0.jpg"])
+    }
+
+    // MARK: - Dropping what isn't needed
+
+    @Test func anotherPhotoDoesntWaitForTheOneAskedForBefore() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(3)
+        blockReads(of: ["0.jpg"])
+        let photos = makePhotos()
+        let first = Task { try await photos.show(items[0], fitting: Self.box, next: items[1]) }
+        try await stall.waitForBlocked(1)
+
+        _ = try await photos.show(items[2], fitting: Self.box)
+        #expect(stall.blockedCount == 1)
+        await #expect(throws: CancellationError.self) { try await first.value }
+        // The neighbor of the first photo isn't needed anymore either.
+        try await waitUntilIdle(photos)
+        #expect(loader.reads == ["0.jpg", "2.jpg"])
+    }
+
+    @Test func photoAskedForDoesntWaitForOneLoadedAhead() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(3)
+        blockReads(of: ["1.jpg"])
+        let photos = makePhotos()
+        _ = try await photos.show(items[0], fitting: Self.box, next: items[1])
+        try await stall.waitForBlocked(1)
+
+        // Even if it is a neighbor of the new photo too.
+        _ = try await photos.show(items[2], fitting: Self.box, previous: items[1])
+        #expect(stall.blockedCount >= 1)
+        #expect(loader.reads.prefix(3) == ["0.jpg", "1.jpg", "2.jpg"])
+    }
+
+    @Test func droppedReadStopsAtItsNextPart() async throws {
+        let items = try addPhotos(2)
+        loader.setSlow("0.jpg")
+        let photos = makePhotos()
+        let first = Task { try await photos.show(items[0], fitting: Self.box) }
+        try await waitUntil { loader.reads == ["0.jpg"] }
+        _ = try await photos.show(items[1], fitting: Self.box)
+        try await waitUntil { loader.canceledReads == ["0.jpg"] }
+        await #expect(throws: CancellationError.self) { try await first.value }
+    }
+
+    @Test func holdingAnArrowKeyDoesntPileUpReads() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(30)
+        loader.setBeforeRead { [stall] _ in try stall.block() }
+        let photos = makePhotos()
+        var calls: [Task<LargePhoto, any Error>] = []
+        for item in items {
+            calls.append(Task { try await photos.show(item, fitting: Self.box) })
+            let count = calls.count
+            try await waitUntil { await photos.callCount == count }
+        }
+        let last = calls.removeLast()
+        for call in calls {
+            await #expect(throws: CancellationError.self) { try await call.value }
+        }
+        #expect(stall.maxBlockedCount <= 4)
+
+        stall.open()
+        _ = try await last.value
+        #expect(loader.reads.count <= 5)
+        #expect(loader.reads.last == "29.jpg")
+    }
+
+    @Test func droppedPhotosArentDecodedAllAtOnce() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(6)
+        loader.setBeforeDecode { [stall] in try stall.block() }
+        let photos = makePhotos()
+        var calls: [Task<LargePhoto, any Error>] = []
+        for (number, item) in items.enumerated() {
+            calls.append(Task { try await photos.show(item, fitting: Self.box) })
+            // Each file is read before the next photo is asked for.
+            try await waitUntil { loader.reads.count == number + 1 }
+        }
+        try await stall.waitForBlocked(2)
+        stall.open()
+        _ = try await calls.removeLast().value
+        #expect(stall.maxBlockedCount == 2)
+    }
+
+    @Test func cancelingTheCallStopsEverything() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(2)
+        blockReads(of: ["0.jpg"])
+        let photos = makePhotos()
+        let call = Task { try await photos.show(items[0], fitting: Self.box, next: items[1]) }
+        try await stall.waitForBlocked(1)
+        call.cancel()
+        await #expect(throws: CancellationError.self) { try await call.value }
+        #expect(stall.blockedCount == 1)
+        try await waitUntilIdle(photos)
+        #expect(loader.reads == ["0.jpg"])
+    }
+
+    /// The view cancels the task for the old photo and starts one for the new, and
+    /// the old one may arrive last.
+    @Test func canceledCallDoesntReplaceTheNewest() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(2)
+        blockReads(of: ["1.jpg"])
+        let photos = makePhotos()
+        let newest = Task { try await photos.show(items[1], fitting: Self.box) }
+        try await stall.waitForBlocked(1)
+        let old = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await photos.show(items[0], fitting: Self.box)
+        }
+        await #expect(throws: CancellationError.self) { try await old.value }
+        stall.open()
+        _ = try await newest.value
+        #expect(loader.reads == ["1.jpg"])
+    }
+
+    // MARK: - Errors
+
+    @Test(arguments: [LargePhotoError.missing, .unreadable], [true, false])
+    func failedReadIsTheFilesFaultOnlyIfTheNASAnswers(
+        error: LargePhotoError, answers: Bool
+    ) async throws {
+        let items = try addPhotos(2)
+        loader.failReading(absolute("Library/0.jpg"), error)
+        connection.setResult(answers ? .succeeded : .failed)
+        let photos = makePhotos()
+        await #expect(throws: answers ? error : .disconnected) {
+            try await photos.show(items[0], fitting: Self.box)
+        }
+        #expect(connection.readPaths == [absolute("Library/Other/other.jpg")])
+        // The next photo is tried all the same.
+        _ = try await photos.show(items[1], fitting: Self.box)
+    }
+
+    @Test(arguments: [true, false])
+    func slowPhotoGivesUpAtTheTimeLimit(answers: Bool) async throws {
+        defer { stall.open() }
+        let items = try addPhotos(3)
+        blockReads(of: ["0.jpg"])
+        connection.setResult(answers ? .succeeded : .failed)
+        let photos = makePhotos()
+        let slow = Task { try await photos.show(items[0], fitting: Self.box, next: items[1]) }
+        try await stall.waitForBlocked(1)
+        timeLimit.pass()
+        await #expect(throws: answers ? LargePhotoError.tooSlow : .disconnected) {
+            try await slow.value
+        }
+        // Loading ahead now would only block more threads.
+        #expect(await !photos.isLoading)
+        #expect(loader.reads == ["0.jpg"])
+        _ = try await photos.show(items[2], fitting: Self.box)
+        #expect(stall.blockedCount == 1)
+    }
+
+    @Test func photoThatTakesForeverToDecodeIsDamaged() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(1)
+        loader.setBeforeDecode { [stall] in try stall.block() }
+        let photos = LargePhotos(
+            store: catalog.database,
+            connection: connection,
+            loader: loader,
+            reader: makeReader(maxThreads: 4),
+            decodingThreads: makeReader(maxThreads: 2),
+            randomSeed: 7
+        )
+        let asked = Task { try await photos.show(items[0], fitting: Self.box) }
+        try await stall.waitForBlocked(1)
+        timeLimit.pass()
+        await #expect(throws: LargePhotoError.damaged) { try await asked.value }
+    }
+
+    @Test func remountedVolumeCountsAsADisconnect() async throws {
+        let items = try addPhotos(1)
+        loader.setBeforeRead { [connection] _ in
+            connection.remount()
+            throw LargePhotoError.missing
+        }
+        await #expect(throws: LargePhotoError.disconnected) {
+            try await makePhotos().show(items[0], fitting: Self.box)
+        }
+    }
+
+    @Test func unmountedVolumeIsDisconnected() async throws {
+        let items = try addPhotos(1)
+        mounts.setPath(nil)
+        await #expect(throws: LargePhotoError.disconnected) {
+            try await makePhotos().show(items[0], fitting: Self.box)
+        }
+        #expect(loader.reads.isEmpty)
+    }
+
+    @Test(arguments: [
+        ("", LargePhotoError.damaged),
+        ("not a photo", .unsupported),
+    ])
+    func contentThatCantBeShownFailsWithoutAConnectionCheck(
+        content: String, error: LargePhotoError
+    ) async throws {
+        let items = try addPhotos(2)
+        loader.setFile(absolute("Library/0.jpg"), content)
+        let photos = makePhotos()
+        await #expect(throws: error) {
+            try await photos.show(items[0], fitting: Self.box, next: items[1])
+        }
+        #expect(connection.readPaths.isEmpty)
+        // Its neighbor is loaded ahead all the same.
+        try await waitUntilIdle(photos)
+        #expect(loader.reads == ["0.jpg", "1.jpg"])
+    }
+
+    @Test func itemsWithoutALargePhotoArentRead() async throws {
+        let photo = try addPhotos(1)[0]
+        let video = try addItem("clip.mov", kind: .video)
+        let unsupported = try addItem("notes.xyz", kind: .unsupported)
+        var missing = try addItem("gone.jpg")
+        try catalog.database.markMediaItemsMissing(ids: [missing.id])
+        missing = try #require(try catalog.database.mediaItems(ids: [missing.id]).first)
+        let photos = makePhotos()
+        for (item, error) in [
+            (video, LargePhotoError.showThumbnail), (unsupported, .unsupported), (missing, .missing),
+        ] {
+            await #expect(throws: error) {
+                try await photos.show(item, fitting: Self.box)
+            }
+            await #expect(throws: error) { try await photos.fullSize(of: item) }
+        }
+        _ = try await photos.show(photo, fitting: Self.box, next: video, previous: missing)
+        try await waitUntilIdle(photos)
+        #expect(loader.reads == ["0.jpg"])
+    }
+
+    // MARK: - Every pixel
+
+    @Test func everyPixelIsLoadedOnlyOnRequest() async throws {
+        let items = try addPhotos(3)
+        let photos = makePhotos()
+        _ = try await photos.show(items[1], fitting: Self.box, next: items[2], previous: items[0])
+        try await waitUntilIdle(photos)
+        #expect(!loader.decodes.contains { $0.size == .full })
+
+        let full = try await photos.fullSize(of: items[1])
+        #expect(full.isFullSize)
+        #expect(full.size == PixelSize(width: 40, height: 30))
+        // Zooming out and going on needs nothing new.
+        _ = try await photos.show(items[1], fitting: Self.box, next: items[2], previous: items[0])
+        _ = try await photos.show(items[2], fitting: Self.box, previous: items[1])
+        try await waitUntilIdle(photos)
+        #expect(loader.reads == ["1.jpg", "2.jpg", "0.jpg", "1.jpg"])
+        #expect(loader.decodes.count { $0.size == .full } == 1)
+    }
+
+    @Test func smallPhotoIsntLoadedAgainForEveryPixel() async throws {
+        let items = try addPhotos(1)
+        let photos = makePhotos()
+        let large = try #require(PixelSize(width: 100, height: 100))
+        _ = try await photos.show(items[0], fitting: large)
+        #expect(try await photos.fullSize(of: items[0]).isFullSize)
+        #expect(loader.reads == ["0.jpg"])
+    }
+
+    // MARK: - Memory
+
+    @Test func photosStayUnderTheMemoryLimitAndTheOldestGoesFirst() async throws {
+        let items = try addPhotos(8)
+        let limit = Self.photoBytes * 4
+        let photos = makePhotos(memoryLimit: limit)
+        for number in 1...6 {
+            _ = try await photos.show(
+                items[number], fitting: Self.box, next: items[number + 1], previous: items[number - 1]
+            )
+            try await waitUntilIdle(photos)
+            #expect(await photos.cachedBytes <= limit)
+        }
+        // Each was read once, going forward.
+        #expect(loader.reads.sorted() == (0...7).map { "\($0).jpg" })
+
+        // 7, 6 and 5 are the last photo and its neighbors, and 4 came before them.
+        for number in [5, 6, 7, 4] {
+            _ = try await photos.show(items[number], fitting: Self.box)
+        }
+        #expect(loader.reads.count == 8)
+        _ = try await photos.show(items[3], fitting: Self.box)
+        #expect(loader.reads.count == 9)
+    }
+
+    @Test func loadingAheadDoesntDisplaceThePhotoShown() async throws {
+        let items = try addPhotos(3)
+        let photos = makePhotos(memoryLimit: Self.photoBytes)
+        for _ in 1...2 {
+            _ = try await photos.show(items[1], fitting: Self.box, next: items[2], previous: items[0])
+            try await waitUntilIdle(photos)
+        }
+        #expect(await photos.cachedBytes == Self.photoBytes)
+        #expect(loader.reads.count { $0 == "1.jpg" } == 1)
+    }
+
+    @Test func photoLargerThanTheLimitIsShownButNotKept() async throws {
+        let items = try addPhotos(1)
+        let photos = makePhotos(memoryLimit: Self.photoBytes - 1)
+        _ = try await photos.show(items[0], fitting: Self.box)
+        #expect(await photos.cachedBytes == 0)
+    }
+
+    @Test func freeingMemoryAlsoStopsLoadingAhead() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(3)
+        blockReads(of: ["1.jpg"])
+        let photos = makePhotos()
+        _ = try await photos.show(items[0], fitting: Self.box, next: items[1], previous: items[2])
+        try await stall.waitForBlocked(1)
+        await photos.freeMemory()
+        #expect(await photos.cachedBytes == 0)
+        #expect(await !photos.isLoading)
+
+        stall.open()
+        _ = try await photos.show(items[0], fitting: Self.box)
+        #expect(loader.reads == ["0.jpg", "1.jpg", "0.jpg"])
+    }
+
+    @Test func freeingMemoryLetsThePhotoAskedForArrive() async throws {
+        defer { stall.open() }
+        let items = try addPhotos(2)
+        blockReads(of: ["0.jpg"])
+        let photos = makePhotos()
+        let asked = Task { try await photos.show(items[0], fitting: Self.box, next: items[1]) }
+        try await stall.waitForBlocked(1)
+        await photos.freeMemory()
+        stall.open()
+        _ = try await asked.value
+        try await waitUntilIdle(photos)
+        #expect(loader.reads == ["0.jpg"])
+    }
+
+    @Test func photoChangedOnTheNASIsLoadedAgain() async throws {
+        let item = try addPhotos(1)[0]
+        let photos = makePhotos()
+        #expect(try await photos.show(item, fitting: Self.box).fullSize.width == 40)
+
+        loader.setFile(absolute("Library/0.jpg"), "80 60")
+        let changed = try addItem("0.jpg", modifiedAt: 2_000)
+        #expect(changed.id == item.id)
+        #expect(try await photos.show(changed, fitting: Self.box).fullSize.width == 80)
+    }
+}
+
+/// Like the other `waitUntil`, for conditions that need an actor.
+private func waitUntil(_ condition: @Sendable () async -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(20)
+    while await !condition() {
+        guard ContinuousClock.now < deadline else {
+            throw WaitTimedOut()
+        }
+        try await Task.sleep(for: .milliseconds(2))
+    }
+}

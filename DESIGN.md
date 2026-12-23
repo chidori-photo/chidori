@@ -84,6 +84,39 @@ Directional invariants:
 - The workspace remembers the last folder, selection and scroll position; keyboard focus is always visible and every action is reachable from the keyboard.
 - Partial coverage and NAS status stay visible wherever counts or results could look complete.
 
+### Keyboard
+
+The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](https://helpx.adobe.com/lightroom-classic/desktop/introduction-to-lightroom-classic/keyboard-shortcuts.html) for everything both can do. Each arrives with its feature.
+
+| Key | Does | Comes with |
+|---|---|---|
+| `G`, `Esc` | Grid | [#207](https://github.com/chidori-photo/chidori/issues/207) |
+| `E`, `Return`, `Space` | Loupe view | [#207](https://github.com/chidori-photo/chidori/issues/207) |
+| `Space`, `Z` in Loupe view | Zoom between fit and 100% | [#207](https://github.com/chidori-photo/chidori/issues/207) |
+| `←` `→` | Previous, next photo, in both views | [#207](https://github.com/chidori-photo/chidori/issues/207) |
+| `Home` `End` | First, last photo | [#247](https://github.com/chidori-photo/chidori/issues/247) |
+| `⌘A`, `⌘D` | Select all, none | [#247](https://github.com/chidori-photo/chidori/issues/247) |
+| `⇧⌘D` | Keep only the active photo selected | [#247](https://github.com/chidori-photo/chidori/issues/247) |
+| `/` | Take the active photo out of the selection | [#247](https://github.com/chidori-photo/chidori/issues/247) |
+| `⌘K` | Go to the field for adding keywords | [#248](https://github.com/chidori-photo/chidori/issues/248) |
+| `⌥1` to `⌥9` | Add one of the nine keywords used last | [#248](https://github.com/chidori-photo/chidori/issues/248) |
+| `⇧K` | Add or remove the chosen keyword; `⌥⇧⌘K` chooses it | [#248](https://github.com/chidori-photo/chidori/issues/248) |
+| `F8` | Show or hide the right-hand panel | [#248](https://github.com/chidori-photo/chidori/issues/248) |
+| `⇧⌘K` | Edit keywords | [#251](https://github.com/chidori-photo/chidori/issues/251) |
+| `⌘Z`, `⇧⌘Z` | Undo, redo | [#249](https://github.com/chidori-photo/chidori/issues/249) |
+| `\` | Show or hide the filter | [#250](https://github.com/chidori-photo/chidori/issues/250) |
+| `6` to `9` | Red, yellow, green, blue label; with `⇧` also go to the next photo | [#252](https://github.com/chidori-photo/chidori/issues/252) |
+| `1` to `5`, `0` | Set or remove the rating; with `⇧` also go to the next photo | ratings |
+| `F6`, `F7` | Show or hide the filmstrip, the sidebar | [#207](https://github.com/chidori-photo/chidori/issues/207) |
+| `⌘R` | Reveal in Finder | [#207](https://github.com/chidori-photo/chidori/issues/207) |
+| `=`, `-` | Larger, smaller thumbnails | [#207](https://github.com/chidori-photo/chidori/issues/207) |
+
+- **Keys without ⌘ or ⌥ do nothing while text is typed:** a G in the keyword field is a G.
+- **Every key is also a menu item** that shows it, so it can be found and works with Voice Control and Full Keyboard Access.
+- **`Tab` doesn't hide the panels,** unlike in Lightroom. On the Mac it moves between controls.
+- **Purple has no key,** as in Lightroom. It is in the menu.
+- **Quick Look goes away once Loupe view is there.** Until then, `Space` opens it.
+
 ### Named Rules
 **The Fixed Cell Rule.** Every thumbnail cell keeps one fixed footprint and caption position regardless of filename length, label, rating or load state.
 
