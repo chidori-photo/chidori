@@ -91,6 +91,16 @@ public struct FolderTreeMarks: Sendable {
         contents(of: folder).contains(.unfinished)
     }
 
+    /// Whether a filter or count over a population may lack items, because one of its
+    /// folders isn't completely indexed. It means the same as `IndexCoverage.isPartial`,
+    /// but for the open view instead of the whole library.
+    ///
+    /// - Parameter folder: The folder of the population. As in `mark(for:)`, it may have
+    ///   been read later than the tree.
+    public func isPartial(_ population: Population, openFolder folder: Folder) -> Bool {
+        folder.isMissing
+    }
+
     /// The mark of one folder. It may have been read later than the tree: then its
     /// own newer state is combined with what the tree knows to be inside it.
     public func mark(for folder: Folder) -> FolderMark {

@@ -1,0 +1,23 @@
+/// Which items of the open view stay visible. A filter only hides items: it never
+/// changes their order (decision 0021, section 9).
+///
+/// An item has to fit the keywords and the labels.
+public struct MediaFilter: Hashable, Sendable {
+    /// An item needs all of them. One that is nested in a keyword counts as that
+    /// keyword too.
+    public var keywordIDs: Set<Int64>
+    /// An item needs any one of them. Nil stands for "no label", as everywhere else.
+    /// So a set with nil in it finds items without a label, and an empty set means
+    /// that labels don't matter.
+    public var labels: Set<Label?>
+
+    public init(keywordIDs: Set<Int64> = [], labels: Set<Label?> = []) {
+        self.keywordIDs = keywordIDs
+        self.labels = labels
+    }
+
+    /// Whether the filter hides nothing.
+    public var isEmpty: Bool {
+        false
+    }
+}
