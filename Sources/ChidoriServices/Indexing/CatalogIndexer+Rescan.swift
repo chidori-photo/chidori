@@ -712,7 +712,8 @@ extension CatalogIndexer {
                                 contentFingerprint: fingerprint,
                                 isProvisional: existing.isProvisional,
                                 otherName: disk.otherName,
-                                replacedFingerprint: replaced
+                                replacedFingerprint: replaced,
+                                colorLabel: existing.colorLabel
                             ))
                         } else if existing.isProvisional {
                             // Keep it provisional until matching has compared
@@ -734,9 +735,10 @@ extension CatalogIndexer {
                                 modifiedAt: existing.modifiedAt,
                                 dateAdded: existing.dateAdded,
                                 contentFingerprint: fingerprint,
-                                isProvisional: true,
+                                isProvisional: existing.fileSize > 0,
                                 otherName: disk.otherName,
-                                replacedFingerprint: replaced
+                                replacedFingerprint: replaced,
+                                colorLabel: existing.colorLabel
                             ))
                             savedFingerprintKeys.insert(key)
                         } else {
@@ -863,7 +865,8 @@ extension CatalogIndexer {
                         isProvisional: existing.isProvisional
                             && (newFingerprint == nil || policy == .scheduled),
                         otherName: disk.otherName,
-                        replacedFingerprint: replaced
+                        replacedFingerprint: replaced,
+                        colorLabel: existing.colorLabel
                     ))
                     let restoredSameProvisional = policy == .scheduled
                         && existing.isProvisional && existing.isMissing
@@ -912,7 +915,8 @@ extension CatalogIndexer {
                                 contentFingerprint: savedFingerprint,
                                 isProvisional: existing.fileSize > 0,
                                 otherName: disk.otherName,
-                                replacedFingerprint: replaced
+                                replacedFingerprint: replaced,
+                                colorLabel: existing.colorLabel
                             ))
                         } else {
                             drafts.append(try MediaItemDraft(

@@ -376,7 +376,7 @@ func inboxRefillKeepsLabelsWithOldPhotos(inboxFirst: Bool) async throws {
     try await library.rescanWithLimit(1)
 
     let afterLimit = try library.item("Library/Photos/IMG.jpg")
-    #expect(afterLimit.contentFingerprint != firstFingerprint)
+    #expect(afterLimit.contentFingerprint == (try fingerprint("3", size: 180)))
     #expect(afterLimit.replacedFingerprint == firstFingerprint)
 }
 
@@ -420,7 +420,10 @@ func inboxRefillKeepsLabelsWithOldPhotos(inboxFirst: Bool) async throws {
     nas.addFile("Library/Photos/IMG.jpg", size: 150, modified: 2_000, content: "2")
     nas.setCaptureDate(200, of: "Library/Photos/IMG.jpg")
     try await library.rescanAll()
-    #expect(try library.item("Library/Photos/IMG.jpg").replacedFingerprint == originalFingerprint)
+    try await library.rescanAll()
+    let replaced = try library.item("Library/Photos/IMG.jpg")
+    #expect(replaced.contentFingerprint == (try fingerprint("2", size: 150)))
+    #expect(replaced.replacedFingerprint == originalFingerprint)
 
     nas.addFile("Library/Copy/IMG.jpg", size: 100, content: "1")
     _ = try await library.rescan("Library/Copy", policy: .folderOpen)

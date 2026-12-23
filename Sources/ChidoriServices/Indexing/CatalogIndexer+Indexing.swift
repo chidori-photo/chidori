@@ -150,7 +150,8 @@ extension CatalogIndexer {
                         isProvisional: existing.map(\.isProvisional)
                             ?? (work.listed.fileSize > 0),
                         otherName: work.listed.otherName,
-                        replacedFingerprint: replacedFingerprint
+                        replacedFingerprint: replacedFingerprint,
+                        colorLabel: existing?.colorLabel
                     ))
                     if drafts.count >= batchSize {
                         try currentWriter(for: run).upsertMediaItems(drafts)

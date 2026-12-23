@@ -103,8 +103,8 @@ extension CatalogDatabase {
                                 capture_date,
                                 width, height, orientation, duration_ms, codec,
                                 file_size, modified_at, date_added, is_provisional, quick_hash,
-                                other_name, replaced_size, replaced_hash
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                other_name, replaced_size, replaced_hash, color_label
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             ON CONFLICT (folder_id, canonical_name) WHERE is_missing = 0
                             DO UPDATE SET
                                 quick_hash = CASE
@@ -127,8 +127,16 @@ extension CatalogDatabase {
                                 file_size = excluded.file_size,
                                 modified_at = excluded.modified_at,
                                 is_provisional = excluded.is_provisional,
-                                replaced_size = excluded.replaced_size,
-                                replaced_hash = excluded.replaced_hash
+                                replaced_size = CASE
+                                    WHEN media_items.color_label IS excluded.color_label
+                                    THEN excluded.replaced_size
+                                    ELSE NULL
+                                END,
+                                replaced_hash = CASE
+                                    WHEN media_items.color_label IS excluded.color_label
+                                    THEN excluded.replaced_hash
+                                    ELSE NULL
+                                END
                             """,
                         arguments: [
                             draft.folderID,
@@ -149,6 +157,7 @@ extension CatalogDatabase {
                             draft.otherName,
                             draft.replacedFingerprint?.fileSize,
                             Self.quickHash(of: draft.replacedFingerprint),
+                            draft.colorLabel?.rawValue,
                         ]
                     )
                 }

@@ -23,6 +23,10 @@ public struct MediaItemDraft: Hashable, Sendable {
     public let otherName: String?
     /// The earlier fingerprint of a labeled photo that another photo replaced.
     public let replacedFingerprint: ContentFingerprint?
+    /// The color label the item had when the draft was made. A label change
+    /// while a scan is running clears an earlier fingerprint, and an update
+    /// from that scan must not restore it.
+    public let colorLabel: Label?
 
     public init(
         volumeID: Int64,
@@ -36,7 +40,8 @@ public struct MediaItemDraft: Hashable, Sendable {
         contentFingerprint: ContentFingerprint? = nil,
         isProvisional: Bool = false,
         otherName: String? = nil,
-        replacedFingerprint: ContentFingerprint? = nil
+        replacedFingerprint: ContentFingerprint? = nil,
+        colorLabel: Label? = nil
     ) throws {
         guard volumeID > 0, folderID > 0, fileSize >= 0 else {
             throw CatalogError.invalidMediaItem
@@ -63,6 +68,7 @@ public struct MediaItemDraft: Hashable, Sendable {
         self.isProvisional = isProvisional
         self.otherName = otherName
         self.replacedFingerprint = replacedFingerprint
+        self.colorLabel = colorLabel
     }
 
     /// Describes an item whose file didn't change, but whose name is spelled
@@ -85,7 +91,8 @@ public struct MediaItemDraft: Hashable, Sendable {
             contentFingerprint: contentFingerprint,
             isProvisional: item.isProvisional && contentFingerprint == nil,
             otherName: otherName,
-            replacedFingerprint: item.replacedFingerprint
+            replacedFingerprint: item.replacedFingerprint,
+            colorLabel: item.colorLabel
         )
     }
 
@@ -110,7 +117,8 @@ public struct MediaItemDraft: Hashable, Sendable {
             contentFingerprint: contentFingerprint,
             isProvisional: item.isProvisional && contentFingerprint == nil,
             otherName: otherName,
-            replacedFingerprint: replacedFingerprint
+            replacedFingerprint: replacedFingerprint,
+            colorLabel: item.colorLabel
         )
     }
 

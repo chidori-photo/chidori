@@ -14,7 +14,8 @@ private func makeMatchDraft(
     captureDate: Int64 = 100,
     fingerprint: ContentFingerprint? = nil,
     replacedFingerprint: ContentFingerprint? = nil,
-    isProvisional: Bool = false
+    isProvisional: Bool = false,
+    colorLabel: Label? = nil
 ) throws -> MediaItemDraft {
     try MediaItemDraft(
         volumeID: root.volumeID,
@@ -27,7 +28,8 @@ private func makeMatchDraft(
         dateAdded: dateAdded,
         contentFingerprint: fingerprint,
         isProvisional: isProvisional,
-        replacedFingerprint: replacedFingerprint
+        replacedFingerprint: replacedFingerprint,
+        colorLabel: colorLabel
     )
 }
 
@@ -101,7 +103,7 @@ private func assertReplacementSwapContract(
     try catalog.upsertMediaItems([
         try makeMatchDraft(root: root, folderID: folder.id, path: "Library/Photos/IMG.jpg",
                            dateAdded: 5_000, fileSize: 150, captureDate: 200, fingerprint: fpNew,
-                           replacedFingerprint: fpOld),
+                           replacedFingerprint: fpOld, colorLabel: .red),
     ])
 
     // The old row must be labeled and remember an earlier fingerprint.
@@ -170,7 +172,7 @@ private func assertDisplacedPresentItemKeepsReplacedFingerprintContract(
     try catalog.upsertMediaItems([
         try makeMatchDraft(root: root, path: "Library/IMG.jpg", dateAdded: 500,
                            fileSize: 150, captureDate: 200, fingerprint: fpNew,
-                           replacedFingerprint: fpOld),
+                           replacedFingerprint: fpOld, colorLabel: .red),
     ])
 
     // The original file is back, so the replacement becomes missing. It must
@@ -195,4 +197,45 @@ private func assertDisplacedPresentItemKeepsReplacedFingerprintContract(
 
 @Test func grdbCatalogSatisfiesDisplacedItemContract() throws {
     try assertDisplacedPresentItemKeepsReplacedFingerprintContract(try CatalogDatabase(path: ":memory:"))
+}
+
+private func assertStaleDraftDoesNotRestoreLabelMemoryContract(
+    _ catalog: any CatalogStore & CatalogWriter
+) throws {
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    let root = try catalog.addRootFolder(
+        AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
+    )
+    let fpOld = try ContentFingerprint(fileSize: 100, sha256: String(repeating: "a", count: 64))
+    let fpNew = try ContentFingerprint(fileSize: 150, sha256: String(repeating: "b", count: 64))
+    try catalog.upsertMediaItems([
+        try makeMatchDraft(root: root, path: "Library/IMG.jpg", dateAdded: 500,
+                           fileSize: 150, captureDate: 200, fingerprint: fpNew),
+    ])
+    let item = try #require(try catalog.mediaItems(inFolder: root.id).first)
+    _ = try catalog.setMediaItemColorLabels(ids: [item.id], label: .red)
+    try catalog.upsertMediaItems([
+        try makeMatchDraft(root: root, path: "Library/IMG.jpg", dateAdded: 500,
+                           fileSize: 150, captureDate: 200, fingerprint: fpNew,
+                           replacedFingerprint: fpOld, colorLabel: .red),
+    ])
+    // The user relabels while a scan still holds the red snapshot.
+    _ = try catalog.setMediaItemColorLabels(ids: [item.id], label: .blue)
+    try catalog.upsertMediaItems([
+        try makeMatchDraft(root: root, path: "Library/IMG.jpg", dateAdded: 500,
+                           fileSize: 150, captureDate: 200, fingerprint: fpNew,
+                           replacedFingerprint: fpOld, colorLabel: .red),
+    ])
+
+    let after = try #require(try catalog.mediaItems(inFolder: root.id).first { $0.id == item.id })
+    #expect(after.colorLabel == .blue)
+    #expect(after.replacedFingerprint == nil)
+}
+
+@Test func fakeCatalogDoesNotRestoreLabelMemoryFromStaleDraft() throws {
+    try assertStaleDraftDoesNotRestoreLabelMemoryContract(FakeCatalog())
+}
+
+@Test func grdbCatalogDoesNotRestoreLabelMemoryFromStaleDraft() throws {
+    try assertStaleDraftDoesNotRestoreLabelMemoryContract(try CatalogDatabase(path: ":memory:"))
 }

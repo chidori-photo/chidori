@@ -37,6 +37,9 @@ extension FakeCatalog {
                 among: samePath.map { KnownFile($0) }
             )
             if let owner, let existing = updatedItems[owner.itemID] {
+                let replacedFingerprint = existing.colorLabel == draft.colorLabel
+                    ? draft.replacedFingerprint
+                    : nil
                 if existing.isMissing, let replaced = samePath.first(where: { !$0.isMissing }) {
                     updatedItems[replaced.id] = try replaced.markedMissing()
                 }
@@ -61,7 +64,7 @@ extension FakeCatalog {
                     isProvisional: draft.isProvisional,
                     colorLabel: existing.colorLabel,
                     otherName: draft.otherName,
-                    replacedFingerprint: draft.replacedFingerprint
+                    replacedFingerprint: replacedFingerprint
                 )
             } else {
                 let item = try MediaItem(
@@ -76,6 +79,7 @@ extension FakeCatalog {
                     dateAdded: draft.dateAdded,
                     contentFingerprint: draft.contentFingerprint,
                     isProvisional: draft.isProvisional,
+                    colorLabel: draft.colorLabel,
                     otherName: draft.otherName,
                     replacedFingerprint: draft.replacedFingerprint
                 )

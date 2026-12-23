@@ -296,7 +296,8 @@ extension CatalogIndexer {
                 contentFingerprint: nil,
                 isProvisional: item.isProvisional,
                 otherName: item.otherName,
-                replacedFingerprint: replaced
+                replacedFingerprint: replaced,
+                colorLabel: item.colorLabel
             )
             try currentWriter(for: run).upsertMediaItems([draft])
             return .changed
