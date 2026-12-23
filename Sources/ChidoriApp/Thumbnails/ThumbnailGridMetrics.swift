@@ -17,10 +17,14 @@ enum ThumbnailGridMetrics {
 
     /// Space around the grid's cells.
     static let gridInset: Double = 16
-    /// The filmstrip's cells with 4 points above and below.
+    /// The filmstrip's cells with 4 points above and below, and a scroll bar that
+    /// is always visible. One that appears while scrolling lies over the cells.
     @MainActor
     static func filmstripHeight(scrollerStyle: NSScroller.Style) -> Double {
-        198
+        let cells = cellSize(layout: .filmstrip, requested: filmstripSide).height + 8
+        return scrollerStyle == .legacy
+            ? cells + NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+            : cells
     }
 
     /// The toolbar that floats over the lower edge of the grid.
