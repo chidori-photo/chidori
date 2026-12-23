@@ -663,7 +663,7 @@ func labelForAnItemThatMovedSinceItWasShownIsRefused(label: Label?) async throws
 
 /// The catalog has a fingerprint of the replacement, but the file on the NAS
 /// changed after that, or can't be looked up.
-@Test(arguments: ["original", "another photo", "failed lookup"])
+@Test(arguments: ["original", "another photo", "deleted", "failed lookup"])
 func replacedPhotoWaitsUntilTheFileInItsPlaceIsKnown(state: String) async throws {
     let library = try await makeLabeledInbox()
     library.nas.addPhoto(inbox, "b")
@@ -675,6 +675,7 @@ func replacedPhotoWaitsUntilTheFileInItsPlaceIsKnown(state: String) async throws
     switch state {
     case "original": library.nas.addPhoto(inbox, "a")
     case "another photo": library.nas.addPhoto(inbox, "c")
+    case "deleted": library.nas.remove(inbox)
     default: library.nas.failLookup(of: inbox, .permissionDenied)
     }
     _ = try await library.rescan("Library/Archive")
@@ -684,6 +685,6 @@ func replacedPhotoWaitsUntilTheFileInItsPlaceIsKnown(state: String) async throws
 
     library.nas.failLookup(of: inbox, nil)
     try await library.rescanAll()
-    #expect(try library.labels(inbox) == [state == "original" ? .red : nil])
+    #expect(try library.labels(inbox) == (state == "deleted" ? [] : [state == "original" ? .red : nil]))
     #expect(try library.labels(archive) == [state == "original" ? nil : .red])
 }

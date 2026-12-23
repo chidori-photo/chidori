@@ -86,10 +86,12 @@ extension MediaItem {
     /// `IMG_0001.JPG_original`, which exiftool leaves when it corrects dates.
     ///
     /// Without a fingerprint of its own, this item's file may be the remembered
-    /// photo again. A new item with that photo is then only a copy.
+    /// photo again. A new item with that photo is then only a copy. With one, it
+    /// is another photo, or else nothing would be remembered
+    /// (`replacedPhoto(after:)`).
     public func canSwapPlaces(with newItem: MediaItem) -> Bool {
         guard let colorLabel, let replacedPhoto, !isReplacementUnreadable,
-              let contentFingerprint, contentFingerprint != replacedPhoto.fingerprint else {
+              contentFingerprint != nil else {
             return false
         }
         return replacedPhoto.fingerprint == newItem.contentFingerprint

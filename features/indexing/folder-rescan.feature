@@ -230,13 +230,15 @@ Feature: Folder rescan for external changes
 
     Examples:
       | state                   |
-      | has changed again       |
-      | can't be looked up      |
-      | has no fingerprint yet  |
+      | has changed again      |
+      | is gone                |
+      | can't be looked up     |
+      | has no fingerprint yet |
 
   @services
   Scenario: Labels never move to a photo I didn't give them to
-    Given photos that are moved, copied, replaced and relabeled in any order
+    Given photos that are moved, copied, edited, replaced, put back and relabeled in any order
+    And a window that sometimes shows an older state than the catalog
     And rescans that are stopped or reach their limit at any point
     Then every label is still there
     And every label belongs to a photo that I gave it to
