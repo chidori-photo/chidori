@@ -774,3 +774,30 @@ func aCheckStartsAtOnce() async throws {
     #expect(library.model.isScheduledRescanning)
     #expect(await check.value)
 }
+
+/// Both would use the catalog at once, and the check would cut the other off.
+@MainActor
+@Test(.timeLimit(.minutes(5)))
+func aCheckDoesNotStartWhileAnOpenedFolderIsBeingChecked() async throws {
+    let library = try await makeThreeFolders(
+        BlockingAppHasher(fingerprint: try rescanFingerprint(), blocking: [])
+    )
+    defer { library.remove() }
+    let model = library.model
+    let gate = AppTestGate()
+    defer { gate.open() }
+    let folderPath = library.absolute("Library/C")
+    library.fileSystem.setListing([rescanEntry("c.jpg"), rescanEntry("new.jpg")], at: folderPath)
+    library.fileSystem.setBeforeListing { if $0 == folderPath { gate.blockUntilOpen() } }
+    let folder = try library.folder("Library/C").id
+    let opening = Task { await model.selectFolder(folder) }
+    await waitUntil { model.isRescanning }
+
+    #expect(await !model.rescanIndexedFolders())
+    #expect(!model.isCheckingFolders)
+    #expect(model.isRescanning)
+
+    gate.open()
+    await opening.value
+    #expect(model.folderContents?.items.map(\.displayName).contains("new.jpg") == true)
+}

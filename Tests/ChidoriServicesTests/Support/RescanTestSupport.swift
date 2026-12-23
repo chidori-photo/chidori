@@ -265,8 +265,9 @@ func makeRescanIndexer(
 
 extension CatalogIndexer {
     /// Runs one whole scheduled rescan of the library, which nothing interrupts.
-    func rescanScheduledFolders(hashingLimit: Int = 50_000) async throws {
-        var rescan = ScheduledRescan(hashingLimit: hashingLimit)
+    /// Without a limit of its own, it has the app's.
+    func rescanScheduledFolders(hashingLimit: Int? = nil) async throws {
+        var rescan = hashingLimit.map { ScheduledRescan(hashingLimit: $0) } ?? ScheduledRescan()
         try await rescanScheduledFolders(&rescan)
     }
 }
