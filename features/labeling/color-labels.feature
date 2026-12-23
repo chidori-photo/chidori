@@ -37,7 +37,7 @@ Feature: Folder and media item color labels
   Scenario: The app updates folder and selected item labels
     Given an open library with a folder and a photo
     When the user labels the folder and the selected photo
-    Then the folder tree, folder header, and grid cell show the label by name
+    Then the folder tree, the details and the grid cell show the label by name
     And the labels persist after reopening the library
 
   @ui

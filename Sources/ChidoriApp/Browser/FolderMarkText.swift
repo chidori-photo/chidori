@@ -1,9 +1,9 @@
 import ChidoriDomain
 
-/// How the folder tree and the folder's header show a `FolderMark`. Each mark has
+/// How the folder tree and the toolbar show a `FolderMark`. Each mark has
 /// a shape of its own, so none depends on color.
 extension FolderMark {
-    /// The words for the tooltip, VoiceOver and the folder's header.
+    /// The words for the tooltip, VoiceOver and the toolbar's subtitle.
     var text: String {
         switch self {
         case .notIndexed: return "Not indexed"

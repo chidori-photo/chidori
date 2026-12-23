@@ -131,7 +131,8 @@ extension CatalogIndexer {
     func findAgain(
         _ folders: [Folder],
         connection: RunConnection,
-        run: RunToken
+        run: RunToken,
+        rescan: inout ScheduledRescan
     ) async throws -> [Folder] {
         var found: [Folder] = []
         for folder in folders {
@@ -145,11 +146,13 @@ extension CatalogIndexer {
                     otherName: folder.otherName,
                     indexState: .notIndexed
                 ))
+                rescan.changes.hasFolderChanges = true
             case .gone, .tooSlow:
                 break
             case .failed:
                 try await requireConnection(connection, after: folder)
             }
+            rescan.lookedUpFolderIDs.insert(folder.id)
         }
         return found
     }

@@ -80,7 +80,14 @@ Matching covers the whole library instead of one folder. It runs at the start of
 
 **Taking turns.** Opening a folder or starting an index job doesn't wait for a scheduled rescan to finish: the rescan gives way between folders, and while hashing between files. The user can stop it at the same points. What it already hashed is kept.
 
-**The time of the last scheduled rescan** is saved with the volume when a pass finishes or reaches the hashing limit, not when it is stopped or loses the connection. A new catalog has none, so its first rescan is due.
+A rescan that gave way continues by itself, whether it was scheduled or started with Check for Changes. Only finishing, reaching the hashing limit, Stop Checking, quitting or losing the volume ends it.
+
+- **When:** once no other rescan or index job runs and the user hasn't opened a folder for about 2 seconds. While they keep opening folders, it continues after about 20 seconds anyway, as soon as the last opened folder has been checked. So a burst of clicks interrupts it only once.
+- **With what:** the folders it didn't reach, oldest check first. Folders it checked or couldn't read, and missing folders it looked up, aren't tried again.
+- **The hashing limit** covers the rescan with all its interruptions. The count and the folders it is done with are kept in memory only. After quitting, the next rescan starts with the folders checked longest ago, which comes to nearly the same.
+- **What it found** is shown after the opened folder has been checked, and only the parts that changed are loaded again.
+
+**The time of the last scheduled rescan** is saved with the volume when a pass finishes or reaches the hashing limit, not when it gives way, is stopped or loses the connection. A new catalog has none, so its first rescan is due.
 
 ### 5. Names that differ only by case or Unicode form
 

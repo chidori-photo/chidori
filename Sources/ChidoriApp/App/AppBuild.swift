@@ -76,10 +76,16 @@ public enum AppBuild: Equatable, Sendable {
     }
 
     /// The main window's title, which tells the two apart when both are open.
-    public var windowTitle: String {
+    ///
+    /// - Parameter folder: The name of the open folder. Without one, the window
+    ///   has the app's name.
+    func windowTitle(folder: String? = nil) -> String {
         switch self {
-        case .release: "chidori"
-        case .development: "chidori – Development build"
+        case .release: folder ?? "chidori"
+        case .development: "\(folder ?? "chidori") – Development build"
         }
     }
+
+    /// The title before the window knows what it shows.
+    public var windowTitle: String { windowTitle(folder: nil) }
 }

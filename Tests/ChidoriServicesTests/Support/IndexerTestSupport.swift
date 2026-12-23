@@ -612,8 +612,7 @@ func makeIndexer(
     contentHasher: any ContentHasher = NoopContentHasher(),
     clock: any CatalogClock = FixedClock(value: 5_000),
     reader: NASReader? = nil,
-    store: (any CatalogStore)? = nil,
-    rescanHashingLimit: Int = 50_000
+    store: (any CatalogStore)? = nil
 ) -> CatalogIndexer {
     let resolvedMountResolver: any VolumeMountResolver = mountResolver ?? TestMountResolver(
         paths: [catalog.identity.canonicalKey: mountPath ?? testMountPath]
@@ -628,8 +627,7 @@ func makeIndexer(
         clock: clock,
         randomSeed: 7,
         batchSize: batchSize,
-        reader: reader ?? NASReader(maxReads: maxReads),
-        rescanHashingLimit: rescanHashingLimit
+        reader: reader ?? NASReader(maxReads: maxReads)
     )
 }
 

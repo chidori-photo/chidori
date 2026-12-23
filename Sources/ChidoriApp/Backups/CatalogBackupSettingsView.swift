@@ -59,7 +59,7 @@ struct CatalogBackupSettingsView: View {
     }
 }
 
-/// What helps with the message about backups in the status bar.
+/// What helps with the message about backups above the photos.
 struct CatalogBackupNoticeButtons: View {
     let model: AppModel
 
@@ -95,7 +95,7 @@ struct ChooseBackupFolderButton: View {
     }
 }
 
-/// Starts a backup, in the Settings window and in the status bar.
+/// Starts a backup, in the Settings window and beside that message.
 struct CatalogBackupButton: View {
     let model: AppModel
 

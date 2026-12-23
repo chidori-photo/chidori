@@ -178,6 +178,5 @@ func sharesStorage<Element>(_ first: [Element], _ second: [Element]) -> Bool {
 
 /// Shared metrics for outline rows so folder and keyword trees stay consistent.
 enum OutlinePresentationMetrics {
-    static let rowHeight: CGFloat = 28
     static let indentationPerLevel: CGFloat = 12
 }

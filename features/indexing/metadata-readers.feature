@@ -58,3 +58,10 @@ Feature: Technical metadata readers
     When a probe task is cancelled before or during launch
     Then it reports cancellation without crashing the process
     And output beyond the bounded cap fails with a typed error instead of growing without limit
+
+  @imaging
+  Scenario: A healthy video is never taken for a damaged one because the Mac is busy
+    Given the Mac is busy with other work
+    When I read the metadata of a healthy video
+    Then I get all of it
+    And if the probe's output doesn't end within the time limit, the read fails as timed out, not as unreadable

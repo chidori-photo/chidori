@@ -494,8 +494,8 @@ func settingsOpenedBeforeTheCatalogFillInOnceItIsReady() async throws {
     let notice = try #require(model.catalogBackupNotice)
     let failure = CatalogBackupText.failureText(.notConnected, PreviewFixtures.overdueCatalogBackupStatus)
     let refusal = BackupFolderActionError.notOnNAS.userMessage
-    let bar = OffscreenWindow(LibraryStatusBar(
-        model: model, snapshot: try #require(model.currentSnapshot), error: nil
+    let bar = OffscreenWindow(LibraryMessages(
+        model: model, snapshot: try #require(model.currentSnapshot)
     ))
     defer { bar.close() }
     let settings = OffscreenWindow(BackupSettings(model: model))

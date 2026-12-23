@@ -21,7 +21,7 @@ extension CatalogIndexer {
     func matchAcrossLibrary(
         connection: RunConnection,
         run: RunToken,
-        pass: RescanPass
+        rescan: inout ScheduledRescan
     ) async throws -> MoveMatchSummary {
         let fingerprints = Set(try store.provisionalMediaItems()
             .filter { !$0.isMissing }
@@ -40,7 +40,7 @@ extension CatalogIndexer {
         for item in try store.provisionalMediaItems() where !item.isMissing {
             if let fingerprint = item.contentFingerprint {
                 groupsBySize[item.fileSize, default: [:]][fingerprint, default: []].append(item)
-            } else if !pass.attemptedPaths.contains(item.path.canonicalKey) {
+            } else if !rescan.attemptedPaths.contains(item.path.canonicalKey) {
                 blockedSizes.insert(item.fileSize)
             }
         }

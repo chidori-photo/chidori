@@ -506,7 +506,7 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
     browser.fileSystem.setListing(
         ShuffledBrowser.photos("d", 6), at: "\(ShuffledBrowser.library)/Trip/Day")
 
-    await browser.model.rescanIndexedFolders(policy: .scheduled)
+    await browser.model.rescanIndexedFolders()
 
     let new = try #require(browser.ids(in: browser.day).max())
     #expect(browser.shown == before.filter { $0 != gone } + [new])
@@ -520,7 +520,7 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
     let before = browser.shown
     browser.mount.setPath(nil)
     await browser.model.refreshLibrary()
-    await browser.model.rescanIndexedFolders(policy: .scheduled)
+    await browser.model.rescanIndexedFolders()
     #expect(browser.shown == before)
     #expect(browser.model.currentSnapshot?.volumeStatus?.availability == .unavailable)
     await browser.model.reshuffleCurrentFolder()
@@ -942,7 +942,7 @@ private func startHeld(
     }
     browser.fileSystem.setListing(
         [ShuffledBrowser.folder("Day")] + changed, at: "\(ShuffledBrowser.library)/Trip")
-    #expect(await model.rescanIndexedFolders(policy: .scheduled))
+    #expect(await model.rescanIndexedFolders())
     gate.release()
     await reshuffle.value
 
@@ -965,7 +965,7 @@ private func startHeld(
     }
     browser.fileSystem.setListing(
         [ShuffledBrowser.folder("Day")] + changed, at: "\(ShuffledBrowser.library)/Trip")
-    #expect(await model.rescanIndexedFolders(policy: .scheduled))
+    #expect(await model.rescanIndexedFolders())
 
     model.loadItemsIfNeeded(ids: before)
     await waitUntil { model.folderContents?.items.allSatisfy { $0.fileSize == 200 } == true }

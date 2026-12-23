@@ -244,14 +244,14 @@ private final class RandomLibrary: @unchecked Sendable {
         guard let folder = indexed.randomElement(using: &random) else { return }
         steps.append("rescan \(folder.path.displayPath), \(policy)")
         await watch(interrupted: false) { [library] in
-            _ = try await library.indexer(hashingLimit: 50_000).rescanFolder(folder.id, policy: policy)
+            _ = try await library.indexer.rescanFolder(folder.id, policy: policy)
         }
     }
 
     private func rescan(limit: Int, interrupted: Bool) async throws {
         steps.append("rescan everything, limit \(limit)")
         await watch(interrupted: interrupted) { [library] in
-            try await library.indexer(hashingLimit: limit).rescanScheduledFolders()
+            try await library.indexer.rescanScheduledFolders(hashingLimit: limit)
         }
     }
 
@@ -260,7 +260,7 @@ private final class RandomLibrary: @unchecked Sendable {
         await watch(interrupted: interrupted) { [library] in
             // An interrupted job is resumed instead.
             _ = try? queueEverything(library.catalog)
-            _ = try await library.indexer(hashingLimit: 50_000).runNextJob()
+            _ = try await library.indexer.runNextJob()
         }
     }
 

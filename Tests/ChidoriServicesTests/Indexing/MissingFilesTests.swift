@@ -52,14 +52,8 @@ private struct Library {
         _ = try await indexer.runNextJob()
     }
 
-    /// What a scheduled rescan of the library does. Folders that went missing
-    /// with one above them are skipped, as in the app.
-    func rescanEverything(_ policy: RescanPolicy = .scheduled) async throws {
-        let indexed = try database.folders().filter { $0.indexState == .indexed }
-        try await indexer.rescanMissingAndStaleFolders(policy: policy)
-        for folder in indexed where try database.folder(id: folder.id)?.indexState == .indexed {
-            _ = try await indexer.rescanFolder(folder.id, policy: policy)
-        }
+    func rescanEverything() async throws {
+        try await indexer.rescanScheduledFolders()
     }
 
     /// Adds folders with one photo each, indexes everything, and then has the
@@ -691,7 +685,7 @@ struct MissingFilesTests {
         _ = try database.markFolderMissing(folderID: trips.id)
         nas.remove("Library/Trips/Gone")
 
-        try await library.indexer.rescanMissingAndStaleFolders()
+        try await library.indexer.rescanScheduledFolders()
 
         // `Gone` was looked up once, and nothing inside a missing folder was.
         #expect(Set(nas.lookups) == [
@@ -704,7 +698,7 @@ struct MissingFilesTests {
 
         nas.remove("Library/Trips")
         _ = try database.markFolderMissing(folderID: trips.id)
-        try await library.indexer.rescanMissingAndStaleFolders()
+        try await library.indexer.rescanScheduledFolders()
         #expect(nas.lookups.count == 5)
     }
 
@@ -779,8 +773,7 @@ struct MissingFilesTests {
                 _ = try await library.indexer.rescanFolder(library.catalog.root.id)
             }
         }
-        let isDoneBefore = finder == .scheduledRescan && lastListed == "Library"
-        #expect(try library.missingPaths().isEmpty == isDoneBefore)
+        #expect(try !library.missingPaths().isEmpty)
 
         nas.setAfterListing(nil)
         nas.setConnected(true)
@@ -903,9 +896,9 @@ struct MissingFilesTests {
         nas.listAsEmpty("Library")
         let earlier = nas.listings.count
 
-        try await library.indexer.rescanMissingAndStaleFolders()
+        try await library.indexer.rescanScheduledFolders()
 
-        #expect(nas.listings.count == earlier)
+        #expect(nas.listings.dropFirst(earlier) == ["Library", "Library/Other"])
         #expect(nas.lookups.sorted() == ["Library/New/Gone", "Library/Trip"])
         for name in ["New", "Failed", "Trip/Day"] {
             #expect(try library.folder("Library/" + name).indexState == .stale)
@@ -922,7 +915,7 @@ struct MissingFilesTests {
         library.nas.setConnected(false)
 
         await #expect(throws: IndexingError.volumeDisconnected(folderID: trip.id)) {
-            try await library.indexer.rescanMissingAndStaleFolders()
+            try await library.indexer.rescanScheduledFolders()
         }
         #expect(try library.folder("Library/Trip").isMissing)
     }

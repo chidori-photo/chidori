@@ -21,7 +21,7 @@ fi
 limit=$1
 shift
 
-if [[ -n "${CHIDORI_SLOT:-}" || -n "${CI:-}" || -t 2 ]]; then exec "$@"; fi
+if [[ -n "${CHIDORI_SLOT:-}" || -n "${GITHUB_ACTIONS:-}" || -t 2 ]]; then exec "$@"; fi
 
 # Each slot is a file, and holding it means locking it. The lock belongs to the
 # open file, which this process and its children share, so it ends with them.

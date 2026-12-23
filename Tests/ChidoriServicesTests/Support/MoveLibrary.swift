@@ -12,19 +12,7 @@ struct MoveLibrary {
 
     init(batchSize: Int = 200) throws {
         catalog = try makeCatalog()
-        indexer = Self.makeIndexer(nas, clock, catalog, batchSize: batchSize)
-        nas.addFolders("Library/Other")
-        nas.addFile("Library/Other/known.jpg")
-    }
-
-    private static func makeIndexer(
-        _ nas: FakeNAS,
-        _ clock: AdjustableClock,
-        _ catalog: TestCatalog,
-        batchSize: Int = 200,
-        hashingLimit: Int = 50_000
-    ) -> CatalogIndexer {
-        ChidoriServicesTests.makeIndexer(
+        indexer = makeIndexer(
             catalog: catalog,
             fileSystem: nas,
             decoder: nas,
@@ -32,14 +20,10 @@ struct MoveLibrary {
             batchSize: batchSize,
             contentHasher: nas,
             clock: clock,
-            reader: NASReader(maxReads: 1),
-            rescanHashingLimit: hashingLimit
+            reader: NASReader(maxReads: 1)
         )
-    }
-
-    /// The same library after a restart, with another limit for one pass.
-    func indexer(hashingLimit: Int) -> CatalogIndexer {
-        Self.makeIndexer(nas, clock, catalog, hashingLimit: hashingLimit)
+        nas.addFolders("Library/Other")
+        nas.addFile("Library/Other/known.jpg")
     }
 
     func indexEverything() async throws {

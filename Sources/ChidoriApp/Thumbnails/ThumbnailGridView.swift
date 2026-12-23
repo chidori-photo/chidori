@@ -33,6 +33,8 @@ struct ThumbnailGridView: NSViewRepresentable {
     let thumbnailSize: Double
     let accessibilityLabel: String
     let scrollRestore: BrowserScrollRestore?
+    /// How much a bar covers at the lower edge.
+    let coveredHeight: Double
 
     init(
         model: AppModel,
@@ -45,7 +47,8 @@ struct ThumbnailGridView: NSViewRepresentable {
         selectedItemID: Int64? = nil,
         layout: ThumbnailGridViewLayout = .grid,
         thumbnailSize: Double = ThumbnailGridMetrics.defaultSide,
-        scrollRestore: BrowserScrollRestore? = nil
+        scrollRestore: BrowserScrollRestore? = nil,
+        coveredHeight: Double = 0
     ) {
         self.model = model
         self.folderID = folderID
@@ -60,6 +63,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         self.thumbnailSize = thumbnailSize
         self.accessibilityLabel = accessibilityLabel
         self.scrollRestore = scrollRestore
+        self.coveredHeight = coveredHeight
     }
 
     func makeCoordinator() -> Coordinator {
@@ -106,6 +110,9 @@ struct ThumbnailGridView: NSViewRepresentable {
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
         scrollView.documentView = collectionView
+        // The scroll view makes room for the window's toolbar by itself, but
+        // doesn't know about SwiftUI's bars. With this it treats both alike.
+        scrollView.additionalSafeAreaInsets.bottom = coveredHeight
         context.coordinator.collectionView = collectionView
         context.coordinator.observeScroll(in: scrollView)
         collectionView.menuProvider = { [weak coordinator = context.coordinator] indexPath in

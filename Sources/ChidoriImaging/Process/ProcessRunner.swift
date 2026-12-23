@@ -2,246 +2,427 @@ import Darwin
 import Foundation
 
 enum ProcessRunnerError: Error, Equatable, Sendable {
+    /// The tool couldn't be started at all.
     case launchFailed
+    /// The process hadn't ended, or its output hadn't been read to the end,
+    /// when the time limit passed.
     case timedOut
     case cancelled
     case outputTooLarge
 }
 
 struct ProcessOutput: Equatable, Sendable {
+    /// What the process returned, or 128 plus the number of the signal that
+    /// ended it, as in a shell.
     let exitCode: Int32
     let stdout: Data
     let stderr: Data
 }
 
-/// Runs a child process without a shell, drains bounded stdout/stderr
-/// concurrently, enforces a wall-clock timeout and terminates on cancellation.
+/// Runs a tool without a shell, with limits on its time and output.
+///
+/// One thread does everything for a process: it starts it, reads both of its
+/// pipes and waits for its end (`ChildProcess`). Work on Dispatch's global
+/// queues may never start while other work blocks their threads, and the output
+/// would then be missing.
 enum ProcessRunner {
+    /// The limit for stdout and for stderr.
     static let maxOutputBytes = 1_048_576
 
     /// Runs the process and blocks the calling thread until it ends. Only for
     /// threads that may block, such as those of `NASReader`.
+    ///
+    /// macOS can't end a process that waits for a stalled NAS, not even with
+    /// SIGKILL. The thread then stays blocked beyond the time limit. `NASReader`
+    /// expects that: it lets its caller go on and counts the thread as stuck.
     static func runBlocking(
         executablePath: String,
         arguments: [String],
-        timeoutSeconds: Double
+        timeoutSeconds: Double,
+        cancellation: ProcessCancellation = ProcessCancellation(),
+        hooks: ProcessHooks = ProcessHooks()
     ) throws -> ProcessOutput {
-        try ProcessJob(executablePath: executablePath, arguments: arguments)
-            .run(timeoutSeconds: timeoutSeconds)
-            .get()
+        let process = try ChildProcess(
+            executablePath: executablePath,
+            arguments: arguments,
+            timeoutSeconds: timeoutSeconds,
+            cancellation: cancellation,
+            hooks: hooks
+        )
+        defer { process.waitForExit() }
+        return try process.result().get()
     }
 
+    /// Runs the process on a thread of its own, and ends it when the calling
+    /// task is canceled.
     static func run(
         executablePath: String,
         arguments: [String],
-        timeoutSeconds: Double
+        timeoutSeconds: Double,
+        hooks: ProcessHooks = ProcessHooks()
     ) async throws -> ProcessOutput {
         try Task.checkCancellation()
-        let job = ProcessJob(executablePath: executablePath, arguments: arguments)
+        let cancellation = ProcessCancellation()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                // Blocking wait and pipe reads run on a global queue, never on
-                // the caller's actor or the main thread.
-                DispatchQueue.global(qos: .utility).async {
-                    continuation.resume(with: job.run(timeoutSeconds: timeoutSeconds))
+                let thread = Thread {
+                    do {
+                        let process = try ChildProcess(
+                            executablePath: executablePath,
+                            arguments: arguments,
+                            timeoutSeconds: timeoutSeconds,
+                            cancellation: cancellation,
+                            hooks: hooks
+                        )
+                        continuation.resume(with: process.result())
+                        // The caller needn't wait for a process that macOS
+                        // can't end yet, but this thread must.
+                        process.waitForExit()
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
                 }
+                thread.name = "chidori.process-runner"
+                thread.qualityOfService = .utility
+                thread.start()
             }
         } onCancel: {
-            job.cancel()
+            cancellation.cancel()
         }
     }
 }
 
-/// Reference box for `Process` and pipe handles so queue/cancellation closures
-/// can capture them safely under Swift 6 strict concurrency.
-private final class ProcessJob: @unchecked Sendable {
-    private enum LaunchState {
-        case idle
-        case launching
-        case launched
-        case terminated
-    }
+/// The system calls that tests replace or watch.
+struct ProcessHooks: Sendable {
+    /// Runs right after the process has started.
+    var didLaunch: @Sendable (pid_t) -> Void = { _ in }
+    var kill: @Sendable (pid_t, Int32) -> Void = { _ = Darwin.kill($0, $1) }
+    var read: @Sendable (Int32, UnsafeMutableRawPointer, Int) -> Int = { Darwin.read($0, $1, $2) }
+}
 
-    private let process = Process()
-    private let outPipe = Pipe()
-    private let errPipe = Pipe()
+/// Lets any thread cancel a process at any time, even before it starts.
+///
+/// It only wakes the thread that waits for the process. That thread alone sends
+/// signals, so none can reach another process that got the same ID later.
+///
+/// `@unchecked Sendable` tells the compiler that `lock` protects the state.
+final class ProcessCancellation: @unchecked Sendable {
     private let lock = NSLock()
-    private var state: LaunchState = .idle
     private var cancelled = false
+    private var events: EventQueue?
 
-    init(executablePath: String, arguments: [String]) {
-        process.executableURL = URL(fileURLWithPath: executablePath)
-        process.arguments = arguments
-        process.standardOutput = outPipe
-        process.standardError = errPipe
-    }
+    var isCancelled: Bool { lock.withLock { cancelled } }
 
-    /// Marks cancellation and terminates only if `process.run()` already
-    /// succeeded; Foundation traps if `terminate()` is called before launch.
     func cancel() {
-        lock.lock()
-        cancelled = true
-        var shouldTerminate = false
-        if state == .launched {
-            state = .terminated
-            shouldTerminate = true
-        }
-        lock.unlock()
-        if shouldTerminate {
-            process.terminate()
+        lock.withLock {
+            cancelled = true
+            events?.wake()
         }
     }
 
-    private func terminateForTimeout() {
-        lock.lock()
-        var shouldTerminate = false
-        if state == .launched {
-            state = .terminated
-            shouldTerminate = true
-        }
-        lock.unlock()
-        if shouldTerminate {
-            process.terminate()
-        }
-    }
-
-    private func forceKill() {
-        if process.isRunning {
-            _ = Darwin.kill(process.processIdentifier, SIGKILL)
-        }
-    }
-
-    private var isCancelled: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return cancelled
-    }
-
-    func run(timeoutSeconds: Double) -> Result<ProcessOutput, ProcessRunnerError> {
-        let done = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in done.signal() }
-
-        lock.lock()
-        if cancelled {
-            state = .terminated
-            lock.unlock()
-            return .failure(.cancelled)
-        }
-        state = .launching
-        lock.unlock()
-
-        do {
-            try process.run()
-        } catch {
-            lock.lock()
-            let wasCancelled = cancelled
-            state = .terminated
-            lock.unlock()
-            return .failure(wasCancelled ? .cancelled : .launchFailed)
-        }
-
-        lock.lock()
-        let cancelledAtLaunch = cancelled
-        if cancelledAtLaunch && state == .launching {
-            state = .terminated
-        } else if !cancelledAtLaunch {
-            state = .launched
-        }
-        lock.unlock()
-        if cancelledAtLaunch {
-            process.terminate()
-        }
-
-        let outBox = DataBox()
-        let errBox = DataBox()
-        let outHandle = outPipe.fileHandleForReading
-        let errHandle = errPipe.fileHandleForReading
-        let readers = DispatchGroup()
-        readers.enter()
-        DispatchQueue.global(qos: .utility).async {
-            outBox.fill(result: Self.readBounded(from: outHandle))
-            readers.leave()
-        }
-        readers.enter()
-        DispatchQueue.global(qos: .utility).async {
-            errBox.fill(result: Self.readBounded(from: errHandle))
-            readers.leave()
-        }
-
-        let clampedSeconds = timeoutSeconds.isFinite ? min(max(timeoutSeconds, 0), 3600) : 3600
-        let waitResult = done.wait(
-            timeout: .now() + .milliseconds(Int((clampedSeconds * 1000).rounded()))
-        )
-        if waitResult == .timedOut {
-            terminateForTimeout()
-            if done.wait(timeout: .now() + .milliseconds(200)) == .timedOut {
-                forceKill()
-                _ = done.wait(timeout: .now() + .milliseconds(500))
-            }
-            _ = readers.wait(timeout: .now() + .milliseconds(500))
-            return .failure(isCancelled ? .cancelled : .timedOut)
-        }
-        if isCancelled {
-            _ = readers.wait(timeout: .now() + .milliseconds(500))
-            return .failure(.cancelled)
-        }
-        _ = readers.wait(timeout: .now() + .milliseconds(500))
-        if outBox.truncated || errBox.truncated {
-            return .failure(.outputTooLarge)
-        }
-        return .success(
-            ProcessOutput(
-                exitCode: process.terminationStatus,
-                stdout: outBox.value,
-                stderr: errBox.value
-            )
-        )
-    }
-
-    /// Drains a pipe to EOF, retaining at most `ProcessRunner.maxOutputBytes`.
-    /// Reading continues after the cap so the child never blocks on a full pipe.
-    private static func readBounded(from handle: FileHandle) -> (data: Data, truncated: Bool) {
-        var data = Data()
-        var truncated = false
-        let limit = ProcessRunner.maxOutputBytes
-        while true {
-            let chunk = (try? handle.read(upToCount: 4096)) ?? Data()
-            if chunk.isEmpty {
-                break
-            }
-            let remaining = limit - data.count
-            if remaining > 0 {
-                data.append(chunk.prefix(remaining))
-            }
-            if chunk.count > remaining {
-                truncated = true
-            }
-        }
-        return (data, truncated)
+    /// Wakes `events` when canceled from now on. An earlier cancellation shows
+    /// in `isCancelled`.
+    fileprivate func connect(to events: EventQueue) {
+        lock.withLock { self.events = events }
     }
 }
 
-private final class DataBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var storedData = Data()
-    private var storedTruncated = false
+/// A process and its pipes. Only the thread that created it uses it.
+private final class ChildProcess {
+    private let hooks: ProcessHooks
+    private let cancellation: ProcessCancellation
+    private let events: EventQueue
+    private let stdout: OutputPipe
+    private let stderr: OutputPipe
+    private let pid: pid_t
+    /// Nil until the process has ended and macOS has forgotten it.
+    private var exitCode: Int32?
 
-    func fill(result: (data: Data, truncated: Bool)) {
-        lock.lock()
-        storedData = result.data
-        storedTruncated = result.truncated
-        lock.unlock()
+    // This clock stands still while the Mac sleeps.
+    private let clock = SuspendingClock()
+    /// When to take the next step: the time limit, then SIGKILL, then giving up.
+    private var deadline: SuspendingClock.Instant
+    /// Why the process is being ended early.
+    private var failure: ProcessRunnerError?
+    private var isKilled = false
+
+    /// Starts the process, unless it was already canceled.
+    init(
+        executablePath: String,
+        arguments: [String],
+        timeoutSeconds: Double,
+        cancellation: ProcessCancellation,
+        hooks: ProcessHooks
+    ) throws(ProcessRunnerError) {
+        let limit = timeoutSeconds.isFinite ? min(max(timeoutSeconds, 0), 3600) : 3600
+        deadline = clock.now + .seconds(limit)
+        self.hooks = hooks
+        self.cancellation = cancellation
+        events = try EventQueue()
+        stdout = try OutputPipe()
+        stderr = try OutputPipe()
+        cancellation.connect(to: events)
+        guard !cancellation.isCancelled else {
+            throw .cancelled
+        }
+        pid = try Self.launch(
+            executablePath,
+            arguments: arguments,
+            stdout: stdout.writeEnd,
+            stderr: stderr.writeEnd
+        )
+        // The output ends when nobody holds a write end anymore.
+        stdout.writeEnd.close()
+        stderr.writeEnd.close()
+        hooks.didLaunch(pid)
+        events.watch(stdout.readEnd.number, for: EVFILT_READ)
+        events.watch(stderr.readEnd.number, for: EVFILT_READ)
+        if !events.watch(pid, for: EVFILT_PROC, NOTE_EXIT) {
+            // The process has already ended, so there is no event for it.
+            waitForExit()
+        }
     }
 
-    var value: Data {
-        lock.lock()
-        defer { lock.unlock() }
-        return storedData
+    /// Reads the output until its end and waits for the process to end.
+    ///
+    /// A process that takes too long, writes too much or is canceled gets
+    /// SIGTERM, then SIGKILL. If it hasn't ended even after that, this returns
+    /// anyway, and `waitForExit` must wait for it.
+    func result() -> Result<ProcessOutput, ProcessRunnerError> {
+        while true {
+            let now = clock.now
+            if failure == nil {
+                if cancellation.isCancelled {
+                    stop(.cancelled)
+                } else if let exitCode, stdout.isAtEnd, stderr.isAtEnd {
+                    return .success(
+                        ProcessOutput(exitCode: exitCode, stdout: stdout.data, stderr: stderr.data)
+                    )
+                } else if now >= deadline {
+                    stop(.timedOut)
+                }
+            }
+            if let failure {
+                if exitCode != nil || (isKilled && now >= deadline) {
+                    return .failure(failure)
+                }
+                if now >= deadline {
+                    hooks.kill(pid, SIGKILL)
+                    isKilled = true
+                    deadline = now + .milliseconds(500)
+                }
+            }
+            for event in events.next(within: clock.now.duration(to: deadline)) {
+                switch Int32(event.filter) {
+                case EVFILT_PROC:
+                    waitForExit()
+                case EVFILT_READ:
+                    read(Int32(event.ident) == stdout.readEnd.number ? stdout : stderr)
+                default:
+                    break // Canceled, which the loop checks first.
+                }
+            }
+        }
     }
 
-    var truncated: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return storedTruncated
+    /// Blocks until the process has ended. Without this call, macOS would keep
+    /// an ended process as a zombie.
+    func waitForExit() {
+        guard exitCode == nil else {
+            return
+        }
+        var status: Int32 = 0
+        while waitpid(pid, &status, 0) == -1, errno == EINTR {}
+        let signal = status & 0x7F
+        exitCode = signal == 0 ? (status >> 8) & 0xFF : 128 + signal
+    }
+
+    private func stop(_ reason: ProcessRunnerError) {
+        failure = reason
+        // Nobody needs the rest. A process that still writes gets an error
+        // instead of waiting for a reader.
+        stdout.readEnd.close()
+        stderr.readEnd.close()
+        if exitCode == nil {
+            hooks.kill(pid, SIGTERM)
+        }
+        deadline = clock.now + .milliseconds(200)
+    }
+
+    private func read(_ pipe: OutputPipe) {
+        // The other pipe may have stopped the process just before.
+        guard failure == nil else {
+            return
+        }
+        switch pipe.read(using: hooks.read) {
+        case .more, .end:
+            break
+        case .tooLarge:
+            stop(.outputTooLarge)
+        case .failed:
+            // Reading a pipe doesn't fail in practice. If it did, the end of
+            // the output would never arrive.
+            stop(.timedOut)
+        }
+    }
+
+    private static func launch(
+        _ executablePath: String,
+        arguments: [String],
+        stdout: Descriptor,
+        stderr: Descriptor
+    ) throws(ProcessRunnerError) -> pid_t {
+        var files: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&files)
+        defer { posix_spawn_file_actions_destroy(&files) }
+        // ffmpeg reads commands from its input, so it gets an empty one.
+        posix_spawn_file_actions_addopen(&files, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_adddup2(&files, stdout.number, STDOUT_FILENO)
+        posix_spawn_file_actions_adddup2(&files, stderr.number, STDERR_FILENO)
+
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        // Without CLOEXEC_DEFAULT, tools that run at the same time would hold
+        // each other's pipes open. The signal mask belongs to the calling
+        // thread and could keep SIGTERM from the process.
+        var noSignals = sigset_t()
+        sigemptyset(&noSignals)
+        posix_spawnattr_setsigmask(&attributes, &noSignals)
+        posix_spawnattr_setflags(
+            &attributes,
+            Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK)
+        )
+
+        // C expects a list of C strings that ends with a null pointer.
+        let argumentList = ([executablePath] + arguments).map { strdup($0) } + [nil]
+        defer { argumentList.forEach { free($0) } }
+        var pid: pid_t = 0
+        guard posix_spawn(
+            &pid, executablePath, &files, &attributes, argumentList, environ
+        ) == 0 else {
+            throw .launchFailed
+        }
+        return pid
+    }
+}
+
+/// One output of a process, kept in memory up to the limit.
+private final class OutputPipe {
+    enum ReadResult {
+        case more
+        case end
+        case tooLarge
+        case failed
+    }
+
+    let readEnd: Descriptor
+    let writeEnd: Descriptor
+    private(set) var data = Data()
+    private(set) var isAtEnd = false
+    /// As much as a pipe holds.
+    private var buffer = [UInt8](repeating: 0, count: 65_536)
+
+    init() throws(ProcessRunnerError) {
+        var ends: [Int32] = [-1, -1]
+        guard pipe(&ends) == 0 else {
+            throw .launchFailed
+        }
+        readEnd = Descriptor(ends[0])
+        writeEnd = Descriptor(ends[1])
+    }
+
+    /// Reads once. Only call this after an event, or it can block.
+    func read(using read: (Int32, UnsafeMutableRawPointer, Int) -> Int) -> ReadResult {
+        let number = readEnd.number
+        return buffer.withUnsafeMutableBytes { bytes in
+            guard let start = bytes.baseAddress else {
+                return .failed
+            }
+            let count = read(number, start, bytes.count)
+            if count < 0 {
+                return errno == EINTR ? .more : .failed
+            }
+            if count == 0 {
+                isAtEnd = true
+                // An open pipe would go on reporting its end.
+                readEnd.close()
+                return .end
+            }
+            guard data.count + count <= ProcessRunner.maxOutputBytes else {
+                return .tooLarge
+            }
+            data.append(contentsOf: bytes[..<count])
+            return .more
+        }
+    }
+}
+
+/// A *kqueue* of macOS: lets one thread wait for data in several pipes, the end
+/// of a process and a wake-up from another thread, all at once.
+private final class EventQueue {
+    private static let wakeUp: Int32 = 0
+    private let descriptor: Descriptor
+
+    init() throws(ProcessRunnerError) {
+        descriptor = Descriptor(kqueue())
+        // EV_CLEAR reports each wake-up only once.
+        guard descriptor.number >= 0,
+              change(Self.wakeUp, EVFILT_USER, flags: EV_ADD | EV_CLEAR, 0) else {
+            throw .launchFailed
+        }
+    }
+
+    /// Returns false if macOS refuses, for a process because it has ended.
+    @discardableResult
+    func watch(_ number: Int32, for filter: Int32, _ options: UInt32 = 0) -> Bool {
+        change(number, filter, flags: EV_ADD, options)
+    }
+
+    /// Can be called on any thread, and also before `next`.
+    func wake() {
+        _ = change(Self.wakeUp, EVFILT_USER, flags: 0, UInt32(NOTE_TRIGGER))
+    }
+
+    /// Blocks until something happens or the time has passed.
+    func next(within limit: Duration) -> [kevent] {
+        let (seconds, attoseconds) = max(.zero, limit).components
+        var timeout = timespec(tv_sec: Int(seconds), tv_nsec: Int(attoseconds / 1_000_000_000))
+        return Array<kevent>(unsafeUninitializedCapacity: 4) { buffer, count in
+            // -1 means a signal interrupted the wait: the caller then tries again.
+            count = max(0, Int(kevent(descriptor.number, nil, 0, buffer.baseAddress, 4, &timeout)))
+        }
+    }
+
+    private func change(_ number: Int32, _ filter: Int32, flags: Int32, _ options: UInt32) -> Bool {
+        var change = kevent(
+            ident: UInt(number),
+            filter: Int16(filter),
+            flags: UInt16(flags),
+            fflags: options,
+            data: 0,
+            udata: nil
+        )
+        return kevent(descriptor.number, &change, 1, nil, 0, nil) == 0
+    }
+}
+
+/// An open file descriptor. It is closed with the object at the latest.
+private final class Descriptor {
+    private(set) var number: Int32
+
+    init(_ number: Int32) {
+        self.number = number
+    }
+
+    func close() {
+        if number >= 0 {
+            Darwin.close(number)
+            number = -1
+        }
+    }
+
+    deinit {
+        close()
     }
 }

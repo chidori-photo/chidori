@@ -145,8 +145,6 @@ func interruptedPassStillKnowsTheFirstPhoto(interruption: Interruption, replacem
     library.nas.addPhoto(inbox, "d")
     library.nas.addPhoto("Library/Inbox/z.jpg", "e")
 
-    let interrupted = library.indexer(hashingLimit: interruption == .limit ? 1 : 50_000)
-    let folderID = try library.folder("Library/Inbox").id
     library.nas.setBeforeHash { path in
         guard path == "Library/Inbox/z.jpg" else { return }
         switch interruption {
@@ -155,7 +153,7 @@ func interruptedPassStillKnowsTheFirstPhoto(interruption: Interruption, replacem
         case .disconnect: throw ContentHashingError.unavailable
         }
     }
-    _ = try? await interrupted.rescanFolder(folderID, policy: .scheduled)
+    try? await library.indexer.rescanScheduledFolders(hashingLimit: interruption == .limit ? 1 : 50_000)
     library.nas.setBeforeHash(nil)
 
     library.nas.addPhoto(archive, "a")
@@ -172,8 +170,7 @@ func emptyFileIsNeverProvisional(hashingLimit: Int) async throws {
     try await library.indexEverything()
     library.nas.addFile("Library/Inbox/empty.jpg", size: 0)
     library.nas.addPhoto("Library/Inbox/z.jpg", "a")
-    let folderID = try library.folder("Library/Inbox").id
-    _ = try await library.indexer(hashingLimit: hashingLimit).rescanFolder(folderID, policy: .scheduled)
+    try await library.indexer.rescanScheduledFolders(hashingLimit: hashingLimit)
     #expect(try !library.item("Library/Inbox/empty.jpg").isProvisional)
 }
 

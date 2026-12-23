@@ -404,3 +404,46 @@ private struct OpenedLibrary {
     #expect(library.row("Library/Photos/New") != nil)
     #expect(library.model.folderSortOrder == .dateAdded)
 }
+
+/// A check of all folders shows what it found at any time, so another load can
+/// overtake it.
+@MainActor
+@Test func newerLoadTakesOverWhatAnOlderOneHadToRefresh() async throws {
+    let library = try await OpenedLibrary()
+    defer { library.remove() }
+    let writer = try #require(library.environment.catalogStore as? any CatalogWriter)
+    // The coverage doesn't change with the spelling, so only `.folderList` tells.
+    _ = try writer.upsertFolder(
+        volumeID: library.photos.volumeID, parentID: library.photos.parentID,
+        path: try RelativePath("Library/PHOTOS"), indexState: .notIndexed
+    )
+    let gate = ReadGate()
+    library.probe.afterNextFolderListRead { gate.pass() }
+    let older = Task {
+        _ = await library.model.loadLibrary(using: library.environment, refreshing: .folderList)
+    }
+    await waitUntil { gate.didEnter }
+    await library.model.loadLibrary(using: library.environment)
+    gate.release()
+    await older.value
+
+    #expect(library.row("Library/PHOTOS") != nil)
+}
+
+@MainActor
+@Test func checkingAllFoldersRetriesFailedThumbnailsWithoutReloadingTheGrid() async throws {
+    let library = try await OpenedLibrary()
+    defer { library.remove() }
+    library.generator.setFailure(ImageDecodingError.unreadable)
+    _ = await library.open(library.photos)
+    let item = try #require(library.model.folderContents?.items.first)
+    library.model.requestThumbnail(for: item)
+    await waitUntil { library.model.thumbnailStates[item.id] == .unavailable }
+    #expect(library.model.thumbnailStates[item.id] == .unavailable)
+    let revision = library.model.folderSnapshotRevision
+
+    #expect(await library.model.rescanIndexedFolders())
+
+    #expect(library.model.thumbnailStates[item.id] == nil)
+    #expect(library.model.folderSnapshotRevision == revision)
+}

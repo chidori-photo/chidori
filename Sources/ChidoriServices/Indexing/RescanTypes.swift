@@ -11,6 +11,57 @@ public enum RescanPolicy: Equatable, Sendable {
     case scheduled
 }
 
+/// One scheduled rescan of the library: how much it may hash, which folders it
+/// is done with and what it changed.
+///
+/// `CatalogIndexer.rescanScheduledFolders` ends early when it has to make way for
+/// other work. Calling it again with the same value continues the rescan, so its
+/// parts share one hashing limit. It lives in memory only: after a restart, the
+/// folders with the oldest check come first anyway.
+public struct ScheduledRescan: Sendable {
+    /// What the rescan changed since `takeChanges` was last called.
+    public struct Changes: Equatable, Sendable {
+        /// Whether the folder list changed, including states such as `stale`.
+        public internal(set) var hasFolderChanges = false
+        /// The folders whose items may have changed.
+        public internal(set) var itemFolderIDs: Set<Int64> = []
+
+        public var isEmpty: Bool { !hasFolderChanges && itemFolderIDs.isEmpty }
+    }
+
+    /// How many files it may hash, counting failed attempts (decision 0017).
+    let hashingLimit: Int
+    private(set) var hashAttempts = 0
+    /// The files it tried to hash, also those where that failed. One that can't
+    /// be hashed doesn't hold up matching.
+    private(set) var attemptedPaths: Set<String> = []
+    /// Whether it used up its limit, so that only matching is left to do.
+    var hasReachedLimit = false
+    /// Whether it has matched what earlier rescans left over.
+    var hasMatchedLeftovers = false
+    /// The missing folders it has looked for already.
+    var lookedUpFolderIDs: Set<Int64> = []
+    /// The folders it has checked, or couldn't read.
+    var checkedFolderIDs: Set<Int64> = []
+    public internal(set) var changes = Changes()
+
+    public init(hashingLimit: Int = 50_000) {
+        self.hashingLimit = hashingLimit
+    }
+
+    /// Counts one attempt to hash the file at this canonical path.
+    mutating func countHashAttempt(of pathKey: String) {
+        hashAttempts += 1
+        attemptedPaths.insert(pathKey)
+    }
+
+    /// Returns the changes that weren't shown yet, and forgets them.
+    public mutating func takeChanges() -> Changes {
+        defer { changes = Changes() }
+        return changes
+    }
+}
+
 /// Summary of one folder rescan.
 ///
 /// `addedItemCount` counts newly created items, `updatedItemCount` counts

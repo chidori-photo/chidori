@@ -35,6 +35,15 @@ public struct MediaItemCommands: Commands {
             }
             .keyboardShortcut(Self.shortcuts[.openVideoExternally])
             .disabled(!model.canPerformMediaItemAction(.openVideoExternally))
+
+            Divider()
+            Menu("Color Label") {
+                let current = model.selectedItem?.colorLabel
+                ColorLabelMenuItems(isChecked: { $0 == current }) { label in
+                    Task { await model.setSelectedItemLabel(label) }
+                }
+            }
+            .disabled(model.selectedItem == nil || model.isUpdatingLabel)
         }
     }
 }

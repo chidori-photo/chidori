@@ -254,8 +254,7 @@ func makeRescanIndexer(
     hasher: any ContentHasher = RescanHasher(),
     mountResolver: any VolumeMountResolver = RescanMountResolver(path: rescanMount),
     connection: (any VolumeConnection)? = nil,
-    batchSize: Int = 2,
-    rescanHashingLimit: Int = 50_000
+    batchSize: Int = 2
 ) -> CatalogIndexer {
     CatalogIndexer(
         store: catalog.database,
@@ -266,9 +265,17 @@ func makeRescanIndexer(
         contentHasher: hasher,
         clock: RescanClock(value: 5_000),
         randomSeed: 7,
-        batchSize: batchSize,
-        rescanHashingLimit: rescanHashingLimit
+        batchSize: batchSize
     )
+}
+
+extension CatalogIndexer {
+    /// Runs one whole scheduled rescan of the library, which nothing interrupts.
+    /// Without a limit of its own, it has the app's.
+    func rescanScheduledFolders(hashingLimit: Int? = nil) async throws {
+        var rescan = hashingLimit.map { ScheduledRescan(hashingLimit: $0) } ?? ScheduledRescan()
+        try await rescanScheduledFolders(&rescan)
+    }
 }
 
 func fingerprint(_ hexChar: Character, size: Int64 = 100) throws -> ContentFingerprint {
