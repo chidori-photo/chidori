@@ -151,6 +151,16 @@ Feature: Loupe view
       Then I see its still image
       And a button opens it in the external player
 
+  Rule: The large photo has the context menu of the grid
+
+    @ui
+    Scenario: The context menu
+      Given a photo or a video is shown large
+      When I right-click it
+      Then I can choose the same as in the grid: Reveal in Finder and Open in External Player
+      And what isn't possible for it can't be chosen
+      And the choice is for the one that I clicked
+
   Rule: A color label goes only to the photo I see
 
     @ui
