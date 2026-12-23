@@ -1,0 +1,108 @@
+Feature: Labels follow photos that I move soon
+  A label follows a moved photo only if chidori has its fingerprint. So chidori
+  reads it in the background right after I label the photo, and daily checks
+  read labeled photos before all others.
+
+  @services
+  Scenario Outline: A label follows a photo that I move right after labeling it
+    Given an indexed photo that no check has read yet
+    When I give it a color label
+    And I move it to another folder before any check runs
+    And <discovery>
+    And a scheduled rescan runs
+    Then the photo has its label in the new folder
+
+    Examples:
+      | discovery                                                |
+      | nothing else happens                                     |
+      | I open the new folder first                              |
+      | I open the old folder first                              |
+      | only the new folder is checked for new photos            |
+      | a check reaches its hashing limit after the new folder   |
+
+  @services
+  Scenario: A copy of a labeled photo stays without the label
+    Given a photo that I just labeled
+    When I copy it to another folder
+    And a scheduled rescan runs
+    Then the photo keeps its label in its place
+    And the copy has none
+
+  @services
+  Scenario: Labeling a moved photo before it was recognized
+    Given a photo that I moved to another folder, which no check has compared yet
+    When I label it there
+    And a scheduled rescan runs
+    Then it is the same item as before the move, with the label
+
+  @ui
+  Scenario: Labeling never waits for the NAS
+    Given a slow NAS
+    When I label a photo, and then several selected ones
+    Then all of them show their labels at once
+    And each of them can be moved safely once it was read
+
+  @ui
+  Scenario: Removing a label reads nothing
+    When I remove the label of a photo
+    Then nothing is read from the photo
+
+  @services
+  Scenario Outline: Another photo takes the place of the one I labeled
+    Given a photo that is read right after I labeled it
+    When another photo takes its place <when>
+    Then the label never follows the other photo
+
+    Examples:
+      | when                                          |
+      | while it is read                              |
+      | right after it was read, before that is saved |
+
+  @services
+  Scenario: Labeling thousands of photos
+    Given thousands of indexed photos that no check has read yet
+    When I label all of them, and some of them again
+    Then each of them is read once, one at a time
+    And opening folders and indexing go on meanwhile
+
+  @services
+  Scenario: Pausing an index job doesn't stop this
+    Given an index job runs while labeled photos are read
+    When I pause the job
+    Then the labeled photos are still read
+
+  @services @ui
+  Scenario Outline: The photos I labeled can't be read
+    Given <problem>
+    When I label several photos
+    Then they have their labels, and I see no error
+    And <result>
+    And the next scheduled rescan reads those that are left
+
+    Examples:
+      | problem                              | result                                   |
+      | one photo can't be read              | the others are still read                |
+      | the NAS goes away or doesn't answer  | chidori doesn't try the others           |
+      | five photos in a row can't be read   | chidori doesn't try the others           |
+      | the volume isn't mounted             | nothing is read                          |
+
+  @services
+  Scenario: Scheduled rescans read labeled photos first
+    Given more photos without fingerprints than one check may hash
+    And I labeled the last of them
+    When a check runs
+    Then the labeled photo has a fingerprint
+    And a check of new photos does the same, but only in their folders
+
+  @services
+  Scenario: An interrupted check goes on with the other labeled photos
+    Given a check that is reading labeled photos
+    When I open a folder and the check goes on afterwards
+    Then the labeled photos that were already read aren't read again
+    And the hashing limit covers the whole check
+
+  @services
+  Scenario: A check tries a labeled photo that can't be read only once
+    Given a labeled photo that can't be read
+    When a scheduled rescan runs
+    Then it is tried once, and all other photos are read

@@ -10,7 +10,12 @@ struct MoveLibrary {
     let catalog: TestCatalog
     let indexer: CatalogIndexer
 
-    init(batchSize: Int = 200) throws {
+    /// `hasher` reads the fingerprints instead of `nas`.
+    init(
+        batchSize: Int = 200,
+        hasher: (any ContentHasher)? = nil,
+        reader: NASReader = NASReader(maxReads: 1)
+    ) throws {
         catalog = try makeCatalog()
         indexer = makeIndexer(
             catalog: catalog,
@@ -18,9 +23,9 @@ struct MoveLibrary {
             decoder: nas,
             connection: nas,
             batchSize: batchSize,
-            contentHasher: nas,
+            contentHasher: hasher ?? nas,
             clock: clock,
-            reader: NASReader(maxReads: 1)
+            reader: reader
         )
         nas.addFolders("Library/Other")
         nas.addFile("Library/Other/known.jpg")
@@ -60,6 +65,13 @@ struct MoveLibrary {
 
     func label(_ path: String, _ label: Label = .red) throws {
         _ = try catalog.database.setMediaItemColorLabel(itemID: try item(path).id, label: label)
+    }
+
+    /// Labels items and reads their fingerprints, as the app does.
+    func labelAndRead(_ paths: String...) async throws {
+        for path in paths { try label(path) }
+        await indexer.readFingerprints(ofItems: try paths.map { try item($0).id })
+        await indexer.waitForFingerprints()
     }
 
     func presentPaths(_ folderPath: String) throws -> [String] {
