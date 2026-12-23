@@ -23,6 +23,22 @@ extension AppModel {
         )
     }
 
+    /// - Parameter folderID: The folder that couldn't be opened or loaded.
+    func setBrowserError(_ error: BrowserError, folderID: Int64?) {
+        failedFolderID = folderID
+        browserError = error
+        browserErrorSequence += 1
+    }
+
+    /// Opens the folder again that couldn't be loaded.
+    func loadFailedFolderAgain() async {
+        if let failedFolderID {
+            await selectFolder(failedFolderID)
+        } else {
+            await refreshLibrary()
+        }
+    }
+
     /// Selects one known folder and loads its current cataloged items.
     ///
     /// The selection is published immediately so a concurrent poll captures
@@ -90,9 +106,9 @@ extension AppModel {
             setFolderContents(previousContents)
             if let catalogError = error as? CatalogError,
                case .folderNotFound = catalogError {
-                browserError = .folderNotFound
+                setBrowserError(.folderNotFound, folderID: folderID)
             } else {
-                browserError = .loadFailed
+                setBrowserError(.loadFailed, folderID: folderID)
             }
         }
     }
@@ -220,7 +236,7 @@ extension AppModel {
                 // list for later.
                 if selectionStillCurrent {
                     if let loadedError = workspace.browserError {
-                        browserError = loadedError
+                        setBrowserError(loadedError, folderID: workspace.failedSelection)
                     } else if case .loaded(let contents) = workspace.contents {
                         // Keep any selection error banner visible until a
                         // successful selection or explicit refresh clears it.
@@ -248,7 +264,7 @@ extension AppModel {
                 // Attach an error only to the selection it was loaded for; a
                 // stale read for an earlier folder must not mark a newer one.
                 if selectionStillCurrent {
-                    browserError = loadedError
+                    setBrowserError(loadedError, folderID: workspace.failedSelection)
                     selectedFolderID = workspace.selection
                     setFolderContents(nil)
                     clearThumbnailState()
