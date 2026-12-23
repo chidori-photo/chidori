@@ -264,19 +264,14 @@ extension MediaItem {
     /// A missing copy without a second name, because no listing shows it. It
     /// stands for the photo it remembers again.
     func markedMissing() throws -> MediaItem {
-        let restored: TechnicalMetadata
-        switch metadata {
-        case .photo(let photo):
-            restored = .photo(try PhotoMetadata(
-                captureDate: replacedPhoto?.captureDate ?? photo.captureDate,
-                width: photo.width, height: photo.height, orientation: photo.orientation))
-        case .video(let video):
-            restored = .video(try VideoMetadata(
-                captureDate: replacedPhoto?.captureDate ?? video.captureDate,
-                width: video.width, height: video.height,
-                durationMilliseconds: video.durationMilliseconds, codec: video.codec))
-        case .unsupported:
-            restored = .unsupported
+        var restored = metadata
+        if let replacedPhoto {
+            // The other details are those of the replacement.
+            switch metadata {
+            case .photo: restored = .photo(try PhotoMetadata(captureDate: replacedPhoto.captureDate))
+            case .video: restored = .video(try VideoMetadata(captureDate: replacedPhoto.captureDate))
+            case .unsupported: break
+            }
         }
         return try MediaItem(
             id: id,

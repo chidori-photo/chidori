@@ -273,7 +273,8 @@ extension CatalogDatabase {
 
     /// Marks one item missing. An item that remembers a replaced photo stands for
     /// that photo again, so matching can follow it. It takes back everything that
-    /// identifies the file, or else the replacement could bring the item back.
+    /// identifies the file, or else the replacement could bring the item back. The
+    /// pixel size and the like belong to the replacement, so none are left.
     static func markMediaItemMissing(_ db: Database, id: Int64) throws {
         try markMediaItemsMissing(db, where: "id = ?", id)
     }
@@ -298,6 +299,11 @@ extension CatalogDatabase {
                         WHEN kind = 'unsupported' THEN NULL
                         ELSE COALESCE(replaced_capture_date, capture_date)
                     END,
+                    width = CASE WHEN replaced_size IS NULL THEN width END,
+                    height = CASE WHEN replaced_size IS NULL THEN height END,
+                    orientation = CASE WHEN replaced_size IS NULL THEN orientation END,
+                    duration_ms = CASE WHEN replaced_size IS NULL THEN duration_ms END,
+                    codec = CASE WHEN replaced_size IS NULL THEN codec END,
                     replaced_size = NULL,
                     replaced_hash = NULL,
                     replaced_modified_at = NULL,
