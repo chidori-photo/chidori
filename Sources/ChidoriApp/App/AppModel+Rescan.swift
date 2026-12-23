@@ -87,9 +87,8 @@ extension AppModel {
                     lastRescanEnd = .givenUp(at: environment.clock.nowMilliseconds())
                     return true
                 }
-                let isKnown = hasDismissedOutage || rescanError?.isVolumeAvailabilityError == true
-                // Even the same value again would update the window.
-                if !isAutomatic || !isKnown {
+                // Setting the value it has already doesn't announce it again.
+                if !isAutomatic || !hasDismissedOutage {
                     rescanError = mapped
                 }
                 recordEnd(of: rescan, isCutShort: true)
