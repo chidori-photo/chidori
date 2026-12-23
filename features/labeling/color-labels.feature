@@ -73,17 +73,19 @@ Feature: Folder and media item color labels
     And I have to select it before I can label it
 
   @ui
-  Scenario Outline: Labeling a selected photo whose details aren't there
-    Given a selected photo that <reason>
+  Scenario: Labeling a photo whose details are still loading
+    Given I went to a photo in the grid or in Loupe view, and its details aren't there yet
+    When I label it, and go to the next photo right away
+    Then the label is on the photo that was shown when I chose it
+    And I don't read that it has moved
+
+  @ui
+  Scenario: Labeling a selected photo that left the folder
+    Given a selected photo that left the folder while its random order is brought up to date
     When I label it
     Then no label changes
     And I read that the photo has moved or changed and that I have to label it again
     And the window shows the folder as it is now
-
-    Examples:
-      | reason                                                     |
-      | the window hasn't loaded yet                               |
-      | left the folder while its random order is brought up to date |
 
   @services @ui
   Scenario: Labeling all selected photos
@@ -112,6 +114,12 @@ Feature: Folder and media item color labels
     Given I selected 100 photos or more, or some that I never scrolled to
     When I choose a color label
     Then I am asked first, with the number of photos
+
+  @ui
+  Scenario: Opening Loupe view before I answer
+    Given I am asked whether several photos of the grid should get a label
+    When I open Loupe view in the menu bar and then confirm
+    Then all the photos that the question named have the label
 
   @ui
   Scenario: Too many photos for one label

@@ -41,9 +41,9 @@ struct GridToolbar: View {
             // that of all.
             ColorLabelMenu(
                 label: item?.colorLabel,
-                isDisabled: item == nil || model.isUpdatingLabel,
+                isDisabled: !model.canLabelSelectedItem,
                 accessibilityName: labelTarget(item).map { "Color label for \($0)" }
-                    ?? "Item color label, nothing selected",
+                    ?? (model.selectedItemID == nil ? "Item color label, nothing selected" : "Item color label"),
                 onSelect: { label in
                     Task.immediate { await model.chooseSelectedItemLabel(label) }
                 }

@@ -37,7 +37,8 @@ public struct MediaItemCommands: Commands {
                     Task.immediate { await model.chooseSelectedItemLabel(label) }
                 }
             }
-            .disabled(model.selectedItem == nil || model.isUpdatingLabel)
+            // Also while the details of the photo are on their way.
+            .disabled(!model.canLabelSelectedItem)
         }
     }
 }

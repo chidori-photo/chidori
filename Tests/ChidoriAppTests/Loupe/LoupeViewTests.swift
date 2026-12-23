@@ -304,7 +304,9 @@ extension WindowTests {
             LoupeView(model: model, contents: contents).environment(\.displayScale, scale),
             width: 600, height: 500)
         defer { window.close() }
-        let box = try #require(PixelSize(width: Int(600 * scale), height: Int(500 * scale)))
+        // The frame that shows the keyboard focus takes the rest.
+        let area = LoupeLayout.photoArea(in: CGSize(width: 600, height: 500))
+        let box = try #require(PixelSize(width: Int(area.width * scale), height: Int(area.height * scale)))
         await waitUntil { loader.decodedSizes.contains(.fit(box)) }
     }
 
