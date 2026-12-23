@@ -44,8 +44,8 @@ extension CatalogDatabase {
     /// `KnownFile.owner` decides which item a draft's file belongs to; without
     /// one, it gets a new item with a fresh ID. A missing item that comes back
     /// takes the place of the present one, which becomes missing. Updating an
-    /// item preserves its ID, date added and (while size and
-    /// modification time are unchanged) the cached quick fingerprint. It takes
+    /// item preserves its ID, date added and (while `KnownFile.isSameFile` says
+    /// that the file is the same) the cached quick fingerprint. It takes
     /// over the draft's spelling of the path, because it is still the same path
     /// (D4). Two spellings of one path in the same batch are rejected instead of
     /// silently merging two files. Which replaced photo a labeled item remembers
@@ -85,7 +85,7 @@ extension CatalogDatabase {
                     }
                 }
 
-                let labeledIDs = try Self.bringBackMissingItems(db, for: drafts)
+                let labeledIDs = try Self.prepareItems(db, for: drafts)
 
                 // All folders are on the root's volume, so the path is enough.
                 var batchPaths: [String: RelativePath] = [:]
@@ -170,7 +170,9 @@ extension CatalogDatabase {
         }
     }
 
-    /// Makes missing items present again if their files are back.
+    /// Makes missing items present again if their files are back, and lets items
+    /// whose file didn't change take over a time that differs by less than a
+    /// second. The upsert compares times exactly, so it keeps their fingerprint.
     ///
     /// The unique name index covers only items that aren't missing, so this must
     /// happen before an upsert can find them. For the same reason, an item that
@@ -178,7 +180,7 @@ extension CatalogDatabase {
     ///
     /// Returns the labeled items that the drafts describe. There are few, so the
     /// upsert reads the rest of their columns only for them.
-    private static func bringBackMissingItems(
+    private static func prepareItems(
         _ db: Database,
         for drafts: [MediaItemDraft]
     ) throws -> [NameInFolder: Int64] {
@@ -217,14 +219,13 @@ extension CatalogDatabase {
                 if labeled.contains(owner.itemID) {
                     labeledIDs[NameInFolder(draft)] = owner.itemID
                 }
-                guard owner.isMissing else {
+                guard owner.isMissing || owner.modifiedAt != draft.modifiedAt,
+                      owner.isSameFile(size: draft.fileSize, modifiedAt: draft.modifiedAt) else {
                     continue
                 }
-                if let replaced = sameName.first(where: { !$0.isMissing }) {
+                if owner.isMissing, let replaced = sameName.first(where: { !$0.isMissing }) {
                     try markMediaItemMissing(db, id: replaced.itemID)
                 }
-                // The times may differ by less than a second. Taking over the
-                // new one here lets the upsert keep the fingerprint.
                 try db.execute(
                     sql: "UPDATE media_items SET is_missing = 0, modified_at = ? WHERE id = ?",
                     arguments: [draft.modifiedAt, owner.itemID]

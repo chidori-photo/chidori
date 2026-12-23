@@ -39,25 +39,30 @@ public struct FileContentHasher: ContentHasher, Sendable {
         guard (info.st_mode & S_IFMT) == S_IFREG else {
             throw ContentHashingError.notRegularFile
         }
-        let fileSize = Int64(info.st_size)
-        guard fileSize >= 0 else {
-            throw ContentHashingError.ioFailure(EIO)
+        /// Whether the file is still the one that the caller means.
+        func isExpected(_ info: stat) -> Bool {
+            Int64(info.st_size) == size && LocalFileSystem.modificationTime(of: info).map {
+                KnownFile.isSameTime($0, modifiedAt)
+            } == true
+        }
+        guard isExpected(info) else {
+            throw ContentHashingError.fileChanged
         }
 
         var hasher = SHA256()
-        if fileSize <= Int64(Self.sampleSize * 3) {
+        if size <= Int64(Self.sampleSize * 3) {
             try Self.hashRange(
                 descriptor: descriptor,
                 offset: 0,
-                length: Int(fileSize),
+                length: Int(size),
                 into: &hasher
             )
         } else {
             let sample = Int64(Self.sampleSize)
             let offsets: [Int64] = [
                 0,
-                (fileSize - sample) / 2,
-                fileSize - sample,
+                (size - sample) / 2,
+                size - sample,
             ]
             for offset in offsets {
                 try Self.hashRange(
@@ -71,19 +76,16 @@ public struct FileContentHasher: ContentHasher, Sendable {
 
         try afterReading?()
 
-        // A file that changed size while sampled would yield a torn hash;
-        // reject it instead of storing a fingerprint for a different file.
-        var after = stat()
-        try Self.loadStat(descriptor, into: &after)
-        guard (after.st_mode & S_IFMT) == S_IFREG,
-              Int64(after.st_size) == fileSize else {
-            throw ContentHashingError.ioFailure(EIO)
+        // A file that was written to meanwhile could yield a mix of two photos.
+        try Self.loadStat(descriptor, into: &info)
+        guard isExpected(info) else {
+            throw ContentHashingError.fileChanged
         }
 
         let digest = hasher.finalize()
         let hex = digest.map { String(format: "%02x", $0) }.joined()
         do {
-            return try ContentFingerprint(fileSize: fileSize, sha256: hex)
+            return try ContentFingerprint(fileSize: size, sha256: hex)
         } catch {
             throw ContentHashingError.ioFailure(EIO)
         }

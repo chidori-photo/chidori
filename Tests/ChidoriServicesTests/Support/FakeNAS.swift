@@ -247,14 +247,22 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
 
     func quickFingerprint(atPath path: String, size: Int64, modifiedAt: Int64) throws -> ContentFingerprint {
         try lock.withLock { beforeHash }?(relative(path))
-        let found: (size: Int64, content: Character)
-        switch node(path) {
-        case nil: throw ContentHashingError.notFound
-        case .folder: throw ContentHashingError.notRegularFile
-        case .file(let size, _, let content): found = (size, content)
+        /// Looks at the file and returns its content if it is the expected one.
+        func content() throws -> Character {
+            switch node(path) {
+            case nil: throw ContentHashingError.notFound
+            case .folder: throw ContentHashingError.notRegularFile
+            case .file(let nodeSize, let modified, let content):
+                guard nodeSize == size, KnownFile.isSameTime(modified, modifiedAt) else {
+                    throw ContentHashingError.fileChanged
+                }
+                return content
+            }
         }
+        let read = try content()
         lock.withLock { afterReading }?(relative(path))
-        return try fingerprint(found.content, size: found.size)
+        _ = try content()
+        return try fingerprint(read, size: size)
     }
 }
 
