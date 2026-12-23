@@ -1,7 +1,7 @@
 import AppKit
 
-/// The symbols that stand in for a thumbnail. Each is drawn once, and all cells
-/// share the picture.
+/// The symbols that stand in for a thumbnail, and the one below a video in the
+/// filmstrip. Each is drawn once, and all cells share the picture.
 ///
 /// A symbol from the system is a drawing, not a picture, so AppKit draws it anew
 /// for every image view and size. That took about half of the main thread's time
@@ -11,10 +11,11 @@ enum PlaceholderSymbol: String {
     case photo
     case document = "doc"
     case warning = "exclamationmark.triangle"
+    case video = "video.fill"
 
     /// Small, so that symbols stand back behind the photos. All thumbnail sizes
-    /// show the same picture without scaling it.
-    private static let pointSize: CGFloat = 20
+    /// show the same picture without scaling it. The video's stands in a line of text.
+    private var pointSize: CGFloat { self == .video ? 9 : 20 }
 
     private static var drawn: [PlaceholderSymbol: NSImage] = [:]
 
@@ -34,7 +35,7 @@ enum PlaceholderSymbol: String {
     /// Draws the symbol for a Retina display, which has two pixels per point.
     private func draw() -> NSImage? {
         guard let symbol = NSImage(systemSymbolName: rawValue, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: Self.pointSize, weight: .regular)) else {
+            .withSymbolConfiguration(.init(pointSize: pointSize, weight: .regular)) else {
             return nil
         }
         // Whole points, so that no pixel is only half covered.
