@@ -197,3 +197,24 @@ func quickFingerprintAcceptsTheTimeFromAListing(nanoseconds: Int) throws {
         _ = try hasher.quickFingerprint(atPath: "/dev/null")
     }
 }
+
+/// Within the same second, listings can't tell the two apart, but the open file can.
+@Test func quickFingerprintRejectsAFileRewrittenWithinTheSameSecond() throws {
+    let directory = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("photo.jpg")
+    @Sendable func write(_ text: String, nanoseconds: Int) throws {
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.write(contentsOf: Data(text.utf8))
+        try handle.close()
+        let time = timespec(tv_sec: 1_700_000_000, tv_nsec: nanoseconds)
+        guard utimensat(AT_FDCWD, file.path, [time, time], 0) == 0 else { throw CocoaError(.fileWriteUnknown) }
+    }
+    try Data().write(to: file)
+    try write("abc", nanoseconds: 100_000_000)
+    let hasher = FileContentHasher(afterReading: { try write("xyz", nanoseconds: 200_000_000) })
+
+    #expect(throws: ContentHashingError.fileChanged) {
+        try hasher.quickFingerprint(atPath: file.path, size: 3, modifiedAt: 1_700_000_000_000)
+    }
+}

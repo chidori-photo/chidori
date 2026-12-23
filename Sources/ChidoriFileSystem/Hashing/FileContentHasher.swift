@@ -76,9 +76,14 @@ public struct FileContentHasher: ContentHasher, Sendable {
 
         try afterReading?()
 
-        // A file that was written to meanwhile could yield a mix of two photos.
+        // A file that was written to meanwhile could yield a mix of two photos. Both
+        // looks are at the same open file, so here even its time must be exactly the
+        // same.
+        let before = info
         try Self.loadStat(descriptor, into: &info)
-        guard isExpected(info) else {
+        guard info.st_size == before.st_size,
+              info.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec,
+              info.st_mtimespec.tv_nsec == before.st_mtimespec.tv_nsec else {
             throw ContentHashingError.fileChanged
         }
 
