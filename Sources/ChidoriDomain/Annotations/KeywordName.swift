@@ -27,15 +27,24 @@ public struct KeywordName: Hashable, Sendable {
     static let forbidden: Set<Unicode.Scalar> = [",", ";", "<", ">", "\0"]
 
     public init(_ typed: String) throws {
-        // Stub.
-        text = typed
-        canonicalText = typed
+        // NFC comes first, because it turns U+037E, the Greek question mark, into
+        // a semicolon. Scalars instead of characters, because a comma followed by
+        // a combining accent is another `Character`, but still has the comma.
+        let scalars = typed.precomposedStringWithCanonicalMapping.unicodeScalars
+        if let found = scalars.first(where: Self.forbidden.contains) {
+            throw KeywordTextError.forbiddenCharacter(String(found))
+        }
+        text = Self.withSingleSpaces(scalars)
+        guard !text.isEmpty else {
+            throw KeywordTextError.emptyName
+        }
+        canonicalText = CanonicalText.folded(text)
     }
 
     /// Removes spaces at the ends. Any other run of spaces, tabs or line breaks
     /// becomes one space.
     static func withSingleSpaces(_ scalars: String.UnicodeScalarView) -> String {
-        String(scalars)
+        scalars.split(whereSeparator: \.properties.isWhitespace).map { String($0) }.joined(separator: " ")
     }
 }
 
@@ -57,7 +66,20 @@ public struct KeywordPath: Hashable, Sendable {
     /// Empty parts of the list are skipped. A name missing next to a `>` throws, so
     /// that nothing is created from half of what the user meant.
     public static func list(in typed: String) throws -> [KeywordPath] {
-        // Stub.
-        []
+        // NFC first, for the same reason as in `KeywordName`.
+        try typed.precomposedStringWithCanonicalMapping.unicodeScalars
+            .split { $0 == "," || $0 == ";" }
+            .filter { !$0.allSatisfy(\.properties.isWhitespace) }
+            .map { part in
+                let names = try part.split(separator: ">", omittingEmptySubsequences: false).map { name in
+                    do {
+                        return try KeywordName(String(name))
+                    } catch KeywordTextError.emptyName {
+                        throw KeywordTextError.incompletePath
+                    }
+                }
+                // Without omitting empty parts, `split` returns at least one.
+                return KeywordPath(names[0], Array(names.dropFirst()))
+            }
     }
 }

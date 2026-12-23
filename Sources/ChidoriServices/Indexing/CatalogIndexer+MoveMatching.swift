@@ -53,7 +53,7 @@ extension CatalogIndexer {
             // Thousands of files can have the same size, so read them only once.
             let missing = Dictionary(
                 grouping: try store.mediaItems(fileSize: size).filter {
-                    $0.isMissing && !($0.isProvisional && $0.colorLabel == nil)
+                    $0.isMissing && !($0.isProvisional && !$0.isAnnotated)
                 },
                 by: \.contentFingerprint
             )

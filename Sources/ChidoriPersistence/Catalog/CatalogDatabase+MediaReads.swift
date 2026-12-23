@@ -118,7 +118,7 @@ extension CatalogDatabase {
 
     /// An SQL argument can't be a list, so a list of IDs is passed as a JSON
     /// array, which `json_each` turns into rows.
-    private static func json(_ ids: [Int64]) throws -> String {
+    static func json(_ ids: [Int64]) throws -> String {
         String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
     }
 
@@ -162,36 +162,39 @@ extension CatalogDatabase {
         }
         do {
             return try dbQueue.read { db in
-                var byID: [Int64: MediaItem] = [:]
-                var folders: [Int64: Folder] = [:]
-                var start = 0
-                while start < uniqueIDs.count {
-                    let end = min(start + 400, uniqueIDs.count)
-                    let chunk = Array(uniqueIDs[start..<end])
-                    let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
-                    let rows = try Row.fetchAll(
-                        db,
-                        sql: """
-                            SELECT \(Self.mediaItemColumns)
-                            FROM media_items
-                            WHERE id IN (\(placeholders))
-                            ORDER BY id
-                            """,
-                        arguments: StatementArguments(chunk)
-                    )
-                    for row in rows {
-                        let item = try Self.decodeMediaItem(row, db, folders: &folders)
-                        byID[item.id] = item
-                    }
-                    start = end
-                }
-                return byID.values.sorted { $0.id < $1.id }
+                try Self.fetchMediaItems(db, ids: uniqueIDs)
             }
         } catch let error as CatalogError {
             throw error
         } catch {
             throw CatalogError.storageFailure
         }
+    }
+
+    /// Reads the items with these IDs that exist, inside a transaction. The IDs have to
+    /// be sorted, and so are the items.
+    static func fetchMediaItems(_ db: Database, ids: [Int64]) throws -> [MediaItem] {
+        var items: [MediaItem] = []
+        items.reserveCapacity(ids.count)
+        var folders: [Int64: Folder] = [:]
+        for start in stride(from: 0, to: ids.count, by: 400) {
+            let chunk = ids[start..<min(start + 400, ids.count)]
+            let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
+            let rows = try Row.fetchCursor(
+                db,
+                sql: """
+                    SELECT \(mediaItemColumns)
+                    FROM media_items
+                    WHERE id IN (\(placeholders))
+                    ORDER BY id
+                    """,
+                arguments: StatementArguments(chunk)
+            )
+            while let row = try rows.next() {
+                items.append(try decodeMediaItem(row, db, folders: &folders))
+            }
+        }
+        return items
     }
 
     /// Reads every media item in a folder ordered by stable ID, validating

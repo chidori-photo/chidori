@@ -85,7 +85,7 @@ public struct MediaItem: Hashable, Sendable {
     /// one photo for good (decision 0017, section 8). Whatever else the user can add
     /// to an item later has to count here too.
     public var isAnnotated: Bool {
-        colorLabel != nil
+        colorLabel != nil || hasKeywords
     }
 
     /// Returns a copy carrying the supplied color label; nil clears it.

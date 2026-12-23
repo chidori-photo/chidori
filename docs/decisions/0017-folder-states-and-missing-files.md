@@ -161,7 +161,7 @@ Tested on synthetic catalogs: SQLite accepts the changes and refuses the forbidd
 
 ### 8. An item stands for one photo
 
-Decided and built on 2026-12-23 ([#261](https://github.com/chidori-photo/chidori/issues/261)). It holds for color labels, and will hold for keywords from the start ([decision 0021](0021-keywords-in-the-catalog.md)).
+Decided and built on 2026-12-23 ([#261](https://github.com/chidori-photo/chidori/issues/261)). It holds for color labels and for keywords ([decision 0021](0021-keywords-in-the-catalog.md)).
 
 **Why.** Before, a label stayed in its place when the file there changed, because the file might be the same photo with a corrected date. The item remembered the earlier photo and swapped places with a new item once that photo was found. The maintainer never changes a photo file: everything they add or edit is stored in the catalog. So chidori doesn't have to guess.
 

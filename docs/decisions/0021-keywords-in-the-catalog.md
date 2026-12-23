@@ -1,6 +1,6 @@
 # 0021: Keywords in the catalog
 
-- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Not built yet.
+- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Partly built on 2026-12-23 ([#248](https://github.com/chidori-photo/chidori/issues/248)): names, storage, adding and removing keywords, and what becomes of them when files change. Not built yet: the panel (#248), undo ([#249](https://github.com/chidori-photo/chidori/issues/249)), search ([#250](https://github.com/chidori-photo/chidori/issues/250)), and renaming and deleting ([#251](https://github.com/chidori-photo/chidori/issues/251)).
 - **Date:** 2026-12-23
 - **Decides:** how nested keywords are stored, which photo has them after every kind of change on the NAS, and what undo needs ([#246](https://github.com/chidori-photo/chidori/issues/246); domain invariants D10, D11 and D17).
 
@@ -78,6 +78,8 @@ The `+` matters. It keeps SQLite from looking up every nested keyword for every 
 | Delete the keyword with 503,648 links | 0.4 s |
 | Put it back with its links | 1.0 s |
 | Size of the catalog: before / after | 1,063 / 1,193 MB |
+
+With the app's own work, adding a keyword to 10,000 photos takes about 0.15 s ([keywords.md](../benchmarks/keywords.md)).
 
 Browsing goes on during all of these, because the catalog has a write-ahead log. Autocomplete searches the loaded keywords in memory and never asks the catalog.
 

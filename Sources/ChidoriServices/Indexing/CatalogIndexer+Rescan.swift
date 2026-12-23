@@ -527,7 +527,7 @@ extension CatalogIndexer {
                 }
                 let owner = comparison.item(for: disk, fingerprint: reading.fingerprint)
                 if let present = comparison.presentItem(named: disk), present.id != owner?.id,
-                   present.colorLabel != nil {
+                   present.isAnnotated {
                     newlyMissingIDs.insert(present.id)
                 }
                 let isUpdated = !isUnchanged || reading.media.map { $0.kind != .unsupported } ?? false

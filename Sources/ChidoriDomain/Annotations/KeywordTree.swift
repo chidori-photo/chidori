@@ -51,10 +51,34 @@ public struct KeywordTree: Equatable, Sendable {
     ///   the same name under the same parent, or if a keyword is inside itself or
     ///   inside one that isn't there.
     public init(_ keywords: [Keyword]) throws {
-        // Stub.
-        entries = []
-        keywordsByID = [:]
-        keywordsByName = [:]
+        let children = Dictionary(grouping: keywords, by: \.parentID)
+        for siblings in children.values
+        where Set(siblings.map(\.name.canonicalText)).count < siblings.count {
+            throw CatalogError.invalidKeywordTree
+        }
+        // Goes down from the top. A cycle, and what is inside it, is never reached.
+        var reached = children[nil] ?? []
+        var next = 0
+        while next < reached.count {
+            reached += children[reached[next].id] ?? []
+            next += 1
+            // Two keywords with one ID would each count the same children.
+            guard reached.count <= keywords.count else { throw CatalogError.invalidKeywordTree }
+        }
+        var keywordsByID: [Int64: Keyword] = [:]
+        for keyword in reached {
+            guard keywordsByID.updateValue(keyword, forKey: keyword.id) == nil else {
+                throw CatalogError.invalidKeywordTree
+            }
+        }
+        guard reached.count == keywords.count else {
+            throw CatalogError.invalidKeywordTree
+        }
+        self.keywordsByID = keywordsByID
+        entries = keywords
+            .map { Entry(keyword: $0, searchText: CanonicalText.foldedWithoutAccents($0.name.text)) }
+            .sorted { ($0.searchText, $0.keyword.id) < ($1.searchText, $1.keyword.id) }
+        keywordsByName = Dictionary(grouping: entries.map(\.keyword), by: \.name.canonicalText)
     }
 
     public func keyword(id: Int64) -> Keyword? {
@@ -78,14 +102,32 @@ public struct KeywordTree: Equatable, Sendable {
     /// A first name that exists in exactly one place means that keyword, wherever it
     /// is nested. Each further name is only looked for directly inside the one before.
     public func match(_ path: KeywordPath) -> Match {
-        // Stub.
-        .several([])
+        let found = keywordsByName[path.first.canonicalText] ?? []
+        guard var keyword = found.first else {
+            return .one(.new(path, inside: nil))
+        }
+        guard found.count == 1 else {
+            return .several(found)
+        }
+        for (index, name) in path.rest.enumerated() {
+            guard let nested = keywordsByName[name.canonicalText]?.first(where: { $0.parentID == keyword.id }) else {
+                let missing = KeywordPath(name, Array(path.rest.dropFirst(index + 1)))
+                return .one(.new(missing, inside: keyword.id))
+            }
+            keyword = nested
+        }
+        return .one(.existing(keyword.id))
     }
 
     /// The keywords whose name has `typed` in it, without regard to case and accents.
     /// Those that start with it come first, each group by name.
     public func suggestions(for typed: String) -> [Keyword] {
-        // Stub.
-        []
+        let text = CanonicalText.foldedWithoutAccents(KeywordName.withSingleSpaces(typed.unicodeScalars))
+        guard !text.isEmpty else {
+            return []
+        }
+        let found = entries.filter { $0.searchText.contains(text) }
+        return (found.filter { $0.searchText.hasPrefix(text) } + found.filter { !$0.searchText.hasPrefix(text) })
+            .map(\.keyword)
     }
 }

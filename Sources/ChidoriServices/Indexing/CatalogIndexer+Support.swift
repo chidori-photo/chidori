@@ -123,7 +123,7 @@ extension CatalogIndexer {
         in folder: Folder
     ) throws -> MediaItemDraft {
         let isUnchanged = owner.map(listed.isFile) ?? false
-        let isSamePhoto = isUnchanged || owner?.colorLabel != nil
+        let isSamePhoto = isUnchanged || owner?.isAnnotated == true
         return try MediaItemDraft(
             volumeID: folder.volumeID,
             folderID: folder.id,
