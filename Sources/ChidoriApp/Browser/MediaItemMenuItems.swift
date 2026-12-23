@@ -2,7 +2,8 @@ import SwiftUI
 import ChidoriDomain
 import ChidoriServices
 
-/// What the context menu of a photo or video offers. The Item menu has the same.
+/// What the context menu of a photo or video offers. The grid
+/// makes the same menu for its cells, and the Item menu has more.
 struct MediaItemMenuItems: View {
     let model: AppModel
     /// Stays the one that was clicked, whatever is selected by the time of the choice.

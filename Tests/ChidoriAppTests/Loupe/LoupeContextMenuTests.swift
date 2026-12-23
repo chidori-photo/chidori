@@ -40,6 +40,7 @@ extension WindowTests {
             #expect(content(try #require(photo.menu(for: click))) == inGrid[name], "\(name)")
         }
 
+        #expect(photo.enclosingScrollView?.menu(for: click) != nil, "beside the photo")
         model.selectItem(try id("clip.mkv"))
         let menu = try #require(photo.menu(for: click))
         menu.update()
