@@ -426,6 +426,7 @@ process.waitUntilExit()
 
 - `AppModel.loupe` is nil while the grid is shown. SwiftUI removes the grid then, so there is nothing hidden that keeps loading thumbnails. The way back uses the same scroll anchor as a restart (`BrowserScrollRestore`), which knows the topmost photo and not only a number of points.
 - `.task(id:)` starts a task when a view appears and again when `id` changes. It cancels the one before, and also when the view disappears. That is all `LoupeView` needs to load only the photo shown.
+- `NSHostingMenu` makes an AppKit menu of SwiftUI's buttons. The context menu of the large photo is one, because AppKit asks its view for it (`menu(for:)`).
 - `LoupeLayout` works out the size of the photo from the catalog, before the file is read. So the thumbnail already has the right place.
 - `LoupeScrollView` is an `NSScrollView` with one layer that draws the `CGImage`. Its clip view overrides `constrainBoundsRect`, the function AppKit asks where it may scroll to, to keep a small photo in the middle.
 - `LoupeFocusFrame` around it draws the frame that shows the keyboard focus. AppKit tells a view about that with `becomeFirstResponder` and `resignFirstResponder`, and about the window in front with notifications. It calls `updateLayer` again when the appearance changes, so a color put into the layer there always fits.

@@ -274,7 +274,7 @@ extension WindowTests {
         try await app.select("clip.mkv")
         #expect(try labelMenus() == ["Purple label"])
         try await app.select("beach.jpg")
-        #expect(try app.buttons().keys.contains("Red label"), "not Circle")
+        #expect(try app.buttons().keys.contains("Color label for beach.jpg"), "not Circle")
         try await app.select(nil)
         #expect(try labelMenus() == ["No label"])
         // VoiceOver reads their names and not those of the symbols in them.

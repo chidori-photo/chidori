@@ -124,7 +124,7 @@ struct ColorLabelMenu: View {
         } label: {
             HStack(spacing: 6) {
                 if let label {
-                    Image(nsImage: label.swatch)
+                    Image(nsImage: swatch(of: label))
                 }
                 Text(ColorLabelText.labelText(for: label))
             }
@@ -132,6 +132,14 @@ struct ColorLabelMenu: View {
         .disabled(isDisabled)
         .accessibilityLabel(accessibilityName)
         .accessibilityValue(ColorLabelText.labelText(for: label))
+    }
+
+    /// AppKit takes the description of an image in a menu's title for the name of the
+    /// whole menu, so this one has that name. Without any, VoiceOver would say "Circle".
+    private func swatch(of label: ChidoriDomain.Label) -> NSImage {
+        let image = label.swatch
+        image.accessibilityDescription = accessibilityName
+        return image
     }
 }
 

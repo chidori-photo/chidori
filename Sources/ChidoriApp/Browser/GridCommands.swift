@@ -46,7 +46,7 @@ struct GridMenuItems: View {
             SelectionMenuItems.ifForPhotos { model.openLoupe() }
         }
         .keyboardShortcut("e", modifiers: [])
-        Button(model.loupe?.isZoomed == true ? "Zoom to Fit" : "Zoom to 100%") {
+        Button(model.isLoupeZoomed ? "Zoom to Fit" : "Zoom to 100%") {
             SelectionMenuItems.ifForPhotos { model.toggleLoupeZoom() }
         }
         .keyboardShortcut("z", modifiers: [])
