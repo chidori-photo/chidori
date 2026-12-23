@@ -88,7 +88,9 @@ jobs:
           report="$RUNNER_TEMP/test-report"
           mkdir -p "$report"
           status=0
-          just test --xunit-output "$report/tests.xml" 2>&1 | tee "$report/test.log" || status=$?
+          # Some tests block a thread on purpose. This Mac has few cores, so a few
+          # of them side by side would hold every thread that Swift tasks run on.
+          just test --no-parallel --xunit-output "$report/tests.xml" 2>&1 | tee "$report/test.log" || status=$?
           echo "seconds=$SECONDS" >> "$GITHUB_OUTPUT"
           exit "$status"
 
