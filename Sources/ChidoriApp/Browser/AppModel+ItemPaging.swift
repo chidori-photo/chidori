@@ -51,13 +51,6 @@ extension AppModel {
         ))
         showReadItems(loaded.items)
         updateSelection(from: previousOrder)
-        shownSwapNumber = loaded.swapNumber
-    }
-
-    /// The items that were swapped since the open view was read, each with the one
-    /// that has its photo now.
-    var swapsSinceShown: [Int64: Int64] {
-        environment?.catalogStore.mediaItemSwaps().partners(after: shownSwapNumber) ?? [:]
     }
 
     /// Adds items just read from the catalog to the loaded ones, and drops
@@ -68,16 +61,10 @@ extension AppModel {
             return
         }
         let changesBefore = loadedItems.changeCount
-        let swapped = selection.isEmpty ? [:] : swapsSinceShown
         for item in read {
-            if let old = loadedItems.insert(item) {
-                if !item.isSameFile(as: old) {
-                    invalidateThumbnail(for: item.id)
-                    deselect(item, ifItIsAnotherPhotoThan: old)
-                }
-            } else if let other = swapped[item.id], selection.contains(item.id), !selection.contains(other) {
-                // Nobody saw its details before, but it was selected as another photo.
-                deselectItem(item.id)
+            if let old = loadedItems.insert(item), !item.isSameFile(as: old) {
+                invalidateThumbnail(for: item.id)
+                deselect(item, ifItIsAnotherPhotoThan: old)
             }
         }
         if !unavailableItemIDs.isEmpty {
@@ -95,9 +82,10 @@ extension AppModel {
 
     /// Drops a selected item from the selection if it stands for another photo now.
     ///
-    /// Matching can find out that an item belongs to an earlier photo (decision
-    /// 0017). The item then has both another place and another file. If it stayed
-    /// selected, the next label would go to a photo the user didn't choose.
+    /// An item without a label takes over another file in its place, and matching can
+    /// then move it along with that file (decision 0017). The item has both another
+    /// place and another file by then. If it stayed selected, the next label would go
+    /// to a photo the user didn't choose.
     private func deselect(_ item: MediaItem, ifItIsAnotherPhotoThan old: MediaItem) {
         if selection.contains(item.id),
            item.path.canonicalKey != old.path.canonicalKey,

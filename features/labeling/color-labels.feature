@@ -59,11 +59,11 @@ Feature: Folder and media item color labels
 
   @ui
   Scenario: The next label after a refused one never goes to another photo
-    Given a selected photo that replaced a labeled one under the same name
-    And a check that recognized the labeled one in a subfolder that I see too
+    Given a selected photo that another one replaced and that isn't shown yet
+    And a check that found that one in a subfolder that I see too
     When I label the selected photo twice in a row
-    Then the labeled photo keeps its label
-    And I have to select the photo I saw before I can label it
+    Then the other photo gets no label
+    And I have to select it before I can label it
 
   @ui
   Scenario Outline: Labeling a selected photo whose details aren't there
@@ -105,13 +105,6 @@ Feature: Folder and media item color labels
     Given I selected 100 photos or more, or some that I never scrolled to
     When I choose a color label
     Then I am asked first, with the number of photos
-
-  @services @ui
-  Scenario: A selected photo took the place of a labeled one
-    Given its label belongs to the photo that was there before, and I never scrolled to it
-    When I choose a color label for the selection
-    Then no photo gets it, and I am told why
-    And that photo is no longer selected, so that I can label the others
 
   @ui
   Scenario: Too many photos for one label

@@ -75,3 +75,37 @@ struct MoveLibrary {
         try allItems().filter(\.isMissing).map(\.path.displayPath).sorted()
     }
 }
+
+let inbox = "Library/Inbox/IMG_0001.JPG"
+let archive = "Library/Archive/IMG_0001.JPG"
+
+/// A library whose photo `inbox`, with the content "a", is red, and hashed
+/// unless `isHashed` is false.
+func makeLabeledInbox(isHashed: Bool = true) async throws -> MoveLibrary {
+    let library = try MoveLibrary()
+    library.nas.addFolders("Library/Inbox", "Library/Archive", "Library/Third")
+    library.nas.addPhoto(inbox, "a")
+    try await library.indexEverything()
+    if isHashed {
+        try await library.rescanAll()
+    }
+    try library.label(inbox, .red)
+    return library
+}
+
+extension FakeNAS {
+    /// Puts a photo there whose size, times and capture date follow from its
+    /// content, so that a copy or a moved file is the same in every detail.
+    func addPhoto(_ path: String, _ content: Character) {
+        let number = Int64(content.asciiValue ?? 0)
+        addFile(path, size: 100 + number, modified: number * 1_000, content: content)
+        setCaptureDate(number, of: path)
+    }
+}
+
+extension MoveLibrary {
+    /// The labels of all items at a path, missing ones included.
+    func labels(_ path: String) throws -> [Label?] {
+        try items(path).map(\.colorLabel)
+    }
+}

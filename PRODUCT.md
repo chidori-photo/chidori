@@ -114,27 +114,29 @@ Grouped by release. Everything not in the MVP builds on it.
 - Missing-file handling: list, relink, remove from catalog
 - Catalog check that compares the database to the disk
 
-### v0.4: Rotate, flip and crop
+### v0.4: Quick Develop
+- Four one-click fixes: Auto Levels, Auto Contrast, Auto Colors and Auto White Balance
 - Non-destructive crop, rotate and flip (crop as a mode in Loupe view)
 - Reset of edits
 - Thumbnails rendered with edits
 
 ### Later
+- Keyword suggestions, search for text in photos, and groups of similar photos, all analyzed on the Mac
 - Subfolders as tiles in the grid
 - Live Photos as one item instead of two
 - Finding exact duplicates
-- Quick Develop–style adjustments
 
 ## Deviations from Lightroom Classic
 - One Library workspace instead of separate modules; crop is a mode in Loupe view.
 - The grid shows subfolders as tiles before photos, like Finder.
-- No Quick Develop panel.
+- Quick Develop has automatic fixes, rotating, flipping and cropping, but no sliders (v0.4).
 - "Add root folder" plus an explicit index scope replaces the Import dialog. No files are copied, moved, renamed or converted.
 - Stable random order is a built-in sort option.
 - No XMP read or write.
 
 ## Boundaries
-- Not an editor: no masking, healing, presets, profiles, curves or local adjustments.
+- Not an editor: no sliders for exposure or color, no masking, healing, presets, profiles, curves or local adjustments.
+- Doesn't recognize people, and never adds keywords by itself.
 - Not an exporter: no rendered output files.
 - Not a backup tool for photos, and not a sync or sharing service.
 - Not cross-platform: macOS only.

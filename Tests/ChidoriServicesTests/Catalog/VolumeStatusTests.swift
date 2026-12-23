@@ -80,7 +80,6 @@ private final class MissingVolumeStore: CatalogStore, @unchecked Sendable {
     private let lock = NSLock()
     private var requestedVolumeIDs: [Int64] = []
 
-    func mediaItemSwaps() -> MediaItemSwaps { MediaItemSwaps() }
     func rootFolder() throws -> RootFolder? {
         RootFolder(
             id: 7,
