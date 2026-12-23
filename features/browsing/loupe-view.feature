@@ -115,6 +115,12 @@ Feature: Loupe view
         | press Space or Z     |
         | click the photo      |
 
+    @ui
+    Scenario: Holding Space
+      Given a photo is shown as large as the view
+      When I hold Space down
+      Then it goes to 100% and stays there
+
     @domain @ui
     Scenario: Enlarging small photos
       Given a photo with fewer pixels than the view has room for
@@ -154,10 +160,28 @@ Feature: Loupe view
       Then I see it sharp
 
     @ui
+    Scenario: Zooming needs the photo
+      Given a photo couldn't be loaded
+      When I look at its thumbnail in Loupe view
+      Then I can't zoom, and the button and the pointer say so
+      When I choose Try Again and see it sharp, or go to the next photo
+      Then I can zoom again
+
+    @ui
     Scenario: A video
       When I show a video in Loupe view
       Then I see its still image
       And a button opens it in the external player
+
+  Rule: The large photo has the context menu of the grid
+
+    @ui
+    Scenario: The context menu
+      Given a photo or a video is shown large
+      When I right-click it
+      Then I can choose the same as in the grid: Reveal in Finder and Open in External Player
+      And what isn't possible for it can't be chosen
+      And the choice is for the one that I clicked
 
   Rule: A color label goes only to the photo I see
 
