@@ -15,6 +15,7 @@ Measured on 2026-12-23 for [decision 0021](../decisions/0021-keywords-in-the-cat
 |---|---:|
 | Load all 2,000 keywords | 4 ms |
 | Suggest keywords for one letter | 0.2 ms |
+| Find all photos with a label or keywords but no fingerprint, as each scheduled rescan does | 0.6 s |
 | Read a folder of 10,000 photos, with whether each has keywords | 85 ms |
 
 - Adding and removing include comparing each photo with what the window shows. Most of the time goes into reading the photos for that. The links alone are much faster, as the decision measured.
