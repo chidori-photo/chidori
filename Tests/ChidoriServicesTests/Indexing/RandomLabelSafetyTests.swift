@@ -391,11 +391,11 @@ private final class RandomLibrary: @unchecked Sendable {
 
     /// Labels a photo that the window shows. The label is for the photo that was
     /// in that file, whatever the catalog has there by now.
-    /// - Parameter chosen: The item to label, or nil for any.
+    /// - Parameter chosen: The item to label from the window as it is, or nil for any.
     private func label(_ chosen: Int64? = nil) {
         lock.withLock {
             look()
-            if Int.random(in: 0..<4, using: &random) == 0 { window = known }
+            if chosen == nil, Int.random(in: 0..<4, using: &random) == 0 { window = known }
             guard problem == nil, let id = chosen ?? window.keys.sorted().randomElement(using: &random),
                   let shown = window[id], let seen = version(of: shown) else {
                 return
@@ -411,7 +411,7 @@ private final class RandomLibrary: @unchecked Sendable {
                     problem = "a label for an unchanged photo was refused"
                 }
                 look()
-                window = known
+                if chosen == nil { window = known }
                 return
             } catch {
                 problem = "labeling failed: \(error)"
@@ -435,17 +435,19 @@ private final class RandomLibrary: @unchecked Sendable {
         wishes[wish] = count > 0 ? count : nil
     }
 
-    /// Marks a photo that was found again but not yet matched with its missing item.
-    /// Otherwise two items with labels or keywords would rarely be matched.
+    /// Marks a photo that was found again but not yet matched with its missing item, if
+    /// the window shows it already. Otherwise two items with labels or keywords would
+    /// rarely be matched. Like `changeKeyword`, it leaves the window as it is: a fresh
+    /// one would hide what the catalog does with labels for outdated photos.
     private func markFoundPhoto() {
         lock.withLock {
             look()
             let missing = Set(known.values.filter { $0.isMissing && $0.isAnnotated }.compactMap { version(of: $0)?.content })
             let found = known.values.filter { item in
-                !item.isMissing && item.isProvisional && version(of: item).map { missing.contains($0.content) } ?? false
+                !item.isMissing && item.isProvisional && window[item.id] != nil
+                    && version(of: item).map { missing.contains($0.content) } ?? false
             }
             guard problem == nil, let id = found.map(\.id).sorted().randomElement(using: &keywordRandom) else { return }
-            window = known
             if Bool.random(using: &keywordRandom) { label(id) } else { changeKeyword(id) }
         }
     }
@@ -456,7 +458,6 @@ private final class RandomLibrary: @unchecked Sendable {
     private func changeKeyword(_ chosen: Int64? = nil) {
         lock.withLock {
             look()
-            if Int.random(in: 0..<4, using: &keywordRandom) == 0 { window = known }
             guard problem == nil, !window.isEmpty else { return }
             let count = Int.random(in: 1...3, using: &keywordRandom)
             let others = window.keys.sorted().filter { $0 != chosen }.shuffled(using: &keywordRandom)
@@ -497,7 +498,6 @@ private final class RandomLibrary: @unchecked Sendable {
                     problem = "a keyword for unchanged photos was refused"
                 }
                 look()
-                window = known
                 return
             } catch {
                 problem = "changing keywords failed: \(error)"
@@ -727,7 +727,9 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
     // Otherwise nothing was tested.
     #expect(total(\.moves) > 40)
     #expect(total(\.departures) > 40)
-    #expect(total(\.refusals) > 20)
+    // Without keywords it was 125. If their steps refreshed the window, far fewer
+    // labels would come from an outdated one.
+    #expect(total(\.refusals) > 100)
     #expect(total(\.replacements) > 20)
     #expect(total(\.keywordMoves) > 40)
     #expect(total(\.keywordDepartures) > 40)
