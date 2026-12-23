@@ -314,6 +314,48 @@ private func refreshDoesNotScrollBackToTheSelection(_ refresh: Refresh) async th
     #expect(folder.item(last.id)?.modifiedAt == 2_000)
 }
 
+/// Scenario "Opening a folder again that couldn't be loaded" in
+/// features/browsing/library-window.feature.
+@MainActor
+@Test func tryingAgainOpensTheFolderThatCouldNotBeLoaded() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    await model.selectFolder(folder.travel.id)
+    folder.pageProbe.setItemReadsFail(true)
+    await model.selectFolder(folder.photos.id)
+    #expect(model.browserError == .loadFailed)
+    #expect(model.folderContents?.folder.id == folder.travel.id)
+
+    folder.pageProbe.setItemReadsFail(false)
+    let window = OffscreenWindow(AppShellView(model: model))
+    defer { window.close() }
+    try #require(window.pressButton("Try Again to Load the Folder"))
+    await waitUntil { model.browserError == nil }
+    #expect(model.browserError == nil)
+    #expect(model.folderContents?.folder.id == folder.photos.id)
+}
+
+/// The same when no folder is shown, because the open one couldn't be loaded again.
+@MainActor
+@Test func tryingAgainOpensTheFolderThatIsNoLongerShown() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    folder.pageProbe.setItemReadsFail(true)
+    await model.refreshLibrary()
+    #expect(model.browserError == .loadFailed)
+    #expect(model.folderContents == nil)
+
+    folder.pageProbe.setItemReadsFail(false)
+    let window = OffscreenWindow(AppShellView(model: model))
+    defer { window.close() }
+    try #require(window.pressButton("Try Again to Load the Folder"))
+    await waitUntil { model.browserError == nil }
+    #expect(model.browserError == nil)
+    #expect(model.folderContents?.folder.id == folder.photos.id)
+}
+
 @MainActor
 @Test func colorLabelSetDuringARefreshStaysAndKeepsTheThumbnail() async throws {
     let folder = try await LargeFolder(names: names)

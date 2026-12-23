@@ -350,4 +350,79 @@ private func messageHeight(_ model: AppModel) throws -> CGFloat {
     #expect(try texts(PreviewFixtures.makeNotIndexedModel(job: .interrupted)).contains(wait))
     #expect(try !texts(PreviewFixtures.makeDisconnectedModel()).contains(wait))
 }
+
+@MainActor
+private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
+    OffscreenWindow(LibraryMessages(model: model, snapshot: try #require(model.currentSnapshot)))
+}
+
+@MainActor
+@Test func aMessageOffersWhatCanBeDoneAboutIt() throws {
+    func buttons(_ model: AppModel) throws -> [String] {
+        let window = try messageWindow(model)
+        defer { window.close() }
+        return window.spokenNames(.button)
+    }
+    #expect(try buttons(PreviewFixtures.makeNotIndexedModel(volume: .unavailable)).contains("Check Volume Again"))
+
+    let problems = PreviewFixtures.makeFailedFoldersModel(nameConflicts: PreviewFixtures.nameConflicts())
+    #expect(try buttons(problems).contains("Retry Failed Folders"))
+    #expect(try buttons(problems).contains("Show Details"))
+
+    let unloaded = PreviewFixtures.makeModel()
+    unloaded.browserError = .loadFailed
+    #expect(try buttons(unloaded) == ["Try Again to Load the Folder"])
+}
+
+@MainActor
+@Test func theMessageAboutProblemsOpensTheDetails() throws {
+    let model = PreviewFixtures.makeFailedFoldersModel()
+    let window = try messageWindow(model)
+    defer { window.close() }
+    #expect(window.pressButton("Show Details"))
+    #expect(model.detailsRequest != nil)
+}
+
+@MainActor
+@Test func messagesAboutWhatIJustDidCanBeDismissed() throws {
+    let model = PreviewFixtures.makeModel()
+    let window = try messageWindow(model)
+    defer { window.close() }
+    func isShown(_ message: String) -> Bool { window.spokenNames(.staticText).contains(message) }
+
+    model.labelError = .failed
+    #expect(isShown(AppModel.LabelActionError.failed.userMessage))
+    #expect(window.pressButton("Dismiss Label Message"))
+    #expect(model.labelError == nil)
+
+    model.sortError = .failed
+    #expect(isShown(AppModel.SortActionError.failed.userMessage))
+    #expect(window.pressButton("Dismiss Sort Message"))
+    #expect(model.sortError == nil)
+
+    model.browserError = .folderNotFound
+    #expect(isShown(AppModel.BrowserError.folderNotFound.userMessage))
+    #expect(window.pressButton("Dismiss Folder Message"))
+    #expect(model.browserError == nil)
+
+    model.rootFolderError = .rootAlreadyExists
+    #expect(isShown(AppModel.RootFolderActionError.rootAlreadyExists.userMessage))
+    #expect(window.pressButton("Dismiss Root Folder Message"))
+    #expect(model.rootFolderError == nil)
+}
+
+/// Indexing needs the volume, so the message about that comes first.
+@MainActor
+@Test func withoutTheVolumeNothingAsksMeToIndex() throws {
+    func texts(_ model: AppModel) throws -> [String] {
+        let window = try messageWindow(model)
+        defer { window.close() }
+        return window.spokenNames(.staticText)
+    }
+    #expect(try texts(PreviewFixtures.makeNotIndexedModel(volume: .unavailable))
+        == [LibrarySummaryText.volumeText(.unavailable), "Not indexed yet."])
+    #expect(try texts(PreviewFixtures.makeNotIndexedModel(volume: .unavailable, job: .interrupted))
+        == ["Indexing is paused. Mount the volume in Finder to resume it.", "Not indexed yet."])
+    #expect(try texts(PreviewFixtures.makeNotIndexedModel()).contains { $0.contains("Choose folders to index") })
+}
 #endif
