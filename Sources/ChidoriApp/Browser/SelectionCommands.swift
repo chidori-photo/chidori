@@ -95,7 +95,13 @@ struct SelectionMenuItems: View {
     }
 
     /// Runs the action, unless its key was pressed while a text has the keyboard.
+    /// The photos don't need to have it, so that a panel can hide itself.
     static func unlessTyping(event: NSEvent? = NSApp.currentEvent, _ action: () -> Void) {
+        // While a text field is edited, an `NSText` has the keyboard for it.
+        if event?.type == .keyDown, event?.window?.firstResponder is NSText {
+            return
+        }
+        action()
     }
 
     private static func showsPhotos(_ view: NSView) -> Bool {

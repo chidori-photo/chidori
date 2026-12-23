@@ -65,7 +65,7 @@ One macOS window, one Library workspace. Structure follows Lightroom Classic's L
 - **Messages:** problems, errors, notices about the open folder and shuffle progress share one matte area between the window's toolbar and the photos. Each has a line of its own with its buttons. Together they take at most 40 percent of the height and scroll beyond that, so a full row of photos stays in view. Without any, the area is gone. Selecting a photo never adds or removes one.
 - **Photos:** a dense uniform thumbnail grid, later with subfolder tiles before media items, or one large photo in Loupe view. That lies between the toolbars, so nothing covers it at fit, and a line below it says why a photo can't be shown.
 - **Grid toolbar:** one piece of glass over the lower edge of the grid with sort order, the active photo's color label and thumbnail size. All of it stays in place without a selection. With several photos selected, it says how many, and a label chosen there goes to all of them. When photos of subfolders are shown, it also says where the active one is. In Loupe view it names the photo shown, a label goes only to that one, and the zoom takes the place of the thumbnail size. For a video, that is the button that opens the external player.
-- **Filmstrip:** along the bottom, matte, mirroring the grid's selection. It gives way when there would be no room for a full row of photos.
+- **Filmstrip:** along the bottom, matte, mirroring the grid's selection. The user can hide it, which chidori remembers. It gives way when there would be no room for a full row of photos.
 - **Right pane** (later): sections as in Lightroom Classic, each with a header that collapses it. In this order: Quick Develop (v0.4), Keywording with the field for adding keywords, those of the selection and the nine used last ([#248](https://github.com/chidori-photo/chidori/issues/248)), Keyword List with all keywords as a tree and a mark for those of the selection ([#268](https://github.com/chidori-photo/chidori/issues/268)), and Metadata with the technical details, color label and rating (after the MVP). It is the same next to the grid and next to Loupe view; in the grid it acts on the selection, in Loupe view on the photo shown. No histogram and no comments.
 
 Whatever acts on something without a place in the toolbars is in its context menu and the menu bar: a folder's label and Index Folder, a photo's Reveal in Finder and Open in External Player. The menu bar has everything that the toolbars have.
@@ -113,6 +113,8 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 
 - **Keys without ⌘ or ⌥ do nothing while text is typed:** a G in the keyword field is a G.
 - **Every key is also a menu item** that shows it, so it can be found and works with Voice Control and Full Keyboard Access.
+- **An item shows one key.** A second one for the same action works only while the photos have the keyboard: `Return` and `Space` beside `E`, `Esc` beside `G`, and `=` and `-` beside `⌘=` and `⌘-`, which other Mac apps have.
+- **`F7` replaces macOS's `⌃⌘S`** for the sidebar, because an item has only one key. When a hidden panel had the keyboard, the photos take it.
 - **`Tab` doesn't hide the panels,** unlike in Lightroom. On the Mac it moves between controls.
 - **Purple has no key,** as in Lightroom. It is in the menu.
 - **The arrow keys stay within several selected photos in Loupe view,** as in Lightroom, and stop at the first and the last. In the grid they select the next photo alone.
