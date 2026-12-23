@@ -6,42 +6,8 @@ import ChidoriDomain
 @testable import ChidoriServices
 @testable import ChidoriPersistence
 
-private let inbox = "Library/Inbox/IMG_0001.JPG"
-private let archive = "Library/Archive/IMG_0001.JPG"
-
-/// A library whose photo `inbox`, with the content "a", is red, and hashed
-/// unless `isHashed` is false.
-private func makeLabeledInbox(isHashed: Bool = true) async throws -> MoveLibrary {
-    let library = try MoveLibrary()
-    library.nas.addFolders("Library/Inbox", "Library/Archive", "Library/Third")
-    library.nas.addPhoto(inbox, "a")
-    try await library.indexEverything()
-    if isHashed {
-        try await library.rescanAll()
-    }
-    try library.label(inbox, .red)
-    return library
-}
-
-private extension FakeNAS {
-    /// Puts a photo there whose size, times and capture date follow from its
-    /// content, so that a copy or a moved file is the same in every detail.
-    func addPhoto(_ path: String, _ content: Character) {
-        let number = Int64(content.asciiValue ?? 0)
-        addFile(path, size: 100 + number, modified: number * 1_000, content: content)
-        setCaptureDate(number, of: path)
-    }
-}
-
-private extension MoveLibrary {
-    /// The labels of all items at a path, missing ones included.
-    func labels(_ path: String) throws -> [Label?] {
-        try items(path).map(\.colorLabel)
-    }
-}
-
 /// Runs an action once, however often it is called.
-private final class Once: @unchecked Sendable {
+final class Once: @unchecked Sendable {
     private let lock = NSLock()
     private var isDone = false
 
@@ -54,9 +20,11 @@ private final class Once: @unchecked Sendable {
 
 // MARK: - Labels set while matching runs
 
-@Test func labelSetOnTheMovedPhotoWhileMatchingRunsIsKept() async throws {
+@Test(arguments: [false, true])
+func labelSetOnTheMovedPhotoWhileMatchingRunsIsKept(isReplaced: Bool) async throws {
     let library = try await makeLabeledInbox()
     library.nas.move(inbox, to: archive)
+    if isReplaced { library.nas.addPhoto(inbox, "b") }
     _ = try await library.rescan("Library/Archive", policy: .folderOpen)
     _ = try await library.rescan("Library/Inbox", policy: .folderOpen)
 
@@ -64,69 +32,9 @@ private final class Once: @unchecked Sendable {
     try await library.rescanAll()
 
     #expect(try library.labels(archive) == [.blue])
-    #expect(try library.labels(inbox) == [.red])
-    #expect(try library.item(inbox).isMissing)
+    #expect(try library.labels(inbox) == (isReplaced ? [.red, nil] : [.red]))
+    #expect(try library.items(inbox).first?.isMissing == true)
     #expect(try !library.item(archive).isProvisional)
-}
-
-@Test(arguments: [archive, inbox])
-func labelChangedWhileReplacedPhotosAreMatchedIsKept(changed: String) async throws {
-    let library = try await makeLabeledInbox()
-    library.nas.move(inbox, to: archive)
-    library.nas.addPhoto(inbox, "b")
-
-    library.catalog.writer.setBeforeMatch { try? library.label(changed, .blue) }
-    try await library.rescanAll()
-
-    // Either the new photo got a label of its own, or the old photo that was
-    // found again did. Nothing may move then.
-    #expect(try library.labels(changed) == [.blue])
-    #expect(try library.labels(changed == inbox ? archive : inbox) == (changed == inbox ? [nil] : [.red]))
-}
-
-// MARK: - Labels changed while files are read
-
-@Test func indexJobDoesNotBringBackWhatRelabelingForgot() async throws {
-    let library = try await makeLabeledInbox()
-    library.nas.addPhoto(inbox, "b")
-    try await library.rescanAll()
-
-    let once = Once()
-    library.nas.setBeforeMetadata { path in
-        if path == inbox { once { try? library.label(inbox, .blue) } }
-    }
-    try await library.indexEverything()
-    library.nas.addPhoto(archive, "a")
-    try await library.rescanAll()
-
-    #expect(try library.labels(inbox) == [.blue])
-    #expect(try library.labels(archive) == [nil])
-}
-
-@Test(arguments: [RescanPolicy.folderOpen, .scheduled])
-func rescanRemembersThePhotoThatWasRelabeledMeanwhile(policy: RescanPolicy) async throws {
-    let library = try await makeLabeledInbox()
-    library.nas.addPhoto(inbox, "b")
-    try await library.rescanAll()
-    // A changed file gets its new fingerprint in the pass after.
-    try await library.rescanAll()
-
-    // The user sees photo b and labels it, while chidori reads photo c.
-    library.nas.addPhoto(inbox, "c")
-    let once = Once()
-    library.nas.setBeforeMetadata { path in
-        if path == inbox { once { try? library.label(inbox, .blue) } }
-    }
-    _ = try await library.rescan("Library/Inbox", policy: policy)
-    library.nas.addPhoto(archive, "a")
-    try await library.rescanAll()
-    #expect(try library.labels(archive) == [nil])
-    #expect(try library.labels(inbox) == [.blue])
-
-    library.nas.addPhoto("Library/Third/IMG_0001.JPG", "b")
-    try await library.rescanAll()
-    #expect(try library.labels("Library/Third/IMG_0001.JPG") == [.blue])
-    #expect(try library.labels(inbox) == [nil])
 }
 
 // MARK: - Stops and limits
@@ -431,13 +339,17 @@ func photoReplacedWhileItIsCheckedDoesNotPassItsLabelOn(duringReading: Bool) asy
     #expect(try library.item(inbox).contentFingerprint == nil)
 
     try await library.rescanAll()
-    #expect(try library.item(inbox).contentFingerprint == fingerprint("b", size: size))
-    #expect(try library.item(inbox).modifiedAt == 200_000)
+    // Nothing is known about the first photo, so its item keeps the label.
+    let items = try library.items(inbox)
+    #expect(items.map(\.isMissing) == [true, false])
+    #expect(items.map(\.colorLabel) == [.red, nil])
+    #expect(items.last?.contentFingerprint == (try fingerprint("b", size: size)))
+    #expect(items.last?.modifiedAt == 200_000)
 }
 
 // MARK: - Replaced photos
 
-@Test func swapDoesNotLeaveTheOldPhotosLabelOnItsReplacement() async throws {
+@Test func movedPhotoThatILabelAgainIsStillMatched() async throws {
     let library = try await makeLabeledInbox()
     library.nas.move(inbox, to: archive)
     library.nas.addPhoto(inbox, "b")
@@ -450,7 +362,7 @@ func photoReplacedWhileItIsCheckedDoesNotPassItsLabelOn(duringReading: Bool) asy
     #expect(try library.labels(inbox) == [nil])
 }
 
-@Test func itemReplacedByAReturningPhotoIsFoundByItsFirstFingerprint() async throws {
+@Test func photoThatReplacedAnotherIsFoundAfterTheFirstOneCameBack() async throws {
     let library = try MoveLibrary()
     library.nas.addFolders("Library/Inbox", "Library/Archive")
     library.nas.addPhoto(inbox, "a")
@@ -478,7 +390,7 @@ func photoReplacedWhileItIsCheckedDoesNotPassItsLabelOn(duringReading: Bool) asy
 
 /// A photo that is still being copied can't be read at first.
 @Test(arguments: [true, false])
-func replacementThatIsUnreadableAtFirstDoesNotKeepTheLabel(foundWhileUnreadable: Bool) async throws {
+func replacementThatIsUnreadableAtFirstNeverHasTheLabel(foundWhileUnreadable: Bool) async throws {
     let library = try await makeLabeledInbox()
     library.nas.addFile(inbox, size: 50, modified: 500_000, content: "9")
     library.nas.setUnreadable(inbox)
@@ -486,8 +398,8 @@ func replacementThatIsUnreadableAtFirstDoesNotKeepTheLabel(foundWhileUnreadable:
         library.nas.addPhoto(archive, "a")
     }
     try await library.rescanAll()
-    // Nobody can tell yet whether this is another photo or an edit.
-    #expect(try library.labels(inbox) == [.red])
+    #expect(try library.items(inbox).last?.colorLabel == nil)
+    #expect(try library.labels(archive) == (foundWhileUnreadable ? [.red] : []))
 
     library.nas.addPhoto(inbox, "b")
     library.nas.setUnreadable(inbox, false)
@@ -495,22 +407,6 @@ func replacementThatIsUnreadableAtFirstDoesNotKeepTheLabel(foundWhileUnreadable:
     try await library.rescanAll()
     #expect(try library.labels(archive) == [.red])
     #expect(try library.labels(inbox) == [nil])
-}
-
-@Test(arguments: [97, nil] as [Int64?])
-func editThatIsUnreadableAtFirstKeepsTheLabel(captureDate: Int64?) async throws {
-    let library = try await makeLabeledInbox()
-    library.nas.addFile(inbox, size: 50, modified: 500_000, content: "9")
-    library.nas.setUnreadable(inbox)
-    try await library.rescanAll()
-    library.nas.addFile(inbox, size: 60, modified: 600_000, content: "8")
-    library.nas.setCaptureDate(captureDate, of: inbox)
-    library.nas.setUnreadable(inbox, false)
-    try await library.rescanAll()
-    library.nas.addPhoto(archive, "a")
-    try await library.rescanAll()
-    #expect(try library.labels(inbox) == [.red])
-    #expect(try library.labels(archive) == [nil])
 }
 
 @Test func photoThatDisappearsWhileItsReplacementIsUnreadableIsFoundAgain() async throws {
@@ -522,7 +418,7 @@ func editThatIsUnreadableAtFirstKeepsTheLabel(captureDate: Int64?) async throws 
     library.nas.addPhoto("Library/Archive/other.jpg", "a")
     try await library.rescanAll()
     #expect(try library.labels("Library/Archive/other.jpg") == [.red])
-    #expect(try library.items(inbox).isEmpty)
+    #expect(try library.labels(inbox) == [nil])
 }
 
 /// The missing item stands for the first photo, so its replacement mustn't bring
@@ -551,20 +447,6 @@ func editThatIsUnreadableAtFirstKeepsTheLabel(captureDate: Int64?) async throws 
     #expect(try library.labels(archive) == [.red])
 }
 
-@Test func firstPhotoIsRememberedThroughSeveralReplacements() async throws {
-    let library = try await makeLabeledInbox()
-    for content in "bcd" {
-        library.nas.addPhoto(inbox, content)
-        try await library.rescanAll()
-    }
-    library.nas.addPhoto(archive, "a")
-    library.nas.addPhoto("Library/Third/IMG_0001.JPG", "b")
-    try await library.rescanAll()
-    #expect(try library.labels(archive) == [.red])
-    #expect(try library.labels("Library/Third/IMG_0001.JPG") == [nil])
-    #expect(try library.labels(inbox) == [nil])
-}
-
 @Test func photoThatIsBackInItsPlaceKeepsItsLabelNextToACopy() async throws {
     let library = try await makeLabeledInbox()
     let id = try library.item(inbox).id
@@ -579,25 +461,16 @@ func editThatIsUnreadableAtFirstKeepsTheLabel(captureDate: Int64?) async throws 
     #expect(try library.labels(archive) == [nil])
 }
 
-@Test func relabelingAReplacedPhotoKeepsTheLabelThere() async throws {
+@Test func labelOfTheNewPhotoStaysWithItWhenTheOldOneIsFound() async throws {
     let library = try await makeLabeledInbox()
     library.nas.addPhoto(inbox, "b")
     try await library.rescanAll()
-    try library.label(inbox, .blue)
+    let new = try #require(try library.items(inbox).last)
+    _ = try library.catalog.database.setMediaItemColorLabel(itemID: new.id, label: .blue)
     library.nas.addPhoto(archive, "a")
     try await library.rescanAll()
     #expect(try library.labels(inbox) == [.blue])
-    #expect(try library.labels(archive) == [nil])
-}
-
-@Test func indexJobRemembersAReplacedPhoto() async throws {
-    let library = try await makeLabeledInbox()
-    library.nas.addPhoto(inbox, "b")
-    try await library.indexEverything()
-    library.nas.addPhoto(archive, "a")
-    try await library.rescanAll()
     #expect(try library.labels(archive) == [.red])
-    #expect(try library.labels(inbox) == [nil])
 }
 
 /// Without a label, the item belongs to the photo that is there now.
@@ -629,7 +502,7 @@ func editThatIsUnreadableAtFirstKeepsTheLabel(captureDate: Int64?) async throws 
     #expect(try library.labels("Library/Third/IMG_0001.JPG") == [nil])
 }
 
-@Test func replacedPhotoWaitsBehindMissingItemsWithItsFingerprint() async throws {
+@Test func replacedPhotoIsNotMatchedIfOtherMissingItemsHaveItsFingerprint() async throws {
     let library = try MoveLibrary()
     library.nas.addFolders("Library/Inbox", "Library/Archive", "Library/Third")
     let copies = ["Library/Third/1.jpg", "Library/Third/2.jpg"]
@@ -645,13 +518,13 @@ func editThatIsUnreadableAtFirstKeepsTheLabel(captureDate: Int64?) async throws 
     try await library.rescanAll()
 
     // Any of the three may have been moved.
-    #expect(try library.missingPaths() == copies)
-    #expect(try library.labels(inbox) == [.red])
+    #expect(try library.missingPaths() == [inbox] + copies)
+    #expect(try library.labels(inbox) == [.red, nil])
     #expect(try library.labels(archive) == [nil])
 }
 
 /// Two labeled copies were replaced, so the photo may be either of them.
-@Test func photoThatTwoItemsRememberIsNeverMatched() async throws {
+@Test func photoThatTwoLabeledItemsWereForIsNeverMatched() async throws {
     let library = try MoveLibrary()
     library.nas.addFolders("Library/Inbox", "Library/Archive", "Library/Third")
     let third = "Library/Third/IMG_0001.JPG"
@@ -665,8 +538,8 @@ func editThatIsUnreadableAtFirstKeepsTheLabel(captureDate: Int64?) async throws 
     library.nas.addPhoto(third, "c")
     library.nas.addPhoto(archive, "a")
     try await library.rescanAll()
-    #expect(try library.labels(inbox) == [.red])
-    #expect(try library.labels(third) == [.blue])
+    #expect(try library.labels(inbox) == [.red, nil])
+    #expect(try library.labels(third) == [.blue, nil])
     #expect(try library.labels(archive) == [nil])
 }
 
@@ -710,7 +583,7 @@ func labelForAnItemThatMovedSinceItWasShownIsRefused(label: Label?) async throws
     library.nas.move(inbox, to: archive)
     library.nas.addPhoto(inbox, "b")
     _ = try await library.rescan("Library/Inbox", policy: .folderOpen)
-    let shown = try library.item(inbox)
+    let shown = try #require(try library.items(inbox).first)
     try await library.rescanAll()
     #expect(try library.item(archive).id == shown.id)
 
@@ -721,23 +594,32 @@ func labelForAnItemThatMovedSinceItWasShownIsRefused(label: Label?) async throws
     #expect(try library.labels(inbox) == [nil])
 }
 
-/// The window still shows photo a when the catalog has photo b there already.
-@Test func labelForAPhotoThatWasReplacedSinceItWasShownIsRefused() async throws {
+/// The window still shows photo a when the catalog has photo b there already. A
+/// labeled one still has its item, so the new label is for it. Without a label,
+/// the item stands for photo b by then.
+@Test(arguments: [true, false])
+func labelForAPhotoThatWasReplacedSinceItWasShownNeverReachesTheNewOne(isLabeled: Bool) async throws {
     let library = try await makeLabeledInbox()
+    let database = library.catalog.database
+    if !isLabeled { _ = try database.setMediaItemColorLabel(itemID: library.item(inbox).id, label: nil) }
     let shown = try library.item(inbox)
     library.nas.addPhoto(inbox, "b")
     try await library.rescanAll()
-    #expect(throws: CatalogError.mediaItemMoved(shown.id)) {
-        try library.catalog.database.setMediaItemColorLabels([shown], label: .blue)
+    if isLabeled {
+        _ = try database.setMediaItemColorLabels([shown], label: .blue)
+    } else {
+        #expect(throws: CatalogError.mediaItemMoved(shown.id)) {
+            try database.setMediaItemColorLabels([shown], label: .blue)
+        }
     }
 
     library.nas.addPhoto(archive, "a")
     try await library.rescanAll()
-    #expect(try library.labels(archive) == [.red])
+    #expect(try library.labels(archive) == [isLabeled ? .blue : nil])
     #expect(try library.labels(inbox) == [nil])
 }
 
-// MARK: - When a replaced photo may take its label along
+// MARK: - Originals that are put back
 
 /// The folder of the original isn't read again until after the copy was found.
 @Test func originalBackInItsPlaceKeepsItsLabelWhenACopyIsCheckedFirst() async throws {
@@ -755,34 +637,21 @@ func labelForAnItemThatMovedSinceItWasShownIsRefused(label: Label?) async throws
     try await library.rescanAll()
     #expect(try library.item(inbox).id == id)
     #expect(try library.labels(inbox) == [.red])
-    #expect(try library.item(inbox).replacedPhoto == nil)
     #expect(try library.labels(archive) == [nil])
 }
 
-/// The catalog has a fingerprint of the replacement, but the file on the NAS
-/// changed after that, or can't be looked up.
-@Test(arguments: ["original", "another photo", "deleted", "failed lookup"])
-func replacedPhotoWaitsUntilTheFileInItsPlaceIsKnown(state: String) async throws {
+/// Both files have the same content, so nobody can tell which one is the original
+/// before its own folder is checked.
+@Test func labelGoesToTheCopyIfItsFolderIsCheckedBeforeThatOfTheOriginal() async throws {
     let library = try await makeLabeledInbox()
     library.nas.addPhoto(inbox, "b")
     try await library.rescanAll()
-    try await library.rescanAll()
-    #expect(try library.item(inbox).contentFingerprint != nil)
-    #expect(try library.item(inbox).replacedPhoto != nil)
+    library.nas.addPhoto(inbox, "a")
     library.nas.addPhoto(archive, "a")
-    switch state {
-    case "original": library.nas.addPhoto(inbox, "a")
-    case "another photo": library.nas.addPhoto(inbox, "c")
-    case "deleted": library.nas.remove(inbox)
-    default: library.nas.failLookup(of: inbox, .permissionDenied)
-    }
     _ = try await library.rescan("Library/Archive")
-    #expect(try library.labels(inbox) == [.red])
-    #expect(try library.labels(archive) == [nil])
-    #expect(try library.item(archive).isProvisional)
+    #expect(try library.labels(archive) == [.red])
 
-    library.nas.failLookup(of: inbox, nil)
     try await library.rescanAll()
-    #expect(try library.labels(inbox) == (state == "deleted" ? [] : [state == "original" ? .red : nil]))
-    #expect(try library.labels(archive) == [state == "original" ? nil : .red])
+    #expect(try library.labels(archive) == [.red])
+    #expect(try library.labels(inbox) == [nil])
 }

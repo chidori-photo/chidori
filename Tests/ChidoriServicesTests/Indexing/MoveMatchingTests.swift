@@ -187,59 +187,8 @@ func inboxRefillKeepsLabelsWithOldPhotos(inboxFirst: Bool) async throws {
     #expect(moved.id == original.id)
     #expect(moved.colorLabel == .green)
     #expect(!moved.isMissing)
-    #expect(try library.missingPaths().isEmpty)
-}
-
-@Test func exiftoolBackupDoesNotTakeTheLabelFromCorrectedPhoto() async throws {
-    let library = try MoveLibrary()
-    let nas = library.nas
-    nas.addFolders("Library/Photos")
-    nas.addFile("Library/Photos/IMG_0001.JPG", content: "a")
-    nas.setCaptureDate(100, of: "Library/Photos/IMG_0001.JPG")
-    try await library.indexEverything()
-    try await library.rescanAll()
-    try library.label("Library/Photos/IMG_0001.JPG", .purple)
-    let original = try library.item("Library/Photos/IMG_0001.JPG")
-
-    nas.addFile("Library/Photos/IMG_0001.JPG", size: 120, modified: 2_000, content: "b")
-    nas.setCaptureDate(200, of: "Library/Photos/IMG_0001.JPG")
-    nas.addFile("Library/Photos/IMG_0001.JPG_original", content: "a")
-    nas.setCaptureDate(100, of: "Library/Photos/IMG_0001.JPG_original")
-    try await library.rescanAll()
-
-    let corrected = try library.item("Library/Photos/IMG_0001.JPG")
-    #expect(corrected.id == original.id)
-    #expect(corrected.colorLabel == .purple)
-    let backup = try library.item("Library/Photos/IMG_0001.JPG_original")
-    #expect(backup.colorLabel == nil)
-    #expect(!backup.isProvisional)
-}
-
-@Test func editInAnotherAppKeepsLabelEvenWithCopyOfOriginal() async throws {
-    let library = try MoveLibrary()
-    let nas = library.nas
-    nas.addFolders("Library/Photos", "Library/Copy")
-    nas.addFile("Library/Photos/a.jpg", content: "a")
-    nas.setCaptureDate(100, of: "Library/Photos/a.jpg")
-    nas.addFile("Library/Copy/a.jpg", content: "a")
-    nas.setCaptureDate(100, of: "Library/Copy/a.jpg")
-    try await library.indexEverything()
-    try await library.rescanAll()
-    try library.label("Library/Photos/a.jpg", .yellow)
-    let original = try library.item("Library/Photos/a.jpg")
-    let copy = try library.item("Library/Copy/a.jpg")
-
-    nas.addFile("Library/Photos/a.jpg", size: 140, modified: 2_000, content: "c")
-    nas.setCaptureDate(100, of: "Library/Photos/a.jpg")
-    try await library.rescanAll()
-
-    let edited = try library.item("Library/Photos/a.jpg")
-    #expect(edited.id == original.id)
-    #expect(edited.colorLabel == .yellow)
-    let untouchedCopy = try library.item("Library/Copy/a.jpg")
-    #expect(untouchedCopy.id == copy.id)
-    #expect(untouchedCopy.colorLabel == nil)
-    #expect(!untouchedCopy.isMissing)
+    // The photo that replaced it is gone too.
+    #expect(try library.items("Library/Photos/IMG_0001.JPG").map(\.colorLabel) == [nil])
 }
 
 @Test func folderRenameKeepsIdentityAfterIndexingAndRescanning() async throws {

@@ -307,6 +307,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     private var batches: [Int] = []
     private var interruptFailure = false
     private var mediaFailure: CatalogError?
+    private var writesLeft: Int?
     private var afterStoringSeed: (@Sendable () -> Void)?
     private var beforeMatch: (@Sendable () -> Void)?
 
@@ -341,6 +342,20 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     /// Makes every media write fail, as with a full disk.
     func setMediaFailure(_ error: CatalogError?) {
         lock.withLock { mediaFailure = error }
+    }
+
+    /// Lets only so many more writes of items and folders through, as if chidori
+    /// quit after them. Nil lets all through.
+    func setWritesLeft(_ count: Int?) {
+        lock.withLock { writesLeft = count }
+    }
+
+    private func countWrite() throws {
+        try lock.withLock {
+            guard let count = writesLeft else { return }
+            guard count > 0 else { throw CatalogError.storageFailure }
+            writesLeft = count - 1
+        }
     }
 
     func addRootFolder(_ command: AddRootFolderCommand) throws -> RootFolder {
@@ -412,7 +427,8 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     }
 
     func markFolderMissing(folderID: Int64) throws -> Set<Int64> {
-        try base.markFolderMissing(folderID: folderID)
+        try countWrite()
+        return try base.markFolderMissing(folderID: folderID)
     }
 
     func upsertFolder(
@@ -422,7 +438,8 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         otherName: String?,
         indexState: IndexState
     ) throws -> Folder {
-        try base.upsertFolder(
+        try countWrite()
+        return try base.upsertFolder(
             volumeID: volumeID,
             parentID: parentID,
             path: path,
@@ -443,10 +460,12 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         if let failure {
             throw failure
         }
+        try countWrite()
         try base.upsertMediaItems(drafts)
     }
 
     func markMediaItemsMissing(ids: [Int64]) throws {
+        try countWrite()
         try base.markMediaItemsMissing(ids: ids)
     }
 
@@ -461,6 +480,7 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         if !adoptions.isEmpty {
             lock.withLock { beforeMatch }?()
         }
+        try countWrite()
         return try base.applyRenameMoveAdoptions(
             markingMissingIDs: markingMissingIDs,
             adoptions: adoptions
