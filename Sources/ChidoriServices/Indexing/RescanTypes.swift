@@ -33,6 +33,8 @@ public struct ScheduledRescan: Sendable {
         public var isEmpty: Bool { !hasFolderChanges && itemFolderIDs.isEmpty }
     }
 
+    public static let defaultHashingLimit = 50_000
+
     /// How many files it may hash, counting failed attempts (decision 0017).
     let hashingLimit: Int
     private(set) var hashAttempts = 0
@@ -40,7 +42,7 @@ public struct ScheduledRescan: Sendable {
     /// be hashed doesn't hold up matching.
     private(set) var attemptedPaths: Set<String> = []
     /// Whether it used up its limit, so that only matching is left to do.
-    var hasReachedLimit = false
+    public internal(set) var hasReachedLimit = false
     /// Whether it has matched what earlier rescans left over.
     var hasMatchedLeftovers = false
     /// The missing folders it has looked for already.
@@ -49,7 +51,7 @@ public struct ScheduledRescan: Sendable {
     var checkedFolderIDs: Set<Int64> = []
     public internal(set) var changes = Changes()
 
-    public init(hashingLimit: Int = 50_000) {
+    public init(hashingLimit: Int = Self.defaultHashingLimit) {
         self.hashingLimit = hashingLimit
     }
 

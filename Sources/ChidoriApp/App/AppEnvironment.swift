@@ -116,6 +116,8 @@ struct AppEnvironment: Sendable {
     let resolveMediaItemAction: ResolveMediaItemAction
     let mediaItemActionPerformer: any MediaItemActionPerforming
     let indexer: CatalogIndexer
+    /// The clock the indexer saves times with.
+    var clock: any CatalogClock = SystemCatalogClock()
     let thumbnailService: ThumbnailService
     let thumbnailRequestBuilder: ThumbnailRequestBuilder
     /// Nil in a development build, which never backs up its catalog. A `var`, so
@@ -249,6 +251,7 @@ struct AppEnvironment: Sendable {
             ),
             mediaItemActionPerformer: mediaItemActionPerformer,
             indexer: indexer,
+            clock: clock,
             thumbnailService: thumbnailService,
             thumbnailRequestBuilder: ThumbnailRequestBuilder(
                 store: database,

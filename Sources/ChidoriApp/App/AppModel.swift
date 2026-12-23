@@ -158,9 +158,9 @@ public final class AppModel {
     /// How long the folder list may lag behind the progress counts while a job
     /// runs. Reading all folders takes much longer than counting them.
     let folderListInterval: Duration
-    let scheduledRescanInterval: Duration
-    let scheduledRescanRetryInterval: Duration
     let scheduledRescansEnabled: Bool
+    /// How many files one check of all folders may hash.
+    let rescanHashingLimit: Int
     let catalogBackupLaunchDelay: Duration
     let catalogBackupCheckInterval: Duration
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
@@ -208,7 +208,10 @@ public final class AppModel {
     @ObservationIgnored var makeWayRequests = 0
     /// Waits a moment before a check that made way looks whether it can go on.
     @ObservationIgnored let pauseBeforeContinuing: @Sendable () async throws -> Void
-    @ObservationIgnored var scheduledRescanAttempts = 0
+    /// Waits before it looks whether a check of all folders is due.
+    @ObservationIgnored let pauseBeforeDueCheck: @Sendable (Duration) async throws -> Void
+    /// What the catalog doesn't know about when the next check is due.
+    @ObservationIgnored var lastRescanEnd = RescanSchedule.LastEnd.finished
     @ObservationIgnored var thumbnailTasks: [Int64: Task<Void, Never>] = [:]
     @ObservationIgnored var thumbnailRetiredTasks: [Int64: [Task<Void, Never>]] = [:]
     @ObservationIgnored var thumbnailRequests: [Int64: ThumbnailRequest] = [:]
@@ -274,9 +277,11 @@ public final class AppModel {
         folderPicker: any FolderPicker = OpenPanelFolderPicker(),
         pollInterval: Duration = .milliseconds(400),
         folderListInterval: Duration = .seconds(5),
-        scheduledRescanInterval: Duration = .seconds(24 * 60 * 60),
-        scheduledRescanRetryInterval: Duration = .seconds(60),
         scheduledRescansEnabled: Bool = true,
+        rescanHashingLimit: Int = ScheduledRescan.defaultHashingLimit,
+        pauseBeforeDueCheck: @escaping @Sendable (Duration) async throws -> Void = {
+            try await Task.sleep(for: $0)
+        },
         pauseBeforeContinuing: @escaping @Sendable () async throws -> Void = {
             try await Task.sleep(for: .seconds(2))
         },
@@ -302,9 +307,9 @@ public final class AppModel {
         self.folderPicker = folderPicker
         self.pollInterval = pollInterval
         self.folderListInterval = folderListInterval
-        self.scheduledRescanInterval = scheduledRescanInterval
-        self.scheduledRescanRetryInterval = scheduledRescanRetryInterval
         self.scheduledRescansEnabled = scheduledRescansEnabled
+        self.rescanHashingLimit = rescanHashingLimit
+        self.pauseBeforeDueCheck = pauseBeforeDueCheck
         self.pauseBeforeContinuing = pauseBeforeContinuing
         self.catalogBackupLaunchDelay = catalogBackupLaunchDelay
         self.catalogBackupCheckInterval = catalogBackupCheckInterval

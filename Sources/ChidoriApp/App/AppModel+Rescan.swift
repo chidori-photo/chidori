@@ -13,8 +13,8 @@ extension AppModel {
     /// index job doesn't keep folders from being checked, only a running one.
     ///
     /// Returns once the check has ended, however often it had to make way
-    /// (`checkIndexedFolders`). Returns false if it should be tried again soon,
-    /// because it couldn't start or lost the volume.
+    /// (`checkIndexedFolders`). Returns false if it couldn't start or lost the
+    /// volume.
     @discardableResult
     func rescanIndexedFolders() async -> Bool {
         guard !isCheckingFolders,
@@ -54,7 +54,7 @@ extension AppModel {
     /// only the rescan that is running, `scheduledRescanTask`. Stop and quitting
     /// cancel the whole check, `folderCheckTask`, which runs this function.
     private func checkIndexedFolders(using environment: AppEnvironment) async -> Bool {
-        var rescan = ScheduledRescan()
+        var rescan = ScheduledRescan(hashingLimit: rescanHashingLimit)
         repeat {
             do {
                 try await runScheduledRescan(&rescan, using: environment)
@@ -65,7 +65,10 @@ extension AppModel {
                 let mapped = mapRescanError(error)
                 await loadLibrary(using: environment, refreshing: .everything)
                 rescanError = mapped
-                return !mapped.isVolumeAvailabilityError
+                guard mapped.isVolumeAvailabilityError else {
+                    return true
+                }
+                return false
             }
         } while await waitToContinue(&rescan, using: environment)
         await showChanges(rescan.takeChanges(), using: environment)
@@ -165,59 +168,14 @@ extension AppModel {
         return true
     }
 
-    /// Ends the check of all folders for good, also while it waits to go on.
+    /// Stop Checking: ends the check of all folders, also while it waits to go on.
+    /// The next one starts by itself after a day, or once chidori is reopened.
     func stopScheduledRescan() async {
         guard let check = folderCheckTask else {
             return
         }
         check.cancel()
         _ = await check.value
-    }
-
-    /// Runs periodic scheduled rescans while the library window is active.
-    ///
-    /// A due rescan that is skipped because a folder-open rescan, a running
-    /// index job or an unavailable volume is blocking it retries shortly instead of
-    /// waiting another full interval.
-    func runScheduledRescans() async {
-        guard scheduledRescansEnabled else {
-            return
-        }
-        let retryDelay = min(scheduledRescanInterval, scheduledRescanRetryInterval)
-        while !Task.isCancelled {
-            do {
-                try await Task.sleep(for: scheduledRescanInterval)
-            } catch {
-                return
-            }
-            guard !Task.isCancelled else {
-                return
-            }
-            while !Task.isCancelled {
-                scheduledRescanAttempts += 1
-                let ran = await rescanIndexedFolders()
-                if ran {
-                    break
-                }
-                if let environment {
-                    // Refreshing volume status must not clear the disconnect
-                    // error that caused this retry before the retry runs.
-                    let retainedError = rescanError
-                    await loadLibrary(using: environment)
-                    if rescanError == nil, let retainedError {
-                        rescanError = retainedError
-                    }
-                }
-                guard !Task.isCancelled else {
-                    return
-                }
-                do {
-                    try await Task.sleep(for: retryDelay)
-                } catch {
-                    return
-                }
-            }
-        }
     }
 
     /// Rescans one indexed folder after it is opened, without hashing, and

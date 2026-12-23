@@ -37,12 +37,16 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     private var itemReads: [[Int64]] = []
     private var itemsHook: Hook?
     private var itemReadsFail = false
+    private var dueReads: [Bool] = []
 
     init(base: any CatalogStore) {
         self.base = base
     }
 
     var folderListReads: Int { lock.withLock { listReads } }
+
+    /// Whether each read that decides if a check is due ran on the main thread.
+    var dueReadsOnMainThread: [Bool] { lock.withLock { dueReads } }
 
     func resetFolderListReads() {
         lock.withLock { listReads = 0 }
@@ -140,4 +144,14 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
         return result
     }
     func activeIndexJob() throws -> IndexJob? { try base.activeIndexJob() }
+
+    func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {
+        lock.withLock { dueReads.append(Thread.isMainThread) }
+        return try base.lastScheduledRescanAt(volumeID: volumeID)
+    }
+
+    func hasUnhashedItems(inFoldersCheckedAfter start: Int64, upTo end: Int64) throws -> Bool {
+        lock.withLock { dueReads.append(Thread.isMainThread) }
+        return try base.hasUnhashedItems(inFoldersCheckedAfter: start, upTo: end)
+    }
 }
