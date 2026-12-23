@@ -36,7 +36,7 @@ public struct ICloudCopyStatus: Equatable, Sendable {
     public var upload: ICloudUpload?
     /// When the newest copy was made that is uploaded.
     public var lastUploaded: Date?
-    /// Whether nothing has been uploaded for several days.
+    /// Whether copies or their uploads have been missing for several days.
     public var isOverdue: Bool
     /// Why the newest attempt failed, or nil if it worked or there was none.
     public var failure: ICloudCopyError?
@@ -113,6 +113,9 @@ public actor CatalogBackups {
     private var isRunning = false
     private var failure: (error: CatalogBackupError, at: Date)?
     private var iCloudFailure: (error: ICloudCopyError, at: Date)?
+    /// Why the folder in iCloud Drive couldn't be looked at last time.
+    private var iCloudAccessError: ICloudCopyError?
+    private var newestICloudCopy: (time: Date, upload: ICloudUpload)?
     /// The copy on the Mac that the running backup uses for both places, or why
     /// there is none. Nil until the first of them needs it.
     private var prepared: Result<PreparedCopy, CatalogBackupError>?
@@ -149,16 +152,16 @@ public actor CatalogBackups {
         Date(timeIntervalSince1970: Double(clock.nowMilliseconds()) / 1_000)
     }
 
-    public func status() async -> CatalogBackupStatus {
-        // First, because everything after it belongs to one moment.
-        let iCloud = await iCloudStatus()
+    /// What is known now. It never waits for the NAS or iCloud; ask
+    /// `refreshICloudUploads()` first for the newest state there.
+    public func status() -> CatalogBackupStatus {
         let known = settings.loadHistory()
         return CatalogBackupStatus(
             folder: settings.loadFolder(),
             lastBackup: known.lastBackup,
             isOverdue: known.isOverdue(at: now),
             failure: failure?.error,
-            iCloud: iCloud
+            iCloud: iCloudStatus()
         )
     }
 
@@ -188,6 +191,8 @@ public actor CatalogBackups {
             return
         }
         iCloudFailure = nil
+        iCloudAccessError = nil
+        newestICloudCopy = nil
         settings.saveICloudCopies(ICloudCopyHistory(turnedOn: isOn ? now : nil))
     }
 
@@ -225,9 +230,9 @@ public actor CatalogBackups {
         }
         isRunning = true
         defer { isRunning = false }
-        // iCloud first: that takes a moment, while a slow NAS can take long.
-        let isInICloud = toICloud ? await copyToICloud() : true
+        // The NAS first, so that nothing about iCloud can hold it up.
         let isInFolder = if let folder { await backUp(library, to: folder) } else { true }
+        let isInICloud = toICloud ? await copyToICloud() : true
         await removePreparedCopy()
         return isInICloud && isInFolder
     }
@@ -501,9 +506,11 @@ public actor CatalogBackups {
         }
         switch result {
         case .success(let time):
-            history.lastCopy = time
+            history.add(copyFrom: time)
             settings.saveICloudCopies(history)
             iCloudFailure = nil
+            iCloudAccessError = nil
+            newestICloudCopy = (time, .waiting)
             return true
         case .failure(let error):
             iCloudFailure = (error, now)
@@ -513,11 +520,15 @@ public actor CatalogBackups {
 
     /// Returns when the copy was made.
     private func makeICloudCopy() async throws -> Date {
-        let backups = try await iCloud { try $0.files() }.compactMap { CatalogBackupName(fileName: $0.name) }
+        let existing = Self.copies(among: try await iCloud { try $0.files() })
+        let backups = existing.map(\.name)
         let copy = try await preparedCopy()
         let name = CatalogBackupName(time: copy.time, catalogNumber: copy.catalogNumber, notUsedIn: backups)
         try await iCloud { try $0.add(fileAtPath: copy.path, as: name.fileName) }
-        for old in CatalogBackupName.outdated(among: backups, after: name) {
+        // While uploads fail, new copies must not push out the last one that is
+        // really in iCloud.
+        let uploaded = existing.filter { $0.upload == .done }.map(\.name).max { $0.time < $1.time }
+        for old in CatalogBackupName.outdated(among: backups, after: name) where old != uploaded {
             // The next copy tries again.
             try? await iCloud { try $0.remove(old.fileName) }
         }
@@ -532,42 +543,63 @@ public actor CatalogBackups {
         return (0..<Self.retryDelay).contains(now.timeIntervalSince(iCloudFailure.at))
     }
 
-    /// Asks macOS what it has uploaded, and remembers it for later, when iCloud
-    /// Drive may be off.
-    private func iCloudStatus() async -> ICloudCopyStatus {
-        guard settings.loadICloudCopies().isOn else {
-            return ICloudCopyStatus()
+    private static func copies(among files: [ICloudFile]) -> [(name: CatalogBackupName, upload: ICloudUpload)] {
+        files.compactMap { file in
+            CatalogBackupName(fileName: file.name).map { ($0, file.upload) }
         }
-        var files: [ICloudFile] = []
-        var isUnavailable = false
+    }
+
+    /// Asks macOS what it has uploaded. The answer is remembered for later, when
+    /// iCloud Drive may be off.
+    ///
+    /// If macOS doesn't answer in time, nothing changes. Should that last, the
+    /// copies are overdue at some point.
+    public func refreshICloudUploads() async {
+        guard settings.loadICloudCopies().isOn else {
+            return
+        }
+        let files: [ICloudFile]
         do {
             files = try await iCloud { try $0.files() }
         } catch {
-            isUnavailable = error as? ICloudCopyError == .unavailable
+            if let error = error as? ICloudCopyError {
+                iCloudAccessError = error
+            }
+            return
         }
+        // The user may have turned this off meanwhile.
         var history = settings.loadICloudCopies()
+        guard history.isOn else {
+            return
+        }
+        iCloudAccessError = nil
+        // Later ones were made before the clock was set back.
+        let copies = Self.copies(among: files).filter { $0.name.time <= now }
+        newestICloudCopy = copies.max { $0.name.time < $1.name.time }.map { ($0.name.time, $0.upload) }
+        history.update(
+            uploaded: copies.filter { $0.upload == .done }.map(\.name.time),
+            waiting: copies.filter { $0.upload != .done }.map(\.name.time)
+        )
+        settings.saveICloudCopies(history)
+    }
+
+    private func iCloudStatus() -> ICloudCopyStatus {
+        let history = settings.loadICloudCopies()
         guard history.isOn else {
             return ICloudCopyStatus()
         }
-        let now = self.now
-        let copies = files
-            .compactMap { file in
-                CatalogBackupName(fileName: file.name).map { (time: $0.time, upload: file.upload) }
-            }
-            // Later ones were made before the clock was set back.
-            .filter { $0.time <= now }
-        if let uploaded = copies.filter({ $0.upload == .done }).map(\.time).max(),
-           uploaded != history.lastUploaded {
-            history.lastUploaded = uploaded
-            settings.saveICloudCopies(history)
+        // If the user removed the last copy, the state of an older one would be
+        // shown next to its time.
+        let upload = newestICloudCopy.flatMap { newest in
+            history.lastCopy.flatMap { newest.time >= $0.addingTimeInterval(-1) ? newest.upload : nil }
         }
         return ICloudCopyStatus(
             isOn: true,
             lastCopy: history.lastCopy,
-            upload: copies.max { $0.time < $1.time }?.upload,
+            upload: upload,
             lastUploaded: history.lastUploaded,
             isOverdue: history.isOverdue(at: now),
-            failure: isUnavailable ? .unavailable : iCloudFailure?.error
+            failure: iCloudAccessError ?? iCloudFailure?.error
         )
     }
 

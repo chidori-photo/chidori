@@ -15,6 +15,7 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
     static let folderChosenKey = "catalogBackupFolderChosen"
     static let iCloudTurnedOnKey = "catalogBackupICloudTurnedOn"
     static let iCloudLastCopyKey = "catalogBackupICloudLastTime"
+    static let iCloudWaitingSinceKey = "catalogBackupICloudWaitingSince"
     static let iCloudLastUploadedKey = "catalogBackupICloudLastUploaded"
     private let defaults: UserDefaults
 
@@ -60,7 +61,8 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
         ICloudCopyHistory(
             turnedOn: defaults.object(forKey: Self.iCloudTurnedOnKey) as? Date,
             lastCopy: defaults.object(forKey: Self.iCloudLastCopyKey) as? Date,
-            lastUploaded: defaults.object(forKey: Self.iCloudLastUploadedKey) as? Date
+            lastUploaded: defaults.object(forKey: Self.iCloudLastUploadedKey) as? Date,
+            waitingSince: defaults.object(forKey: Self.iCloudWaitingSinceKey) as? Date
         )
     }
 
@@ -68,6 +70,7 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
         defaults.set(history.turnedOn, forKey: Self.iCloudTurnedOnKey)
         defaults.set(history.lastCopy, forKey: Self.iCloudLastCopyKey)
         defaults.set(history.lastUploaded, forKey: Self.iCloudLastUploadedKey)
+        defaults.set(history.waitingSince, forKey: Self.iCloudWaitingSinceKey)
     }
 }
 

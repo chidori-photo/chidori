@@ -61,7 +61,7 @@ public struct SystemICloudCopyStore: ICloudCopyStore {
         // A clone shares the file's blocks, so it takes no time and no space, and
         // iCloud never sees half a file. It needs both on the same volume, as
         // the temporary folder and the user's Library are.
-        guard clonefile(path, folder.appendingPathComponent(name).path, UInt32(CLONE_NOFOLLOW)) == 0 else {
+        guard clonefile(path, folder.appendingPathComponent(name).path, 0) == 0 else {
             throw Self.error(errno)
         }
     }

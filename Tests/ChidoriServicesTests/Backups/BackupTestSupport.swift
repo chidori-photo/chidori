@@ -172,6 +172,7 @@ final class FakeICloud: ICloudCopyStore, @unchecked Sendable {
     private var uploaded: Set<String> = []
     private var failure: ICloudCopyError?
     private var beforeAdding: (@Sendable () throws -> Void)?
+    private var beforeListing: (@Sendable () throws -> Void)?
 
     init(drive: URL) {
         store = SystemICloudCopyStore(drive: drive, isSignedIn: { true })
@@ -182,8 +183,11 @@ final class FakeICloud: ICloudCopyStore, @unchecked Sendable {
     func setFailure(_ failure: ICloudCopyError?) { lock.withLock { self.failure = failure } }
     func setBeforeAdding(_ work: (@Sendable () throws -> Void)?) { lock.withLock { beforeAdding = work } }
 
+    func setBeforeListing(_ work: (@Sendable () throws -> Void)?) { lock.withLock { beforeListing = work } }
+
     func files() throws -> [ICloudFile] {
-        try lock.withLock {
+        try lock.withLock { beforeListing }?()
+        return try lock.withLock {
             if let failure { throw failure }
             return try store.files().map { file in
                 if upload == .done { uploaded.insert(file.name) }

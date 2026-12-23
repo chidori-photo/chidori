@@ -20,6 +20,15 @@ extension BackupLab {
         if await backups.isBackupDue() {
             await backups.backUp(onlyWhereDue: true)
         }
+        await backups.refreshICloudUploads()
+    }
+}
+
+private extension CatalogBackups {
+    /// The status with the newest state of the uploads.
+    func newestStatus() async -> CatalogBackupStatus {
+        await refreshICloudUploads()
+        return status()
     }
 }
 
@@ -32,7 +41,7 @@ struct ICloudCopyTests {
         #expect(await backups.backUp())
 
         #expect(lab.iCloudNames().isEmpty)
-        #expect(await backups.status().iCloud == ICloudCopyStatus())
+        #expect(await backups.newestStatus().iCloud == ICloudCopyStatus())
     }
 
     @Test func bothPlacesGetTheSameBackup() async throws {
@@ -48,7 +57,7 @@ struct ICloudCopyTests {
         #expect(try Data(contentsOf: copy) == Data(contentsOf: lab.folder.appendingPathComponent(name)))
         #expect(lab.files.count(of: .makeTemporaryFolder) == 1)
         #expect(try FileManager.default.contentsOfDirectory(atPath: lab.temporaryDirectory.path).isEmpty)
-        #expect(await backups.status() == CatalogBackupStatus(
+        #expect(await backups.newestStatus() == CatalogBackupStatus(
             folder: lab.location, lastBackup: lab.clock.date,
             iCloud: ICloudCopyStatus(
                 isOn: true, lastCopy: lab.clock.date, upload: .done, lastUploaded: lab.clock.date
@@ -77,8 +86,8 @@ struct ICloudCopyTests {
         await backups.setCopiesToICloud(true)
 
         await lab.check(backups)
-        #expect(await backups.status().failure == .notConnected)
-        #expect(await backups.status().iCloud.failure == nil)
+        #expect(await backups.newestStatus().failure == .notConnected)
+        #expect(await backups.newestStatus().iCloud.failure == nil)
         #expect(lab.iCloudNames().count == 1)
 
         for _ in 0..<12 {
@@ -100,8 +109,8 @@ struct ICloudCopyTests {
 
         #expect(await !backups.backUp())
 
-        #expect(await backups.status().failure == nil)
-        #expect(await backups.status().iCloud.failure == problem)
+        #expect(await backups.newestStatus().failure == nil)
+        #expect(await backups.newestStatus().iCloud.failure == problem)
         #expect(try lab.backupNames().count == 1)
 
         // Looking for iCloud Drive costs nothing. After anything else, chidori
@@ -111,7 +120,7 @@ struct ICloudCopyTests {
         #expect(await backups.isBackupDue() == (problem == .unavailable))
         lab.clock.advance(by: 60 * 60)
         await lab.check(backups)
-        #expect(await backups.status().iCloud.failure == nil)
+        #expect(await backups.newestStatus().iCloud.failure == nil)
         #expect(lab.iCloudNames().count == 1)
         #expect(try lab.backupNames().count == 1)
     }
@@ -124,8 +133,8 @@ struct ICloudCopyTests {
 
         #expect(await !backups.backUp())
 
-        #expect(await backups.status().failure == .catalogDamaged)
-        #expect(await backups.status().iCloud.failure == .catalog(.catalogDamaged))
+        #expect(await backups.newestStatus().failure == .catalogDamaged)
+        #expect(await backups.newestStatus().iCloud.failure == .catalog(.catalogDamaged))
         #expect(lab.iCloudNames().isEmpty)
         #expect(try FileManager.default.contentsOfDirectory(atPath: lab.temporaryDirectory.path).isEmpty)
         // It is copied once for both places, also when that fails.
@@ -162,24 +171,24 @@ struct ICloudCopyTests {
         await backups.setCopiesToICloud(true)
         await backups.backUp()
         let uploaded = lab.clock.date
-        #expect(await backups.status().iCloud.lastUploaded == uploaded)
+        #expect(await backups.newestStatus().iCloud.lastUploaded == uploaded)
 
         lab.iCloud.setUpload(.waiting)
-        for _ in 0..<(3 * 24 - 1) {
+        for _ in 0..<(4 * 24 - 1) {
             lab.clock.advance(by: 60 * 60)
             await lab.check(backups)
         }
-        #expect(await !backups.status().iCloud.isOverdue)
+        #expect(await !backups.newestStatus().iCloud.isOverdue)
         lab.clock.advance(by: 60 * 60)
         await lab.check(backups)
 
-        let status = await backups.status().iCloud
+        let status = await backups.newestStatus().iCloud
         #expect(status == ICloudCopyStatus(
             isOn: true, lastCopy: lab.clock.date, upload: .waiting, lastUploaded: uploaded, isOverdue: true
         ))
         // chidori was opened again, and iCloud Drive is off now.
         lab.iCloud.setFailure(.unavailable)
-        let reopened = await lab.makeBackups().status().iCloud
+        let reopened = await lab.makeBackups().newestStatus().iCloud
         #expect(reopened.isOverdue)
         #expect(reopened.lastUploaded == uploaded)
         #expect(reopened.failure == .unavailable)
@@ -192,10 +201,160 @@ struct ICloudCopyTests {
         await backups.setCopiesToICloud(true)
         await backups.backUp()
 
-        #expect(await backups.status().iCloud.upload == .iCloudFull)
-        #expect(await !backups.status().iCloud.isOverdue)
+        #expect(await backups.newestStatus().iCloud.upload == .iCloudFull)
+        #expect(await !backups.newestStatus().iCloud.isOverdue)
         lab.clock.advance(by: BackupLab.day)
-        #expect(await backups.status().iCloud.isOverdue)
+        #expect(await backups.newestStatus().iCloud.isOverdue)
+    }
+
+    /// Five days of copies that never leave the Mac.
+    @Test func theLastUploadedCopyStaysWhileUploadsFail() async throws {
+        let lab = try BackupLab(choosesFolder: false)
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(true)
+        await lab.check(backups)
+        let uploaded = try #require(lab.iCloudNames().first)
+
+        lab.iCloud.setUpload(.failed)
+        for _ in 0..<9 {
+            lab.clock.advance(by: BackupLab.day)
+            await lab.check(backups)
+        }
+        #expect(lab.iCloudNames().contains(uploaded))
+        #expect(lab.iCloudNames().count == 6)
+
+        lab.iCloud.setUpload(.done)
+        await backups.refreshICloudUploads()
+        lab.clock.advance(by: BackupLab.day)
+        await lab.check(backups)
+        #expect(!lab.iCloudNames().contains(uploaded))
+        #expect(lab.iCloudNames().count == 5)
+    }
+
+    /// Today's copy needs a moment for its upload, like every other.
+    @Test func aWeekWithoutChidoriIsNoReasonToWarn() async throws {
+        let lab = try BackupLab(choosesFolder: false)
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(true)
+        await lab.check(backups)
+        lab.clock.advance(by: 7 * BackupLab.day)
+        lab.iCloud.setUpload(.waiting)
+        let reopened = lab.makeBackups()
+
+        await reopened.backUp(onlyWhereDue: true)
+
+        #expect(await !reopened.newestStatus().iCloud.isOverdue)
+    }
+
+    @Test func aStalledICloudDriveHoldsUpNothingAboutTheNAS() async throws {
+        let lab = try BackupLab()
+        let gate = StalledReads()
+        defer { gate.open() }
+        lab.iCloud.setBeforeListing { try gate.block() }
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(true)
+
+        let running = Task { await backups.backUp() }
+        try await gate.waitForBlocked(1)
+
+        #expect(try lab.backupNames().count == 1)
+        #expect(await backups.status().lastBackup == lab.clock.date)
+        gate.open()
+        #expect(await running.value)
+    }
+
+    @Test func turningItOffWhileAskingAboutUploadsKeepsItOff() async throws {
+        let lab = try BackupLab(choosesFolder: false)
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(true)
+        await backups.backUp()
+        let gate = StalledReads()
+        defer { gate.open() }
+        lab.iCloud.setBeforeListing { try gate.block() }
+
+        let asking = Task { await backups.refreshICloudUploads() }
+        try await gate.waitForBlocked(1)
+        await backups.setCopiesToICloud(false)
+        gate.open()
+        await asking.value
+
+        #expect(lab.settings.loadICloudCopies() == ICloudCopyHistory())
+    }
+
+    /// The first copy after turning it on again has a day for its upload.
+    @Test func copiesFromAnEarlierTimeDoNotCount() async throws {
+        let lab = try BackupLab(choosesFolder: false)
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(true)
+        await lab.check(backups)
+        await backups.setCopiesToICloud(false)
+        lab.clock.advance(by: 90 * BackupLab.day)
+        lab.iCloud.setUpload(.waiting)
+
+        await backups.setCopiesToICloud(true)
+        await lab.check(backups)
+
+        #expect(await backups.status().iCloud == ICloudCopyStatus(
+            isOn: true, lastCopy: lab.clock.date, upload: .waiting
+        ))
+    }
+
+    @Test func aClockSetBackDoesNotHideThatUploadsAreMissing() async throws {
+        let lab = try BackupLab(choosesFolder: false)
+        let backups = lab.makeBackups()
+        lab.clock.advance(by: 400 * BackupLab.day)
+        await backups.setCopiesToICloud(true)
+        await lab.check(backups)
+        lab.clock.advance(by: -400 * BackupLab.day)
+        lab.iCloud.setUpload(.waiting)
+        await backups.setCopiesToICloud(false)
+        await backups.setCopiesToICloud(true)
+
+        await lab.check(backups)
+
+        #expect(await backups.status().iCloud.lastUploaded == nil)
+        #expect(await backups.status().iCloud.upload == .waiting)
+    }
+
+    @Test func aCopyIRemovedIsNotCalledUploaded() async throws {
+        let lab = try BackupLab(choosesFolder: false)
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(true)
+        await lab.check(backups)
+        lab.clock.advance(by: BackupLab.day)
+        await lab.check(backups)
+        let newest = try #require(lab.iCloudNames().max())
+
+        try FileManager.default.removeItem(at: lab.iCloudFolder.appendingPathComponent(newest))
+        await backups.refreshICloudUploads()
+
+        #expect(await backups.status().iCloud.upload == nil)
+    }
+
+    @Test func aFullMacIsReportedAsSuch() async throws {
+        let lab = try BackupLab(choosesFolder: false)
+        lab.copier.intercept { throw CatalogBackupError.macFull }
+        let backups = lab.makeBackups()
+        await backups.setCopiesToICloud(true)
+
+        await backups.backUp()
+
+        #expect(await backups.status().iCloud.failure == .macFull)
+    }
+
+    /// Each attempt copies the whole catalog.
+    @Test func aCopyForICloudDoesNotRetryAFullNASTooSoon() async throws {
+        let lab = try BackupLab()
+        lab.files.intercept { call, _ in if call == .write { throw CatalogBackupError.nasFull } }
+        let backups = lab.makeBackups()
+        await backups.backUp()
+        let attempts = lab.files.count(of: .write)
+
+        await backups.setCopiesToICloud(true)
+        await lab.check(backups)
+
+        #expect(lab.iCloudNames().count == 1)
+        #expect(lab.files.count(of: .write) == attempts)
     }
 
     @Test func turningItOffKeepsTheCopiesAndMakesNoMore() async throws {
@@ -209,7 +368,7 @@ struct ICloudCopyTests {
 
         #expect(await !backups.isBackupDue())
         #expect(await !backups.backUp())
-        #expect(await backups.status() == CatalogBackupStatus(folder: nil))
+        #expect(await backups.newestStatus() == CatalogBackupStatus(folder: nil))
         #expect(lab.iCloudNames().count == 1)
 
         await backups.setCopiesToICloud(true)

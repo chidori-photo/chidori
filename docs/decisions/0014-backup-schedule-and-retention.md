@@ -35,9 +35,9 @@ Added on 2026-12-23 with [#239](https://github.com/chidori-photo/chidori/issues/
 - **Why:** a copy outside the home that doesn't depend on the NAS or its own backups. It is small, and iCloud Drive is already there. Photos are never copied; the NAS has its own backups.
 - **Off until it is turned on in Settings.** chidori uses the folder `Chidori Backups` in iCloud Drive and creates it, because iCloud Drive has no share that could be missing.
 - **Never the open catalog.** iCloud could upload a database halfway through a change. The copy is the same checked file on the Mac that is sent to the NAS. It appears in iCloud Drive in one step (`clonefile`), so nothing has to be checked or renamed afterwards.
-- **Each place has its own schedule, retries and errors.** With the NAS away, the copy in iCloud Drive is still made, and a problem with iCloud never fails the backup on the NAS. If both are due, iCloud Drive comes first, because that takes a moment.
-- **Same names, same five newest.** Removed ones stay in "Recently Deleted" of iCloud Drive for a while.
-- **What counts is the upload.** macOS says for each file whether it is uploaded. chidori warns if nothing was uploaded for three days, or within a day after turning it on, and at once if the iCloud storage is full.
+- **Each place has its own schedule, retries and errors.** With the NAS away, the copy in iCloud Drive is still made, and a problem with iCloud never fails the backup on the NAS. If both are due, the NAS comes first, so that a stalled iCloud Drive can't hold it up.
+- **Same names, same five newest.** The newest uploaded copy always stays too, or copies that never leave the Mac would push it out. Removed ones stay in "Recently Deleted" of iCloud Drive for a while.
+- **What counts is the upload.** macOS says for each file whether it is uploaded. chidori warns if a copy has waited for three days, or for one day if none was ever uploaded, and at once if the iCloud storage is full.
 - **No iCloud entitlement.** iCloud Drive is an ordinary folder on the Mac. chidori has no network code for this.
 
 Five versions are five days, or fewer if the folder is chosen again or Back Up Now is used. A catalog that was replaced or damaged by mistake pushes out the last good backup after that, so copy a backup you need to another folder first ([how to restore](../RELEASING.md#restore-a-backup-from-the-nas)).

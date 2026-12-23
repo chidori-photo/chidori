@@ -57,7 +57,13 @@ struct CatalogBackupSettingsView: View {
     private func iCloud(_ status: ICloudCopyStatus) -> some View {
         Toggle("Also copy to iCloud Drive", isOn: Binding(
             get: { status.isOn },
-            set: { isOn in Task { await model.setCopiesBackupsToICloud(isOn) } }
+            set: { isOn in
+                Task {
+                    if let failure = await model.setCopiesBackupsToICloud(isOn) {
+                        AccessibilityNotification.Announcement(failure).post()
+                    }
+                }
+            }
         ))
         .disabled(!model.hasLibrary)
         if status.isOn {

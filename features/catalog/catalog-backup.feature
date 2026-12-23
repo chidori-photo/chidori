@@ -152,13 +152,14 @@ Feature: Catalog backups
     Given copies to iCloud Drive are on
     When iCloud Drive is off, can't be written to, or my iCloud storage is full
     Then I am told so
-    But the backup on the NAS is made as always
+    But the backup on the NAS is made as always, and never waits for iCloud
 
   @domain @services @ui
   Scenario: Copies stay on the Mac without being uploaded
     Given copies to iCloud Drive are on
-    When nothing was uploaded for three days, or within a day after I turned them on
+    When a copy has waited for its upload for three days, or for one day if none was ever uploaded
     Then a message above the photos says so
+    And the last copy that is really in iCloud stays, however many newer ones there are
 
   @services @ui
   Scenario: I turn off copies in iCloud Drive

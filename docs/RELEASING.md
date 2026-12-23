@@ -102,7 +102,7 @@ Do this before you use chidori with a new, empty catalog: each of its backups pu
 
 ### From iCloud Drive
 
-If copies to iCloud Drive are on and the NAS is lost too, use the newest one from the folder `Chidori Backups` in iCloud Drive. On a new Mac, sign in to iCloud and turn on iCloud Drive first.
+If copies to iCloud Drive are on and the NAS is lost too, use the newest one from the folder `Chidori Backups` in iCloud Drive. On a new Mac, first sign in to iCloud, turn on iCloud Drive, and install chidori. Take the app from the backups of the old Mac, or release it again from the code. Its catalog number must be at least the one in the name of the copy.
 
 Follow the steps above, with these differences:
 
@@ -113,7 +113,7 @@ Follow the steps above, with these differences:
   cp ~/Library/"Mobile Documents/com~apple~CloudDocs/Chidori Backups/chidori-20270105T190000Z-catalog-v1.sqlite" Chidori/catalog.sqlite
   ```
 
-- Turn off the copies in chidori's Settings, or copy the file somewhere else, until you are sure that the restored catalog is the right one. Each new copy pushes out an old one there as well.
+- If the Mac is the same as before, turn off the copies in chidori's Settings, or copy the file somewhere else, until you are sure that the restored catalog is the right one. Each new copy pushes out an old one there as well.
 
 ## If chidori is missing from Applications
 

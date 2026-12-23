@@ -90,15 +90,19 @@ extension AppModel {
     }
 
     /// Turns the copies in iCloud Drive on, which makes the first one, or off.
-    func setCopiesBackupsToICloud(_ isOn: Bool) async {
+    /// Returns what VoiceOver says if that failed, or nil for nothing.
+    @discardableResult
+    func setCopiesBackupsToICloud(_ isOn: Bool) async -> String? {
         guard let backups = environment?.catalogBackups else {
-            return
+            return nil
         }
         await backups.setCopiesToICloud(isOn)
         catalogBackupStatus = await backups.status()
-        if isOn {
-            await backUpWhatIsDueAfterTheRunningBackup(backups)
+        guard isOn else {
+            return nil
         }
+        await backUpWhatIsDueAfterTheRunningBackup(backups)
+        return catalogBackupStatus.flatMap(CatalogBackupText.failures)
     }
 
     private func backUpWhatIsDueAfterTheRunningBackup(_ backups: CatalogBackups) async {
@@ -168,10 +172,16 @@ extension AppModel {
         guard let backups = environment?.catalogBackups else {
             return
         }
-        let status = await backups.status()
-        // Assigning an equal value would still update the views.
-        if status != catalogBackupStatus {
-            catalogBackupStatus = status
+        // Shown before asking about iCloud, where the answer can take a while.
+        await show(backups.status())
+        await backups.refreshICloudUploads()
+        await show(backups.status())
+
+        func show(_ status: CatalogBackupStatus) {
+            // Assigning an equal value would still update the views.
+            if status != catalogBackupStatus {
+                catalogBackupStatus = status
+            }
         }
     }
 }

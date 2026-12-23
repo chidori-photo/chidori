@@ -640,10 +640,11 @@ func settingsOfferICloudDriveAndSayWhenItIsOff() async throws {
     #expect(window.spokenNames(.checkBox) == ["Also copy to iCloud Drive"])
 
     app.iCloud.isSignedIn = false
-    await model.setCopiesBackupsToICloud(true)
+    let failure = await model.setCopiesBackupsToICloud(true)
 
     let reason = "The catalog couldn't be copied to iCloud Drive. iCloud Drive is off on this Mac. Turn it on in System Settings, or turn off the copies in chidori's Settings."
     try #require(model.catalogBackupNotice == reason)
+    #expect(failure == reason)
     await waitUntil { window.spokenNames(.staticText).contains(reason) }
     #expect(app.backupCount() == 1)
     #expect(await model.backUpCatalogNow() == reason)
@@ -678,7 +679,8 @@ func settingsOfferICloudDriveAndSayWhenItIsOff() async throws {
     let history = ICloudCopyHistory(
         turnedOn: Date(timeIntervalSince1970: 1_700_000_000),
         lastCopy: Date(timeIntervalSince1970: 1_800_000_000),
-        lastUploaded: Date(timeIntervalSince1970: 1_790_000_000)
+        lastUploaded: Date(timeIntervalSince1970: 1_790_000_000),
+        waitingSince: Date(timeIntervalSince1970: 1_795_000_000)
     )
 
     store.saveICloudCopies(history)

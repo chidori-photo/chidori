@@ -13,10 +13,16 @@ public struct ICloudCopyHistory: Equatable, Sendable {
     /// When the newest copy was made that macOS has uploaded.
     public var lastUploaded: Date?
 
-    public init(turnedOn: Date? = nil, lastCopy: Date? = nil, lastUploaded: Date? = nil) {
+    /// When the oldest copy was made that is waiting for its upload.
+    public var waitingSince: Date?
+
+    public init(
+        turnedOn: Date? = nil, lastCopy: Date? = nil, lastUploaded: Date? = nil, waitingSince: Date? = nil
+    ) {
         self.turnedOn = turnedOn
         self.lastCopy = lastCopy
         self.lastUploaded = lastUploaded
+        self.waitingSince = waitingSince
     }
 
     public var isOn: Bool { turnedOn != nil }
@@ -26,9 +32,38 @@ public struct ICloudCopyHistory: Equatable, Sendable {
         isOn && CatalogBackupHistory(lastBackup: lastCopy).isDue(at: now)
     }
 
-    /// Whether nothing has been uploaded for so long that the user should know. A
-    /// copy that never leaves the Mac protects from nothing.
+    /// Notes that there is a new copy.
+    public mutating func add(copyFrom time: Date) {
+        lastCopy = time
+        waitingSince = waitingSince ?? time
+    }
+
+    /// Notes what macOS has uploaded so far. Copies from before this was turned on
+    /// don't count.
+    public mutating func update(uploaded: [Date], waiting: [Date]) {
+        // The times in file names are whole seconds.
+        guard let start = turnedOn?.timeIntervalSince1970.rounded(.down),
+              let newest = uploaded.filter({ $0.timeIntervalSince1970 >= start }).max() else {
+            return
+        }
+        lastUploaded = newest
+        waitingSince = waiting.filter { $0 > newest }.min()
+    }
+
+    /// Whether there have been no copies, or one has waited for its upload, for so
+    /// long that the user should know: for three days, or for one day if none has
+    /// ever been uploaded. A copy that never leaves the Mac protects from nothing.
+    ///
+    /// The age of the last uploaded copy alone says little: after a week without
+    /// chidori, today's copy needs a moment as well.
     public func isOverdue(at now: Date) -> Bool {
-        isOn && CatalogBackupHistory(lastBackup: lastUploaded, folderChosen: turnedOn).isOverdue(at: now)
+        guard isOn else {
+            return false
+        }
+        let upload = lastUploaded == nil
+            ? CatalogBackupHistory(folderChosen: waitingSince)
+            : CatalogBackupHistory(lastBackup: waitingSince)
+        return CatalogBackupHistory(lastBackup: lastCopy, folderChosen: turnedOn).isOverdue(at: now)
+            || upload.isOverdue(at: now)
     }
 }
