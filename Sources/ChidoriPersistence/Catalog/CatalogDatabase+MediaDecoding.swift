@@ -10,7 +10,8 @@ extension CatalogDatabase {
         id, folder_id, kind, display_name, canonical_name,
         capture_date, width, height,
         orientation, duration_ms, codec, file_size, modified_at,
-        date_added, quick_hash, is_missing, is_provisional, color_label, other_name
+        date_added, quick_hash, is_missing, is_provisional, color_label, other_name,
+        EXISTS (SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id) AS has_keywords
         """
 
     /// Decodes an item whose folder isn't known yet. It reads each folder only
@@ -158,6 +159,7 @@ extension CatalogDatabase {
                 isMissing: isMissingRaw == 1,
                 isProvisional: isProvisionalRaw == 1,
                 colorLabel: colorLabel,
+                hasKeywords: row["has_keywords"],
                 otherName: row["other_name"]
             )
         } catch {

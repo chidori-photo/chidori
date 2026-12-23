@@ -73,6 +73,14 @@ Feature: Loupe view
       When I press G, E, Z or an arrow key
       Then it goes into the text, and the view stays
 
+    @ui
+    Scenario: Where the keyboard is
+      Given a photo is shown large
+      Then a frame around it shows that the keys act on it
+      And the frame covers nothing of the photo, also at 100%
+      When I click into a text field, or bring another window to the front
+      Then the frame is gone, and the photo doesn't move
+
   Rule: I see the photo at once, and sharp as soon as possible
 
     @ui
@@ -106,6 +114,12 @@ Feature: Loupe view
         | action               |
         | press Space or Z     |
         | click the photo      |
+
+    @ui
+    Scenario: Holding Space
+      Given a photo is shown as large as the view
+      When I hold Space down
+      Then it goes to 100% and stays there
 
     @domain @ui
     Scenario: Enlarging small photos
@@ -144,6 +158,14 @@ Feature: Loupe view
       Given a photo took too long
       When I choose Try Again
       Then I see it sharp
+
+    @ui
+    Scenario: Zooming needs the photo
+      Given a photo couldn't be loaded
+      When I look at its thumbnail in Loupe view
+      Then I can't zoom, and the button and the pointer say so
+      When I choose Try Again and see it sharp, or go to the next photo
+      Then I can zoom again
 
     @ui
     Scenario: A video

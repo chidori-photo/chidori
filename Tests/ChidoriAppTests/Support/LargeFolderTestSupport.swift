@@ -242,7 +242,8 @@ final class SmallGrid {
     init(model: AppModel, layout: ThumbnailGridViewLayout = .grid) {
         self.model = model
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: layout == .grid ? 300 : 198),
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: layout == .grid
+                ? 300 : ThumbnailGridMetrics.filmstripHeight(scrollerStyle: .overlay)),
             styleMask: .borderless,
             backing: .buffered,
             defer: true
@@ -251,7 +252,8 @@ final class SmallGrid {
         let flowLayout = NSCollectionViewFlowLayout()
         flowLayout.itemSize = NSSize(width: 168, height: 198)
         if layout == .filmstrip {
-            flowLayout.itemSize = NSSize(width: 160, height: 190)
+            flowLayout.itemSize = ThumbnailGridMetrics.cellSize(
+                layout: .filmstrip, requested: ThumbnailGridMetrics.filmstripSide)
             flowLayout.scrollDirection = .horizontal
         }
         collectionView.collectionViewLayout = flowLayout

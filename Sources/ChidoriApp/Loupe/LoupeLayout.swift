@@ -8,6 +8,14 @@ import ChidoriServices
 /// the thumbnail already has the size and place of the sharp photo, and nothing jumps
 /// when that arrives.
 enum LoupeLayout {
+    /// The room around the photo for the frame that shows the keyboard focus.
+    static let frameWidth: CGFloat = 2
+
+    /// What is left of the space for the photo.
+    static func photoArea(in space: CGSize) -> CGSize {
+        CGSize(width: max(0, space.width - 2 * frameWidth), height: max(0, space.height - 2 * frameWidth))
+    }
+
     /// The size of the whole photo when upright. The catalog has it as stored in the file.
     static func fullSize(of item: MediaItem) -> PixelSize? {
         switch item.metadata {

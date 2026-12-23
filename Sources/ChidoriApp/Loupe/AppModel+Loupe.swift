@@ -8,6 +8,8 @@ struct LoupeState: Equatable {
     /// Whether one pixel of the photo is one pixel of the display. Otherwise the whole
     /// photo fits into the view. It stays on the way to the next photo, as in Lightroom.
     var isZoomed = false
+    /// The photo that couldn't be loaded last, so that only its thumbnail is there.
+    var failedItem: MediaItem?
 }
 
 /// Loupe view: the active photo, large, in place of the grid.
@@ -41,9 +43,19 @@ extension AppModel {
         }
     }
 
-    /// Only photos have more pixels to show. A video plays in another app.
+    /// Only photos have more pixels to show, and only once they could be loaded. A video
+    /// plays in another app.
     var canZoomLoupe: Bool {
-        loupe != nil && selectedItem.map { $0.kind == .photo && !$0.isMissing } == true
+        guard let loupe, let item = selectedItem, item.kind == .photo, !item.isMissing else {
+            return false
+        }
+        return loupe.failedItem.map { $0.id == item.id && $0.isSameFile(as: item) } != true
+    }
+
+    /// Whether the photo shown is at 100%. The zoom stays on the way through photos that
+    /// have none, such as videos.
+    var isLoupeZoomed: Bool {
+        loupe?.isZoomed == true && canZoomLoupe
     }
 
     func toggleLoupeZoom() {
@@ -79,7 +91,8 @@ extension AppModel {
 
     /// Handles the keys that the views with photos share and that can't be shown in a
     /// menu, because the item there already has another key: Space and Return beside E,
-    /// and Escape beside G. The menu has the arrow keys too, but asks these views.
+    /// Escape beside G, and = and - beside the same with ⌘. The menu has the arrow keys
+    /// too, but asks these views.
     ///
     /// - Returns: Whether the key was one of them.
     func performPhotoKey(_ event: NSEvent) -> Bool {
@@ -94,6 +107,11 @@ extension AppModel {
             }
         case (.carriageReturn, _), (.enter, _):
             openLoupe()
+        // The thumbnails of the grid, which can't be seen in Loupe view.
+        case (_, "=") where loupe == nil:
+            stepThumbnailSize(1)
+        case (_, "-") where loupe == nil:
+            stepThumbnailSize(-1)
         case (_, "\u{1b}") where loupe != nil:
             closeLoupe()
         case (.leftArrow, _) where loupe != nil:
