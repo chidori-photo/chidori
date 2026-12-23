@@ -39,6 +39,10 @@ extension ThumbnailGridView {
         /// How wide the photos' area was when the last scroll anchor was noted or
         /// applied. With another width, the photos are in other rows.
         private var anchoredWidth: CGFloat = 0
+        /// Where the noted photo was found last.
+        private var lastNotedIndex: Int?
+        /// The width of the rows that the model knows about, or soon will.
+        private var notedRowWidth: Double = 0
         /// A new view has no size yet and can't scroll to the selection.
         private var revealsSelectionOnceSized = false
         /// The grid has just taken the place of Loupe view.
@@ -105,14 +109,8 @@ extension ThumbnailGridView {
             guard let collectionView else {
                 return
             }
-            if sideChanged,
-               let flowLayout = collectionView.collectionViewLayout as? NSCollectionViewFlowLayout {
-                let cellSize = ThumbnailGridMetrics.cellSize(
-                    layout: layout,
-                    requested: thumbnailSize
-                )
-                flowLayout.itemSize = NSSize(width: cellSize.width, height: cellSize.height)
-                flowLayout.invalidateLayout()
+            if sideChanged {
+                (collectionView.collectionViewLayout as? ThumbnailGridLayout)?.requestedSide = newSide
             }
             collectionView.setAccessibilityLabel(accessibilityLabel)
             if let scrollRestore {
@@ -147,14 +145,14 @@ extension ThumbnailGridView {
                 noteScrollAnchor()
                 return
             }
+            if sideChanged {
+                scrollToNotedPhoto()
+            }
             show(selection)
             if activeItemChanged, !hasPendingRestore, selectedIndexPath != nil {
                 revealSelection(in: collectionView)
             }
             attemptPendingScrollRestore()
-            if sideChanged {
-                noteScrollAnchor()
-            }
             var missingIDs: [Int64] = []
             for indexPath in collectionView.indexPathsForVisibleItems() {
                 guard indexPath.item < itemIDs.count,
@@ -252,7 +250,7 @@ extension ThumbnailGridView {
         ///
         /// The noted photo stays the same until the user scrolls. So hiding the
         /// sidebar and showing it again ends where it began, and scrolling while it
-        /// slides isn't undone by its next step.
+        /// slides isn't undone by its next step. The same goes for the size slider.
         private func keepPhotosInView() {
             guard layout == .grid, !hasPendingScrollRestore, let scrollView, let collectionView else {
                 return
@@ -266,8 +264,7 @@ extension ThumbnailGridView {
             // changes the width once more and comes back here.
             anchoredWidth = width
             // The first width of a new view moves nothing.
-            guard !isFirstWidth, let anchor = model.browserScrollAnchors[layout],
-                  let index = itemIDs.firstIndex(of: anchor.itemID) else {
+            guard !isFirstWidth else {
                 return
             }
             // What AppKit scrolls on the way isn't the user's doing.
@@ -275,8 +272,52 @@ extension ThumbnailGridView {
             // Its layout goes by its own width, which AppKit changes only later.
             collectionView.setFrameSize(NSSize(width: width, height: collectionView.frame.height))
             collectionView.collectionViewLayout?.invalidateLayout()
-            _ = scroll(to: anchor, ofItem: index, in: collectionView, scrollView)
+            scrollToNotedPhoto()
             isApplyingScrollRestore = false
+        }
+
+        /// Puts the last noted photo back where it was, after all cells got another
+        /// size or place.
+        private func scrollToNotedPhoto() {
+            guard layout == .grid, !hasPendingScrollRestore, let scrollView, let collectionView,
+                  let anchor = model.browserScrollAnchors[layout],
+                  let index = notedIndex(of: anchor.itemID) else {
+                return
+            }
+            isApplyingScrollRestore = true
+            collectionView.layoutSubtreeIfNeeded()
+            let path = IndexPath(item: index, section: 0)
+            // The noted photo was at least half in view. In a smaller cell, the same
+            // distance could put it out of view.
+            let half = collectionView.layoutAttributesForItem(at: path).map { Double($0.frame.height) / 2 }
+            let place = BrowserScrollAnchor(
+                itemID: anchor.itemID, itemCanonicalKey: anchor.itemCanonicalKey,
+                offsetX: anchor.offsetX, offsetY: max(anchor.offsetY, -(half ?? 0)))
+            _ = scroll(to: place, ofItem: index, in: collectionView, scrollView)
+            isApplyingScrollRestore = false
+        }
+
+        /// Tells the model how wide the rows are, which decides about the sizes to
+        /// choose from. Later, because SwiftUI may be updating its views now.
+        func noteRowWidth(_ width: Double) {
+            guard width > 0, width != notedRowWidth else {
+                return
+            }
+            notedRowWidth = width
+            let model = self.model
+            Task { @MainActor in
+                model.gridWidth = width
+            }
+        }
+
+        /// Looks through all photos only once for each noted one, and not again at
+        /// every step while the window is resized.
+        private func notedIndex(of itemID: Int64) -> Int? {
+            if let lastNotedIndex, lastNotedIndex < itemIDs.count, itemIDs[lastNotedIndex] == itemID {
+                return lastNotedIndex
+            }
+            lastNotedIndex = itemIDs.firstIndex(of: itemID)
+            return lastNotedIndex
         }
 
         @objc private func scrollViewFrameDidChange(_ notification: Notification) {

@@ -50,6 +50,38 @@ extension WindowTests {
         }
     }
 
+    /// The thumbnails grow with the width, and so does the height of a row, up to 287
+    /// points. These widths include the largest rows and those just before another
+    /// column fits.
+    @Test func aFullRowStaysAtEveryWidthOfALowWindow() async throws {
+        let app = await HostedApp(manyMessages())
+        defer { app.close() }
+        var highest: CGFloat = 0
+        func check(_ width: Double, _ sidebar: String) async throws {
+            await app.resize(to: NSSize(width: width, height: HostedApp.smallest.height))
+            #expect(try app.gridFrame().maxX == width)
+            let cell = try app.cellFrame(ofItem: 0)
+            let area = try app.uncoveredGridFrame()
+            highest = max(highest, cell.height)
+            #expect(try app.showsFullRow(), "\(cell.height) in \(area.height) points, \(width) wide, \(sidebar) sidebar")
+            // Also not under the edge of the toolbar, which is a little higher than
+            // its glass.
+            let grid = try app.grid()
+            let uncovered = ThumbnailGridView.Coordinator.uncoveredRect(of: try #require(grid.enclosingScrollView))
+            #expect(uncovered.maxY >= grid.convert(cell, from: nil).maxY, "\(width) wide, \(sidebar) sidebar")
+            // The messages still have room for more than one of them.
+            #expect(try #require(app.messageArea).frame.height > 100)
+        }
+        for width in [720.0, 740, 760, 780, 800, 819, 820, 960, 980, 1_180] {
+            try await check(width, "with")
+        }
+        try await app.toggleSidebar(photosStartAt: 0)
+        for width in [720.0, 740, 760] {
+            try await check(width, "without")
+        }
+        #expect(highest == 287, "the highest row was among them")
+    }
+
     @Test func aFullRowStaysHoweverManyMessagesThereAre() async throws {
         let app = await HostedApp(manyMessages())
         defer { app.close() }
@@ -101,6 +133,10 @@ extension WindowTests {
         // In a higher window, there is room for all, and the photos get the rest.
         await app.resize(to: NSSize(width: 720, height: 1_200))
         #expect(area.contentView.bounds.height == area.documentView?.frame.height)
+
+        // In between, the photos keep more than half of the height.
+        await app.resize(to: NSSize(width: 720, height: 640))
+        #expect(area.frame.height <= 256, "40 percent")
     }
 
     /// As when the NAS is having a bad day.

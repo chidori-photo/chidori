@@ -52,8 +52,6 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private var configuredItem: MediaItem?
     private var configuredState: ThumbnailState?
     private var configuredSide: Double?
-    private var thumbnailWidthConstraint: NSLayoutConstraint?
-    private var thumbnailHeightConstraint: NSLayoutConstraint?
     private var nameHeightConstraint: NSLayoutConstraint?
     private var captionHeightConstraint: NSLayoutConstraint?
     /// What the line below the photo says.
@@ -136,19 +134,17 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         root.addSubview(thumbnailView)
         root.addSubview(nameLabel)
         root.addSubview(stateLabel)
+        // The thumbnail grows and shrinks with the cell, so nothing else has to know
+        // its size while the window is resized. Almost required: a new cell has no
+        // width yet, but the size of the picture in it must not count.
         let widthConstraint = thumbnailView.widthAnchor.constraint(
-            equalToConstant: ThumbnailGridMetrics.filmstripSide
-        )
-        let heightConstraint = thumbnailView.heightAnchor.constraint(
-            equalToConstant: ThumbnailGridMetrics.filmstripSide
-        )
+            equalTo: root.widthAnchor, constant: -2 * ThumbnailGridMetrics.margin)
+        widthConstraint.priority = NSLayoutConstraint.Priority(999)
         // Fixed heights, because some scripts and emoji make a line taller.
         let nameHeight = nameLabel.heightAnchor.constraint(
             equalToConstant: ThumbnailGridMetrics.nameHeight)
         let captionHeight = stateLabel.heightAnchor.constraint(
             equalToConstant: ThumbnailGridMetrics.captionHeight)
-        thumbnailWidthConstraint = widthConstraint
-        thumbnailHeightConstraint = heightConstraint
         nameHeightConstraint = nameHeight
         captionHeightConstraint = captionHeight
         NSLayoutConstraint.activate([
@@ -156,7 +152,7 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
                 equalTo: root.topAnchor, constant: ThumbnailGridMetrics.margin),
             thumbnailView.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             widthConstraint,
-            heightConstraint,
+            thumbnailView.heightAnchor.constraint(equalTo: thumbnailView.widthAnchor),
             nameLabel.topAnchor.constraint(
                 equalTo: thumbnailView.bottomAnchor, constant: ThumbnailGridMetrics.margin),
             nameLabel.leadingAnchor.constraint(equalTo: thumbnailView.leadingAnchor),
@@ -180,15 +176,13 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         ThumbnailGridMetrics.showsName(side: configuredSide ?? ThumbnailGridMetrics.filmstripSide)
     }
 
-    /// Gives the thumbnail this size. In the filmstrip's size, the line with label
-    /// and state takes the place of the name.
+    /// Remembers the size, which comes from the cell's width. In the filmstrip's
+    /// size, the line with label and state takes the place of the name.
     private func use(side: Double) {
         guard configuredSide != side else {
             return
         }
         configuredSide = side
-        thumbnailWidthConstraint?.constant = CGFloat(side)
-        thumbnailHeightConstraint?.constant = CGFloat(side)
         nameLabel.isHidden = !showsName
         nameHeightConstraint?.constant = showsName ? ThumbnailGridMetrics.nameHeight : 0
         captionHeightConstraint?.constant = showsName

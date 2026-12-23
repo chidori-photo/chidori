@@ -58,18 +58,28 @@ struct GridMenuItems: View {
             FolderSortMenuItems(model: model)
         }
         .disabled(model.openContents == nil)
+        ThumbnailSizeMenuItems(model: model)
+        Divider()
+    }
+}
+
+/// A view of its own, because these two follow the width of the grid: SwiftUI then
+/// updates nothing else of the menu while the window is resized.
+private struct ThumbnailSizeMenuItems: View {
+    let model: AppModel
+
+    var body: some View {
         Button("Larger Thumbnails") {
             model.stepThumbnailSize(1)
         }
         // The key with the plus sign, without Shift. With "+", macOS would only
         // react to Shift as well. `performPhotoKey` has the same keys without ⌘.
         .keyboardShortcut("=", modifiers: .command)
-        .disabled(model.loupe != nil || !model.canStepThumbnailSize(1))
+        .disabled(!model.canStepThumbnailSize(1))
         Button("Smaller Thumbnails") {
             model.stepThumbnailSize(-1)
         }
         .keyboardShortcut("-", modifiers: .command)
-        .disabled(model.loupe != nil || !model.canStepThumbnailSize(-1))
-        Divider()
+        .disabled(!model.canStepThumbnailSize(-1))
     }
 }

@@ -71,27 +71,29 @@ struct ThumbnailGridView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let flowLayout = NSCollectionViewFlowLayout()
-        let initialCellSize = ThumbnailGridMetrics.cellSize(
-            layout: layout,
-            requested: thumbnailSize
-        )
-        flowLayout.itemSize = NSSize(
-            width: initialCellSize.width,
-            height: initialCellSize.height
-        )
-        flowLayout.minimumInteritemSpacing = 12
-        flowLayout.minimumLineSpacing = 12
-        let inset = ThumbnailGridMetrics.gridInset
-        flowLayout.sectionInset = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
-        if layout == .filmstrip {
+        let collectionLayout: NSCollectionViewLayout
+        switch layout {
+        case .grid:
+            let gridLayout = ThumbnailGridLayout()
+            gridLayout.requestedSide = ThumbnailGridMetrics.clampedSide(thumbnailSize)
+            gridLayout.onRowWidth = { [weak coordinator = context.coordinator] width in
+                coordinator?.noteRowWidth(width)
+            }
+            collectionLayout = gridLayout
+        case .filmstrip:
+            let flowLayout = NSCollectionViewFlowLayout()
+            flowLayout.itemSize = ThumbnailGridMetrics.cellSize(
+                layout: layout, requested: thumbnailSize)
+            flowLayout.minimumInteritemSpacing = ThumbnailGridMetrics.gap
+            flowLayout.minimumLineSpacing = ThumbnailGridMetrics.gap
             flowLayout.scrollDirection = .horizontal
             // `filmstripHeight` counts with these 4 points above and below.
             flowLayout.sectionInset = NSEdgeInsets(top: 4, left: 16, bottom: 4, right: 16)
+            collectionLayout = flowLayout
         }
 
         let collectionView = ThumbnailCollectionView()
-        collectionView.collectionViewLayout = flowLayout
+        collectionView.collectionViewLayout = collectionLayout
         // Without this it wouldn't take the keyboard focus. The coordinator does the
         // selecting.
         collectionView.isSelectable = true

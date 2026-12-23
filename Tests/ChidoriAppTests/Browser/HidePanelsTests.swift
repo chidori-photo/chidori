@@ -247,17 +247,17 @@ extension WindowTests {
     @Test func plusAndMinusChangeTheThumbnailsWithoutCommand() async throws {
         let app = try await openApp()
         defer { app.close() }
-        let size = app.model.thumbnailSize
+        let size = app.model.gridRow.side
         app.window.makeFirstResponder(try app.grid())
         try await app.type("=")
-        let larger = app.model.thumbnailSize
+        let larger = app.model.gridRow.side
         #expect(larger > size)
         app.window.makeFirstResponder(app.filmstrip)
         try await app.type("-")
-        #expect(app.model.thumbnailSize == size)
+        #expect(app.model.gridRow.side == size)
         try await app.type("-")
-        #expect(app.model.thumbnailSize < size)
-        app.model.setThumbnailSize(size)
+        #expect(app.model.gridRow.side < size)
+        app.model.thumbnailSize = size
 
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
         app.window.contentView?.addSubview(field)

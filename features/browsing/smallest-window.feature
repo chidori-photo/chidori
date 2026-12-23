@@ -9,6 +9,7 @@ Feature: Browse photos in a small window
     Then I see at least one full row of thumbnails
     And I still do while one or many messages tell me about problems
     And I still do when the folder is stale or couldn't be read this time
+    And I still do with many messages in a wider window that is as low, with or without the sidebar
 
   @ui
   Scenario: The filmstrip makes room for the photos in a short window

@@ -534,6 +534,8 @@ private func shortcutsInMenu(_ items: some View) -> [KeyboardShortcut] {
 @MainActor
 @Test func theKeysWithPlusAndMinusChangeTheThumbnailSize() throws {
     let model = PreviewFixtures.makeModel()
+    // As beside the sidebar of a window with 1440 points.
+    model.gridWidth = 1_180
     let menu = NSHostingMenu(rootView: GridMenuItems(model: model))
     menu.update()
     func press(_ key: String, _ code: UInt16) throws -> Bool {

@@ -12,9 +12,12 @@ struct LibraryMessages: View {
     /// The photos keep the rest of the window.
     var maxHeight: CGFloat = .infinity
 
-    /// How much of the height beside the sidebar messages may take. In the smallest
-    /// window, it leaves a full row of thumbnails.
-    static let maxShare: CGFloat = 0.4
+    /// How much of the height beside the sidebar the messages may take: 40 percent, or
+    /// less in a low window, so that a full row of thumbnails stays in view. The area
+    /// itself needs two more points, one above and one for the line below.
+    static func maxHeight(in height: CGFloat) -> CGFloat {
+        max(0, min(height * 0.4, height - ThumbnailGridMetrics.fullRowHeight - 2))
+    }
 
     /// The message whose button has the keyboard focus. `Subview` is what
     /// `Group(subviews:)` makes of a view.

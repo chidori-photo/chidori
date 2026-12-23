@@ -6,35 +6,15 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-@MainActor
-@Test func thumbnailSizeDefaultsAndClampsToSliderRange() {
-    let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
-    #expect(model.thumbnailSize == ThumbnailGridMetrics.defaultSide)
-    #expect(model.thumbnailSize == 160)
+// The steps from one size to the next are tested in ThumbnailRowTests.
 
-    model.setThumbnailSize(50)
-    #expect(model.thumbnailSize == 96)
-    model.setThumbnailSize(500)
-    #expect(model.thumbnailSize == 320)
-    model.setThumbnailSize(224)
-    #expect(model.thumbnailSize == 224)
-}
-
-/// View > Larger Thumbnails and Smaller Thumbnails.
 @MainActor
-@Test func theViewMenuChangesTheThumbnailSizeWithinTheSlidersRange() {
+@Test func theThumbnailsHaveAMediumSizeAtFirst() {
     let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
-    model.stepThumbnailSize(1)
-    #expect(model.thumbnailSize == 192)
-    model.stepThumbnailSize(-1)
     #expect(model.thumbnailSize == 160)
-    for (step, end) in [(1, ThumbnailGridMetrics.maximumSide), (-1, ThumbnailGridMetrics.minimumSide)] {
-        while model.canStepThumbnailSize(step) {
-            model.stepThumbnailSize(step)
-        }
-        #expect(model.thumbnailSize == end)
-        #expect(model.canStepThumbnailSize(-step))
-    }
+    // Before there is a grid, there is nothing to choose.
+    #expect(!model.canStepThumbnailSize(1))
+    #expect(!model.canStepThumbnailSize(-1))
 }
 
 @Test func thumbnailGridMetricsMapSliderSideToGridAndFilmstripCells() {
