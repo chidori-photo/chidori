@@ -288,7 +288,7 @@ private let contentOfRelease6 = """
         }
         #expect(item["is_missing"] == 1)
         #expect(item["file_size"] == (row["replaced_size"] as Int64))
-        #expect(item["quick_hash"] == (row["replaced_hash"] as Data))
+        #expect(item["quick_hash"] as Data? == row["replaced_hash"] as Data?)
         #expect(item["modified_at"] == 1000)
         #expect(item["capture_date"] == (row["kind"] == "unsupported" ? nil : 100))
         for column in ["other_name", "width", "height", "orientation", "duration_ms", "codec"] {
