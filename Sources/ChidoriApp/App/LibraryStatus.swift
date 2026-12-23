@@ -52,8 +52,12 @@ struct LibraryStatus: Equatable {
         let coverageText = LibrarySummaryText.coverageText(coverage)
         if isIndexing {
             // There is no progress in the first moment.
-            text = progress.map(LibrarySummaryText.progressText) ?? "Starting to index"
-            controls = [.pause]
+            let progressText = progress.map(LibrarySummaryText.progressText) ?? "Starting to index"
+            // A check of all folders waits until the job is done.
+            text = canStopRescan
+                ? "\(progressText). Checking for changes continues afterwards."
+                : progressText
+            controls = [.pause] + (canStopRescan ? [.stopRescan] : [])
             more = []
         } else if volume == .unavailable {
             text = switch job?.status {

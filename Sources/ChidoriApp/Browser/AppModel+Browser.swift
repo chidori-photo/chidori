@@ -146,6 +146,9 @@ extension AppModel {
     ) async -> LibraryWorkspaceLoader.SavedFolderMatch {
         loadGeneration += 1
         let generation = loadGeneration
+        // A load that this one replaces may not have shown its part yet.
+        pendingRefresh.formUnion(refresh)
+        let refresh = pendingRefresh
         // Labels set until now are in the catalog, so this load reads them.
         if runningPageReads == 0 {
             itemsLabeledDuringLoad.removeAll()
@@ -204,6 +207,7 @@ extension AppModel {
                     rescanError = nil
                 }
             }
+            pendingRefresh = []
             currentSnapshot = workspace.snapshot
             libraryState = workspace.snapshot.rootFolder == nil
                 ? .noRootFolder

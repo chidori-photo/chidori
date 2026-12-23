@@ -4,125 +4,165 @@ import ChidoriServices
 
 /// Folder rescans for external changes.
 extension AppModel {
-    /// Rescans every currently indexed folder with the requested policy, after
-    /// looking for missing folders that came back and rescanning stale ones.
+    /// Checks every indexed folder for changes, after looking for missing folders
+    /// that came back (`CatalogIndexer.rescanScheduledFolders`).
     ///
-    /// Scheduled rescans may hash files and reconcile renames; folder-open
-    /// rescans never hash. Rescan work runs through the actor service, off the
-    /// main actor, and the browser refreshes afterward so additions, renames
-    /// and missing items appear without reopening the folder.
+    /// It hashes files and follows renames, off the main actor. The browser then
+    /// shows what it found, without reopening the folder. After that, new folders
+    /// inside chosen ones are indexed, without waiting for it. A queued or paused
+    /// index job doesn't keep folders from being checked, only a running one.
     ///
-    /// Then new folders inside chosen ones are indexed, without waiting for
-    /// that. A queued or paused index job doesn't keep folders from being
-    /// checked, only one that is running.
+    /// Returns once the check has ended, however often it had to make way
+    /// (`checkIndexedFolders`). Returns false if it should be tried again soon,
+    /// because it couldn't start or lost the volume.
     @discardableResult
-    func rescanIndexedFolders(policy: RescanPolicy) async -> Bool {
-        guard !isRescanning,
-              !isIndexing,
-              !isChoosingIndexFolders,
-              !isAddingRootFolder,
+    func rescanIndexedFolders() async -> Bool {
+        guard !isCheckingFolders,
+              !isBusyWithIndexing,
               let environment,
               let snapshot = currentSnapshot,
               snapshot.rootFolder != nil,
               snapshot.volumeStatus?.availability != .unavailable else {
             return false
         }
-        if policy == .scheduled {
-            return await runScheduledRescan(using: environment)
+        isCheckingFolders = true
+        rescanError = nil
+        // A task of its own, so that Stop can cancel it whoever started it.
+        // `Task` would start it a moment later, when something else may run already.
+        // `Task.immediate` starts it now and returns at its first real `await`.
+        let check = Task.immediate {
+            let hasEnded = await checkIndexedFolders(using: environment)
+            isCheckingFolders = false
+            folderCheckTask = nil
+            if !Task.isCancelled {
+                await indexNewChosenFolders(using: environment)
+            }
+            return hasEnded
         }
-        return await runFolderOpenIndexedRescan(using: environment, policy: policy)
+        folderCheckTask = check
+        return await withTaskCancellationHandler {
+            await check.value
+        } onCancel: {
+            check.cancel()
+        }
     }
 
-    /// Runs one scheduled pass in a task of its own, so that Stop, a folder
-    /// open, or starting an index job can cancel it and wait for it to finish.
-    private func runScheduledRescan(using environment: AppEnvironment) async -> Bool {
+    /// Runs one check to its end. Whenever it had to make way for the user's
+    /// work, it goes on by itself with the folders it didn't reach.
+    ///
+    /// Two things can cancel it, and they must not be mixed up: `makeWay` cancels
+    /// only the rescan that is running, `scheduledRescanTask`. Stop and quitting
+    /// cancel the whole check, `folderCheckTask`, which runs this function.
+    private func checkIndexedFolders(using environment: AppEnvironment) async -> Bool {
+        var rescan = ScheduledRescan()
+        repeat {
+            do {
+                try await runScheduledRescan(&rescan, using: environment)
+                break
+            } catch is CancellationError {
+                // It made way or was stopped, which `waitToContinue` tells apart.
+            } catch {
+                let mapped = mapRescanError(error)
+                await loadLibrary(using: environment, refreshing: .everything)
+                rescanError = mapped
+                return !mapped.isVolumeAvailabilityError
+            }
+        } while await waitToContinue(&rescan, using: environment)
+        await showChanges(rescan.takeChanges(), using: environment)
+        return true
+    }
+
+    /// Runs `rescan`, or what is left of it, in a task that `makeWay` can cancel.
+    private func runScheduledRescan(
+        _ rescan: inout ScheduledRescan,
+        using environment: AppEnvironment
+    ) async throws {
         isRescanning = true
         isScheduledRescanning = true
-        rescanError = nil
-        let task = Task { @MainActor [weak self] () -> Bool in
-            guard let self else {
-                return false
-            }
-            var failedForVolume = false
+        // A task can't change a local variable of its creator, so it works on a
+        // copy and returns it.
+        let task = Task { [rescan] in
+            var rescan = rescan
+            var failure: (any Error)?
             do {
-                try await environment.indexer.rescanScheduledFolders()
-                await self.loadLibrary(using: environment, refreshing: .everything)
-            } catch is CancellationError {
-                await self.loadLibrary(using: environment, refreshing: .everything)
+                try await environment.indexer.rescanScheduledFolders(&rescan)
             } catch {
-                let mapped = self.mapRescanError(error)
-                failedForVolume = mapped.isVolumeAvailabilityError
-                await self.loadLibrary(using: environment, refreshing: .everything)
-                self.rescanError = mapped
+                failure = error
             }
-            self.scheduledRescanTask = nil
-            self.isScheduledRescanning = false
-            self.isRescanning = false
-            if !Task.isCancelled {
-                await self.indexNewChosenFolders(using: environment)
-            }
-            return !failedForVolume
+            // Here and not below, because `makeWay` may continue first.
+            isScheduledRescanning = false
+            isRescanning = false
+            scheduledRescanTask = nil
+            return (rescan, failure)
         }
         scheduledRescanTask = task
-        return await withTaskCancellationHandler {
+        let (result, failure) = await withTaskCancellationHandler {
             await task.value
         } onCancel: {
             task.cancel()
         }
+        rescan = result
+        if let failure {
+            throw failure
+        }
     }
 
-    /// Stops the scheduled rescan at its next safe point, keeping hashes that
-    /// were already saved and leaving folder states unchanged.
-    func stopScheduledRescan() async {
+    /// Waits until a check that made way may go on, and meanwhile shows what it
+    /// has found. Returns false if the check was stopped.
+    ///
+    /// It waits until no other rescan or index job runs. While the user opens one
+    /// folder after the other, it also waits for a pause between them, so that not
+    /// every click has to interrupt it again. After `maxPausesForClicks` it goes on
+    /// anyway, so clicking can't hold it up forever.
+    private func waitToContinue(
+        _ rescan: inout ScheduledRescan,
+        using environment: AppEnvironment
+    ) async -> Bool {
+        var pauses = 0
+        var requests: Int
+        repeat {
+            requests = makeWayRequests
+            do {
+                try await pauseBeforeContinuing()
+            } catch {
+                return false
+            }
+            pauses += 1
+            // Not before the opened folder is up to date, which is what the user
+            // waits for.
+            if !isRescanning, !rescan.changes.isEmpty {
+                await showChanges(rescan.takeChanges(), using: environment)
+            }
+        } while isBusyWithIndexing
+            || (requests != makeWayRequests && pauses < Self.maxPausesForClicks)
+        return !Task.isCancelled
+    }
+
+    private static let maxPausesForClicks = 10
+
+    /// Interrupts a scheduled rescan for something the user wants now, and returns
+    /// once it has ended. The check goes on later by itself. Hashes that were
+    /// already made are kept, and no folder changes its state.
+    ///
+    /// Returns whether it had to wait. Everything may have changed meanwhile, so
+    /// the caller must then look again at what it checked before.
+    func makeWay() async -> Bool {
+        makeWayRequests += 1
         guard let task = scheduledRescanTask else {
-            return
+            return false
         }
         task.cancel()
         _ = await task.value
+        return true
     }
 
-    /// The folder-open path for checking all indexed folders, kept separate
-    /// from the scheduled pass that resets its own hashing allowance.
-    private func runFolderOpenIndexedRescan(
-        using environment: AppEnvironment,
-        policy: RescanPolicy
-    ) async -> Bool {
-        isRescanning = true
-        rescanError = nil
-        var failedForVolume = false
-        do {
-            let rows = try await Task.detached(priority: .userInitiated) {
-                try environment.getLibraryFolders.execute()
-            }.value
-            let indexedFolderIDs = rows
-                .filter { $0.folder.indexState == .indexed }
-                .map(\.folder.id)
-            // This rescans what comes back and what is stale. Neither is in the
-            // list above, because such folders aren't `indexed`.
-            try await environment.indexer.rescanMissingAndStaleFolders(policy: policy)
-            for folderID in indexedFolderIDs {
-                try Task.checkCancellation()
-                do {
-                    _ = try await environment.indexer.rescanFolder(folderID, policy: policy)
-                } catch CatalogError.indexStateConflict {
-                    // It went missing together with a folder above it, which
-                    // was rescanned first.
-                    continue
-                }
-            }
-            await loadLibrary(using: environment, refreshing: .everything)
-        } catch is CancellationError {
-            await loadLibrary(using: environment, refreshing: .everything)
-        } catch {
-            let mapped = mapRescanError(error)
-            failedForVolume = mapped.isVolumeAvailabilityError
-            await loadLibrary(using: environment, refreshing: .everything)
-            rescanError = mapped
+    /// Ends the check of all folders for good, also while it waits to go on.
+    func stopScheduledRescan() async {
+        guard let check = folderCheckTask else {
+            return
         }
-        isRescanning = false
-        await drainPendingFolderOpenRescan(using: environment)
-        await indexNewChosenFolders(using: environment)
-        return !failedForVolume
+        check.cancel()
+        _ = await check.value
     }
 
     /// Runs periodic scheduled rescans while the library window is active.
@@ -146,7 +186,7 @@ extension AppModel {
             }
             while !Task.isCancelled {
                 scheduledRescanAttempts += 1
-                let ran = await rescanIndexedFolders(policy: .scheduled)
+                let ran = await rescanIndexedFolders()
                 if ran {
                     break
                 }
@@ -178,19 +218,14 @@ extension AppModel {
     /// remembered and handled when that rescan finishes. Afterwards, new
     /// folders inside chosen ones are indexed, without waiting for that.
     func rescanFolderOnOpen(_ folderID: Int64, using environment: AppEnvironment) async {
-        guard let snapshot = currentSnapshot,
-              snapshot.rootFolder != nil,
-              snapshot.volumeStatus?.availability != .unavailable,
-              !isIndexing,
-              !isChoosingIndexFolders,
-              !isAddingRootFolder else {
+        guard canRescanOpenedFolder else {
             return
         }
-        if isScheduledRescanning {
-            // Opening a folder gives way ahead of the scheduled pass. The
-            // hashes it already saved stay, and its folder states stay as they
-            // were.
-            await stopScheduledRescan()
+        if await makeWay() {
+            // An index job may have started, or the user opened another folder.
+            guard canRescanOpenedFolder, selectedFolderID == folderID else {
+                return
+            }
         }
         if isRescanning {
             pendingFolderOpenRescanID = folderID
@@ -245,6 +280,39 @@ extension AppModel {
         await indexNewChosenFolders(using: environment)
     }
 
+    private var canRescanOpenedFolder: Bool {
+        guard let snapshot = currentSnapshot else {
+            return false
+        }
+        return snapshot.rootFolder != nil
+            && snapshot.volumeStatus?.availability != .unavailable
+            && !isIndexing
+            && !isChoosingIndexFolders
+            && !isAddingRootFolder
+    }
+
+    /// Shows what a check of all folders found, and the coverage. Only the parts
+    /// that changed are read again, because a check can end or make way often.
+    private func showChanges(
+        _ changes: ScheduledRescan.Changes,
+        using environment: AppEnvironment
+    ) async {
+        var refresh: BrowserRefresh = []
+        if changes.hasFolderChanges {
+            refresh.insert(.folderList)
+        }
+        let openFolderChanged = includesSubfolders
+            ? !changes.isEmpty
+            : selectedFolderID.map(changes.itemFolderIDs.contains) ?? false
+        if openFolderChanged {
+            refresh.insert(.contents)
+        } else {
+            // The NAS was just reached, so thumbnails that failed may load now.
+            clearUnavailableThumbnailStates()
+        }
+        await loadLibrary(using: environment, refreshing: refresh)
+    }
+
     /// Refreshes the parts of the browser that a finished folder-open rescan
     /// changed. Reading the folder list and reloading the grid are slow in a
     /// large library, so an unchanged folder does neither.
@@ -271,14 +339,6 @@ extension AppModel {
             return
         }
         await loadLibrary(using: environment, refreshing: refresh)
-    }
-
-    private func drainPendingFolderOpenRescan(using environment: AppEnvironment) async {
-        guard let pending = pendingFolderOpenRescanID else {
-            return
-        }
-        pendingFolderOpenRescanID = nil
-        await rescanFolderOnOpen(pending, using: environment)
     }
 
     private func mapRescanError(_ error: Error) -> RescanActionError {

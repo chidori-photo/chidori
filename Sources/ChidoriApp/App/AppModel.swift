@@ -34,7 +34,10 @@ public final class AppModel {
     var finishedIndexing: IndexingReport?
     var isChoosingIndexFolders = false
     var isRescanning = false
-    /// Whether a scheduled rescan is the one running, rather than a folder-open rescan.
+    /// Whether all indexed folders are being checked for changes, also while that
+    /// check has made way for something else and waits to go on.
+    var isCheckingFolders = false
+    /// Whether that check is the rescan running now, rather than a folder-open rescan.
     var isScheduledRescanning = false
     /// Why indexing stopped or couldn't start. It stays until the user dismisses
     /// it or starts or resumes indexing. Only `.volumeUnavailable` also goes
@@ -178,6 +181,9 @@ public final class AppModel {
     @ObservationIgnored var activeIndexTask: Task<IndexingReport?, Error>?
     @ObservationIgnored var cancelRequested = false
     @ObservationIgnored var loadGeneration = 0
+    /// What library loads were asked to refresh and haven't shown yet. If a newer
+    /// load replaces one, it takes this over, so that no change is lost.
+    @ObservationIgnored var pendingRefresh: BrowserRefresh = []
     /// The items and folders that got or lost a color label since the newest
     /// library load started, by ID. The load may have read them before that, so
     /// it takes their labels from here.
@@ -190,7 +196,14 @@ public final class AppModel {
     @ObservationIgnored var folderListSnapshot: LibrarySnapshot?
     @ObservationIgnored var folderListReadAt = ContinuousClock.now
     @ObservationIgnored var pendingFolderOpenRescanID: Int64?
-    @ObservationIgnored var scheduledRescanTask: Task<Bool, Never>?
+    /// The check of all indexed folders, from its start until it ends for good.
+    @ObservationIgnored var folderCheckTask: Task<Bool, Never>?
+    /// The part of that check that is running now. It ends when the check makes way.
+    @ObservationIgnored var scheduledRescanTask: Task<(ScheduledRescan, (any Error)?), Never>?
+    /// How often the user started something that a check has to make way for.
+    @ObservationIgnored var makeWayRequests = 0
+    /// Waits a moment before a check that made way looks whether it can go on.
+    @ObservationIgnored let pauseBeforeContinuing: @Sendable () async throws -> Void
     @ObservationIgnored var scheduledRescanAttempts = 0
     @ObservationIgnored var thumbnailTasks: [Int64: Task<Void, Never>] = [:]
     @ObservationIgnored var thumbnailRetiredTasks: [Int64: [Task<Void, Never>]] = [:]
@@ -260,6 +273,9 @@ public final class AppModel {
         scheduledRescanInterval: Duration = .seconds(24 * 60 * 60),
         scheduledRescanRetryInterval: Duration = .seconds(60),
         scheduledRescansEnabled: Bool = true,
+        pauseBeforeContinuing: @escaping @Sendable () async throws -> Void = {
+            try await Task.sleep(for: .seconds(2))
+        },
         thumbnailMemoryByteLimit: Int64 = 64 * 1024 * 1024,
         thumbnailMemoryCountLimit: Int = 4096,
         loadedItemLimit: Int = 5_000,
@@ -285,6 +301,7 @@ public final class AppModel {
         self.scheduledRescanInterval = scheduledRescanInterval
         self.scheduledRescanRetryInterval = scheduledRescanRetryInterval
         self.scheduledRescansEnabled = scheduledRescansEnabled
+        self.pauseBeforeContinuing = pauseBeforeContinuing
         self.catalogBackupLaunchDelay = catalogBackupLaunchDelay
         self.catalogBackupCheckInterval = catalogBackupCheckInterval
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore

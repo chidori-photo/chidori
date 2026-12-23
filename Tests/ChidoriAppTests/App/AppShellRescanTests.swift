@@ -111,7 +111,7 @@ private func makeIndexedFolderEnvironment(
     #expect(hasher.calls == 0)
 
     // First scheduled rescan backfills fingerprints for existing items.
-    await model.rescanIndexedFolders(policy: .scheduled)
+    await model.rescanIndexedFolders()
     #expect(hasher.calls == 2)
     #expect(model.folderContents?.items.map(\.displayName) == ["keep.jpg", "old.jpg"])
 
@@ -122,7 +122,7 @@ private func makeIndexedFolderEnvironment(
         [rescanEntry("newname.jpg"), rescanEntry("keep.jpg")],
         at: "/Volumes/Test/Library/Photos"
     )
-    await model.rescanIndexedFolders(policy: .scheduled)
+    await model.rescanIndexedFolders()
 
     #expect(model.folderContents?.items.map(\.displayName) == ["keep.jpg", "newname.jpg"])
     let renamed = try #require(model.folderContents?.items.first { $0.displayName == "newname.jpg" })
@@ -134,7 +134,7 @@ private func makeIndexedFolderEnvironment(
         [rescanEntry("newname.jpg")],
         at: "/Volumes/Test/Library/Photos"
     )
-    await model.rescanIndexedFolders(policy: .scheduled)
+    await model.rescanIndexedFolders()
     #expect(model.folderContents?.items.map(\.displayName) == ["keep.jpg", "newname.jpg"])
     let missing = try #require(model.folderContents?.items.first { $0.displayName == "keep.jpg" })
     #expect(missing.isMissing)
@@ -247,7 +247,7 @@ private func makeIndexedFolderEnvironment(
     let model = AppModel(openEnvironment: { environment }, pollInterval: .milliseconds(5))
     await model.start()
 
-    let ran = await model.rescanIndexedFolders(policy: .scheduled)
+    let ran = await model.rescanIndexedFolders()
     #expect(!ran)
     #expect(model.rescanError == .volumeDisconnected)
     #expect(try environment.catalogStore.folder(id: photos.id)?.indexState == .stale)
@@ -283,7 +283,7 @@ private func makeIndexedFolderEnvironment(
     await model.refreshLibrary()
     fileSystem.resetCalls()
 
-    let ran = await model.rescanIndexedFolders(policy: .scheduled)
+    let ran = await model.rescanIndexedFolders()
     #expect(!ran)
     #expect(fileSystem.listedPaths.isEmpty)
     #expect(hasher.calls == 0)
