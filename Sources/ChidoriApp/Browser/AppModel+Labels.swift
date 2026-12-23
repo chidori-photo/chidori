@@ -8,6 +8,7 @@ extension AppModel {
     enum LabelActionError: Error, Equatable, Sendable {
         case folderNotFound
         case itemNotFound
+        case itemMoved
         case failed
 
         var userMessage: String {
@@ -16,6 +17,8 @@ extension AppModel {
                 return "That folder is no longer in the catalog. Choose another folder."
             case .itemNotFound:
                 return "That photo or video is no longer in the catalog."
+            case .itemMoved:
+                return "That photo or video has moved or changed. Select it again and set its color label once more."
             case .failed:
                 return "Couldn't update the color label. Try again."
             }
@@ -60,10 +63,13 @@ extension AppModel {
     /// Sets or clears the selected media item's color label and updates the
     /// loaded item model used by the grid and filmstrip.
     func setSelectedItemLabel(_ label: Label?) async {
-        guard let itemID = selectedItemID, let environment else {
+        guard selectedItemID != nil, let environment, !isUpdatingLabel else {
             return
         }
-        guard !isUpdatingLabel else {
+        // The label is for the photo that the window shows, so its details go to
+        // the catalog too. Without them, nobody saw a photo here.
+        guard let shown = selectedItem else {
+            setLabelError(.itemNotFound)
             return
         }
         isUpdatingLabel = true
@@ -71,7 +77,7 @@ extension AppModel {
         do {
             let service = environment.setMediaItemColorLabels
             let updated = try await Task.detached(priority: .userInitiated) {
-                try service.execute(ids: [itemID], label: label)
+                try service.execute([shown], label: label)
             }.value
             if let updatedItem = updated.first {
                 itemsLabeledDuringLoad[updatedItem.id] = updatedItem

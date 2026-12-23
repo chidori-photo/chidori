@@ -260,6 +260,46 @@ func adoptionKeepsTheLabelOfAPhotoThatTheNewFileReplaced(kind: CatalogKind) thro
     #expect(adopted.replacedPhoto == (try test.replacedPhoto("a")))
 }
 
+// MARK: - Labels for what the window shows
+
+/// One item of a selection has another place or file by now, so none is labeled.
+@Test(arguments: CatalogKind.allCases, ["swapped", "adopted", "replaced", "missing"])
+func labelsAreRefusedForItemsThatChangedSinceTheyWereShown(kind: CatalogKind, change: String) throws {
+    let test = try MatchCatalog(kind)
+    var shown = try test.replacedItem()
+    let other = try test.save("A/other.jpg", "c")
+    switch change {
+    case "swapped":
+        let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
+        #expect(try test.swap(shown, new))
+    case "adopted":
+        try test.catalog.markMediaItemsMissing(ids: [shown.id])
+        shown = try #require(try test.item(shown.id))
+        let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
+        #expect(try test.adopt(new, by: shown).count == 1)
+    case "replaced": try test.save("A/IMG.jpg", "d")
+    default: try test.catalog.markMediaItemsMissing(ids: [shown.id])
+    }
+
+    let before = try test.all()
+    for label in [Label.blue, nil] {
+        #expect(throws: CatalogError.mediaItemMoved(shown.id)) {
+            try test.catalog.setMediaItemColorLabels([other, shown], label: label)
+        }
+    }
+    #expect(try test.all() == before)
+}
+
+@Test(arguments: CatalogKind.allCases)
+func labelsAreSetWhenOnlyTheSpellingOrFingerprintChanged(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    let shown = try test.save("A/IMG.jpg", "a", isHashed: false)
+    try test.save("A/img.JPG", "a")
+    let labeled = try test.catalog.setMediaItemColorLabels([shown], label: .blue)
+    #expect(labeled.map(\.colorLabel) == [.blue])
+    #expect(labeled.map(\.displayName) == ["img.JPG"])
+}
+
 // MARK: - Swap
 
 @Test(arguments: CatalogKind.allCases, [nil, .red] as [Label?])
@@ -300,6 +340,19 @@ func swapKeepsTheLabelOfAnotherPhotoThatTheNewItemRemembers(kind: CatalogKind) t
     #expect(try test.swap(old, new))
     #expect(try test.item(new.id)?.colorLabel == .red)
     #expect(try test.item(new.id)?.replacedPhoto == (try test.replacedPhoto("c")))
+}
+
+/// Without its own fingerprint, the file there may be the first photo again.
+@Test(arguments: CatalogKind.allCases)
+func swapNeedsTheFingerprintOfTheReplacement(kind: CatalogKind) throws {
+    let test = try MatchCatalog(kind)
+    try test.label(try test.save("A/IMG.jpg", "a"), .red)
+    let old = try test.save("A/IMG.jpg", "b", isHashed: false)
+    #expect(old.replacedPhoto != nil)
+    let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
+    let before = try test.all()
+    #expect(try !test.swap(old, new))
+    #expect(try test.all() == before)
 }
 
 @Test(arguments: CatalogKind.allCases)

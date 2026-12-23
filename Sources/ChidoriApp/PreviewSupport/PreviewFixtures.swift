@@ -770,7 +770,7 @@ enum PreviewFixtures {
         ]
         for (name, label) in labels {
             if let item = byName[name] {
-                _ = try database.setMediaItemColorLabel(itemID: item.id, label: label)
+                _ = try database.setMediaItemColorLabels([item], label: label)
             }
         }
         if let missing = byName["missing.jpg"] {

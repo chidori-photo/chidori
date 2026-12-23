@@ -368,8 +368,14 @@ public protocol CatalogWriter: Sendable {
     func markFolderStale(folderID: Int64) throws -> Folder
     /// Sets or clears a folder's color label.
     func setFolderColorLabel(folderID: Int64, label: Label?) throws -> Folder
-    /// Sets or clears the color labels of a batch of media items atomically.
-    func setMediaItemColorLabels(ids: [Int64], label: Label?) throws -> [MediaItem]
+    /// Sets or clears the color labels of media items as the user sees them.
+    ///
+    /// `shown` are the items the window shows. Matching can give an item another
+    /// place before the window shows that, and the label is for the photo the user
+    /// saw. So if any item has another path or file now
+    /// (`MediaItem.isSameFile(as:)`), this throws `CatalogError.mediaItemMoved`.
+    /// It checks and writes in one transaction, all or nothing.
+    func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem]
     /// Stores the seed of a folder that was reshuffled.
     func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws
 }
@@ -391,14 +397,6 @@ public extension CatalogWriter {
             otherName: nil,
             indexState: indexState
         )
-    }
-
-    /// Sets or clears one media item's color label.
-    func setMediaItemColorLabel(itemID: Int64, label: Label?) throws -> MediaItem {
-        guard let item = try setMediaItemColorLabels(ids: [itemID], label: label).first else {
-            throw CatalogError.mediaItemNotFound(itemID)
-        }
-        return item
     }
 }
 

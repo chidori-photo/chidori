@@ -476,8 +476,8 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.setFolderColorLabel(folderID: folderID, label: label)
     }
 
-    func setMediaItemColorLabels(ids: [Int64], label: Label?) throws -> [MediaItem] {
-        try base.setMediaItemColorLabels(ids: ids, label: label)
+    func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem] {
+        try base.setMediaItemColorLabels(shown, label: label)
     }
 
     func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws {

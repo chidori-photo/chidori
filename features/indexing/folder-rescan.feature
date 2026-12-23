@@ -206,6 +206,35 @@ Feature: Folder rescan for external changes
     Then the label follows the first photo
 
   @services
+  Scenario: A label I set for a photo that has moved since is refused
+    Given a labeled photo in my inbox that was moved to another folder and replaced under the same name
+    And a rescan that recognized it, which the window doesn't show yet
+    When I set or clear the label that the window shows
+    Then nothing changes
+    And the moved photo keeps its label
+
+  @services
+  Scenario: The original keeps its label when it is back in its place
+    Given a labeled photo that another photo replaced under the same name
+    When the original is put back and a copy of it appears in another folder
+    And only the folder of the copy is rescanned for scheduled work
+    Then the original keeps its label
+    And the copy has no label
+
+  @services
+  Scenario Outline: A label waits while the file in the old place isn't known
+    Given a labeled photo that another photo replaced under the same name
+    And the first photo is found in another folder
+    When the file in the old place <state>
+    Then the label stays there until a later rescan knows that file
+
+    Examples:
+      | state                   |
+      | has changed again       |
+      | can't be looked up      |
+      | has no fingerprint yet  |
+
+  @services
   Scenario: Labels never move to a photo I didn't give them to
     Given photos that are moved, copied, replaced and relabeled in any order
     And rescans that are stopped or reach their limit at any point

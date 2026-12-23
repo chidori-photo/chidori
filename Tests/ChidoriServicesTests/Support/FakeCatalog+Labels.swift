@@ -13,20 +13,15 @@ extension FakeCatalog {
         return folder
     }
 
-    func setMediaItemColorLabels(ids: [Int64], label: Label?) throws -> [MediaItem] {
-        let uniqueIDs = Array(Set(ids)).sorted()
-        guard !uniqueIDs.isEmpty else {
-            return []
-        }
+    func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem] {
         var updated = storedMediaItems
         var results: [MediaItem] = []
-        results.reserveCapacity(uniqueIDs.count)
-        for id in uniqueIDs {
-            guard let existing = updated[id] else {
-                throw CatalogError.mediaItemNotFound(id)
+        for shown in shown {
+            guard let existing = storedMediaItems[shown.id] else {
+                throw CatalogError.mediaItemNotFound(shown.id)
             }
             let labeled = existing.withColorLabel(label)
-            updated[id] = labeled
+            updated[shown.id] = labeled
             results.append(labeled)
         }
         storedMediaItems = updated

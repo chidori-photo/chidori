@@ -36,30 +36,17 @@ extension CatalogDatabase {
 
     /// Sets or clears a batch of media items' color labels in one transaction.
     ///
-    /// Every ID must resolve before any change is kept; an unknown ID throws
-    /// `CatalogError.mediaItemNotFound` and rolls back the whole batch.
-    public func setMediaItemColorLabels(ids: [Int64], label: Label?) throws -> [MediaItem] {
-        let uniqueIDs = Array(Set(ids)).sorted()
-        guard !uniqueIDs.isEmpty else {
+    /// Every item must exist, with the path and file it was shown with, before any
+    /// change is kept. Otherwise `CatalogError.mediaItemNotFound` or
+    /// `.mediaItemMoved` rolls back the whole batch.
+    public func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem] {
+        guard !shown.isEmpty else {
             return []
         }
         do {
             return try dbQueue.write { db in
-                var updated: [MediaItem] = []
-                updated.reserveCapacity(uniqueIDs.count)
-                var folders: [Int64: Folder] = [:]
-                for id in uniqueIDs {
-                    guard let row = try Row.fetchOne(
-                        db,
-                        sql: """
-                            SELECT \(Self.mediaItemColumns)
-                            FROM media_items WHERE id = ? LIMIT 1
-                            """,
-                        arguments: [id]
-                    ) else {
-                        throw CatalogError.mediaItemNotFound(id)
-                    }
-                    updated.append(try Self.decodeMediaItem(row, db, folders: &folders).withColorLabel(label))
+                let updated = try shown.map { shown in
+                    try Self.fetchMediaItem(db, id: shown.id).withColorLabel(label)
                 }
                 for item in updated {
                     try db.execute(
