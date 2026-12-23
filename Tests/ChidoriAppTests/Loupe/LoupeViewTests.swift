@@ -498,6 +498,7 @@ extension WindowTests {
         #expect(beach.hasPrefix("beach.jpg, Photo, "))
         #expect(beach.contains("2023") && beach.hasSuffix("Red label"))
         #expect(app.model.selectionAnnouncement == beach)
+        #expect(try app.controls(["AXImage"]).keys.contains(beach), "found from the window")
         #expect(try app.buttons().keys.contains("Zoom to 100%"))
         #expect(photo.accessibilityPerformPress())
         await app.settle()
