@@ -73,6 +73,9 @@ extension AppModel {
     }
 
     /// Runs `rescan`, or what is left of it, in a task that `makeWay` can cancel.
+    ///
+    /// What matching finds at its start is shown at once: until then, a label for a
+    /// moved photo is refused, and the rest can take hours.
     private func runScheduledRescan(
         _ rescan: inout ScheduledRescan,
         using environment: AppEnvironment
@@ -85,6 +88,12 @@ extension AppModel {
             var rescan = rescan
             var failure: (any Error)?
             do {
+                try await environment.indexer.matchLeftovers(&rescan)
+                let matched = rescan.takeChanges()
+                if !matched.isEmpty {
+                    // Neither the check nor a folder the user opens waits for this.
+                    Task { await showChanges(matched, using: environment) }
+                }
                 try await environment.indexer.rescanScheduledFolders(&rescan)
             } catch {
                 failure = error

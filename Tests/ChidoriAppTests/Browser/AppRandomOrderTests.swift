@@ -974,6 +974,39 @@ private func startHeld(
     #expect(try browser.item(photo).colorLabel == .red)
 }
 
+/// Showing them can wait for an order that is being worked out.
+@MainActor
+@Test func aCheckGoesOnWhilePhotosItRecognizedAreShown() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let writer = try #require(browser.store.base as? any CatalogWriter)
+    func save(in folder: Folder, isProvisional: Bool) throws {
+        try writer.upsertMediaItems([MediaItemDraft(
+            volumeID: folder.volumeID, folderID: folder.id, kind: .photo,
+            path: try RelativePath("\(folder.path.displayPath)/moved.jpg"),
+            metadata: .photo(try PhotoMetadata()), fileSize: 1, modifiedAt: 1_000, dateAdded: 1,
+            contentFingerprint: try ContentFingerprint(
+                fileSize: 1, sha256: String(repeating: "a", count: 64)),
+            isProvisional: isProvisional)])
+    }
+    // An earlier check didn't get to compare these two.
+    try save(in: browser.other, isProvisional: false)
+    let original = try #require(browser.ids(in: browser.other).first)
+    #expect(try browser.item(original).displayName == "moved.jpg")
+    try writer.markMediaItemsMissing(ids: [original])
+    try save(in: browser.trip, isProvisional: true)
+
+    browser.catalog.hold(refreshes: true)
+    let check = Task { await browser.model.rescanIndexedFolders() }
+    await waitUntil { browser.catalog.isHolding }
+    #expect(try browser.item(original).folderID == browser.trip.id)
+    let store = browser.store.base
+    let volume = browser.trip.volumeID
+    await waitUntil { (try? store.lastScheduledRescanAt(volumeID: volume)) != nil }
+    browser.catalog.release()
+    #expect(await check.value)
+}
+
 /// I see the photo that replaced a labeled one. Then the labeled one is recognized
 /// in the subfolder, and the selected item follows it there.
 @MainActor
