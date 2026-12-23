@@ -9,7 +9,7 @@ import ChidoriDomain
 private typealias Node = OutlineNodeSnapshot<Int>
 
 private func node(_ id: Int, _ detail: String = "Indexed", _ children: [Node] = []) -> Node {
-    Node(id: id, title: "Folder \(id)", detail: detail, children: children)
+    Node(id: id, title: "Folder \(id)", detail: OutlineDetail(text: detail), children: children)
 }
 
 @MainActor
@@ -266,7 +266,7 @@ func foldersInViewStayInPlaceWhenOthersAppearAbove(reloads: Bool) {
 @Test func rebuiltTreeSharesWhatDidNotChange() throws {
     func rows(detail: String) -> [OutlineFlatRow<Int>] {
         [(1, nil), (2, 1), (3, 2), (4, 1), (5, 4)].map { id, parentID in
-            OutlineFlatRow(id: id, parentID: parentID, title: "\(id)", detail: id == 3 ? detail : nil)
+            OutlineFlatRow(id: id, parentID: parentID, title: "\(id)", detail: id == 3 ? OutlineDetail(text: detail) : nil)
         }
     }
     let before = Node.makeTree(from: rows(detail: "Indexing"))
@@ -293,7 +293,7 @@ func randomChangesShowTheRightFolders(seed: UInt64) async throws {
         var all: [Folder] { [self] + children.flatMap(\.all) }
         var node: Node { ChidoriAppTests.node(id, detail, children.map(\.node)) }
         func rows(parentID: Int? = nil) -> [OutlineFlatRow<Int>] {
-            [OutlineFlatRow(id: id, parentID: parentID, title: "Folder \(id)", detail: detail)]
+            [OutlineFlatRow(id: id, parentID: parentID, title: "Folder \(id)", detail: OutlineDetail(text: detail))]
                 + children.flatMap { $0.rows(parentID: id) }
         }
     }

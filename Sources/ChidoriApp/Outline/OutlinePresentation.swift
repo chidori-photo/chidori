@@ -7,7 +7,7 @@ final class OutlineNodeBox<ID: Hashable & Sendable> {
     let id: ID
     fileprivate(set) var title: String
     fileprivate(set) var mark: OutlineMark?
-    fileprivate(set) var detail: String?
+    fileprivate(set) var detail: OutlineDetail?
     /// Whether it can be expanded although it has no children yet.
     fileprivate(set) var mayHaveChildren: Bool
     // `weak`, because parents already own their children.
@@ -137,7 +137,7 @@ final class OutlineRowCellView: NSTableCellView {
     private struct Content: Equatable {
         let title: String
         let mark: OutlineMark?
-        let detail: String?
+        let detail: OutlineDetail?
         let isLoading: Bool
         let reducesMotion: Bool
     }
@@ -150,6 +150,8 @@ final class OutlineRowCellView: NSTableCellView {
     private var progressIndicator: NSProgressIndicator?
     private let titleField = NSTextField(labelWithString: "")
     private let detailField = NSTextField(labelWithString: "")
+    private let dotView = NSImageView()
+    private lazy var dotWidth = dotView.widthAnchor.constraint(equalToConstant: 0)
     // Only one of the two is active, so a tree without marks has no gap.
     private lazy var titleAfterMark = titleField.leadingAnchor.constraint(
         equalTo: markView.trailingAnchor, constant: 4
@@ -197,11 +199,18 @@ final class OutlineRowCellView: NSTableCellView {
         titleField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detailField.translatesAutoresizingMaskIntoConstraints = false
         detailField.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        detailField.textColor = .secondaryLabelColor
+        // The secondary color would be too pale for small text on the sidebar's gray.
+        detailField.textColor = .labelColor
         detailField.alignment = .right
         detailField.maximumNumberOfLines = 1
         detailField.setContentCompressionResistancePriority(.required, for: .horizontal)
         detailField.setContentHuggingPriority(.required, for: .horizontal)
+
+        dotView.translatesAutoresizingMaskIntoConstraints = false
+        dotView.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
+        dotView.imageScaling = .scaleProportionallyUpOrDown
+        // The row's own label names the color.
+        dotView.setAccessibilityElement(false)
 
         markView.translatesAutoresizingMaskIntoConstraints = false
         markView.symbolConfiguration = .init(textStyle: .body, scale: .small)
@@ -210,6 +219,7 @@ final class OutlineRowCellView: NSTableCellView {
 
         addSubview(markView)
         addSubview(titleField)
+        addSubview(dotView)
         addSubview(detailField)
         NSLayoutConstraint.activate([
             markView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
@@ -220,7 +230,11 @@ final class OutlineRowCellView: NSTableCellView {
             titleField.centerYAnchor.constraint(equalTo: centerYAnchor),
             detailField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             detailField.centerYAnchor.constraint(equalTo: centerYAnchor),
-            titleField.trailingAnchor.constraint(lessThanOrEqualTo: detailField.leadingAnchor, constant: -6),
+            dotWidth,
+            dotView.heightAnchor.constraint(equalToConstant: OutlinePresentationMetrics.dotSize),
+            dotView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            dotView.trailingAnchor.constraint(equalTo: detailField.leadingAnchor, constant: -3),
+            titleField.trailingAnchor.constraint(lessThanOrEqualTo: dotView.leadingAnchor, constant: -6),
         ])
     }
 
@@ -244,7 +258,7 @@ final class OutlineRowCellView: NSTableCellView {
     func configure(
         title: String,
         mark: OutlineMark? = nil,
-        detail: String?,
+        detail: OutlineDetail?,
         isLoading: Bool = false,
         reducesMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     ) {
@@ -261,12 +275,16 @@ final class OutlineRowCellView: NSTableCellView {
         self.content = content
         titleField.stringValue = title
         show(mark, reducesMotion: reducesMotion)
-        let shownDetail = isLoading ? "Loading…" : detail ?? ""
+        let shownDetail = isLoading ? "Loading…" : detail?.text ?? ""
+        let dotColor = isLoading ? nil : detail?.dotColor
+        dotView.contentTintColor = dotColor
+        dotView.isHidden = dotColor == nil
+        dotWidth.constant = dotColor == nil ? 0 : OutlinePresentationMetrics.dotSize
         detailField.stringValue = shownDetail
         detailField.isHidden = shownDetail.isEmpty
         toolTip = mark?.text
         setAccessibilityLabel(OutlineNodeSnapshot<Int>.accessibilityLabel(
-            of: [title, mark?.text, detail, isLoading ? "loading subfolders" : nil]
+            of: [title, mark?.text, detail?.spokenText, isLoading ? "loading subfolders" : nil]
         ))
     }
 
