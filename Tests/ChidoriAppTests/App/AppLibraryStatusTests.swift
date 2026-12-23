@@ -424,5 +424,41 @@ private func messageWindow(_ model: AppModel) throws -> OffscreenWindow {
     #expect(try texts(PreviewFixtures.makeNotIndexedModel(volume: .unavailable, job: .interrupted))
         == ["Indexing is paused. Mount the volume in Finder to resume it.", "Not indexed yet."])
     #expect(try texts(PreviewFixtures.makeNotIndexedModel()).contains { $0.contains("Choose folders to index") })
+
+    #expect(LibrarySummaryText.staleText(wasFinished: false, canIndex: false) == "Partly indexed.")
+    #expect(LibrarySummaryText.staleText(wasFinished: true, canIndex: false)
+        == "May have changed. The photos below were indexed earlier.")
+
+    // A folder that couldn't be read, and the count of all of them.
+    let failed = PreviewFixtures.makeFailedFoldersModel(failure: .timedOut)
+    #expect(try messageWindow(failed).spokenNames(.button)
+        == ["Retry Failed Folders", "Show Details", "Try Again to Read Photos"])
+    let snapshot = try #require(failed.currentSnapshot)
+    let status = try #require(snapshot.volumeStatus)
+    failed.currentSnapshot = LibrarySnapshot(
+        rootFolder: snapshot.rootFolder, coverage: snapshot.coverage,
+        volumeStatus: VolumeStatus(volumeID: status.volumeID, identity: status.identity, availability: .unavailable)
+    )
+    #expect(try messageWindow(failed).spokenNames(.button) == ["Show Details", "Check Volume Again"])
+    #expect(try !texts(failed).contains { $0.contains("try again") })
+}
+
+/// Escape goes to a button before it goes to the large photo, so in Loupe view no
+/// message may have it.
+@MainActor
+@Test func escapeInLoupeViewLeavesTheMessageForTheGrid() throws {
+    let model = PreviewFixtures.makeModel()
+    model.labelError = .failed
+    model.loupe = LoupeState()
+    let window = try messageWindow(model)
+    defer { window.close() }
+    #expect(!window.press(.escape))
+    #expect(model.labelError != nil)
+    // The large photo gets the key then.
+    model.closeLoupe()
+    let grid = try messageWindow(model)
+    defer { grid.close() }
+    #expect(grid.press(.escape))
+    #expect(model.labelError == nil)
 }
 #endif

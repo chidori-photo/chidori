@@ -271,7 +271,7 @@ extension AppModel {
 
         // The folder was about to open.
         if isFolderGone {
-            browserError = .folderNotFound
+            setBrowserError(.folderNotFound, folderID: folderID)
         } else if !isCanceled {
             sortError = folderContents == nil ? .shownByFilename : .folderNotShuffled
         }
@@ -376,8 +376,7 @@ extension AppModel {
         } catch {
             // Only the shown view has a place for the message.
             if folderContents?.snapshot.population == population {
-                failedFolderID = population.folderID
-                browserError = .loadFailed
+                setBrowserError(.loadFailed, folderID: population.folderID)
             }
         }
     }

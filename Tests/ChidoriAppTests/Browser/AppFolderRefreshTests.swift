@@ -6,7 +6,8 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-// Steps for features/browsing/folder-refresh.feature.
+// Steps for features/browsing/folder-refresh.feature, and for folders that couldn't be
+// loaded in features/browsing/library-window.feature.
 
 private let photosPath = LargeFolder.photosPath
 
@@ -326,6 +327,11 @@ private func refreshDoesNotScrollBackToTheSelection(_ refresh: Refresh) async th
     await model.selectFolder(folder.photos.id)
     #expect(model.browserError == .loadFailed)
     #expect(model.folderContents?.folder.id == folder.travel.id)
+    // VoiceOver reads the same error again.
+    let errors = model.browserErrorSequence
+    await model.loadFailedFolderAgain()
+    #expect(model.browserError == .loadFailed)
+    #expect(model.browserErrorSequence == errors + 1)
 
     folder.pageProbe.setItemReadsFail(false)
     let window = OffscreenWindow(AppShellView(model: model))
@@ -334,6 +340,22 @@ private func refreshDoesNotScrollBackToTheSelection(_ refresh: Refresh) async th
     await waitUntil { model.browserError == nil }
     #expect(model.browserError == nil)
     #expect(model.folderContents?.folder.id == folder.photos.id)
+}
+
+/// The open folder left the library, and the root folder in its place can't be loaded.
+@MainActor
+@Test func tryingAgainOpensTheFolderThatShouldHaveReplacedMine() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    model.selectedFolderID = 999_999
+    folder.pageProbe.setOrderReadsFail(true)
+    await model.refreshLibrary()
+    #expect(model.browserError == .loadFailed)
+    folder.pageProbe.setOrderReadsFail(false)
+    await model.loadFailedFolderAgain()
+    #expect(model.browserError == nil)
+    #expect(model.folderContents?.folder.isRoot == true)
 }
 
 /// The same when no folder is shown, because the open one couldn't be loaded again.

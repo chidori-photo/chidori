@@ -139,6 +139,14 @@ Feature: The library window
         | folders couldn't be read or names exist in two spellings | Show Details       |
 
     @ui
+    Scenario: Escape in Loupe view goes back to the grid first
+      Given Loupe view shows a photo and a message can be dismissed
+      When I press Escape
+      Then I see the grid and the message
+      When I press Escape again
+      Then the message is gone
+
+    @ui
     Scenario: Opening a folder again that couldn't be loaded
       Given I chose another folder and it couldn't be loaded
       When I choose Try Again

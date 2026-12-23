@@ -102,6 +102,9 @@ public final class AppModel {
     /// The folder that `browserError` is about when it is `.loadFailed`. Another one
     /// may be shown, or none. Nil if chidori didn't know yet which one to open.
     @ObservationIgnored var failedFolderID: Int64?
+    /// Goes up with every error, so that the same one is announced again when trying
+    /// again fails too.
+    var browserErrorSequence = 0
     /// Thumbnails that are loaded, loading or unavailable. Only items whose
     /// details are loaded have one.
     var thumbnailStates: [Int64: ThumbnailState] = [:] {

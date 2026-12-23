@@ -69,13 +69,14 @@ struct LibraryMessages: View {
     /// Escape dismisses a message, because Tab reaches buttons only when Keyboard
     /// Navigation is on in System Settings. With several messages, SwiftUI presses
     /// the first button in the window. So while a shuffle can be canceled, Escape
-    /// has to be only for that.
+    /// has to be only for that. In Loupe view it goes back to the grid first.
     private func dismissButton(
         _ accessibilityLabel: String, action: @escaping @MainActor () -> Void
     ) -> some View {
-        Button("Dismiss", action: action)
-            .keyboardShortcut(model.showsShuffleProgress ? nil : .cancelAction)
-            .help(model.showsShuffleProgress ? "Dismiss this message" : "Dismiss this message (Esc)")
+        let hasEscape = !model.showsShuffleProgress && model.loupe == nil
+        return Button("Dismiss", action: action)
+            .keyboardShortcut(hasEscape ? .cancelAction : nil)
+            .help(hasEscape ? "Dismiss this message (Esc)" : "Dismiss this message")
             .accessibilityLabel(accessibilityLabel)
     }
 
@@ -96,7 +97,7 @@ struct LibraryMessages: View {
     private var libraryMessages: some View {
         if let problems = snapshot.coverage.flatMap(LibrarySummaryText.problemsText) {
             LibraryMessage(text: problems) {
-                if model.libraryStatus?.offersRetry == true {
+                if volume != .unavailable, model.libraryStatus?.offersRetry == true {
                     LibraryStatusButton(model: model, control: .retryFailed, shortTitle: "Retry")
                 }
                 // They list what the message only counts.
@@ -209,9 +210,11 @@ private struct FolderNotices: View {
         } else {
             if let failure = folder.failure {
                 LibraryMessage(text: LibrarySummaryText.failureNotice(
-                    failure, showsItems: !contents.snapshot.isEmpty
+                    failure, showsItems: !contents.snapshot.isEmpty, canIndex: canIndex
                 )) {
-                    tryAgainButton(folder)
+                    if canIndex {
+                        tryAgainButton(folder)
+                    }
                 }
             } else if let notice {
                 LibraryMessage(text: notice, symbol: "info.circle")
