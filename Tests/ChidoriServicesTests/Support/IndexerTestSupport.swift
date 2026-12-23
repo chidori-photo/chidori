@@ -499,6 +499,14 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.setMediaItemColorLabels(shown, label: label)
     }
 
+    func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool {
+        if let failure = lock.withLock({ mediaFailure }) {
+            throw failure
+        }
+        try countWrite()
+        return try base.saveFingerprint(fingerprint, of: item)
+    }
+
     func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws {
         try base.setShuffleSeed(seed, ofFolder: folderID)
         lock.withLock { afterStoringSeed }?()

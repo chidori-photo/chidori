@@ -46,7 +46,7 @@ extension AppModel {
             return nil
         }
         let lastEnd = lastRescanEnd
-        let unfinished = unfinishedNewPhotosRescan
+        let unfinished = unfinishedRescan
         let hashingLimit = rescanHashingLimit
         // `Task.detached` leaves the main actor, so that a busy catalog can't
         // block the window.
@@ -62,7 +62,10 @@ extension AppModel {
                 case .none:
                     return nil
                 case .allFolders:
-                    return ScheduledRescan(hashingLimit: hashingLimit)
+                    // After a day, everything is tried again.
+                    return ScheduledRescan(
+                        continuing: lastEnd == .cutShort ? unfinished : nil, hashingLimit: hashingLimit
+                    )
                 case .newPhotos(let last):
                     let folderIDs = try store.foldersWithNewPhotos(since: last, upTo: now)
                     // An unfinished one may only have matching left to do.

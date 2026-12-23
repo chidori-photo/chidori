@@ -69,6 +69,10 @@ public protocol CatalogStore: Sendable {
     func mediaItems(fileSize: Int64) throws -> [MediaItem]
     /// Returns all provisional items across the library, for move matching.
     func provisionalMediaItems() throws -> [MediaItem]
+    /// Returns the IDs of the labeled items directly in these folders that aren't
+    /// missing and have no fingerprint. Until they have one, their labels can't
+    /// follow a move.
+    func labeledItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64]
 }
 
 public extension CatalogStore {
@@ -117,6 +121,13 @@ public extension CatalogStore {
             .flatMap { try mediaItems(inFolder: $0.id) }
             .filter { $0.fileSize == fileSize }
             .sorted { $0.id < $1.id }
+    }
+
+    func labeledItemIDsWithoutFingerprint(inFolders folderIDs: [Int64]) throws -> [Int64] {
+        try folderIDs
+            .flatMap { try mediaItems(inFolder: $0) }
+            .filter { !$0.isMissing && $0.colorLabel != nil && $0.contentFingerprint == nil }
+            .map(\.id)
     }
 
     func provisionalMediaItems() throws -> [MediaItem] {
@@ -392,6 +403,14 @@ public protocol CatalogWriter: Sendable {
     /// (`MediaItem.isStillInPlace(_:)`), this throws `CatalogError.mediaItemMoved`.
     /// It checks and writes in one transaction, all or nothing.
     func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem]
+    /// Saves the fingerprint that was read from the file of `item`, if the item is
+    /// still in that place with that file (`MediaItem.isStillInPlace(_:)`) and has
+    /// none yet. It compares and writes in one transaction. Returns whether it saved.
+    ///
+    /// An item that went missing meanwhile gets it too: it still stands for the file
+    /// that was read, and needs the fingerprint to be found again. A provisional item
+    /// stays provisional, because it wasn't compared with the others.
+    func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool
     /// Stores the seed of a folder that was reshuffled.
     func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws
 }
