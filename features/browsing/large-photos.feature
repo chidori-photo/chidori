@@ -70,7 +70,7 @@ Feature: Large photos
   @services
   Scenario: Large photos use limited memory
     When I look at many photos
-    Then only the last few stay in memory, never more than the limit
+    Then only the last few decoded photos are kept, never more than the limit
     And the photo shown and its neighbors stay the longest
 
   @services @ui

@@ -41,7 +41,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
 | `OrderingSessions` | The random order of the open view: starting, reshuffling, refreshing and canceling (decision [0019](decisions/0019-shuffle-strategies.md)). | M3 |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
-| `LargePhotos` | The photo Loupe view shows, decoded as large as the view or with every pixel, and its neighbors ahead. Keeps the last few within a memory limit | Keywords |
+| `LargePhotos` | The photo Loupe view shows, decoded as large as the view or with every pixel, and its neighbors ahead. Keeps the last few decoded photos within a memory limit | Keywords |
 | `CatalogBackups` | Copies the catalog to the NAS once a day or on request, checks what arrived and keeps the five newest. Optionally puts the same copy into iCloud Drive (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
 | `Editing` | Crop, rotate and flip stored non-destructively | v0.4 |
 

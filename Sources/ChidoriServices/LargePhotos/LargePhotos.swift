@@ -96,7 +96,9 @@ public actor LargePhotos {
     ///   - decodingThreads: Gives decoding threads of its own too. Decoding can't
     ///     be stopped, so a photo that isn't needed anymore may still be decoded
     ///     next to the new one, but never more than that.
-    ///   - memoryLimit: How many bytes of decoded photos to keep. Three photos that
+    ///   - memoryLimit: How many bytes of decoded photos to keep. Decoding takes
+    ///     more for a moment, measured as about three times the photo's own size,
+    ///     for up to two photos at once. Three photos that
     ///     fill a 6K display and one with 48 megapixels need about 380 MB.
     ///   - randomSeed: Chooses the files that the connection check reads.
     public init(
@@ -125,6 +127,7 @@ public actor LargePhotos {
     ///
     /// - Throws: `LargePhotoError`; `CancellationError` if the calling task was
     ///   canceled or a newer call replaced this one; or an error of the catalog.
+    ///   A canceled call can end later if a newer one waits for the same photo.
     public func show(
         _ item: MediaItem,
         fitting box: PixelSize,
