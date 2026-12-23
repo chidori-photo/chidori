@@ -75,6 +75,11 @@ extension AppModel {
         loupe == nil ? selection : MediaSelection(selectedItemID)
     }
 
+    /// The details of the active photo may still be on their way. It can be seen already.
+    var canLabelSelectedItem: Bool {
+        selectedItemID != nil && !isUpdatingLabel
+    }
+
     /// Sets or clears the color label of all `itemsToLabel`, or of none.
     func setSelectedItemLabel(_ label: Label?) async {
         await setLabel(label, for: itemsToLabel)

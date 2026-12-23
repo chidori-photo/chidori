@@ -34,6 +34,14 @@ private extension LargeFolder {
 }
 
 @MainActor
+@Test func withoutASelectionNothingCanBeLabeled() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    folder.model.selection = MediaSelection()
+    #expect(!folder.model.canLabelSelectedItem)
+}
+
+@MainActor
 @Test(arguments: [true, false])
 func aLabelReachesThePhotoWhoseDetailsAreStillLoading(isLoupe: Bool) async throws {
     let folder = try await LargeFolder(names: names)
@@ -46,6 +54,7 @@ func aLabelReachesThePhotoWhoseDetailsAreStillLoading(isLoupe: Bool) async throw
         try #require(model.loupe != nil)
     }
     let gate = try await folder.selectWhileLoading(ids[6])
+    #expect(model.canLabelSelectedItem, "the menus are enabled")
     await model.chooseSelectedItemLabel(.red)
     #expect(model.labelError == nil)
     #expect(try folder.labeled(.red) == [6])
