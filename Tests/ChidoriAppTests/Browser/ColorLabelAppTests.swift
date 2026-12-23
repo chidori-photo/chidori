@@ -152,13 +152,15 @@ private func indexedLibraryWithPhoto() async throws -> (
 
     model.selectItem(999_999)
     await model.setSelectedItemLabel(.red)
-    #expect(model.labelError == .itemNotFound)
+    #expect(model.labelError == .itemMoved)
     #expect(!(model.labelError?.userMessage.isEmpty ?? true))
+    #expect(model.selectedItemID == nil)
     let sequenceAfterFirstFailure = model.labelErrorSequence
 
     // Repeating the same failure advances the announcement token.
+    model.selectItem(999_999)
     await model.setSelectedItemLabel(.red)
-    #expect(model.labelError == .itemNotFound)
+    #expect(model.labelError == .itemMoved)
     #expect(model.labelErrorSequence == sequenceAfterFirstFailure + 1)
 
     // Choosing a folder clears a stale label error.

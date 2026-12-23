@@ -33,6 +33,8 @@ extension AppModel {
     /// Items that left the folder aren't looked for, which would take long in a
     /// folder of millions. Nothing shows them anymore, so they are soon released.
     func showFolderContents(_ loaded: FolderContents) {
+        // Used once: later, the same item can stand for another photo.
+        defer { selectionReplacements.removeAll() }
         let loadedItems: LoadedMediaItems
         let previousOrder = folderContents?.snapshot.itemIDs ?? []
         if let previous = folderContents, previous.folder.id == loaded.folder.id {
@@ -62,6 +64,7 @@ extension AppModel {
         for item in read {
             if let old = loadedItems.insert(item), !item.isSameFile(as: old) {
                 invalidateThumbnail(for: item.id)
+                deselect(item, ifItIsAnotherPhotoThan: old)
             }
         }
         if !unavailableItemIDs.isEmpty {
@@ -75,6 +78,19 @@ extension AppModel {
             folderContentsVersion += 1
         }
         releaseUnusedItems()
+    }
+
+    /// Clears the selection if the selected item stands for another photo now.
+    ///
+    /// Matching can find out that an item belongs to an earlier photo (decision
+    /// 0017). The item then has both another place and another file. If it stayed
+    /// selected, the next label would go to a photo the user didn't choose.
+    private func deselect(_ item: MediaItem, ifItIsAnotherPhotoThan old: MediaItem) {
+        if item.id == selectedItemID,
+           item.path.canonicalKey != old.path.canonicalKey,
+           !KnownFile(item).isSameFile(size: old.fileSize, modifiedAt: old.modifiedAt) {
+            selectItem(nil)
+        }
     }
 
     /// Releases the details that weren't used for longest once there are more
@@ -138,6 +154,20 @@ extension AppModel {
             self.itemLoadFlushTask = nil
             self.flushQueuedItemLoads()
         }
+    }
+
+    /// Reads the selected item now and returns once it is shown, while
+    /// `loadItemsIfNeeded` doesn't wait.
+    func readSelectedItem(using environment: AppEnvironment) async {
+        guard let selectedItemID else {
+            return
+        }
+        let service = environment.getMediaItems
+        let read = try? await Task.detached(priority: .userInitiated) {
+            try service.execute(ids: [selectedItemID])
+        }.value
+        // Without an answer, the old details stay, and the next label is refused too.
+        showReadItems(read ?? [])
     }
 
     /// Whether an item should be read and no read of it is running. One that

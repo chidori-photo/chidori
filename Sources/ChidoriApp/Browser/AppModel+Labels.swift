@@ -7,7 +7,6 @@ import ChidoriServices
 extension AppModel {
     enum LabelActionError: Error, Equatable, Sendable {
         case folderNotFound
-        case itemNotFound
         case itemMoved
         case failed
 
@@ -15,8 +14,6 @@ extension AppModel {
             switch self {
             case .folderNotFound:
                 return "That folder is no longer in the catalog. Choose another folder."
-            case .itemNotFound:
-                return "That photo or video is no longer in the catalog."
             case .itemMoved:
                 return "That photo or video has moved or changed. Select it again and set its color label once more."
             case .failed:
@@ -66,14 +63,14 @@ extension AppModel {
         guard selectedItemID != nil, let environment, !isUpdatingLabel else {
             return
         }
+        isUpdatingLabel = true
+        defer { isUpdatingLabel = false }
         // The label is for the photo that the window shows, so its details go to
         // the catalog too. Without them, nobody saw a photo here.
         guard let shown = selectedItem else {
-            setLabelError(.itemNotFound)
+            await refuseLabel(using: environment)
             return
         }
-        isUpdatingLabel = true
-        defer { isUpdatingLabel = false }
         do {
             let service = environment.setMediaItemColorLabels
             let updated = try await Task.detached(priority: .userInitiated) {
@@ -90,15 +87,26 @@ extension AppModel {
             switch error {
             case .mediaItemMoved, .mediaItemNotFound:
                 // Matching gave the item another place, or removed it because an
-                // older item belongs to this photo. Show how it is now.
-                await loadLibrary(using: environment, refreshing: .everything)
-                setLabelError(.itemMoved)
+                // older item belongs to this photo.
+                await refuseLabel(using: environment)
             default:
                 setLabelError(.failed)
             }
         } catch {
             setLabelError(.failed)
         }
+    }
+
+    /// Refuses a label because the window doesn't show the selected photo as it is
+    /// now, and shows that. If the item stands for another photo by then, it is
+    /// deselected (`showReadItems`).
+    ///
+    /// `isUpdatingLabel` stays set until the selected photo has been read again, so
+    /// the next label is for what the window shows by then.
+    private func refuseLabel(using environment: AppEnvironment) async {
+        await loadLibrary(using: environment, refreshing: .everything)
+        await readSelectedItem(using: environment)
+        setLabelError(.itemMoved)
     }
 
     /// Returns contents that a library load read, with the color labels that
