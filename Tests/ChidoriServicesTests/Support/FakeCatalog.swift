@@ -16,6 +16,10 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     var nextJobID: Int64 = 1
     var storedMediaItems: [Int64: MediaItem] = [:]
     var nextMediaItemID: Int64 = 1
+    var storedKeywords: [Int64: Keyword] = [:]
+    var nextKeywordID: Int64 = 1
+    /// The IDs of the keywords that each item has, without empty sets.
+    var itemKeywords: [Int64: Set<Int64>] = [:]
     var shuffleSeeds: [Int64: ShuffleSeed] = [:]
     var lastRescanAt: [Int64: Int64] = [:]
 

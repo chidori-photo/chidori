@@ -142,6 +142,24 @@ final class CellOnScreen {
     }
 }
 
+/// The contrast of a text's color to a gray background, from 0 (black) to 1 (white).
+/// Measured with colors, because `CellOnScreen` draws texts twice, which makes a
+/// half-transparent color stronger than it is on the screen.
+@MainActor
+func contrast(of color: NSColor, onWhite white: Double, in appearance: NSAppearance.Name) throws -> Double {
+    var resolved: NSColor?
+    try #require(NSAppearance(named: appearance)).performAsCurrentDrawingAppearance {
+        resolved = color.usingColorSpace(.sRGB)
+    }
+    let text = try #require(resolved)
+    func pixel(_ value: Double) -> CellPicture.Pixel {
+        let byte = UInt8((value * 255).rounded())
+        return .init(red: byte, green: byte, blue: byte)
+    }
+    let mixed = text.redComponent * text.alphaComponent + white * (1 - text.alphaComponent)
+    return pixel(mixed).contrast(to: pixel(white))
+}
+
 /// The pixels of a drawn cell. Positions are in points from its top left corner.
 struct CellPicture {
     struct Pixel: Hashable {

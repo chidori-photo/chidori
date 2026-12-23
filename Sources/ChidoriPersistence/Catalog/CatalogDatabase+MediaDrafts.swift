@@ -42,7 +42,7 @@ extension CatalogDatabase {
     /// Upserts a batch of media item drafts in one transaction.
     ///
     /// `KnownFile.owner` decides which item a draft's file belongs to, from what the
-    /// catalog has now, because the user can change labels while files are read.
+    /// catalog has now, because the user can change labels and keywords while files are read.
     /// Without an owner, the file gets a new item with a fresh ID. Updating an
     /// item preserves its ID, date added and (while `KnownFile.isSameFile` says
     /// that the file is the same) the cached quick fingerprint. It takes
@@ -180,8 +180,8 @@ extension CatalogDatabase {
                         isMissing: row["is_missing"],
                         fileSize: row["file_size"],
                         modifiedAt: row["modified_at"],
-                        hasLabel: row["is_labeled"],
-                        fingerprint: try fingerprint(fileSize: row["file_size"], quickHash: row["labeled_hash"])
+                        isAnnotated: row["is_annotated"],
+                        fingerprint: try fingerprint(fileSize: row["file_size"], quickHash: row["annotated_hash"])
                     ))
                 }
             }
@@ -194,7 +194,7 @@ extension CatalogDatabase {
                     among: sameName
                 )
                 if let present = sameName.first(where: { !$0.isMissing }), present != owner {
-                    if present.hasLabel {
+                    if present.isAnnotated {
                         try markMediaItemMissing(db, id: present.itemID)
                     } else {
                         try db.execute(sql: "DELETE FROM media_items WHERE id = ?", arguments: [present.itemID])
@@ -218,10 +218,14 @@ extension CatalogDatabase {
         let placeholders = Array(repeating: "?", count: nameCount).joined(separator: ",")
         return """
             SELECT id, canonical_name, is_missing, file_size, modified_at,
-                color_label IS NOT NULL AS is_labeled,
-                CASE WHEN color_label IS NOT NULL THEN quick_hash END AS labeled_hash
-            FROM media_items
-            WHERE folder_id = ? AND canonical_name IN (\(placeholders))
+                is_annotated, CASE WHEN is_annotated THEN quick_hash END AS annotated_hash
+            FROM (
+                SELECT *, color_label IS NOT NULL OR EXISTS (
+                    SELECT 1 FROM media_item_keywords WHERE item_id = media_items.id
+                ) AS is_annotated
+                FROM media_items
+                WHERE folder_id = ? AND canonical_name IN (\(placeholders))
+            )
             """
     }
 }

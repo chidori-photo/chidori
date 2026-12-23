@@ -37,7 +37,7 @@ extension CatalogDatabase {
     }
 
     /// Replaces a missing item's path, metadata and fingerprint while keeping
-    /// its ID, color label, date added and volume.
+    /// its ID, color label, keywords, date added and volume.
     public func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
         do {
             return try dbQueue.write { db in
@@ -64,7 +64,8 @@ extension CatalogDatabase {
     /// Labels are compared as they are now, because the user can change them
     /// after the caller found the match. If the two can't be merged anymore, or
     /// the provisional item has another file by now, both items stay as they are,
-    /// and the result leaves that adoption out.
+    /// and the result leaves that adoption out. An adopted item gets the keywords of
+    /// both.
     public func applyRenameMoveAdoptions(
         markingMissingIDs: [Int64],
         adoptions: [RenameMoveAdoption]
@@ -177,6 +178,7 @@ extension CatalogDatabase {
                   existing.canTakeOverLabel(of: provisional) else {
                 return nil
             }
+            try handOverKeywords(db, from: provisional.id, to: item.id)
             try db.execute(
                 sql: "DELETE FROM media_items WHERE id = ?",
                 arguments: [provisional.id]
@@ -238,6 +240,24 @@ extension CatalogDatabase {
         }
         var folders: [Int64: Folder] = [:]
         return try decodeMediaItem(row, db, folders: &folders)
+    }
+
+    /// Reads the items as they are now, in the order of `shown`, and throws if one isn't
+    /// where the window showed it, with the same file. What the user does to a photo in
+    /// the window calls this in the transaction that writes, so it never reaches
+    /// another photo.
+    static func fetchItemsStillInPlace(_ db: Database, _ shown: [MediaItem]) throws -> [MediaItem] {
+        let found = try fetchMediaItems(db, ids: Set(shown.map(\.id)).sorted())
+        let items = Dictionary(uniqueKeysWithValues: found.map { ($0.id, $0) })
+        return try shown.map { shown in
+            guard let item = items[shown.id] else {
+                throw CatalogError.mediaItemNotFound(shown.id)
+            }
+            guard item.isStillInPlace(shown) else {
+                throw CatalogError.mediaItemMoved(shown.id)
+            }
+            return item
+        }
     }
 
     /// Marks one item missing. It keeps everything it says about its file.

@@ -69,13 +69,14 @@ struct LibraryMessages: View {
     /// Escape dismisses a message, because Tab reaches buttons only when Keyboard
     /// Navigation is on in System Settings. With several messages, SwiftUI presses
     /// the first button in the window. So while a shuffle can be canceled, Escape
-    /// has to be only for that.
+    /// has to be only for that. In Loupe view it goes back to the grid first.
     private func dismissButton(
         _ accessibilityLabel: String, action: @escaping @MainActor () -> Void
     ) -> some View {
-        Button("Dismiss", action: action)
-            .keyboardShortcut(model.showsShuffleProgress ? nil : .cancelAction)
-            .help(model.showsShuffleProgress ? "Dismiss this message" : "Dismiss this message (Esc)")
+        let hasEscape = !model.showsShuffleProgress && model.loupe == nil
+        return Button("Dismiss", action: action)
+            .keyboardShortcut(hasEscape ? .cancelAction : nil)
+            .help(hasEscape ? "Dismiss this message (Esc)" : "Dismiss this message")
             .accessibilityLabel(accessibilityLabel)
     }
 
@@ -96,9 +97,12 @@ struct LibraryMessages: View {
     private var libraryMessages: some View {
         if let problems = snapshot.coverage.flatMap(LibrarySummaryText.problemsText) {
             LibraryMessage(text: problems) {
-                if model.libraryStatus?.offersRetry == true {
-                    LibraryStatusButton(model: model, control: .retryFailed)
+                if volume != .unavailable, model.libraryStatus?.offersRetry == true {
+                    LibraryStatusButton(model: model, control: .retryFailed, shortTitle: "Retry")
                 }
+                // They list what the message only counts.
+                Button("Show Details") { model.showDetails() }
+                    .accessibilityHint("Lists the folders and names, and what to do about them.")
             }
         }
         if let report = model.finishedIndexing {
@@ -110,11 +114,15 @@ struct LibraryMessages: View {
             }
         }
         if let error = model.rootFolderError {
-            LibraryMessage(text: error.userMessage)
+            LibraryMessage(text: error.userMessage) {
+                dismissButton("Dismiss Root Folder Message") { model.rootFolderError = nil }
+            }
         }
         // What to do about it. The toolbar only has room to say that it is missing.
         if volume == .unavailable, let status = model.libraryStatus {
-            LibraryMessage(text: status.text, symbol: "externaldrive.badge.xmark")
+            LibraryMessage(text: status.text, symbol: "externaldrive.badge.xmark") {
+                LibraryStatusButton(model: model, control: .checkVolume)
+            }
         }
         if let error = model.indexingError,
            !(error == .volumeUnavailable && volume == .unavailable) {
@@ -150,19 +158,42 @@ struct LibraryMessages: View {
         }
         // Without an open folder, its place says so.
         if let error = model.browserError, model.openContents != nil {
-            LibraryMessage(text: error.userMessage)
+            LibraryMessage(text: error.userMessage) {
+                switch error {
+                case .loadFailed:
+                    LoadFolderAgainButton(model: model)
+                case .folderNotFound:
+                    dismissButton("Dismiss Folder Message") { model.browserError = nil }
+                }
+            }
         }
         if let error = model.labelError {
-            LibraryMessage(text: error.userMessage)
+            LibraryMessage(text: error.userMessage) {
+                dismissButton("Dismiss Label Message") { model.labelError = nil }
+            }
         }
         if let error = model.sortError {
-            LibraryMessage(text: error.userMessage)
+            LibraryMessage(text: error.userMessage) {
+                dismissButton("Dismiss Sort Message") { model.sortError = nil }
+            }
         }
         if let message = model.mediaActionMessage {
             LibraryMessage(text: message) {
                 dismissButton("Dismiss Photo Message") { model.dismissMediaActionError() }
             }
         }
+    }
+}
+
+/// Loads the folder again that couldn't be loaded.
+struct LoadFolderAgainButton: View {
+    let model: AppModel
+
+    var body: some View {
+        Button("Try Again") {
+            Task { await model.loadFailedFolderAgain() }
+        }
+        .accessibilityLabel("Try Again to Load the Folder")
     }
 }
 
@@ -179,9 +210,11 @@ private struct FolderNotices: View {
         } else {
             if let failure = folder.failure {
                 LibraryMessage(text: LibrarySummaryText.failureNotice(
-                    failure, showsItems: !contents.snapshot.isEmpty
+                    failure, showsItems: !contents.snapshot.isEmpty, canIndex: canIndex
                 )) {
-                    tryAgainButton(folder)
+                    if canIndex {
+                        tryAgainButton(folder)
+                    }
                 }
             } else if let notice {
                 LibraryMessage(text: notice, symbol: "info.circle")
@@ -204,16 +237,23 @@ private struct FolderNotices: View {
         .accessibilityHint("Indexes this folder and what was skipped inside it.")
     }
 
+    /// Indexing needs the volume. Without it, only the message about that says what
+    /// to do.
+    private var canIndex: Bool {
+        snapshot.volumeStatus?.availability != .unavailable
+    }
+
     private var notice: String? {
         let folder = contents.folder
         return switch folder.indexState {
         case .notIndexed:
             LibrarySummaryText.notIndexedText(
                 isRoot: folder.isRoot,
-                showsSubfolders: FolderContentsView.showsOnlySubfolders(contents)
+                showsSubfolders: FolderContentsView.showsOnlySubfolders(contents),
+                canIndex: canIndex
             )
         case .stale:
-            LibrarySummaryText.staleText(wasFinished: folder.lastCheckedAt != nil)
+            LibrarySummaryText.staleText(wasFinished: folder.lastCheckedAt != nil, canIndex: canIndex)
         case .indexing:
             "Indexing. Partial results are shown and update while indexing continues."
         case .indexed:
@@ -223,7 +263,7 @@ private struct FolderNotices: View {
 
     /// Why the folder can't be indexed right now, if it needs to be.
     private var waitText: String? {
-        guard let coverage = snapshot.coverage,
+        guard canIndex, let coverage = snapshot.coverage,
               contents.folder.failure != nil || [.notIndexed, .stale].contains(contents.folder.indexState),
               coverage.hasUserJob || (coverage.hasActiveJob && model.isIndexing) else {
             return nil

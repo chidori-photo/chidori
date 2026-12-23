@@ -32,11 +32,12 @@ enum CellCaption {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         paragraph.lineBreakMode = .byTruncatingTail
-        // Small text keeps the system's secondary color, which is readable in
-        // every appearance. Only the dot has the label's color.
+        // The system's secondary color would have a contrast of only 4:1 on white, too
+        // little for small text. The size already sets it back behind the name. Only
+        // the dot has the label's color.
         var attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.preferredFont(forTextStyle: .caption1),
-            .foregroundColor: NSColor.secondaryLabelColor,
+            .foregroundColor: NSColor.labelColor,
             .paragraphStyle: paragraph,
         ]
         let words = NSAttributedString(

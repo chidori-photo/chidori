@@ -32,12 +32,17 @@ struct FolderContentsView: View {
             if let contents = model.openContents {
                 photos(contents)
             } else if let error = model.browserError, model.selectedFolderID == nil {
-                Text(error.userMessage)
-                    .font(.callout)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .padding(32)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 12) {
+                    Text(error.userMessage)
+                        .font(.callout)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                    if error == .loadFailed {
+                        LoadFolderAgainButton(model: model)
+                    }
+                }
+                .padding(32)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.showsShuffleProgress {
                 // Another folder is opening. Canceling goes back to the one before.
                 ShuffleProgressView(model: model)

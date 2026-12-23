@@ -14,4 +14,11 @@ enum CanonicalText {
         let folded = nfc.folding(options: [.caseInsensitive], locale: caseFoldLocale)
         return folded.precomposedStringWithCanonicalMapping
     }
+
+    /// The same without accents, only for searching. Names that differ by an accent
+    /// are different ones.
+    static func foldedWithoutAccents(_ value: String) -> String {
+        value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: caseFoldLocale)
+            .precomposedStringWithCanonicalMapping
+    }
 }
