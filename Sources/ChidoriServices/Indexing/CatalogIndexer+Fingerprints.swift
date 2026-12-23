@@ -36,11 +36,10 @@ extension CatalogIndexer {
         await fingerprintTask?.value
     }
 
-    /// Ends early if the volume is gone or too many files in a row can't be read.
+    /// Ends early if the volume is gone. A file that can't be read is skipped.
     private func readWaitingFingerprints() async throws {
         // Only looked up if there is something to read.
         var connection: RunConnection?
-        var failuresInARow = 0
         while !itemsToFingerprint.isEmpty {
             let ids = Array(itemsToFingerprint.prefix(batchSize))
             for item in try store.mediaItems(ids: ids) where !item.isMissing && item.contentFingerprint == nil {
@@ -51,15 +50,11 @@ extension CatalogIndexer {
                     current = try await connectToRoot()
                     connection = current
                 }
-                guard let fingerprint = try await readFingerprint(of: item, connection: current) else {
-                    failuresInARow += 1
-                    guard failuresInARow < Self.maxFailuresInARow else {
-                        return
-                    }
-                    continue
+                // One that can't be read says nothing about the others, because the
+                // NAS has just answered.
+                if let fingerprint = try await readFingerprint(of: item, connection: current) {
+                    try saveFingerprint(fingerprint, of: item)
                 }
-                failuresInARow = 0
-                try saveFingerprint(fingerprint, of: item)
             }
             // Not before they were read, so that labeling them again changes nothing.
             itemsToFingerprint.subtract(ids)

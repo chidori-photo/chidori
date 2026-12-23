@@ -440,7 +440,9 @@ func labeledPhotosThatCannotBeReadAreTriedOncePerCheck() async throws {
     #expect(library.hasher.takeNames() == ["u1.jpg", "u2.jpg"])
     await session.look()
     #expect(library.hasher.takeNames().isEmpty)
-    // Stop Checking ends a check too, so the one after it starts afresh.
+    // Stop Checking ends a check too, so the one after it starts afresh. The new file
+    // is left over when this one reaches its limit.
+    library.setFiles(["a.jpg", "new.jpg", "newer.jpg"], in: "A")
     library.clock.advance(by: 24 * hour)
     await session.look()
     #expect(library.hasher.takeNames() == ["u1.jpg", "u2.jpg"])
@@ -910,7 +912,7 @@ func newPhotosThatWaitForAPausedJobStartNoCheck() async throws {
     await session.look()
     #expect(checks.value == 0)
     #expect(library.hasher.takeNames().isEmpty)
-    #expect(session.model.unfinishedNewPhotosRescan == nil)
+    #expect(session.model.unfinishedRescan == nil)
     await session.quit()
 }
 

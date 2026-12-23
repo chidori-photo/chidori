@@ -69,6 +69,11 @@ public struct ScheduledRescan: Sendable {
 
     public var isOnlyForNewPhotos: Bool { lastRescanAt != nil }
 
+    /// A rescan of the library.
+    ///
+    /// `previous` is one that reached its hashing limit or lost the volume. What it
+    /// couldn't hash isn't tried again. Labeled photos come first in each pass, so
+    /// they would otherwise use up the limit every time.
     public init(
         continuing previous: ScheduledRescan? = nil,
         hashingLimit: Int = Self.defaultHashingLimit
@@ -76,6 +81,7 @@ public struct ScheduledRescan: Sendable {
         self.hashingLimit = hashingLimit
         folderIDs = nil
         lastRescanAt = nil
+        failedPaths = previous?.failedPaths ?? []
     }
 
     /// A rescan of the folders whose photos were indexed after `lastRescanAt`. It
