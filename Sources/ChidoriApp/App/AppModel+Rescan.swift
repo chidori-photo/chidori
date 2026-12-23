@@ -42,7 +42,7 @@ extension AppModel {
         // `Task` would start it a moment later, when something else may run already.
         // `Task.immediate` starts it now and returns at its first real `await`.
         let check = Task.immediate {
-            let hasEnded = await runCheck(rescan, isAutomatic: isAutomatic, using: environment)
+            let hasEnded = await runCheck(rescan, using: environment)
             isCheckingFolders = false
             folderCheckTask = nil
             // Without the volume, indexing would fail too.
@@ -67,7 +67,6 @@ extension AppModel {
     /// cancel the whole check, `folderCheckTask`, which runs this function.
     private func runCheck(
         _ rescan: ScheduledRescan,
-        isAutomatic: Bool,
         using environment: AppEnvironment
     ) async -> Bool {
         var rescan = rescan
@@ -88,7 +87,7 @@ extension AppModel {
                     return true
                 }
                 // Setting the value it has already doesn't announce it again.
-                if !isAutomatic || !hasDismissedOutage {
+                if !hasDismissedOutage {
                     rescanError = mapped
                 }
                 recordEnd(of: rescan, isCutShort: true)
