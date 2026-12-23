@@ -87,7 +87,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - Volumes tracked by ID; NAS disconnects detected and shown without hanging
 - On-demand thumbnails with a user-set cache size cap (e.g. 2 GB), visible cells first, prefetching, and cancellation
 - Videos with grid thumbnails that open in an external player (e.g. IINA); unsupported non-junk files shown as generic tiles
-- Grid showing photos, videos and subfolders (toggle), thumbnail size slider, filmstrip
+- Grid showing photos and videos, thumbnail size slider, filmstrip
 - Sort by capture date, filename, date added, and stable random order with reshuffle
 - Loupe view: one photo large, with zoom, the filmstrip and the labeling panels
 - Quick Look, Reveal in Finder, remember last folder, selection and scroll position
@@ -119,6 +119,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - Thumbnails rendered with edits
 
 ### Later
+- Subfolders as tiles in the grid
 - Live Photos as one item instead of two
 - Finding exact duplicates
 - Quick Develop–style adjustments
