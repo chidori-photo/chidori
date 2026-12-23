@@ -52,6 +52,26 @@ private let sizes = Array(stride(from: 96.0, through: 320, by: 16))
     #expect(problems.isEmpty, "\(problems.prefix(3))")
 }
 
+/// A size that was just chosen stays when the window gets a little narrower or wider.
+@Test func aChosenSizeHasRoomToSpare() {
+    var problems: [String] = []
+    for width in stride(from: 460.0, through: 2_400, by: 1) {
+        for columns in ThumbnailGridMetrics.columnChoices(width: width) {
+            let requested = ThumbnailGridMetrics.requestedSide(width: width, columns: columns)
+            let found = [-3.0, 0, 3].map {
+                ThumbnailGridMetrics.gridRow(width: width + $0, requested: requested).columns
+            }
+            // At both ends, another width can have other choices.
+            let choices = [-3.0, 3].map { ThumbnailGridMetrics.columnChoices(width: width + $0) }
+            if found[1] != columns
+                || zip([found[0], found[2]], choices).contains(where: { $1.contains(columns) && $0 != columns }) {
+                problems.append("\(width), \(columns) columns: \(found)")
+            }
+        }
+    }
+    #expect(problems.isEmpty, "\(problems.count): \(problems.prefix(3))")
+}
+
 /// Otherwise it could come and go without end: it makes the thumbnails smaller, and
 /// then they fit without it.
 @MainActor

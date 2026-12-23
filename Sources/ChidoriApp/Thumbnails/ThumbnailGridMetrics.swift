@@ -92,6 +92,16 @@ enum ThumbnailGridMetrics {
         )
     }
 
+    /// The size to ask for so that a row of this width has so many columns. It lies in the
+    /// middle of those that give them. The size that is drawn wouldn't do, because in a
+    /// window one point narrower the last column would have no room.
+    static func requestedSide(width: Double, columns: Int) -> Double {
+        guard columns < columnChoices(width: width).upperBound else {
+            return minimumSide
+        }
+        return (gridRow(width: width, columns: columns).side + gridRow(width: width, columns: columns + 1).side) / 2
+    }
+
     /// How many columns a row of this width can have, from the largest thumbnails to
     /// the smallest.
     static func columnChoices(width: Double) -> ClosedRange<Int> {
