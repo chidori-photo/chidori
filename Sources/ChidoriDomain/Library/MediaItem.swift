@@ -111,6 +111,16 @@ public struct MediaItem: Hashable, Sendable {
             && isMissing == other.isMissing
     }
 
+    /// Whether this item, as the catalog has it now, is still where `shown` says,
+    /// with the same file. If not, a label meant for `shown` could end up on
+    /// another photo. Everything else may differ, such as the spelling of the
+    /// name, so that a label for an unchanged photo is never refused.
+    public func isStillInPlace(_ shown: MediaItem) -> Bool {
+        folderID == shown.folderID
+            && path.canonicalName == shown.path.canonicalName
+            && KnownFile(self).isSameFile(size: shown.fileSize, modifiedAt: shown.modifiedAt)
+    }
+
     /// The file name shown in the UI: the last component of the display path.
     public var displayName: String {
         path.lastComponent

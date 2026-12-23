@@ -20,6 +20,9 @@ extension FakeCatalog {
             guard let existing = storedMediaItems[shown.id] else {
                 throw CatalogError.mediaItemNotFound(shown.id)
             }
+            guard existing.isStillInPlace(shown) else {
+                throw CatalogError.mediaItemMoved(shown.id)
+            }
             let labeled = existing.withColorLabel(label)
             updated[shown.id] = labeled
             results.append(labeled)

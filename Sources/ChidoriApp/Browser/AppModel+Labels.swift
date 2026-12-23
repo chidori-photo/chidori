@@ -88,8 +88,11 @@ extension AppModel {
             labelError = nil
         } catch let error as CatalogError {
             switch error {
-            case .mediaItemNotFound:
-                setLabelError(.itemNotFound)
+            case .mediaItemMoved, .mediaItemNotFound:
+                // Matching gave the item another place, or removed it because an
+                // older item belongs to this photo. Show how it is now.
+                await loadLibrary(using: environment, refreshing: .everything)
+                setLabelError(.itemMoved)
             default:
                 setLabelError(.failed)
             }

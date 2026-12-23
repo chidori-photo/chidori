@@ -373,7 +373,7 @@ public protocol CatalogWriter: Sendable {
     /// `shown` are the items the window shows. Matching can give an item another
     /// place before the window shows that, and the label is for the photo the user
     /// saw. So if any item has another path or file now
-    /// (`MediaItem.isSameFile(as:)`), this throws `CatalogError.mediaItemMoved`.
+    /// (`MediaItem.isStillInPlace(_:)`), this throws `CatalogError.mediaItemMoved`.
     /// It checks and writes in one transaction, all or nothing.
     func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem]
     /// Stores the seed of a folder that was reshuffled.

@@ -46,7 +46,11 @@ extension CatalogDatabase {
         do {
             return try dbQueue.write { db in
                 let updated = try shown.map { shown in
-                    try Self.fetchMediaItem(db, id: shown.id).withColorLabel(label)
+                    let item = try Self.fetchMediaItem(db, id: shown.id)
+                    guard item.isStillInPlace(shown) else {
+                        throw CatalogError.mediaItemMoved(shown.id)
+                    }
+                    return item.withColorLabel(label)
                 }
                 for item in updated {
                     try db.execute(

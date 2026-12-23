@@ -263,7 +263,7 @@ func adoptionKeepsTheLabelOfAPhotoThatTheNewFileReplaced(kind: CatalogKind) thro
 // MARK: - Labels for what the window shows
 
 /// One item of a selection has another place or file by now, so none is labeled.
-@Test(arguments: CatalogKind.allCases, ["swapped", "adopted", "replaced", "missing"])
+@Test(arguments: CatalogKind.allCases, ["swapped", "moved", "renamed", "replaced", "missing"])
 func labelsAreRefusedForItemsThatChangedSinceTheyWereShown(kind: CatalogKind, change: String) throws {
     let test = try MatchCatalog(kind)
     var shown = try test.replacedItem()
@@ -272,10 +272,10 @@ func labelsAreRefusedForItemsThatChangedSinceTheyWereShown(kind: CatalogKind, ch
     case "swapped":
         let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
         #expect(try test.swap(shown, new))
-    case "adopted":
+    case "moved", "renamed":
         try test.catalog.markMediaItemsMissing(ids: [shown.id])
         shown = try #require(try test.item(shown.id))
-        let new = try test.save("B/IMG.jpg", "a", isProvisional: true)
+        let new = try test.save(change == "moved" ? "B/IMG.jpg" : "A/new.jpg", "a", isProvisional: true)
         #expect(try test.adopt(new, by: shown).count == 1)
     case "replaced": try test.save("A/IMG.jpg", "d")
     default: try test.catalog.markMediaItemsMissing(ids: [shown.id])
