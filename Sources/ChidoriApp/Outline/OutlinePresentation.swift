@@ -151,7 +151,9 @@ final class OutlineRowCellView: NSTableCellView {
     private let titleField = NSTextField(labelWithString: "")
     private let detailField = NSTextField(labelWithString: "")
     private let dotView = NSImageView()
+    // Both are 0 without a dot, so that the title gets the space.
     private lazy var dotWidth = dotView.widthAnchor.constraint(equalToConstant: 0)
+    private lazy var dotGap = detailField.leadingAnchor.constraint(equalTo: dotView.trailingAnchor)
     // Only one of the two is active, so a tree without marks has no gap.
     private lazy var titleAfterMark = titleField.leadingAnchor.constraint(
         equalTo: markView.trailingAnchor, constant: 4
@@ -202,6 +204,8 @@ final class OutlineRowCellView: NSTableCellView {
         // The secondary color would be too pale for small text on the sidebar's gray.
         detailField.textColor = .labelColor
         detailField.alignment = .right
+        // The row's own label says it in full, "Red label" instead of "Red".
+        detailField.setAccessibilityElement(false)
         detailField.maximumNumberOfLines = 1
         detailField.setContentCompressionResistancePriority(.required, for: .horizontal)
         detailField.setContentHuggingPriority(.required, for: .horizontal)
@@ -233,7 +237,7 @@ final class OutlineRowCellView: NSTableCellView {
             dotWidth,
             dotView.heightAnchor.constraint(equalToConstant: OutlinePresentationMetrics.dotSize),
             dotView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            dotView.trailingAnchor.constraint(equalTo: detailField.leadingAnchor, constant: -3),
+            dotGap,
             titleField.trailingAnchor.constraint(lessThanOrEqualTo: dotView.leadingAnchor, constant: -6),
         ])
     }
@@ -280,6 +284,7 @@ final class OutlineRowCellView: NSTableCellView {
         dotView.contentTintColor = dotColor
         dotView.isHidden = dotColor == nil
         dotWidth.constant = dotColor == nil ? 0 : OutlinePresentationMetrics.dotSize
+        dotGap.constant = dotColor == nil ? 0 : 3
         detailField.stringValue = shownDetail
         detailField.isHidden = shownDetail.isEmpty
         toolTip = mark?.text

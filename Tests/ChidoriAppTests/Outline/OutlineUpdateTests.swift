@@ -33,7 +33,7 @@ private extension OutlineTreeController<Int> {
     var rowItemTexts: [String] {
         (0..<outlineView.numberOfRows).compactMap { row in
             (outlineView.item(atRow: row) as? OutlineNodeBox<Int>)
-                .flatMap { box in box.detail.map { "\(box.title), \($0)" } }
+                .flatMap { box in box.detail.map { "\(box.title), \($0.spokenText)" } }
         }
     }
 }

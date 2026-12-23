@@ -438,7 +438,9 @@ func rowsFitTheFolderPaneWithMarkLongNameAndColorLabel(alwaysShowsScrollBars: Bo
         #expect(markFrame.minX >= 0)
         #expect(markFrame.maxX <= title.minX)
         #expect(title.maxX <= dot.minX)
-        #expect(dot.width == dot.height && dot.width >= 8)
+        // Symbols can have a margin that isn't part of their size.
+        let dotView = cell.subviews[2]
+        #expect(dotView.alignmentRect(forFrame: dotView.frame).size == CGSize(width: 8, height: 8))
         #expect(dot.maxX <= label.minX)
         #expect(label.maxX <= controller.scrollView.contentSize.width)
         // Color labels are never cut off, and enough of the name stays readable.

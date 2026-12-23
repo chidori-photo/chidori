@@ -60,13 +60,44 @@ private func folderRow(_ label: ChidoriDomain.Label?) throws -> OutlineRowCellVi
     #expect(unlabeled.detailText == nil)
 }
 
+/// Rows are reused, and while a folder is read, the row says so instead.
+@MainActor
+@Test func aReusedOrLoadingRowShowsNoOldDot() throws {
+    let row = OutlineRowCellView(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+    let dot = try #require(row.subviews.compactMap { $0 as? NSImageView }.last)
+    let title = try #require(row.subviews.compactMap { $0 as? NSTextField }.first)
+    let name = String(repeating: "long name ", count: 10)
+    let red = ColorLabelText.outlineDetail(for: .red)
+    func titleEnd() -> CGFloat {
+        row.layoutSubtreeIfNeeded()
+        return title.frame.maxX
+    }
+    row.configure(title: name, detail: nil)
+    let unlabeledEnd = titleEnd()
+    row.configure(title: name, detail: red)
+    #expect(!dot.isHidden)
+    #expect(titleEnd() < unlabeledEnd)
+
+    row.configure(title: name, detail: nil)
+    #expect(dot.isHidden)
+    #expect(titleEnd() == unlabeledEnd)
+
+    row.configure(title: name, detail: red)
+    row.configure(title: name, detail: red, isLoading: true)
+    #expect(dot.isHidden)
+    #expect(row.detailText == "Loading…")
+}
+
 /// On the sidebar and on a selected row, whose colors come from macOS.
 @MainActor
 @Test func aFolderLabelIsEasyToRead() throws {
     let row = try folderRow(.red)
     let name = try #require(row.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue.hasPrefix("Red") })
     let color = try #require(name.textColor)
-    for (appearance, whites) in [(NSAppearance.Name.aqua, [0.95, 0.90]), (.darkAqua, [0.15, 0.19])] {
+    for (appearance, whites) in [
+        (NSAppearance.Name.aqua, [0.95, 0.90]), (.darkAqua, [0.15, 0.19]),
+        (.accessibilityHighContrastAqua, [0.95, 0.90]), (.accessibilityHighContrastDarkAqua, [0.15, 0.19]),
+    ] {
         for white in whites {
             #expect(try contrast(of: color, onWhite: white, in: appearance) >= 4.5, "\(appearance.rawValue), \(white)")
         }
