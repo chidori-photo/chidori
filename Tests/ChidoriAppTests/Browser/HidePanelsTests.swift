@@ -52,7 +52,8 @@ private extension HostedApp {
     /// Hides or shows the sidebar, which slides.
     func toggleSidebarWithKey(photosStartAt start: CGFloat) async throws {
         try await pressMenuKey(f7)
-        await waitUntil { (try? self.photosFrame().minX) == start }
+        // The large photo has a frame around it.
+        await waitUntil { (try? self.photosFrame().minX).map { (start...start + 4).contains($0) } == true }
         await settle()
     }
 
