@@ -102,11 +102,9 @@ extension AppModel {
     /// Remembers what the catalog doesn't know about the end of a check. One for new
     /// photos says nothing about when all folders are due.
     private func recordEnd(of rescan: ScheduledRescan, isCutShort: Bool) {
-        if rescan.isOnlyForNewPhotos {
-            unfinishedNewPhotosRescan = isCutShort ? rescan : nil
-        } else {
+        unfinishedRescan = isCutShort ? rescan : nil
+        if !rescan.isOnlyForNewPhotos {
             lastRescanEnd = isCutShort ? .cutShort : .finished
-            unfinishedNewPhotosRescan = nil
         }
     }
 

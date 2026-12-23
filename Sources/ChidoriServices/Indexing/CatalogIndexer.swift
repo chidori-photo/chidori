@@ -38,7 +38,8 @@ import ChidoriDomain
 ///
 /// Following up on a folder that was expanded in the tree
 /// (`updateKnownSubfolders`) takes a token only if no other is current, so it
-/// never ends other work.
+/// never ends other work. Reading the fingerprints of photos that the user just
+/// labeled (`readFingerprints`) takes none at all.
 ///
 /// A run that lost its token writes nothing more and throws
 /// `CancellationError`, whatever its last read returned.
@@ -134,6 +135,10 @@ public actor CatalogIndexer {
     let batchSize: Int
     /// Chooses files for connection checks.
     var checkFileGenerator: SplitMix64
+    /// IDs of items whose fingerprints wait to be read, and those being read.
+    var itemsToFingerprint: Set<Int64> = []
+    /// Reads them one after another. Nil if none wait.
+    var fingerprintTask: Task<Void, Never>?
     private var lastRunNumber: UInt64 = 0
     /// The only run or rescan that may write, or nil when none is active.
     private(set) var currentRun: RunToken? {
@@ -237,6 +242,12 @@ public actor CatalogIndexer {
             throw CancellationError()
         }
         return writer
+    }
+
+    /// Saves a fingerprint that was read outside of any run. Needs no token, because
+    /// the catalog saves it only if the item still stands for the file that was read.
+    func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws {
+        _ = try writer.saveFingerprint(fingerprint, of: item)
     }
 
     /// Interrupts a job that is `running` in the catalog, so that its folders

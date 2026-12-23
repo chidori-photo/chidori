@@ -118,7 +118,7 @@ extension CatalogDatabase {
 
     /// An SQL argument can't be a list, so a list of IDs is passed as a JSON
     /// array, which `json_each` turns into rows.
-    private static func json(_ ids: [Int64]) throws -> String {
+    static func json(_ ids: [Int64]) throws -> String {
         String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
     }
 
