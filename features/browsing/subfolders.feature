@@ -177,6 +177,14 @@ Feature: Photos in subfolders
       Then I read that in plain words, and it doesn't say that they were shuffled
       And the photos, the sort order and the switch are as before
 
+    @ui
+    Scenario: A folder on its own can't be sorted
+      Given the switch is off, and a folder is about to open in random order
+      When I choose to sort by capture date instead, and that fails
+      Then I read that in plain words, and nothing about subfolders
+      And I am back in the folder from before
+      But if it is the first folder after launch, I see it by filename
+
   Rule: A shuffle that balances folders needs the photos of subfolders
 
     @ui

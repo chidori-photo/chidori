@@ -476,6 +476,54 @@ func sortedPhotosOfSubfoldersAppearWhileTheyAreIndexed(isPaused: Bool) async thr
     #expect(browser.shown == sorted)
 }
 
+/// The switch is off, so nothing here is about subfolders.
+@MainActor
+@Test func aFolderAloneThatCannotBeSortedSaysNothingAboutSubfolders() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let before = browser.shown
+    let opening = try await browser.startHeld { await $0.selectFolder(browser.other.id) }
+    browser.pages.setItemReadsFail(true)
+    await browser.model.setFolderSortOrder(.captureDate)
+    browser.catalog.release()
+    await opening.value
+    let message = try #require(browser.model.sortError?.userMessage)
+    #expect(message.contains("wasn't opened"))
+    #expect(!message.lowercased().contains("subfolder"))
+    #expect(browser.model.selectedFolderID == browser.trip.id)
+    #expect(browser.shown == before)
+}
+
+/// The catalog can't be read once, and then it can again.
+@MainActor
+@Test(arguments: [FolderSortOrder.captureDate, .filename])
+func theFirstFolderAloneThatCannotBeSortedSaysNothingAboutSubfolders(order: FolderSortOrder) async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let (model, pages) = (browser.model, browser.pages)
+    // As during a launch: the folder is chosen, but nothing is shown yet.
+    model.setFolderContents(nil)
+    let first = try await browser.startHeld { await $0.reshuffleCurrentFolder() }
+    pages.setItemReadsFail(true)
+    pages.afterNextItemIDsRead {
+        pages.afterNextItemIDsRead { pages.setItemReadsFail(false) }
+    }
+    await model.setFolderSortOrder(order)
+    browser.catalog.release()
+    await first.value
+    #expect(try browser.shown == browser.ids(in: browser.trip), "by filename")
+    #expect(model.folderSortOrder == .filename)
+    if order == .filename {
+        #expect(model.sortError == nil, "that is what I chose")
+        #expect(browser.sortStore.load() == .filename)
+    } else {
+        let message = try #require(model.sortError?.userMessage)
+        #expect(!message.lowercased().contains("subfolder"))
+        #expect(!message.contains("its own"))
+        #expect(browser.sortStore.load() == .random)
+    }
+}
+
 // MARK: - A shuffle that balances folders
 
 @MainActor
