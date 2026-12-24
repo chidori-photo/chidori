@@ -11,14 +11,32 @@ public struct ThumbnailRequestBuilder: Sendable {
     private let mountResolver: any VolumeMountResolver
     /// Shared by all requests. Every photo is on the root's volume, so while a
     /// lookup is slow, the last known path is right for all of them.
-    private let lookup = MountPathLookup()
+    private let lookup: MountPathLookup
 
     public init(
         store: any CatalogStore,
         mountResolver: any VolumeMountResolver
     ) {
+        self.init(store: store, mountResolver: mountResolver, lookup: Self.makeLookup())
+    }
+
+    /// While no mount path is known, thumbnails wait as long as for any other read
+    /// (decision 0016). Giving up sooner would show them as unavailable until the
+    /// next refresh, although the NAS is only slow.
+    static func makeLookup(
+        after: @escaping MountPathLookup.Timer = MountPathLookup.dispatchTimer
+    ) -> MountPathLookup {
+        MountPathLookup(waitWithoutPath: .seconds(60), after: after)
+    }
+
+    init(
+        store: any CatalogStore,
+        mountResolver: any VolumeMountResolver,
+        lookup: MountPathLookup
+    ) {
         self.store = store
         self.mountResolver = mountResolver
+        self.lookup = lookup
     }
 
     /// Builds the request for `item`. While the NAS is stalled, it uses the last

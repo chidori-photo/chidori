@@ -107,14 +107,12 @@ struct ThumbnailStallTests {
         #expect(store.keys() == [try key(for: new)])
     }
 
-    @Test func requestsDontWaitForASlowLookupOfTheVolume() async throws {
-        defer { stall.open() }
-        let database = try CatalogDatabase(path: ":memory:")
+    private func makePhoto(in database: CatalogDatabase) throws -> MediaItem {
         let root = try database.addRootFolder(AddRootFolderCommand(
             volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
             rootPath: try RelativePath("Library")
         ))
-        let item = try MediaItem(
+        return try MediaItem(
             id: 1, volumeID: root.volumeID, folderID: root.id, kind: .photo,
             path: try RelativePath("Library/a.jpg"),
             metadata: .photo(try PhotoMetadata(
@@ -122,6 +120,37 @@ struct ThumbnailStallTests {
             )),
             fileSize: 100, modifiedAt: 1_000, dateAdded: 1, contentFingerprint: nil
         )
+    }
+
+    /// A NAS can take long to answer without being gone, for example after a restart.
+    @Test func slowFirstLookupOfTheVolumeDelaysThumbnailsInsteadOfFailingThem() async throws {
+        defer { stall.open() }
+        let database = try CatalogDatabase(path: ":memory:")
+        let item = try makePhoto(in: database)
+        let timeLimit = ManualTimeLimit()
+        let builder = ThumbnailRequestBuilder(
+            store: database,
+            mountResolver: StallingMountResolver(stall: stall),
+            // The time that the status display waits is over at once.
+            lookup: ThumbnailRequestBuilder.makeLookup { limit, stopWaiting in
+                if limit == MountPathLookup.longWait {
+                    stopWaiting()
+                } else {
+                    timeLimit.schedule(stopWaiting)
+                }
+            }
+        )
+        let request = Task { try await builder.makeRequest(for: item) }
+        try await stall.waitForBlocked(1)
+        try await waitUntil { timeLimit.waitingCount == 1 }
+        stall.open()
+        #expect(try await request.value.absolutePath == "/Volumes/Share/Library/a.jpg")
+    }
+
+    @Test func requestsDontWaitForASlowLookupOfTheVolume() async throws {
+        defer { stall.open() }
+        let database = try CatalogDatabase(path: ":memory:")
+        let item = try makePhoto(in: database)
         let resolver = StallingMountResolver(stall: nil)
         let builder = ThumbnailRequestBuilder(store: database, mountResolver: resolver)
         let before = try await builder.makeRequest(for: item)

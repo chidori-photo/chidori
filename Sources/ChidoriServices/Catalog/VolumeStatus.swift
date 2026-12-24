@@ -82,19 +82,25 @@ actor MountPathLookup {
     /// Gives the lookup a thread of its own, without a time limit. Indexing has
     /// another reader, so its blocked reads don't hold up this one.
     private let reader = NASReader(maxReads: 1, maxThreads: 1, afterTimeLimit: { _ in })
-    private let after: @Sendable (DispatchTimeInterval, @escaping @Sendable () -> Void) -> Void
+    private let waitWithoutPath: DispatchTimeInterval
+    private let after: Timer
     private var lastPath: String?
     private(set) var isLookingUp = false
     private var lastWaiterID = 0
     // Suspended callers. Each is resumed once: whoever removes it resumes it.
     private var waiters: [Int: CheckedContinuation<String?, Never>] = [:]
 
-    /// `after` runs a closure once a wait is over; tests decide when that is.
+    /// Runs a closure once a wait is over; tests decide when that is.
+    typealias Timer = @Sendable (DispatchTimeInterval, @escaping @Sendable () -> Void) -> Void
+    static let dispatchTimer: Timer = {
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + $0, execute: $1)
+    }
+
     init(
-        after: @escaping @Sendable (DispatchTimeInterval, @escaping @Sendable () -> Void) -> Void = {
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + $0, execute: $1)
-        }
+        waitWithoutPath: DispatchTimeInterval = MountPathLookup.longWait,
+        after: @escaping Timer = MountPathLookup.dispatchTimer
     ) {
+        self.waitWithoutPath = waitWithoutPath
         self.after = after
     }
 
@@ -113,7 +119,7 @@ actor MountPathLookup {
         let id = lastWaiterID
         return await withCheckedContinuation { continuation in
             waiters[id] = continuation
-            after(lastPath == nil ? Self.longWait : Self.shortWait) {
+            after(lastPath == nil ? waitWithoutPath : Self.shortWait) {
                 Task { await self.stopWaiting(id) }
             }
         }

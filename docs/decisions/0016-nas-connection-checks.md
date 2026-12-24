@@ -50,5 +50,5 @@ Not known: whether a listing can come back empty or cut short without an error, 
 - In a stall, a job shows the disconnect once a blocked call ends: after 30 s in the test, and after 60 s plus the check at most.
 - While the app is idle, a stall shows only when macOS unmounts the share, which took 55 s in the test.
 - To simulate a stall, block ports 445 and 139 with a firewall rule on the Mac. Blocking only 445 lets the share come back over 139.
-- Not every call follows this yet: Reveal in Finder, Open in External Player and the mount lookup after choosing a folder still run on Swift's shared threads ([#359](https://github.com/chidori-photo/chidori/issues/359)).
+- Not every call follows this yet: Reveal in Finder, Open in External Player and the mount lookup after choosing a folder still run on Swift's shared threads, and the first two also look at the file on the main thread ([#359](https://github.com/chidori-photo/chidori/issues/359)).
 - Sleep and wake get no special handling.

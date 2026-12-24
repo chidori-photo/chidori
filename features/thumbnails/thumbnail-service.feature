@@ -91,3 +91,9 @@ Feature: Thumbnail service
     Then the number of reads still waiting for the NAS stays limited
     And a thumbnail that takes too long is shown as unavailable
     And the rest of chidori doesn't wait
+
+  @services
+  Scenario: Thumbnails wait for a slow NAS after chidori starts
+    Given the NAS needs a while to answer for the first time
+    When I open a folder
+    Then its thumbnails load once the NAS answers, instead of being unavailable
