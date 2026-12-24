@@ -40,14 +40,20 @@ private let goodPhoto = ramp(0, 1, count: 900)
         return [pixel(light, 0.05, 0.05), pixel(0.05, light, 0.1), pixel(0.05, 0.1, light)][step % 3]
     }
 
-private let everySwitch: [AutomaticFixSwitches] = [false, true].flatMap { whiteBalance in
-    [nil, .levels, .contrast].flatMap { stretch in
-        [false, true].map { colors in
-            AutomaticFixSwitches(whiteBalance: whiteBalance, stretch: stretch, colors: colors)
-        }
-    }
+private let everySwitch: [AutomaticFixSwitches] = [false, true].flatMap { colors in
+    [
+        AutomaticFixSwitches(colors: colors),
+        AutomaticFixSwitches(levels: true, colors: colors),
+        AutomaticFixSwitches(whiteBalance: true, colors: colors),
+        AutomaticFixSwitches(contrast: true, colors: colors),
+        AutomaticFixSwitches(whiteBalance: true, contrast: true, colors: colors),
+    ]
 }
-private let allFixes = everySwitch.filter { $0.whiteBalance && $0.stretch != nil && $0.colors }
+/// As many fixes as can be on together.
+private let allFixes = [
+    AutomaticFixSwitches(levels: true, colors: true),
+    AutomaticFixSwitches(whiteBalance: true, contrast: true, colors: true),
+]
 
 /// What becomes of one color.
 private func fixed(_ color: Pixel, _ values: AutomaticFixValues) -> SIMD3<Float> {
@@ -176,6 +182,10 @@ private struct Scene: Sendable, CustomTestStringConvertible {
         let values = AutomaticFixValues(for: switches, from: try sample(sunset))
         // On, but without effect.
         #expect(values.whiteBalance == .neutral)
+        // The sunset is why: with a gray road in the photo, the fix does work.
+        let road = ramp(0.3, 0.7, tint: (1.05, 1, 0.95), count: 200)
+        let withRoad = AutomaticFixValues(for: switches, from: try sample(sunset + road))
+        #expect(withRoad.whiteBalance != .neutral)
     }
 
     /// Their colors are pale, but they aren't gray things in colored light.
@@ -260,7 +270,7 @@ private struct Scene: Sendable, CustomTestStringConvertible {
 @Suite struct AutoLevelsAndContrastTests {
     @Test func contrastStretchesAllColorsInTheSameWay() throws {
         let values = AutomaticFixValues(
-            for: AutomaticFixSwitches(stretch: .contrast),
+            for: AutomaticFixSwitches(contrast: true),
             from: try sample(ramp(0.08, 0.9, tint: (1, 0.9, 0.8)))
         )
         let range = try #require(ranges(values).first)
@@ -275,25 +285,21 @@ private struct Scene: Sendable, CustomTestStringConvertible {
     }
 
     @Test func levelsStretchEachColor() throws {
-        let photo = ramp(0.06, 0.98, tint: (1, 0.95, 0.88))
-        let values = AutomaticFixValues(
-            for: AutomaticFixSwitches(stretch: .levels), from: try sample(photo)
-        )
+        let photo = ramp(0.06, 0.98, tint: (1, 0.985, 0.97))
+        let values = AutomaticFixValues(for: AutomaticFixSwitches(levels: true), from: try sample(photo))
         let found = ranges(values)
         #expect(found.count == 3)
-        for (range, tint) in zip(found, [1, 0.95, 0.88]) {
-            #expect(abs(range.black - 0.06 * tint) < 0.01)
-            #expect(abs(range.white - 0.98 * tint) < 0.01)
+        for (range, tint) in zip(found, [1, 0.985, 0.97]) {
+            #expect(abs(range.black - 0.06 * tint) < 0.008)
+            #expect(abs(range.white - 0.98 * tint) < 0.008)
         }
-        let light = pixel(0.9, 0.9 * 0.95, 0.9 * 0.88)
-        #expect(spread(fixed(light, values)) < 0.02)
+        let light = pixel(0.9, 0.9 * 0.985, 0.9 * 0.97)
+        #expect(spread(fixed(light, values)) < 0.01)
     }
 
-    @Test(arguments: [AutomaticFixSwitches.Stretch.levels, .contrast])
-    func fogStaysFog(stretch: AutomaticFixSwitches.Stretch) throws {
-        let values = AutomaticFixValues(
-            for: AutomaticFixSwitches(stretch: stretch), from: try sample(ramp(0.5, 0.75))
-        )
+    @Test(arguments: [AutomaticFixSwitches(levels: true), AutomaticFixSwitches(contrast: true)])
+    func fogStaysFog(switches: AutomaticFixSwitches) throws {
+        let values = AutomaticFixValues(for: switches, from: try sample(ramp(0.5, 0.75)))
         let darkest = fixed(pixel(0.5, 0.5, 0.5), values).x
         let lightest = fixed(pixel(0.75, 0.75, 0.75), values).x
         #expect(darkest > 0.4)
@@ -301,24 +307,65 @@ private struct Scene: Sendable, CustomTestStringConvertible {
         #expect(lightest - darkest > 0.3)
     }
 
-    @Test(arguments: [AutomaticFixSwitches.Stretch.levels, .contrast])
-    func singleDotsDontDecide(stretch: AutomaticFixSwitches.Stretch) throws {
-        let switches = AutomaticFixSwitches(stretch: stretch)
+    @Test(arguments: [
+        (AutomaticFixSwitches(levels: true), 3), (AutomaticFixSwitches(contrast: true), 1),
+    ])
+    func singleDotsDontDecide(switches: AutomaticFixSwitches, rangeCount: Int) throws {
         let photo = ramp(0.05, 0.9)
         let dots = [Pixel(0, 0, 0), Pixel(255, 255, 255)]
         let without = ranges(AutomaticFixValues(for: switches, from: try sample(photo)))
         let with = ranges(AutomaticFixValues(for: switches, from: try sample(photo + dots)))
+        #expect(without.count == rangeCount && with.count == rangeCount)
         for (without, with) in zip(without, with) {
             #expect(with.black > 0.045 && with.white < 0.905)
             #expect(abs(with.black - without.black) < 0.005)
             #expect(abs(with.white - without.white) < 0.005)
         }
     }
+}
 
-    @Test func turningOnOneTurnsOffTheOther() {
-        var switches = AutomaticFixSwitches(stretch: .levels)
-        switches.stretch = .contrast
-        #expect(switches == AutomaticFixSwitches(stretch: .contrast))
+@Suite struct AutomaticFixSwitchesTests {
+    @Test func turningOnLevelsTurnsOffWhiteBalanceAndContrast() {
+        var switches = AutomaticFixSwitches(whiteBalance: true, contrast: true, colors: true)
+        switches.levels = true
+        #expect(switches.levels && !switches.whiteBalance && !switches.contrast && switches.colors)
+        #expect(switches == AutomaticFixSwitches(levels: true, colors: true))
+    }
+
+    @Test func turningOnWhiteBalanceOrContrastTurnsOffLevels() {
+        var switches = AutomaticFixSwitches(levels: true, colors: true)
+        switches.whiteBalance = true
+        #expect(switches == AutomaticFixSwitches(whiteBalance: true, colors: true))
+        #expect(switches.whiteBalance && !switches.levels && !switches.contrast && switches.colors)
+
+        switches = AutomaticFixSwitches(levels: true, colors: true)
+        switches.contrast = true
+        #expect(switches == AutomaticFixSwitches(contrast: true, colors: true))
+        #expect(switches.contrast && !switches.levels && !switches.whiteBalance && switches.colors)
+    }
+
+    @Test func whiteBalanceAndContrastGoTogether() {
+        var switches = AutomaticFixSwitches(whiteBalance: true)
+        switches.contrast = true
+        #expect(switches.whiteBalance && switches.contrast)
+        switches.whiteBalance = false
+        #expect(!switches.whiteBalance && switches.contrast)
+        switches.whiteBalance = true
+        switches.contrast = false
+        #expect(switches == AutomaticFixSwitches(whiteBalance: true))
+    }
+
+    @Test func turningOffChangesNoOtherFix() {
+        var switches = AutomaticFixSwitches(levels: true)
+        switches.whiteBalance = false
+        switches.contrast = false
+        #expect(switches.levels)
+        switches.levels = false
+        #expect(switches == AutomaticFixSwitches())
+
+        switches = AutomaticFixSwitches(whiteBalance: true, contrast: true)
+        switches.levels = false
+        #expect(switches.whiteBalance && switches.contrast)
     }
 }
 
@@ -366,35 +413,38 @@ private struct Scene: Sendable, CustomTestStringConvertible {
 }
 
 @Suite struct AutomaticFixesTogetherTests {
-    @Test func levelsStartFromTheBalancedPhoto() throws {
+    @Test func contrastStartsFromTheBalancedPhoto() throws {
         let photo = try sample(ramp(0.05, 1, tint: (1, 0.95, 0.88)))
         let values = AutomaticFixValues(
-            for: AutomaticFixSwitches(whiteBalance: true, stretch: .levels), from: photo
+            for: AutomaticFixSwitches(whiteBalance: true, contrast: true), from: photo
         )
-        let alone = AutomaticFixValues(for: AutomaticFixSwitches(stretch: .levels), from: photo)
-        #expect(values.whiteBalance != .neutral)
         let balance = try #require(values.whiteBalance)
-        let darkest = zip(ranges(alone), [balance.red, balance.green, balance.blue]).map {
+        #expect(balance != .neutral)
+        let original = ranges(AutomaticFixValues(for: AutomaticFixSwitches(levels: true), from: photo))
+        #expect(original.count == 3)
+        let darkest = zip(original, [balance.red, balance.green, balance.blue]).map {
             WhiteBalance.balanced($0.black, by: $1)
         }
-        #expect(ranges(values).count == 3)
-        #expect(ranges(values).allSatisfy { $0.black == darkest.min() })
+        #expect(ranges(values).map(\.black) == [try #require(darkest.min())])
         // White balance itself doesn't depend on what follows.
-        #expect(values.whiteBalance
+        #expect(balance
             == AutomaticFixValues(for: AutomaticFixSwitches(whiteBalance: true), from: photo).whiteBalance)
     }
 
-    @Test func levelsAfterWhiteBalanceDontMakeSnowBrown() throws {
+    @Test(arguments: [
+        AutomaticFixSwitches(whiteBalance: true), AutomaticFixSwitches(whiteBalance: true, contrast: true),
+        AutomaticFixSwitches(levels: true),
+    ])
+    func blueSnowGetsLessBlueButNotBrown(switches: AutomaticFixSwitches) throws {
         let tint = (0.94, 0.97, 1.0)
-        let values = AutomaticFixValues(
-            for: AutomaticFixSwitches(whiteBalance: true, stretch: .levels),
-            from: try sample(ramp(0.6, 1, tint: tint))
-        )
+        let values = AutomaticFixValues(for: switches, from: try sample(ramp(0.6, 1, tint: tint)))
         for light in [0.6, 0.7, 0.8] {
+            let before = Float(light * (tint.2 - tint.0))
             let shadow = fixed(pixel(light * tint.0, light * tint.1, light * tint.2), values)
+            #expect(shadow.z - shadow.x < before * 0.75, "\(light)")
             // White balance is exact for the average tone only. What it does too much
             // in darker ones must stay below half of the original tint.
-            #expect(shadow.x - shadow.z < Float(light * (tint.2 - tint.0) / 2), "\(light)")
+            #expect(shadow.x - shadow.z < before / 2, "\(light)")
         }
     }
 
@@ -402,7 +452,7 @@ private struct Scene: Sendable, CustomTestStringConvertible {
         let photo = try sample(ramp(0.2, 0.7, tint: (1, 0.8, 0.6)))
         let alone = AutomaticFixValues(for: AutomaticFixSwitches(colors: true), from: photo)
         let after = AutomaticFixValues(
-            for: AutomaticFixSwitches(stretch: .contrast, colors: true), from: photo
+            for: AutomaticFixSwitches(contrast: true, colors: true), from: photo
         )
         // More contrast also means more color, so less is missing.
         let aloneAmount = try #require(alone.colors?.amount)
@@ -419,6 +469,8 @@ private struct Scene: Sendable, CustomTestStringConvertible {
             let shuffled = AutomaticFixValues(
                 for: switches, from: try sample(photo.shuffled(using: &generator))
             )
+            #expect(numbers(first).count == numbers(shuffled).count)
+            #expect(numbers(first).isEmpty == (switches == AutomaticFixSwitches()))
             // Adding in another order may round differently.
             for (one, other) in zip(numbers(first), numbers(shuffled)) {
                 #expect(abs(one - other) < 1e-6)
@@ -440,7 +492,7 @@ private struct Scene: Sendable, CustomTestStringConvertible {
             #expect(values.changesNothing, "\(name)")
             // Which fixes are on can still be read from the values.
             #expect((values.whiteBalance != nil) == switches.whiteBalance)
-            #expect((values.stretch != nil) == (switches.stretch != nil))
+            #expect((values.stretch != nil) == (switches.levels || switches.contrast))
             #expect((values.colors != nil) == switches.colors)
         }
     }
@@ -448,6 +500,7 @@ private struct Scene: Sendable, CustomTestStringConvertible {
     @Test func aGoodPhotoHardlyChanges() throws {
         for switches in allFixes {
             let values = AutomaticFixValues(for: switches, from: try sample(goodPhoto))
+            #expect(!values.changesNothing)
             for color in goodPhoto {
                 let change = fixed(color, values) - SIMD3<Float>(color) / 255
                 #expect(max(change.max(), -change.min()) < 0.04)
@@ -474,6 +527,7 @@ private struct Scene: Sendable, CustomTestStringConvertible {
                         #expect((1 / strongest...strongest).contains(factor))
                     }
                 }
+                #expect(ranges(values).count == (switches.levels ? 3 : switches.contrast ? 1 : 0))
                 for range in ranges(values) {
                     #expect((0...AutomaticFixLimits.highestBlackPoint).contains(range.black))
                     #expect((AutomaticFixLimits.lowestWhitePoint...1).contains(range.white))

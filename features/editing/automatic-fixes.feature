@@ -64,16 +64,40 @@ Feature: Automatic fixes
     And there is less difference between them
 
   @domain
-  Scenario: Auto Levels leaves the colors to Auto White Balance
+  Scenario Outline: Snow that looks blue doesn't turn brown
     Given a photo of snow that looks slightly blue
-    When I turn on Auto White Balance and Auto Levels
-    Then the shadows on the snow don't turn brown
+    When I turn on <fixes>
+    Then the shadows on the snow are less blue
+    And they aren't brown
+
+    Examples:
+      | fixes                                |
+      | Auto White Balance                   |
+      | Auto White Balance and Auto Contrast |
+      | Auto Levels                          |
 
   @domain
-  Scenario: Auto Levels and Auto Contrast exclude each other
+  Scenario: Auto Levels excludes Auto White Balance and Auto Contrast
+    Given Auto White Balance and Auto Contrast are on
+    When I turn on Auto Levels
+    Then Auto White Balance and Auto Contrast are off
+
+  @domain
+  Scenario Outline: Turning on what Auto Levels excludes turns it off
     Given Auto Levels is on
-    When I turn on Auto Contrast
+    When I turn on <fix>
     Then Auto Levels is off
+
+    Examples:
+      | fix                |
+      | Auto White Balance |
+      | Auto Contrast      |
+
+  @domain
+  Scenario: Auto Colors goes with every other fix
+    Given Auto Colors is on
+    When I turn any other fix on or off
+    Then Auto Colors stays on
 
   @domain
   Scenario: Fog stays fog

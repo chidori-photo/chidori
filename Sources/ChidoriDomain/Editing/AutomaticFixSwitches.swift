@@ -1,26 +1,59 @@
 /// Which automatic fixes are on for a photo.
 ///
-/// Auto Levels and Auto Contrast share one property, so they can't both be on:
-/// both stretch the same range, and the second would do next to nothing. The
-/// order of clicks isn't stored, because the fixes always run in the same order.
+/// Auto Levels excludes Auto White Balance and Auto Contrast, because it does a part
+/// of what each of them does: it reduces a color cast and stretches the range from
+/// black to white. Turning it on turns those two off, and turning on one of them turns
+/// it off. The order of clicks isn't stored, because the fixes always run in the same
+/// order.
 public struct AutomaticFixSwitches: Hashable, Sendable {
-    /// The two ways of stretching a photo to the range from black to white.
-    public enum Stretch: Hashable, Sendable, CaseIterable {
-        /// Red, green and blue each on their own, which also reduces a color cast. With
-        /// white balance on, that is done already, and this does the same as `contrast`.
+    /// Has no case for a combination that isn't allowed.
+    private enum Tones: Hashable {
         case levels
-        /// All three in the same way, so that the colors keep their balance.
-        case contrast
+        case separate(whiteBalance: Bool, contrast: Bool)
     }
 
-    public var whiteBalance: Bool
-    /// nil if neither Auto Levels nor Auto Contrast is on.
-    public var stretch: Stretch?
+    private var tones: Tones
     public var colors: Bool
 
-    public init(whiteBalance: Bool = false, stretch: Stretch? = nil, colors: Bool = false) {
-        self.whiteBalance = whiteBalance
-        self.stretch = stretch
+    public init(whiteBalance: Bool = false, contrast: Bool = false, colors: Bool = false) {
+        tones = .separate(whiteBalance: whiteBalance, contrast: contrast)
         self.colors = colors
+    }
+
+    public init(levels: Bool, colors: Bool = false) {
+        tones = levels ? .levels : .separate(whiteBalance: false, contrast: false)
+        self.colors = colors
+    }
+
+    /// Red, green and blue each stretched on their own, which also reduces a color cast.
+    public var levels: Bool {
+        get { tones == .levels }
+        set {
+            if newValue != levels {
+                tones = newValue ? .levels : .separate(whiteBalance: false, contrast: false)
+            }
+        }
+    }
+
+    public var whiteBalance: Bool {
+        get { tones == .separate(whiteBalance: true, contrast: contrast) }
+        set {
+            // Turning off what is off already must not turn off Auto Levels.
+            if newValue != whiteBalance {
+                tones = .separate(whiteBalance: newValue, contrast: contrast)
+            }
+        }
+    }
+
+    /// Red, green and blue stretched in the same way, so that the colors keep their balance.
+    public var contrast: Bool {
+        get {
+            if case .separate(_, let contrast) = tones { contrast } else { false }
+        }
+        set {
+            if newValue != contrast {
+                tones = .separate(whiteBalance: whiteBalance, contrast: newValue)
+            }
+        }
     }
 }

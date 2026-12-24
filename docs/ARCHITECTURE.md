@@ -285,7 +285,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Chosen keyword | The one keyword that `⇧K` adds to the selected photos, or removes if all of them have it. |
 | Large photo | A photo decoded for Loupe view, either as large as fits into the view or with every pixel, for 100%. Kept only in memory. A video has none, so its thumbnail is shown. |
 | Edit | (v0.4) Non-destructive automatic fixes, crop, rotate or flip stored in the catalog; originals never change. |
-| Automatic fix | (v0.4) One of four switches for a photo: Auto White Balance, Auto Levels, Auto Contrast and Auto Colors. Levels and contrast exclude each other. |
+| Automatic fix | (v0.4) One of four switches for a photo: Auto White Balance, Auto Levels, Auto Contrast and Auto Colors. Auto Levels excludes Auto White Balance and Auto Contrast, because it reduces a color cast and stretches the tones itself. |
 | Fix values | (v0.4) The numbers that the automatic fixes of one photo were worked out to. They are saved, so the photo keeps its look when a later version would work out others. |
 | Color cast | A tint over a whole photo, such as orange under a lamp, which also colors what is gray. |
 | Population | The items a view can show: those the catalog has in a folder, or in the folder and everything below it. |

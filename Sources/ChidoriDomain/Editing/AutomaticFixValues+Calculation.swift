@@ -10,12 +10,10 @@ extension AutomaticFixValues {
         if switches.whiteBalance {
             values.whiteBalance = isFlat ? .neutral : WhiteBalance(from: sample)
         }
-        if let stretch = switches.stretch {
-            values.stretch = ToneStretch(
-                stretch,
-                ranges: isFlat ? [.full, .full, .full] : ranges,
-                after: values.whiteBalance
-            )
+        if switches.levels {
+            values.stretch = isFlat ? .levels(.full, .full, .full) : .levels(ranges)
+        } else if switches.contrast {
+            values.stretch = .contrast(isFlat ? .full : ToneRange(ranges, after: values.whiteBalance ?? .neutral))
         }
         if switches.colors {
             values.colors = isFlat ? ColorBoost.unchanged : ColorBoost(from: sample, after: values.toneCurves())
@@ -27,8 +25,6 @@ extension AutomaticFixValues {
 /// The darkest and lightest tone of one color, from 0 to 1. Unlike a `ToneRange`,
 /// they may be equal.
 private struct ChannelRange {
-    static let full = ChannelRange(black: 0, white: 1)
-
     var black: Double
     var white: Double
 }
@@ -126,47 +122,35 @@ extension WhiteBalance {
 }
 
 extension ToneStretch {
+    /// Stretches each color on its own.
+    fileprivate static func levels(_ ranges: [ChannelRange]) -> ToneStretch {
+        .levels(
+            ToneRange(limiting: ranges[0]),
+            ToneRange(limiting: ranges[1]),
+            ToneRange(limiting: ranges[2])
+        )
+    }
+}
+
+extension ToneRange {
+    /// One range for all three colors, from the darkest to the lightest of them, so
+    /// that a strong red isn't cut off because the photo is dark otherwise.
+    ///
     /// White balance never changes the order of tones, so the ends of a range stay its
     /// ends and nothing has to be counted again.
-    ///
-    /// `balance` is nil if Auto White Balance is off. If it is on, Auto Levels leaves
-    /// the colors alone and stretches like Auto Contrast. White balance keeps white as
-    /// it is, so light grays still have some of their cast. Levels would remove that as
-    /// well, and give everything darker the opposite cast: brown shadows on snow.
-    fileprivate init(
-        _ stretch: AutomaticFixSwitches.Stretch,
-        ranges: [ChannelRange],
-        after balance: WhiteBalance?
-    ) {
-        let factors = [balance?.red ?? 1, balance?.green ?? 1, balance?.blue ?? 1]
-        let balanced = zip(ranges, factors).map { range, factor in
+    fileprivate init(_ ranges: [ChannelRange], after balance: WhiteBalance) {
+        let balanced = zip(ranges, [balance.red, balance.green, balance.blue]).map { range, factor in
             ChannelRange(
                 black: WhiteBalance.balanced(range.black, by: factor),
                 white: WhiteBalance.balanced(range.white, by: factor)
             )
         }
-        // From the darkest to the lightest of all three colors, so that a strong red
-        // isn't cut off because the photo is dark otherwise.
-        let whole = ToneRange(limiting: ChannelRange(
+        self.init(limiting: ChannelRange(
             black: min(balanced[0].black, balanced[1].black, balanced[2].black),
             white: max(balanced[0].white, balanced[1].white, balanced[2].white)
         ))
-        switch stretch {
-        case .levels where balance != nil:
-            self = .levels(whole, whole, whole)
-        case .levels:
-            self = .levels(
-                ToneRange(limiting: balanced[0]),
-                ToneRange(limiting: balanced[1]),
-                ToneRange(limiting: balanced[2])
-            )
-        case .contrast:
-            self = .contrast(whole)
-        }
     }
-}
 
-extension ToneRange {
     fileprivate init(limiting range: ChannelRange) {
         self.init(
             unchecked: min(range.black, AutomaticFixLimits.highestBlackPoint),

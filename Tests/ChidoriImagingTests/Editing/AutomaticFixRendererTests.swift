@@ -36,14 +36,15 @@ private func stored(_ photo: LargePhoto, _ index: Int) -> [UInt8] {
     return [UInt8](photo.pixels[start..<start + 4])
 }
 
-private let everySwitch: [AutomaticFixSwitches] = [false, true].flatMap { whiteBalance in
-    [nil, .levels, .contrast].flatMap { stretch in
-        [false, true].map { colors in
-            AutomaticFixSwitches(whiteBalance: whiteBalance, stretch: stretch, colors: colors)
-        }
-    }
+private let everySwitch: [AutomaticFixSwitches] = [false, true].flatMap { colors in
+    [
+        AutomaticFixSwitches(colors: colors),
+        AutomaticFixSwitches(levels: true, colors: colors),
+        AutomaticFixSwitches(whiteBalance: true, colors: colors),
+        AutomaticFixSwitches(contrast: true, colors: colors),
+        AutomaticFixSwitches(whiteBalance: true, contrast: true, colors: colors),
+    ]
 }
-private let allFixes = AutomaticFixSwitches(whiteBalance: true, stretch: .levels, colors: true)
 
 private func fix(_ photo: LargePhoto, _ switches: AutomaticFixSwitches) throws -> LargePhoto {
     let renderer = AutomaticFixRenderer()
@@ -156,8 +157,17 @@ private func fix(_ photo: LargePhoto, _ switches: AutomaticFixSwitches) throws -
     }
 
     @Test func aSunsetStaysTheSame() throws {
-        let photo = try makePhoto(50, 100) { _, y in Pixel(UInt8(80 + y), UInt8(20 + y), 40, 255) }
-        #expect(try fix(photo, AutomaticFixSwitches(whiteBalance: true)).pixels == photo.pixels)
+        func photo(roadWidth: Int) throws -> LargePhoto {
+            try makePhoto(50, 100) { x, y in
+                x < roadWidth ? Pixel(133, 127, 121, 255) : Pixel(UInt8(80 + y), UInt8(20 + y), 40, 255)
+            }
+        }
+        let sunset = try photo(roadWidth: 0)
+        let switches = AutomaticFixSwitches(whiteBalance: true)
+        #expect(try fix(sunset, switches).pixels == sunset.pixels)
+        // The sunset is why: with something gray in the photo, the fix does work.
+        let withRoad = try photo(roadWidth: 10)
+        #expect(try fix(withRoad, switches).pixels != withRoad.pixels)
     }
 
     @Test func aGrayRampStaysGrayAndInOrder() throws {
@@ -170,7 +180,7 @@ private func fix(_ photo: LargePhoto, _ switches: AutomaticFixSwitches) throws -
             let row = (0..<200).map { stored(fixed, $0) }
             #expect(row.allSatisfy { $0[0] == $0[1] && $0[1] == $0[2] })
             #expect(zip(row, row.dropFirst()).allSatisfy { $0[0] <= $1[0] })
-            #expect((fixed.pixels != photo.pixels) == (switches.stretch != nil))
+            #expect((fixed.pixels != photo.pixels) == (switches.levels || switches.contrast))
         }
     }
 
@@ -178,7 +188,7 @@ private func fix(_ photo: LargePhoto, _ switches: AutomaticFixSwitches) throws -
         let photo = try makePhoto(256, 40) { x, y in
             Pixel(UInt8(60 + 3 * y), UInt8(50 + 3 * y), UInt8(40 + 3 * y), UInt8(x))
         }
-        let fixed = try fix(photo, allFixes)
+        let fixed = try fix(photo, AutomaticFixSwitches(whiteBalance: true, contrast: true, colors: true))
         #expect(fixed.pixels != photo.pixels)
         for index in 0..<256 * 40 {
             let pixel = stored(fixed, index)
