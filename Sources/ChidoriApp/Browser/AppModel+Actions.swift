@@ -52,6 +52,9 @@ extension AppModel {
 
     /// Resolves the cataloged path off the main actor and invokes the system
     /// performer on the main actor. Failures use typed errors and plain copy.
+    ///
+    /// Finding the file can take long while the NAS is slow. If the user goes on to
+    /// another photo meanwhile, `mediaActionRevision` changes and this does nothing more.
     func performMediaItemAction(
         _ action: MediaItemBrowserAction,
         forItemID: Int64? = nil
@@ -63,13 +66,23 @@ extension AppModel {
             return
         }
         isPerformingMediaItemAction = true
-        defer { isPerformingMediaItemAction = false }
         let actionRevision = mediaActionRevision
+        defer {
+            // Otherwise a newer command may be running.
+            if actionRevision == mediaActionRevision {
+                isPerformingMediaItemAction = false
+            }
+        }
         do {
-            // `execute` belongs to no actor, so it doesn't run on the main thread.
-            let target = try await environment.resolveMediaItemAction.execute(
-                itemID: itemID, action: action
-            )
+            let resolver = environment.resolveMediaItemAction
+            let lookup = Task.detached(priority: .userInitiated) {
+                try await resolver.execute(itemID: itemID, action: action)
+            }
+            mediaActionLookup = lookup
+            let target = try await lookup.value
+            guard actionRevision == mediaActionRevision else {
+                return
+            }
             try await environment.mediaItemActionPerformer.perform(target)
             guard actionRevision == mediaActionRevision else {
                 return

@@ -573,6 +573,39 @@ func endOfAnOldCommandLeavesTheNewOneRunning() async throws {
     #expect(model.canPerformMediaItemAction(.revealInFinder))
 }
 
+/// Holds up the main thread, so that the model can't notice yet that `lookup` ended.
+@MainActor
+private func blockMainThread(untilEndOf lookup: Task<ResolvedMediaItemAction, any Error>) -> Bool {
+    let ended = DispatchSemaphore(value: 0)
+    Task.detached {
+        _ = await lookup.result
+        ended.signal()
+    }
+    return ended.wait(timeout: .now() + 60) == .success
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(4)))
+func answerJustBeforeTheUserGoesOnDoesNothing() async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup()
+    defer { files.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, files: files)
+
+    let command = Task { await model.performMediaItemAction(.revealInFinder) }
+    await waitUntil { files.hasStarted }
+    let lookup = try #require(model.mediaActionLookup)
+    files.end()
+    // From here to the selection, nothing else runs on the main thread. So
+    // canceling comes too late, and only the model can stop the command.
+    try #require(blockMainThread(untilEndOf: lookup))
+    model.selectItem(library.photo.id)
+    await command.value
+    #expect(performer.performed.isEmpty)
+}
+
 @MainActor
 @Test(.timeLimit(.minutes(4)))
 func clickOnTheSamePhotoDoesNotEndItsCommand() async throws {
