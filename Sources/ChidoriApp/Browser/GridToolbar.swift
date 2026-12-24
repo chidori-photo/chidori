@@ -3,7 +3,7 @@ import ChidoriDomain
 import ChidoriServices
 
 /// The toolbar below the grid, as in Lightroom Classic's Library: whether the photos of
-/// subfolders are shown, how the photos are sorted, how many are selected, the color label
+/// subfolders are shown, how the photos are sorted and shuffled, how many are selected, the color label
 /// of the active one, and the thumbnail size.
 ///
 /// It is one floating piece of glass, so the menus inside it have none of their
@@ -12,26 +12,33 @@ import ChidoriServices
 struct GridToolbar: View {
     let model: AppModel
 
-    /// Room for the widest label, so that a longer name moves nothing.
-    @ScaledMetric private var labelWidth: CGFloat = 110
     /// 1, or more with larger text.
     @ScaledMetric private var textScale: CGFloat = 1
 
     var body: some View {
         // Each control stays the same view at every width, so it keeps the keyboard.
         GeometryReader { space in
-            bar(GridToolbarRoom(width: space.size.width, textScale: textScale))
+            bar(GridToolbarRoom(
+                width: space.size.width, isShuffled: model.folderSortOrder == .random, textScale: textScale))
         }
         .frame(height: ThumbnailGridMetrics.gridToolbarHeight)
     }
 
     private func bar(_ room: GridToolbarRoom) -> some View {
         let item = model.selectedItem
-        return HStack(spacing: 8) {
+        return HStack(spacing: room.spacing) {
             // First, because its place never changes.
             SubfolderSwitch(model: model)
             FolderSortMenu(model: model, showsWord: room.showsSortWord)
                 .fixedSize()
+            if model.folderSortOrder == .random {
+                ShuffleMenu(model: model, nameWidth: room.presetWidth)
+                ReshuffleButton(model: model)
+                    .labelStyle(.iconOnly)
+                    // The borderless style doesn't fade a button that can't be used.
+                    .buttonStyle(.plain)
+                    .fixedSize()
+            }
             HStack(spacing: 12) {
                 if model.loupe != nil {
                     // Here the label is for this photo alone, so not how many are selected.
@@ -49,6 +56,8 @@ struct GridToolbar: View {
                 subfolderText(item)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Otherwise a number would look as if it belonged to the button before it.
+            .padding(.leading, 12 - room.spacing)
             // With several selected, it shows the label of the active one and sets
             // that of all.
             ColorLabelMenu(
@@ -56,11 +65,12 @@ struct GridToolbar: View {
                 isDisabled: !model.canLabelSelectedItem,
                 accessibilityName: labelTarget(item).map { "Color label for \($0)" }
                     ?? (model.selectedItemID == nil ? "Item color label, nothing selected" : "Color label, photo still loading"),
+                isShort: !room.showsLabelWord,
                 onSelect: { label in
                     Task.immediate { await model.chooseSelectedItemLabel(label) }
                 }
             )
-            .frame(width: labelWidth)
+            .frame(width: room.labelWidth)
             .help(labelTarget(item).map { "Color label for \($0)" } ?? "Select a photo or video to label it")
             Group {
                 if model.loupe == nil {
@@ -122,8 +132,6 @@ struct GridToolbar: View {
             .help(item.path.displayPath)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(item.displayName) is in subfolder \(subfolder)")
-        } else {
-            Color.clear
         }
     }
 
@@ -177,20 +185,35 @@ extension View {
 
 /// What the width of the grid leaves room for in its toolbar.
 ///
-/// It follows from the width alone. So the color label and the thumbnail size stay in
-/// place whatever is chosen or selected.
+/// The color label and the thumbnail size follow from the width alone, so they stay in
+/// place whatever is chosen or selected. Only the word "Sort:" also depends on the order,
+/// because in random order the shuffle needs its room.
 struct GridToolbarRoom: Equatable {
+    let spacing: CGFloat
+    /// Room for the widest label, so that a longer name moves nothing.
+    let labelWidth: CGFloat
+    /// Whether the label is "Red label" and not only "Red".
+    let showsLabelWord: Bool
     /// The slider for the thumbnail size, or what takes its place in Loupe view.
     let sizeWidth: CGFloat
     let showsSortWord: Bool
+    /// The most that the shuffle menu may take, or nil if there is only room for its
+    /// symbol. From the start, it is enough for the longest built-in preset.
+    let presetWidth: CGFloat?
 
+    /// The numbers leave room for how many photos are selected.
+    ///
     /// - Parameter textScale: How much larger than usual the text is.
-    init(width: CGFloat, textScale: CGFloat = 1) {
-        let width = width / max(textScale, 1)
+    init(width: CGFloat, isShuffled: Bool, textScale: CGFloat = 1) {
+        let scale = max(textScale, 1)
+        let width = width / scale
         // The narrowest grid has 410 points.
+        showsLabelWord = width >= 520
+        spacing = showsLabelWord ? 8 : 4
+        labelWidth = (showsLabelWord ? 110 : 76) * scale
         sizeWidth = min(max(60 + (width - 420) * 0.3, 60), 160)
-        // With the longest order, Capture Date, 60 points are left for how many are selected.
-        showsSortWord = width >= 520
+        showsSortWord = width >= (isShuffled ? 800 : 520)
+        presetWidth = width >= 750 ? min(188 + max(width - 800, 0) * 0.5, 300) * scale : nil
     }
 }
 
@@ -217,6 +240,20 @@ struct GridToolbarRoom: Equatable {
 #Preview("Loupe view") {
     let model = PreviewFixtures.makeModel()
     model.loupe = LoupeState()
+    return GridToolbar(model: model)
+        .frame(width: 900)
+}
+
+#Preview("Random order, narrow, several selected") {
+    let model = PreviewFixtures.makeShuffledModel()
+    model.selectAllItems(activating: nil)
+    return GridToolbar(model: model)
+        .frame(width: 420)
+}
+
+#Preview("Random order without a preset") {
+    let model = PreviewFixtures.makeShuffledModel()
+    model.shuffleSettings = ShuffleSettings(configuration: .distributed(by: .kind))
     return GridToolbar(model: model)
         .frame(width: 900)
 }

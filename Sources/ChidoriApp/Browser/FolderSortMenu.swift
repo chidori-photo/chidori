@@ -1,7 +1,8 @@
 import SwiftUI
 import ChidoriDomain
 
-/// Chooses the order of the open folder, how it is shuffled, and reshuffles it.
+/// Chooses the order of the photos in the grid's toolbar. `ShuffleMenu` is beside it in
+/// random order.
 ///
 /// The menu label always names the current order as text, so the setting is
 /// never conveyed by an icon alone.
@@ -17,7 +18,7 @@ struct FolderSortMenu: View {
 
     var body: some View {
         Menu {
-            FolderSortMenuItems(model: model)
+            SortOrderItems(model: model)
         } label: {
             Label {
                 let name = FolderSortText.name(for: model.folderSortOrder)
@@ -28,8 +29,7 @@ struct FolderSortMenu: View {
         }
         .disabled(model.isUpdatingSort)
         .accessibilityLabel("Sort order")
-        .accessibilityValue(
-            FolderSortText.value(for: model.folderSortOrder, presetName: model.shufflePresetInUse?.name))
+        .accessibilityValue(FolderSortText.name(for: model.folderSortOrder))
         .accessibilityHint("Chooses how items in this folder are ordered.")
     }
 }
@@ -47,73 +47,29 @@ extension AppModel {
     }
 }
 
-/// The items of the sort menu, for the grid's toolbar and the View menu.
+/// The sort orders as menu items.
+struct SortOrderItems: View {
+    let model: AppModel
+
+    var body: some View {
+        ForEach(FolderSortOrder.allCases, id: \.self) { order in
+            CheckedItem(FolderSortText.name(for: order), isChecked: order == model.folderSortOrder) {
+                await model.setFolderSortOrder(order)
+            }
+        }
+        .disabled(model.isUpdatingSort)
+    }
+}
+
+/// Everything about the order of the photos, for the View menu.
 struct FolderSortMenuItems: View {
     let model: AppModel
 
     var body: some View {
         // Several views without a container become several menu items.
-        Group {
-            ForEach(FolderSortOrder.allCases, id: \.self) { order in
-                item(FolderSortText.name(for: order), isSelected: order == model.folderSortOrder) {
-                    await model.setFolderSortOrder(order)
-                }
-            }
-            Section("Shuffle Presets") {
-                ForEach(model.shufflePresets.all) { preset in
-                    item(preset.name, isSelected: preset.id == model.shufflePresetInUse?.id) {
-                        await model.applyShuffleSettings(
-                            ShuffleSettingsChange(settings: preset.settings, seed: .kept))
-                    }
-                    .accessibilityHint("Shows this folder in random order with this preset.")
-                }
-            }
-            Divider()
-            Button("Shuffle Settings…") {
-                Task { await model.openShuffleSettings() }
-            }
-            .accessibilityHint("Chooses how photos are shuffled.")
-            Button("Reshuffle") {
-                Task { await model.reshuffleCurrentFolder() }
-            }
-            .disabled(model.folderSortOrder != .random || model.isUpdatingSort)
-            .accessibilityLabel("Reshuffle random order")
-            .accessibilityHint("Shows this folder in a new random order, and other folders the next time you open them.")
-        }
-        .disabled(model.isUpdatingSort)
-    }
-
-    private func item(
-        _ name: String, isSelected: Bool, choose: @escaping @MainActor () async -> Void
-    ) -> some View {
-        Button {
-            Task { await choose() }
-        } label: {
-            if isSelected {
-                Label(name, systemImage: "checkmark")
-            } else {
-                Text(name)
-            }
-        }
-        .accessibilityLabel(isSelected ? "\(name), selected" : name)
-    }
-}
-
-/// The four sort orders, for the sort menu in the grid's toolbar.
-struct SortOrderItems: View {
-    let model: AppModel
-
-    var body: some View {
-        FolderSortMenuItems(model: model)
-    }
-}
-
-/// The presets and the shuffle settings, for a menu of their own in the grid's toolbar.
-struct ShuffleMenuItems: View {
-    let model: AppModel
-
-    var body: some View {
-        Text("")
+        SortOrderItems(model: model)
+        ShuffleMenuItems(model: model)
+        ReshuffleButton(model: model)
     }
 }
 

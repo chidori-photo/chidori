@@ -121,6 +121,8 @@ struct ColorLabelMenu: View {
     let label: ChidoriDomain.Label?
     let isDisabled: Bool
     let accessibilityName: String
+    /// Whether the title has only the name of the color, such as "Red".
+    var isShort = false
     let onSelect: (ChidoriDomain.Label?) -> Void
 
     var body: some View {
@@ -131,7 +133,7 @@ struct ColorLabelMenu: View {
                 if let label {
                     Image(nsImage: swatch(of: label))
                 }
-                Text(ColorLabelText.labelText(for: label))
+                Text(isShort ? label.map(ColorLabelText.name) ?? "None" : ColorLabelText.labelText(for: label))
             }
         }
         .disabled(isDisabled)

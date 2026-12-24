@@ -88,7 +88,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - On-demand thumbnails with a user-set cache size cap (e.g. 2 GB), visible cells first, prefetching, and cancellation
 - Videos with grid thumbnails that open in an external player (e.g. IINA); unsupported non-junk files shown as generic tiles
 - Grid showing photos and videos, thumbnail size slider, filmstrip
-- Sort by capture date, filename, date added, and stable random order with reshuffle
+- Sort by capture date, filename, date added, and stable random order; in random order, the shuffle and Reshuffle are beside the sort order
 - Show Photos in Subfolders: one switch for every folder and sort order that mixes in the photos of all folders below the open one
 - Loupe view: one photo large, with zoom, the filmstrip and the keywords panel, one key away from the grid
 - Reveal in Finder, remember last folder, selection and scroll position

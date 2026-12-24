@@ -277,12 +277,11 @@ extension WindowTests {
         #expect(narrowest.count == narrow.count)
         for (label, frame) in narrow {
             var full = try #require(wide[label], "\(label) is missing in a wide window")
-            if label == "Sort order" {
-                // Only the word goes, which the symbol says too. The order stays whole.
-                let word = NSAttributedString(
-                    string: "Sort: ", attributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)])
-                full.size.width -= word.size().width.rounded(.up)
-            }
+            // Only these words go. The order and the name of the color label stay whole.
+            let word = label == "Sort order" ? "Sort: " : label.hasPrefix("Color label") ? " label" : ""
+            let text = NSAttributedString(
+                string: word, attributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)])
+            full.size.width -= text.size().width.rounded(.up)
             let smallest = try #require(narrowest[label])
             #expect(frame.width >= full.width, "\(label)")
             #expect(smallest.width >= full.width, "\(label) next to the widest sidebar")
@@ -320,11 +319,17 @@ extension WindowTests {
             try await app.select("beach.jpg")
             let slider = try #require(try app.controls(["AXSlider"])["Thumbnail size"])
             let sort = try #require(try app.menus()["Filename"])
+            func labelMiddle() throws -> CGFloat {
+                let label = try #require(try app.element("AXMenuButton", hasPrefix: "Color label for"))
+                return try #require(label.value(forKey: "accessibilityFrame") as? NSRect).midX
+            }
+            let red = try labelMiddle()
             try await app.select("clip.mkv")
             #expect(
                 try app.controls(["AXSlider"])["Thumbnail size"] == slider,
                 "photo label in a window of \(width)"
             )
+            #expect(abs(try labelMiddle() - red) <= 1, "the label in a window of \(width)")
             // The frame that VoiceOver gets differs by a point after the first update.
             let updated = try #require(try app.menus()["Filename"])
             #expect(abs(updated.midX - sort.midX) <= 1 && abs(updated.midY - sort.midY) <= 1)
