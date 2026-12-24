@@ -44,6 +44,10 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 
 `just build` and `just test` pass `--force-resolved-versions`, so a `Package.swift` change without a matching `Package.resolved` fails locally and in CI. After changing dependencies, run `swift package resolve` and commit both files.
 
+Dependabot (`.github/dependabot.yml`) opens pull requests once a month: one for all actions, and one per Swift package. It skips releases younger than a week. They need `just local-check` like any other pull request, so check one out first. Read the release notes before merging: they are someone else's code. If the build says that `Package.resolved` is out of date, run `swift package resolve` and push the result to the branch. Tools that `scripts/install-actionlint.sh` or Homebrew install are not covered.
+
+Dependabot alerts report known security problems, and secret scanning with push protection stops pushes that contain known kinds of keys and tokens. Both are repository settings. Secret scanning knows no NAS names, paths or library details, so keep those out by hand.
+
 ## Build cache
 
 A passing `CI` run saves `.build` and the SwiftPM cache under a key made of the Xcode build, the `Package.resolved` hash and the commit, and the next run restores the newest entry for its Xcode build. GitHub evicts old entries. `just local-check` uses no build cache.

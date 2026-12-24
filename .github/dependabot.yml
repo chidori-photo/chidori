@@ -1,0 +1,26 @@
+# Monthly pull requests that update the pinned actions and the Swift packages.
+# How to merge them: docs/CI.md, Dependencies.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # A week leaves time to notice a bad or hijacked release. Security updates,
+    # if they are ever turned on, don't wait.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci # titles must be Conventional Commits
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: swift
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
