@@ -464,7 +464,9 @@ public final class AppModel {
     }
 
     /// Without `openEnvironment`, the model opens the default local catalog with
-    /// the cache limit saved in `thumbnailCacheSettingsStore`.
+    /// the cache limit saved in `thumbnailCacheSettingsStore`, in the folders that
+    /// the file manager names. That one comes from a closure, because the catalog is opened
+    /// off the main thread and Swift doesn't let a `FileManager` go there.
     ///
     /// Settings are kept in memory unless a store is passed. All test runs on
     /// this Mac share one `UserDefaults.standard`, so a test that saved a
@@ -494,13 +496,15 @@ public final class AppModel {
         browserStateSaveDelay: Duration = .milliseconds(350),
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
         catalogBackupLaunchDelay: Duration = .seconds(60),
-        catalogBackupCheckInterval: Duration = .seconds(5 * 60)
+        catalogBackupCheckInterval: Duration = .seconds(5 * 60),
+        makeFileManager: @escaping @Sendable () -> FileManager = { .default }
     ) {
         self.openEnvironment = openEnvironment ?? {
             try AppEnvironment.openDefault(
                 thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
                 shuffleSettingsStore: shuffleSettingsStore,
-                catalogBackupSettings: catalogBackupSettings
+                catalogBackupSettings: catalogBackupSettings,
+                fileManager: makeFileManager()
             )
         }
         self.folderPicker = folderPicker

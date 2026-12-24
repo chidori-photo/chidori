@@ -165,6 +165,20 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
     ])
 }
 
+/// With another store, every launch would shuffle the photos anew.
+@MainActor
+@Test func theAppShufflesWithTheSeedInItsOwnSettings() async throws {
+    // As above.
+    try #require(AppBuild.current == .development)
+    let library = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: library) }
+    let model = AppModel(
+        shuffleSettingsStore: .ephemeral(seed: ShuffleSeed(rawValue: 3)),
+        makeFileManager: { TemporaryLibraryFileManager(library: library) })
+    await model.start()
+    #expect(await model.environment?.shuffle.sessions.seed == ShuffleSeed(rawValue: 3))
+}
+
 @Test func onlyADevelopmentBuildSaysSoInItsWindowTitle() {
     #expect(AppBuild.release.windowTitle == "chidori")
     #expect(AppBuild.development.windowTitle == "chidori – Development build")
