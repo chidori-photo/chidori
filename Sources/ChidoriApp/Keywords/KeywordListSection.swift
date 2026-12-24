@@ -55,7 +55,7 @@ private struct KeywordListField: View {
             onStep: { model.stepInKeywordList(into: $0) },
             onReturn: {
                 // Holding the key down would add and remove it in turn.
-                if !NSApplication.shared.isKeyHeldDown {
+                if !NSApplication.shared.isKeyHeldDown, !list.isAsking {
                     list.highlighted.map(model.toggleKeyword)
                 }
             },
@@ -65,6 +65,9 @@ private struct KeywordListField: View {
                 }
             },
             onDelete: { false },
+            onCommandDelete: {
+                list.highlighted.map(model.askToDeleteKeyword) != nil
+            },
             onEscape: {
                 model.leaveKeywordList()
                 list.field.show(list.text)
@@ -132,6 +135,7 @@ struct KeywordRowMenuItems: View {
 
     var body: some View {
         Button("Rename Keyword…") { model.startRenamingKeyword(keywordID) }
+        Button("Delete Keyword…", role: .destructive) { model.askToDeleteKeyword(keywordID) }
     }
 }
 

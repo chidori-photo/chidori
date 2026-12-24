@@ -184,6 +184,18 @@ Feature: Renaming and deleting keywords
     But while no keyword is highlighted, Command-Delete belongs to the text
 
   @ui
+  Scenario: More would be deleted than I was asked about
+    Given I am asked whether to delete Italy with 1 keyword inside it
+    When another keyword or photo joins Italy before I confirm
+    Then nothing is deleted, and I am asked again with the new numbers
+
+  @ui
+  Scenario: Only one question at a time
+    Given I am asked whether to delete Italy, or that question waits for an earlier change
+    When I press Return or want to delete Family too
+    Then no photo gets a keyword, the question is still about Italy, and I learn why
+
+  @ui
   Scenario: Deleting a keyword that something uses
     Given I filter by Rome, and it is the keyword for Shift-K
     When I delete Rome or Italy, which it is in
