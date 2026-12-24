@@ -339,7 +339,7 @@ private func withThumbnailService(
         getFolderContentsPage: environment.getFolderContentsPage,
         getMediaItems: environment.getMediaItems,
         setFolderColorLabel: environment.setFolderColorLabel,
-        setMediaItemColorLabels: environment.setMediaItemColorLabels,
+        undoableChanges: environment.undoableChanges,
         photoKeywords: environment.photoKeywords,
         shuffle: environment.shuffle,
         resolveMediaItemAction: environment.resolveMediaItemAction,

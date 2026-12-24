@@ -105,7 +105,7 @@ private struct OpenedLibrary {
             getFolderContentsPage: GetFolderContentsPage(store: probe),
             getMediaItems: base.getMediaItems,
             setFolderColorLabel: base.setFolderColorLabel,
-            setMediaItemColorLabels: base.setMediaItemColorLabels,
+            undoableChanges: base.undoableChanges,
             photoKeywords: base.photoKeywords,
             shuffle: base.shuffle,
             resolveMediaItemAction: base.resolveMediaItemAction,
