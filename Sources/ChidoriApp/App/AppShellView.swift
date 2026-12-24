@@ -464,7 +464,6 @@ private struct StartupErrorView: View {
                 .font(.title2.weight(.semibold))
             Text(error.userMessage)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: 420)
         .padding(32)
@@ -482,7 +481,6 @@ private struct AddRootFolderView: View {
                 .font(.title2.weight(.semibold))
             Text("Choose the folder that holds your photo library. chidori indexes it in place and never changes your originals.")
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
                 .frame(maxWidth: 420)
             Button("Choose Folder…") {
                 Task { await model.addRootFolder() }
