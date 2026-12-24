@@ -57,6 +57,12 @@ Feature: The Keywording panel
       Then the panel never shows the keywords of another photo than the selected one
 
     @ui
+    Scenario: The photos were read again
+      Given the keywords of the selected photo are being read
+      When the folder is read again and the photo has another keyword by then
+      Then the panel shows that one, whichever read ends last
+
+    @ui
     Scenario: Nothing is selected
       When no photo is selected
       Then the panel says so

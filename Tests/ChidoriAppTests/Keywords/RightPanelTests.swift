@@ -29,15 +29,17 @@ private final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
     func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> [Int64: Int] {
         let (fails, gate) = lock.withLock {
             defer { self.gate = nil }
-            reads += 1
             return (self.fails, self.gate)
         }
         if fails {
+            lock.withLock { reads += 1 }
             gate?.blockUntilOpen()
             throw CatalogError.storageFailure
         }
         // A slow read has what was in the catalog when it started.
         let counts = try base.counts(ofSelection: itemIDs)
+        // Not before, so that a test can change the catalog once this read is over.
+        lock.withLock { reads += 1 }
         gate?.blockUntilOpen()
         return counts
     }
@@ -73,6 +75,22 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
     #expect(paths(model) == ["Family", "Italy > Rome"])
     try select(["harbor.jpg"], in: model)
     await model.readKeywords(of: model.itemsForKeywords)
+    #expect(paths(model) == [])
+}
+
+/// Swift doesn't promise that whoever waits for the first read goes on before whoever waits
+/// for the second. Both are about the same photo.
+@MainActor
+@Test func anOlderReadThatEndsLastChangesNothing() async throws {
+    let (model, _) = try makeModel()
+    try select(["beach.jpg"], in: model)
+    await model.readKeywords(of: model.itemsForKeywords)
+    let before = SelectionKeywords(itemIDs: model.itemsForKeywords, counts: [:], tree: try KeywordTree([]))
+    model.showKeywords(before, from: Task { before })
+    #expect(paths(model) == ["Family", "Italy > Rome"])
+    // The newest one counts.
+    let read = try #require(model.keywordRead)
+    model.showKeywords(before, from: read)
     #expect(paths(model) == [])
 }
 
@@ -430,8 +448,8 @@ extension WindowTests {
         model.showFolderContents(try environment.getFolderContentsPage.execute(folderID: folder.id))
         await app.settle()
         gate.open()
+        await waitUntil { probe.readCount == 2 }
         await waitUntil { paths(model) == ["Boats"] }
-        #expect(paths(model) == ["Boats"])
     }
 
     @Test func hidingThePanelGivesTheKeyboardToThePhotos() async throws {

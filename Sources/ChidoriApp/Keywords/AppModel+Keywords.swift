@@ -97,8 +97,17 @@ extension AppModel {
             }
         }
         keywordRead = read
-        // If the selection is another one by now, `shownKeywords` doesn't show these.
-        selectionKeywords = await read.value
+        showKeywords(await read.value, from: read)
+    }
+
+    /// Shows what a read found. If the selection is another one by now, `shownKeywords`
+    /// leaves it out.
+    func showKeywords(_ keywords: SelectionKeywords, from read: Task<SelectionKeywords, Never>) {
+        // A newer read has begun. What this one found may be from before a change.
+        guard keywordRead == read else {
+            return
+        }
+        selectionKeywords = keywords
     }
 
     /// The title of its menu item.
