@@ -12,6 +12,13 @@ Feature: Remember the last folder, selection and scroll position
     And I don't wait longer than when the library opens on the root folder
 
   @ui
+  Scenario: Choosing another sort order before the folder is there
+    Given I left the library in a large folder with an item selected
+    When I open chidori again and choose another sort order while the folder loads
+    Then I see that folder in the new order, with the same item selected
+    And the grid is scrolled to where I left it
+
+  @ui
   Scenario: The selected photo shows its details even when it is out of view
     Given I left the library with a photo selected far down in a large folder
     When I open chidori again
