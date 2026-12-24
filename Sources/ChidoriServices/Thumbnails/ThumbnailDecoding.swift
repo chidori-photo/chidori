@@ -27,7 +27,7 @@ public final class CurrentThumbnailPriority: Sendable {
 /// would wait for others that are still read from the NAS.
 public actor ThumbnailDecoding {
     private struct Waiting {
-        let priority: ThumbnailPriority
+        let priority: CurrentThumbnailPriority
         let turn: CheckedContinuation<Void, Never>
     }
 
@@ -52,6 +52,8 @@ public actor ThumbnailDecoding {
     /// one would only cost more reads from the NAS. No damaged file stays in the cache. A
     /// file that couldn't be decoded for lack of memory isn't damaged, so it does stay.
     ///
+    /// - Parameter priority: Counts when the next thumbnail is chosen, so change it while
+    ///   this one waits instead of asking again.
     /// - Throws: `LargePhotoError` if there is no good thumbnail, `CancellationError` if the
     ///   calling task was canceled before its turn came, or what `service` throws.
     public func photo(
@@ -68,7 +70,9 @@ public actor ThumbnailDecoding {
                 throw error
             }
         }
-        let new = try await service.requestThumbnail(for: request, priority: priority.value)
+        // As if in view, because the service wouldn't notice if that changes now. This is rare
+        // enough that nothing in view waits for long.
+        let new = try await service.requestThumbnail(for: request, priority: .visible)
         do {
             return try await decode(new.data, priority)
         } catch let error as LargePhotoError where error != .noMemory {
@@ -82,7 +86,7 @@ public actor ThumbnailDecoding {
             running += 1
         } else {
             // The one that ends hands its place over, so `running` stays the same.
-            await withCheckedContinuation { waiting.append(Waiting(priority: priority.value, turn: $0)) }
+            await withCheckedContinuation { waiting.append(Waiting(priority: priority, turn: $0)) }
         }
         defer { endTurn() }
         // A canceled one keeps its place in the queue, because its turn ends right here.
@@ -95,7 +99,7 @@ public actor ThumbnailDecoding {
             running -= 1
             return
         }
-        let next = waiting.firstIndex { $0.priority == .visible } ?? 0
+        let next = waiting.firstIndex { $0.priority.value == .visible } ?? 0
         waiting.remove(at: next).turn.resume()
     }
 

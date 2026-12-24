@@ -407,6 +407,8 @@ public final class AppModel {
     @ObservationIgnored var thumbnailRequests: [Int64: ThumbnailRequest] = [:]
     @ObservationIgnored var thumbnailOwners: [Int64: [UUID: ThumbnailPriority]] = [:]
     @ObservationIgnored var thumbnailPriorities: [Int64: ThumbnailPriority] = [:]
+    /// How urgent the thumbnails are that are loaded and wait to be decoded, or are being decoded.
+    @ObservationIgnored var thumbnailDecodePriorities: [Int64: CurrentThumbnailPriority] = [:]
     @ObservationIgnored var thumbnailGenerations: [Int64: Int] = [:]
     /// The items with a loaded thumbnail, by when it was last shown.
     @ObservationIgnored var thumbnailRecency = RecencyList()

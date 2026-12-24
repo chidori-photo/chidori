@@ -20,7 +20,8 @@ extension AppModel {
     /// Multiple owners (for example the grid and the filmstrip) share one
     /// request; cancelling one owner keeps the request alive for the others.
     /// A visible request from any owner supersedes a queued prefetch waiter
-    /// with a visible waiter that joins and promotes the same service job.
+    /// with a visible waiter that joins and promotes the same service job. Once
+    /// that job is done, it only moves forward in the queue for decoding.
     /// Missing and unsupported items render a generic unavailable tile and
     /// never touch the generator or thumbnail cache.
     func requestThumbnail(
@@ -52,6 +53,11 @@ extension AppModel {
         thumbnailOwners[item.id] = owners
         let effective = Self.effectivePriority(owners)
 
+        if let decodePriority = thumbnailDecodePriorities[item.id] {
+            // A new request would load it again and decode it twice.
+            decodePriority.value = effective
+            return
+        }
         if let existingTask = thumbnailTasks[item.id] {
             guard effective > previousEffective,
                   effective > (thumbnailPriorities[item.id] ?? priority) else {
@@ -88,10 +94,13 @@ extension AppModel {
                 guard self.thumbnailGenerations[itemID] == generation else {
                     return
                 }
+                let decodePriority = CurrentThumbnailPriority(
+                    self.effectivePriorityForItem(itemID) ?? effective)
+                self.thumbnailDecodePriorities[itemID] = decodePriority
                 let photo = try await decoding.photo(
                     of: result,
                     for: request,
-                    priority: CurrentThumbnailPriority(self.effectivePriorityForItem(itemID) ?? effective),
+                    priority: decodePriority,
                     from: service
                 )
                 guard self.thumbnailGenerations[itemID] == generation else {
@@ -156,6 +165,8 @@ extension AppModel {
             cancelThumbnailTask(itemID: itemID)
         } else {
             thumbnailOwners[itemID] = owners
+            // The others may only load it ahead.
+            thumbnailDecodePriorities[itemID]?.value = Self.effectivePriority(owners)
             // The active waiter still serves the remaining owners; the
             // superseded prefetch waiters are no longer needed.
             let retired = thumbnailRetiredTasks.removeValue(forKey: itemID) ?? []
@@ -181,6 +192,7 @@ extension AppModel {
         thumbnailRequests.removeAll()
         thumbnailOwners.removeAll()
         thumbnailPriorities.removeAll()
+        thumbnailDecodePriorities.removeAll()
         thumbnailGenerations.removeAll()
         thumbnailRecency.removeAll()
         thumbnailLoadedBytes = 0
@@ -239,6 +251,7 @@ extension AppModel {
         thumbnailRequests.removeValue(forKey: itemID)
         thumbnailOwners.removeValue(forKey: itemID)
         thumbnailPriorities.removeValue(forKey: itemID)
+        thumbnailDecodePriorities.removeValue(forKey: itemID)
         // Without a generation, the canceled task's result is ignored. Numbers
         // are never used twice, so it can't match a later request either.
         thumbnailGenerations.removeValue(forKey: itemID)
@@ -255,6 +268,7 @@ extension AppModel {
         thumbnailRequests.removeValue(forKey: itemID)
         thumbnailOwners.removeValue(forKey: itemID)
         thumbnailPriorities.removeValue(forKey: itemID)
+        thumbnailDecodePriorities.removeValue(forKey: itemID)
         thumbnailGenerations.removeValue(forKey: itemID)
     }
 
