@@ -28,6 +28,11 @@ enum ColorLabelText {
         return "\(name(for: label)) label"
     }
 
+    /// What VoiceOver says once a label was set or removed.
+    static func changed(_ label: ChidoriDomain.Label?, _ target: String) -> String {
+        label.map { "\(labelText(for: $0)) set for \(target)" } ?? "Label removed from \(target)"
+    }
+
     /// The label at the end of a folder's row: a dot and the name.
     static func outlineDetail(for label: ChidoriDomain.Label) -> OutlineDetail {
         OutlineDetail(text: name(for: label), spokenText: labelText(for: label), dotColor: label.nsColor)

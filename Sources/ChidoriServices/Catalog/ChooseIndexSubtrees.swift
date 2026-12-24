@@ -59,7 +59,7 @@ public struct ChooseIndexSubtrees: Sendable {
             throw CatalogError.indexJobAlreadyActive
         }
 
-        let rootComponents = Self.scalarComponents(root.path.displayPath)
+        let rootComponents = RelativePath.components(of: root.path.displayPath)
         var byCanonical: [String: Folder] = [:]
         for folder in try store.folders() {
             guard byCanonical[folder.path.canonicalKey] == nil else {
@@ -77,7 +77,7 @@ public struct ChooseIndexSubtrees: Sendable {
             guard location.volumeIdentity == volume.identity else {
                 throw IndexSubtreeError.volumeMismatch
             }
-            let locationComponents = Self.scalarComponents(location.relativePath.displayPath)
+            let locationComponents = RelativePath.components(of: location.relativePath.displayPath)
             guard locationComponents.count >= rootComponents.count else {
                 throw IndexSubtreeError.notUnderRoot
             }
@@ -102,19 +102,19 @@ public struct ChooseIndexSubtrees: Sendable {
                     }
                     // Reuse the stored spelling for existing ancestors so a
                     // case-variant selection resolves to the same folder row.
-                    let storedComponents = Self.scalarComponents(existing.path.displayPath)
+                    let storedComponents = RelativePath.components(of: existing.path.displayPath)
                     let parentKey = Self.canonicalKey(of: Array(storedComponents.dropLast()))
                     guard let parent = byCanonical[parentKey], parent.id == existing.parentID else {
                         throw CatalogError.invalidStoredData
                     }
                     components = storedComponents
                 } else if let planned = plannedByCanonical[candidate.canonicalKey] {
-                    components = Self.scalarComponents(planned.displayPath)
+                    components = RelativePath.components(of: planned.displayPath)
                 } else {
                     let parentPath = try RelativePath(components.dropLast().joined(separator: "/"))
                     plannedPaths.append(NewFolderPath(path: candidate, parentPath: parentPath))
                     plannedByCanonical[candidate.canonicalKey] = candidate
-                    components = Self.scalarComponents(candidate.displayPath)
+                    components = RelativePath.components(of: candidate.displayPath)
                 }
             }
             guard let target = try? RelativePath(components.joined(separator: "/")) else {
@@ -133,27 +133,6 @@ public struct ChooseIndexSubtrees: Sendable {
             selectedPaths: selectedPaths
         )
         return result.plan
-    }
-
-    /// Splits a normalized relative display path on the `/` scalar itself so a
-    /// slash followed by a combining mark cannot be merged into one character.
-    private static func scalarComponents(_ raw: String) -> [String] {
-        var components: [String] = []
-        var current = ""
-        for scalar in raw.unicodeScalars {
-            if scalar == "/" {
-                if !current.isEmpty {
-                    components.append(current)
-                    current = ""
-                }
-            } else {
-                current.unicodeScalars.append(scalar)
-            }
-        }
-        if !current.isEmpty {
-            components.append(current)
-        }
-        return components
     }
 
     private static func canonicalKey(of components: [String]) -> String {

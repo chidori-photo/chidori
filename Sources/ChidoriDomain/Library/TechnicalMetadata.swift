@@ -99,6 +99,15 @@ public enum TechnicalMetadata: Hashable, Sendable {
     case video(VideoMetadata)
     case unsupported
 
+    /// The kind of item these details belong to.
+    public var kind: MediaKind {
+        switch self {
+        case .photo: .photo
+        case .video: .video
+        case .unsupported: .unsupported
+        }
+    }
+
     /// The local clock time at capture, in milliseconds as if that clock showed
     /// UTC, or nil when unavailable.
     public var captureDate: Int64? {

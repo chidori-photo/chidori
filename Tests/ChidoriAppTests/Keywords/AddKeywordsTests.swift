@@ -47,9 +47,9 @@ private extension LargeFolder {
     #expect(try model.savedKeywords(of: ["harbor.jpg", "sunset.jpg", "forest.jpg"])
         == [["Italy > Rome"], ["Family", "Italy > Rome"], ["Family"]])
     #expect(model.keywordEntry.text == "")
-    #expect(model.keywordAnnouncement?.text == "Added “Rome” to 2 photos and videos")
+    #expect(model.spokenText?.text == "Added “Rome” to 2 photos and videos")
     await model.addKeywords("Rome")
-    #expect(model.keywordAnnouncement?.text == "All of them already have “Rome”")
+    #expect(model.spokenText?.text == "All of them already have “Rome”")
 }
 
 @MainActor
@@ -58,7 +58,7 @@ private extension LargeFolder {
     try model.select(["harbor.jpg"])
     await model.addKeywords("Italy > Pisa, Boats; family")
     #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Boats", "Family", "Italy > Pisa"]])
-    #expect(model.keywordAnnouncement?.text == "Added 3 keywords to 1 photo or video")
+    #expect(model.spokenText?.text == "Added 3 keywords to 1 photo or video")
 }
 
 @MainActor
@@ -88,13 +88,13 @@ private extension LargeFolder {
     var said: [String?] = []
     for text in ["f", "fa", "family", "familyx", ""] {
         model.typeKeywords(text)
-        said.append(model.keywordAnnouncement?.text)
+        said.append(model.spokenText?.text)
     }
     #expect(said == [
         "1 suggestion, new keyword", "1 suggestion, new keyword", "1 suggestion", "0 suggestions, new keyword",
         "0 suggestions, new keyword",
     ])
-    #expect(model.keywordAnnouncement?.number == 3, "the same isn't said again")
+    #expect(model.spokenText?.number == 3, "the same isn't said again")
 }
 
 @MainActor
@@ -104,7 +104,7 @@ private extension LargeFolder {
     await model.readKeywords(of: model.itemsForKeywords)
     model.keywordEntry.text = "Boats, ro"
     #expect(model.moveInKeywordOptions(forward: true))
-    #expect(model.keywordAnnouncement?.text == "Italy > Rome, 1 of 1")
+    #expect(model.spokenText?.text == "Italy > Rome, 1 of 1")
     model.takeKeywordText()
     await model.newestChange?.value
     #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Boats", "Italy > Rome"]])
@@ -123,7 +123,7 @@ private extension LargeFolder {
     var visited: [String?] = []
     for forward in [true, true, true, false, false, false] {
         _ = model.moveInKeywordOptions(forward: forward)
-        let text = model.keywordAnnouncement?.text.components(separatedBy: ", ").last
+        let text = model.spokenText?.text.components(separatedBy: ", ").last
         visited.append(model.keywordEntry.highlighted == nil ? nil : text)
     }
     #expect(visited == ["1 of 2", "2 of 2", "2 of 2", "1 of 2", nil, nil])
@@ -168,7 +168,7 @@ func textThatCantBeAKeywordStays(typed: String, problem: String) async throws {
     try model.select(["harbor.jpg"])
     await model.addKeywords(typed)
     #expect(model.keywordEntry.problem == problem)
-    #expect(model.keywordAnnouncement?.text == problem)
+    #expect(model.spokenText?.text == problem)
     #expect(model.keywordEntry.text == typed)
     #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [[]])
     model.keywordEntry.text += " P"
@@ -308,7 +308,7 @@ private func makeFoodModel() async throws -> AppModel {
     _ = model.moveInKeywordOptions(forward: true)
     _ = model.moveInKeywordOptions(forward: true)
     model.takeKeywordText()
-    #expect(model.keywordAnnouncement?.text == "“Food” exists in several places. Pick one.")
+    #expect(model.spokenText?.text == "“Food” exists in several places. Pick one.")
     #expect(try model.savedKeywords(of: ["forest.jpg"]) == [["Family"]])
     _ = model.moveInKeywordOptions(forward: true)
     model.takeKeywordText()
@@ -590,7 +590,7 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
     await model.addKeywords("Boats")
     try await folder.confirm()
     #expect(model.keywordError == .notAdded(["Boats"], .itemsMoved))
-    #expect(model.keywordAnnouncement?.text == model.keywordError?.userMessage)
+    #expect(model.spokenText?.text == model.keywordError?.userMessage)
     #expect(try folder.counts().isEmpty)
     #expect(try folder.environment.photoKeywords.all().keywords.isEmpty)
     #expect(model.keywordEntry.text == "Boats", "I can try again")

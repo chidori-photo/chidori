@@ -1,9 +1,57 @@
 import AppKit
 
 /// Something that VoiceOver says although it isn't about the focused control.
+///
+/// VoiceOver breaks off what it is saying for the next announcement. One action can cause
+/// several: a label can hide the photo in a filter, which selects another one. So
+/// announcements that come close together are said as one.
 @MainActor
 enum Announcement {
-    static func post(_ message: String) {
+    #if DEBUG
+    /// Gets each message too, for tests. macOS doesn't tell what it was asked to say.
+    static var onPost: ((String) -> Void)?
+    #endif
+
+    /// How long an announcement waits for others. Long enough to read a photo's details
+    /// from the catalog, and too short to notice.
+    static var delay = Duration.milliseconds(200)
+
+    /// What is said together, and where in the code each part comes from.
+    private static var waiting: [(source: String, text: String, isLast: Bool)] = []
+    private static var wait: Task<Void, Never>?
+
+    /// - Parameters:
+    ///   - isLast: Whether it comes after the others, as what the user did led to it.
+    ///   - file: Swift fills in where the call is. A newer message from the same place
+    ///     replaces one that still waits, as while an arrow key is held down.
+    static func post(_ message: String, isLast: Bool = false, file: String = #fileID, line: Int = #line) {
+        let source = "\(file):\(line)"
+        waiting.removeAll { $0.source == source }
+        waiting.append((source, message, isLast))
+        if wait == nil {
+            wait = Task {
+                try? await Task.sleep(for: delay)
+                if !Task.isCancelled {
+                    flush()
+                }
+            }
+        }
+    }
+
+    /// Says what is waiting now.
+    static func flush() {
+        wait?.cancel()
+        wait = nil
+        let texts = (waiting.filter { !$0.isLast } + waiting.filter(\.isLast)).map(\.text)
+        waiting = []
+        guard let first = texts.first else {
+            return
+        }
+        let message = texts.count == 1
+            ? first : texts.map { $0.hasSuffix(".") ? $0 : "\($0)." }.joined(separator: " ")
+        #if DEBUG
+        onPost?(message)
+        #endif
         NSAccessibility.post(
             element: NSApp as Any,
             notification: .announcementRequested,
@@ -12,5 +60,18 @@ enum Announcement {
                 .priority: NSAccessibilityPriorityLevel.high.rawValue,
             ]
         )
+    }
+}
+
+/// Something that VoiceOver says once. Its number makes the same text news again.
+struct SpokenText: Equatable {
+    let number: Int
+    let text: String
+}
+
+extension AppModel {
+    /// Lets VoiceOver say what the user's action did. The window says it (`AppShellView`).
+    func say(_ text: String) {
+        spokenText = SpokenText(number: (spokenText?.number ?? 0) + 1, text: text)
     }
 }
