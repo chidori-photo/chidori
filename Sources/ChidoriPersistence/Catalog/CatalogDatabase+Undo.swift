@@ -8,8 +8,8 @@ extension CatalogDatabase {
         do {
             return try dbQueue.write { db in
                 switch change {
-                case .colorLabels(let change): try Self.undo(db, change)
-                case .keywords(let change): try Self.undo(db, change)
+                case .colorLabels(let change): try undo(db, change)
+                case .keywords(let change): try undo(db, change)
                 }
             }
         } catch let error as CatalogError {
@@ -19,13 +19,13 @@ extension CatalogDatabase {
         }
     }
 
-    private static func undo(_ db: Database, _ change: ColorLabelChange) throws -> UndoneChange {
-        let photos = try photosWithSameFile(db, change.photos)
+    private func undo(_ db: Database, _ change: ColorLabelChange) throws -> UndoneChange {
+        let matches = matches.withLock { $0 }
+        let photos = try Self.photosWithSameFile(db, change.photos)
+        let leftOutCount = change.photos.count - photos.count
         let read = try db.makeStatement(sql: "SELECT color_label FROM media_items WHERE id = ?")
         let write = try db.makeStatement(sql: "UPDATE media_items SET color_label = ? WHERE id = ?")
         let restored: [ColorLabelChange.Photo] = try photos.compactMap { photo in
-            // Not always `photo.after`: a match can have brought a label along. Redo has
-            // to give that one back.
             let now = try String.fetchOne(read, arguments: [photo.itemID]).map { stored in
                 guard let label = Label(rawValue: stored) else { throw CatalogError.invalidStoredData }
                 return label
@@ -38,19 +38,22 @@ extension CatalogDatabase {
             )
         }
         return UndoneChange(
-            change: .colorLabels(ColorLabelChange(photos: restored)),
-            leftOutCount: change.photos.count - photos.count
+            change: .colorLabels(ColorLabelChange(photos: restored, matchCount: matches.count)),
+            leftOutCount: leftOutCount
         )
     }
 
-    private static func undo(_ db: Database, _ change: KeywordChange) throws -> UndoneChange {
-        let photos = try photosWithSameFile(db, change.photos)
+    private func undo(_ db: Database, _ change: KeywordChange) throws -> UndoneChange {
+        let matches = matches.withLock { $0 }
+        let photos = try Self.photosWithSameFile(db, change.photos)
+        let leftOutCount = change.photos.count - photos.count
         let undone: KeywordChange
         switch change.kind {
         case .added:
-            let changed = try changeLinks(db, .removed, photos)
+            let changed = try Self.changeLinks(db, .removed, photos)
             undone = KeywordChange(
-                .removed, photos: changed, deletedKeywords: try deleteUnusedKeywords(db, change.newKeywords)
+                .removed, photos: changed, deletedKeywords: try Self.deleteUnusedKeywords(db, change.newKeywords),
+                matchCount: matches.count
             )
         case .removed:
             // Each comes after its parent, and before its links. SQLite never gives an
@@ -62,10 +65,11 @@ extension CatalogDatabase {
                 )
             }
             undone = KeywordChange(
-                .added, photos: try changeLinks(db, .added, photos), newKeywords: change.deletedKeywords
+                .added, photos: try Self.changeLinks(db, .added, photos), newKeywords: change.deletedKeywords,
+                matchCount: matches.count
             )
         }
-        return UndoneChange(change: .keywords(undone), leftOutCount: change.photos.count - photos.count)
+        return UndoneChange(change: .keywords(undone), leftOutCount: leftOutCount)
     }
 
     /// Deletes those of `keywords` that no photo has and that no other keyword is inside,

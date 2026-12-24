@@ -36,9 +36,12 @@ public struct ColorLabelChange: Equatable, Sendable {
 
     /// Photos that already had the label aren't here.
     public let photos: [Photo]
+    /// `MatchHistory.count` when it was made.
+    public let matchCount: Int
 
-    public init(photos: [Photo]) {
+    public init(photos: [Photo], matchCount: Int = 0) {
         self.photos = photos
+        self.matchCount = matchCount
     }
 }
 
@@ -85,8 +88,9 @@ public enum AnnotationChange: Equatable, Sendable {
 public struct UndoneChange: Equatable, Sendable {
     /// Undoing is a change too, so taking it back is undoing this one.
     public let change: AnnotationChange
-    /// How many photos kept what they have, because their file is another one by now or
-    /// they are gone from the catalog.
+    /// How many photos kept something that the change gave them, or didn't get back what
+    /// it took: their file is another one by now, they are gone from the catalog, or a
+    /// match brought them the same or another label or keyword.
     public let leftOutCount: Int
 
     public init(change: AnnotationChange, leftOutCount: Int) {

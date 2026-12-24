@@ -66,7 +66,7 @@ extension CatalogDatabase: KeywordCatalog {
                 if !keywordIDs.contains(id) { keywordIDs.append(id) }
             }
             let photos = try Self.changeLinks(db, .added, items.map { .init($0, keywordIDs: keywordIDs) })
-            return KeywordChange(.added, photos: photos, newKeywords: newKeywords)
+            return KeywordChange(.added, photos: photos, newKeywords: newKeywords, matchCount: matchCount)
         }
     }
 
@@ -80,13 +80,17 @@ extension CatalogDatabase: KeywordCatalog {
             let keywordIDs = [keywordID]
             return KeywordChange(.removed, photos: try Self.changeLinks(
                 db, .removed, items.map { .init($0, keywordIDs: keywordIDs) }
-            ))
+            ), matchCount: matchCount)
         }
     }
 
     /// Gives `itemID` the keywords of another item, which then has none and can be
-    /// removed. SQLite refuses to delete an item that still has keywords.
-    static func handOverKeywords(_ db: Database, from oldItemID: Int64, to itemID: Int64) throws {
+    /// removed. SQLite refuses to delete an item that still has keywords. Returns all that
+    /// the other item had.
+    static func handOverKeywords(_ db: Database, from oldItemID: Int64, to itemID: Int64) throws -> [Int64] {
+        let keywordIDs = try Int64.fetchAll(
+            db, sql: "SELECT keyword_id FROM media_item_keywords WHERE item_id = ?", arguments: [oldItemID]
+        )
         try db.execute(
             sql: """
                 INSERT INTO media_item_keywords (item_id, keyword_id)
@@ -96,6 +100,7 @@ extension CatalogDatabase: KeywordCatalog {
             arguments: [itemID, oldItemID]
         )
         try db.execute(sql: "DELETE FROM media_item_keywords WHERE item_id = ?", arguments: [oldItemID])
+        return keywordIDs
     }
 
     /// Runs one change. If it throws, GRDB undoes everything it wrote.
@@ -108,6 +113,9 @@ extension CatalogDatabase: KeywordCatalog {
             throw CatalogError.storageFailure
         }
     }
+
+    /// For a change that is written now. Call it inside the transaction.
+    var matchCount: Int { matches.withLock(\.count) }
 
     /// Gives each photo its keywords, or takes them away. Returns the photos for which
     /// that did something, with the keywords that they really got or lost.

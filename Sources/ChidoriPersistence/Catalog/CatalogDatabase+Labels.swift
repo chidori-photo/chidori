@@ -61,7 +61,7 @@ extension CatalogDatabase {
                         before: $0.colorLabel, after: label
                     )
                 }
-                return (items.map { $0.withColorLabel(label) }, ColorLabelChange(photos: photos))
+                return (items.map { $0.withColorLabel(label) }, ColorLabelChange(photos: photos, matchCount: matchCount))
             }
         } catch let error as CatalogError {
             throw error

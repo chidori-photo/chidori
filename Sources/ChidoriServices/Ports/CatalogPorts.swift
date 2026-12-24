@@ -425,6 +425,8 @@ public protocol CatalogWriter: Sendable {
     ///
     /// A photo whose item is gone, or has a file with another size or modification time
     /// (`ChangedPhoto.hasSameFile`), is left out and counted. Its place doesn't matter.
+    /// So is one whose label or keyword isn't only from this change, because a match
+    /// brought it along since (`MatchHistory`). Its other keywords are still taken away.
     /// Keywords that were created for the change are deleted again, unless a photo or
     /// another keyword still uses them, and deleted ones come back with their old IDs.
     ///

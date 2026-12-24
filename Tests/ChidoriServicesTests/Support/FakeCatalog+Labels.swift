@@ -35,6 +35,6 @@ extension FakeCatalog {
             }
         }
         storedMediaItems = updated
-        return (results, ColorLabelChange(photos: photos))
+        return (results, ColorLabelChange(photos: photos, matchCount: matches.count))
     }
 }

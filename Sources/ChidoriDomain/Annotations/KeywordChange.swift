@@ -33,13 +33,17 @@ public struct KeywordChange: Equatable, Sendable {
     public let newKeywords: [Keyword]
     /// The keywords that were deleted with the change, each after its parent.
     public let deletedKeywords: [Keyword]
+    /// `MatchHistory.count` when it was made.
+    public let matchCount: Int
 
     public init(
-        _ kind: Kind, photos: [Photo] = [], newKeywords: [Keyword] = [], deletedKeywords: [Keyword] = []
+        _ kind: Kind, photos: [Photo] = [], newKeywords: [Keyword] = [], deletedKeywords: [Keyword] = [],
+        matchCount: Int = 0
     ) {
         self.kind = kind
         self.photos = photos
         self.newKeywords = newKeywords
         self.deletedKeywords = deletedKeywords
+        self.matchCount = matchCount
     }
 }

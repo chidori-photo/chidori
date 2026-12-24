@@ -213,9 +213,9 @@ extension FakeCatalog {
                 return nil
             }
             items.removeValue(forKey: provisional.id)
-            if let handedOver = keywords.removeValue(forKey: provisional.id) {
-                keywords[item.id, default: []].formUnion(handedOver)
-            }
+            let handedOver = keywords.removeValue(forKey: provisional.id) ?? []
+            if !handedOver.isEmpty { keywords[item.id, default: []].formUnion(handedOver) }
+            matches.add(toItem: item.id, label: provisional.colorLabel, keywordIDs: Array(handedOver))
         }
         let adopted = try existing.withFile(
             of: item,

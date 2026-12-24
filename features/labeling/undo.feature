@@ -97,6 +97,30 @@ Feature: Undoing and redoing labels and keywords
     Then the photo keeps the label and the keyword
     And I learn that a photo was left out
 
+  @domain @services
+  Scenario Outline: A label or keyword that the photo also got elsewhere
+    Given a missing photo, and a new one in another folder
+    And I gave <mark> to the new one, <when>
+    And I <change>
+    When chidori recognizes that they are the same photo
+    And I undo what I did to the missing one
+    Then the photo still has <mark>
+    And I learn that a photo was left out
+
+    Examples:
+      | mark  | when                   | change                                 |
+      | green | today                  | removed the red label of the missing one |
+      | red   | today                  | gave red to the missing one too        |
+      | red   | before I quit chidori  | gave red to the missing one too        |
+      | Rome  | today                  | gave Rome to the missing one too       |
+      | Rome  | before I quit chidori  | gave Rome to the missing one too       |
+
+  @services
+  Scenario: Changes after chidori recognized the photo
+    Given a photo that chidori recognized, with a label and a keyword from its new item
+    When I remove both, give both again and undo all of that
+    Then each step is undone as usual
+
   @services
   Scenario: The catalog can't be written
     Given I labeled a photo

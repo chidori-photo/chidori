@@ -47,14 +47,14 @@ extension FakeCatalog: KeywordCatalog {
         let photos = try change(shown) { has in chosen.filter { has.insert($0).inserted } }
         storedKeywords = known
         nextKeywordID = nextID
-        return KeywordChange(.added, photos: photos, newKeywords: new)
+        return KeywordChange(.added, photos: photos, newKeywords: new, matchCount: matches.count)
     }
 
     func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {
         guard !shown.isEmpty else { return KeywordChange(.removed) }
         let photos = try change(shown) { has in has.remove(keywordID).map { [$0] } ?? [] }
         guard storedKeywords[keywordID] != nil else { throw CatalogError.keywordNotFound(keywordID) }
-        return KeywordChange(.removed, photos: photos)
+        return KeywordChange(.removed, photos: photos, matchCount: matches.count)
     }
 
     /// Changes the keywords of all items or none. `body` returns those that changed.

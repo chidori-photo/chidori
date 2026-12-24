@@ -93,22 +93,148 @@ func undoGivesNothingToThePhotoThatReplacedMine(check: ReplacementCheck) async t
     #expect(await changes.state == .init())
 }
 
-/// The label came from another item, so no step of this one knows it.
-@Test func redoGivesBackALabelThatAMatchBroughtAlong() async throws {
-    let library = try await MoveLibrary.withPhoto()
-    let changes = library.makeChanges()
-    _ = try await changes.setColorLabels([library.item(inbox)], label: .red)
-    _ = try await changes.setColorLabels([library.item(inbox)], label: nil)
-    library.nas.move(inbox, to: archive)
-    _ = try await library.rescan("Library/Archive", policy: .folderOpen)
-    try library.label(archive, .blue)
-    try await library.rescanAll()
-    #expect(try library.labels(archive) == [.blue])
+/// A photo in the archive that was moved there from the inbox, before chidori has noticed
+/// that: `old` is the missing item and `new` the one at the new place.
+private struct MovedPhoto {
+    let library: MoveLibrary
+    let changes: UndoableChanges
+    let old: Int64
+    let new: Int64
 
-    _ = try await changes.undo()
-    #expect(try library.labels(archive) == [.red])
-    _ = try await changes.redo()
-    #expect(try library.labels(archive) == [.blue])
+    init() async throws {
+        library = try await MoveLibrary.withPhoto()
+        changes = library.makeChanges()
+        old = try library.item(inbox).id
+        library.nas.move(inbox, to: archive)
+        _ = try await library.rescan("Library/Archive", policy: .folderOpen)
+        new = try library.item(archive).id
+    }
+
+    func item(_ id: Int64) throws -> [MediaItem] { try library.catalog.database.mediaItems(ids: [id]) }
+
+    func label(_ id: Int64, _ label: Label?) async throws {
+        _ = try await changes.setColorLabels(item(id), label: label)
+    }
+
+    /// Gives an item Rome, or takes it away.
+    func rome(_ id: Int64, _ isAdded: Bool = true) async throws {
+        if isAdded {
+            let known = try library.keywords.all().keywords.first
+            _ = try await changes.addKeywords(known.map { [.existing($0.id)] } ?? ChidoriServicesTests.rome(), to: item(id))
+        } else {
+            let known = try #require(try library.keywords.all().keywords.first)
+            _ = try await changes.removeKeyword(known.id, from: item(id))
+        }
+    }
+
+    func match() async throws {
+        try await library.rescanAll()
+        #expect(try library.item(archive).id == old)
+        #expect(try item(new).isEmpty)
+    }
+
+    /// What the photo has now.
+    func has(_ label: Label?, _ names: Set<String>) throws -> Bool {
+        try library.labels(archive) == [label] && library.names(archive) == [names]
+    }
+}
+
+/// The user gave green to the new item and never took that back.
+@Test func undoLeavesALabelThatAMatchBrought() async throws {
+    let photo = try await MovedPhoto()
+    try await photo.label(photo.old, .red)
+    try await photo.label(photo.new, .green)
+    try await photo.label(photo.old, nil)
+    try await photo.match()
+    for _ in 1...3 {
+        let undone = try #require(try await photo.changes.undo())
+        #expect(undone.undone.leftOutCount == 1)
+        #expect(undone.undone.change.isEmpty)
+        #expect(try photo.has(.green, []))
+    }
+}
+
+/// Both items got the same label, so the photo looks as if the match had brought nothing.
+/// If the new one got it in an earlier session, only the match knows about that.
+@Test(arguments: [false, true])
+func undoLeavesTheSameLabelFromBothItems(isEarlier: Bool) async throws {
+    let photo = try await MovedPhoto()
+    if isEarlier {
+        _ = try photo.library.catalog.database.setMediaItemColorLabels(photo.item(photo.new), label: .red)
+    } else {
+        try await photo.label(photo.new, .red)
+    }
+    try await photo.label(photo.old, .red)
+    try await photo.match()
+    #expect(try await photo.changes.undo()?.undone.leftOutCount == 1)
+    #expect(try photo.has(.red, []))
+}
+
+@Test(arguments: [false, true])
+func undoLeavesAKeywordThatAMatchBroughtToo(isEarlier: Bool) async throws {
+    let photo = try await MovedPhoto()
+    if isEarlier {
+        _ = try photo.library.keywords.add(rome(), to: photo.item(photo.new))
+    } else {
+        try await photo.rome(photo.new)
+    }
+    try await photo.rome(photo.old)
+    try await photo.match()
+    #expect(try await photo.changes.undo()?.undone.leftOutCount == 1)
+    #expect(try photo.has(nil, ["Rome"]))
+}
+
+/// The keywords that only this step gave are taken away, and the photo counts once.
+@Test func undoTakesAwayTheOtherKeywordsOfTheSamePhoto() async throws {
+    let photo = try await MovedPhoto()
+    let names = try ["Rome", "Family", "Beach"].map { KeywordChoice.new(KeywordPath(try KeywordName($0)), inside: nil) }
+    _ = try await photo.changes.addKeywords(Array(names.prefix(2)), to: photo.item(photo.new))
+    _ = try await photo.changes.addKeywords(names, to: photo.item(photo.old))
+    try await photo.match()
+    let undone = try #require(try await photo.changes.undo())
+    #expect(undone.undone.leftOutCount == 1)
+    #expect(undone.undone.change.itemIDs == [photo.old])
+    #expect(try photo.has(nil, ["Rome", "Family"]))
+    #expect(try await photo.changes.redo()?.undone.leftOutCount == 0)
+    #expect(try photo.has(nil, ["Rome", "Family", "Beach"]))
+}
+
+/// A match between undo and redo: redo would clear the label and take Rome away again.
+@Test func redoLeavesWhatAMatchBrought() async throws {
+    let photo = try await MovedPhoto()
+    try await photo.label(photo.new, .red)
+    try await photo.rome(photo.new)
+    try await photo.label(photo.old, .red)
+    try await photo.rome(photo.old)
+    try await photo.label(photo.old, nil)
+    try await photo.rome(photo.old, false)
+    _ = try await photo.changes.undo()
+    _ = try await photo.changes.undo()
+    try await photo.match()
+    #expect(try await photo.changes.redo()?.undone.leftOutCount == 1)
+    #expect(try await photo.changes.redo()?.undone.leftOutCount == 1)
+    #expect(try photo.has(.red, ["Rome"]))
+}
+
+/// From then on, what the match brought is like anything else that the photo has.
+@Test func changesAfterAMatchAreUndoneAsUsual() async throws {
+    let photo = try await MovedPhoto()
+    try await photo.label(photo.new, .green)
+    try await photo.rome(photo.new)
+    try await photo.match()
+    try await photo.label(photo.old, nil)
+    try await photo.rome(photo.old, false)
+    try await photo.label(photo.old, .green)
+    try await photo.rome(photo.old)
+    let states: [(Label?, Set<String>)] = [(.green, []), (nil, []), (nil, ["Rome"]), (.green, ["Rome"])]
+    for _ in 1...2 {
+        for expected in states {
+            #expect(try await photo.changes.undo()?.undone.leftOutCount == 0)
+            #expect(try photo.has(expected.0, expected.1))
+        }
+        for _ in 1...4 { #expect(try await photo.changes.redo()?.undone.leftOutCount == 0) }
+        #expect(try photo.has(.green, ["Rome"]))
+    }
 }
 
 @Test func quittingEndsUndoButKeepsTheChanges() async throws {
