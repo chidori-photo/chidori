@@ -13,6 +13,7 @@ final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
     private var fails = false
     private var treeFails = false
     private var gate: AppTestGate?
+    private var treeGate: AppTestGate?
     private var reads = 0
     private var treeReadsOnMainThread: [Bool] = []
 
@@ -25,12 +26,16 @@ final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
     /// Only reads of all keywords.
     func setTreeFails(_ fails: Bool) { lock.withLock { treeFails = fails } }
     func blockNextRead(with gate: AppTestGate) { lock.withLock { self.gate = gate } }
+    /// Only the next read of all keywords.
+    func blockNextTreeRead(with gate: AppTestGate) { lock.withLock { treeGate = gate } }
 
     func keywordTree() throws -> KeywordTree {
-        let fails = lock.withLock {
+        let (fails, gate) = lock.withLock {
+            defer { treeGate = nil }
             treeReadsOnMainThread.append(Thread.isMainThread)
-            return treeFails
+            return (treeFails, treeGate)
         }
+        gate?.blockUntilOpen()
         if fails { throw CatalogError.storageFailure }
         return try base.all()
     }

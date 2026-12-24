@@ -137,6 +137,18 @@ enum KeywordText {
         highlighted.map { "\(message). \($0)" } ?? message
     }
 
+    /// - Parameter highlighted: What is said about the keyword that is highlighted afterwards.
+    static func deleted(_ change: KeywordChange, highlighted: String?) -> String {
+        // The first one is the one that the others were in.
+        let name = change.deletedKeywords.first?.name.text ?? ""
+        let message = switch change.deletedKeywords.count - 1 {
+        case ...0: "Deleted “\(name)”"
+        case 1: "Deleted “\(name)” with 1 keyword inside it"
+        case let count: "Deleted “\(name)” with \(count.formatted()) keywords inside it"
+        }
+        return said(message, highlighted)
+    }
+
     /// What VoiceOver says after a change.
     static func changed(_ names: [String], change: KeywordChange, of count: Int) -> String {
         switch (change.kind, change.photos.count) {
