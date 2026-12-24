@@ -96,7 +96,7 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 | `Space`, `Z` in Loupe view | Zoom between fit and 100% | [#207](https://github.com/chidori-photo/chidori/issues/207) |
 | `←` `→` | Previous, next photo, in both views | [#207](https://github.com/chidori-photo/chidori/issues/207) |
 | `Home` `End` | First, last photo | [#247](https://github.com/chidori-photo/chidori/issues/247) |
-| `⌘A`, `⌘D` | Select all, none | [#247](https://github.com/chidori-photo/chidori/issues/247) |
+| `⌘A`, `⌘D` | Select all photos, none, from anywhere in the window. While text is typed, `⌘A` selects the text | [#247](https://github.com/chidori-photo/chidori/issues/247), [#429](https://github.com/chidori-photo/chidori/issues/429) |
 | `⇧⌘D` | Keep only the active photo selected | [#247](https://github.com/chidori-photo/chidori/issues/247) |
 | `/` | Take the active photo out of the selection | [#247](https://github.com/chidori-photo/chidori/issues/247) |
 | `⌘K` | Go to the field for adding keywords | [#248](https://github.com/chidori-photo/chidori/issues/248) |

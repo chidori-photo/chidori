@@ -52,7 +52,7 @@ Requested by the maintainer on 2026-12-22, ahead of the roadmap's order. The des
 - [x] Establish a session, and keep its order while items come and go
 - [x] Notice changes by comparing items, not counts, in every folder of the population
 - [x] Balance again when indexing ends
-- [x] Seeds per folder in the catalog
+- [x] Seeds per folder in the catalog. Replaced on 2026-12-24 by one seed for the whole app in its settings (decision 0019, section 6)
 - [x] Cancellation
 - [x] Remove the stored random keys, their indexes and the ordering by them. The connection check, which still used them, finds its file by ID now (decision 0019, section 7)
 
@@ -70,7 +70,7 @@ In this order, because each step needs the ones before it:
 
 - [x] Draw each placeholder symbol once
 - [x] Keep loaded items in a store by ID with a limit, shared by the model and both views, in place of `itemPositionCache` and the sorting in `showReadItems` (#137). It must never drop the selected or a visible photo
-- [x] Show the order of `OrderingSessions`: `start` for every new view, `refresh(.whileIndexing, of:)` for polls, `refresh(.indexingEnded, of:)` once when a run ends or is paused, `refresh(.afterChanges, of:)` after a rescan, and `close` before another sort order or folder is shown. For another strategy or a reshuffle, cancel the old task and call `start`; the seed of an unfinished reshuffle is taken over. The Cancel button calls `cancel()`, because canceling only the task keeps that seed for the next `start`. Show an update only if its revision is higher than the one shown. `close` returns a revision that counts as shown from then on, so this one rule drops every late result
+- [x] Show the order of `OrderingSessions`: `start` for every new view, `refresh(.whileIndexing, of:)` for polls, `refresh(.indexingEnded, of:)` once when a run ends or is paused, `refresh(.afterChanges, of:)` after a rescan, and `close` when another sort order is shown. For another strategy, another folder or a reshuffle, call `start`; the seed of an unfinished reshuffle is taken over. The Cancel button calls `cancel()`, because canceling only the task keeps that seed for the next `start`. Show an update only if its revision is higher than the one shown. `close` returns a revision that counts as shown from then on, so this one rule drops every late result
 - [x] Let `flushQueuedItemLoads` accept what `Population.includes` accepts
 - [x] Shuffle the photos of all subfolders, as a shuffle setting. The header says so, and the selected photo says which subfolder it is in
 - [x] Progress and errors, with a way to cancel

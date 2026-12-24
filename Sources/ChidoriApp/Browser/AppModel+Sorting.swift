@@ -14,7 +14,6 @@ extension AppModel {
         case folderNotShuffled
         /// The first folder after launch couldn't be shuffled.
         case shownByFilename
-        case settingsNotOpened
 
         var userMessage: String {
             switch self {
@@ -28,8 +27,6 @@ extension AppModel {
                 return "Couldn't shuffle that folder, so it wasn't opened. Try again, or choose another sort order first."
             case .shownByFilename:
                 return "Couldn't shuffle this folder, so it is sorted by filename. Try again, or choose other shuffle settings."
-            case .settingsNotOpened:
-                return "Couldn't open the shuffle settings. Try again."
             }
         }
     }

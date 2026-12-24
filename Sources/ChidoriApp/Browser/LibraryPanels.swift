@@ -169,7 +169,18 @@ final class LibraryPanelsView: NSView {
 
     /// Gives the keyboard to the grid or the large photo.
     func focusPhotos() {
-        window?.makeFirstResponder(photoViews.first { !Self.isFilmstrip($0) })
+        window?.makeFirstResponder(photos)
+    }
+
+    /// Edit > Select All, from anywhere in the window (`LibraryApplication`). The grid
+    /// knows which photo the user sees first.
+    override func selectAll(_ sender: Any?) {
+        photos?.selectAll(sender)
+    }
+
+    /// The grid or the large photo, or nil if the folder has no photos to show.
+    var photos: NSView? {
+        photoViews.first { !Self.isFilmstrip($0) }
     }
 
     private var photoViews: [NSView] {

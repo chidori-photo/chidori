@@ -32,6 +32,78 @@ private func makeSession(lastItemID: Int64 = 110) throws -> OrderingSession {
     #expect(try makeSession().snapshot == session.snapshot)
 }
 
+/// The app has one seed. If orders followed from it alone, the third photo by name would
+/// have the same place in every folder with as many photos.
+@Test(arguments: [ShuffleConfiguration.uniform, .stratified(by: .captureYear)])
+func foldersWithEquallyManyPhotosHaveTheirOwnPatterns(configuration: ShuffleConfiguration) throws {
+    var patterns: Set<[Int64]> = []
+    var missingPatterns: Set<[Int64]> = []
+    for folderID in Int64(1)...200 {
+        // 24 photos of two years, and 12 that are missing.
+        let first = folderID * 100
+        let photos = Array(first..<first + 24)
+        let missing = Array(first + 24..<first + 36)
+        let input = configuration == .uniform
+            ? try ShuffleInput(ungrouped: photos, missingItemIDs: missing)
+            : try ShuffleInput(
+                photos.map { ShuffleItem(id: $0, group: .captureYear($0 % 2)) },
+                groupedBy: .captureYear, missingItemIDs: missing)
+        let session = try OrderingSession(
+            of: Population(folderID: folderID),
+            read: PopulationInput(input: input, lastItemID: 100_000),
+            configuration: configuration, seed: seed)
+        // The user only knows the seed of the app.
+        #expect(session.seed == seed)
+        let places = session.snapshot.itemIDs.map { $0 - first }
+        patterns.insert(Array(places.prefix(24)))
+        missingPatterns.insert(Array(places.suffix(12)))
+    }
+    #expect(patterns.count == 200)
+    #expect(missingPatterns.count == 200)
+}
+
+private struct GoldenOrder: Sendable {
+    let folderID: Int64
+    let order: [Int64]
+    let arrivals: [Int64]
+}
+
+/// The exact orders of two folders with the same photos and the same seed of the app: 1–14,
+/// the missing 20–24, and 30–34 that arrive later. The seed promises them, and they come
+/// from a separate model in Python, like the golden orders of the strategies.
+private let goldenOrders = [
+    GoldenOrder(
+        folderID: 1,
+        order: [8, 5, 11, 1, 14, 3, 10, 9, 6, 13, 12, 7, 2, 4, 23, 20, 21, 24, 22],
+        arrivals: [33, 30, 31, 32, 34]),
+    GoldenOrder(
+        folderID: 2,
+        order: [10, 1, 2, 7, 3, 4, 12, 14, 11, 13, 6, 8, 5, 9, 24, 20, 22, 21, 23],
+        arrivals: [30, 32, 34, 31, 33]),
+]
+
+@Test(arguments: goldenOrders)
+private func theOrderOfAFolderFollowsFromTheSeedAndItsID(golden: GoldenOrder) throws {
+    let (folderID, order, arrivals) = (golden.folderID, golden.order, golden.arrivals)
+    let session = try OrderingSession(
+        of: Population(folderID: folderID),
+        read: PopulationInput(
+            input: ShuffleInput(ungrouped: Array(1...14), missingItemIDs: Array(20...24)),
+            lastItemID: 24),
+        configuration: .uniform, seed: ShuffleSeed(rawValue: 2_026))
+    #expect(session.snapshot.itemIDs == order)
+
+    // Found while photos are being indexed, or by a comparison of everything.
+    var indexed = session
+    _ = try indexed.append(PopulationItemIDs(itemIDs: Array(30...34), lastItemID: 34))
+    #expect(indexed.snapshot.itemIDs == order + arrivals)
+    var compared = session
+    _ = try compared.match(
+        PopulationItemIDs(itemIDs: Array(1...14) + Array(20...24) + Array(30...34), lastItemID: 34),
+        afterIndexing: true)
+    #expect(compared.snapshot.itemIDs == order + arrivals)
+}
+
 @Test func newerItemsFollowWithoutMovingTheOthers() throws {
     var session = try makeSession()
     let before = session.snapshot.itemIDs
@@ -168,11 +240,4 @@ private func makeSession(lastItemID: Int64 = 110) throws -> OrderingSession {
 
     #expect(try !session.append(PopulationItemIDs(itemIDs: [], lastItemID: 9)))
     #expect(session.lastItemID == 9)
-}
-
-/// These numbers are fixed: another rule would change the order of every folder
-/// that was never reshuffled.
-@Test func aFolderHasASeedFromItsID() {
-    #expect(ShuffleSeed(derivedFromFolder: 1).rawValue == 0x910A_2DEC_8902_5CC1)
-    #expect(ShuffleSeed(derivedFromFolder: 2).rawValue == 0x9758_35DE_1C97_56CE)
 }

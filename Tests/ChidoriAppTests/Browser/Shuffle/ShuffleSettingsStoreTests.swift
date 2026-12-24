@@ -7,6 +7,7 @@ import ChidoriDomain
 
 private let settingsKey = ShuffleSettingsStore.settingsKey
 private let presetsKey = ShuffleSettingsStore.presetsKey
+private let seedKey = ShuffleSettingsStore.seedKey
 
 @Test func withoutSavedSettingsPhotosAreShuffledUniformly() throws {
     try withTemporaryDefaults { defaults in
@@ -114,6 +115,82 @@ func unreadableSettingsStayUntilOthersAreApplied(text: String) throws {
         #expect(store.loadPresets() == saved)
         // Reading alone writes nothing.
         #expect(defaults.array(forKey: presetsKey) as? [Data] == found)
+    }
+}
+
+// MARK: - The seed
+
+private let otherSeed = ShuffleSeed(rawValue: 7)
+
+/// The highest number doesn't fit in a signed one, and JSON must not round it.
+@Test(arguments: [0, 42, UInt64.max])
+func aSeedIsMadeOnceAndIsThereAfterARestart(number: UInt64) throws {
+    try withTemporaryDefaults { defaults in
+        let seed = ShuffleSeed(rawValue: number)
+        #expect(ShuffleSettingsStore(defaults: defaults).seed { seed } == seed)
+        // The saved form is a contract, as for the settings.
+        let saved = try #require(defaults.data(forKey: seedKey))
+        #expect(String(decoding: saved, as: UTF8.self) == String(number))
+
+        #expect(ShuffleSettingsStore(defaults: defaults).seed { otherSeed } == seed)
+    }
+}
+
+@Test func aNewSeedReplacesTheSavedOne() throws {
+    try withTemporaryDefaults { defaults in
+        let store = ShuffleSettingsStore(defaults: defaults)
+        store.save(ShuffleSeed(rawValue: 1))
+        store.save(ShuffleSeed(rawValue: 2))
+        #expect(ShuffleSettingsStore(defaults: defaults).seed { otherSeed }.rawValue == 2)
+    }
+}
+
+@Test(arguments: ["not json", "", "{}", "-1", "1.5", "18446744073709551616", #""42""#, "null"])
+func aSeedThatCannotBeReadIsReplacedForGood(text: String) throws {
+    try withTemporaryDefaults { defaults in
+        defaults.set(Data(text.utf8), forKey: seedKey)
+        #expect(ShuffleSettingsStore(defaults: defaults).seed { otherSeed } == otherSeed)
+        #expect(ShuffleSettingsStore(defaults: defaults).seed { ShuffleSeed(rawValue: 8) } == otherSeed)
+    }
+}
+
+@Test func aSeedOfAnotherTypeIsReplacedForGood() throws {
+    try withTemporaryDefaults { defaults in
+        defaults.set("42", forKey: seedKey)
+        #expect(ShuffleSettingsStore(defaults: defaults).seed { otherSeed } == otherSeed)
+        #expect(ShuffleSettingsStore(defaults: defaults).seed { ShuffleSeed(rawValue: 8) } == otherSeed)
+    }
+}
+
+/// Older versions kept the seeds in the catalog.
+@Test func settingsAndPresetsSavedWithoutASeedStayAsTheyAre() throws {
+    let settings = #"{"configuration":{"algorithmVersion":1,"grouping":"colorLabel","runLimit":3,"strategy":"weighted","strength":0.3},"includesSubfolders":true}"#
+    let preset = #"{"id":"6F1B7A3E-0000-4000-8000-000000000001","name":"Trips","settings":\#(settings)}"#
+    let weighted = try weightedSettings()
+    try withTemporaryDefaults { defaults in
+        defaults.set(Data(settings.utf8), forKey: settingsKey)
+        defaults.set([Data(preset.utf8)], forKey: presetsKey)
+        let store = ShuffleSettingsStore(defaults: defaults)
+
+        #expect(store.seed { otherSeed } == otherSeed)
+        store.save(ShuffleSeed(rawValue: 8))
+
+        #expect(store.loadSettings() == weighted)
+        #expect(store.loadPresets().named.map(\.name.rawValue) == ["Trips"])
+        #expect(store.loadPresets().named.map(\.settings) == [weighted])
+        #expect(defaults.data(forKey: settingsKey) == Data(settings.utf8))
+        #expect(defaults.array(forKey: presetsKey) as? [Data] == [Data(preset.utf8)])
+        #expect(store.seed { otherSeed }.rawValue == 8)
+    }
+}
+
+@Test func applyingSettingsAndSavingPresetsKeepTheSeed() throws {
+    try withTemporaryDefaults { defaults in
+        let store = ShuffleSettingsStore(defaults: defaults)
+        store.save(ShuffleSeed(rawValue: 8))
+        store.save(try weightedSettings())
+        store.save(ShufflePresets())
+        #expect(store.seed { otherSeed }.rawValue == 8)
     }
 }
 
