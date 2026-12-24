@@ -406,7 +406,7 @@ private func brightnessOfSymbol(in cell: ThumbnailCollectionItem) throws -> CGFl
     let cells = [ThumbnailCollectionItem(), ThumbnailCollectionItem()]
     for cell in cells {
         _ = cell.view
-        cell.configurePlaceholder(itemID: 1, thumbnailSide: 96)
+        cell.configurePlaceholder(itemID: 1)
         cell.view.frame = NSRect(x: 0, y: 0, width: 104, height: 134)
         cell.view.layoutSubtreeIfNeeded()
     }
@@ -420,7 +420,7 @@ private func brightnessOfSymbol(in cell: ThumbnailCollectionItem) throws -> CGFl
         for side in [96.0, 320.0] {
             let cell = cells[0]
             cell.view.appearance = NSAppearance(named: name)
-            cell.configurePlaceholder(itemID: 2, thumbnailSide: side)
+            cell.configurePlaceholder(itemID: 2)
             cell.view.frame = NSRect(x: 0, y: 0, width: side + 8, height: side + 38)
             cell.view.layoutSubtreeIfNeeded()
             #expect(imageView(of: cell)?.image === symbol)

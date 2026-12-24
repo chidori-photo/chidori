@@ -62,6 +62,7 @@ extension PreviewFixtures {
             case .filmstrip:
                 label = "Filmstrip"
                 height = ThumbnailGridMetrics.filmstripHeight(
+                    side: ThumbnailGridMetrics.clampedFilmstripSide(thumbnailSize),
                     scrollerStyle: NSScroller.preferredScrollerStyle
                 )
             }

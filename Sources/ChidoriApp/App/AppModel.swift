@@ -238,6 +238,8 @@ public final class AppModel {
         }
     }
     private static let showsFilmstripKey = "showsFilmstrip"
+    /// How tall the user wants it.
+    let filmstripSize: FilmstripSize
     /// The panel on the right, and which of its sections are open.
     var showsRightPanel: Bool {
         didSet {
@@ -519,6 +521,7 @@ public final class AppModel {
         // Not `bool(forKey:)`, which is false for a setting that was never saved.
         self.enlargesSmallPhotos = loupeDefaults?.object(forKey: Self.enlargesSmallPhotosKey) as? Bool ?? true
         self.showsFilmstrip = loupeDefaults?.object(forKey: Self.showsFilmstripKey) as? Bool ?? true
+        self.filmstripSize = FilmstripSize(defaults: loupeDefaults)
         self.showsRightPanel = loupeDefaults?.bool(forKey: Self.showsRightPanelKey) ?? false
         self.expandsKeywording = loupeDefaults?.object(forKey: Self.expandsKeywordingKey) as? Bool ?? true
         self.expandsKeywordList = loupeDefaults?.object(forKey: Self.expandsKeywordListKey) as? Bool ?? true

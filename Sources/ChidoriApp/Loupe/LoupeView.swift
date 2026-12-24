@@ -15,10 +15,12 @@ struct LoupeView: View {
     @ScaledMetric private var messageHeight: CGFloat = 36
     @State private var loaded: LoadedPhoto?
     @State private var problem: Problem?
-    /// The size the photo is loaded for. While the window is being resized, it stays,
+    /// The size the photo is loaded for. While the user resizes this view, it stays,
     /// because another size means reading the file again.
     @State private var box: PixelSize?
-    @State private var isResizing = false
+    @State private var isResizingWindow = false
+    /// Dragging the filmstrip's edge gives the photo other sizes just as quickly.
+    private var isResizing: Bool { isResizingWindow || model.filmstripSize.isDragging }
     @State private var attempt = 0
     @State private var thumbnails = DecodedThumbnail()
     /// Names this view among those that ask for thumbnails.
@@ -131,7 +133,7 @@ struct LoupeView: View {
     private func photo(_ item: MediaItem?, in area: CGSize) -> some View {
         let picture = picture(of: item, in: area)
         // Also there without a photo, because it has the keyboard.
-        return LoupePhotoArea(model: model, picture: picture) { isResizing = $0 }
+        return LoupePhotoArea(model: model, picture: picture) { isResizingWindow = $0 }
             .overlay {
                 Group {
                     if model.selectedItemID == nil {

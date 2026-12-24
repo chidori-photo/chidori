@@ -1,6 +1,6 @@
 Feature: Thumbnail size slider
   I choose how large the thumbnails of the grid are. They always fill the rows, so
-  each size is one number of columns. The filmstrip keeps its own size.
+  each size is one number of columns. The filmstrip has a size of its own.
 
   @ui
   Scenario Outline: Each step has an effect

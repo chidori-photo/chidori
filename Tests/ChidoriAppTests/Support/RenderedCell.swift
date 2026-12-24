@@ -4,16 +4,25 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-/// The places where cells are shown, at the ends of the size slider.
+/// The places where cells are shown, at the smallest and the largest size of each.
 enum CellPlace: CaseIterable {
     case smallestInGrid
     case largestInGrid
+    /// At the size it has at first, which is the smallest.
     case filmstrip
+    case largestInFilmstrip
 
-    var layout: ThumbnailGridViewLayout { self == .filmstrip ? .filmstrip : .grid }
+    static let filmstrips: [CellPlace] = [.filmstrip, .largestInFilmstrip]
+
+    var layout: ThumbnailGridViewLayout { Self.filmstrips.contains(self) ? .filmstrip : .grid }
 
     var requestedSide: Double {
-        self == .smallestInGrid ? ThumbnailGridMetrics.minimumSide : ThumbnailGridMetrics.maximumSide
+        switch self {
+        case .smallestInGrid: ThumbnailGridMetrics.minimumSide
+        case .largestInGrid: ThumbnailGridMetrics.maximumSide
+        case .filmstrip: ThumbnailGridMetrics.minimumFilmstripSide
+        case .largestInFilmstrip: ThumbnailGridMetrics.maximumFilmstripSide
+        }
     }
 
     var side: Double { ThumbnailGridMetrics.thumbnailSide(layout: layout, requested: requestedSide) }
@@ -118,7 +127,7 @@ final class CellOnScreen {
     }
 
     func show(_ item: MediaItem, _ state: ThumbnailState? = nil) {
-        cell.configure(item: item, state: state, thumbnailSide: place.side)
+        cell.configure(item: item, state: state, layout: place.layout)
     }
 
     /// Draws the cell as it looks in the window, with two pixels per point.
