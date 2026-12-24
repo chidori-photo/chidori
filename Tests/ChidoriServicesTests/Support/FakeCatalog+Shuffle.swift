@@ -99,20 +99,6 @@ extension FakeCatalog: ShuffleCatalog {
             itemIDs: FolderSort.sorted(items, by: order).map(\.id), lastItemID: lastItemID)
     }
 
-    func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? {
-        guard storedFolders[folderID] != nil else {
-            throw CatalogError.folderNotFound(folderID)
-        }
-        return shuffleSeeds[folderID]
-    }
-
-    func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws {
-        guard storedFolders[folderID] != nil else {
-            throw CatalogError.folderNotFound(folderID)
-        }
-        shuffleSeeds[folderID] = seed
-    }
-
     private var lastItemID: Int64 { storedMediaItems.keys.max() ?? 0 }
 
     private func items(in folderIDs: Set<Int64>) -> [MediaItem] {

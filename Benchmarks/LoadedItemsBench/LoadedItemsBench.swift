@@ -97,8 +97,6 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
         return PopulationItemIDs(itemIDs: Array(1...last), lastItemID: last)
     }
 
-    func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? { nil }
-
     func folder(id: Int64) throws -> Folder? {
         Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed)
     }
@@ -357,9 +355,8 @@ struct Bench {
     func measureRandomOrder() throws {
         for showsWindow in [false, true] {
             let photos = MadeUpFolder(count: count)
-            guard let writer = environment.catalogStore as? any CatalogWriter else { return }
             var environment = environment
-            environment.shuffle = ShuffleServices(catalog: photos, writer: writer)
+            environment.shuffle = ShuffleServices(catalog: photos, settings: .ephemeral())
             environment.getFolderContentsPage = GetFolderContentsPage(store: photos)
             let (model, window) = try Self.open(environment, librarySnapshot, limit: 5_000) {
                 try show(in: $0)

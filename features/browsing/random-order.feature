@@ -1,7 +1,7 @@
 Feature: Browsing in random order
   Random order shows the open folder, or everything below it, shuffled the way I
-  chose in the shuffle settings. The settings count for every folder. Each folder
-  keeps an order of its own, which only changes when I ask for another one.
+  chose in the shuffle settings. The settings and the seed count for every
+  folder. An order only changes when I ask for another one.
 
   Rule: Random order uses my shuffle settings
 
@@ -16,7 +16,13 @@ Feature: Browsing in random order
       Given I chose the preset Balanced Folders in one folder
       When I open another folder
       Then its photos are shuffled in the same way
-      And reshuffling it leaves the order of the first folder alone
+
+    @ui
+    Scenario: Reshuffling counts for every folder
+      Given two folders I opened in random order
+      When I reshuffle one of them
+      Then I see it in another order at once
+      And the other one has another order too the next time I open it
 
     @ui
     Scenario: Choosing a preset while photos are sorted by filename
@@ -136,6 +142,7 @@ Feature: Browsing in random order
       Given a folder that is being reshuffled
       When I cancel that
       Then I see the order from before, also after a restart
+      And the other folders have theirs from before too
 
     @ui
     Scenario: Canceling with the Escape key while a message is shown
@@ -164,6 +171,7 @@ Feature: Browsing in random order
       Given a folder that is being shuffled
       When I open another folder, or choose another sort order or shuffle preset
       Then I see only what I chose last
+      And if I was reshuffling and opened another folder, that one has a new order
 
     @ui
     Scenario: Photos arrive before the first order is there
@@ -181,6 +189,6 @@ Feature: Browsing in random order
     @ui
     Scenario: Shuffling fails
       Given a folder in random order
-      When another way to shuffle it fails
+      When another way to shuffle it, or a reshuffle, fails
       Then I read that in plain words
       And I still see the order from before
