@@ -163,6 +163,14 @@ Feature: Undoing and redoing labels and keywords
     Then the Edit menu undoes the label again
 
   @ui
+  Scenario: Undo right after typing a keyword
+    Given I added a keyword by typing it, so the field still has the keyboard
+    When I press ⌘Z
+    Then the photo keeps the keyword, because undo still belongs to the text
+    When I press Escape and then ⌘Z
+    Then the photo loses the keyword
+
+  @ui
   Scenario: Undo after labeling a folder
     Given I gave a photo a red label, and then a folder
     Then the Edit menu says that Undo is about photos

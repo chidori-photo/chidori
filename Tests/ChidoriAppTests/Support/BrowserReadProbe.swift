@@ -78,6 +78,8 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
 
     var itemReadCount: Int { lock.withLock { itemReads.count } }
 
+    var itemReadIDs: [[Int64]] { lock.withLock { itemReads } }
+
     var readItemIDs: Set<Int64> { lock.withLock { Set(itemReads.joined()) } }
 
     func resetItemReads() {

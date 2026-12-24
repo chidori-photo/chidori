@@ -1,7 +1,7 @@
 Feature: The Keywording panel
-  A panel on the right shows the keywords of what I selected, as in Lightroom
-  Classic. In the grid it is about the whole selection, in Loupe view only about the
-  photo I see.
+  A panel on the right shows the keywords of what I selected, and I add some there, as
+  in Lightroom Classic. In the grid it is about the whole selection, in Loupe view only
+  about the photo I see.
 
   Rule: The panel shows the keywords of the selection
 
@@ -73,3 +73,169 @@ Feature: The Keywording panel
       When I select a photo
       Then the panel says so instead of showing no keywords
       And I can try again
+
+  Rule: I add keywords by typing
+
+    @ui
+    Scenario: Adding a keyword without the mouse
+      Given I selected photos, and the panel is hidden
+      When I press Command-K
+      Then the panel appears, and I can type in the field for adding keywords
+      When I type "rome" and press Return
+      Then all of the selected photos have Rome, and the panel shows it
+      And the field is empty and ready for the next keyword
+      When I press Escape
+      Then the keyboard is back with the photos
+
+    @ui
+    Scenario: Suggestions
+      Given the keywords Rome in Italy, and Romance
+      When I type "rom"
+      Then I am offered both, each with the keywords it is in
+      And VoiceOver reads the one I go to with the arrow keys
+      When I choose one with the arrow keys and press Return
+      Then the photos get that one
+
+    @ui
+    Scenario: Several keywords at once
+      When I type "Italy > Pisa, Family" and press Return
+      Then the photos have Pisa inside Italy, and Family
+
+    @ui
+    Scenario: I see which keywords are new
+      Given the keyword Rome in Italy
+      When I type "Spain > Madrid, rom"
+      Then I read that Madrid in Spain, and rom would be new
+      When I type "Rome"
+      Then nothing would be new, and a new Rome at the top is one of the suggestions
+
+    @ui
+    Scenario: A name that exists in several places
+      Given the keywords Food in Italy and Food in France
+      When I type "Food > Pizza, Food" and press Return
+      Then I am asked about both names together
+      And I pick a keyword for each, with the arrow keys and Return or with the mouse
+      And nothing changes until I picked the last one
+      But if I press Escape, the text is still in the field
+      And if I select other photos or open Loupe view, the question is gone
+      And I read which text wasn't added
+
+    @ui
+    Scenario: A refresh ends a question
+      Given I am asked which Food I mean, for two photos
+      When one of them leaves the folder, and chidori deselects it
+      Then the question is gone, and I read that Food wasn't added
+      And the message doesn't say that I did something
+
+    @ui
+    Scenario: Going on before a question is answered
+      Given a keyword needs a question, about its name or because of many photos
+      When I add another one meanwhile
+      Then the question that I see stays as it is
+      And I read what wasn't added
+
+    @ui
+    Scenario: Typing on before a keyword is saved
+      When I type "Rome", press Return, type "Family" and press Return as fast as I can
+      Then the photos have Rome and Family, and there is no new keyword "RomeFamily"
+      But if Rome is refused, it is in the field again if that is still empty
+      And I read that Rome wasn't added, also if I type over it there
+      And if Family is refused too, the message names both
+      But if Family is added, the message doesn't say that nothing was
+
+    @ui
+    Scenario: Pressing Return more than once
+      Given I typed "ro" and chose Rome in Italy
+      When I press Return twice, or again after chidori refused it
+      Then the photos have Rome in Italy
+      And there is no new keyword "ro"
+
+    @ui
+    Scenario: Text that can't be a keyword
+      When I type "Italy >" and press Return
+      Then I read below the field what is missing
+      And the text is still there and nothing changed
+
+    @ui
+    Scenario: Keys belong to the text while I type
+      When I type a word with G, E, Z, a slash or a digit in the field
+      Then they are in the word, and the window stays as it is
+
+    @ui
+    Scenario: Command-K belongs to the window with the photos
+      When I press Command-K while another text field of the window has the keyboard
+      Then I can type in the field for adding keywords
+      But in a sheet or another window, Command-K does nothing
+
+    @ui
+    Scenario: Many photos
+      Given I selected 100 photos or more, or some that I never scrolled to
+      When I add a keyword
+      Then I am asked first, with the number of photos
+      But with more than 100,000, I read that these are too many, and nothing changes
+
+    @ui
+    Scenario: Going on before I confirm many photos
+      Given I selected 100 photos or more and pressed Return
+      When other photos are selected before I am asked, or before I confirm
+      Then no photo gets the keyword, and I read which one wasn't added and why
+
+    @ui
+    Scenario: Adding keywords while a filter is on
+      Given I filter by photos with Rome, and one of them is selected
+      When I add another keyword and at once a second one
+      Then the second one waits in the field until the filter has answered, and I read that
+      And what I type next replaces it
+
+    @ui
+    Scenario: Undoing a keyword
+      Given I added a keyword to several photos, also to some that I never scrolled to
+      When I press Command-Z
+      Then those that got it lose it, those that had it before keep it, and the panel shows that
+      But if I press Command-Z right after a keyword that is refused or that I am asked about
+      Then the change before it stays
+
+  Rule: A keyword only goes to the photos that I selected, as they were then
+
+    @ui
+    Scenario: I go on quickly
+      When I press Return and select other photos at once
+      Then the photos that were selected before get the keyword, and the others don't
+
+    @ui
+    Scenario: In Loupe view only the photo I see changes
+      Given several selected photos
+      When I add a keyword in Loupe view
+      Then only the photo that I see has it
+
+    @ui
+    Scenario Outline: One of the photos isn't the one I selected
+      Given I selected <photos>, and one of them was replaced by another photo since
+      When I add a keyword
+      Then no photo gets it, and no new keyword is left over
+      And I read that some have moved or changed, and the window shows them as they are
+      And the text is still in the field, so that I can press Return again
+
+      Examples:
+        | photos                                                   |
+        | photos that I see                                        |
+        | all photos of a folder, most of which I never scrolled to |
+
+    @ui
+    Scenario: An item that I never saw is about another photo now
+      Given I selected a photo that I never scrolled to
+      When another photo takes its place and is then moved
+      And I add a keyword
+      Then no photo gets it, and that item is no longer selected
+      And that is also so if I scrolled to it meanwhile, or if something else happened to the others
+
+    @ui
+    Scenario: A photo that had just left the folder when I selected it
+      Given I selected a photo that chidori couldn't find in the folder anymore
+      When it is back, and I add a keyword
+      Then no photo gets it, and that photo is no longer selected
+
+    @ui
+    Scenario: A photo with a keyword is recognized when it moves
+      When I give a photo a keyword
+      Then chidori reads its fingerprint in the background

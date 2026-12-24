@@ -8,6 +8,8 @@ struct RightPanel: View {
     /// between them.
     static let smallestWindowWidth: CGFloat = 960
 
+    private static let fieldID = "keywordField"
+
     let model: AppModel
 
     /// What the keywords are read again for.
@@ -15,6 +17,8 @@ struct RightPanel: View {
         let itemIDs: Set<Int64>
         /// A check of the folder can have moved keywords to one of its photos.
         let revision: Int
+        /// The user changed some.
+        let keywordRevision: Int
         let retries: Int
     }
 
@@ -22,13 +26,21 @@ struct RightPanel: View {
         let request = Request(
             itemIDs: model.itemsForKeywords,
             revision: model.folderSnapshotRevision,
+            keywordRevision: model.keywordRevision,
             retries: model.keywordRetries
         )
         // `@Bindable` makes bindings to the properties of an observable object.
         @Bindable var model = model
-        return List {
-            Section("Keywording", isExpanded: $model.expandsKeywording) {
-                KeywordingRows(model: model)
+        return ScrollViewReader { scrolling in
+            List {
+                Section("Keywording", isExpanded: $model.expandsKeywording) {
+                    KeywordField(model: model)
+                        .id(Self.fieldID)
+                    KeywordingRows(model: model)
+                }
+            }
+            .onChange(of: model.keywordFieldRequest) {
+                scrolling.scrollTo(Self.fieldID)
             }
         }
         // Gives the sections a triangle to collapse them.
@@ -46,9 +58,17 @@ private struct KeywordingRows: View {
     let model: AppModel
 
     var body: some View {
+        // A sidebar's list would cut everything off after one line.
+        Group { rows }.lineLimit(nil)
+    }
+
+    @ViewBuilder
+    private var rows: some View {
         let total = model.itemsForKeywords.count
         if total == 0 {
             Text(KeywordText.nothingSelected)
+        } else if total > AppModel.labelLimit {
+            Text(KeywordText.tooMany)
         } else if let keywords = model.shownKeywords {
             if let entries = keywords.entries {
                 if entries.isEmpty {
@@ -68,8 +88,7 @@ private struct KeywordingRows: View {
     private func rows(_ entries: [SelectionKeywords.Entry], total: Int) -> some View {
         ForEach(entries) { entry in
             HStack(alignment: .firstTextBaseline) {
-                // Wraps, so that a deep path can be read.
-                Text(entry.path)
+                KeywordPathView(names: entry.names)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let share = KeywordText.share(entry.count, of: total) {
                     Text(share)

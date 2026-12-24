@@ -178,6 +178,11 @@ struct LibraryMessages: View {
                 dismissButton("Dismiss Label Message") { model.labelError = nil }
             }
         }
+        if let error = model.keywordError {
+            LibraryMessage(text: error.userMessage) {
+                dismissButton("Dismiss Keyword Message") { model.keywordError = nil }
+            }
+        }
         if let report = model.undoReport, report.isShown {
             LibraryMessage(
                 text: report.text,

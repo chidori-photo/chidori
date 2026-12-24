@@ -62,7 +62,8 @@ extension AppModel {
         }
     }
 
-    /// So many items can get a label at once. Their details are in memory meanwhile.
+    /// So many items can get a label or keywords at once. Their details are in memory
+    /// meanwhile.
     nonisolated static let labelLimit = 100_000
 
     /// What a label goes to: the selection, but in Loupe view only the photo shown.
@@ -163,13 +164,18 @@ extension AppModel {
         }
     }
 
+    /// Whether a label or keywords for so many photos need a question first.
+    func asksBeforeChanging(_ count: Int, hasUnseen: Bool) -> Bool {
+        count >= 100 || count > 1 && hasUnseen
+    }
+
     /// Labels the selection, but asks first if that reaches many photos, or some
     /// that the user never scrolled to. One click on a selected photo keeps the others
     /// selected, so it is easy to forget them.
     func chooseSelectedItemLabel(_ label: Label?) async {
         let selection = itemsToLabel
         let hasUnseen = selection.itemIDs.contains { folderContents?.loadedItems[$0] == nil }
-        if selection.count > 1, selection.count >= 100 || hasUnseen, selection.count <= Self.labelLimit {
+        if asksBeforeChanging(selection.count, hasUnseen: hasUnseen), selection.count <= Self.labelLimit {
             labelToConfirm = LabelToConfirm(label: label, selection: selection)
         } else {
             await setSelectedItemLabel(label)

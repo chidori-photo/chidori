@@ -107,6 +107,15 @@ func suggestionsIgnoreCaseAndAccents(typed: String, expected: [String]) throws {
     #expect(try makeTree().suggestions(for: typed).map(\.name.text) == expected)
 }
 
+/// While I type a list or a path, only the name at its end is unfinished.
+@Test(arguments: [
+    ("Family, fo", [4, 6, 3]), ("Family; Italy > fo", [4]), ("italy>", [4, 1]), ("Italy > Rome > ", [3]),
+    ("Italy > foru", []), ("Rome > foru", [3]), ("Spain > fo", []), ("> fo", []), ("fo, ", []), (">", []),
+] as [(String, [Int64])])
+func suggestionsAreForTheNameBeingTyped(typed: String, expected: [Int64]) throws {
+    #expect(try makeTree().suggestions(for: typed).map(\.id) == expected)
+}
+
 @Test func invisibleCharactersDontHideAKeyword() throws {
     let tree = try KeywordTree([keyword(1, "Rome"), keyword(2, "❤\u{FE0F}"), keyword(3, "می\u{200C}خواهم")])
     #expect(try tree.matches([path("Ro\u{200B}me"), path("❤")]) == [.one(.existing(1)), .one(.existing(2))])

@@ -10,74 +10,16 @@ import ChidoriServices
 private let f8 = "\u{F70B}"
 private let oneFolder = Set(["Family", "Italy > Rome"])
 
-/// The keywords of the made-up library. Reads can fail, or wait for a gate.
-private final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
-    private let base: PhotoKeywords
-    private let lock = NSLock()
-    private var fails = false
-    private var gate: AppTestGate?
-    private var reads = 0
-
-    init(_ base: PhotoKeywords) { self.base = base }
-
-    var readCount: Int { lock.withLock { reads } }
-    func setFails(_ fails: Bool) { lock.withLock { self.fails = fails } }
-    func blockNextRead(with gate: AppTestGate) { lock.withLock { self.gate = gate } }
-
-    func keywordTree() throws -> KeywordTree { try base.all() }
-
-    func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> [Int64: Int] {
-        let (fails, gate) = lock.withLock {
-            defer { self.gate = nil }
-            return (self.fails, self.gate)
-        }
-        if fails {
-            lock.withLock { reads += 1 }
-            gate?.blockUntilOpen()
-            throw CatalogError.storageFailure
-        }
-        // A slow read has what was in the catalog when it started.
-        let counts = try base.counts(ofSelection: itemIDs)
-        // Not before, so that a test can change the catalog once this read is over.
-        lock.withLock { reads += 1 }
-        gate?.blockUntilOpen()
-        return counts
-    }
-
-    func keywordDeletionSize(of keywordID: Int64) throws -> KeywordDeletionSize {
-        try base.deletionSize(of: keywordID)
-    }
-}
-
-@MainActor
-private func makeModel() throws -> (AppModel, KeywordCatalogProbe) {
-    let model = PreviewFixtures.makeModel()
-    var environment = try #require(model.environment)
-    let probe = KeywordCatalogProbe(environment.photoKeywords)
-    let database = try #require(environment.catalogStore as? any CatalogWriter)
-    environment.photoKeywords = PhotoKeywords(catalog: probe, writer: database)
-    model.environment = environment
-    return (model, probe)
-}
-
-@MainActor
-private func select(_ names: [String], in model: AppModel) throws {
-    model.selectItem(nil)
-    for name in names {
-        model.toggleItem(try #require(model.folderContents?.items.first { $0.displayName == name }).id)
-    }
-}
-
 @MainActor
 private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entries?.map(\.path) }
 
 @MainActor
 @Test func thePanelShowsTheKeywordsOfOnePhotoWithTheirParents() async throws {
-    let (model, _) = try makeModel()
-    try select(["beach.jpg"], in: model)
+    let (model, _) = try makeKeywordModel()
+    try model.select(["beach.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
     #expect(paths(model) == ["Family", "Italy > Rome"])
-    try select(["harbor.jpg"], in: model)
+    try model.select(["harbor.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
     #expect(paths(model) == [])
 }
@@ -86,10 +28,12 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
 /// for the second. Both are about the same photo.
 @MainActor
 @Test func anOlderReadThatEndsLastChangesNothing() async throws {
-    let (model, _) = try makeModel()
-    try select(["beach.jpg"], in: model)
+    let (model, _) = try makeKeywordModel()
+    try model.select(["beach.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
-    let before = SelectionKeywords(itemIDs: model.itemsForKeywords, counts: [:], tree: try KeywordTree([]))
+    let before = KeywordRead(
+        shown: SelectionKeywords(itemIDs: model.itemsForKeywords, counts: [:], tree: try KeywordTree([])), tree: nil
+    )
     model.showKeywords(before, from: Task { before })
     #expect(paths(model) == ["Family", "Italy > Rome"])
     // The newest one counts.
@@ -100,8 +44,8 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
 
 @MainActor
 @Test func thePanelSaysHowManyOfThePhotosHaveAKeyword() async throws {
-    let (model, _) = try makeModel()
-    try select(["beach.jpg", "sunset.jpg", "forest.jpg"], in: model)
+    let (model, _) = try makeKeywordModel()
+    try model.select(["beach.jpg", "sunset.jpg", "forest.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
     let entries = try #require(model.shownKeywords?.entries)
     #expect(entries.map(\.count) == [3, 1])
@@ -115,8 +59,8 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
 
 @MainActor
 @Test func inLoupeViewThePanelIsAboutThePhotoShown() async throws {
-    let (model, _) = try makeModel()
-    try select(["beach.jpg", "sunset.jpg"], in: model)
+    let (model, _) = try makeKeywordModel()
+    try model.select(["beach.jpg", "sunset.jpg"])
     model.chooseItem(try #require(model.folderContents?.items.first { $0.displayName == "sunset.jpg" }).id)
     model.openLoupe()
     await model.readKeywords(of: model.itemsForKeywords)
@@ -132,21 +76,21 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
 /// The photos can change before the panel's task is canceled.
 @MainActor
 @Test func aRequestForPhotosThatAreNoLongerSelectedReadsNothing() async throws {
-    let (model, probe) = try makeModel()
-    try select(["beach.jpg"], in: model)
+    let (model, probe) = try makeKeywordModel()
+    try model.select(["beach.jpg"])
     let earlier = model.itemsForKeywords
-    try select(["sunset.jpg"], in: model)
+    try model.select(["sunset.jpg"])
     await model.readKeywords(of: earlier)
     #expect(probe.readCount == 0)
 }
 
 @MainActor
 @Test func keywordsAreSortedAsInFinder() async throws {
-    let (model, _) = try makeModel()
+    let (model, _) = try makeKeywordModel()
     let harbor = try #require(model.folderContents?.items.first { $0.displayName == "harbor.jpg" })
     let choices = try KeywordPath.list(in: "10, 2, b, A").map { KeywordChoice.new($0, inside: nil) }
     _ = try #require(model.environment).photoKeywords.add(choices, to: [harbor])
-    try select(["harbor.jpg"], in: model)
+    try model.select(["harbor.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
     #expect(paths(model) == ["2", "10", "A", "b"])
 }
@@ -183,33 +127,8 @@ extension WindowTests {
         #expect(try app.gridFrame().maxX == end)
     }
 
-    private func all(_ view: NSView?) -> [NSView] {
-        view.map { [$0] + $0.subviews.flatMap(all) } ?? []
-    }
-
-    private func panelList(_ app: HostedApp) throws -> NSOutlineView {
-        try #require(all(app.window.contentView).compactMap { $0 as? NSOutlineView }
-            .first { $0.accessibilityLabel() != "Folders" })
-    }
-
-    /// What VoiceOver finds in the panel. Its rows are views of SwiftUI inside of AppKit's list.
-    private func panelElements(_ app: HostedApp) throws -> [NSObject] {
-        func collect(_ element: NSObject) -> [NSObject] {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return [] }
-            return [element]
-                + (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).flatMap(collect)
-        }
-        return try all(panelList(app)).dropFirst().flatMap(collect)
-    }
-
-    private func panelTexts(_ app: HostedApp) throws -> Set<String> {
-        Set(try panelElements(app).flatMap { element in
-            ["accessibilityLabel", "accessibilityValue"].compactMap { element.value(forKey: $0) as? String }
-        })
-    }
-
     @Test func aKeyShowsThePanelAndHidesItAgain() async throws {
-        let (model, _) = try makeModel()
+        let (model, _) = try makeKeywordModel()
         let app = await openApp(model)
         defer { app.close() }
         try await app.showPhotos(200)
@@ -228,7 +147,7 @@ extension WindowTests {
     /// macOS sizes a window there that it leaves alone while it is hidden.
     @Test(arguments: [720.0, 960, 1_100, 1_400, 9_000])
     func pressingTheKeyOftenKeepsTheWindowAndThePanelRight(openedAt: CGFloat) async throws {
-        let (model, _) = try makeModel()
+        let (model, _) = try makeKeywordModel()
         let app = await openApp(model, size: NSSize(width: openedAt, height: 600))
         defer { app.close() }
         app.window.orderFrontRegardless()
@@ -260,7 +179,7 @@ extension WindowTests {
     }
 
     @Test func thePanelMakesTheSmallestWindowWider() async throws {
-        let (model, _) = try makeModel()
+        let (model, _) = try makeKeywordModel()
         let app = await openApp(model, size: HostedApp.smallest)
         defer { app.close() }
         #expect(try #require(app.window.contentView).frame.width == HostedApp.smallest.width)
@@ -287,7 +206,7 @@ extension WindowTests {
     }
 
     @Test func theWindowAtTheEdgeOfTheScreenStaysOnIt() async throws {
-        let (model, _) = try makeModel()
+        let (model, _) = try makeKeywordModel()
         let app = await openApp(model, size: HostedApp.smallest)
         defer { app.close() }
         app.window.orderFrontRegardless()
@@ -314,7 +233,7 @@ extension WindowTests {
     }
 
     @Test func theKeyDoesNothingWhileITypeAText() async throws {
-        let (model, _) = try makeModel()
+        let (model, _) = try makeKeywordModel()
         let app = await openApp(model)
         defer { app.close() }
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
@@ -330,7 +249,7 @@ extension WindowTests {
     @Test func withoutALibraryThereIsNoPanel() async throws {
         let model = PreviewFixtures.makeNoRootModel()
         #expect(try !menuItem(model).item.isEnabled)
-        #expect(try menuItem(makeModel().0).item.isEnabled)
+        #expect(try menuItem(makeKeywordModel().0).item.isEnabled)
         model.showsRightPanel = true
         let app = await openApp(model, size: HostedApp.smallest)
         defer { app.close() }
@@ -352,19 +271,19 @@ extension WindowTests {
     }
 
     @Test func thePanelFollowsTheSelection() async throws {
-        let (model, probe) = try makeModel()
+        let (model, probe) = try makeKeywordModel()
         model.showsRightPanel = true
         let app = await openApp(model)
         defer { app.close() }
-        _ = try panelList(app)
+        _ = try app.panelList()
         func shows(_ texts: Set<String>) async throws {
-            await waitUntil { (try? self.panelTexts(app).isSuperset(of: texts)) == true }
-            #expect(try panelTexts(app).isSuperset(of: texts))
+            await waitUntil { (try? app.panelTexts().isSuperset(of: texts)) == true }
+            #expect(try app.panelTexts().isSuperset(of: texts))
         }
         try await app.select("beach.jpg")
         try await shows(oneFolder)
-        #expect(try !panelTexts(app).contains("Italy"))
-        try select(["beach.jpg", "sunset.jpg"], in: model)
+        #expect(try !app.panelTexts().contains("Italy"))
+        try model.select(["beach.jpg", "sunset.jpg"])
         try await shows(["Family, on all 2 photos and videos", "Italy > Rome, on 1 of 2 photos and videos"])
         try await app.select("harbor.jpg")
         try await shows([KeywordText.noKeywords])
@@ -374,18 +293,18 @@ extension WindowTests {
         probe.setFails(true)
         try await app.select("beach.jpg")
         try await shows([KeywordText.notRead])
-        #expect(try !panelTexts(app).contains(KeywordText.noKeywords))
+        #expect(try !app.panelTexts().contains(KeywordText.noKeywords))
         // The error isn't about another photo.
         let gate = AppTestGate()
         probe.blockNextRead(with: gate)
         try await app.select("sunset.jpg")
-        #expect(try !panelTexts(app).contains(KeywordText.notRead))
+        #expect(try !app.panelTexts().contains(KeywordText.notRead))
         gate.open()
         try await shows([KeywordText.notRead])
         try await app.select("beach.jpg")
         try await shows([KeywordText.notRead])
         probe.setFails(false)
-        let button = try #require(panelElements(app).first {
+        let button = try #require(app.panelElements().first {
             $0.value(forKey: "accessibilityRole") as? String == "AXButton"
                 && $0.value(forKey: "accessibilityLabel") as? String == "Try Again to Read the Keywords"
         })
@@ -394,7 +313,7 @@ extension WindowTests {
     }
 
     @Test func goingThroughPhotosQuicklyReadsOnlyTheLastOne() async throws {
-        let (model, probe) = try makeModel()
+        let (model, probe) = try makeKeywordModel()
         model.selectItem(nil)
         model.showsRightPanel = true
         let app = await openApp(model)
@@ -414,7 +333,7 @@ extension WindowTests {
     }
 
     @Test func theHiddenPanelReadsNothing() async throws {
-        let (model, probe) = try makeModel()
+        let (model, probe) = try makeKeywordModel()
         let app = await openApp(model)
         defer { app.close() }
         try await app.select("beach.jpg")
@@ -437,7 +356,7 @@ extension WindowTests {
 
     /// A check of the folder can move keywords between photos.
     @Test func thePanelReadsAgainWhenTheFolderWasReadAgain() async throws {
-        let (model, probe) = try makeModel()
+        let (model, probe) = try makeKeywordModel()
         model.selectItem(nil)
         model.showsRightPanel = true
         let app = await openApp(model)
@@ -460,12 +379,12 @@ extension WindowTests {
     }
 
     @Test func hidingThePanelGivesTheKeyboardToThePhotos() async throws {
-        let (model, _) = try makeModel()
+        let (model, _) = try makeKeywordModel()
         model.showsRightPanel = true
         let app = await openApp(model)
         defer { app.close() }
         try await app.select("beach.jpg")
-        try #require(app.window.makeFirstResponder(panelList(app)))
+        try #require(app.window.makeFirstResponder(app.panelList()))
         try await pressF8(app)
         #expect(app.window.firstResponder === (try app.grid()))
 

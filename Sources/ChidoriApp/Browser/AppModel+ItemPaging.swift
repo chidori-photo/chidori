@@ -109,9 +109,7 @@ extension AppModel {
     /// place and another file by then. If it stayed selected, the next label would go
     /// to a photo the user didn't choose.
     private func deselect(_ item: MediaItem, ifItIsAnotherPhotoThan old: MediaItem) {
-        if selection.contains(item.id),
-           item.path.canonicalKey != old.path.canonicalKey,
-           !KnownFile(item).isSameFile(size: old.fileSize, modifiedAt: old.modifiedAt) {
+        if selection.contains(item.id), item.isAnotherPhoto(than: old) {
             deselectItem(item.id)
         }
     }
@@ -132,8 +130,8 @@ extension AppModel {
         kept.formUnion(pendingItemLoads)
         kept.formUnion(queuedItemLoadIDs)
         kept.formUnion(thumbnailTasks.keys)
-        // What the user saw of a selected photo is what a label is for. Larger
-        // selections can't be labeled.
+        // What the user saw of a selected photo is what a label or keyword is for.
+        // Larger selections can't get one.
         if selection.count <= Self.labelLimit {
             kept.formUnion(selection.itemIDs)
         } else if let selectedItemID {
@@ -260,5 +258,13 @@ extension AppModel {
             self.unavailableItemIDs.formUnion(goneIDs)
             self.showReadItems(validFetched, removing: goneIDs)
         }
+    }
+}
+
+extension MediaItem {
+    /// Whether the item has both another place and another file than it had.
+    func isAnotherPhoto(than old: MediaItem) -> Bool {
+        path.canonicalKey != old.path.canonicalKey
+            && !KnownFile(self).isSameFile(size: old.fileSize, modifiedAt: old.modifiedAt)
     }
 }

@@ -116,7 +116,13 @@ public final class AppModel {
     /// number instead of all thumbnails to see whether the grid needs an update.
     private(set) var thumbnailChangeCount = 0
     /// The selected photos and videos, and which of them is active.
-    var selection = MediaSelection()
+    var selection = MediaSelection() {
+        didSet {
+            // Without `oldValue`, which would copy up to a million IDs for each change.
+            readUnseenSelectedItems()
+            endKeywordQuestionsForOtherPhotos()
+        }
+    }
     /// The active one of the selected items. Everything that is about a single photo
     /// uses it, such as Loupe view, the details and the color label.
     var selectedItemID: Int64? { selection.activeID }
@@ -177,7 +183,9 @@ public final class AppModel {
     var isPerformingMediaItemAction = false
     var gridScrollRestore: BrowserScrollRestore?
     /// Set while the active photo is shown large in place of the grid.
-    var loupe: LoupeState?
+    var loupe: LoupeState? {
+        didSet { endKeywordQuestionsForOtherPhotos() }
+    }
     /// The filter of the open folder and its bar.
     let filtering = FilterState()
     /// Whether Loupe view enlarges photos that are smaller than the view. It does unless
@@ -212,7 +220,23 @@ public final class AppModel {
     var selectionKeywords: SelectionKeywords?
     /// How often the user asked to read them again after an error.
     var keywordRetries = 0
-    @ObservationIgnored var keywordRead: Task<SelectionKeywords, Never>?
+    @ObservationIgnored var keywordRead: Task<KeywordRead, Never>?
+    /// All keywords, as they were read last. Suggestions come from here, so typing never
+    /// waits for the catalog.
+    var keywordTree: KeywordTree?
+    /// Goes up with every change of keywords, so that the panel reads them again.
+    var keywordRevision = 0
+    /// The text in the field for adding keywords, and what goes with it.
+    var keywordEntry = KeywordEntry()
+    /// Goes up when the user asks for that field, so that the panel scrolls to it.
+    var keywordFieldRequest = 0
+    @ObservationIgnored let keywordField = KeywordFieldFocus()
+    /// Keywords for many photos that the user is asked about.
+    var keywordsToConfirm: KeywordsToConfirm?
+    var keywordError: KeywordActionError?
+    var keywordAnnouncement: KeywordAnnouncement?
+    /// What the photos were that the user selected without seeing them.
+    @ObservationIgnored var unseenSelection = UnseenSelection()
     /// What the filmstrip showed when it was hidden.
     @ObservationIgnored var hiddenFilmstrip: HiddenFilmstrip?
     /// Whether the sidebar is hidden, or nil while the window has none.

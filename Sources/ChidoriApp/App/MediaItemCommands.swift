@@ -39,6 +39,7 @@ public struct MediaItemCommands: Commands {
             }
             // Also while the details of the photo are on their way.
             .disabled(!model.canLabelSelectedItem)
+            KeywordMenuItems(model: model)
         }
     }
 }
