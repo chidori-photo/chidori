@@ -140,11 +140,9 @@ struct LibraryDetails: View {
                 }
                 if let coverage = snapshot.coverage {
                     Text(LibrarySummaryText.coverageDetails(coverage))
-                        .foregroundStyle(.secondary)
                 }
                 if let volume = snapshot.volumeStatus {
                     Text(LibrarySummaryText.volumeText(volume.availability))
-                        .foregroundStyle(.secondary)
                 }
             }
             if let contents = model.openContents {
@@ -156,7 +154,6 @@ struct LibraryDetails: View {
                         label: contents.folder.colorLabel,
                         includesSubfolders: contents.snapshot.population.includesSubfolders
                     ))
-                    .foregroundStyle(.secondary)
                 }
                 section("Selected Photo or Video") {
                     let item = model.selectedItem

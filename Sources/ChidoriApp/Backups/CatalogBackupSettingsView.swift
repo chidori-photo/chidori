@@ -11,13 +11,13 @@ struct CatalogBackupSettingsView: View {
                 if let folder = status.folder {
                     let text = CatalogBackupText.folder(folder)
                     LabeledContent("Folder") {
-                        Text(text)
+                        value(text)
                             .lineLimit(1)
                             // The end of the path says the most.
                             .truncationMode(.head)
                             .help(text)
                     }
-                    LabeledContent("Last backup", value: CatalogBackupText.lastBackup(status))
+                    LabeledContent("Last backup") { value(CatalogBackupText.lastBackup(status)) }
                 } else {
                     message(CatalogBackupText.noFolder)
                 }
@@ -41,12 +41,10 @@ struct CatalogBackupSettingsView: View {
                 if status.folder != nil {
                     Text("Your labels are backed up to this folder once a day. The five newest backups are kept. Other files in the folder stay as they are.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
                 iCloud(status.iCloud)
             } else if let reason = model.catalogBackupUnavailableReason {
                 message(reason)
-                    .foregroundStyle(.secondary)
             }
         }
         // Runs whenever the section appears, and again once the catalog is open.
@@ -67,15 +65,19 @@ struct CatalogBackupSettingsView: View {
         ))
         .disabled(!model.hasLibrary)
         if status.isOn {
-            LabeledContent("Last iCloud copy", value: CatalogBackupText.lastICloudCopy(status))
+            LabeledContent("Last iCloud copy") { value(CatalogBackupText.lastICloudCopy(status)) }
             if let problem = CatalogBackupText.iCloudProblem(status) {
                 message(problem)
             }
         }
         Text("Keeps the five newest copies in the folder “Chidori Backups”, in case the Mac and the NAS are lost together. macOS uploads them.")
             .font(.caption)
-            .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// macOS shows values in a paler gray, which is hard to read.
+    private func value(_ text: String) -> some View {
+        Text(text).foregroundStyle(Color.primary)
     }
 
     private func message(_ text: String) -> some View {

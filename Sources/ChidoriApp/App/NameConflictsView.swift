@@ -17,7 +17,6 @@ struct NameConflictsView: View {
                 .font(.headline)
             Text("chidori uses the first name of each pair. Some files may not be reachable from this Mac. To fix a pair, rename or merge it on the NAS.")
                 .font(.callout)
-                .foregroundStyle(.secondary)
                 // Wraps onto more lines instead of being cut off.
                 .fixedSize(horizontal: false, vertical: true)
             // `\.self` identifies a row by the whole pair, because a folder and
@@ -31,7 +30,6 @@ struct NameConflictsView: View {
                     Text(LibrarySummaryText.otherNameText(conflict))
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .foregroundStyle(.secondary)
                 }
                 .font(.callout)
                 .help(LibrarySummaryText.nameConflictLabel(conflict))

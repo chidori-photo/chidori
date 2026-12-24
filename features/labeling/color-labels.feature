@@ -140,6 +140,23 @@ Feature: Folder and media item color labels
     When VoiceOver reads the label menu in the toolbar
     Then I hear that it is the color label of that photo, and which one it has
 
+  @ui
+  Scenario Outline: VoiceOver says what got a label
+    Given I selected <what>
+    When I set a color label
+    Then VoiceOver says once which label was set, and for how many
+    When I remove it
+    Then VoiceOver says once that it was removed, and from how many
+    When a label can't be set
+    Then VoiceOver says why, and for how many of several folders it was set before that
+
+    Examples:
+      | what                        |
+      | one photo                   |
+      | several photos              |
+      | one folder in the tree      |
+      | several folders in the tree |
+
   @domain
   Scenario: Color labels use the five named colors
     Given the default color label set

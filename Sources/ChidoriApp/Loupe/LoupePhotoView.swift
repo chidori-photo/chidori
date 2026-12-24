@@ -37,61 +37,23 @@ struct LoupePhotoArea: NSViewRepresentable {
     }
 }
 
-/// Draws a frame around the scroll view while the large photo has the keyboard. The room
-/// for it is always there, so it neither covers the photo nor moves it.
-///
-/// AppKit's own focus ring would be drawn around the photo, over what is beside it, and
-/// at 100% it would be out of view.
-final class LoupeFocusFrame: NSView {
+/// The scroll view with a frame around it while the large photo has the keyboard. The room
+/// for the frame is always there, so it neither covers the photo nor moves it.
+final class LoupeFocusFrame: KeyboardFrame {
     let scrollView: LoupeScrollView
 
     init(around scrollView: LoupeScrollView) {
         self.scrollView = scrollView
         super.init(frame: .zero)
-        wantsLayer = true
         addSubview(scrollView)
-        scrollView.photo.onFocusChange = { [weak self] in
-            self?.showFocus()
+        scrollView.photo.onFocusChange = { [weak self, weak photo = scrollView.photo] in
+            self?.hasKeyboard = photo?.isFocused == true
         }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
     }
 
     override func layout() {
         super.layout()
-        scrollView.frame = bounds.insetBy(dx: LoupeLayout.frameWidth, dy: LoupeLayout.frameWidth)
-    }
-
-    override var wantsUpdateLayer: Bool { true }
-
-    /// AppKit also calls this when the appearance changes, so the color fits it. The
-    /// grid outlines selected photos with the same one.
-    override func updateLayer() {
-        layer?.borderColor = NSColor.controlAccentColor.cgColor
-    }
-
-    private func showFocus() {
-        let hasKeyboard = scrollView.photo.isFocused && window?.isKeyWindow == true
-        layer?.borderWidth = hasKeyboard ? LoupeLayout.frameWidth : 0
-    }
-
-    /// While another window is in front, that one has the keyboard.
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        super.viewWillMove(toWindow: newWindow)
-        let center = NotificationCenter.default
-        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
-            center.removeObserver(self, name: name, object: nil)
-            if let newWindow {
-                center.addObserver(self, selector: #selector(keyWindowDidChange), name: name, object: newWindow)
-            }
-        }
-    }
-
-    @objc private func keyWindowDidChange(_ notification: Notification) {
-        showFocus()
+        scrollView.frame = bounds.insetBy(dx: Self.width, dy: Self.width)
     }
 }
 
