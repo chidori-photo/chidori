@@ -18,6 +18,10 @@ extension AppModel {
         /// The same for the first folder after launch, which is shown without its
         /// subfolders then, and by filename instead of shuffled.
         case shownAlone(OrderProgress)
+        /// `notOpened` for a sorted folder without its subfolders.
+        case plainFolderNotOpened
+        /// `shownAlone` for one. It is in the sort order from before, or by filename.
+        case plainFolderInAnotherOrder
 
         var userMessage: String {
             switch self {
@@ -35,6 +39,10 @@ extension AppModel {
                 return "Couldn't shuffle this folder, so you see only its own photos, by filename. Try again, or choose other shuffle settings."
             case .shownAlone(.sorting):
                 return "Couldn't sort the photos of this folder and its subfolders, so you see only its own. Try again."
+            case .plainFolderNotOpened:
+                return "Couldn't sort the photos of that folder, so it wasn't opened. Try again."
+            case .plainFolderInAnotherOrder:
+                return "Couldn't sort the photos of this folder, so they aren't in the order that you chose. Try again."
             }
         }
     }

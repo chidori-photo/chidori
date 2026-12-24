@@ -286,13 +286,12 @@ extension AppModel {
         }
 
         // The folder was about to open.
-        if isFolderGone {
-            setBrowserError(.folderNotFound, folderID: folderID)
-        } else if !isCanceled {
-            sortError = folderContents == nil ? .shownAlone(choice.progress) : .notOpened(choice.progress)
-        }
+        let isPlain = choice.plainOrder != nil
         if let previous = folderContents {
             selectedFolderID = previous.folder.id
+            if !isCanceled, !isFolderGone {
+                sortError = isPlain ? .plainFolderNotOpened : .notOpened(choice.progress)
+            }
         } else {
             // There is nothing to go back to, and an empty window would have no menu
             // to choose another order. The saved choice stays, for the next launch.
@@ -301,6 +300,14 @@ extension AppModel {
             }
             showsSubfolders = false
             sortRevision += 1
+            // If the user chose what is shown now, the load below tries it again, and says
+            // so if that fails too.
+            if !isCanceled, !isFolderGone, choice != orderChoice {
+                sortError = isPlain ? .plainFolderInAnotherOrder : .shownAlone(choice.progress)
+            }
+        }
+        if isFolderGone {
+            setBrowserError(.folderNotFound, folderID: folderID)
         }
         _ = await returnToShownOrder()
         // Whatever changed in the meantime wasn't shown.
