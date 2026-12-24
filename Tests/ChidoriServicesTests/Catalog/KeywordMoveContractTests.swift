@@ -129,6 +129,58 @@ func aPlaceThatAKeywordCannotGetChangesNothing(kind: CatalogKind) async throws {
     #expect(await test.changes.state == undo)
 }
 
+/// Both reasons hold, and the first says more: it would also be refused under another name.
+@Test(arguments: CatalogKind.allCases)
+func aKeywordIsRefusedInsideItselfWhateverHasItsNameThere(kind: CatalogKind) async throws {
+    let test = try UndoTest(kind)
+    try await test.add("Japan > Kyoto", to: 1)
+    let (japan, kyoto) = (try test.id("Japan"), try test.id("Japan > Kyoto"))
+    for parent in [japan, kyoto] { try test.createForGood(path("japan"), inside: parent) }
+    let before = try test.state()
+    for target in [japan, kyoto] {
+        await #expect(throws: CatalogError.invalidKeywordTree) {
+            try await test.changes.addKeywords(
+                [.existing(japan)], moving: [KeywordMove(japan, into: .existing(target))], to: test.items(2))
+        }
+    }
+    #expect(try test.state() == before)
+}
+
+/// Undo couldn't tell which of its places was the one before.
+@Test(arguments: CatalogKind.allCases)
+func oneStepMovesAKeywordOnlyOnce(kind: CatalogKind) async throws {
+    let test = try UndoTest(kind)
+    try await test.add("Asia > Japan, Travel", to: 1)
+    let (before, undo) = (try test.state(), await test.changes.state)
+    let (asia, japan, travel) = (try test.id("Asia"), try test.id("Asia > Japan"), try test.id("Travel"))
+    let there = KeywordMove(japan, into: .existing(travel))
+    for second in try [KeywordMove(japan, into: .existing(asia)), KeywordMove(japan, into: .new(path("Life"), inside: nil)), there] {
+        await #expect(throws: CatalogError.invalidKeywordMoves) {
+            try await test.changes.addKeywords([.existing(japan)], moving: [there, second], to: test.items(2))
+        }
+    }
+    #expect(try test.state() == before)
+    #expect(await test.changes.state == undo)
+}
+
+/// Otherwise nothing would say that the keyword is still where it was.
+@Test(arguments: CatalogKind.allCases)
+func aMoveWithoutKeywordsOrPhotosIsRefused(kind: CatalogKind) async throws {
+    let test = try UndoTest(kind)
+    try await test.add("Japan, Travel", to: 1)
+    let before = try test.state()
+    let (japan, travel) = (try test.id("Japan"), try test.id("Travel"))
+    let move = KeywordMove(japan, into: .existing(travel))
+    await #expect(throws: CatalogError.invalidKeywordMoves) {
+        try await test.changes.addKeywords([], moving: [move], to: test.items(2))
+    }
+    await #expect(throws: CatalogError.invalidKeywordMoves) {
+        try await test.changes.addKeywords([.existing(japan)], moving: [move], to: [])
+    }
+    #expect(try test.state() == before)
+    #expect(try await test.changes.addKeywords([.existing(japan)], to: []).photos.isEmpty)
+}
+
 /// The photos still lose what the step gave them.
 @Test(arguments: CatalogKind.allCases)
 func aMovedKeywordStaysIfItsPlaceIsTaken(kind: CatalogKind) async throws {
@@ -331,13 +383,13 @@ private struct RandomMoves {
             ?? choice()
         let ids = [Int64](1...3).shuffled(using: &random).prefix(1 + roll(3))
         do {
+            guard Set(moves.map(\.keywordID)).count == moves.count else { throw WantedKeywords.Refused() }
             for move in moves {
                 let target = after.find(move.target, &next)
                 if let keyword = after.keywords[move.keywordID], keyword.parentID != target { left.append(keyword) }
                 try after.move(move.keywordID, into: target)
             }
             let id = after.find(choice, &next)
-            // Between two of its moves, a keyword can be in a place that isn't in `wanted`.
             guard !after.keywords.values.contains(where: { new in
                 new.id >= nextID && left.contains { $0.hasSamePlace(as: new) }
             }) else { throw WantedKeywords.Refused() }
@@ -348,7 +400,7 @@ private struct RandomMoves {
                 try await test.changes.addKeywords([choice], moving: moves, to: test.catalog.mediaItems(ids: Array(ids)))
             }
             switch error {
-            case .keywordNameTaken, .invalidKeywordTree: break
+            case .keywordNameTaken, .invalidKeywordTree, .invalidKeywordMoves: break
             default: Issue.record("refused with \(String(describing: error))")
             }
             try compare("a refused move")

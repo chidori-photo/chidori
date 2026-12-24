@@ -73,7 +73,7 @@ func aKeywordThatCannotGoBackIsNamed(photoCount: Int64, start: String) throws {
         UndoneChange(change: .keywords(KeywordChange(.removed, photos: photos)), leftOutCount: 0, notMoved: [japan])
     })
     #expect(UndoText.report(result, .undo)
-        == "\(start) “Japan” stays where it is, because its former place is taken or gone.")
+        == "\(start) “Japan” stays where it is, because its former place is taken, gone or inside it now.")
 }
 
 @MainActor

@@ -55,11 +55,13 @@ Feature: Renaming, moving and deleting keywords
 
     Examples:
       | where                                             |
-      | into itself                                       |
+      | into itself, also if a Japan is already in there  |
       | into Kyoto, or into a new keyword inside Kyoto    |
       | into Travel, where another one has its name       |
       | into Asia, with a new Japan where it was          |
       | into Asia, but one of my photos has moved since   |
+      | into Travel and into Asia in one step             |
+      | into Asia, without a keyword or a photo to add    |
 
   @services
   Scenario Outline: A moved keyword that can't go back
