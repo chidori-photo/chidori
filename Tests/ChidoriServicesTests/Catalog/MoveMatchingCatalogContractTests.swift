@@ -30,8 +30,8 @@ private struct MatchCatalog {
         self.folders = folders
     }
 
-    func fingerprint(_ photo: Character) throws -> ContentFingerprint {
-        try ContentFingerprint(fileSize: size(photo), sha256: String(repeating: photo, count: 64))
+    func fingerprint(_ photo: Character, fileSize: Int64? = nil) throws -> ContentFingerprint {
+        try ContentFingerprint(fileSize: fileSize ?? size(photo), sha256: String(repeating: photo, count: 64))
     }
 
     private func size(_ photo: Character) -> Int64 { Int64(photo.asciiValue ?? 0) }
@@ -45,7 +45,8 @@ private struct MatchCatalog {
         isReadable: Bool = true,
         hasDate: Bool = true,
         isHashed: Bool = true,
-        modifiedAt: Int64? = nil
+        modifiedAt: Int64? = nil,
+        fileSize: Int64? = nil
     ) throws -> MediaItem {
         let folder = try #require(folders[String(path.prefix(1))])
         let date = hasDate ? size(photo) : nil
@@ -59,10 +60,10 @@ private struct MatchCatalog {
             kind: !isReadable ? .unsupported : isVideo ? .video : .photo,
             path: try RelativePath("Library/" + path),
             metadata: metadata,
-            fileSize: size(photo),
+            fileSize: fileSize ?? size(photo),
             modifiedAt: modifiedAt ?? size(photo) * 1_000,
             dateAdded: 5_000 + size(photo),
-            contentFingerprint: isHashed ? try fingerprint(photo) : nil,
+            contentFingerprint: isHashed ? try fingerprint(photo, fileSize: fileSize) : nil,
             isProvisional: isProvisional
         )])
         return try #require(try catalog.mediaItems(inFolder: folder.id).first {
@@ -99,15 +100,71 @@ private struct MatchCatalog {
 
 // MARK: - Queries
 
-@Test(arguments: CatalogKind.allCases)
-func matchingQueriesFindItsItems(kind: CatalogKind) throws {
-    let test = try MatchCatalog(kind)
-    let later = try test.save("B/IMG.jpg", "a", isProvisional: true)
-    try test.save("A/IMG.jpg", "b")
-    let earlier = try test.save("A/z.jpg", "c", isProvisional: true)
+/// Everything that matching must tell apart, with a size of 500 unless it says otherwise.
+/// The first folder has the later fingerprints, so that no order is right by accident.
+private struct ItemsToMatch {
+    let test: MatchCatalog
+    let late, ordinary, first, second, unhashed, gone, larger: MediaItem
 
-    #expect(try test.catalog.mediaItems(fileSize: later.fileSize).map(\.id) == [later.id])
-    #expect(try test.catalog.provisionalMediaItems().map(\.id) == [later.id, earlier.id])
+    init(_ kind: CatalogKind) throws {
+        test = try MatchCatalog(kind)
+        late = try test.save("A/late.jpg", "c", isProvisional: true, fileSize: 500)
+        ordinary = try test.save("A/ordinary.jpg", "a", fileSize: 500)
+        first = try test.save("B/1.jpg", "a", isProvisional: true, fileSize: 500)
+        second = try test.save("A/2.jpg", "a", isProvisional: true, fileSize: 500)
+        unhashed = try test.save("A/unhashed.jpg", "b", isProvisional: true, isHashed: false, fileSize: 500)
+        gone = try test.save("A/gone.jpg", "d", isProvisional: true, fileSize: 500)
+        try test.save("A/another size.jpg", "e", isProvisional: true, isHashed: false, fileSize: 600)
+        try test.save("A/ordinary size.jpg", "e", fileSize: 650)
+        larger = try test.save("A/larger.jpg", "a", isProvisional: true, fileSize: 700)
+        try test.catalog.markMediaItemsMissing(ids: [gone.id])
+    }
+}
+
+@Test(arguments: CatalogKind.allCases)
+func itemsOfASizeAreReadInSteps(kind: CatalogKind) throws {
+    let items = try ItemsToMatch(kind)
+    let catalog = items.test.catalog
+    let ids = [items.late, items.ordinary, items.first, items.second, items.unhashed, items.gone].map(\.id)
+
+    #expect(try catalog.mediaItems(fileSize: 500, afterID: 0, limit: 4).map(\.id) == Array(ids[..<4]))
+    #expect(try catalog.mediaItems(fileSize: 500, afterID: ids[3], limit: 4).map(\.id) == Array(ids[4...]))
+    #expect(try catalog.mediaItems(fileSize: 500, afterID: ids[5], limit: 4).isEmpty)
+    #expect(try catalog.mediaItems(fileSize: 501, afterID: 0, limit: 4).isEmpty)
+}
+
+@Test(arguments: CatalogKind.allCases)
+func sizesWithItemsToMatchAreFoundOneAfterTheOther(kind: CatalogKind) throws {
+    let catalog = try ItemsToMatch(kind).test.catalog
+    #expect(try catalog.nextFileSizeToMatch(after: 0) == 500)
+    #expect(try catalog.nextFileSizeToMatch(after: 500) == 700)
+    #expect(try catalog.nextFileSizeToMatch(after: 700) == nil)
+}
+
+@Test(arguments: CatalogKind.allCases, [1, 2, 3, 10])
+func itemsToMatchAreReadInStepsByFingerprint(kind: CatalogKind, limit: Int) throws {
+    let items = try ItemsToMatch(kind)
+    let catalog = items.test.catalog
+    var read: [MediaItem] = []
+    for _ in 0..<4 {
+        let step = try catalog.itemsToMatch(fileSize: 500, after: read.last, limit: limit)
+        #expect(step.count == min(limit, 3 - read.count))
+        read += step
+    }
+    #expect(read == [items.first, items.second, items.late])
+}
+
+@Test(arguments: CatalogKind.allCases)
+func itemsToMatchAreCountedByFingerprint(kind: CatalogKind) throws {
+    let items = try ItemsToMatch(kind)
+    let test = items.test
+    let a = try test.fingerprint("a", fileSize: 500)
+    let c = try test.fingerprint("c", fileSize: 500)
+    let largerA = try test.fingerprint("a", fileSize: 700)
+    let others = try ["b", "d"].map { try test.fingerprint($0, fileSize: 500) }
+
+    #expect(try test.catalog.countsOfItemsToMatch([a, c, largerA] + others) == [a: 2, c: 1, largerA: 1])
+    #expect(try test.catalog.countsOfItemsToMatch([]).isEmpty)
 }
 
 // MARK: - A file that another one replaced

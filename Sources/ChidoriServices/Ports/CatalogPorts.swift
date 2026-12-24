@@ -72,6 +72,19 @@ public protocol CatalogStore: Sendable {
     func mediaItems(fileSize: Int64) throws -> [MediaItem]
     /// Returns all provisional items across the library, for move matching.
     func provisionalMediaItems() throws -> [MediaItem]
+    /// Returns up to `limit` media items of a file size across the whole library, in
+    /// ID order, starting after the ID `afterID`. For move matching (#109, #128).
+    func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem]
+    /// Returns the next larger file size of which there is an item to match: one that
+    /// is provisional, isn't missing and has a fingerprint. Nil if there is none.
+    func nextFileSizeToMatch(after fileSize: Int64) throws -> Int64?
+    /// Returns up to `limit` items to match of a file size, sorted by fingerprint and
+    /// then ID, starting after the item `last`, or with the first one if it is nil.
+    /// So items with the same fingerprint follow each other.
+    func itemsToMatch(fileSize: Int64, after last: MediaItem?, limit: Int) throws -> [MediaItem]
+    /// Returns how many items to match have each of the fingerprints. Those that none
+    /// has are left out.
+    func countsOfItemsToMatch(_ fingerprints: [ContentFingerprint]) throws -> [ContentFingerprint: Int]
     /// Returns the IDs of the items with a label or keywords directly in these folders
     /// that aren't missing and have no fingerprint. Until they have one, their labels
     /// and keywords can't follow a move.
@@ -149,6 +162,11 @@ public extension CatalogStore {
             .filter { !$0.isMissing && $0.isAnnotated && $0.contentFingerprint == nil }
             .map(\.id)
     }
+
+    func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem] { [] }
+    func nextFileSizeToMatch(after fileSize: Int64) throws -> Int64? { nil }
+    func itemsToMatch(fileSize: Int64, after last: MediaItem?, limit: Int) throws -> [MediaItem] { [] }
+    func countsOfItemsToMatch(_ fingerprints: [ContentFingerprint]) throws -> [ContentFingerprint: Int] { [:] }
 
     func provisionalMediaItems() throws -> [MediaItem] {
         try folders()

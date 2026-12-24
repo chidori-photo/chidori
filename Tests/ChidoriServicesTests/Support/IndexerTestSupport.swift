@@ -574,6 +574,35 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     private let lock = NSLock()
     private var foldersCalls = 0
     private var beforeFolderLookup: (@Sendable () -> Void)?
+    private var reads: [MatchingRead] = []
+    private var afterMatchingRead: (@Sendable (MatchingRead) -> Void)?
+
+    /// One read of the catalog for matching moved files.
+    enum MatchingRead: Equatable {
+        case nextSize(Int64?)
+        case items(count: Int)
+    }
+
+    var matchingReads: [MatchingRead] { lock.withLock { reads } }
+
+    /// Runs `action` after every read for matching, while the indexer still waits for
+    /// its result.
+    func setAfterMatchingRead(_ action: (@Sendable (MatchingRead) -> Void)?) {
+        lock.withLock { afterMatchingRead = action }
+    }
+
+    private func record(_ read: MatchingRead) {
+        let action = lock.withLock {
+            reads.append(read)
+            return afterMatchingRead
+        }
+        action?(read)
+    }
+
+    private func recorded(_ items: [MediaItem]) -> [MediaItem] {
+        record(.items(count: items.count))
+        return items
+    }
 
     /// Runs `action` at the start of every lookup of one folder.
     func setBeforeFolderLookup(_ action: @escaping @Sendable () -> Void) {
@@ -635,13 +664,30 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     }
 
     func mediaItems(fileSize: Int64) throws -> [MediaItem] {
-        try base.mediaItems(fileSize: fileSize)
+        recorded(try base.mediaItems(fileSize: fileSize))
     }
 
     func provisionalMediaItems() throws -> [MediaItem] {
-        try base.provisionalMediaItems()
+        recorded(try base.provisionalMediaItems())
     }
 
+    func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem] {
+        recorded(try base.mediaItems(fileSize: fileSize, afterID: afterID, limit: limit))
+    }
+
+    func nextFileSizeToMatch(after fileSize: Int64) throws -> Int64? {
+        let next = try base.nextFileSizeToMatch(after: fileSize)
+        record(.nextSize(next))
+        return next
+    }
+
+    func itemsToMatch(fileSize: Int64, after last: MediaItem?, limit: Int) throws -> [MediaItem] {
+        recorded(try base.itemsToMatch(fileSize: fileSize, after: last, limit: limit))
+    }
+
+    func countsOfItemsToMatch(_ fingerprints: [ContentFingerprint]) throws -> [ContentFingerprint: Int] {
+        try base.countsOfItemsToMatch(fingerprints)
+    }
 }
 
 struct TestCatalog {
