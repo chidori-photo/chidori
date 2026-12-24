@@ -22,6 +22,10 @@ enum Motion {
     private static let start = UnitPoint(x: 0.33, y: 1)
     private static let end = UnitPoint(x: 0.68, y: 1)
 
+    /// The animation of what appears by itself, or nil with Reduce Motion: SwiftUI then
+    /// shows it at once.
+    static var fadeIn: Animation? { nil }
+
     /// Whether the user turned on Reduce Motion. A function, so that a test can turn it on
     /// or off.
     static var isReduced: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }

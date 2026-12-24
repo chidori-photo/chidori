@@ -1,0 +1,517 @@
+// Scenarios: features/browsing/opening-folders.feature
+#if DEBUG
+import AppKit
+import Foundation
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+/// A folder that is opening. Its photos are read but don't arrive before `finish`.
+@MainActor
+private struct HeldOpening {
+    let release: () -> Void
+    let task: Task<Void, Never>
+
+    func finish() async {
+        release()
+        await task.value
+    }
+}
+
+private extension ShuffledBrowser {
+    /// Sorted, a folder on its own only has to be read. Shuffled, an ordering session works
+    /// its order out.
+    static func make(isShuffled: Bool, progressDelay: Duration = .seconds(3_600)) async throws -> ShuffledBrowser {
+        try await ShuffledBrowser(order: isShuffled ? .random : .filename, progressDelay: progressDelay)
+    }
+
+    func startOpening(_ folder: Folder) async throws -> HeldOpening {
+        guard model.folderSortOrder != .random else {
+            let catalog = catalog
+            let task = try await startHeld { await $0.selectFolder(folder.id) }
+            return HeldOpening(release: { catalog.release() }, task: task)
+        }
+        let gate = ReadGate()
+        pages.afterNextItemIDsRead { gate.pass() }
+        let model = model
+        let task = Task { await model.selectFolder(folder.id) }
+        await waitUntil { gate.didEnter }
+        try #require(gate.didEnter)
+        return HeldOpening(release: gate.release, task: task)
+    }
+
+    /// Selects a photo of Trip.
+    func selectPhoto() -> Int64 {
+        let photo = shown[2]
+        model.selectItem(photo)
+        return photo
+    }
+
+    func expectTrip(selecting photo: Int64) {
+        #expect(model.selectedFolderID == trip.id)
+        #expect(model.selectedFolderIDs == [trip.id])
+        #expect(model.openContents?.folder.id == trip.id)
+        #expect(model.selectedItemID == photo)
+    }
+}
+
+/// Each folder that is held back blocks one of Swift's shared threads, and too many at once
+/// would leave none for the other tests. Here they run one after another, together with
+/// those that show a whole window.
+extension WindowTests {
+    @Test(arguments: [false, true])
+    func whatIDoMeanwhileIsNotDoneToAnyPhoto(isShuffled: Bool) async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: isShuffled)
+        defer { browser.remove() }
+        let model = browser.model
+        let photo = browser.selectPhoto()
+        await waitUntil { model.canPerformMediaItemAction(.revealInFinder) }
+        let performer = try #require(
+            browser.environment.mediaItemActionPerformer as? FakeMediaItemActionPerformer)
+        model.gridWidth = 900
+        let columns = model.gridRow.columns
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        #expect(model.selectedFolderIDs == [browser.other.id])
+        #expect(model.folderContents?.folder.id == browser.trip.id)
+
+        await model.chooseSelectedItemLabel(.red)
+        await model.setSelectedItemLabel(.red)
+        model.keywordEntry.text = "Rome"
+        model.addKeywordText()
+        await model.newestChange?.value
+        #expect(model.keywordEntry.text == "Rome", "for the photos of the other folder")
+        #expect(model.takePhotosToKeyword() == nil)
+        #expect(model.keywordError == nil && model.labelError == nil && model.labelToConfirm == nil)
+        await model.performMediaItemAction(.revealInFinder)
+        #expect(!model.canPerformMediaItemAction(.revealInFinder))
+        for change: (AppModel) -> Void in [
+            { $0.selectItem(browser.shown[5]) }, { $0.selectItem(nil) }, { $0.toggleItem(browser.shown[5]) },
+            { $0.extendSelection(to: browser.shown[5]) }, { $0.selectAllItems(activating: nil) },
+            { $0.selectFirstItem() }, { $0.selectLastItem() }, { $0.stepToPhoto(forward: true) },
+        ] {
+            change(model)
+            #expect(model.selection == MediaSelection(photo))
+        }
+        model.openLoupe()
+        #expect(model.loupe == nil)
+        model.stepThumbnailSize(1)
+        #expect(model.gridRow.columns == columns)
+        model.toggleFilterLabel(.red)
+        #expect(model.filtering.chosen.isEmpty)
+        model.filtering.failed = MediaFilter(labels: [.red])
+        model.tryFilterAgain()
+        #expect(model.filtering.chosen.isEmpty)
+
+        await opening.finish()
+        await model.newestChange?.value
+        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(model.selection.isEmpty)
+        #expect(performer.performed.isEmpty)
+        for id in try browser.ids(in: browser.trip) + browser.ids(in: browser.other) {
+            #expect(try browser.item(id).colorLabel == nil)
+            #expect(try model.savedKeywords(ofItem: id).isEmpty)
+        }
+        // From here on, it is about the new photos.
+        model.selectItem(browser.shown[0])
+        await model.setSelectedItemLabel(.green)
+        #expect(try browser.item(browser.shown[0]).colorLabel == .green)
+    }
+
+    /// Not something the user does: the item stands for another photo now.
+    @Test func aPhotoThatIsAnotherOneIsDeselectedAlsoMeanwhile() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let photo = browser.selectPhoto()
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        browser.model.deselectItem(photo)
+        #expect(browser.model.selection.isEmpty)
+        await opening.finish()
+    }
+
+    @Test func loupeViewStaysAsItIsMeanwhile() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        let photo = browser.selectPhoto()
+        model.loadItemsIfNeeded(ids: [photo])
+        await waitUntil { model.selectedItem != nil }
+        model.openLoupe()
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        model.toggleLoupeZoom()
+        #expect(model.loupe == LoupeState())
+        model.closeLoupe()
+        #expect(model.loupe == LoupeState())
+        await opening.finish()
+        model.closeLoupe()
+        #expect(model.loupe == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func aSortOrderChosenMeanwhileIsForTheNewFolder(isShuffled: Bool) async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: isShuffled)
+        defer { browser.remove() }
+        let model = browser.model
+        let before = browser.shown
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        let gate = ReadGate()
+        defer { gate.release() }
+        browser.pages.afterNextItemIDsRead { gate.pass() }
+        let sorting = Task { await model.setFolderSortOrder(.dateAdded) }
+        await waitUntil { gate.didEnter }
+        #expect(browser.shown == before)
+        opening.release()
+        gate.release()
+        await sorting.value
+        await opening.task.value
+        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(model.folderSortOrder == .dateAdded)
+        #expect(browser.shown == (try await browser.sortedOrder(
+            of: browser.other, .dateAdded, includesSubfolders: false)))
+        #expect(!model.isUpdatingSort)
+    }
+
+    @Test(arguments: [false, true])
+    func onlyTheThirdFolderOpens(isShuffled: Bool) async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: isShuffled)
+        defer { browser.remove() }
+        let model = browser.model
+        let second = try await browser.startOpening(browser.other)
+        defer { second.release() }
+        let third = Task { await model.selectFolder(browser.day.id) }
+        await waitUntil { model.selectedFolderID == browser.day.id }
+        if isShuffled { second.release() }
+        await third.value
+        #expect(model.openContents?.folder.id == browser.day.id)
+        await second.finish()
+        #expect(model.openContents?.folder.id == browser.day.id)
+        #expect(model.selectedFolderIDs == [browser.day.id])
+    }
+
+    /// Going back to the folder that is still in view keeps its photos, with the selection.
+    @Test(arguments: [false, true])
+    func theFolderInViewCanBeChosenAgain(isShuffled: Bool) async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: isShuffled)
+        defer { browser.remove() }
+        let photo = browser.selectPhoto()
+        let before = browser.shown
+        let second = try await browser.startOpening(browser.other)
+        defer { second.release() }
+        let back = Task { await browser.model.selectFolder(browser.trip.id) }
+        await waitUntil { browser.model.selectedFolderID == browser.trip.id }
+        browser.expectTrip(selecting: photo)
+        if isShuffled { second.release() }
+        await back.value
+        await second.finish()
+        browser.expectTrip(selecting: photo)
+        #expect(browser.shown == before)
+    }
+
+    /// The read can't be interrupted, but nobody has to wait for it.
+    @Test(arguments: [false, true])
+    func cancelingGoesBackAtOnceAndCatchesUp(isShuffled: Bool) async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: isShuffled)
+        defer { browser.remove() }
+        let model = browser.model
+        let photo = browser.selectPhoto()
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        try browser.save(1, as: "new.jpg", in: browser.trip)
+
+        await model.cancelOrder()
+        // A session ends its request itself.
+        if isShuffled { await opening.task.value }
+        browser.expectTrip(selecting: photo)
+        #expect(browser.shown.count == 13)
+        #expect(model.browserError == nil && model.sortError == nil && model.pendingOrder == nil)
+
+        await opening.finish()
+        browser.expectTrip(selecting: photo)
+        #expect(browser.shown.count == 13)
+    }
+
+    /// Opening is given up for good, so the next choice starts from the folder in view.
+    @Test func aSortThatIsCanceledDoesNotBlockTheNextOne() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        let gate = ReadGate()
+        defer { gate.release() }
+        browser.pages.afterNextItemIDsRead { gate.pass() }
+        let sorting = Task { await model.setFolderSortOrder(.captureDate) }
+        await waitUntil { gate.didEnter }
+        await model.cancelOrder()
+        #expect(model.folderSortOrder == .filename)
+        await model.setFolderSortOrder(.dateAdded)
+        #expect(model.folderSortOrder == .dateAdded)
+        gate.release()
+        await sorting.value
+        #expect(model.folderSortOrder == .dateAdded)
+        #expect(browser.sortStore.load() == .dateAdded)
+    }
+
+    @Test func aFolderThatCannotBeReadLeavesMeWhereIWas() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        let photo = browser.selectPhoto()
+        try browser.save(1, as: "new.jpg", in: browser.trip)
+        browser.pages.failNextOrderRead()
+        await model.selectFolder(browser.other.id)
+        browser.expectTrip(selecting: photo)
+        #expect(model.browserError == .loadFailed && model.sortError == nil)
+        #expect(browser.shown.count == 13)
+        await model.loadFailedFolderAgain()
+        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(model.browserError == nil)
+    }
+
+    /// Then the folder from before can't be read again either. Its photos stay, and Try
+    /// Again is still for the one that I opened.
+    @Test func tryingAgainIsForTheFolderIOpenedIfNoneCanBeRead() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        let photo = browser.selectPhoto()
+        browser.pages.setOrderReadsFail(true)
+        await model.selectFolder(browser.other.id)
+        browser.expectTrip(selecting: photo)
+        #expect(browser.shown.count == 12)
+        #expect(model.browserError == .loadFailed)
+        #expect(model.browserErrorSequence == 1, "said once")
+        browser.pages.setOrderReadsFail(false)
+        await model.loadFailedFolderAgain()
+        #expect(model.openContents?.folder.id == browser.other.id)
+    }
+
+    @Test func aShuffleThatIGiveUpMeanwhileIsNotWorkedOutAnyFurther() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        let shuffle = try await browser.startHeld { await $0.setFolderSortOrder(.random) }
+        await model.setFolderSortOrder(.filename)
+        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(try browser.shown == browser.ids(in: browser.other))
+        await shuffle.value
+        // The catalog is still held back, so only being canceled ends the read.
+        await waitUntil { !browser.catalog.isHolding }
+        #expect(!browser.catalog.isHolding)
+        await opening.finish()
+        #expect(model.folderSortOrder == .filename)
+    }
+
+    /// A check can end meanwhile, and its refresh of the library reads the new folder too.
+    @Test(arguments: [false, true])
+    func photosFoundMeanwhileAreThereOnceTheFolderIs(isShuffled: Bool) async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: isShuffled)
+        defer { browser.remove() }
+        let model = browser.model
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        try browser.save(1, as: "new.jpg", in: browser.other)
+        let refresh = Task { await model.refreshLibrary() }
+        await waitUntil { model.pendingOrder?.isOutdated == true }
+        // Only the request that opens the folder shows it.
+        #expect(model.folderContents?.folder.id == browser.trip.id)
+        await opening.finish()
+        await refresh.value
+        #expect(model.openContents?.folder.id == browser.other.id)
+        #expect(browser.shown.count == 7)
+    }
+
+    /// The folder that opens isn't shown early in the new order, which counts only once its
+    /// photos are there.
+    @Test func aRefreshMeanwhileDoesNotSeparateThePhotosFromTheirOrder() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        let gate = ReadGate()
+        defer { gate.release() }
+        browser.pages.afterNextItemIDsRead { gate.pass() }
+        let sorting = Task { await model.setFolderSortOrder(.dateAdded) }
+        await waitUntil { gate.didEnter }
+        await model.refreshLibrary()
+        await model.cancelOrder()
+        #expect(model.openContents?.folder.id == browser.trip.id)
+        #expect(model.folderSortOrder == .filename)
+        #expect(try browser.shown == browser.ids(in: browser.trip))
+        gate.release()
+        await sorting.value
+        await opening.finish()
+    }
+
+    @Test func aFolderThatCannotBeReadLeavesMeThereAlsoAfterARefresh() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false)
+        defer { browser.remove() }
+        let model = browser.model
+        let photo = browser.selectPhoto()
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        browser.pages.setOrderReadsFail(true)
+        await model.refreshLibrary()
+        #expect(model.folderContents?.folder.id == browser.trip.id)
+        #expect(model.selectedFolderID == browser.other.id)
+        // Only the folder itself says that it can't be read.
+        await model.loadLibrary(using: browser.environment, refreshing: .contents)
+        #expect(model.browserError == nil)
+        browser.pages.setOrderReadsFail(false)
+        await model.cancelOrder()
+        browser.expectTrip(selecting: photo)
+        await opening.finish()
+        browser.expectTrip(selecting: photo)
+    }
+
+    /// While the folder is read on its own, the order with the subfolders is still in view.
+    @Test func photosFoundWhileTheSwitchGoesOffAreThereIfICancel() async throws {
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let model = browser.model
+        let gate = ReadGate()
+        defer { gate.release() }
+        browser.pages.afterNextItemIDsRead { gate.pass() }
+        let turningOff = Task { await model.setShowsSubfolders(false) }
+        await waitUntil { gate.didEnter }
+        try browser.save(1, as: "new.jpg", in: browser.trip)
+        await model.loadLibrary(using: browser.environment, refreshing: .contents)
+        await model.cancelOrder()
+        #expect(model.showsSubfolders)
+        #expect(browser.shown == (try await browser.sortedOrder(of: browser.trip, .filename)))
+        #expect(browser.shown.count == 18)
+        gate.release()
+        await turningOff.value
+        #expect(browser.shown.count == 18)
+    }
+
+    @Test(arguments: [false, true])
+    func quittingMeanwhileReturnsToThePhotosInView(isShuffled: Bool) async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: isShuffled)
+        defer { browser.remove() }
+        let photo = browser.selectPhoto()
+        let opening = try await browser.startOpening(browser.other)
+        browser.model.flushBrowserStateSave()
+        let saved = try #require(browser.stateStore.load())
+        #expect(saved.folderID == browser.trip.id)
+        #expect(saved.folderCanonicalKey == browser.trip.path.canonicalKey)
+        #expect(saved.selectedItemID == photo)
+        await opening.finish()
+        await waitUntil { browser.stateStore.load()?.folderID == browser.other.id }
+        #expect(browser.stateStore.load()?.selectedItemID == nil)
+    }
+
+    // MARK: - The window
+
+    @Test(arguments: [false, true])
+    func thePhotosStayUntilThoseOfTheNextFolderAreThere(isShuffled: Bool) async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: isShuffled)
+        defer { browser.remove() }
+        for number in 0..<40 {
+            try browser.save(Int64(number + 1), as: "more \(number).jpg", in: browser.trip)
+            try browser.save(Int64(number + 101), as: "more \(number).jpg", in: browser.other)
+        }
+        await browser.model.refreshLibrary()
+        let app = await HostedApp(browser.model)
+        defer { app.close() }
+        try app.scrollGrid(to: 400)
+        await app.settle()
+        let grid = try app.grid()
+        let place = try app.photosInView()
+        let filmstrip = try #require(app.filmstrip)
+        let toolbar = try app.photoToolbar()
+
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        await app.settle()
+        let tree = try app.folderTree()
+        #expect(tree.selectedRowIndexes.count == 1)
+        #expect(browser.model.selectedFolderIDs == [browser.other.id])
+        #expect(try app.grid() === grid && app.filmstrip === filmstrip)
+        #expect(grid.accessibilityLabel() == "Items in Trip")
+        #expect(try app.photosInView() == place)
+        #expect(try app.photoToolbar() == toolbar)
+        #expect(app.window.title.hasPrefix("Trip"))
+        #expect(app.window.subtitle.contains("Indexed"))
+
+        await opening.finish()
+        await app.settle()
+        #expect(try app.grid().accessibilityLabel() == "Items in Other")
+        #expect(app.window.title.hasPrefix("Other"))
+        #expect(try app.photosInView().range.lowerBound == 0)
+        // Nothing remembers the place in the folder from before.
+        let anchor = try #require(browser.model.browserScrollAnchors[.grid])
+        #expect(browser.shown.contains(anchor.itemID))
+    }
+
+    @Test func aSlowFolderShowsProgressInPlaceOfThePhotosAndCanBeCanceled() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false, progressDelay: .milliseconds(1))
+        defer { browser.remove() }
+        let model = browser.model
+        let app = await HostedApp(model)
+        defer { app.close() }
+        let photo = browser.selectPhoto()
+        await app.settle()
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        _ = await announcements.said(in: app)
+
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        await waitUntil { model.orderProgress != nil }
+        #expect(await announcements.said(in: app) == ["Opening folder…"])
+        #expect(try app.texts().contains("Opening folder…"))
+        #expect(app.views(NSCollectionView.self).isEmpty)
+        #expect(app.window.title.hasPrefix("Other"))
+
+        // A third folder doesn't bring the photos of the first one back.
+        let third = try await browser.startOpening(browser.day)
+        defer { third.release() }
+        await app.settle()
+        #expect(app.views(NSCollectionView.self).isEmpty)
+        #expect(app.window.title.hasPrefix("Day"))
+
+        let cancel = try #require(try app.element("AXButton", "Cancel Opening"))
+        _ = cancel.perform(Selector(("accessibilityPerformPress")))
+        await waitUntil { model.pendingOrder == nil && model.selectedItem != nil }
+        #expect(await announcements.said(in: app) == ["Opening has ended."])
+        #expect(app.window.title.hasPrefix("Trip"))
+        #expect(try app.selectedCells(in: app.grid()) == [2])
+        #expect(model.selectedItemID == photo)
+        await opening.finish()
+        await third.finish()
+        #expect(model.openContents?.folder.id == browser.trip.id)
+    }
+
+    @Test func voiceOverSaysThatASlowFolderIsOpen() async throws {
+        let browser = try await ShuffledBrowser.make(isShuffled: false, progressDelay: .milliseconds(1))
+        defer { browser.remove() }
+        let app = await HostedApp(browser.model)
+        defer { app.close() }
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        _ = await announcements.said(in: app)
+        let opening = try await browser.startOpening(browser.other)
+        defer { opening.release() }
+        await waitUntil { browser.model.orderProgress != nil }
+        #expect(await announcements.said(in: app) == ["Opening folder…"])
+        await opening.finish()
+        #expect(await announcements.said(in: app) == ["Other is open."])
+    }
+
+    /// `LoupeZoomMotionTests` changes the setting too, one test after the other.
+    @Test func progressFadesInUnlessMotionIsReduced() {
+        let isReduced = Motion.isReduced
+        defer { Motion.isReduced = isReduced }
+        Motion.isReduced = { false }
+        #expect(Motion.fadeIn != nil)
+        Motion.isReduced = { true }
+        #expect(Motion.fadeIn == nil)
+    }
+}
+#endif

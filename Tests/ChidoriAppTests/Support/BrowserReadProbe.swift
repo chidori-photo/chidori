@@ -38,6 +38,7 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     private var itemsHook: Hook?
     private var itemReadsFail = false
     private var orderReadsFail = false
+    private var nextOrderReadFails = false
     private var folderListReadsFail = false
     private var dueReads: [Bool] = []
     private var dueReadsFail = false
@@ -96,6 +97,10 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
         lock.withLock { orderReadsFail = fail }
     }
 
+    func failNextOrderRead() {
+        lock.withLock { nextOrderReadFails = true }
+    }
+
     func afterNextItemsRead(_ hook: @escaping Hook) {
         lock.withLock { itemsHook = hook }
     }
@@ -123,7 +128,11 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
         inFolder folderID: Int64,
         sortedBy order: StoredSortOrder
     ) throws -> [Int64] {
-        if lock.withLock({ orderReadsFail }) {
+        let fails = lock.withLock {
+            defer { nextOrderReadFails = false }
+            return orderReadsFail || nextOrderReadFails
+        }
+        if fails {
             throw CatalogError.storageFailure
         }
         let result = try base.mediaItemIDs(inFolder: folderID, sortedBy: order)
