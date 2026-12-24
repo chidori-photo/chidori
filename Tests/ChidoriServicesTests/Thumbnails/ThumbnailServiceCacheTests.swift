@@ -38,7 +38,7 @@ import ChidoriServices
 @Test func generatorFailurePropagatesAndAllowsRetry() async throws {
     let clock = TestClock(10)
     let counter = TestCounter()
-    let generator = TestGenerator { _, _, _ in
+    let generator = TestGenerator { _, _ in
         if counter.increment() == 1 {
             throw ImageDecodingError.unreadable
         }
@@ -74,7 +74,7 @@ import ChidoriServices
 
 @Test func cacheMissRemovesStaleIndexRowEvenWhenGenerationFails() async throws {
     let clock = TestClock(10)
-    let generator = TestGenerator { _, _, _ in
+    let generator = TestGenerator { _, _ in
         throw ImageDecodingError.unreadable
     }
     let store = TestFileStore()
@@ -187,7 +187,7 @@ import ChidoriServices
 
 @Test func bundleEvictsLeastRecentlyUsedEntriesDownToLowWater() async throws {
     let clock = TestClock(1_000)
-    let generator = TestGenerator { path, _, _ in
+    let generator = TestGenerator { path, _ in
         let name = path.split(separator: "/").last.map(String.init) ?? path
         let tag = UInt8((name.unicodeScalars.first?.value ?? 0) % 250)
         return jpeg(tag: tag)
@@ -227,7 +227,7 @@ import ChidoriServices
 
 @Test func missingFileWithIndexRowRegeneratesAndHealsCache() async throws {
     let clock = TestClock(10)
-    let generator = TestGenerator { _, _, _ in jpeg(tag: 5) }
+    let generator = TestGenerator { _, _ in jpeg(tag: 5) }
     let store = TestFileStore()
     let index = TestCacheIndex()
     let service = ThumbnailService(

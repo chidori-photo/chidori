@@ -354,6 +354,7 @@ func makeTestEnvironment(
         folderLocationResolver: folderLocationResolver,
         randomSeed: 7,
         thumbnailGenerator: thumbnailGenerator,
+        thumbnailReader: ThumbnailService.makeReader(timeLimit: .never),
         thumbnailCacheDirectoryURL: cacheDirectory,
         thumbnailBudget: thumbnailBudget,
         thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
@@ -470,8 +471,9 @@ final class FakeThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
     func thumbnailJPEG(
         atPath path: String,
         kind: MediaKind,
-        spec: ThumbnailSpec
-    ) async throws -> Data {
+        spec: ThumbnailSpec,
+        cancellation: ReadCancellation
+    ) throws -> Data {
         let recorded = recordCall(at: path)
         if let failure = recorded.failure {
             throw failure

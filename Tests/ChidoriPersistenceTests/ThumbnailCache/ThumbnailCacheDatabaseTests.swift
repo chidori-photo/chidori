@@ -311,8 +311,9 @@ private struct StubThumbnailGenerator: ThumbnailGenerator {
     func thumbnailJPEG(
         atPath path: String,
         kind: MediaKind,
-        spec: ThumbnailSpec
-    ) async throws -> Data {
+        spec: ThumbnailSpec,
+        cancellation: ReadCancellation
+    ) throws -> Data {
         throw ThumbnailCacheError.storageFailure
     }
 }

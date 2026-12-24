@@ -77,7 +77,7 @@ public struct ThumbnailResult: Equatable, Sendable {
 /// Coordinates on-demand thumbnail generation, caching, access tracking and eviction.
 ///
 /// The actor serializes scheduling, in-flight sharing, cache index writes and
-/// eviction decisions. Generation itself awaits the injected generator outside
-/// the actor, bounded by `maxConcurrentGenerations`; visible requests are
+/// eviction decisions. Generation itself runs on the threads of a `NASReader`,
+/// bounded by `maxConcurrentGenerations`; visible requests are
 /// queued before prefetched ones, identical in-flight keys share one job, and
 /// cancelling the last waiter cancels queued or active work.

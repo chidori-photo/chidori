@@ -45,8 +45,9 @@ private final class NumberedThumbnailGenerator: ThumbnailGenerator, @unchecked S
     func thumbnailJPEG(
         atPath path: String,
         kind: MediaKind,
-        spec: ThumbnailSpec
-    ) async throws -> Data {
+        spec: ThumbnailSpec,
+        cancellation: ReadCancellation
+    ) throws -> Data {
         let number = lock.withLock {
             calls += 1
             return calls

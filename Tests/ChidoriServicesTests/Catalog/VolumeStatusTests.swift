@@ -143,7 +143,7 @@ private final class MissingVolumeStore: CatalogStore, @unchecked Sendable {
 }
 
 /// Finds the volume at `path`. While a stall is set, lookups block first.
-private final class StallingMountResolver: VolumeMountResolver, @unchecked Sendable {
+final class StallingMountResolver: VolumeMountResolver, @unchecked Sendable {
     private let lock = NSLock()
     private var stall: StalledReads?
     private var path: String? = "/Volumes/Share"

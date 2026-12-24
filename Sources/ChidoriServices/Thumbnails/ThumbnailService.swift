@@ -23,6 +23,7 @@ public actor ThumbnailService {
     private let clock: any CatalogClock
     private var budget: ThumbnailCacheBudget
     private let spec: ThumbnailSpec
+    private let reader: NASReader
     private let maxConcurrentGenerations: Int
     private let accessBatchSize: Int
     /// How many batches of access times are kept while saving them fails.
@@ -52,6 +53,17 @@ public actor ThumbnailService {
     /// Cleanup that goes on after the limit was lowered; nil when none runs.
     private var cleanupTask: Task<Void, Never>?
 
+    /// Makes the reader for thumbnails, which nothing else should share.
+    ///
+    /// Eight thumbnails are generated at once. A canceled one gives its place back
+    /// immediately, but its thread stays blocked until macOS ends the read. Eight
+    /// spare threads let new thumbnails load meanwhile. There are no more, because
+    /// fast scrolling also leaves canceled reads behind while the NAS is fine, and
+    /// 16 reads at once were the fastest (docs/benchmarks/index-reads.md).
+    public static func makeReader(timeLimit: DispatchTimeInterval = .seconds(60)) -> NASReader {
+        NASReader(maxReads: 8, maxThreads: 16, timeLimit: timeLimit)
+    }
+
     public init(
         generator: any ThumbnailGenerator,
         fileStore: any ThumbnailFileStore,
@@ -59,6 +71,7 @@ public actor ThumbnailService {
         clock: any CatalogClock,
         budget: ThumbnailCacheBudget,
         spec: ThumbnailSpec = .current,
+        reader: NASReader = ThumbnailService.makeReader(),
         maxConcurrentGenerations: Int = 8,
         accessBatchSize: Int = 32
     ) {
@@ -68,6 +81,7 @@ public actor ThumbnailService {
         self.clock = clock
         self.budget = budget
         self.spec = spec
+        self.reader = reader
         self.maxConcurrentGenerations = max(1, maxConcurrentGenerations)
         self.accessBatchSize = max(1, accessBatchSize)
     }
@@ -334,11 +348,7 @@ public actor ThumbnailService {
         acquiredSlot = true
         try Task.checkCancellation()
 
-        let data = try await generator.thumbnailJPEG(
-            atPath: request.absolutePath,
-            kind: request.kind,
-            spec: spec
-        )
+        let data = try await generate(request, spec: spec)
         try Task.checkCancellation()
         guard Self.isCompleteJPEG(data) else {
             throw ThumbnailServiceError.invalidThumbnailData
@@ -346,6 +356,26 @@ public actor ThumbnailService {
 
         cache(data, for: request, key: key, spec: spec)
         return ThumbnailResult(data: data, key: key, cacheHit: false)
+    }
+
+    /// Generates a thumbnail on a thread of its own. When the request is canceled
+    /// or takes too long, this ends at once, even if the thread stays blocked by a
+    /// stalled NAS (decision 0016).
+    private func generate(_ request: ThumbnailRequest, spec: ThumbnailSpec) async throws -> Data {
+        let cancellation = ReadCancellation()
+        do {
+            return try await reader.read { [generator] in
+                try generator.thumbnailJPEG(
+                    atPath: request.absolutePath,
+                    kind: request.kind,
+                    spec: spec,
+                    cancellation: cancellation
+                )
+            }
+        } catch {
+            cancellation.cancel()
+            throw error
+        }
     }
 
     /// Saves a new thumbnail and makes room for it. The thumbnail is good even

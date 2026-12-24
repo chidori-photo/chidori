@@ -244,8 +244,9 @@ private struct NoopThumbnailGenerator: ThumbnailGenerator {
     func thumbnailJPEG(
         atPath path: String,
         kind: MediaKind,
-        spec: ThumbnailSpec
-    ) async throws -> Data {
+        spec: ThumbnailSpec,
+        cancellation: ReadCancellation
+    ) throws -> Data {
         Data([0xFF, 0xD8, 0xFF, 0xD9])
     }
 }
