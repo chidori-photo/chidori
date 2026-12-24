@@ -36,3 +36,62 @@ Feature: Media item browser actions
     When a video opens externally
     Then the preferred player is used
     And when it is unavailable or fails the system default handler is used
+
+  @services @ui
+  Scenario Outline: The commands give up when the NAS doesn't answer
+    Given the NAS doesn't answer when chidori looks for <what>
+    When I choose Reveal in Finder or Open in External Player
+    And the time limit has passed
+    Then I see that the NAS doesn't answer, and not that the volume or file is gone
+    And I can choose both commands again
+    And they work once the NAS answers
+
+    Examples:
+      | what       |
+      | the volume |
+      | the file   |
+
+  @services
+  Scenario: The commands wait for a slow NAS after chidori starts
+    Given the NAS needs a while to answer for the first time
+    When I choose Reveal in Finder or Open in External Player
+    Then the file is shown or opened once the NAS answers, instead of an error
+
+  @ui
+  Scenario: A command ends when I go on to another photo
+    Given Reveal in Finder or Open in External Player waits for the NAS
+    When I select another photo or video
+    Then I can choose both commands for it at once
+    And the first photo or video isn't shown or opened later
+    And I see no error about it
+
+  @ui
+  Scenario: A command goes on when I click the same photo again
+    Given Reveal in Finder waits for the NAS
+    When I click the photo that is selected
+    And the NAS answers
+    Then Finder shows the file
+
+  @ui
+  Scenario Outline: A command goes on while its photo is the active one
+    Given Reveal in Finder waits for the NAS
+    When <change>
+    Then the command for the active photo goes on
+
+    Examples:
+      | change                                                     |
+      | I add another photo to the selection, or remove it         |
+      | another selected photo is gone after a check for changes   |
+      | a filter hides another selected photo                      |
+
+  @ui
+  Scenario: A command ends when its photo isn't the active one anymore
+    Given Reveal in Finder waits for the NAS
+    When its photo is gone after a check for changes, or a filter hides it, or another selected photo becomes the active one
+    Then the file isn't shown later
+
+  @ui
+  Scenario: The window doesn't wait for another look at the file
+    Given chidori has found the file of my photo or video
+    When the NAS stops answering before the file is shown or opened
+    Then chidori hands the file over without looking at it again

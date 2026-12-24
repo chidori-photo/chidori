@@ -50,7 +50,9 @@ struct SystemMediaItemActionPerformer: MediaItemActionPerforming {
 
     @MainActor
     func perform(_ target: ResolvedMediaItemAction) async throws {
-        let url = URL(fileURLWithPath: target.absolutePath)
+        // Without `isDirectory`, `URL` looks at the disk to find out whether this is
+        // a folder, and on the main thread that must never happen for a NAS path.
+        let url = URL(fileURLWithPath: target.absolutePath, isDirectory: false)
         switch target.action {
         case .revealInFinder:
             do {
