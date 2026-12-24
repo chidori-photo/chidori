@@ -31,7 +31,9 @@ private func paths(_ model: AppModel) -> [String]? { model.shownKeywords?.entrie
     let (model, _) = try makeKeywordModel()
     try model.select(["beach.jpg"])
     await model.readKeywords(of: model.itemsForKeywords)
-    let before = SelectionKeywords(itemIDs: model.itemsForKeywords, counts: [:], tree: try KeywordTree([]))
+    let before = KeywordRead(
+        shown: SelectionKeywords(itemIDs: model.itemsForKeywords, counts: [:], tree: try KeywordTree([])), tree: nil
+    )
     model.showKeywords(before, from: Task { before })
     #expect(paths(model) == ["Family", "Italy > Rome"])
     // The newest one counts.

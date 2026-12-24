@@ -167,6 +167,11 @@ final class LibraryPanelsView: NSView {
         window.makeFirstResponder(photos)
     }
 
+    /// Gives the keyboard to the grid or the large photo.
+    func focusPhotos() {
+        window?.makeFirstResponder(photoViews.first { !Self.isFilmstrip($0) })
+    }
+
     private var photoViews: [NSView] {
         func find(in view: NSView) -> [NSView] {
             view is any PhotoKeyView ? [view] : view.subviews.flatMap(find)

@@ -1,6 +1,6 @@
 # 0021: Keywords in the catalog
 
-- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Built in parts since then; what is left is in [#248](https://github.com/chidori-photo/chidori/issues/248) (panel) and [#251](https://github.com/chidori-photo/chidori/issues/251) (rename and delete).
+- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Built since then: storage and what becomes of keywords when files change, undo, the filter bar, and adding keywords in the panel. Not built yet: removing them there ([#248](https://github.com/chidori-photo/chidori/issues/248)), and renaming and deleting them in the window ([#251](https://github.com/chidori-photo/chidori/issues/251)).
 - **Date:** 2026-12-23
 - **Decides:** how nested keywords are stored, which photo has them after every kind of change on the NAS, and what undo needs ([#246](https://github.com/chidori-photo/chidori/issues/246); domain invariants D10, D11 and D17).
 
@@ -102,6 +102,8 @@ Browsing goes on during all of these, because the catalog has a write-ahead log.
 
 **The guard is the one for labels.** A change names each photo with its ID, folder, name, size and modification time as the window showed them. The catalog compares all of them (`isStillInPlace`) and writes in the same transaction. If one has changed, nothing is written, and the window reloads. A missing item can get keywords like any other, because it still stands for its photo. For selected photos that the window hasn't loaded, as after ⌘A, these details are read when they are selected and kept until the change. They must not be read again right before it, or the comparison would prove nothing.
 
+**How the window does that** (`UnseenSelection`): whenever the selection changes, it reads the details of those selected photos that aren't loaded and weren't read yet, in the background, and forgets those of photos that are deselected. So a click on a photo in view reads nothing, and a growing selection only what is new. ⌘A with 20,000 photos that nobody scrolled to took 0.23 s in the background and 5 ms on the main thread (debug build, measured once). Beyond 100,000 photos it reads nothing, because so many can't get a keyword at once. If a photo is loaded later, what was read when it was selected still counts. A read that nobody needs anymore stops after at most 2,000 photos. After a refused change, each of its photos, loaded or not, is read again and compared with what it was when it was selected. An item that has another place and another file by then is deselected, as for labels, and so is one of which nobody knows what it was. The others count as they are from then on. A change made before that is over is still compared with the details from before. Labels still read these details right before the change, and only check that the photo is still in the view.
+
 **Tested with a model** that uses the real schema: 3,000 random libraries with 60 steps each, and 32,000 more. Photos are moved, copied, replaced, rewritten, half copied, put back under their old names and given other times. Inboxes are refilled. The user adds and removes keywords and labels from a window that can be out of date, deletes keywords and undoes, also between the writes of a rescan. chidori quits between two writes, and files change while they are being read. After every write, **each keyword was on exactly the content it was given to**, and none was lost. In the 3,000, 12,149 items went missing because their file was replaced, and 5,193 followed a move. After two complete rescans, 91 % of the keywords whose photo was in exactly one place were on it. The others waited on a missing item: there had been several copies, two labels, or no fingerprint yet. These steps are far harsher than real use, so the share says nothing about a real library.
 
 28 written sequences passed as well, among them those of the review. So did quitting after each of their 164 writes. Then each rule was removed once:
@@ -128,11 +130,7 @@ Not in this migration. A rating is one column of `media_items`, which a later mi
 
 ### 4. Undo
 
-<<<<<<< origin/main
-Built for color labels and keywords of photos on 2026-12-23 ([#249](https://github.com/chidori-photo/chidori/issues/249)). The label of a folder can't be undone. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
-=======
-Built on 2026-12-23 ([#249](https://github.com/chidori-photo/chidori/issues/249), [#251](https://github.com/chidori-photo/chidori/issues/251)), but not yet in the window. The label of a folder can't be undone. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
->>>>>>> 3b51932a
+Undo of color labels and keywords of photos is built, also in the window ([#249](https://github.com/chidori-photo/chidori/issues/249)). Undo of renaming and deleting keywords is built in the catalog, but not yet in the window ([#251](https://github.com/chidori-photo/chidori/issues/251)). The label of a folder can't be undone. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
 
 - **For keywords on photos:** the ID, size and modification time of each photo that changed, and which keywords it got or lost. Photos on which the change did nothing aren't in it, so undoing "add Rome" doesn't take Rome from those that had it before.
 - **For labels:** the same, with the label before.

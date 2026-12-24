@@ -151,15 +151,35 @@ public struct KeywordTree: Equatable, Sendable {
         return .existing(id)
     }
 
+    private func isNested(_ keyword: Keyword, directlyInside names: [String]) -> Bool {
+        var parentID = keyword.parentID
+        for name in names.reversed() {
+            guard let parent = parentID.flatMap({ keywordsByID[$0] }), parent.name.canonicalText == name else {
+                return false
+            }
+            parentID = parent.parentID
+        }
+        return true
+    }
+
     /// The keywords whose name has `typed` in it, without regard to case, accents and
     /// what `KeywordName` leaves out. Those that start with it come first, each group
     /// by name.
+    ///
+    /// Of a list, only the last part counts, because that is the one being typed. In
+    /// `Italy > Ro`, it is `Ro`, and only what is directly inside Italy is suggested.
+    /// `Italy >` suggests everything there.
     public func suggestions(for typed: String) -> [Keyword] {
-        let text = CanonicalText.foldedWithoutAccents(KeywordName.comparable(KeywordName.cleaned(typed)))
-        guard !text.isEmpty else {
+        var names = KeywordPath.splittingLastPart(of: typed).last.unicodeScalars
+            .split(separator: ">", omittingEmptySubsequences: false)
+            .map { KeywordName.comparable(KeywordName.cleaned(String($0))) }
+        let text = CanonicalText.foldedWithoutAccents(names.removeLast())
+        guard !text.isEmpty || !names.isEmpty else {
             return []
         }
-        let found = entries.filter { $0.searchText.contains(text) }
+        let found = entries.filter {
+            (text.isEmpty || $0.searchText.contains(text)) && isNested($0.keyword, directlyInside: names)
+        }
         return (found.filter { $0.searchText.hasPrefix(text) } + found.filter { !$0.searchText.hasPrefix(text) })
             .map(\.keyword)
     }

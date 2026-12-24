@@ -83,6 +83,9 @@ public struct AppShellView: View {
         .onChange(of: model.labelErrorSequence) { _, _ in
             announce(model.labelError?.userMessage)
         }
+        .onChange(of: model.keywordAnnouncement) { _, announcement in
+            announce(announcement?.text)
+        }
         .onChange(of: model.undoReportSequence) { _, _ in
             announce(model.undoReport?.text)
         }
@@ -536,6 +539,7 @@ private struct LibraryWorkspaceView: View {
         }
         .confirmsIndexActions(model: model)
         .confirmsLabels(model: model)
+        .confirmsKeywords(model: model)
         .background(PhotoUndo(model: model))
         .showsShuffleSettings(model: model)
     }

@@ -120,7 +120,7 @@ extension AppModel {
         switch change {
         case .keywords, .rename:
             // The panel reads them again.
-            keywordRetries += 1
+            keywordRevision += 1
             await filterAfterChange(.keywords)
         case .colorLabels(let labels):
             for photo in labels.photos {

@@ -117,7 +117,38 @@ Feature: The Keywording panel
       And I pick a keyword for each, with the arrow keys and Return or with the mouse
       And nothing changes until I picked the last one
       But if I press Escape, the text is still in the field
-      And if I select other photos, the question is gone
+      And if I select other photos or open Loupe view, the question is gone
+      And I read which text wasn't added
+
+    @ui
+    Scenario: A refresh ends a question
+      Given I am asked which Food I mean, for two photos
+      When one of them leaves the folder, and chidori deselects it
+      Then the question is gone, and I read that Food wasn't added
+      And the message doesn't say that I did something
+
+    @ui
+    Scenario: Going on before a question is answered
+      Given a keyword needs a question, about its name or because of many photos
+      When I add another one meanwhile
+      Then the question that I see stays as it is
+      And I read what wasn't added
+
+    @ui
+    Scenario: Typing on before a keyword is saved
+      When I type "Rome", press Return, type "Family" and press Return as fast as I can
+      Then the photos have Rome and Family, and there is no new keyword "RomeFamily"
+      But if Rome is refused, it is in the field again if that is still empty
+      And I read that Rome wasn't added, also if I type over it there
+      And if Family is refused too, the message names both
+      But if Family is added, the message doesn't say that nothing was
+
+    @ui
+    Scenario: Pressing Return more than once
+      Given I typed "ro" and chose Rome in Italy
+      When I press Return twice, or again after chidori refused it
+      Then the photos have Rome in Italy
+      And there is no new keyword "ro"
 
     @ui
     Scenario: Text that can't be a keyword
@@ -142,6 +173,27 @@ Feature: The Keywording panel
       When I add a keyword
       Then I am asked first, with the number of photos
       But with more than 100,000, I read that these are too many, and nothing changes
+
+    @ui
+    Scenario: Going on before I confirm many photos
+      Given I selected 100 photos or more and pressed Return
+      When other photos are selected before I am asked, or before I confirm
+      Then no photo gets the keyword, and I read which one wasn't added and why
+
+    @ui
+    Scenario: Adding keywords while a filter is on
+      Given I filter by photos with Rome, and one of them is selected
+      When I add another keyword and at once a second one
+      Then the second one waits in the field until the filter has answered, and I read that
+      And what I type next replaces it
+
+    @ui
+    Scenario: Undoing a keyword
+      Given I added a keyword to several photos, also to some that I never scrolled to
+      When I press Command-Z
+      Then those that got it lose it, those that had it before keep it, and the panel shows that
+      But if I press Command-Z right after a keyword that is refused or that I am asked about
+      Then the change before it stays
 
   Rule: A keyword only goes to the photos that I selected, as they were then
 
@@ -175,6 +227,13 @@ Feature: The Keywording panel
       When another photo takes its place and is then moved
       And I add a keyword
       Then no photo gets it, and that item is no longer selected
+      And that is also so if I scrolled to it meanwhile, or if something else happened to the others
+
+    @ui
+    Scenario: A photo that had just left the folder when I selected it
+      Given I selected a photo that chidori couldn't find in the folder anymore
+      When it is back, and I add a keyword
+      Then no photo gets it, and that photo is no longer selected
 
     @ui
     Scenario: A photo with a keyword is recognized when it moves

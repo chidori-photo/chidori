@@ -33,7 +33,7 @@ private extension LargeFolder {
         let question = try #require(model.keywordsToConfirm)
         model.keywordsToConfirm = nil
         model.confirmKeywords(question)
-        await model.keywordChange?.value
+        await model.newestChange?.value
     }
 }
 
@@ -106,7 +106,7 @@ private extension LargeFolder {
     #expect(model.moveInKeywordOptions(forward: true))
     #expect(model.keywordAnnouncement?.text == "Italy > Rome, 1 of 1")
     model.takeKeywordText()
-    await model.keywordChange?.value
+    await model.newestChange?.value
     #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Boats", "Italy > Rome"]])
     #expect(model.keywordEntry.text == "")
 }
@@ -120,12 +120,13 @@ private extension LargeFolder {
     model.keywordEntry.text = "m"
     let count = try #require(model.keywordSuggestions?.options.count)
     try #require(count == 2)
-    var visited: [Int?] = []
+    var visited: [String?] = []
     for forward in [true, true, true, false, false, false] {
         _ = model.moveInKeywordOptions(forward: forward)
-        visited.append(model.keywordEntry.highlighted)
+        let text = model.keywordAnnouncement?.text.components(separatedBy: ", ").last
+        visited.append(model.keywordEntry.highlighted == nil ? nil : text)
     }
-    #expect(visited == [0, 1, 1, 0, nil, nil])
+    #expect(visited == ["1 of 2", "2 of 2", "2 of 2", "1 of 2", nil, nil])
 }
 
 @MainActor
@@ -149,7 +150,7 @@ private extension LargeFolder {
     #expect(suggestions.new.isEmpty, "Return takes the one that exists")
     #expect(suggestions.options.map(KeywordText.spoken) == ["Italy > Rome", "New keyword rome"])
     model.addKeywordText(taking: suggestions.options[1])
-    await model.keywordChange?.value
+    await model.newestChange?.value
     #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["rome"]])
     // Now there is one at the top.
     await model.readKeywords(of: model.itemsForKeywords)
@@ -194,18 +195,89 @@ func textThatCantBeAKeywordStays(typed: String, problem: String) async throws {
     model.takeKeywordText()
     model.keywordEntry.text = "Pisa > Tower"
     model.takeKeywordText()
-    await model.keywordChange?.value
+    await model.newestChange?.value
     #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Italy > Pisa", "Italy > Pisa > Tower"]])
 }
 
-@Test func whatITypeMeanwhileStays() {
-    var entry = KeywordEntry()
-    entry.text = "Rome"
-    entry.text = "RomeFa"
-    entry.remove("Rome")
-    #expect(entry.text == "Fa")
-    entry.remove("Rome")
-    #expect(entry.text == "Fa")
+/// The field is empty at once, and gets the text back if the photos can't get it.
+@MainActor
+@Test func iCanTypeOnBeforeAKeywordIsAdded() async throws {
+    let (model, _) = try makeKeywordModel()
+    try model.select(["harbor.jpg"])
+    model.keywordEntry.text = "Boats"
+    model.takeKeywordText()
+    #expect(model.keywordEntry.text == "")
+    model.keywordEntry.text += "Sea"
+    model.takeKeywordText()
+    model.keywordEntry.text = "Fa"
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Boats", "Sea"]])
+    #expect(model.keywordEntry.text == "Fa")
+}
+
+@MainActor
+@Test(arguments: ["nothing", "I typed on", "I selected another photo"])
+func aRefusedTextGoesBackUnlessIWentOn(case: String) async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    model.selectItem(folder.ids[0])
+    try await folder.replace("00.jpg")
+    model.keywordEntry.text = "Boats"
+    model.takeKeywordText()
+    if `case`.contains("typed") { model.keywordEntry.text = "Sea" }
+    if `case`.contains("selected") { model.selectItem(folder.ids[1]) }
+    await model.newestChange?.value
+    #expect(try folder.counts().isEmpty)
+    // Also if it is in the field again, because I can type over it there.
+    #expect(model.keywordError == .notAdded(["Boats"], .itemMoved))
+    #expect(model.keywordError?.userMessage.hasPrefix("“Boats” wasn't added. ") == true)
+    #expect(model.keywordEntry.text == ["nothing": "Boats", "I typed on": "Sea"][`case`, default: ""])
+}
+
+/// Only one of them can be in the field again.
+@MainActor
+@Test func everyRefusedTextIsNamed() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    model.selectItem(folder.ids[0])
+    try await folder.replace("00.jpg")
+    for text in ["Boats", "Sea", "Boats"] {
+        model.keywordEntry.text = text
+        model.takeKeywordText()
+    }
+    await model.newestChange?.value
+    #expect(try folder.counts().isEmpty)
+    #expect(model.keywordEntry.text == "Boats")
+    #expect(model.keywordError == .notAdded(["Sea", "Boats"], .itemMoved))
+    #expect(model.keywordError?.userMessage.hasPrefix("“Sea” and “Boats” weren't added. ") == true)
+    // The next Return is about something else.
+    await model.addKeywords("Boats")
+    #expect(model.keywordError == nil)
+}
+
+/// The message is still there when the one after it is saved.
+@MainActor
+@Test func aRefusalSaysNothingAboutTheKeywordAfterIt() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    model.selectItem(folder.ids[0])
+    model.toggleItem(folder.ids[1])
+    try await folder.replace("00.jpg")
+    model.keywordEntry.text = "Boats"
+    model.takeKeywordText()
+    model.selectItem(folder.ids[1])
+    model.keywordEntry.text = "Sea"
+    model.takeKeywordText()
+    await model.newestChange?.value
+    #expect(try folder.counts() == ["Sea": 1])
+    #expect(model.keywordEntry.text == "Boats")
+    #expect(model.keywordError?.userMessage == """
+        “Boats” wasn't added. Some of the photos and videos have moved or changed. \
+        Check the selection and try again.
+        """)
 }
 
 // MARK: - Names that exist in several places
@@ -239,7 +311,7 @@ private func makeFoodModel() async throws -> AppModel {
     #expect(try model.savedKeywords(of: ["forest.jpg"]) == [["Family"]])
     _ = model.moveInKeywordOptions(forward: true)
     model.takeKeywordText()
-    await model.keywordChange?.value
+    await model.newestChange?.value
     #expect(try model.savedKeywords(of: ["forest.jpg"])
         == [["Boats", "Family", "France > Food > Pizza", "Italy > Food"]])
     #expect(model.keywordEntry.text == "")
@@ -252,10 +324,163 @@ private func makeFoodModel() async throws -> AppModel {
     let option = try #require(model.keywordQuestions?.current?.options.first)
     try model.select(["sunset.jpg"])
     #expect(model.keywordQuestions == nil)
+    #expect(model.keywordError == .notAdded(["Food"], .notPicked(["Food"])))
     model.pickKeyword(option, for: 0)
-    await model.keywordChange?.value
+    await model.newestChange?.value
     #expect(try model.savedKeywords(of: ["forest.jpg", "sunset.jpg"]) == [["Family"], ["Family"]])
     #expect(model.keywordEntry.text == "Food")
+}
+
+/// The selection stays the same, but the photo that I see is the only one meant.
+@MainActor
+@Test func theQuestionEndsWhenIOpenLoupeView() async throws {
+    let model = try await makeFoodModel()
+    try model.select(["sunset.jpg", "forest.jpg"])
+    let selection = model.selection
+    await model.addKeywords("Boats, Food")
+    try #require(model.keywordQuestions != nil)
+    model.openLoupe()
+    try #require(model.loupe != nil && model.selection == selection)
+    #expect(model.keywordQuestions == nil)
+    #expect(model.keywordError == .notAdded(["Boats, Food"], .notPicked(["Food"])))
+    #expect(try model.savedKeywords(of: ["sunset.jpg", "forest.jpg"]) == [["Family"], ["Family"]])
+}
+
+/// I did nothing then, so the message can't say that I went on.
+@MainActor
+@Test func theQuestionEndsWhenARefreshDeselectsAPhoto() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let model = browser.model
+    let (active, gone) = (try #require(browser.shown.first), try #require(browser.shown.last))
+    model.selectItem(active)
+    await model.addKeywords("Italy > Food, France > Food")
+    model.toggleItem(gone)
+    model.chooseItem(active)
+    await model.addKeywords("Food")
+    try #require(model.keywordQuestions != nil)
+    try browser.move(gone, to: browser.day)
+    await model.refreshLibrary()
+    try #require(model.selection.itemIDs == [active])
+    #expect(model.keywordQuestions == nil)
+    #expect(model.keywordEntry.text == "Food")
+    #expect(model.keywordError?.userMessage == """
+        “Food” wasn't added. “Food” exists in several places, and none was picked. Add it again.
+        """)
+}
+
+/// The first Return is still looking up the name.
+@MainActor
+@Test func aNameThatICantBeAskedAboutAnymoreIsNamed() async throws {
+    let model = try await makeFoodModel()
+    model.keywordEntry.text = "Food > Pizza"
+    model.takeKeywordText()
+    try model.select(["sunset.jpg"])
+    await model.newestChange?.value
+    #expect(model.keywordQuestions == nil)
+    #expect(model.keywordError == .notAdded(["Food > Pizza"], .notPicked(["Food > Pizza"])))
+    // The next thing I do is about something else.
+    await model.addKeywords("Boats")
+    #expect(model.keywordError == nil)
+}
+
+@MainActor
+@Test func aQuestionThatIsOpenIsNotReplaced() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    model.selectAllItems(activating: nil)
+    await model.addKeywords("Boats")
+    // The same once more, as after pressing Return twice.
+    await model.addKeywords("Boats")
+    #expect(model.keywordError == nil)
+    await model.addKeywords("Sea")
+    #expect(model.keywordsToConfirm?.title == "Add “Boats” to 12 photos and videos?")
+    #expect(model.keywordError == .notAdded(["Sea"], .questionWasOpen(["Sea"])))
+    try await folder.confirm()
+    #expect(try folder.counts() == ["Boats": 12])
+    #expect(model.keywordError == .notAdded(["Sea"], .questionWasOpen(["Sea"])), "I may not have read it yet")
+    #expect(model.keywordEntry.text == "Sea")
+}
+
+// MARK: - Return more than once
+
+/// The text alone would be a new keyword.
+@MainActor
+@Test func returnAfterARefusalAddsTheSuggestionThatIChose() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    model.selectItem(folder.ids[1])
+    await model.addKeywords("Italy > Rome")
+    model.selectItem(folder.ids[0])
+    await model.readKeywords(of: model.itemsForKeywords)
+    try await folder.replace("00.jpg")
+    model.keywordEntry.text = "Boats, ro"
+    try #require(model.moveInKeywordOptions(forward: true))
+    model.takeKeywordText()
+    await model.newestChange?.value
+    #expect(model.keywordError == .notAdded(["Boats, Italy > Rome"], .itemMoved))
+    #expect(model.keywordEntry.text == "Boats, Italy > Rome", "I see what Return adds")
+    model.takeKeywordText()
+    await model.newestChange?.value
+    #expect(try folder.counts() == ["Boats": 1, "Italy > Rome": 2])
+}
+
+@MainActor
+@Test func aSecondReturnAddsTheSameSuggestion() async throws {
+    let (model, _) = try makeKeywordModel()
+    try model.select(["harbor.jpg"])
+    await model.readKeywords(of: model.itemsForKeywords)
+    model.keywordEntry.text = "ro"
+    try #require(model.moveInKeywordOptions(forward: true))
+    model.takeKeywordText()
+    model.takeKeywordText()
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Italy > Rome"]])
+    #expect(model.keywordEntry.text == "")
+}
+
+/// Its text would mean the Rome in Italy, also when it is back in the field.
+@MainActor
+@Test func aRefusedNewKeywordIsStillTheNewOne() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    model.selectItem(folder.ids[1])
+    await model.addKeywords("Italy > Rome")
+    model.selectItem(folder.ids[0])
+    await model.readKeywords(of: model.itemsForKeywords)
+    try await folder.replace("00.jpg")
+    model.keywordEntry.text = "Rome"
+    let new = try #require(model.keywordSuggestions?.options.last { $0.isNew })
+    model.addKeywordText(taking: new)
+    await model.newestChange?.value
+    try #require(model.keywordEntry.text == "Rome")
+    model.takeKeywordText()
+    await model.newestChange?.value
+    #expect(try folder.counts() == ["Rome": 1, "Italy > Rome": 1])
+}
+
+/// Its text would mean the Rome in Italy.
+@MainActor
+@Test func aNewKeywordThatIChoseStaysTheNewOne() async throws {
+    let (model, _) = try makeKeywordModel()
+    try model.select(["harbor.jpg"])
+    await model.readKeywords(of: model.itemsForKeywords)
+    model.keywordEntry.text = "Rome"
+    let new = try #require(model.keywordSuggestions?.options.last)
+    try #require(new.isNew)
+    model.addKeywordText(taking: new)
+    model.takeKeywordText()
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Rome"]])
+    // Another text is about that text again.
+    model.addKeywordText(taking: new)
+    model.keywordEntry.text = "Boats"
+    model.takeKeywordText()
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Boats", "Rome"]])
 }
 
 // MARK: - Which photos
@@ -267,7 +492,7 @@ private func makeFoodModel() async throws -> AppModel {
     model.keywordEntry.text = "Boats"
     model.takeKeywordText()
     try model.select(["forest.jpg"])
-    await model.keywordChange?.value
+    await model.newestChange?.value
     #expect(try model.savedKeywords(of: ["harbor.jpg", "forest.jpg"]) == [["Boats"], ["Family"]])
 }
 
@@ -309,6 +534,44 @@ private func makeFoodModel() async throws -> AppModel {
     #expect(model.keywordEntry.text == "")
 }
 
+/// The question names a number of photos, so it can't be about others than I see selected.
+@MainActor
+@Test(arguments: [false, true])
+func aQuestionIsOnlyAboutPhotosThatAreStillSelected(isAsked: Bool) async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    model.selectAllItems(activating: nil)
+    model.keywordEntry.text = "Boats"
+    model.takeKeywordText()
+    if isAsked {
+        await model.newestChange?.value
+        try #require(model.keywordsToConfirm != nil)
+    }
+    model.selectItem(folder.ids[1])
+    if isAsked {
+        try await folder.confirm()
+    } else {
+        await model.newestChange?.value
+    }
+    #expect(model.keywordsToConfirm == nil)
+    #expect(try folder.counts().isEmpty)
+    #expect(model.keywordError == .notAdded(["Boats"], .selectionChanged))
+    #expect(model.keywordEntry.text == "Boats")
+}
+
+/// Loupe view shows one of them, but the question named them all, as for a label.
+@MainActor
+@Test func openingLoupeViewDoesNotEndTheQuestionBeforeManyPhotos() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    folder.model.selectAllItems(activating: nil)
+    await folder.model.addKeywords("Boats")
+    folder.model.openLoupe()
+    try await folder.confirm()
+    #expect(try folder.counts() == ["Boats": 12])
+}
+
 /// Nobody has seen the photo, so only what was read when I selected it can tell.
 @MainActor
 @Test(arguments: [true, false])
@@ -325,15 +588,15 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
     }
     await model.addKeywords("Boats")
     try await folder.confirm()
-    #expect(model.keywordError == .itemsMoved)
-    #expect(model.keywordAnnouncement?.text == KeywordActionError.itemsMoved.userMessage)
+    #expect(model.keywordError == .notAdded(["Boats"], .itemsMoved))
+    #expect(model.keywordAnnouncement?.text == model.keywordError?.userMessage)
     #expect(try folder.counts().isEmpty)
     #expect(try folder.environment.photoKeywords.all().keywords.isEmpty)
     #expect(model.keywordEntry.text == "Boats", "I can try again")
     #expect(model.selection.count == 12)
 
     model.takeKeywordText()
-    await model.keywordChange?.value
+    await model.newestChange?.value
     try await folder.confirm()
     #expect(model.keywordError == nil)
     #expect(try folder.counts() == ["Boats": 12])
@@ -347,7 +610,7 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
     model.selectItem(folder.ids[0])
     try await folder.replace("00.jpg")
     await model.addKeywords("Boats")
-    #expect(model.keywordError == .itemMoved)
+    #expect(model.keywordError == .notAdded(["Boats"], .itemMoved))
     #expect(model.keywordEntry.text == "Boats")
     #expect(try folder.counts().isEmpty)
     #expect(folder.item(folder.ids[0])?.modifiedAt == 9_000, "the window shows it as it is")
@@ -375,15 +638,74 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
     await model.addKeywords("Boats")
     let question = try #require(model.keywordsToConfirm)
     model.confirmKeywords(question)
-    await model.keywordChange?.value
-    #expect(model.keywordError == .itemsMoved)
+    await model.newestChange?.value
+    #expect(model.keywordError == .notAdded(["Boats"], .itemsMoved))
     #expect(model.selection.itemIDs == [active])
     #expect(try browser.environment.photoKeywords.all().keywords.isEmpty)
 }
 
-/// The window doesn't know yet that the photo has left the folder.
+/// What else happened to the selection must not hide that one is another photo now.
 @MainActor
-@Test func aPhotoThatJustLeftTheViewRefusesTheKeyword() async throws {
+@Test(arguments: ["another one left the view", "it was loaded meanwhile", "I press Return during the refusal"])
+func anotherPhotoIsDeselectedWhateverElseHappened(case: String) async throws {
+    let browser = try await ShuffledBrowser(settings: ShuffledBrowser.withSubfolders)
+    defer { browser.remove() }
+    let model = browser.model
+    let active = try #require(browser.shown.first)
+    let unseen = try browser.ids(in: browser.trip).filter {
+        $0 != active && model.folderContents?.loadedItems[$0] == nil
+    }
+    let (old, gone) = (try #require(unseen.last), try #require(unseen.first))
+    try #require(old != gone)
+    model.selectItem(active)
+    model.toggleItem(old)
+    _ = await model.photosToKeyword.items()
+    if `case`.contains("left") {
+        try browser.move(gone, to: browser.other)
+        model.toggleItem(gone)
+        _ = await model.photosToKeyword.items()
+    }
+    try browser.save(2, as: browser.item(old).displayName, in: browser.trip)
+    try browser.prepareMatch(of: old, showing: 2).match()
+    if `case`.contains("loaded") {
+        model.loadItemsIfNeeded(ids: [old])
+        await waitUntil { model.folderContents?.loadedItems[old]?.folderID == browser.day.id }
+    }
+
+    await model.addKeywords("Boats")
+    let question = try #require(model.keywordsToConfirm)
+    model.keywordsToConfirm = nil
+    if `case`.contains("during") {
+        browser.store.afterNextItemsRead {
+            DispatchQueue.main.sync {
+                MainActor.assumeIsolated {
+                    model.keywordEntry.text = "Boats"
+                    model.takeKeywordText()
+                }
+            }
+        }
+    }
+    model.confirmKeywords(question)
+    await model.newestChange?.value
+    await model.newestChange?.value
+    // The second Return was about more photos than are selected by now.
+    #expect(model.keywordError
+        == .notAdded(["Boats"], `case`.contains("during") ? .selectionChanged : .itemsMoved))
+    #expect(model.selection.itemIDs == [active])
+    #expect(model.keywordsToConfirm == nil)
+    #expect(try model.savedKeywords(ofItem: old).isEmpty)
+
+    model.keywordsToConfirm = nil
+    await model.addKeywords("Boats")
+    #expect(try model.savedKeywords(ofItem: old).isEmpty)
+    #expect(try model.savedKeywords(ofItem: active) == ["Boats"])
+}
+
+/// The window doesn't know yet that the photo has left the folder. Nobody knows what it was
+/// when I selected it, so it stays without the keyword even if it is back.
+@MainActor
+@Test(arguments: [false, true])
+func aPhotoThatJustLeftTheViewRefusesTheKeyword(isBack: Bool) async throws {
     let browser = try await ShuffledBrowser()
     defer { browser.remove() }
     let model = browser.model
@@ -392,12 +714,27 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
     try browser.move(gone, to: browser.day)
     model.selectItem(active)
     model.toggleItem(gone)
+    _ = await model.photosToKeyword.items()
+    if isBack {
+        try browser.move(gone, to: browser.trip)
+    }
     await model.addKeywords("Boats")
-    model.confirmKeywords(try #require(model.keywordsToConfirm))
-    await model.keywordChange?.value
-    #expect(model.keywordError == .itemsMoved)
+    let question = try #require(model.keywordsToConfirm)
+    model.keywordsToConfirm = nil
+    model.confirmKeywords(question)
+    await model.newestChange?.value
+    #expect(model.folderContents?.snapshot.itemIDs.contains(gone) == isBack)
+    #expect(model.keywordError == .notAdded(["Boats"], .itemsMoved))
     #expect(model.selection.itemIDs == [active])
     #expect(try browser.environment.photoKeywords.all().keywords.isEmpty)
+    await model.addKeywords("Boats")
+    // Only if a photo that wasn't seen were still selected.
+    if let question = model.keywordsToConfirm {
+        model.confirmKeywords(question)
+        await model.newestChange?.value
+    }
+    #expect(try model.savedKeywords(ofItem: active) == ["Boats"])
+    #expect(try model.savedKeywords(ofItem: gone).isEmpty)
 }
 
 @MainActor
@@ -420,6 +757,38 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
     #expect(await reads { model.extendSelection(to: ids[4]) }.isEmpty)
     // Selected again, it counts as it is then.
     #expect(await reads { model.extendSelection(to: ids[5]) } == [[ids[5]]])
+}
+
+@MainActor
+@Test func ofTooManySelectedPhotosNoneAreRead() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let probe = BrowserReadProbe(base: folder.environment.catalogStore)
+    folder.model.environment?.catalogStore = probe
+    for (count, reads) in [(AppModel.labelLimit + 1, false), (AppModel.labelLimit, true)] {
+        folder.model.selection = MediaSelection(Set((1...Int64(count)).map { $0 + 1_000_000 }), activeID: 1_000_001)
+        _ = await folder.model.photosToKeyword.items()
+        #expect((probe.itemReadCount > 0) == reads)
+    }
+}
+
+@MainActor
+@Test func detailsThatNobodyNeedsAnymoreAreNotReadToTheEnd() async throws {
+    let folder = try await LargeFolder(names: names)
+    defer { folder.remove() }
+    let model = folder.model
+    let probe = BrowserReadProbe(base: folder.environment.catalogStore)
+    model.environment?.catalogStore = probe
+    let gate = ReadGate()
+    probe.afterNextItemsRead { gate.pass() }
+    model.selection = MediaSelection(Set((1...50_000).map { $0 + 1_000_000 }), activeID: 1_000_001)
+    await waitUntil { gate.didEnter }
+    model.selection = MediaSelection()
+    gate.release()
+    // Another read, which is over later than the next part of that one would begin.
+    model.selection = MediaSelection(folder.ids[5])
+    _ = await model.photosToKeyword.items()
+    #expect(probe.readItemIDs.filter { $0 > 1_000_000 }.count == 2_000, "the part that had begun")
 }
 
 @MainActor
@@ -469,16 +838,16 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
 // MARK: - In the window
 
 extension WindowTests {
-    private func field(_ app: HostedApp) -> NSTextField? {
+    func field(_ app: HostedApp) -> NSTextField? {
         app.views(NSTextField.self).first { $0.accessibilityLabel() == "Add Keywords" }
     }
 
-    private func isInField(_ app: HostedApp) -> Bool {
+    func isInField(_ app: HostedApp) -> Bool {
         field(app)?.currentEditor().map { $0 === app.window.firstResponder } ?? false
     }
 
     /// Presses a key as macOS handles it: the menus first, then what has the keyboard.
-    private func press(
+    func press(
         _ characters: String, _ modifiers: NSEvent.ModifierFlags = [], in window: NSWindow, _ model: AppModel
     ) throws {
         let event = try #require(NSEvent.keyEvent(
@@ -523,7 +892,7 @@ extension WindowTests {
         // The next one, with the arrow keys.
         for letter in "fam" { try press(String(letter), in: app.window, model) }
         try await app.press(.down)
-        #expect(model.keywordEntry.highlighted == 0)
+        #expect(model.keywordEntry.highlighted != nil)
         try await app.press(.returnKey)
         await waitUntil { model.shownKeywords?.entries?.count == 2 }
         #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Family", "Italy > Rome"]])
@@ -584,8 +953,8 @@ extension WindowTests {
         #expect(model.loupe == nil && model.selection == selection)
     }
 
-    /// What I typed while a keyword was being added isn't overwritten by the next letter.
-    @Test func iCanTypeOnWhileAKeywordIsAdded() async throws {
+    /// As fast as it goes: SwiftUI doesn't get to show the empty field in between.
+    @Test func lettersRightAfterReturnAreANewText() async throws {
         let (model, _) = try makeKeywordModel()
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
         defer { app.close() }
@@ -593,11 +962,35 @@ extension WindowTests {
         model.goToKeywordField()
         try #require(model.showsRightPanel)
         await waitUntil { self.isInField(app) }
-        for letter in "RomeFa" { try press(String(letter), in: app.window, model) }
-        model.keywordEntry.remove("Rome")
-        await waitUntil { self.field(app)?.stringValue == "Fa" }
-        try press("m", in: app.window, model)
-        #expect(model.keywordEntry.text == "Fam")
+        for letter in "Boats\rSea\r" { try press(String(letter), in: app.window, model) }
+        #expect(model.keywordEntry.text == "")
+        await model.newestChange?.value
+        #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Boats", "Sea"]])
+    }
+
+    /// The refused text is selected in the field, so the next letter replaces it.
+    @Test func aRefusedTextThatITypeOverIsStillNamed() async throws {
+        let folder = try await LargeFolder(names: names)
+        defer { folder.remove() }
+        let model = folder.model
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        model.selectItem(folder.ids[0])
+        await app.settle()
+        model.goToKeywordField()
+        try #require(model.showsRightPanel)
+        await waitUntil { self.isInField(app) }
+        try await folder.replace("00.jpg")
+        for letter in "Boats\r" { try press(String(letter), in: app.window, model) }
+        await model.newestChange?.value
+        await waitUntil { self.field(app)?.stringValue == "Boats" }
+        await app.settle()
+        for letter in "Sea" { try press(String(letter), in: app.window, model) }
+        try #require(model.keywordEntry.text == "Sea")
+        #expect(model.keywordError?.userMessage.contains("“Boats” wasn't added") == true)
+        try press("\r", in: app.window, model)
+        await model.newestChange?.value
+        #expect(try folder.counts() == ["Sea": 1])
     }
 
     @Test func voiceOverFindsWhatThePanelOffers() async throws {
@@ -620,7 +1013,7 @@ extension WindowTests {
         })
         _ = button.perform(Selector(("accessibilityPerformPress")))
         await waitUntil { model.keywordQuestions == nil }
-        await model.keywordChange?.value
+        await model.newestChange?.value
         #expect(try model.savedKeywords(of: ["forest.jpg"]) == [["Family", "France > Food"]])
         #expect(isInField(app))
         await model.addKeywords("Italy >")

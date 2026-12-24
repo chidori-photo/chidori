@@ -100,6 +100,14 @@ public struct KeywordPath: Hashable, Sendable {
         self.rest = rest
     }
 
+    /// Separates the part that the user is typing, which is the last one of the list,
+    /// from everything before it.
+    public static func splittingLastPart(of typed: String) -> (before: String, last: String) {
+        let scalars = typed.precomposedStringWithCanonicalMapping.unicodeScalars
+        let start = scalars.lastIndex { $0 == "," || $0 == ";" }.map(scalars.index(after:)) ?? scalars.startIndex
+        return (String(scalars[..<start]), String(scalars[start...]))
+    }
+
     /// Reads typed text such as `Italy > Rome, Family`.
     ///
     /// Empty parts of the list are skipped. A name missing next to a `>` throws, so

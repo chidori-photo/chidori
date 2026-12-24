@@ -6,7 +6,7 @@ import ChidoriServices
 @testable import ChidoriApp
 
 @MainActor
-private extension ShuffledBrowser {
+extension ShuffledBrowser {
     /// Labels some photos of the view behind the window's back, and shows that.
     func label(_ positions: [Int], _ label: ChidoriDomain.Label = .red) async throws {
         let writer = try #require(store.base as? any CatalogWriter)

@@ -30,15 +30,17 @@ final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
     func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> [Int64: Int] {
         let (fails, gate) = lock.withLock {
             defer { self.gate = nil }
-            reads += 1
             return (self.fails, self.gate)
         }
         if fails {
+            lock.withLock { reads += 1 }
             gate?.blockUntilOpen()
             throw CatalogError.storageFailure
         }
         // A slow read has what was in the catalog when it started.
         let counts = try base.counts(ofSelection: itemIDs)
+        // Not before, so that a test can change the catalog once this read is over.
+        lock.withLock { reads += 1 }
         gate?.blockUntilOpen()
         return counts
     }
@@ -87,7 +89,7 @@ extension AppModel {
     func addKeywords(_ typed: String) async {
         keywordEntry.text = typed
         takeKeywordText()
-        await keywordChange?.value
+        await newestChange?.value
     }
 }
 

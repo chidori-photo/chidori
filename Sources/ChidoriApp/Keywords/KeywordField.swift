@@ -1,10 +1,238 @@
 import SwiftUI
+import ChidoriDomain
+
+/// The field for adding keywords, with what it offers and asks below it.
+struct KeywordField: View {
+    let model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            KeywordTextField(
+                text: model.keywordEntry.text,
+                label: KeywordText.fieldName,
+                help: KeywordText.fieldHelp,
+                focus: model.keywordField,
+                onChange: { model.typeKeywords($0) },
+                onMove: { model.moveInKeywordOptions(forward: $0) },
+                onReturn: {
+                    model.takeKeywordText()
+                    model.keywordField.show(model.keywordEntry.text)
+                },
+                onEscape: { escape() }
+            )
+            if let problem = model.keywordEntry.problem {
+                // Not a `Label`, whose symbol is too pale in the list of a sidebar.
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .accessibilityHidden(true)
+                    Text(problem)
+                }
+                .font(.callout)
+            }
+            if let questions = model.keywordQuestions {
+                KeywordQuestionList(questions: questions, highlighted: model.keywordEntry.highlighted) {
+                    model.pickKeyword($0, for: $1)
+                    model.keywordField.takeKeyboard()
+                } onCancel: {
+                    model.keywordEntry.questions = nil
+                    model.keywordField.takeKeyboard()
+                }
+            } else if let suggestions = model.keywordSuggestions {
+                if !suggestions.new.isEmpty {
+                    NewKeywords(options: suggestions.new)
+                }
+                KeywordOptionList(options: suggestions.options, highlighted: model.keywordEntry.highlighted) {
+                    model.addKeywordText(taking: $0)
+                    model.keywordField.takeKeyboard()
+                }
+                if suggestions.hiddenCount > 0 {
+                    Text(KeywordText.hidden(suggestions.hiddenCount))
+                        .font(.callout)
+                        .monospacedDigit()
+                }
+            }
+        }
+        .lineLimit(nil)
+    }
+
+    /// Goes back one step: from the question to the text, and from there to the photos.
+    private func escape() {
+        if model.keywordQuestions != nil {
+            model.keywordEntry.questions = nil
+        } else {
+            model.keywordEntry.showsSuggestions = false
+            model.panels?.focusPhotos()
+        }
+    }
+}
+
+/// The name of a keyword after those it is in, as in `Italy > Rome`. Its own name stands
+/// out by its weight.
+struct KeywordPathView: View {
+    let names: [String]
+
+    var body: some View {
+        let parents = names.dropLast().map { "\($0) > " }.joined()
+        Text("\(Text(verbatim: parents))\(Text(verbatim: names.last ?? "").fontWeight(.semibold))")
+            // Wraps, so that a deep path can be read. A sidebar's list would allow one line.
+            .lineLimit(nil)
+    }
+}
+
+/// Keywords to choose from, with the mouse or with the arrow keys of a field above.
+struct KeywordOptionList: View {
+    let options: [KeywordOption]
+    /// The one that Return takes.
+    let highlighted: KeywordOption?
+    let onChoose: (KeywordOption) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(options) { option in
+                Button {
+                    onChoose(option)
+                } label: {
+                    row(option, isHighlighted: option == highlighted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(KeywordText.spoken(option))
+                .accessibilityAddTraits(option == highlighted ? .isSelected : [])
+            }
+        }
+    }
+
+    private func row(_ option: KeywordOption, isHighlighted: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if option.isNew {
+                NewKeywordMark()
+            }
+            KeywordPathView(names: option.names)
+            Spacer(minLength: 0)
+            if isHighlighted {
+                // Not only the color shows which one it is.
+                Image(systemName: "return")
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .foregroundStyle(isHighlighted ? Color(nsColor: .alternateSelectedControlTextColor) : .primary)
+        .background(
+            isHighlighted ? Color(nsColor: .selectedContentBackgroundColor) : .clear,
+            in: .rect(cornerRadius: 4)
+        )
+        .contentShape(.rect)
+    }
+}
+
+/// Stands before a keyword that doesn't exist yet.
+private struct NewKeywordMark: View {
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "plus")
+            Text("New:")
+        }
+        .fixedSize()
+    }
+}
+
+/// What Return would create.
+private struct NewKeywords: View {
+    let options: [KeywordOption]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(options) { option in
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    NewKeywordMark()
+                    KeywordPathView(names: option.names)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(KeywordText.spoken(option))
+            }
+        }
+        .padding(.horizontal, 6)
+    }
+}
+
+/// All names that exist in several places, each with its places to pick from.
+private struct KeywordQuestionList: View {
+    let questions: KeywordQuestions
+    let highlighted: KeywordOption?
+    let onPick: (KeywordOption, Int) -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        ForEach(questions.questions) { question in
+            VStack(alignment: .leading, spacing: 3) {
+                Text(KeywordText.question(question.typed))
+                    .font(.callout)
+                if let picked = question.picked {
+                    Label(picked.path, systemImage: "checkmark")
+                        .padding(.horizontal, 6)
+                        .accessibilityLabel("Picked \(picked.path)")
+                } else {
+                    KeywordOptionList(
+                        options: question.options,
+                        highlighted: question.id == questions.current?.id ? highlighted : nil
+                    ) { onPick($0, question.id) }
+                }
+            }
+        }
+        Button("Cancel", action: onCancel)
+            .controlSize(.small)
+            .accessibilityLabel("Cancel Picking Keywords")
+    }
+}
 
 /// The menu bar's items for keywords, as a view so that tests can make a menu of it.
 struct KeywordMenuItems: View {
     let model: AppModel
 
     var body: some View {
-        EmptyView()
+        Button("Add Keywords…") {
+            SelectionMenuItems.unlessElsewhere(than: model.panels?.window) { model.goToKeywordField() }
+        }
+        .keyboardShortcut("k", modifiers: .command)
+        .disabled(!model.hasLibrary)
     }
 }
+
+extension View {
+    /// Asks before keywords go to many photos.
+    func confirmsKeywords(model: AppModel) -> some View {
+        confirmationDialog(
+            model.keywordsToConfirm?.title ?? "",
+            isPresented: Binding(
+                get: { model.keywordsToConfirm != nil },
+                set: { if !$0 { model.keywordsToConfirm = nil } }
+            ),
+            presenting: model.keywordsToConfirm
+        ) { keywords in
+            Button(keywords.names.count == 1 ? "Add Keyword" : "Add Keywords") {
+                model.confirmKeywords(keywords)
+            }
+        } message: { _ in
+            Text("They keep the keywords they have now.")
+        }
+    }
+}
+
+#if DEBUG
+#Preview("Suggestions") {
+    let model = PreviewFixtures.makeModel()
+    model.showsRightPanel = true
+    model.keywordTree = try? model.environment?.photoKeywords.all()
+    model.keywordEntry.text = "Lisbon, m"
+    _ = model.moveInKeywordOptions(forward: true)
+    return RightPanel(model: model)
+        .frame(width: 240, height: 400)
+}
+
+#Preview("A problem") {
+    let model = PreviewFixtures.makeModel()
+    model.keywordEntry.text = "Italy >"
+    model.addKeywordText()
+    return RightPanel(model: model)
+        .frame(width: 240, height: 400)
+}
+#endif

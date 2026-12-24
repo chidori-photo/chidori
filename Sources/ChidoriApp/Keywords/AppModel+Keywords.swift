@@ -7,7 +7,9 @@ struct SelectionKeywords: Equatable, Sendable {
     struct Entry: Identifiable, Equatable, Sendable {
         /// The keyword's ID.
         let id: Int64
-        /// With the keywords it is in, as in `Italy > Rome`.
+        /// Its name after those of the keywords it is in.
+        let names: [String]
+        /// The same as `Italy > Rome`.
         let path: String
         /// How many of the photos have it.
         let count: Int
@@ -21,7 +23,8 @@ struct SelectionKeywords: Equatable, Sendable {
     init(itemIDs: Set<Int64>, counts: [Int64: Int], tree: KeywordTree) {
         self.itemIDs = itemIDs
         entries = counts.map { id, count in
-            Entry(id: id, path: tree.path(of: id).map(\.name.text).joined(separator: " > "), count: count)
+            let names = tree.path(of: id).map(\.name.text)
+            return Entry(id: id, names: names, path: names.joined(separator: " > "), count: count)
         }
         // `localizedStandardCompare` sorts names as Finder does.
         .sorted {
@@ -36,16 +39,72 @@ struct SelectionKeywords: Equatable, Sendable {
     }
 }
 
+/// What one read for the panel returns.
+struct KeywordRead: Sendable {
+    let shown: SelectionKeywords
+    /// All keywords, for the suggestions. Nil if they couldn't be read.
+    let tree: KeywordTree?
+}
+
 /// What the panel says.
 enum KeywordText {
     static let nothingSelected = "No photo selected"
     static let noKeywords = "No keywords"
     static let notRead = "Couldn't read the keywords."
     static let selectFirst = "Select a photo or video first."
-    static let tooMany = "Too many photos and videos are selected to show or change their keywords."
+    static let fieldName = "Add Keywords"
+    static let fieldHelp = "Separate keywords with commas. Italy > Rome puts Rome inside Italy."
+    static let tooMany = "Too many photos and videos are selected to show or change their keywords. Select at most \(AppModel.labelLimit.formatted())."
 
-    static func question(_ typed: String) -> String { "" }
-    static func spoken(_ option: KeywordOption) -> String { "" }
+    static func photos(_ count: Int) -> String {
+        count == 1 ? "1 photo or video" : "\(count.formatted()) photos and videos"
+    }
+
+    static func quoted(_ names: [String]) -> String {
+        names.map { "“\($0)”" }.formatted(.list(type: .and))
+    }
+
+    /// The name of a single keyword, or how many there are.
+    static func list(_ names: [String]) -> String {
+        names.count == 1 ? "“\(names[0])”" : "\(names.count.formatted()) keywords"
+    }
+
+    static func question(_ typed: String) -> String {
+        "“\(typed)” exists in several places. Pick one."
+    }
+
+    static func hidden(_ count: Int) -> String {
+        "\(count.formatted()) more. Type more letters to find them."
+    }
+
+    /// What VoiceOver says about the suggestions while the user types.
+    static func count(_ suggestions: KeywordSuggestions) -> String {
+        let count = suggestions.options.count + suggestions.hiddenCount
+        return (count == 1 ? "1 suggestion" : "\(count.formatted()) suggestions")
+            + (suggestions.new.isEmpty ? "" : ", new keyword")
+    }
+
+    /// What VoiceOver reads for a keyword to choose.
+    static func spoken(_ option: KeywordOption) -> String {
+        option.isNew ? "New keyword \(option.path)" : option.path
+    }
+
+    /// Why typed text can't be added.
+    static func problem(_ error: KeywordTextError?) -> String {
+        switch error {
+        case .incompletePath, .emptyName: "A name is missing next to “>”."
+        case .forbiddenCharacter(let character): "A keyword can't contain “\(character)”."
+        case nil: "This can't be a keyword."
+        }
+    }
+
+    /// What VoiceOver says after adding keywords.
+    static func added(_ names: [String], change: KeywordChange, to count: Int) -> String {
+        guard !change.photos.isEmpty else {
+            return count == 1 ? "Already has \(list(names))" : "All of them already have \(list(names))"
+        }
+        return "Added \(list(names)) to \(photos(change.photos.count))"
+    }
 
     /// Beside a keyword, or nil for a single photo.
     static func share(_ count: Int, of total: Int) -> String? {
@@ -86,19 +145,21 @@ extension AppModel {
     /// Otherwise going through photos quickly would keep the catalog busy.
     func readKeywords(of itemIDs: Set<Int64>) async {
         _ = await keywordRead?.value
-        guard !Task.isCancelled, itemIDs == itemsForKeywords, !itemIDs.isEmpty,
+        guard !Task.isCancelled, itemIDs == itemsForKeywords,
               let keywords = environment?.photoKeywords else {
             return
         }
+        // So many can't get a keyword, and reading them would hold up the next selection.
+        let counted = itemIDs.count <= Self.labelLimit ? itemIDs : []
         let read = Task.detached(priority: .userInitiated) {
             do {
-                return SelectionKeywords(
-                    itemIDs: itemIDs,
-                    counts: try keywords.counts(ofSelection: itemIDs),
-                    tree: try keywords.all()
+                let counts = counted.isEmpty ? [:] : try keywords.counts(ofSelection: counted)
+                let tree = try keywords.all()
+                return KeywordRead(
+                    shown: SelectionKeywords(itemIDs: itemIDs, counts: counts, tree: tree), tree: tree
                 )
             } catch {
-                return SelectionKeywords(notReadFor: itemIDs)
+                return KeywordRead(shown: SelectionKeywords(notReadFor: itemIDs), tree: nil)
             }
         }
         keywordRead = read
@@ -107,16 +168,29 @@ extension AppModel {
 
     /// Shows what a read found. If the selection is another one by now, `shownKeywords`
     /// leaves it out.
-    func showKeywords(_ keywords: SelectionKeywords, from read: Task<SelectionKeywords, Never>) {
+    func showKeywords(_ result: KeywordRead, from read: Task<KeywordRead, Never>) {
         // A newer read has begun. What this one found may be from before a change.
         guard keywordRead == read else {
             return
         }
-        selectionKeywords = keywords
+        selectionKeywords = result.shown
+        if let tree = result.tree, tree != keywordTree {
+            keywordTree = tree
+        }
     }
 
     /// The title of its menu item.
     var rightPanelTitle: String { showsRightPanel ? "Hide Right Panel" : "Show Right Panel" }
+
+    /// Gives the keyboard to the field for adding keywords, and shows it if it is hidden.
+    func goToKeywordField() {
+        if !showsRightPanel {
+            toggleRightPanel()
+        }
+        expandsKeywording = true
+        keywordFieldRequest += 1
+        keywordField.takeKeyboard()
+    }
 
     func toggleRightPanel() {
         if showsRightPanel {

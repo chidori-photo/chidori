@@ -1,0 +1,191 @@
+import ChidoriDomain
+import ChidoriServices
+
+/// The details of selected photos that the window hasn't loaded, as they were when the
+/// photos were selected.
+///
+/// A keyword goes only to photos that are still as the user chose them (decision 0021,
+/// section 2). For photos that nobody scrolled to, as after ⌘A, the window knows only
+/// the IDs, and an ID can stand for another photo later. So the details are read as soon
+/// as a photo is selected. Read right before the change, they would always fit.
+///
+/// A color label does without this (`UnseenMediaItems`): it reads them right before.
+struct UnseenSelection: Sendable {
+    /// Reads details in the background. Once nobody can need them anymore, neither the
+    /// selection nor a change that waits, it stops.
+    fileprivate final class Read: Sendable {
+        private let task: Task<[Int64: MediaItem], Never>
+
+        init(_ task: Task<[Int64: MediaItem], Never>) { self.task = task }
+
+        deinit { task.cancel() }
+
+        var details: [Int64: MediaItem] {
+            get async { await task.value }
+        }
+    }
+
+    /// Photos that were selected at the same time. Each photo is in one batch at most.
+    fileprivate struct Batch: Sendable {
+        var ids: Set<Int64>
+        /// Holds the result too. So nothing has to be put together when it is done.
+        let read: Read
+    }
+
+    fileprivate private(set) var batches: [Batch] = []
+    private var ids: Set<Int64> = []
+
+    /// Forgets what isn't selected anymore. If it is selected again, it counts as it is
+    /// by then.
+    fileprivate mutating func keep(_ selected: Set<Int64>) {
+        guard !ids.isSubset(of: selected) else {
+            return
+        }
+        ids.formIntersection(selected)
+        for index in batches.indices {
+            batches[index].ids.formIntersection(selected)
+        }
+        batches.removeAll(where: \.ids.isEmpty)
+    }
+
+    fileprivate func contains(_ id: Int64) -> Bool { ids.contains(id) }
+
+    /// What was read of these photos before no longer counts.
+    fileprivate mutating func add(_ newIDs: Set<Int64>, _ read: Read) {
+        guard !newIDs.isEmpty else {
+            return
+        }
+        keep(ids.subtracting(newIDs))
+        ids.formUnion(newIDs)
+        batches.append(Batch(ids: newIDs, read: read))
+    }
+
+    fileprivate mutating func forget(_ oldIDs: Set<Int64>) {
+        keep(ids.subtracting(oldIDs))
+    }
+}
+
+/// The photos that a change of keywords goes to, as the user saw or selected them. Made
+/// the moment the user acts: whatever is selected afterwards gets no keyword.
+struct PhotosToKeyword: Sendable {
+    let itemIDs: Set<Int64>
+    private let seen: [MediaItem]
+    private let unseen: [UnseenSelection.Batch]
+
+    var count: Int { itemIDs.count }
+    var hasUnseen: Bool { !unseen.isEmpty }
+
+    fileprivate init(itemIDs: Set<Int64>, seen: [MediaItem], unseen: [UnseenSelection.Batch]) {
+        self.itemIDs = itemIDs
+        self.seen = seen
+        self.unseen = unseen
+    }
+
+    /// Their details, once those of the last ones are read. One that couldn't be found
+    /// when it was selected is missing, and then none of them may get a keyword.
+    @concurrent func items() async -> [MediaItem] {
+        var items = seen
+        for batch in unseen {
+            let details = await batch.read.details
+            items += batch.ids.compactMap { details[$0] }
+        }
+        return items
+    }
+}
+
+extension AppModel {
+    /// Reads the details of selected photos that aren't loaded and that it doesn't know
+    /// yet, in the background. `selection` calls this whenever it changes.
+    ///
+    /// Selecting photos that are in view reads nothing. Of a selection that grows, only
+    /// the new ones are read, and of more than `labelLimit` none, because those can't
+    /// get a keyword anyway.
+    func readUnseenSelectedItems() {
+        guard let environment, let contents = folderContents, selection.count <= Self.labelLimit else {
+            unseenSelection = UnseenSelection()
+            return
+        }
+        unseenSelection.keep(selection.itemIDs)
+        let missing = selection.itemIDs.filter {
+            contents.loadedItems[$0] == nil && !unseenSelection.contains($0)
+        }
+        guard !missing.isEmpty else {
+            return
+        }
+        unseenSelection.add(missing, readDetails(of: missing, in: contents, using: environment))
+    }
+
+    private func readDetails(
+        of itemIDs: Set<Int64>, in contents: OpenFolderContents, using environment: AppEnvironment
+    ) -> UnseenSelection.Read {
+        let store = environment.catalogStore
+        let (folder, population) = (contents.folder, contents.snapshot.population)
+        return UnseenSelection.Read(Task.detached(priority: .userInitiated) {
+            let ids = Array(itemIDs)
+            var details: [Int64: MediaItem] = [:]
+            details.reserveCapacity(ids.count)
+            // In parts, because a read that has started can't be interrupted.
+            for start in stride(from: 0, to: ids.count, by: 2_000) where !Task.isCancelled {
+                let items = try? store.mediaItems(ids: Array(ids[start..<min(start + 2_000, ids.count)]))
+                // One that has just left the view isn't one that the user could mean.
+                for item in items ?? [] where population.includes(item, openFolder: folder) {
+                    details[item.id] = item
+                }
+            }
+            return details
+        })
+    }
+
+    /// The photos that a change is for if the user makes it now.
+    var photosToKeyword: PhotosToKeyword {
+        let itemIDs = itemsForKeywords
+        // What was read when a photo was selected counts, even if it is loaded by now.
+        let unseen = unseenSelection.batches.compactMap { batch in
+            let ids = batch.ids.intersection(itemIDs)
+            return ids.isEmpty ? nil : UnseenSelection.Batch(ids: ids, read: batch.read)
+        }
+        let seen = itemIDs.compactMap { unseenSelection.contains($0) ? nil : folderContents?.loadedItems[$0] }
+        return PhotosToKeyword(itemIDs: itemIDs, seen: seen, unseen: unseen)
+    }
+
+    /// Reads the photos again after a change to them was refused, and shows them. Those
+    /// that stand for another photo now are deselected, and also those of which nobody
+    /// knows what they were. From then on, the others count as they are.
+    ///
+    /// - Parameter known: What they were when the user chose them, as far as it is known.
+    func readRefusedItems(
+        _ refused: PhotosToKeyword, known: [MediaItem], using environment: AppEnvironment
+    ) async {
+        let before = Dictionary(uniqueKeysWithValues: known.map { ($0.id, $0) })
+        // Until they are compared, `unseenSelection` keeps the details from before. So a
+        // change that the user makes meanwhile is refused as well.
+        await loadLibrary(using: environment, refreshing: .everything)
+        await readSelectedItems(using: environment)
+        // Until then, the next change stays off.
+        await waitForAnswer(to: filtering.request)
+        guard let contents = folderContents else {
+            return
+        }
+        // What is compared here is what counts afterwards.
+        let shown = refused.itemIDs.compactMap { contents.loadedItems[$0] }
+        let unseen = refused.itemIDs.intersection(selection.itemIDs).subtracting(shown.map(\.id))
+        let read = readDetails(of: unseen, in: contents, using: environment)
+        let details = await read.details
+        let gone = await Task.detached(priority: .userInitiated) {
+            var gone = refused.itemIDs.subtracting(before.keys)
+            for item in shown + Array(details.values) {
+                if let old = before[item.id], item.isAnotherPhoto(than: old) {
+                    gone.insert(item.id)
+                }
+            }
+            return gone
+        }.value
+        // One that couldn't be read stays as it was, so the next change is refused too.
+        unseenSelection.forget(Set(shown.map(\.id)))
+        unseenSelection.add(Set(details.keys).intersection(selection.itemIDs), read)
+        if !gone.isDisjoint(with: selection.itemIDs) {
+            // In one step: each change of the selection goes through all of it.
+            changeSelection { $0.remove(gone, in: $1) }
+        }
+    }
+}
