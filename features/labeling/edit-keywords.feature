@@ -95,3 +95,68 @@ Feature: Renaming and deleting keywords
     When deleting a keyword fails halfway
     Then all keywords and photos are as they were
     And there is nothing to undo
+
+  @ui
+  Scenario: Renaming a keyword in the Keyword List
+    Given Rome in Italy, which a photo has
+    When I choose Rename Keyword in the context menu of Rome
+    Then I can type in a field with its name in the list
+    When I type "Roma" and press Return
+    Then the list, the photo and the recent keywords show Roma
+    And the keyboard is back where it was
+
+  @ui
+  Scenario: Renaming a keyword without the mouse
+    When I press Shift-Command-K
+    Then the panel appears, and I can type in the field above the Keyword List
+    When I go to Rome with the arrow keys and press Shift-Command-K again
+    Then I can type in a field with its name
+    When I press Escape
+    Then nothing has changed, and Rome is highlighted again
+
+  @ui
+  Scenario: Renaming a keyword far down the list
+    Given 300 keywords, and I went to one far down with the arrow keys
+    When I press Shift-Command-K, and then Return or Escape
+    Then the keyword is highlighted, in view, and named by VoiceOver
+    And the arrow keys go on from there
+    But once I click on a photo, no keyword is highlighted
+
+  @ui
+  Scenario: Return in an unchanged name
+    When I press Return without changing the name
+    Then I no longer edit it, and nothing is announced
+
+  @ui
+  Scenario: Going on before a keyword is renamed
+    Given an earlier change is still running
+    When I press Return in the name of a keyword, and then type in another field
+    Then the keyboard stays in that field once the keyword is renamed
+
+  @ui
+  Scenario Outline: A refused name stays in the field
+    Given the keywords Rome and Pisa in Italy
+    When I rename Pisa to <name>
+    Then nothing changes, and I read <reason> below the field
+    And the text is still there, also after I clicked on a photo
+    And the reason is gone once I type on
+
+    Examples:
+      | name        | reason                                                   |
+      | ROME        | that another keyword in Italy has this name              |
+      | Rome, Pisa  | that a keyword can't contain a comma                     |
+      | only spaces | that a keyword needs a name                              |
+
+  @ui
+  Scenario: A new name reaches everything that uses the keyword
+    Given I filter by Rome, and it is the keyword for Shift-K
+    When I rename it to Roma
+    Then the filter, the panel and the menu say Roma, and the same photos are in view
+
+  @ui
+  Scenario: Undoing a new name in the window
+    Given I renamed Rome to Roma
+    Then the Edit menu has Undo Rename Keyword
+    When I undo that
+    Then the list shows Rome
+    But if another keyword in Italy is called Rome by now, it stays Roma, and I read why
