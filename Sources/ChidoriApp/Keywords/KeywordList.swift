@@ -110,7 +110,6 @@ final class KeywordListState {
                     // as long as to replace them all. The panel scrolls to the field anyway.
                     generation += 1
                     oldestGeneration = generation
-                    keptRow = nil
                     updateRows()
                 }
             }
@@ -130,7 +129,13 @@ final class KeywordListState {
     var isAsking: Bool { waitingQuestionCount > 0 || deletion != nil }
     /// The keyword whose name is being edited in its row. It stays until the user presses
     /// Return or Escape, also while something else has the keyboard.
-    var renamedID: Int64?
+    var renamedID: Int64? {
+        didSet {
+            if renamedID != oldValue {
+                showWaitingTree()
+            }
+        }
+    }
     /// What the user typed as its name.
     var newName = "" {
         didSet {
@@ -151,11 +156,11 @@ final class KeywordListState {
     @ObservationIgnored private var oldestGeneration = 0
     /// Of the keywords that moved. Those inside them moved too, and have at least the same.
     @ObservationIgnored private var generations: [Int64: Int] = [:]
-    /// The row whose name was being typed when a keyword around it moved. It stays the same.
-    @ObservationIgnored private var keptRow: KeywordListRow.ID?
     @ObservationIgnored private var openIDs: Set<Int64> = []
     /// Nil until the keywords have been read.
     private(set) var tree: KeywordTree?
+    /// Newer keywords than `tree`, while they can't be shown. See `show`.
+    @ObservationIgnored private var waitingTree: KeywordTree?
     /// The keywords directly inside each one, or at the top, in the order of Finder.
     @ObservationIgnored private var children: [Int64?: [Keyword]] = [:]
 
@@ -169,31 +174,57 @@ final class KeywordListState {
             .compactMap { $0 }.joined(separator: ", ")
     }
 
+    /// Shows these keywords. A keyword that moved gets a new row, so that SwiftUI never moves
+    /// one. AppKit takes the view of a row that moved while it was out of view away a moment
+    /// later. If the row is in view by then, it stays empty.
+    ///
+    /// A new row loses the keyboard. If a name is being typed and a keyword around it moved,
+    /// the list stays as it is until the user is done with the name.
     func show(_ tree: KeywordTree?) {
+        show(tree, whileTyping: nameField.hasKeyboard)
+    }
+
+    /// Call it once no name is being typed anymore.
+    func showWaitingTree() {
+        if let waitingTree {
+            show(waitingTree, whileTyping: false)
+        }
+    }
+
+    private func show(_ tree: KeywordTree?, whileTyping isTyping: Bool) {
+        waitingTree = nil
         guard tree != self.tree else {
             return
         }
-        let (oldTree, oldChildren) = (self.tree, children)
-        self.tree = tree
-        children = Dictionary(grouping: tree?.keywords ?? [], by: \.parentID).mapValues { siblings in
+        let newChildren = Dictionary(grouping: tree?.keywords ?? [], by: \.parentID).mapValues { siblings in
             siblings.sorted { $0.name.text.localizedStandardCompare($1.name.text) == .orderedAscending }
         }
-        if let oldTree, let tree {
-            replaceMovedRows(from: oldTree, oldChildren, to: tree)
+        if let old = self.tree, let tree {
+            let moved = Self.movedKeywords(from: old, children, to: tree, newChildren)
+            if isTyping, let renamedID, !moved.contains(renamedID),
+               tree.path(of: renamedID).contains(where: { moved.contains($0.id) }) {
+                waitingTree = tree
+                return
+            }
+            if !moved.isEmpty {
+                generation += 1
+                for id in moved {
+                    generations[id] = generation
+                }
+            }
         }
+        self.tree = tree
+        children = newChildren
         updateRows()
     }
 
-    /// Makes the rows of keywords that moved new ones, so that SwiftUI never moves a row.
-    /// AppKit takes the view of a row that moved while it was out of view away a moment later.
-    /// If the panel has scrolled to its new place by then, an empty row stays.
-    ///
-    /// The other rows stay the same, because a new one loses the keyboard. That includes the one
-    /// in which a name is being typed, unless its own keyword moved.
-    private func replaceMovedRows(
-        from old: KeywordTree, _ oldChildren: [Int64?: [Keyword]], to new: KeywordTree
-    ) {
-        let moved = new.keywords.filter { keyword in
+    /// The keywords in another place among the others, or in another keyword. Those inside them
+    /// are left out.
+    private static func movedKeywords(
+        from old: KeywordTree, _ oldChildren: [Int64?: [Keyword]],
+        to new: KeywordTree, _ newChildren: [Int64?: [Keyword]]
+    ) -> Set<Int64> {
+        Set(new.keywords.filter { keyword in
             guard let before = old.keyword(id: keyword.id), before != keyword else {
                 return false
             }
@@ -205,16 +236,8 @@ final class KeywordListState {
                 (children[keyword.parentID] ?? []).prefix { $0.id != keyword.id }.map(\.id)
                     .filter { other.keyword(id: $0)?.parentID == keyword.parentID }
             }
-            return previous(in: oldChildren, alsoIn: new) != previous(in: children, alsoIn: old)
-        }
-        guard !moved.isEmpty else {
-            return
-        }
-        keptRow = moved.contains { $0.id == renamedID } ? nil : rows.first { $0.keywordID == renamedID }?.id
-        generation += 1
-        for keyword in moved {
-            generations[keyword.id] = generation
-        }
+            return previous(in: oldChildren, alsoIn: new) != previous(in: newChildren, alsoIn: old)
+        }.map(\.id))
     }
 
     func setOpen(_ isOpen: Bool, _ keywordID: Int64) {
@@ -240,10 +263,8 @@ final class KeywordListState {
                 let path = depth == 0 ? name : "\(path) > \(name)"
                 let isOpen = openIDs.contains(keyword.id)
                 let generation = max(generation, generations[keyword.id] ?? 0)
-                let id = keptRow.flatMap { $0.keywordID == keyword.id ? $0 : nil }
-                    ?? .init(keywordID: keyword.id, generation: generation)
                 rows.append(KeywordListRow(
-                    id: id, name: name, path: path, depth: depth,
+                    id: .init(keywordID: keyword.id, generation: generation), name: name, path: path, depth: depth,
                     isOpen: shown != nil || children[keyword.id] == nil ? nil : isOpen
                 ))
                 if shown != nil || isOpen {
