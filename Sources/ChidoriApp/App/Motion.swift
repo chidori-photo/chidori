@@ -5,7 +5,8 @@ import SwiftUI
 /// The rules are in DESIGN.md, under "Motion grammar".
 ///
 /// AppKit takes `timingFunction`, SwiftUI `.timingCurve(Motion.easing, duration:)`. Whoever
-/// moves something asks `isReduced` first.
+/// animates something asks `isReduced` first. A SwiftUI view that only shows something else
+/// with Reduce Motion can read `accessibilityReduceMotion` from its environment.
 @MainActor
 enum Motion {
     /// Between the whole photo and 100% in Loupe view, in seconds.
