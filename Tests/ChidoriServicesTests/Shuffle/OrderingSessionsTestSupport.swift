@@ -71,17 +71,24 @@ final class LockedList<Element: Sendable>: @unchecked Sendable {
 
 /// A library with the folders Trip, Trip/Day and Other, and its ordering
 /// sessions. New seeds are 1,000, 1,001 and so on.
+///
+/// Making another one with the same catalog and the `savedSeed` is like a restart.
 struct ShuffledLibrary {
     let catalog: CatalogDatabase
     let sessions: OrderingSessions
     let gated: GatedShuffleCatalog
-    let writer: RecordingWriter
+    private let savedSeeds = LockedList<ShuffleSeed>()
     let trip: Folder
     let day: Folder
     let other: Folder
 
-    /// - Parameter isGated: Whether reads wait for `gated.gate`.
-    init(_ catalog: CatalogDatabase? = nil, isGated: Bool = false) throws {
+    /// - Parameters:
+    ///   - seed: The one that was saved before.
+    ///   - isGated: Whether reads wait for `gated.gate`.
+    init(
+        _ catalog: CatalogDatabase? = nil, seed: ShuffleSeed = ShuffleSeed(rawValue: 500),
+        isGated: Bool = false
+    ) throws {
         let catalog = try catalog ?? CatalogDatabase(path: ":memory:")
         self.catalog = catalog
         let root = try catalog.rootFolder() ?? catalog.addRootFolder(AddRootFolderCommand(
@@ -96,13 +103,19 @@ struct ShuffledLibrary {
         day = try folder("Library/Trip/Day", in: trip.id)
         other = try folder("Library/Other", in: root.id)
         gated = GatedShuffleCatalog(base: catalog)
-        writer = RecordingWriter(base: catalog)
         let seeds = LockedList<Void>()
-        sessions = OrderingSessions(catalog: isGated ? gated : catalog, writer: writer) {
+        savedSeeds.append(seed)
+        sessions = OrderingSessions(
+            catalog: isGated ? gated : catalog, seed: seed,
+            saveSeed: { [savedSeeds] in savedSeeds.append($0) }
+        ) {
             seeds.append(())
             return ShuffleSeed(rawValue: UInt64(999 + seeds.values.count))
         }
     }
+
+    /// The seed that a restart would find.
+    var savedSeed: ShuffleSeed { savedSeeds.values.last! }
 
     var own: Population { Population(folderID: trip.id) }
     var whole: Population { Population(folderID: trip.id, includesSubfolders: true) }
@@ -171,8 +184,8 @@ struct ShuffledLibrary {
     func freshOrder(
         _ population: Population, _ configuration: ShuffleConfiguration
     ) async throws -> [Int64] {
-        let sessions = OrderingSessions(catalog: catalog, writer: catalog) { ShuffleSeed(rawValue: 0) }
-        return try await sessions.start(population, configuration: configuration).itemIDs
+        try await ShuffledLibrary(catalog, seed: savedSeed).sessions
+            .start(population, configuration: configuration).itemIDs
     }
 }
 

@@ -499,6 +499,7 @@ public final class AppModel {
         self.openEnvironment = openEnvironment ?? {
             try AppEnvironment.openDefault(
                 thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
+                shuffleSettingsStore: shuffleSettingsStore,
                 catalogBackupSettings: catalogBackupSettings
             )
         }

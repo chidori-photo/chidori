@@ -74,10 +74,17 @@ Feature: Shuffle settings and presets
 
     @ui
     Scenario: Asking for a new seed
-      Given I opened the shuffle settings of a folder
+      Given I opened the shuffle settings
       When I ask for a new seed
       Then I see another number, which I can copy
-      And the folder gets it only once I apply the settings
+      And photos are shuffled with it only once I apply the settings
+
+    @ui
+    Scenario: The seed counts for every folder
+      Given I applied a seed in the shuffle settings of one folder
+      When I open another folder in random order
+      Then its photos are shuffled with that seed
+      And the shuffle settings show the same number there
 
   Rule: Nothing changes until I apply it
 
@@ -86,7 +93,7 @@ Feature: Shuffle settings and presets
       Given I changed the shuffle settings
       When I apply them
       Then photos are shuffled that way, also after a restart
-      And the folder keeps its seed unless I changed that too
+      And the seed stays unless I changed that too
 
     @ui
     Scenario: Applying without a change
@@ -163,6 +170,14 @@ Feature: Shuffle settings and presets
       When I open chidori
       Then photos are shuffled without balancing
       And what was saved stays until I apply other settings
+
+    @ui
+    Scenario: There is no saved seed, or it can't be read
+      Given I open a version of chidori that finds no seed it can read
+      When I open a folder in random order
+      Then its photos are shuffled with a new random seed
+      And that seed is still the same after a restart
+      And my shuffle settings and presets are as before
 
     @ui
     Scenario: One preset can't be read

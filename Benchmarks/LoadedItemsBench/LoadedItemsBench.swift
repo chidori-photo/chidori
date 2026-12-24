@@ -357,9 +357,8 @@ struct Bench {
     func measureRandomOrder() throws {
         for showsWindow in [false, true] {
             let photos = MadeUpFolder(count: count)
-            guard let writer = environment.catalogStore as? any CatalogWriter else { return }
             var environment = environment
-            environment.shuffle = ShuffleServices(catalog: photos, writer: writer)
+            environment.shuffle = ShuffleServices(catalog: photos, settings: .ephemeral())
             environment.getFolderContentsPage = GetFolderContentsPage(store: photos)
             let (model, window) = try Self.open(environment, librarySnapshot, limit: 5_000) {
                 try show(in: $0)

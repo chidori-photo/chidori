@@ -33,7 +33,6 @@ Feature: What VoiceOver says by itself
       Examples:
         | try                                         |
         | choose another sort order                   |
-        | open the shuffle settings                   |
         | index a folder while another one is indexed |
 
     @ui

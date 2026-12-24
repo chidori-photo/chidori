@@ -1,4 +1,5 @@
 import Foundation
+import ChidoriDomain
 
 /// Keeps the shuffle settings and presets in the app's settings as JSON, or in
 /// memory for previews and tests.
@@ -10,6 +11,7 @@ import Foundation
 struct ShuffleSettingsStore: Sendable {
     static let settingsKey = "shuffleSettings"
     static let presetsKey = "shufflePresets"
+    static let seedKey = "shuffleSeed"
 
     private let read: @Sendable (_ key: String) -> Any?
     private let write: @Sendable (_ key: String, _ value: Any) -> Void
@@ -29,7 +31,8 @@ struct ShuffleSettingsStore: Sendable {
 
     /// A store that forgets everything when the app quits.
     static func ephemeral(
-        settings: ShuffleSettings = .uniform, presets: ShufflePresets = ShufflePresets()
+        settings: ShuffleSettings = .uniform, presets: ShufflePresets = ShufflePresets(),
+        seed: ShuffleSeed? = nil
     ) -> Self {
         /// `@unchecked` because the compiler can't see that the lock protects `values`.
         final class Memory: @unchecked Sendable {
@@ -49,6 +52,7 @@ struct ShuffleSettingsStore: Sendable {
             read: { memory.value($0) }, write: { memory.set($1, for: $0) })
         store.save(settings)
         store.save(presets)
+        if let seed { store.save(seed) }
         return store
     }
 
@@ -87,6 +91,13 @@ struct ShuffleSettingsStore: Sendable {
     func save(_ presets: ShufflePresets) {
         write(Self.presetsKey, presets.named.compactMap(Self.json))
     }
+
+    /// A stub: every launch has another seed.
+    func seed(orSaving makeSeed: () -> ShuffleSeed) -> ShuffleSeed {
+        makeSeed()
+    }
+
+    func save(_ seed: ShuffleSeed) {}
 
     /// Never nil for settings and presets, because JSON can hold all their values.
     private static func json(_ value: some Encodable) -> Data? {

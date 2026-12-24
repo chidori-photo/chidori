@@ -119,7 +119,7 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
     let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
 
     do {
-        let release = try AppEnvironment.openDefault(build: .release, thumbnailCacheSettingsStore: .ephemeral(), fileManager: fileManager)
+        let release = try AppEnvironment.openDefault(build: .release, thumbnailCacheSettingsStore: .ephemeral(), shuffleSettingsStore: .ephemeral(), fileManager: fileManager)
         _ = try release.addRootFolder.execute(
             AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Library"))
         )
@@ -130,7 +130,7 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
         "Caches/Chidori/thumbnail-cache.sqlite",
     ])
 
-    let development = try AppEnvironment.openDefault(build: .development, thumbnailCacheSettingsStore: .ephemeral(), fileManager: fileManager)
+    let development = try AppEnvironment.openDefault(build: .development, thumbnailCacheSettingsStore: .ephemeral(), shuffleSettingsStore: .ephemeral(), fileManager: fileManager)
     #expect(try development.catalogStore.rootFolder() == nil)
     _ = try development.addRootFolder.execute(
         AddRootFolderCommand(volumeIdentity: identity, rootPath: try RelativePath("Samples"))
@@ -153,6 +153,7 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
 
     _ = try AppEnvironment.openDefault(
         thumbnailCacheSettingsStore: .ephemeral(),
+        shuffleSettingsStore: .ephemeral(),
         fileManager: TemporaryLibraryFileManager(library: library)
     )
 
@@ -181,14 +182,14 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
     let library = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: library) }
     let fileManager = TemporaryLibraryFileManager(library: library)
-    _ = try AppEnvironment.openDefault(build: .release, thumbnailCacheSettingsStore: .ephemeral(), fileManager: fileManager)
+    _ = try AppEnvironment.openDefault(build: .release, thumbnailCacheSettingsStore: .ephemeral(), shuffleSettingsStore: .ephemeral(), fileManager: fileManager)
     addUnknownMigration(
         toCatalogAt: try AppCatalogLocation.defaultDatabaseURL(build: .release, fileManager: fileManager)
     )
     let before = try files(below: library)
 
     let model = AppModel(
-        openEnvironment: { try AppEnvironment.openDefault(build: .release, thumbnailCacheSettingsStore: .ephemeral(), fileManager: fileManager) },
+        openEnvironment: { try AppEnvironment.openDefault(build: .release, thumbnailCacheSettingsStore: .ephemeral(), shuffleSettingsStore: .ephemeral(), fileManager: fileManager) },
         thumbnailCacheSettingsStore: .ephemeral(),
         sortPreferenceStore: .ephemeral()
     )

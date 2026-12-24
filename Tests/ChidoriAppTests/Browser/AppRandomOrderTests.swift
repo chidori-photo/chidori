@@ -37,22 +37,73 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
 }
 
 @MainActor
-@Test func settingsCountForEveryFolderAndTheSeedForOne() async throws {
+@Test func theSettingsAndTheSeedCountForEveryFolder() async throws {
     let browser = try await ShuffledBrowser()
     defer { browser.remove() }
-    await browser.model.applyShuffleSettings(ShuffleSettingsChange(settings: balanced, seed: .kept))
+    let model = browser.model
+    await model.applyShuffleSettings(ShuffleSettingsChange(settings: balanced, seed: .kept))
     let trip = browser.shown
     #expect(try trip == browser.freshOrder(of: browser.trip, balanced))
 
-    await browser.model.selectFolder(browser.other.id)
-    #expect(browser.model.folderContents?.snapshot.population.includesSubfolders == true)
+    await model.selectFolder(browser.other.id)
+    #expect(model.folderContents?.snapshot.population.includesSubfolders == true)
     let other = browser.shown
-    await browser.model.reshuffleCurrentFolder()
-    #expect(browser.shown != other)
-    #expect(Set(browser.shown) == Set(other))
+    #expect(try other == browser.freshOrder(of: browser.other, balanced))
+    #expect(browser.savedSeed == ShuffleSeed(rawValue: 500))
 
+    // One reshuffle changes the open folder at once, and the others when they open.
+    await model.reshuffleCurrentFolder()
+    let reshuffled = browser.shown
+    #expect(reshuffled != other)
+    #expect(Set(reshuffled) == Set(other))
+    #expect(browser.savedSeed == ShuffleSeed(rawValue: 1_000))
+    await model.selectFolder(browser.trip.id)
+    let reopened = browser.shown
+    #expect(reopened != trip)
+    #expect(Set(reopened) == Set(trip))
+    #expect(try reopened == browser.freshOrder(of: browser.trip, balanced))
+
+    try await browser.relaunch()
+    #expect(browser.shown == reopened)
+    await browser.model.selectFolder(browser.other.id)
+    #expect(browser.shown == reshuffled)
+
+    // The seed from before brings back both orders.
+    await browser.model.applyShuffleSettings(
+        ShuffleSettingsChange(settings: balanced, seed: .given(ShuffleSeed(rawValue: 500))))
+    #expect(browser.shown == other)
     await browser.model.selectFolder(browser.trip.id)
     #expect(browser.shown == trip)
+}
+
+/// As at the first launch with a version that has one seed.
+@Test func theFirstLaunchMakesASeedThatStays() async throws {
+    let directory = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = ShuffleSettingsStore.ephemeral()
+    func launch() throws -> AppEnvironment {
+        try makeTestEnvironment(
+            databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+            shuffleSettingsStore: store)
+    }
+    let seed = try await launch().shuffle.sessions.seed
+    #expect(try await launch().shuffle.sessions.seed == seed)
+}
+
+@MainActor
+@Test func aSeedAppliedWithoutAnOpenFolderCountsForTheNextOne() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let seed = ShuffleSeed(rawValue: 7)
+    // The folder can leave the library while the settings are open.
+    browser.model.selectedFolderID = nil
+    browser.model.setFolderContents(nil)
+
+    await browser.model.applyShuffleSettings(
+        ShuffleSettingsChange(settings: balanced, seed: .given(seed)))
+    #expect(browser.savedSeed == seed)
+    await browser.model.selectFolder(browser.other.id)
+    #expect(try browser.shown == browser.freshOrder(of: browser.other, balanced))
 }
 
 @MainActor
@@ -69,7 +120,7 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
     #expect(browser.sortStore.load() == .random)
     #expect(browser.model.shuffleSettings == balanced)
     #expect(browser.settingsStore.loadSettings() == balanced)
-    #expect(try browser.environment.shuffle.seed(ofFolder: browser.trip.id) == seed)
+    #expect(browser.savedSeed == seed)
     #expect(try browser.shown == browser.freshOrder(of: browser.trip, balanced))
 }
 
@@ -107,21 +158,22 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
 }
 
 @MainActor
-@Test func theSettingsFormStartsWithTheSeedOfTheOpenFolder() async throws {
+@Test func theSettingsFormStartsWithTheSameSeedInEveryFolder() async throws {
     let browser = try await ShuffledBrowser(order: .filename, settings: balanced)
     defer { browser.remove() }
-    let derived = try #require(await browser.model.makeShuffleSettingsDraft())
-    #expect(derived.settings == balanced)
-    #expect(derived.seed == ShuffleSeed(derivedFromFolder: browser.trip.id))
+    let first = try #require(await browser.model.makeShuffleSettingsDraft())
+    #expect(first.settings == balanced)
+    #expect(first.seed == ShuffleSeed(rawValue: 500))
 
     await browser.model.reshuffleCurrentFolder()
     let shown = try #require(await browser.model.makeShuffleSettingsDraft())
     #expect(shown.seed == ShuffleSeed(rawValue: 1_000))
     #expect(!shown.hasChanges)
 
+    await browser.model.selectFolder(browser.other.id)
+    #expect(await browser.model.makeShuffleSettingsDraft()?.seed == ShuffleSeed(rawValue: 1_000))
     await browser.model.setFolderSortOrder(.filename)
-    let stored = try #require(await browser.model.makeShuffleSettingsDraft())
-    #expect(stored.seed == ShuffleSeed(rawValue: 1_000))
+    #expect(await browser.model.makeShuffleSettingsDraft()?.seed == ShuffleSeed(rawValue: 1_000))
 }
 
 @MainActor
@@ -571,7 +623,9 @@ private func startHeld(
     let browser = try await ShuffledBrowser()
     defer { browser.remove() }
     let before = browser.shown
-    let seed = try browser.environment.shuffle.seed(ofFolder: browser.trip.id)
+    await browser.model.selectFolder(browser.other.id)
+    let other = browser.shown
+    await browser.model.selectFolder(browser.trip.id)
     let changes: [@MainActor (AppModel) async -> Void] = [
         { await $0.reshuffleCurrentFolder() },
         { await $0.applyShuffleSettings(
@@ -585,10 +639,12 @@ private func startHeld(
         #expect(browser.shown == before)
         #expect(browser.model.shuffleSettings == .uniform)
         #expect(browser.model.sortError == nil)
-        #expect(try browser.environment.shuffle.seed(ofFolder: browser.trip.id) == seed)
+        #expect(browser.savedSeed == ShuffleSeed(rawValue: 500))
     }
     try await browser.relaunch()
     #expect(browser.shown == before)
+    await browser.model.selectFolder(browser.other.id)
+    #expect(browser.shown == other)
 }
 
 // It shows the whole window, whose announcements other tests would get.
@@ -753,13 +809,14 @@ extension WindowTests {
     defer { browser.remove() }
     let model = browser.model
 
-    // Another folder
+    // Another folder, which takes over the new seed
     let first = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
     let second = Task { await model.selectFolder(browser.other.id) }
     await first.value
     browser.catalog.release()
     await second.value
     #expect(model.folderContents?.folder.id == browser.other.id)
+    #expect(browser.savedSeed == ShuffleSeed(rawValue: 1_000))
     #expect(try browser.shown == browser.freshOrder(of: browser.other, .uniform))
 
     // Other settings, which take over the new seed
@@ -772,7 +829,7 @@ extension WindowTests {
     browser.catalog.release()
     await settings.value
     #expect(model.shuffleSettings == balanced)
-    #expect(try browser.environment.shuffle.seed(ofFolder: browser.other.id).rawValue >= 1_000)
+    #expect(browser.savedSeed == ShuffleSeed(rawValue: 1_001))
     #expect(try browser.shown == browser.freshOrder(of: browser.other, balanced))
 
     // Other settings, while only the first page of the order before is missing
@@ -791,12 +848,13 @@ extension WindowTests {
     #expect(model.shuffleSettings == .uniform)
     #expect(try browser.shown == browser.freshOrder(of: browser.other, .uniform))
 
-    // Another sort order
+    // Another sort order, which gives up the new seed
     let late = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
     await model.setFolderSortOrder(.captureDate)
     browser.catalog.release()
     await late.value
     #expect(model.folderSortOrder == .captureDate)
+    #expect(browser.savedSeed == ShuffleSeed(rawValue: 1_002))
     #expect(try browser.shown == browser.environment.catalogStore.mediaItemIDs(
         inFolder: browser.other.id, sortedBy: .captureDate))
 
@@ -814,7 +872,6 @@ extension WindowTests {
     let browser = try await ShuffledBrowser()
     defer { browser.remove() }
     let before = browser.shown
-    let seed = try browser.environment.shuffle.seed(ofFolder: browser.trip.id)
     let reshuffle = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
     browser.pages.setItemReadsFail(true)
     await browser.model.setFolderSortOrder(.captureDate)
@@ -823,7 +880,7 @@ extension WindowTests {
     #expect(browser.model.sortError == .failed)
     #expect(browser.model.folderSortOrder == .random)
     #expect(browser.shown == before)
-    #expect(try browser.environment.shuffle.seed(ofFolder: browser.trip.id) == seed)
+    #expect(browser.savedSeed == ShuffleSeed(rawValue: 500))
 }
 
 @MainActor
@@ -1219,6 +1276,12 @@ private func resultOnItsWay(
     #expect(model.sortError == .folderNotShuffled)
     #expect(model.selectedFolderID == browser.trip.id)
     #expect(browser.shown == before)
+
+    // A reshuffle that fails keeps the seed too.
+    await model.reshuffleCurrentFolder()
+    #expect(model.sortError == .notShuffled)
+    #expect(browser.shown == before)
+    #expect(browser.savedSeed == ShuffleSeed(rawValue: 500))
 
     browser.catalog.setOrderFailure(nil)
     await model.reshuffleCurrentFolder()

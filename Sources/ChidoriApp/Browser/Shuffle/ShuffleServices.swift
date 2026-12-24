@@ -15,12 +15,14 @@ struct ShuffleServices: Sendable {
 
     init(
         catalog: any ShuffleCatalog,
-        writer: any CatalogWriter,
+        settings: ShuffleSettingsStore,
         makeSeed: @escaping @Sendable () -> ShuffleSeed = {
             ShuffleSeed(rawValue: .random(in: 0 ... .max))
         }
     ) {
-        sessions = OrderingSessions(catalog: catalog, writer: writer, makeSeed: makeSeed)
+        sessions = OrderingSessions(
+            catalog: catalog, seed: settings.seed(orSaving: makeSeed), saveSeed: { settings.save($0) },
+            makeSeed: makeSeed)
         self.catalog = catalog
         self.makeSeed = makeSeed
     }

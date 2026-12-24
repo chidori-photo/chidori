@@ -58,7 +58,8 @@ private func makeTimedSessions(
 ) -> (timed: TimedCatalog, sessions: OrderingSessions) {
     let timed = TimedCatalog(base: library.catalog, sortDuration: .seconds(2))
     let sessions = OrderingSessions(
-        catalog: timed, writer: library.catalog, makeSeed: { ShuffleSeed(rawValue: 1) },
+        catalog: timed, seed: ShuffleSeed(rawValue: 1), saveSeed: { _ in },
+        makeSeed: { ShuffleSeed(rawValue: 1) },
         now: { timed.now })
     return (timed, sessions)
 }

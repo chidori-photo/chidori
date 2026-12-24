@@ -112,7 +112,9 @@ public actor OrderingSessions {
     }
 
     private let catalog: any ShuffleCatalog
-    private let writer: any CatalogWriter
+    /// The seed that every folder is shuffled with, unless a new one is asked for.
+    public private(set) var seed: ShuffleSeed
+    private let saveSeed: @Sendable (ShuffleSeed) -> Void
     private let makeSeed: @Sendable () -> ShuffleSeed
     private let now: @Sendable () -> ContinuousClock.Instant
     /// Replaced only by a newer `start`, and otherwise set to nil by the request
@@ -131,17 +133,21 @@ public actor OrderingSessions {
     private var lastRevision = 0
 
     /// - Parameters:
+    ///   - seed: The saved seed.
+    ///   - saveSeed: Saves a new seed. Called once the order with it is complete.
     ///   - makeSeed: Returns a random seed for `SeedChoice.new`.
     ///   - now: The time, by which sorting is measured. Not the time of day, because
     ///     that can be set back.
     public init(
         catalog: any ShuffleCatalog,
-        writer: any CatalogWriter,
+        seed: ShuffleSeed,
+        saveSeed: @escaping @Sendable (ShuffleSeed) -> Void,
         makeSeed: @escaping @Sendable () -> ShuffleSeed,
         now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) {
         self.catalog = catalog
-        self.writer = writer
+        self.seed = seed
+        self.saveSeed = saveSeed
         self.makeSeed = makeSeed
         self.now = now
     }
@@ -207,7 +213,7 @@ public actor OrderingSessions {
             _ = await previous?.result
             return try await finish(request) {
                 let result = try await Self.newSession(
-                    for: start, catalog: catalog, writer: writer, now: now)
+                    for: start, seed: seed, catalog: catalog, now: now)
                 // Whoever replaces or closes this request cancels its task, also
                 // if the order was already complete.
                 try Task.checkCancellation()
@@ -335,8 +341,8 @@ public actor OrderingSessions {
     @concurrent
     private static func newSession(
         for start: Start,
+        seed: ShuffleSeed,
         catalog: any ShuffleCatalog,
-        writer: any CatalogWriter,
         now: @Sendable () -> ContinuousClock.Instant
     ) async throws -> Outcome {
         try Task.checkCancellation()
@@ -347,17 +353,9 @@ public actor OrderingSessions {
                 session: OrderingSession(of: start.population, read: read, sortedBy: order),
                 lastSorting: sorting)
         case let .shuffled(configuration, newSeed):
-            let folderID = start.population.folderID
-            let seed = try newSeed
-                ?? catalog.shuffleSeed(ofFolder: folderID)
-                ?? ShuffleSeed(derivedFromFolder: folderID)
-            let session = try shuffledSession(start.population, configuration, seed, catalog)
-            if newSeed != nil {
-                // The last steps of a new session can't be interrupted.
-                try Task.checkCancellation()
-                try writer.setShuffleSeed(seed, ofFolder: folderID)
-            }
-            return Outcome(session: session)
+            // A stub: the new seed is lost.
+            return Outcome(
+                session: try shuffledSession(start.population, configuration, newSeed ?? seed, catalog))
         }
     }
 
