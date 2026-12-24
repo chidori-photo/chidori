@@ -42,7 +42,7 @@ Feature: Media item browser actions
     Given the NAS doesn't answer when chidori looks for <what>
     When I choose Reveal in Finder or Open in External Player
     And the time limit has passed
-    Then I see that it didn't work
+    Then I see that the NAS doesn't answer, and not that the volume or file is gone
     And I can choose both commands again
     And they work once the NAS answers
 

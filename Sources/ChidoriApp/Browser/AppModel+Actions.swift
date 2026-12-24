@@ -20,7 +20,7 @@ extension AppModel {
             return "This file isn't available at its cataloged location. Refresh the folder or check that the volume is mounted."
         case .playerUnavailable:
             return "No video player is available. Install a video player or choose a default app for this file, then try again."
-        case .actionFailed:
+        case .actionFailed, .timedOut:
             return "Couldn't open this item. Try again."
         }
     }

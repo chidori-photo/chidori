@@ -223,6 +223,7 @@ private func copyEnvironment(
         .fileNotFound: "This file isn't available at its cataloged location. Refresh the folder or check that the volume is mounted.",
         .playerUnavailable: "No video player is available. Install a video player or choose a default app for this file, then try again.",
         .actionFailed: "Couldn't open this item. Try again.",
+        .timedOut: "The NAS doesn't answer. Try again later.",
     ]
     for (error, expected) in messages {
         #expect(AppModel.mediaActionMessage(for: error) == expected)
@@ -436,7 +437,7 @@ func commandsWorkAgainAfterAVolumeLookupThatNeverEnds(action: MediaItemBrowserAc
     #expect(!model.canPerformMediaItemAction(action))
     timeLimit.pass()
     await first.value
-    #expect(model.mediaActionError == .volumeUnavailable)
+    #expect(model.mediaActionError == .timedOut)
     #expect(performer.performed.isEmpty)
     #expect(model.canPerformMediaItemAction(action))
 
@@ -470,7 +471,7 @@ func commandsWorkAgainAfterAFileLookupThatNeverEnds(action: MediaItemBrowserActi
     try #require(timeLimit.isRunning)
     timeLimit.pass()
     await first.value
-    #expect(model.mediaActionError == .actionFailed)
+    #expect(model.mediaActionError == .timedOut)
     #expect(performer.performed.isEmpty)
 
     // The first lookup still hasn't ended.

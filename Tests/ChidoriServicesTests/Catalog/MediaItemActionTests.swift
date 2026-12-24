@@ -37,8 +37,10 @@ private final class ActionFileProbe: MediaItemFileProbing, @unchecked Sendable {
 }
 
 private struct ThrowingFileProbe: MediaItemFileProbing {
+    var error: any Error = CatalogError.storageFailure
+
     func isPresent(atPath path: String) throws -> Bool {
-        throw CatalogError.storageFailure
+        throw error
     }
 }
 
@@ -169,6 +171,17 @@ private func assertActionResolutionContract(
         _ = try await failingResolver.execute(itemID: fixture.photo.id, action: .revealInFinder)
     }
 
+    // macOS can end a call itself during a stall, before the time limit. That
+    // always means a disconnect (decision 0016).
+    let disconnected = ResolveMediaItemAction(
+        store: catalog,
+        mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+        fileProbe: ThrowingFileProbe(error: FileSystemError.unavailable)
+    )
+    await #expect(throws: MediaItemActionError.timedOut) {
+        _ = try await disconnected.execute(itemID: fixture.photo.id, action: .revealInFinder)
+    }
+
     // Trailing slash and root mount path join cleanly.
     let probeWithPaths = ActionFileProbe(present: Set([
         "/Volumes/Test/Library/photo.jpg",
@@ -238,7 +251,7 @@ struct MediaItemActionStallTests {
         try #require(timeLimit.waitingCount == 1)
         timeLimit.pass()
         // Not `fileNotFound`: nobody knows whether the file is there.
-        await #expect(throws: MediaItemActionError.actionFailed) { try await first.value }
+        await #expect(throws: MediaItemActionError.timedOut) { try await first.value }
 
         // The next one works, although the first lookup still hasn't ended.
         stall.letNewReadsPass()
@@ -266,7 +279,7 @@ struct MediaItemActionStallTests {
             try await waitUntil { timeLimit.waitingCount == 1 }
             try await stall.waitForBlocked(1)
             timeLimit.pass()
-            await #expect(throws: MediaItemActionError.volumeUnavailable) { try await attempt.value }
+            await #expect(throws: MediaItemActionError.timedOut) { try await attempt.value }
         }
         #expect(stall.startedCount == 1)
 

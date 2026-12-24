@@ -12,6 +12,8 @@ public enum MediaItemActionError: Error, Equatable, Hashable, Sendable {
     case itemMissing
     case unsupportedAction(MediaKind)
     case volumeUnavailable
+    /// The NAS didn't answer, so nobody knows whether the volume or the file is there.
+    case timedOut
     case fileNotFound
     case playerUnavailable
     case actionFailed
