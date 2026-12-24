@@ -1,16 +1,22 @@
-// Scenario: "Choosing another sort order before the folder is there" in
-// features/browsing/browser-state.feature.
+// Scenarios: "Choosing another sort order before the folder is there" and "The remembered
+// folder disappears before it is there" in features/browsing/browser-state.feature.
 import Foundation
 import Testing
 import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-/// Opens chidori again in Trip, where a photo was selected and scrolled to. The read of
-/// its order is held back, but the window is there already.
+/// Opens chidori again in a folder, where a photo was selected and scrolled to. The read
+/// of its order is held back, but the window is there already.
+/// - Parameter folder: Nil for Trip.
 @MainActor
-private func relaunchSlowly(_ browser: ShuffledBrowser) async throws -> (photo: Int64, launch: Task<Void, Never>) {
-    let photo = try #require(browser.ids(in: browser.trip).last)
+private func relaunchSlowly(
+    _ browser: ShuffledBrowser, in folder: Folder? = nil
+) async throws -> (photo: Int64, launch: Task<Void, Never>) {
+    if let folder {
+        await browser.model.selectFolder(folder.id)
+    }
+    let photo = try #require(browser.ids(in: folder ?? browser.trip).last)
     browser.model.selectItem(photo)
     browser.model.recordScrollAnchor(
         BrowserScrollAnchor(
@@ -42,6 +48,17 @@ private func expectPlace(_ photo: Int64, in browser: ShuffledBrowser) {
     #expect(model.gridScrollRestore?.anchor.itemID == photo)
     #expect(model.browserError == nil)
     #expect(browser.stateStore.load()?.folderID == browser.trip.id, "the place isn't forgotten")
+}
+
+/// Moves the photos of Other to Trip and marks Other missing, as a check does. The folder
+/// list leaves it out then.
+@MainActor
+private func removeOther(from browser: ShuffledBrowser) throws {
+    for id in try browser.ids(in: browser.other) {
+        try browser.move(id, to: browser.trip)
+    }
+    let writer = try #require(browser.store.base as? any CatalogWriter)
+    _ = try writer.markFolderMissing(folderID: browser.other.id)
 }
 
 /// One after another, because a test here can keep a thread of Swift's pool waiting for each
@@ -142,5 +159,78 @@ struct FirstFolderTests {
         #expect(model.isBrowserStateReady)
         await waitUntil { browser.stateStore.load()?.folderID == browser.other.id }
         #expect(browser.stateStore.load()?.folderID == browser.other.id)
+    }
+
+    /// A refresh finds that the folder is gone, and opens the root folder. That is the place
+    /// to return to from then on, even before its photos are there.
+    @Test(arguments: [false, true])
+    func theLaunchEndsWhenItsFolderIsGoneMeanwhile(choosesAnotherOrder: Bool) async throws {
+        let browser = try await ShuffledBrowser(showsSubfolders: true)
+        defer { browser.remove() }
+        let (_, launch) = try await relaunchSlowly(browser, in: browser.other)
+        let model = browser.model
+        let root = try #require(model.currentSnapshot?.rootFolder).id
+
+        var sorting: Task<Void, Never>?
+        if choosesAnotherOrder {
+            sorting = Task.immediate { await model.setFolderSortOrder(.captureDate) }
+            await waitUntil { model.isRestoringBrowserState }
+        }
+        try removeOther(from: browser)
+        let refreshing = Task.immediate { await model.refreshLibrary() }
+        await waitUntil { model.pendingOrder?.folderID == root }
+        // Both end, because the order for the root folder replaced theirs.
+        await sorting?.value
+        await launch.value
+
+        #expect(model.isBrowserStateReady)
+        model.flushBrowserStateSave()
+        #expect(browser.stateStore.load()?.folderID == root)
+
+        browser.catalog.release()
+        await refreshing.value
+        #expect(model.folderContents?.folder.id == root)
+        #expect(model.folderSortOrder == (choosesAnotherOrder ? .captureDate : .random))
+        #expect(model.browserError == nil)
+
+        // A later choice doesn't open the root folder once more.
+        let openings = model.selectionGeneration
+        model.selectItem(try #require(browser.shown.last))
+        await model.setFolderSortOrder(.filename)
+        #expect(model.selectionGeneration == openings)
+        model.flushBrowserStateSave()
+        #expect(browser.stateStore.load()?.folderID == root)
+        #expect(browser.stateStore.load()?.selectedItemID == model.selectedItemID)
+    }
+
+    /// The choice fails, but a refresh has started to show the folder as before. Nobody
+    /// else is left to restore the place then.
+    @Test func thePlaceComesBackWithTheOrderOfARefresh() async throws {
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let (photo, launch) = try await relaunchSlowly(browser)
+        let model = browser.model
+
+        let choiceGate = ReadGate()
+        browser.pages.afterNextItemIDsRead { choiceGate.pass() }
+        let choosing = Task.immediate { await model.setShowsSubfolders(false) }
+        await waitUntil { choiceGate.didEnter && model.isRestoringBrowserState }
+        let refreshing = Task.immediate { await model.refreshLibrary() }
+        await waitUntil { model.pendingOrder != nil }
+
+        browser.pages.setItemReadsFail(true)
+        choiceGate.release()
+        await waitUntil { !model.showsSubfolders }
+        browser.pages.setItemReadsFail(false)
+        let refreshGate = ReadGate()
+        browser.pages.afterNextItemsRead { refreshGate.pass() }
+        browser.catalog.release()
+        await choosing.value
+        refreshGate.release()
+        await refreshing.value
+        await launch.value
+
+        #expect(model.isBrowserStateReady)
+        expectPlace(photo, in: browser)
     }
 }

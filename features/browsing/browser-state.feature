@@ -19,6 +19,14 @@ Feature: Remember the last folder, selection and scroll position
     And the grid is scrolled to where I left it
 
   @ui
+  Scenario: The remembered folder disappears before it is there
+    Given I left the library in a large folder that no longer exists
+    And I opened chidori again before it knew that
+    When it finds out while the folder loads
+    Then I see the root folder with no error
+    And chidori remembers my place there from then on
+
+  @ui
   Scenario: The selected photo shows its details even when it is out of view
     Given I left the library with a photo selected far down in a large folder
     When I open chidori again
