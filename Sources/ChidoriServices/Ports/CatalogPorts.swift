@@ -500,8 +500,6 @@ public protocol CatalogWriter: Sendable {
     /// changes, and this throws `CatalogError.smartCollectionInUse`: "is not in" a deleted
     /// collection would suddenly find everything.
     func deleteSmartCollection(_ id: Int64) throws
-    /// Stores the seed of a folder that was reshuffled.
-    func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws
 }
 
 public extension CatalogWriter {

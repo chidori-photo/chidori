@@ -112,7 +112,7 @@ enum ShuffleText {
         "Without subfolders there is only one folder, so there is nothing to balance. Turn this on to balance folders."
 
     static let seedExplanation =
-        "The same seed and settings repeat this order while the photos stay the same. Each folder has its own seed."
+        "The same seed and settings repeat an order while the photos stay the same. There is one seed for all folders. A new one also changes the others the next time you open them."
 
     static func problem(_ problem: ShufflePresetNameProblem) -> String {
         switch problem {

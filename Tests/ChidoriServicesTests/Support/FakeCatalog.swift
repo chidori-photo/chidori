@@ -23,7 +23,6 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     var storedSmartCollections: [Int64: SmartCollection] = [:]
     var nextSmartCollectionID: Int64 = 1
     var matches = MatchHistory()
-    var shuffleSeeds: [Int64: ShuffleSeed] = [:]
     var lastRescanAt: [Int64: Int64] = [:]
 
     func rootFolder() throws -> RootFolder? {

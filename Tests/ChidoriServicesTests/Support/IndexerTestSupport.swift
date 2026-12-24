@@ -330,7 +330,6 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     private var mediaFailure: CatalogError?
     private var writesLeft: Int?
     private var refusals = 0
-    private var afterStoringSeed: (@Sendable () -> Void)?
     private var beforeMatch: (@Sendable () -> Void)?
 
     /// Runs `action` right before an item takes over the place of a new
@@ -338,11 +337,6 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
     /// the last moment.
     func setBeforeMatch(_ action: (@Sendable () -> Void)?) {
         lock.withLock { beforeMatch = action }
-    }
-
-    /// Runs `action` whenever a shuffle seed has been stored.
-    func setAfterStoringSeed(_ action: @escaping @Sendable () -> Void) {
-        lock.withLock { afterStoringSeed = action }
     }
 
     init(base: CatalogDatabase) {
@@ -572,11 +566,6 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         }
         try countWrite()
         return try base.saveFingerprint(fingerprint, of: item)
-    }
-
-    func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws {
-        try base.setShuffleSeed(seed, ofFolder: folderID)
-        lock.withLock { afterStoringSeed }?()
     }
 }
 
