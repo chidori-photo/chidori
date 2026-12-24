@@ -263,7 +263,8 @@ public final class AppModel {
     /// Keywords for many photos that the user is asked about.
     var keywordsToConfirm: KeywordsToConfirm?
     var keywordError: KeywordActionError?
-    var keywordAnnouncement: KeywordAnnouncement?
+    /// What `say` was called with last.
+    var spokenText: SpokenText?
     /// What the photos were that the user selected without seeing them.
     @ObservationIgnored var unseenSelection = UnseenSelection()
     /// What the filmstrip showed when it was hidden.

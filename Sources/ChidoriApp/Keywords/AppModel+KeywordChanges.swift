@@ -65,13 +65,6 @@ enum KeywordActionError: Error, Equatable, Sendable {
     }
 }
 
-/// Something that VoiceOver says about keywords. Its number makes the same text news
-/// again.
-struct KeywordAnnouncement: Equatable {
-    let number: Int
-    let text: String
-}
-
 /// What the user can do to the keywords of photos.
 enum KeywordEdit: Equatable, Sendable {
     case add([KeywordChoice])
@@ -562,9 +555,7 @@ extension AppModel {
 
     func announceKeywords(_ text: String?) {
         if let text {
-            keywordAnnouncement = KeywordAnnouncement(
-                number: (keywordAnnouncement?.number ?? 0) + 1, text: text
-            )
+            say(text)
         }
     }
 }

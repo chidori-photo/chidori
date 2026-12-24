@@ -31,7 +31,7 @@ private extension AppModel {
 @Test func theChosenKeywordIsAddedAndRemovedInTurn() async throws {
     let model = try await makeModel(choosing: "rome")
     #expect(model.chosenKeyword?.path == "Italy > Rome")
-    #expect(model.keywordAnnouncement?.text == "Shift-K adds or removes Italy > Rome")
+    #expect(model.spokenText?.text == "Shift-K adds or removes Italy > Rome")
     // Beach has it, sunset doesn't. So both get it first.
     let photos = ["beach.jpg", "sunset.jpg"]
     try model.select(photos)
@@ -234,7 +234,7 @@ private extension AppModel {
     try model.select(["harbor.jpg"])
     await model.toggle()
     #expect(model.keywordError == .noChosenKeyword)
-    #expect(model.keywordAnnouncement?.text
+    #expect(model.spokenText?.text
         == "No keyword is chosen for Shift-K. Choose one with Option-Shift-Command-K.")
     await model.choose("Family")
     #expect(model.keywordError == nil)
