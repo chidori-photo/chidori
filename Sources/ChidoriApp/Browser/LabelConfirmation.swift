@@ -17,7 +17,7 @@ extension View {
                 Task { await model.confirmLabel(label) }
             }
         } message: { _ in
-            Text("This replaces the color labels they have now, and can't be undone.")
+            Text("This replaces the color labels they have now.")
         }
     }
 }

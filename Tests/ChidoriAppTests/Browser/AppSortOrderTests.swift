@@ -195,7 +195,7 @@ private func withGatedFolderPage(
         getFolderContentsPage: GetFolderContentsPage(store: store, pageSize: pageSize),
         getMediaItems: environment.getMediaItems,
         setFolderColorLabel: environment.setFolderColorLabel,
-        setMediaItemColorLabels: environment.setMediaItemColorLabels,
+        undoableChanges: environment.undoableChanges,
         photoKeywords: environment.photoKeywords,
         shuffle: environment.shuffle,
         resolveMediaItemAction: environment.resolveMediaItemAction,

@@ -1,0 +1,75 @@
+import ChidoriDomain
+
+enum UndoDirection {
+    case undo, redo
+}
+
+/// What Edit > Undo and Redo show.
+struct UndoMenu: Equatable {
+    /// What the item would take back, or nil if there is nothing. Empty while that isn't
+    /// known yet, because a change is running.
+    let undo: String?
+    let redo: String?
+}
+
+/// What an undo or redo did, or why it did nothing.
+struct UndoReport: Equatable {
+    let text: String
+    /// Whether the window shows the text too. VoiceOver always says it.
+    let isShown: Bool
+    /// Whether it is more than the user asked for.
+    let isProblem: Bool
+}
+
+/// What the menu, the messages and VoiceOver say about undo.
+enum UndoText {
+    /// - Parameter namesPhotos: Says that it is about photos. After a folder got a label,
+    ///   which can't be undone, "Undo Set Red Label" would seem to mean the folder.
+    static func name(_ action: UndoHistory.Action, namesPhotos: Bool = false) -> String {
+        switch action {
+        case .setLabel(let label):
+            "Set \(ColorLabelText.name(for: label)) Label" + (namesPhotos ? " on Photos" : "")
+        case .removeLabel:
+            "Remove Label" + (namesPhotos ? " from Photos" : "")
+        case .addKeywords(let count):
+            count == 1 ? "Add Keyword" : "Add Keywords"
+        case .removeKeyword:
+            "Remove Keyword"
+        }
+    }
+
+    static func report(_ result: UndoHistory.Result, _ direction: UndoDirection) -> String {
+        let name = name(result.action)
+        let count = result.undone.change.photoCount
+        let leftOut = result.undone.leftOutCount
+        let done: String
+        if leftOut > 0, result.undone.change.isEmpty {
+            done = "Couldn't \(verb(direction)) “\(name)”."
+        } else {
+            let target = count > 0 ? " for \(photos(count))" : ""
+            done = "\(direction == .undo ? "Undid" : "Redid") “\(name)”\(target)."
+        }
+        return switch leftOut {
+        case 0: done
+        case 1: "\(done) 1 photo or video was left out, because its file, label or keywords have changed since."
+        default: "\(done) \(photos(leftOut)) were left out, because their files, labels or keywords have changed since."
+        }
+    }
+
+    static func failure(_ action: UndoHistory.Action?, _ direction: UndoDirection) -> String {
+        "Couldn't \(verb(direction)) \(action.map { "“\(name($0))”" } ?? "the last change"). Try again."
+    }
+
+    /// When the change before it failed.
+    static func nothingDone(_ direction: UndoDirection) -> String {
+        "Nothing was \(direction == .undo ? "undone" : "redone"), because the change before failed."
+    }
+
+    private static func verb(_ direction: UndoDirection) -> String {
+        direction == .undo ? "undo" : "redo"
+    }
+
+    private static func photos(_ count: Int) -> String {
+        count == 1 ? "1 photo or video" : "\(count.formatted()) photos and videos"
+    }
+}
