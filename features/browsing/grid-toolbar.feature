@@ -37,9 +37,16 @@ Feature: The toolbar below the photos
       Then I can't use the switch, the sort menu, the shuffle menu or Reshuffle
 
     @ui
-    Scenario: With the keyboard and VoiceOver
+    Scenario: With the keyboard
+      Given Keyboard Navigation is on in the settings of macOS
+      When I press Tab again and again
+      Then I get to the switch, the sort menu, the shuffle menu, Reshuffle, the color label and the thumbnail size, in this order
+      And I see a frame around the control that has it, also around Reshuffle
+
+    @ui
+    Scenario: With VoiceOver and the mouse
       Then VoiceOver says the name of each control, and which order and preset are in use
-      And each control without text has a tooltip
+      And each control has a tooltip, which also says what a narrow window has no room for
 
   Rule: Everything fits, and nothing jumps
 
@@ -62,5 +69,6 @@ Feature: The toolbar below the photos
       Given the photos are in random order, in a wide window
       When I make the window narrower
       Then first the word "Sort:" goes, and then the name of the preset, which leaves its symbol
-      And in the narrowest window, the color label is only its name, without the word "label"
+      And in the narrowest window, a color label is only its name, without the word "label"
+      But without a color it is still "No label"
       And VoiceOver still says all of it

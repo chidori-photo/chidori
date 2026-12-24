@@ -478,6 +478,50 @@ final class HostedApp {
         try controls(Self.buttonRoles.union(["AXSlider"]), inside: "Photo toolbar").mapValues(window.convertFromScreen)
     }
 
+    /// The controls beside the sidebar that Tab goes to with Keyboard Navigation on, in its
+    /// order. That is a setting of the whole Mac, so this follows the loop of views itself.
+    func keyboardStops() async throws -> [(name: String, view: NSView)] {
+        window.makeFirstResponder(try grid())
+        // SwiftUI puts its views into the loop only once macOS has looked for the next one.
+        window.selectNextKeyView(nil)
+        await settle()
+        let controls = try controls(Self.buttonRoles.union(["AXCheckBox", "AXSlider"]))
+        var stops: [(name: String, view: NSView)] = []
+        var seen: Set<ObjectIdentifier> = []
+        var next: NSView? = try grid()
+        while let view = next, seen.insert(ObjectIdentifier(view)).inserted {
+            next = view.nextKeyView
+            // SwiftUI has one of these for each control that isn't AppKit's.
+            guard "\(type(of: view))".contains("KeyViewProxy") || view is NSButton && view.acceptsFirstResponder else {
+                continue
+            }
+            let frame = window.convertToScreen(view.convert(view.bounds, to: nil))
+            let middle = NSPoint(x: frame.midX, y: frame.midY)
+            stops.append((controls.first { $0.value.contains(middle) }?.key ?? "?", view))
+        }
+        return stops
+    }
+
+    /// The tooltip that the mouse gets at this place in the window, or nil.
+    ///
+    /// SwiftUI gives a view no `toolTip`. macOS asks an object of the hosting view for it,
+    /// and for assistive apps an `accessibilityHint` takes its place. The names of both
+    /// functions aren't in the SDK.
+    func tooltip(at point: NSPoint) throws -> String? {
+        let content = try #require(window.contentView)
+        let ask = Selector(("dynamicToolTipStringAtPoint:trackingRect:"))
+        typealias Ask = @convention(c) (NSObject, Selector, NSPoint, UnsafeMutablePointer<NSRect>) -> Unmanaged<AnyObject>?
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        for view in all(content) where "\(type(of: view))".contains("NSHostingView") {
+            guard let manager = view.perform(Selector(("_dynamicToolTipManager")))?.takeUnretainedValue() as? NSObject,
+                  let function = manager.method(for: ask) else { continue }
+            var area = NSRect.zero
+            let text = unsafeBitCast(function, to: Ask.self)(manager, ask, view.convert(point, from: nil), &area)
+            if let text = text?.takeUnretainedValue() as? String, !text.isEmpty { return text }
+        }
+        return nil
+    }
+
     /// The first element with this role and label in the window's content, or nil.
     func element(_ role: String, _ label: String) throws -> NSObject? {
         try element(role) { $0 == label }

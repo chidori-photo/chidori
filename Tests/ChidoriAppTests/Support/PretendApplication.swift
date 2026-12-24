@@ -10,6 +10,11 @@ final class PretendApplication: LibraryApplication {
     /// While a sheet has the keys, this is the window behind it. macOS looks there next.
     override var mainWindow: NSWindow? { windows.first { $0.isMainWindow && !$0.isKeyWindow } ?? keyWindow }
 
+    /// Whether the app pretends to be the one in front. AppKit draws the frame of the
+    /// keyboard focus only then.
+    static var isInFront = false
+    override var isActive: Bool { Self.isInFront || super.isActive }
+
     /// A process has a single app object, and other tests may have made it already. So this
     /// changes the class of that one. It adds no stored property, for which there is no room.
     static func install() throws {

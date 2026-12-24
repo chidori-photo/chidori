@@ -153,6 +153,92 @@ extension WindowTests {
         #expect(try enabled() == [false, false, false, false])
     }
 
+    // MARK: - Keyboard and tooltips
+
+    /// Its frame is as far from the symbol as those of the menus are from their titles.
+    @Test(.enabled("macOS draws no windows while the display sleeps") { PretendWindow.canBePictured })
+    func reshuffleShowsTheKeyboardFocusLikeTheMenusBesideIt() async throws {
+        try PretendApplication.install()
+        PretendApplication.isInFront = true
+        defer { PretendApplication.isInFront = false }
+        let app = await HostedApp(PreviewFixtures.makeShuffledModel(), size: NSSize(width: 1_200, height: 700))
+        defer { app.close() }
+        app.window.isInFront = true
+        let stops = try await app.keyboardStops()
+        func frame(_ name: String) throws -> NSRect {
+            let view = try #require(stops.first { $0.name == name }, "\(name)").view
+            return view.convert(view.bounds, to: nil)
+        }
+        // Where only the left edge of the frame can be, before the symbol.
+        var edges: [String: NSRect] = [:]
+        for (name, start) in [("Sort order", 1.0), ("Shuffle", 1), ("Reshuffle", -3)] {
+            let frame = try frame(name)
+            edges[name] = NSRect(x: frame.minX + start, y: frame.midY - 3, width: 6, height: 6)
+        }
+        let names = edges.keys.sorted()
+        app.window.makeFirstResponder(try app.grid())
+        await app.settle()
+        let before = try await app.window.picture(showing: names.map(frame))
+        for name in names {
+            #expect(before.contrast(in: try #require(edges[name])) < 1.2, "\(name): only its frame is there")
+        }
+        for name in names {
+            let edge = try #require(edges[name])
+            app.window.makeFirstResponder(try #require(stops.first { $0.name == name }).view)
+            // The frame appears a moment later.
+            var contrast = 1.0
+            let deadline = SuspendingClock.now + hangLimit
+            while contrast < 1.5, SuspendingClock.now < deadline {
+                contrast = try await app.window.picture(showing: [try frame(name)]).contrast(in: edge)
+            }
+            #expect(contrast >= 1.5, "\(name)")
+        }
+    }
+
+    @Test(arguments: [720.0, 1_440])
+    func eachControlHasATooltip(width: Double) async throws {
+        let app = await HostedApp(PreviewFixtures.makeShuffledModel(), size: NSSize(width: width, height: 600))
+        defer { app.close() }
+        try app.splitView().setPosition(1_000, ofDividerAt: 0)
+        try await app.select("beach.jpg")
+        func tooltip(_ role: String, _ name: String) throws -> String? {
+            let element = try #require(try app.element(role, name), "\(name)")
+            let frame = app.window.convertFromScreen(
+                try #require(element.value(forKey: "accessibilityFrame") as? NSRect))
+            return try app.tooltip(at: NSPoint(x: frame.midX, y: frame.midY))
+        }
+        #expect(try tooltip("AXCheckBox", "Show Photos in Subfolders") == "Show Photos in Subfolders")
+        #expect(try tooltip("AXMenuButton", "Sort order") == "Sort: Random")
+        #expect(try tooltip("AXMenuButton", "Shuffle") == "Shuffle: Balanced Folders")
+        #expect(try tooltip("AXButton", "Reshuffle") == "Reshuffle: show the photos in a new random order")
+        #expect(try tooltip("AXMenuButton", "Color label for beach.jpg") == "Color label for beach.jpg")
+        #expect(try tooltip("AXSlider", "Thumbnail size") == "Thumbnail size")
+    }
+
+    // MARK: - Room
+
+    /// Beside the widest sidebar, only the word "label" after a color has no room.
+    @Test func theNarrowestWindowShowsTheWholeNameOfTheLabel() async throws {
+        let app = await HostedApp(PreviewFixtures.makeShuffledModel())
+        defer { app.close() }
+        try app.splitView().setPosition(1_000, ofDividerAt: 0)
+        for (photo, title, spoken) in [
+            ("clip.mkv", "Purple", "Purple label"), ("beach.jpg", "Red", "Red label"),
+            ("missing.jpg", "No label", "No label"),
+        ] {
+            try await app.select(photo)
+            // The last menu of the toolbar.
+            let menu = try #require(app.views(NSPopUpButton.self).max {
+                $0.convert(NSPoint.zero, to: nil).x < $1.convert(NSPoint.zero, to: nil).x
+            })
+            let text = try #require(menu.subviews.compactMap { $0 as? NSTextField }.first)
+            #expect(text.stringValue == title)
+            #expect(text.frame.width >= (try #require(text.cell).cellSize.width), "\(title) isn't cut off")
+            let label = try #require(try app.element("AXMenuButton", hasPrefix: "Color label for"))
+            #expect(value(of: label) == spoken)
+        }
+    }
+
     /// Beside the widest sidebar, the grid has 420 points in the smallest window.
     @Test(arguments: [720.0, 860, 1_050, 1_200, 1_440])
     func nothingInTheToolbarOverlapsOrMovesTheLabel(width: Double) async throws {
