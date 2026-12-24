@@ -121,15 +121,18 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         thumbnailView.updateLayerColors()
         // Fills symbols, which are template images. Photos keep their colors.
         thumbnailView.contentTintColor = .secondaryLabelColor
-        thumbnailView.setAccessibilityElement(false)
 
         nameLabel.translatesAutoresizingMaskIntoConstraints = false
         nameLabel.lineBreakMode = .byTruncatingMiddle
         nameLabel.alignment = .center
-        nameLabel.setAccessibilityElement(false)
 
         stateLabel.translatesAutoresizingMaskIntoConstraints = false
-        stateLabel.setAccessibilityElement(false)
+
+        // The photo's own label says all of it. VoiceOver doesn't read these views but the
+        // cell inside each.
+        for part in [thumbnailView, nameLabel, stateLabel] {
+            part.cell?.setAccessibilityElement(false)
+        }
 
         root.addSubview(thumbnailView)
         root.addSubview(nameLabel)

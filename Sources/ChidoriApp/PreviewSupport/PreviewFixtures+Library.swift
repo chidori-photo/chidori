@@ -463,8 +463,9 @@ private struct PreviewImageDecoder: ImageDecoder, ThumbnailGenerator {
     func thumbnailJPEG(
         atPath path: String,
         kind: MediaKind,
-        spec: ThumbnailSpec
-    ) async throws -> Data {
+        spec: ThumbnailSpec,
+        cancellation: ReadCancellation
+    ) throws -> Data {
         PreviewFixtures.thumbnailData(seed: Int64(path.count))
     }
 }

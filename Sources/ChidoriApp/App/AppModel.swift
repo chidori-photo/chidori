@@ -47,10 +47,19 @@ public final class AppModel {
             // Only one of the two messages is shown, and both close with Escape.
             if indexingError != nil {
                 finishedIndexing = nil
+                indexingErrorSequence += 1
             }
         }
     }
+    /// Goes up with every error, so that the same one is announced again when trying
+    /// again fails too.
+    private(set) var indexingErrorSequence = 0
     var rescanError: RescanActionError?
+    /// Whether the volume was there when that was last known, or nil before that. Unlike
+    /// `currentSnapshot`, it outlasts a failed read, so the next one repeats nothing.
+    @ObservationIgnored var volumeAvailability: VolumeAvailability?
+    /// Goes up whenever VoiceOver should say `volumeAvailability`.
+    var volumeNewsSequence = 0
     /// An action that waits for the user's confirmation, because it may read the
     /// whole library.
     var actionToConfirm: LibraryIndexAction?
@@ -140,7 +149,15 @@ public final class AppModel {
     var unavailableItemIDs: Set<Int64> = []
     var folderSnapshotRevision: Int = 0
     var thumbnailCacheSettings: ThumbnailCacheSettings
-    var thumbnailCacheSettingsError: ThumbnailCacheSettingsError?
+    var thumbnailCacheSettingsError: ThumbnailCacheSettingsError? {
+        didSet {
+            if thumbnailCacheSettingsError != nil {
+                thumbnailCacheSettingsErrorSequence += 1
+            }
+        }
+    }
+    /// Goes up with every error, so that the same one is announced again.
+    private(set) var thumbnailCacheSettingsErrorSequence = 0
     /// Nil until it is known, and always in a development build.
     var catalogBackupStatus: CatalogBackupStatus?
     var isBackingUpCatalog = false
@@ -167,7 +184,15 @@ public final class AppModel {
     var undoReport: UndoReport?
     var undoReportSequence = 0
     var folderSortOrder: FolderSortOrder = .filename
-    var sortError: SortActionError?
+    var sortError: SortActionError? {
+        didSet {
+            if sortError != nil {
+                sortErrorSequence += 1
+            }
+        }
+    }
+    /// As `indexingErrorSequence`.
+    private(set) var sortErrorSequence = 0
     var isUpdatingSort = false
     /// How photos are shuffled. Changes once an order with new settings is shown.
     var shuffleSettings: ShuffleSettings

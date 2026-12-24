@@ -104,7 +104,7 @@ struct AppEnvironment: Sendable {
     let getIndexCoverage: GetIndexCoverage
     let getVolumeStatus: GetVolumeStatus
     let getLibrarySnapshot: GetLibrarySnapshot
-    let getLibraryFolders: GetLibraryFolders
+    var getLibraryFolders: GetLibraryFolders
     let listSubfolders: ListSubfolders
     let getFolderContents: GetFolderContents
     var getFolderContentsPage: GetFolderContentsPage
@@ -154,6 +154,7 @@ struct AppEnvironment: Sendable {
         folderLocationResolver: any FolderLocationResolver = SystemFolderLocationResolver(),
         randomSeed: UInt64 = UInt64.random(in: UInt64.min...UInt64.max),
         thumbnailGenerator: any ThumbnailGenerator = ChidoriImageDecoder(),
+        thumbnailReader: NASReader = ThumbnailService.makeReader(),
         thumbnailCacheDirectoryURL cacheDirectory: URL,
         thumbnailBudget: ThumbnailCacheBudget? = nil,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
@@ -230,6 +231,7 @@ struct AppEnvironment: Sendable {
             clock: clock,
             budget: budget,
             spec: thumbnailSpec,
+            reader: thumbnailReader,
             maxConcurrentGenerations: thumbnailMaxConcurrentGenerations,
             accessBatchSize: thumbnailAccessBatchSize
         )

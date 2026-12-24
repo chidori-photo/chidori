@@ -61,6 +61,7 @@ extension AppModel {
     func toggleLoupeZoom() {
         if canZoomLoupe {
             loupe?.isZoomed.toggle()
+            say(LoupeText.zoom(isLoupeZoomed))
         }
     }
 

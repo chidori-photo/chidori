@@ -1,5 +1,4 @@
 import CoreGraphics
-import Dispatch
 import Foundation
 import ImageIO
 import Testing
@@ -94,10 +93,10 @@ private func isBaselineJPEG(_ data: Data) -> Bool {
 
 private func expectThumbnailError<T>(
     _ expected: ImageDecodingError,
-    operation: () async throws -> T
-) async {
+    operation: () throws -> T
+) {
     do {
-        _ = try await operation()
+        _ = try operation()
         Issue.record("expected \(expected), but operation succeeded")
     } catch let error as ImageDecodingError {
         #expect(error == expected)
@@ -119,7 +118,7 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
     return process.terminationStatus
 }
 
-@Test func stillThumbnailFollowsSpecOrientationAndNeverUpscales() async throws {
+@Test func stillThumbnailFollowsSpecOrientationAndNeverUpscales() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-thumb-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -136,33 +135,36 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
 
     let generator = ChidoriImageDecoder(videoExecutablePath: "/nonexistent/ffprobe")
 
-    let large = try await generator.thumbnailJPEG(
+    let large = try generator.thumbnailJPEG(
         atPath: largeURL.path,
         kind: .photo,
-        spec: .current
+        spec: .current,
+        cancellation: ReadCancellation()
     )
     #expect(isJPEG(large))
     #expect(isBaselineJPEG(large))
     #expect(try jpegDimensions(large) == (512, 256))
 
-    let small = try await generator.thumbnailJPEG(
+    let small = try generator.thumbnailJPEG(
         atPath: smallURL.path,
         kind: .photo,
-        spec: .current
+        spec: .current,
+        cancellation: ReadCancellation()
     )
     #expect(isJPEG(small))
     #expect(try jpegDimensions(small) == (7, 5))
 
-    let rotated = try await generator.thumbnailJPEG(
+    let rotated = try generator.thumbnailJPEG(
         atPath: rotatedURL.path,
         kind: .photo,
-        spec: .current
+        spec: .current,
+        cancellation: ReadCancellation()
     )
     #expect(isJPEG(rotated))
     #expect(try jpegDimensions(rotated) == (256, 512))
 }
 
-@Test func corruptMissingAndUnsupportedInputsFailWithTypedErrors() async throws {
+@Test func corruptMissingAndUnsupportedInputsFailWithTypedErrors() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-thumb-errors-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -175,119 +177,42 @@ private func runTool(_ path: String, _ arguments: [String]) throws -> Int32 {
         videoPosterExecutablePath: "/nonexistent/ffmpeg"
     )
 
-    await expectThumbnailError(.unsupported) {
-        try await generator.thumbnailJPEG(
+    expectThumbnailError(.unsupported) {
+        try generator.thumbnailJPEG(
             atPath: "/tmp/not-needed.jpg",
             kind: .unsupported,
-            spec: .current
+            spec: .current,
+            cancellation: ReadCancellation()
         )
     }
-    await expectThumbnailError(.unreadable) {
-        try await generator.thumbnailJPEG(
+    expectThumbnailError(.unreadable) {
+        try generator.thumbnailJPEG(
             atPath: corruptURL.path,
             kind: .photo,
-            spec: .current
+            spec: .current,
+            cancellation: ReadCancellation()
         )
     }
-    await expectThumbnailError(.unreadable) {
-        try await generator.thumbnailJPEG(
+    expectThumbnailError(.unreadable) {
+        try generator.thumbnailJPEG(
             atPath: directory.appendingPathComponent("missing.jpg").path,
             kind: .photo,
-            spec: .current
+            spec: .current,
+            cancellation: ReadCancellation()
         )
     }
-    await expectThumbnailError(.toolUnavailable) {
-        try await generator.thumbnailJPEG(
+    expectThumbnailError(.toolUnavailable) {
+        try generator.thumbnailJPEG(
             atPath: "/tmp/not-needed.mkv",
             kind: .video,
-            spec: .current
+            spec: .current,
+            cancellation: ReadCancellation()
         )
     }
-
-    // Cancel inside the task before entering the generator so the
-    // pre-start cancellation check is deterministic.
-    let task = Task {
-        withUnsafeCurrentTask { current in
-            current?.cancel()
-        }
-        return try await generator.thumbnailJPEG(
-            atPath: corruptURL.path,
-            kind: .photo,
-            spec: .current
-        )
-    }
-    do {
-        _ = try await task.value
-        Issue.record("expected cancellation")
-    } catch is CancellationError {
-    } catch {
-        Issue.record("expected CancellationError, got \(error)")
-    }
-}
-
-private func waitForSignal(_ semaphore: DispatchSemaphore, timeout: TimeInterval = 5) -> Bool {
-    semaphore.wait(timeout: .now() + timeout) == .success
-}
-
-@Test func stillThumbnailCancellationDuringSynchronousWorkIsObserved() async throws {
-    let started = DispatchSemaphore(value: 0)
-    let release = DispatchSemaphore(value: 0)
-    let generator = ChidoriImageDecoder(
-        stillThumbnailRender: { _, _ in
-            started.signal()
-            release.wait()
-            return try writeStillToData(width: 7, height: 5)
-        }
-    )
-    let task = Task {
-        try await generator.thumbnailJPEG(
-            atPath: "/tmp/not-needed.jpg",
-            kind: .photo,
-            spec: .current
-        )
-    }
-    #expect(waitForSignal(started))
-    task.cancel()
-    release.signal()
-    do {
-        _ = try await task.value
-        Issue.record("expected cancellation after synchronous work")
-    } catch is CancellationError {
-    } catch {
-        Issue.record("expected CancellationError, got \(error)")
-    }
-}
-
-private func writeStillToData(width: Int, height: Int) throws -> Data {
-    guard let context = CGContext(
-        data: nil,
-        width: width,
-        height: height,
-        bitsPerComponent: 8,
-        bytesPerRow: width * 4,
-        space: CGColorSpaceCreateDeviceRGB(),
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    ), let image = context.makeImage() else {
-        throw FixtureError.setup
-    }
-    let data = NSMutableData()
-    guard let destination = CGImageDestinationCreateWithData(
-        data,
-        UTType.jpeg.identifier as CFString,
-        1,
-        nil
-    ) else {
-        throw FixtureError.destination
-    }
-    CGImageDestinationAddImage(destination, image, nil)
-    guard CGImageDestinationFinalize(destination) else {
-        throw FixtureError.finalize
-    }
-    return data as Data
 }
 
 @Test(.enabled(if: VideoTools.shouldRunTests, "ffmpeg is not installed"))
-func videoThumbnailIsGeneratedAtSpecAndNeverUpscaled() async throws {
+func videoThumbnailIsGeneratedAtSpecAndNeverUpscaled() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-thumb-video-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -315,38 +240,75 @@ func videoThumbnailIsGeneratedAtSpecAndNeverUpscaled() async throws {
     ]) == 0)
 
     let generator = ChidoriImageDecoder(videoExecutablePath: "/nonexistent/ffprobe")
-    let small = try await generator.thumbnailJPEG(
+    let small = try generator.thumbnailJPEG(
         atPath: smallURL.path,
         kind: .video,
-        spec: .current
+        spec: .current,
+        cancellation: ReadCancellation()
     )
     #expect(isJPEG(small))
     #expect(try jpegDimensions(small) == (64, 48))
 
-    let large = try await generator.thumbnailJPEG(
+    let large = try generator.thumbnailJPEG(
         atPath: largeURL.path,
         kind: .video,
-        spec: .current
+        spec: .current,
+        cancellation: ReadCancellation()
     )
     #expect(isJPEG(large))
     #expect(isBaselineJPEG(large))
     #expect(try jpegDimensions(large) == (512, 256))
 
-    let rotated = try await generator.thumbnailJPEG(
+    let rotated = try generator.thumbnailJPEG(
         atPath: rotatedURL.path,
         kind: .video,
-        spec: .current
+        spec: .current,
+        cancellation: ReadCancellation()
     )
     #expect(isJPEG(rotated))
     #expect(try jpegDimensions(rotated) == (256, 512))
 
     let corruptURL = directory.appendingPathComponent("corrupt.mkv")
     try Data([0x00, 0x01, 0x02, 0x03]).write(to: corruptURL)
-    await expectThumbnailError(.unreadable) {
-        try await generator.thumbnailJPEG(
+    expectThumbnailError(.unreadable) {
+        try generator.thumbnailJPEG(
             atPath: corruptURL.path,
             kind: .video,
-            spec: .current
+            spec: .current,
+            cancellation: ReadCancellation()
         )
     }
+}
+
+/// The tool is a script that stands for ffmpeg while it waits for a slow NAS.
+@Test func cancelingAVideoThumbnailEndsItsProcess() async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("chidori-thumb-cancel-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let started = directory.appendingPathComponent("started")
+    let tool = directory.appendingPathComponent("slow-tool")
+    try Data("#!/bin/sh\ntouch '\(started.path)'\nexec sleep 60\n".utf8).write(to: tool)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+    let generator = ChidoriImageDecoder(
+        videoPosterExecutablePath: tool.path, thumbnailTimeoutSeconds: 50
+    )
+    let cancellation = ReadCancellation()
+
+    // The call blocks its thread, so another task cancels it.
+    let canceling = Task {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while !FileManager.default.fileExists(atPath: started.path), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        cancellation.cancel()
+    }
+    // Without the cancellation it would fail with `timedOut`.
+    #expect(throws: CancellationError.self) {
+        try generator.thumbnailJPEG(
+            atPath: "/tmp/not-needed.mkv", kind: .video, spec: .current, cancellation: cancellation
+        )
+    }
+    try await canceling.value
+    #expect(FileManager.default.fileExists(atPath: started.path))
 }

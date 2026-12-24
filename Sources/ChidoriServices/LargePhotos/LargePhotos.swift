@@ -397,17 +397,3 @@ public actor LargePhotos {
         return useful.firstIndex { $0.key == key } ?? useful.count
     }
 }
-
-/// Tells a thread that nobody waits for its read anymore.
-///
-/// `@unchecked Sendable` tells the compiler that `lock` protects the state.
-private final class ReadCancellation: @unchecked Sendable {
-    private let lock = NSLock()
-    private var canceled = false
-
-    var isCanceled: Bool { lock.withLock { canceled } }
-
-    func cancel() {
-        lock.withLock { canceled = true }
-    }
-}
