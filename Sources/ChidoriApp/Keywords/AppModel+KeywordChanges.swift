@@ -7,6 +7,7 @@ import ChidoriServices
 /// A message stays while later changes are made. So it says nothing about keywords in
 /// general, only about its own.
 enum KeywordActionError: Error, Equatable, Sendable {
+    case nothingSelected
     case itemMoved
     /// The same for one or more of several photos.
     case itemsMoved
@@ -30,6 +31,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
 
     var userMessage: String {
         switch self {
+        case .nothingSelected:
+            KeywordText.selectFirst
         case .itemMoved:
             "That photo or video has moved or changed. Check it and try again."
         case .itemsMoved:
@@ -251,6 +254,10 @@ extension AppModel {
         keywordError = nil
         let count = itemsForKeywords.count
         guard count > 0 else {
+            guard showsKeywording else {
+                setKeywordError(.nothingSelected)
+                return nil
+            }
             keywordEntry.problem = KeywordText.selectFirst
             announceKeywords(KeywordText.selectFirst)
             return nil
@@ -396,7 +403,18 @@ extension AppModel {
             failToMake(confirmed, error)
             return
         }
-        announceKeywords(KeywordText.changed(confirmed.names, change: change, of: confirmed.photos.count))
+        if let tree = keywordTree, !change.newKeywords.isEmpty {
+            // Known at once, also while the panel is hidden.
+            keywordTree = (try? KeywordTree(tree.keywords + change.newKeywords)) ?? tree
+        }
+        if case .add(let choices) = confirmed.edit {
+            noteUse(of: choices)
+        }
+        let text = KeywordText.changed(confirmed.names, change: change, of: confirmed.photos.count)
+        announceKeywords(text)
+        if !showsKeywording {
+            keywordNotice = "\(text)."
+        }
         if change.kind == .added, !change.photos.isEmpty, let indexer = environment?.indexer {
             // Only with a fingerprint do keywords follow a photo that moves. A task of
             // its own, so that the next change doesn't wait for the indexer.
@@ -509,6 +527,7 @@ extension AppModel {
 
     private func setKeywordError(_ error: KeywordActionError) {
         keywordError = error
+        keywordNotice = nil
         announceKeywords(error.userMessage)
     }
 

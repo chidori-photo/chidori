@@ -52,18 +52,15 @@ extension WindowTests {
             let validation = try #require(app.window as AnyObject as? any NSMenuItemValidation)
             return validation.validateMenuItem(item) ? item.title : nil
         }
-        func fieldHasKeyboard() -> Bool {
-            app.window.firstResponder is NSText
-        }
         model.goToKeywordField()
         try #require(model.showsRightPanel)
-        await waitUntil { fieldHasKeyboard() }
+        await waitUntil { app.isInKeywordField }
         (app.window.firstResponder as? NSText)?.insertText("Boats")
         try await app.press(.returnKey)
         await model.newestChange?.value
         await app.settle()
         try #require(try model.savedKeywords(of: ["harbor.jpg"]) == [["Boats"]])
-        try #require(fieldHasKeyboard())
+        try #require(app.isInKeywordField)
         #expect(try undoTitle() != "Undo Add Keyword")
         await chooseUndo()
         #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Boats"]])

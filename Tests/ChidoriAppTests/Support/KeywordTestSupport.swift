@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -104,6 +105,46 @@ extension AppModel {
 }
 
 extension HostedApp {
+    var keywordField: NSTextField? {
+        views(NSTextField.self).first { $0.accessibilityLabel() == "Add Keywords" }
+    }
+
+    var isInKeywordField: Bool {
+        keywordField?.currentEditor().map { $0 === window.firstResponder } ?? false
+    }
+
+    /// Presses a key as macOS handles it: the menus first, then what has the keyboard.
+    func pressAnywhere(
+        _ characters: String, _ modifiers: NSEvent.ModifierFlags = [], in window: NSWindow? = nil
+    ) throws {
+        let window = window ?? self.window
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: characters,
+            // A real event says "K" here, but macOS compares its key too, which this one lacks.
+            charactersIgnoringModifiers: characters.lowercased(), isARepeat: false, keyCode: 0))
+        NSApplication.shared.setValue(event, forKey: "currentEvent")
+        defer { NSApplication.shared.setValue(nil, forKey: "currentEvent") }
+        for menu in [
+            NSHostingMenu(rootView: SelectionMenuItems(model: model)),
+            NSHostingMenu(rootView: GridMenuItems(model: model)),
+            NSHostingMenu(rootView: KeywordMenuItems(model: model)),
+        ] {
+            menu.update()
+            if menu.performKeyEquivalent(with: event) {
+                return
+            }
+        }
+        window.firstResponder?.keyDown(with: event)
+    }
+
+    func pressPanelButton(_ name: String) throws {
+        let button = try #require(panelElements().first {
+            $0.value(forKey: "accessibilityLabel") as? String == name
+        }, "\(name)")
+        _ = button.perform(Selector(("accessibilityPerformPress")))
+    }
+
     func panelList() throws -> NSOutlineView {
         // The folder tree is the only other one.
         try #require(views(NSOutlineView.self).first { $0.accessibilityLabel() != "Folders" })

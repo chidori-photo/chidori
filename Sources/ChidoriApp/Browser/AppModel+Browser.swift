@@ -14,6 +14,7 @@ extension AppModel {
         unavailableItemIDs.removeAll()
         labelError = nil
         keywordError = nil
+        keywordNotice = nil
         undoReport = nil
         sortError = nil
         mediaActionRevision += 1
@@ -56,6 +57,7 @@ extension AppModel {
         let generation = selectionGeneration
         labelError = nil
         keywordError = nil
+        keywordNotice = nil
         undoReport = nil
         sortError = nil
         mediaActionRevision += 1

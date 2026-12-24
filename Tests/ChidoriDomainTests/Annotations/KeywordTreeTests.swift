@@ -149,3 +149,14 @@ func suggestionsAreForTheNameBeingTyped(typed: String, expected: [Int64]) throws
         #expect(throws: CatalogError.invalidKeywordTree) { try KeywordTree(keywords) }
     }
 }
+
+@Test func aChoiceStandsForAKeywordOnceItExists() throws {
+    let tree = try makeTree()
+    #expect(tree.id(of: .existing(3)) == 3)
+    #expect(tree.id(of: .existing(99)) == nil)
+    #expect(try tree.id(of: .new(path("italy > ROME"), inside: nil)) == 1)
+    #expect(try tree.id(of: .new(path("Food"), inside: 5)) == 6)
+    // There is a Rome, but not at the top.
+    #expect(try tree.id(of: .new(path("Rome"), inside: nil)) == nil)
+    #expect(try tree.id(of: .new(path("Italy > Pisa"), inside: nil)) == nil)
+}

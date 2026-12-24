@@ -121,6 +121,7 @@ public final class AppModel {
             // Without `oldValue`, which would copy up to a million IDs for each change.
             readUnseenSelectedItems()
             endKeywordQuestionsForOtherPhotos()
+            updateShownRecentKeywords()
         }
     }
     /// The active one of the selected items. Everything that is about a single photo
@@ -184,7 +185,10 @@ public final class AppModel {
     var gridScrollRestore: BrowserScrollRestore?
     /// Set while the active photo is shown large in place of the grid.
     var loupe: LoupeState? {
-        didSet { endKeywordQuestionsForOtherPhotos() }
+        didSet {
+            endKeywordQuestionsForOtherPhotos()
+            updateShownRecentKeywords()
+        }
     }
     /// The filter of the open folder and its bar.
     let filtering = FilterState()
@@ -207,12 +211,14 @@ public final class AppModel {
     var showsRightPanel: Bool {
         didSet {
             loupeDefaults?.set(showsRightPanel, forKey: Self.showsRightPanelKey)
+            keywordNotice = nil
         }
     }
     private static let showsRightPanelKey = "showsRightPanel"
     var expandsKeywording: Bool {
         didSet {
             loupeDefaults?.set(expandsKeywording, forKey: Self.expandsKeywordingKey)
+            keywordNotice = nil
         }
     }
     private static let expandsKeywordingKey = "expandsKeywording"
@@ -224,6 +230,21 @@ public final class AppModel {
     /// All keywords, as they were read last. Suggestions come from here, so typing never
     /// waits for the catalog.
     var keywordTree: KeywordTree?
+    /// The keywords that were added last, the newest first. More than have a number, because
+    /// some can be gone, such as after undoing what created them.
+    var recentKeywordIDs: [Int64] {
+        didSet {
+            loupeDefaults?.set(recentKeywordIDs, forKey: Self.recentKeywordsKey)
+        }
+    }
+    private static let recentKeywordsKey = "recentKeywords"
+    /// What the last change of keywords did, if the panel that shows it was hidden. It stays
+    /// until the next change. Selecting a photo doesn't end it, because the photos would
+    /// move while the user clicks on one.
+    var keywordNotice: String?
+    /// Those that the user sees since adding one. The numbers stay in their place until
+    /// other photos are selected.
+    var heldRecentKeywords: HeldRecentKeywords?
     /// Goes up with every change of keywords, so that the panel reads them again.
     var keywordRevision = 0
     /// The text in the field for adding keywords, and what goes with it.
@@ -431,6 +452,7 @@ public final class AppModel {
         self.showsFilmstrip = loupeDefaults?.object(forKey: Self.showsFilmstripKey) as? Bool ?? true
         self.showsRightPanel = loupeDefaults?.bool(forKey: Self.showsRightPanelKey) ?? false
         self.expandsKeywording = loupeDefaults?.object(forKey: Self.expandsKeywordingKey) as? Bool ?? true
+        self.recentKeywordIDs = loupeDefaults?.array(forKey: Self.recentKeywordsKey) as? [Int64] ?? []
         let resolvedBrowserStateStore = browserStateStore ?? BrowserStateStore.ephemeral()
         self.browserStateStore = resolvedBrowserStateStore
         self.browserStateWriter = BrowserStateWriter(store: resolvedBrowserStateStore)

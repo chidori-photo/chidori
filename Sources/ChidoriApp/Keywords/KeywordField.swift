@@ -204,6 +204,7 @@ struct KeywordMenuItems: View {
         }
         .keyboardShortcut("k", modifiers: .command)
         .disabled(!model.hasLibrary)
+        RecentKeywordMenuItems(model: model)
     }
 }
 

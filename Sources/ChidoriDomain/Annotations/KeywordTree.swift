@@ -107,6 +107,23 @@ public struct KeywordTree: Equatable, Sendable {
         return path.reversed()
     }
 
+    /// The keyword that a choice stands for, or nil if it doesn't exist.
+    public func id(of choice: KeywordChoice) -> Int64? {
+        switch choice {
+        case .existing(let id):
+            return keywordsByID[id]?.id
+        case .new(let path, let parentID):
+            var parentID = parentID
+            for name in path.names {
+                guard let next = keywordsByName[name.canonicalText]?.first(where: { $0.parentID == parentID }) else {
+                    return nil
+                }
+                parentID = next.id
+            }
+            return parentID
+        }
+    }
+
     /// Finds what the user typed, one match for each part.
     ///
     /// A first name that exists in exactly one place means that keyword, wherever it
