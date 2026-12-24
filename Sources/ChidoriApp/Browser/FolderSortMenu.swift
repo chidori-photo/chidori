@@ -17,19 +17,20 @@ struct FolderSortMenu: View {
         NSImage(systemSymbolName: "arrow.up.arrow.down", accessibilityDescription: "Sort order") ?? NSImage()
 
     var body: some View {
+        let name = FolderSortText.name(for: model.folderSortOrder)
         Menu {
             SortOrderItems(model: model)
         } label: {
             Label {
-                let name = FolderSortText.name(for: model.folderSortOrder)
                 Text(showsWord ? "Sort: \(name)" : name)
             } icon: {
                 Image(nsImage: Self.icon)
             }
         }
         .disabled(model.isUpdatingSort)
+        .help("Sort: \(name)")
         .accessibilityLabel("Sort order")
-        .accessibilityValue(FolderSortText.name(for: model.folderSortOrder))
+        .accessibilityValue(name)
         .accessibilityHint("Chooses how items in this folder are ordered.")
     }
 }

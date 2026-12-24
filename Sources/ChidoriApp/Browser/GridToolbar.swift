@@ -34,9 +34,11 @@ struct GridToolbar: View {
             if model.folderSortOrder == .random {
                 ShuffleMenu(model: model, nameWidth: room.presetWidth)
                 ReshuffleButton(model: model)
-                    .labelStyle(.iconOnly)
-                    // The borderless style doesn't fade a button that can't be used.
+                    .labelStyle(RoomyIconLabelStyle())
+                    // The keyboard focus looks the same as with the borderless style of the
+                    // menus, but that one doesn't fade a button that can't be used.
                     .buttonStyle(.plain)
+                    .padding(-RoomyIconLabelStyle.room)
                     .fixedSize()
             }
             HStack(spacing: 12) {
@@ -170,6 +172,19 @@ struct GridToolbar: View {
         .help(title)
         .accessibilityLabel(title)
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// Only the symbol, with some room around it that belongs to the button. Otherwise the
+/// frame that shows the keyboard focus would lie on the symbol.
+private struct RoomyIconLabelStyle: LabelStyle {
+    /// The toolbar takes it back with a negative padding, so that nothing moves.
+    static let room: CGFloat = 3
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.icon
+            .padding(Self.room)
+            .contentShape(.rect)
     }
 }
 
