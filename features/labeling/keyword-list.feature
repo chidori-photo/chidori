@@ -55,9 +55,9 @@ Feature: The Keyword List
       And it is the same whether they are open or closed, and while I narrow the list
       And its tooltip and VoiceOver say that a keyword inside it is on my photos
       And they say on how many, if that is certain
-      When I add Places to all of my photos
-      Then it has a check mark
-      But a click on the mark of Portugal adds Portugal
+      When I click the mark of Portugal
+      Then all of my photos have Portugal, which has a check mark
+      And Places and Lisbon keep their mark
 
     @ui
     Scenario: The mark for what is inside follows my changes
