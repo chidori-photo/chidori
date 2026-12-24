@@ -201,8 +201,9 @@ extension CatalogDatabase {
         // other_name: the second of two names that differ only by case or
         // Unicode form (#104).
         // is_chosen: whether the user wants it indexed (#170).
-        // shuffle_seed: the 64 bits of a `ShuffleSeed`, read as a signed number.
-        // NULL until the folder is reshuffled (decision 0019).
+        // shuffle_seed: not used anymore. One seed for the whole app, in the app's
+        // settings, replaced those of the folders on 2026-12-24 (decision 0019, section
+        // 6). The next catalog change that is needed anyway also drops this column.
         try db.execute(sql: """
             CREATE TABLE folders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -1,5 +1,6 @@
 /// The number a shuffle starts from. The same photos, configuration and seed
-/// always give the same order; another seed gives another one.
+/// always give the same order; another seed gives another one. The app has one seed for
+/// all folders. Their orders still differ, because their photos do.
 ///
 /// `RawRepresentable` with `Codable` saves it as the plain number.
 public struct ShuffleSeed: RawRepresentable, Hashable, Codable, Sendable {
@@ -7,14 +8,6 @@ public struct ShuffleSeed: RawRepresentable, Hashable, Codable, Sendable {
 
     public init(rawValue: UInt64) {
         self.rawValue = rawValue
-    }
-
-    /// The seed of a folder that was never reshuffled. It only depends on the
-    /// folder's ID, so nothing has to be stored for most folders, and neighboring
-    /// IDs still give unrelated seeds.
-    public init(derivedFromFolder folderID: Int64) {
-        // `bitPattern` keeps the 64 bits as they are, so no ID can overflow.
-        rawValue = SplitMix64(seed: UInt64(bitPattern: folderID)).firstNumber
     }
 
     /// What random numbers are used for besides the order itself. Each purpose

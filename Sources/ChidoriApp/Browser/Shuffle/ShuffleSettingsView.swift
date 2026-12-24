@@ -21,7 +21,7 @@ struct ShuffleSettingsView: View {
     @State private var isEnteringSeed = false
 
     /// - Parameters:
-    ///   - draft: Starts with the settings in use and the seed of the open folder.
+    ///   - draft: Starts with the settings and the seed in use.
     ///   - makeSeed: Returns a random seed.
     ///   - onApply: Also called if nothing changed.
     init(
@@ -279,7 +279,7 @@ struct ShuffleSettingsView: View {
                 Button("New Seed") {
                     draft.seed = makeSeed()
                 }
-                .accessibilityHint("Picks a random number. It counts once you apply it.")
+                .accessibilityHint("Picks a random number. It counts for all folders once you apply it.")
                 Button("Enter Seed…") {
                     isEnteringSeed = true
                 }

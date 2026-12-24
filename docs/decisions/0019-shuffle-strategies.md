@@ -1,6 +1,6 @@
 # 0019: Shuffle strategies and ordering sessions
 
-- **Status:** Accepted — 2026-12-22. The browser uses it; what is left is in the [plan](../plans/shuffle.md).
+- **Status:** Accepted — 2026-12-22. Amended 2026-12-24: one seed for the whole app instead of one per folder (section 6). The browser uses it; what is left is in the [plan](../plans/shuffle.md).
 - **Date:** 2026-12-22
 - **Decides:** how random order can balance groups of photos, how an order is reproduced, and when it changes. Replaces the stored random order of [decision 0008](0008-random-order.md).
 
@@ -82,19 +82,19 @@ It isn't offered for uniform shuffle, because the result would no longer be unif
 
 ### 6. Ordering sessions
 
-A session is one established order with its population, configuration and seed.
+A session is one established order with its population, configuration and seed. The configuration and the seed are the same for every folder.
 
 | Event | Effect |
 |---|---|
 | Scrolling, loading details, thumbnails | None |
-| Reshuffle | New seed, new session |
+| Reshuffle, or another seed entered in the settings | New seed for the whole app, new session. Every other folder gets another order the next time it is opened |
 | Other strategy, criterion, strength or run limit | New session, same seed |
 | Subfolders shown or hidden | New session, same seed |
 | Items added while the view is open | They follow at the end, shuffled uniformly among themselves |
 | Items that leave the population while the view is open | They disappear; the others stay in order. One that comes back follows at the end |
 | An item's date, label, missing state or folder changes within the population | None |
 | Indexing ends: no folder of the population is being indexed anymore | Computed once more from the seed, if indexing added items since the order was made |
-| The view is opened again | Computed again from the seed: unchanged items give the same order, otherwise everything is balanced again |
+| The view is opened again | Computed again from the app's seed: with the same seed, unchanged items give the same order, otherwise everything is balanced again |
 
 New items go to the end so that the photos in view don't jump while indexing adds more. The end of indexing is the exception: an order that started with the first few hundred photos would otherwise follow the order of indexing. Only items added while photos are being indexed count for that, or found by the comparison when indexing ends. The few that a rescan found before stay at the end, so an index run that finds nothing new moves nothing.
 
@@ -105,8 +105,14 @@ A view that includes subfolders is balanced when the whole job ends. The job fin
 - The whole order is computed once, off the main thread, and paging reads from it. A newer request cancels an older one, whose result is dropped. It waits until the older one has stopped, so only one order at a time needs memory.
 - If a new request cancels a refresh and is then canceled itself, the refresh is made up for.
 - **The session lives in an actor of the services** (`OrderingSessions`), not in the app model. Which request counts and what waits for what are rules of this decision, and there they can be tested without a window. The app model only shows the newest result. Results have a number that goes up, because two of them may reach the main thread in the wrong order.
-- **Seeds:** each folder has its own, so reshuffling one leaves the others alone. The catalog stores the seed of a folder that was reshuffled; the others derive theirs from the folder's ID. A new seed is stored once its order is complete, so giving up a reshuffle changes nothing. If another strategy is chosen before that, it takes the new seed over. Only the user's Cancel gives a reshuffle up, not the cancellation of the task that waits for it, because an app also cancels a task to replace it.
-- **Replaced just after it was complete:** a reshuffle whose seed is already stored keeps it, even if a newer request or Cancel comes before its order is shown. The folder has the new order the next time it is opened.
+- **One seed for the whole app.** Decided by the maintainer on 2026-12-24 ([#413](https://github.com/chidori-photo/chidori/issues/413)); before, each folder had its own. So one reshuffle changes the order of all folders: the open one at once, the others the next time they are opened. Folders still have different orders, because an order also follows from its photos.
+  - It is kept in the app's settings next to the shuffle settings, with a key of its own. It isn't in the catalog, and not part of a preset.
+  - If none is saved, or it can't be read, a random one is made once and saved. So the first launch with this version gives every shuffled folder another order once.
+  - The column `folders.shuffle_seed` isn't used anymore. The next catalog change that is needed anyway drops it, because it isn't worth a change of its own.
+- **A new seed counts, and is saved, once an order with it is complete,** in the same step in which that order becomes the current session. Nothing can come between the two. If the order fails or the user cancels it, the seed and the order stay as they were. Only while no folder is open, an entered seed counts at once.
+- **A request that replaces an unfinished reshuffle takes over its seed,** because the user already asked for another order: another strategy, and also another folder, because the seed belongs to none. If that request is canceled or fails, the reshuffle is given up with it.
+- **What gives a reshuffle up:** the user's Cancel, a sorted order, and `close()`, which ends the session because nothing shows its order. In all three no order with the new seed was ever there, and the user no longer waits for one. So random order later shows the photos as before. The cancellation of the task that waits for a reshuffle doesn't give it up, because an app also cancels a task to replace it.
+- **Once it is complete, a reshuffle keeps its seed,** even if a newer request, Cancel or `close()` comes before the app has shown its order.
 - **Configuration:** one for the app, like the sort order today, with named presets. Both are kept in the settings as versioned JSON. An unreadable one falls back to uniform.
 
 ### 7. No stored random keys
@@ -129,7 +135,9 @@ A preset saves this choice too, because balancing folders only makes sense with 
 
 - **A date or label changed while a view is open** doesn't move the item until the view is opened again.
 - **Reopening a folder that gained photos** changes the whole order, where stored keys only inserted the new ones.
-- **A renamed folder counts as a new one,** so its order changes and a seed chosen for it is lost.
+- **A renamed folder counts as a new one,** so a shuffle that balances folders can give another order, although the seed is the same.
+- **One folder can't be reshuffled on its own.** To get the orders of all folders back after a reshuffle, enter the seed from before, if you noted it.
+- **Catalog backups don't have the seed.** With another seed, a restored catalog shows its photos in other orders.
 - **Balancing is only as good as the metadata.** A camera with a wrong clock makes a wrong year.
 
 ## Alternatives not chosen

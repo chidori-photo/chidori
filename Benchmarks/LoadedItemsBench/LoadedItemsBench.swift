@@ -97,8 +97,6 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
         return PopulationItemIDs(itemIDs: Array(1...last), lastItemID: last)
     }
 
-    func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? { nil }
-
     func folder(id: Int64) throws -> Folder? {
         Folder(id: 1, volumeID: 1, parentID: nil, path: try RelativePath("Library"), indexState: .indexed)
     }

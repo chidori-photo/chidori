@@ -169,10 +169,3 @@ private func makeSession(lastItemID: Int64 = 110) throws -> OrderingSession {
     #expect(try !session.append(PopulationItemIDs(itemIDs: [], lastItemID: 9)))
     #expect(session.lastItemID == 9)
 }
-
-/// These numbers are fixed: another rule would change the order of every folder
-/// that was never reshuffled.
-@Test func aFolderHasASeedFromItsID() {
-    #expect(ShuffleSeed(derivedFromFolder: 1).rawValue == 0x910A_2DEC_8902_5CC1)
-    #expect(ShuffleSeed(derivedFromFolder: 2).rawValue == 0x9758_35DE_1C97_56CE)
-}

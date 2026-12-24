@@ -77,7 +77,7 @@ struct FolderSortMenuItems: View {
             }
             .disabled(model.folderSortOrder != .random || model.isUpdatingSort)
             .accessibilityLabel("Reshuffle random order")
-            .accessibilityHint("Shows this folder in a new random order.")
+            .accessibilityHint("Shows this folder in a new random order, and other folders the next time you open them.")
         }
         .disabled(model.isUpdatingSort)
     }

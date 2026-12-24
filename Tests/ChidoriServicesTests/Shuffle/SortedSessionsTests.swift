@@ -46,10 +46,6 @@ private final class TimedCatalog: ShuffleCatalog, @unchecked Sendable {
     ) throws -> PopulationItemIDs {
         try base.itemIDs(of: population, newerThan: itemID, checkCancellation: checkCancellation)
     }
-
-    func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? {
-        try base.shuffleSeed(ofFolder: folderID)
-    }
 }
 
 /// Sessions whose sorting takes two seconds on the clock of `timed`.

@@ -145,17 +145,19 @@ private let installedApp = URL(fileURLWithPath: "/Applications/Chidori.app", isD
 }
 
 /// `just run` starts the app without naming a build, as this test does.
-@Test func theAppOpensTheDevelopmentFoldersUnlessItIsTheRelease() throws {
+@Test func theAppOpensTheDevelopmentFoldersUnlessItIsTheRelease() async throws {
     // Never open anything without a build outside the temporary folder.
     try #require(AppBuild.current == .development)
     let library = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: library) }
 
-    _ = try AppEnvironment.openDefault(
+    let environment = try AppEnvironment.openDefault(
         thumbnailCacheSettingsStore: .ephemeral(),
-        shuffleSettingsStore: .ephemeral(),
+        shuffleSettingsStore: .ephemeral(seed: ShuffleSeed(rawValue: 3)),
         fileManager: TemporaryLibraryFileManager(library: library)
     )
+    // Another store would forget the seed, and every launch would shuffle anew.
+    #expect(await environment.shuffle.sessions.seed == ShuffleSeed(rawValue: 3))
 
     #expect(withoutLogFiles(try files(below: library).keys) == [
         "Application Support/Chidori Dev/catalog.sqlite",

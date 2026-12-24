@@ -102,10 +102,6 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
     ) async throws -> PopulationItemIDs {
         try await base.sortedItemIDs(of: population, by: order)
     }
-
-    func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? {
-        try base.shuffleSeed(ofFolder: folderID)
-    }
 }
 
 /// Reads photos in folders named Late only after the gate opens, which keeps an

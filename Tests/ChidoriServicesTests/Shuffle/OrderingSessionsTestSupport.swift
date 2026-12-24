@@ -55,10 +55,6 @@ final class GatedShuffleCatalog: ShuffleCatalog {
     private func noteThread() {
         threads.append(Thread.isMainThread)
     }
-
-    func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? {
-        try base.shuffleSeed(ofFolder: folderID)
-    }
 }
 
 final class LockedList<Element: Sendable>: @unchecked Sendable {
