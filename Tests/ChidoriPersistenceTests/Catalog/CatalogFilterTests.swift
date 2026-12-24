@@ -59,7 +59,7 @@ func filteringOnlyReadsThePhotosOfTheViewAndTheirOwnKeywords(
     let read = Task {
         try await database.itemIDs(matching: MediaFilter(labels: [.red]), in: Population(folderID: 1))
     }
-    await #expect(throws: (any Error).self) { _ = try await read.value }
+    await #expect(throws: CancellationError.self) { _ = try await read.value }
 }
 
 @Test func aFilterThatCannotReadTheCatalogSaysSo() async throws {

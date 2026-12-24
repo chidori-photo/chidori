@@ -171,7 +171,13 @@ private struct TreeLibrary {
     library.model.perform(try #require(item.control))
     #expect(library.model.actionToConfirm == .indexEverything)
     #expect(!library.model.isIndexing)
-    #expect(library.listed.isEmpty)
+
+    // Had indexing started without an answer, it would have come before this.
+    library.model.actionToConfirm = nil
+    try await library.select("Library/B")
+    try await library.perform(library.item("Index Folder")?.control)
+    #expect(library.listed == ["Library/B"])
+    #expect(library.indexed == ["Library/B"])
 }
 
 @Test func rootFolderIsIndexedAsFarAsNeeded() throws {

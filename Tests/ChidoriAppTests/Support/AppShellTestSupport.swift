@@ -53,7 +53,22 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
         if let failure = failures[path] {
             throw failure
         }
-        return listing[path] ?? []
+        if let entries = listing[path] {
+            return entries
+        }
+        // As on the NAS, a folder that only its parent's listing shows is empty.
+        switch listedEntry(atPath: path)?.kind {
+        case .directory: return []
+        case nil: throw FileSystemError.notFound
+        default: throw FileSystemError.notDirectory
+        }
+    }
+
+    /// What the parent's listing shows. Only for use while the lock is held.
+    private func listedEntry(atPath path: String) -> FileEntry? {
+        let slash = path.lastIndex(of: "/") ?? path.startIndex
+        let name = path[path.index(after: slash)...]
+        return listing[String(path[..<slash])]?.first { $0.name == name }
     }
 
     /// Finds what the parent's listing shows, unless listing the path itself
@@ -73,9 +88,7 @@ final class FakeFileSystem: FileSystem, @unchecked Sendable {
                 return FileEntry(name: name, kind: .regularFile)
             default: break
             }
-            let slash = path.lastIndex(of: "/") ?? path.startIndex
-            let name = path[path.index(after: slash)...]
-            return listing[String(path[..<slash])]?.first { $0.name == name }
+            return listedEntry(atPath: path)
         }
     }
 

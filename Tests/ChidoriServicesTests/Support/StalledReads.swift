@@ -8,7 +8,7 @@ import Testing
 ///
 /// Reads are numbered from 1 in the order they start. `block()` can also stand
 /// for any other call, such as a listing. A forgotten read ends by itself after
-/// 10 seconds, so that a failing test can't block the others forever.
+/// 10 seconds, so that it can't block the other tests forever, and fails the test.
 final class StalledReads: ImageDecoder, ContentHasher, @unchecked Sendable {
     // A lock that can also wait: `wait` gives the lock up until another thread
     // calls `broadcast`.
@@ -21,9 +21,15 @@ final class StalledReads: ImageDecoder, ContentHasher, @unchecked Sendable {
     private var mostBlocked = 0
     private var newReadsPass = false
     private var paths: [String] = []
+    /// Where the test made this. A read runs on a thread that belongs to no test.
+    private let sourceLocation: SourceLocation
 
     /// `blocks` chooses by path which photo and fingerprint reads block.
-    init(blocks: @escaping @Sendable (String) -> Bool = { _ in true }) {
+    init(
+        sourceLocation: SourceLocation = #_sourceLocation,
+        blocks: @escaping @Sendable (String) -> Bool = { _ in true }
+    ) {
+        self.sourceLocation = sourceLocation
         self.blocks = blocks
     }
 
@@ -88,7 +94,9 @@ final class StalledReads: ImageDecoder, ContentHasher, @unchecked Sendable {
         mostBlocked = max(mostBlocked, blocked.count)
         let end = Date(timeIntervalSinceNow: 10)
         while blocked.contains(number), condition.wait(until: end) {}
-        blocked.remove(number)
+        if blocked.remove(number) != nil {
+            Issue.record("Read \(number) was never released", sourceLocation: sourceLocation)
+        }
         if let error = errors.removeValue(forKey: number) {
             throw error
         }

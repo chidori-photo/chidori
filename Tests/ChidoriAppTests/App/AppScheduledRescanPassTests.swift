@@ -213,6 +213,10 @@ func stoppingScheduledRescanKeepsFoldersIndexedAndKeepsWhatWasHashed() async thr
     hasher.openAll()
     _ = await rescan.value
 
+    // The photo being read is the last one, and the check doesn't count as done.
+    #expect(hasher.calledPaths == [library.absolute("Library/A/a.jpg"), library.absolute("Library/B/b1.jpg")])
+    #expect(try library.savedTime == nil)
+    #expect(try library.folder("Library/B").lastCheckedAt == 200)
     #expect(try library.environment.catalogStore.folder(id: folderA.id)?.indexState == .indexed)
     #expect(try library.environment.catalogStore.folder(id: folderB.id)?.indexState == .indexed)
     let itemsA = try library.environment.catalogStore.mediaItems(inFolder: folderA.id)
@@ -431,6 +435,7 @@ func aCheckGoesOnAfterAnIndexJob() async throws {
     let model = library.model
     let new = try library.addUnindexedFolder("Library/New")
     let newPath = library.absolute("Library/New")
+    library.setFiles([], in: "Library/New")
     library.fileSystem.setBeforeListing { if $0 == newPath { gate.blockUntilOpen() } }
     let check = Task { await model.rescanIndexedFolders() }
     await waitUntil { hasher.isBlocked(on: 1) }

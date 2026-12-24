@@ -134,13 +134,53 @@ final class HostedApp {
         try #require(views(NSOutlineView.self).first { $0.accessibilityLabel() == "Folders" })
     }
 
+    // macOS slides the sidebar only while a display is on. A test would wait forever on a
+    // Mac whose display sleeps, so the tests take the steps themselves. The slide begins
+    // and ends as usual, with the calls that tell the views about it.
+
+    /// Takes one step of a running slide: the sidebar is this wide now. macOS then gives
+    /// up its own slide, so take the other steps and call `finishSliding` without an
+    /// `await` in between.
+    func slideSidebar(to width: CGFloat) throws {
+        let splitView = try splitView()
+        let sidebar = try #require(splitView.arrangedSubviews.first)
+        // macOS changes the same constraint in each step.
+        let constraint = try #require((splitView.constraints + sidebar.constraints).first {
+            $0.firstItem === sidebar && $0.firstAttribute == .width && $0.secondItem == nil
+        })
+        constraint.constant = width
+        window.layoutIfNeeded()
+    }
+
+    /// Ends the slide of the sidebar where macOS would end it. It starts a moment after
+    /// the toggle, and until then this does nothing.
+    func finishSliding() throws {
+        let splitView = try splitView()
+        guard splitView.inLiveResize else { return }
+        let controller = try #require(splitView.delegate as? NSSplitViewController)
+        let sidebar = try #require(controller.splitViewItems.first { $0.behavior == .sidebar })
+        let isHidden = sidebar.isCollapsed
+        if isHidden {
+            // Otherwise the window would get wider below, to make room for it.
+            try slideSidebar(to: 0)
+        }
+        // Setting this directly ends a slide. It has its new value already, and setting
+        // the same one again would do nothing.
+        sidebar.isCollapsed = !isHidden
+        sidebar.isCollapsed = isHidden
+        window.layoutIfNeeded()
+    }
+
     /// What the sidebar's button, View > Hide Sidebar and its shortcut do.
     ///
     /// - Parameter start: Where the photos start once it has stopped sliding.
     func toggleSidebar(photosStartAt start: CGFloat) async throws {
         let controller = try #require(try splitView().delegate as? NSSplitViewController)
         controller.toggleSidebar(nil)
-        await waitUntil { (try? self.gridFrame().minX) == start }
+        await waitUntil {
+            try? self.finishSliding()
+            return (try? self.gridFrame().minX) == start
+        }
         await settle()
     }
 

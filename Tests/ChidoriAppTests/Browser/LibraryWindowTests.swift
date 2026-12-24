@@ -208,11 +208,15 @@ extension WindowTests {
         await app.settle()
         let controller = try #require(try app.splitView().delegate as? NSSplitViewController)
         controller.toggleSidebar(nil)
-        await waitUntil { (try? app.gridFrame().minX).map { $0 < 260 } == true }
+        func hasMoved() -> Bool { (try? app.gridFrame().minX).map { $0 < 260 } == true }
+        await waitUntil { hasMoved() || (try? app.splitView().inLiveResize) == true }
+        if !hasMoved() { try app.slideSidebar(to: 130) }
+        #expect(try app.gridFrame().minX < 260)
         try app.scrollGrid(to: 30_000)
         app.window.layoutIfNeeded()
         let first = try app.photosInView().range.lowerBound
         #expect(first < 2_000)
+        try app.finishSliding()
         await waitUntil { (try? app.gridFrame().minX) == 0 }
         await app.settle()
         #expect(try app.photosInView().range.contains(first))

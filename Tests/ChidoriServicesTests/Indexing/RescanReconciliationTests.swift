@@ -15,7 +15,7 @@ import ChidoriServices
     )
     let existingFP = try fingerprint("a")
     let newFP = try fingerprint("b", size: 200)
-    let fileSystem = RescanFileSystem()
+    let fileSystem = TestFileSystem()
     fileSystem.set(rescanAbsolute("Library/2024"), [
         regularEntry("existing.jpg", size: 100, modified: 1_000),
         regularEntry("new.jpg", size: 200, modified: 2_000),
@@ -66,7 +66,7 @@ import ChidoriServices
         try catalog.database.mediaItems(inFolder: catalog.folder.id).first
     )
     let otherFP = try fingerprint("d", size: 999)
-    let fileSystem = RescanFileSystem()
+    let fileSystem = TestFileSystem()
     fileSystem.set(rescanAbsolute("Library/2024"), [
         regularEntry("renamed.jpg", size: 100, modified: 1_000),
         regularEntry("other.jpg", size: 999, modified: 2_500),
@@ -114,7 +114,7 @@ import ChidoriServices
 
 @Test func scheduledRescanClearsProvisionalFlagWhenNoMissingMatchExists() async throws {
     let catalog = try makeRescanCatalog()
-    let fileSystem = RescanFileSystem()
+    let fileSystem = TestFileSystem()
     fileSystem.set(rescanAbsolute("Library/2024"), [
         regularEntry("new.jpg", size: 200, modified: 2_000),
     ])
@@ -168,7 +168,7 @@ import ChidoriServices
     ])
     let originalItems = try catalog.database.mediaItems(inFolder: catalog.folder.id)
     let originalIDs = Set(originalItems.map(\.id))
-    let fileSystem = RescanFileSystem()
+    let fileSystem = TestFileSystem()
     fileSystem.set(rescanAbsolute("Library/2024"), [
         regularEntry("newA.jpg", size: 100, modified: 1_000),
         regularEntry("newB.jpg", size: 100, modified: 1_000),
@@ -216,7 +216,7 @@ import ChidoriServices
     let original = try #require(
         try catalog.database.mediaItems(inFolder: catalog.folder.id).first
     )
-    let fileSystem = RescanFileSystem()
+    let fileSystem = TestFileSystem()
     fileSystem.set(rescanAbsolute("Library/2024"), [
         regularEntry("renamed.jpg", size: 100, modified: 1_000),
     ])
@@ -267,7 +267,7 @@ import ChidoriServices
     let original = try #require(
         try catalog.database.mediaItems(inFolder: catalog.folder.id).first
     )
-    let fileSystem = RescanFileSystem()
+    let fileSystem = TestFileSystem()
     fileSystem.set(rescanAbsolute("Library/2024"), [
         regularEntry("renamed.jpg", size: 100, modified: 1_000),
     ])
@@ -327,7 +327,7 @@ func scheduledRescanAdoptsRenameAfterProvisionalWentMissingAndReappeared(modifie
         try catalog.database.mediaItems(inFolder: catalog.folder.id).first
     )
     let folderPath = rescanAbsolute("Library/2024")
-    let fileSystem = RescanFileSystem()
+    let fileSystem = TestFileSystem()
     fileSystem.set(folderPath, [
         regularEntry("renamed.jpg", size: 100, modified: 1_000),
     ])
@@ -391,7 +391,9 @@ func scheduledRescanAdoptsRenameAfterProvisionalWentMissingAndReappeared(modifie
     let original = try #require(
         try catalog.database.mediaItems(inFolder: catalog.folder.id).first
     )
-    let fileSystem = RescanFileSystem()
+    let fileSystem = TestFileSystem()
+    fileSystem.set(rescanAbsolute("Library"), [directory("2024"), directory("Other")])
+    fileSystem.set(rescanAbsolute("Library/Other"), [regularEntry("known.jpg")])
     fileSystem.set(rescanAbsolute("Library/2024"), [
         regularEntry("renamed.jpg", size: 100, modified: 1_000),
     ])
@@ -414,7 +416,7 @@ func scheduledRescanAdoptsRenameAfterProvisionalWentMissingAndReappeared(modifie
     let plan = try scope.plan(rootID: catalog.root.id, folders: try catalog.database.folders())
     _ = try catalog.database.applyIndexScopePlan(plan, scope: scope)
     let jobReport = try #require(try await indexer.runNextJob())
-    #expect(jobReport.indexedMediaCount == 1)
+    #expect(jobReport.indexedMediaCount == 2)
     #expect(try catalog.database.folder(id: catalog.folder.id)?.indexState == .indexed)
 
     let afterReindex = try catalog.database.mediaItems(inFolder: catalog.folder.id)
