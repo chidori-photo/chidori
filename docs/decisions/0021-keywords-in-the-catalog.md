@@ -32,7 +32,8 @@ Keywords are the user's most important data. They are added by hand and exist on
 The statements are in section 8.
 
 - **A parent column, not a closure table.** Finding the nested keywords takes 0.08 ms instead of 0.02 ms, which nobody notices, and there is no second table that could contradict the first.
-- **Applying a nested keyword stores only that keyword.** "Rome" in "Italy" isn't also stored as "Italy". A search for Italy looks for Italy and everything nested in it. So moving a keyword later changes no photo. If the user gives a photo Italy as well, both are stored, and removing Rome leaves Italy.
+- **Applying a nested keyword stores only that keyword.** "Rome" in "Italy" isn't also stored as "Italy". A search for Italy looks for Italy and everything nested in it. So moving a keyword changes no photo. If the user gives a photo Italy as well, both are stored, and removing Rome leaves Italy.
+- **Moving a keyword** changes its `parent_id` and nothing else. It is part of the transaction that gives keywords to photos. The catalog refuses to put it into itself or something inside it, or next to another keyword with its name. A new keyword can't take the place that it has just left either, because undo couldn't put both back.
 - **SQLite refuses to delete an item or a keyword that is still linked** (`RESTRICT`). A match that removes an item has to move its keywords first, or it fails as a whole. No cascade can drop them silently.
 - **Which photos in a folder have it,** with or without its subfolders: look at each photo's own keywords.
 
@@ -136,6 +137,7 @@ Undo of color labels and keywords of photos is built, also in the window ([#249]
 - **For labels:** the same, with the label before.
 - **For a rename:** the old name. If another keyword has that name by now, the rename stays, and chidori says so.
 - **For a new keyword:** the keyword itself. Undo removes it unless something still uses it.
+- **For a moved keyword:** where it was. It is part of the step that gave keywords to photos, with the new keywords it was moved into.
 - **For a deleted keyword:** its row and its links, nested keywords included, each with the size and time of the photo. The most used one took 0.3 s to read and needs about 12 MB.
 
 **If a photo has changed since,** undo leaves it out, restores the others in one transaction and says how many it left out. It compares ID, size and time, but not the place, so photos that were moved or are missing get their keywords back. A new item that a match removed is left out too.
@@ -154,7 +156,9 @@ The catalog remembers in memory what matches brought (`MatchHistory`), and numbe
 - **A keyword with a photo that was left out isn't deleted again by redo,** because that photo still has it.
 - **Deleting the largest branch takes about 2 s,** and so does undoing it ([keywords.md](../benchmarks/keywords.md)). The catalog can be read meanwhile, but not written.
 
-**A step that can't be done is used up,** so that those before it can still be undone. Undo leaves out what isn't possible with what is in the catalog by now, such as an old name that is taken. Only if the catalog can't be read or written does the step stay, to be tried again. A keyword that undo deletes because nothing uses it can still be named by newer steps, but not by older ones, and redo creates it again before it comes to those.
+**A moved keyword goes back to where it was,** with its photos and what is inside it: neither was touched. It stays where it is, and chidori says so, if another keyword has its name there by now, or if that place is gone or inside the keyword itself. What the step gave to photos is taken back all the same. Several moves are taken back in the opposite order.
+
+**A step that can't be done is used up,** so that those before it can still be undone. Undo leaves out what isn't possible with what is in the catalog by now, such as an old name or an old place that is taken. Only if the catalog can't be read or written does the step stay, to be tried again. A keyword that undo deletes because nothing uses it can still be named by newer steps, but not by older ones, and redo creates it again before it comes to those.
 
 **Redo** follows the same rules. Every undo records what it changed as a step of its own, so redo takes back exactly that. A new change ends redo. If all photos of an undo were left out, there is nothing to redo.
 
@@ -197,12 +201,15 @@ The domain type `KeywordName` enforces this, and `KeywordTree` the uniqueness. I
 - **What random steps rarely reach gets more weight:** a photo is moved, its new item gets a label or the name of a keyword that was just deleted, chidori recognizes the photo, and all of that is undone.
 - It counts combined keywords, replaced photos, refused matches, undone steps and keywords that came back with a number, and fails if there were hardly any.
 
-Next to it, plain tests for what random steps rarely reach. Removing any rule of [0017, section 8](0017-folder-states-and-missing-files.md#8-an-item-stands-for-one-photo) by hand must make the random test or one of these fail:
+**A second random test is about moving:** keywords are moved, added, renamed and deleted in random trees, all with undo and redo. A simple model works out by itself what each photo and each keyword must have after every step. In half of the runs, other keywords also take the places that moved ones came from.
+
+Next to these, plain tests for what random steps rarely reach. Removing any rule of moving, or of [0017, section 8](0017-folder-states-and-missing-files.md#8-an-item-stands-for-one-photo) by hand must make the random test or one of these fail:
 
 - each row of the table in section 2;
 - a refilled inbox: three photos follow under the same name and none has the first one's keywords;
 - a new item with a keyword and a label that a match removes, and one whose label doesn't allow the match: the rescan finishes, and the next one doesn't compare it again;
 - undoing a deletion after its name was taken, and after one of its photos was replaced;
+- undoing a move after the old place was taken, is gone or is inside the moved keyword;
 - `RESTRICT` stops a match that forgot the keywords;
 - `KeywordName` accepts `|` and `/`, refuses `,` `;` `<` and `>`, and reads each name that it made as the same one again.
 

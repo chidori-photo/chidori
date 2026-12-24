@@ -95,13 +95,29 @@ extension CatalogDatabase: KeywordCatalog {
         return try writeKeywords { db in
             let items = try Self.fetchItemsStillInPlace(db, shown)
             var newKeywords: [Keyword] = []
+            var moved: [KeywordChange.Move] = []
+            var leftPlaces: [Keyword] = []
+            for move in moves {
+                let parentID = try Self.findOrCreateKeyword(db, move.target, newKeywords: &newKeywords)
+                let keyword = try Self.fetchKeyword(db, id: move.keywordID)
+                guard keyword.parentID != parentID else { continue }
+                if let refusal = try Self.move(db, keyword, into: parentID) { throw refusal }
+                moved.append(.init(keywordID: keyword.id, before: keyword.parentID, after: parentID))
+                leftPlaces.append(keyword)
+            }
             var keywordIDs: [Int64] = []
             for choice in choices {
                 let id = try Self.findOrCreateKeyword(db, choice, newKeywords: &newKeywords)
                 if !keywordIDs.contains(id) { keywordIDs.append(id) }
             }
+            // Undo couldn't put the moved one back before the new one is gone, nor redo the other
+            // way around.
+            guard !leftPlaces.contains(where: { left in newKeywords.contains { $0.hasSamePlace(as: left) } }) else {
+                throw CatalogError.invalidKeywordTree
+            }
             let photos = try Self.changeLinks(db, .added, items.map { .init($0, keywordIDs: keywordIDs) })
-            return KeywordChange(.added, photos: photos, newKeywords: newKeywords, matchCount: matchCount)
+            return KeywordChange(
+                .added, photos: photos, newKeywords: newKeywords, moves: moved, matchCount: matchCount)
         }
     }
 

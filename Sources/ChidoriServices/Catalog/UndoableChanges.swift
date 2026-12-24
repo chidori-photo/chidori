@@ -42,7 +42,9 @@ public actor UndoableChanges {
     ) throws -> KeywordChange {
         let change = try keywords.add(choices, moving: moves, to: shown)
         let count = Set(change.photos.lazy.flatMap(\.keywordIDs)).count
-        history.record(.addKeywords(count: count), .keywords(change))
+        history.record(
+            change.moves.isEmpty ? .addKeywords(count: count) : .moveKeywords(count: change.moves.count),
+            .keywords(change))
         return change
     }
 

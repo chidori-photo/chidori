@@ -94,16 +94,40 @@ extension CatalogDatabase {
         }
         let kind: KeywordChange.Kind = change.kind == .added ? .removed : .added
         let changed = try Self.changeLinks(db, kind, photos)
+        // Before the new keywords are deleted, because one can be what they were moved into.
+        let (moves, notMoved) = try Self.moveBack(db, change.moves)
         let deleted = try Self.deleteUnusedKeywords(db, change.newKeywords.filter { existing.contains($0.id) })
         return UndoneChange(
             change: .keywords(KeywordChange(
-                kind, photos: changed, newKeywords: restored, deletedKeywords: deleted, matchCount: matches.count
+                kind, photos: changed, newKeywords: restored, deletedKeywords: deleted, moves: moves,
+                matchCount: matches.count
             )),
             leftOutCount: leftOutCount,
             newNames: zip(change.deletedKeywords, restored).filter { $0.name != $1.name }.map {
                 KeywordRename(keywordID: $0.id, before: $0.name, after: $1.name)
-            }
+            },
+            notMoved: notMoved
         )
+    }
+
+    /// Puts moved keywords back to where they were, the last one first. Returns the names of
+    /// those that have to stay where they are.
+    private static func moveBack(
+        _ db: Database, _ moves: [KeywordChange.Move]
+    ) throws -> (moves: [KeywordChange.Move], notMoved: [KeywordName]) {
+        var (done, notMoved): ([KeywordChange.Move], [KeywordName]) = ([], [])
+        for move in moves.reversed() {
+            guard let keyword = try findKeyword(db, id: move.keywordID), keyword.parentID != move.before else {
+                continue
+            }
+            let hasPlace = try move.before.map { try findKeyword(db, id: $0) != nil } ?? true
+            if hasPlace, try Self.move(db, keyword, into: move.before) == nil {
+                done.append(.init(keywordID: keyword.id, before: keyword.parentID, after: move.before))
+            } else {
+                notMoved.append(keyword.name)
+            }
+        }
+        return (done, notMoved)
     }
 
     /// Puts deleted keywords back, each of which has to come after its parent, and adds

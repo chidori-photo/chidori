@@ -57,6 +57,7 @@ public enum AnnotationChange: Equatable, Sendable {
         case .colorLabels(let change): change.photos.isEmpty
         case .keywords(let change):
             change.photos.isEmpty && change.newKeywords.isEmpty && change.deletedKeywords.isEmpty
+                && change.moves.isEmpty
         case .rename(let rename): rename.before == rename.after
         }
     }
