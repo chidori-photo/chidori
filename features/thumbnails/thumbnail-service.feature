@@ -76,3 +76,18 @@ Feature: Thumbnail service
     When I request its thumbnail
     Then it fails as unsupported without calling the generator or cache
     And invalid generator bytes fail as invalid thumbnail data without caching
+
+  @services
+  Scenario: Thumbnails load again after the NAS stopped answering
+    Given the NAS stopped answering while thumbnails were loading
+    And I scrolled on, so that I don't see those photos anymore
+    When the NAS answers again
+    Then the thumbnails I see now load without waiting for the old ones
+
+  @services
+  Scenario: Scrolling while the NAS doesn't answer stays safe
+    Given the NAS doesn't answer
+    When I scroll through many photos
+    Then the number of reads still waiting for the NAS stays limited
+    And a thumbnail that takes too long is shown as unavailable
+    And the rest of chidori doesn't wait
