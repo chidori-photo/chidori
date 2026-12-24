@@ -228,7 +228,9 @@ extension WindowTests {
         let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 1_440, height: 850))
         defer { app.close() }
         try await app.showPhotos(10_000)
-        try app.scrollGrid(to: 100_000)
+        // The first photo is cut off by less than half of a small one. Otherwise that would
+        // end with exactly its half in view, and rounding decides whether it counts.
+        try app.scrollGrid(to: 100_052)
         await app.settle()
 
         let contents = try #require(app.model.folderContents)
