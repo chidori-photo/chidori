@@ -94,8 +94,13 @@ extension AppModel {
             }
             let change = result.undone.change
             let itemIDs = change.itemIDs
+            if case .keywords(let keywords) = change, result.action == .deleteKeyword {
+                // Redo deletes them again.
+                forgetDeletedKeywords(keywords)
+            }
             await showChange(change, of: itemIDs, using: environment)
             let hasLeftOut = result.undone.leftOutCount > 0 || result.undone.takenName != nil
+                || !result.undone.newNames.isEmpty
             report(UndoReport(
                 text: UndoText.report(result, direction),
                 isShown: hasLeftOut || visibleItemIDs.isDisjoint(with: itemIDs),

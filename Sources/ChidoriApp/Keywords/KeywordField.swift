@@ -228,7 +228,7 @@ struct KeywordMenuItems: View {
         }
         .keyboardShortcut("k", modifiers: .command)
         .disabled(!model.hasLibrary)
-        KeywordListMenuItem(model: model)
+        KeywordListMenuItems(model: model)
         ChosenKeywordMenuItems(model: model)
         RecentKeywordMenuItems(model: model)
     }
@@ -236,7 +236,7 @@ struct KeywordMenuItems: View {
 
 /// Lightroom Classic's key for editing keywords goes to the Keyword List, and renames the
 /// keyword that the arrow keys chose there. One item, because an item shows its key.
-private struct KeywordListMenuItem: View {
+private struct KeywordListMenuItems: View {
     let model: AppModel
 
     var body: some View {
@@ -254,6 +254,17 @@ private struct KeywordListMenuItem: View {
         }
         .keyboardShortcut("k", modifiers: [.shift, .command])
         .disabled(!model.hasLibrary)
+        if let row {
+            // Not there otherwise. A menu takes the key of a disabled item too, and ⌘⌫ deletes
+            // text in other fields.
+            Button("Delete “\(row.name)”…") {
+                SelectionMenuItems.unlessElsewhere(than: model.panels?.window) {
+                    // As above, not the one that the item names.
+                    model.keywordList.highlighted.map(model.askToDeleteKeyword)
+                }
+            }
+            .keyboardShortcut(.delete, modifiers: .command)
+        }
     }
 }
 
@@ -273,6 +284,24 @@ extension View {
             }
         } message: { keywords in
             Text(keywords.message)
+        }
+    }
+
+    /// Asks before a keyword is deleted.
+    func confirmsKeywordDeletion(model: AppModel) -> some View {
+        confirmationDialog(
+            model.keywordList.deletion?.title ?? "",
+            isPresented: Binding(
+                get: { model.keywordList.deletion != nil },
+                set: { if !$0 { model.keywordList.deletion = nil } }
+            ),
+            presenting: model.keywordList.deletion
+        ) { deletion in
+            Button(deletion.button, role: .destructive) {
+                model.deleteKeyword(deletion)
+            }
+        } message: { deletion in
+            Text(deletion.message)
         }
     }
 }

@@ -80,6 +80,9 @@ struct KeywordTextField: NSViewRepresentable {
     var onOptionReturn: () -> Void = {}
     /// The delete key in the empty field. Returns whether it did anything.
     let onDelete: () -> Bool
+    /// ⌘⌫, and whether it did anything. Otherwise it deletes text. The menu bar has this key
+    /// too, but learns of a highlighted keyword a moment later than the field.
+    var onCommandDelete: () -> Bool = { false }
     let onEscape: () -> Void
     /// Something else has the keyboard now.
     let onLeave: () -> Void
@@ -147,6 +150,7 @@ struct KeywordTextField: NSViewRepresentable {
             case #selector(NSResponder.moveRight(_:)): return view.onStep(true)
             case #selector(NSResponder.moveLeft(_:)): return view.onStep(false)
             case #selector(NSResponder.deleteBackward(_:)) where textView.string.isEmpty: return view.onDelete()
+            case #selector(NSResponder.deleteToBeginningOfLine(_:)): return view.onCommandDelete()
             case #selector(NSResponder.insertNewline(_:)): view.onReturn()
             // What macOS calls Return together with Option.
             case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)): view.onOptionReturn()
