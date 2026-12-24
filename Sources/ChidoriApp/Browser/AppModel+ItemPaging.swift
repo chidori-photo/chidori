@@ -130,14 +130,18 @@ extension AppModel {
         kept.formUnion(pendingItemLoads)
         kept.formUnion(queuedItemLoadIDs)
         kept.formUnion(thumbnailTasks.keys)
-        // What the user saw of a selected photo is what a label or keyword is for.
-        // Larger selections can't get one.
-        if selection.count <= Self.labelLimit {
-            kept.formUnion(selection.itemIDs)
-        } else if let selectedItemID {
+        if let selectedItemID {
             kept.insert(selectedItemID)
         }
-        for id in loadedItems.release(downTo: loadedItemLimit, keeping: kept) {
+        // What the user saw of a selected photo is what a label or keyword is for.
+        // Larger selections can't get one. This is a function and not a part of `kept`,
+        // because copying 100,000 IDs for each page would take too long.
+        let selected = selection
+        let keepsSelected = selected.count <= Self.labelLimit
+        let released = loadedItems.release(
+            downTo: loadedItemLimit, keeping: kept, selectionRevision: selectionRevision
+        ) { keepsSelected && selected.contains($0) }
+        for id in released {
             invalidateThumbnail(for: id)
         }
     }
