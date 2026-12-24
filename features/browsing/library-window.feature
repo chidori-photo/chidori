@@ -85,6 +85,18 @@ Feature: The library window
       And no button of the toolbar moves
 
     @ui
+    Scenario Outline: One symbol moves while something runs
+      When chidori is <working>
+      Then the symbol of the details in the toolbar moves, and nothing else in the window
+      But if Reduce Motion is on in System Settings, or I turn it on, a still symbol takes its place
+      And the toolbar stays as wide as it was
+
+      Examples:
+        | working              |
+        | indexing             |
+        | checking for changes |
+
+    @ui
     Scenario: The details open again
       Given I asked for the details while the toolbar was hidden, so they didn't open
       When I ask for them again with the toolbar in view

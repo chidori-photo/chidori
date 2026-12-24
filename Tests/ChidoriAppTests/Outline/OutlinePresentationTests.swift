@@ -273,38 +273,42 @@ import ChidoriServices
     #expect(cell.detailText == nil)
 }
 
-@Test func everyMarkHasItsOwnShapeAndWords() {
+/// What a row shows for this mark.
+@MainActor
+private func symbolName(of mark: FolderMark) -> String? {
+    let cell = OutlineRowCellView(frame: .zero)
+    cell.configure(title: "Photos", mark: mark.outlineMark, detail: nil)
+    return cell.symbolName
+}
+
+@MainActor
+@Test func everyMarkHasItsOwnSymbolAndWords() throws {
     let marks: [FolderMark] = [.notIndexed, .partlyIndexed, .indexing, .indexed]
     let reasons = FolderMark.Reason.allCases.map { FolderMark.needsALook($0) }
     #expect(marks.map(\.text) == ["Not indexed", "Partly indexed", "Indexing", "Indexed"])
     #expect(reasons.map(\.text) == ["Missing", "Couldn't be read", "May have changed"])
 
-    let shapes = Set((marks + reasons).map(\.outlineMark.shape))
     // All reasons share the triangle.
-    #expect(shapes.count == marks.count + 1)
+    #expect(Set((marks + reasons).map(symbolName)).count == marks.count + 1)
     // What waits looks like what is known of it, but says so.
     let waiting = FolderMark.Coverage.allCases.map { FolderMark.waiting($0) }
-    #expect(waiting.map(\.outlineMark.shape)
-        == [FolderMark.notIndexed, .partlyIndexed, .indexed].map(\.outlineMark.shape))
+    #expect(waiting.map(symbolName) == [FolderMark.notIndexed, .partlyIndexed, .indexed].map(symbolName))
     #expect(waiting.map(\.text) == [
         "Waiting to be indexed", "Partly indexed, the rest is waiting", "Indexed, waiting to be indexed again",
     ])
-    #expect(FolderMark.indexing.outlineMark.shape == .progress)
     for mark in marks + reasons {
         #expect(mark.outlineMark.text == mark.text)
-        if case .symbol(let name) = mark.outlineMark.shape {
-            #expect(NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil)
-        }
+        let name = try #require(symbolName(of: mark), "\(mark.text)")
+        #expect(NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil)
     }
 }
 
 @MainActor
 @Test func rowShowsItsMarkAsASymbolAndExplainsItInWords() {
     let cell = OutlineRowCellView(frame: .zero)
-    let half = OutlineMark(shape: .symbol("circle.lefthalf.filled"), text: "Partly indexed")
+    let half = FolderMark.partlyIndexed.outlineMark
     cell.configure(title: "Photos", mark: half, detail: "Red label")
     #expect(cell.symbolName == "circle.lefthalf.filled")
-    #expect(!cell.showsProgress)
     #expect(cell.toolTip == "Partly indexed")
     #expect(cell.detailText == "Red label")
     #expect(cell.accessibilityLabel() == "Photos, Partly indexed, Red label")
@@ -314,48 +318,15 @@ import ChidoriServices
     #expect(cell.symbolName == "circle.lefthalf.filled")
 
     // Rows are reused, so nothing of the earlier mark may stay.
-    let moving = OutlineMark(shape: .progress, text: "Indexing")
-    cell.configure(title: "Trips", mark: moving, detail: nil, reducesMotion: false)
-    #expect(cell.showsProgress)
-    #expect(cell.symbolName == nil)
+    cell.configure(title: "Trips", mark: FolderMark.indexing.outlineMark, detail: nil)
+    #expect(cell.symbolName == "arrow.triangle.2.circlepath")
+    #expect(!cell.subviews.contains { $0 is NSProgressIndicator }, "nothing in the tree moves")
+    #expect(cell.toolTip == "Indexing")
     #expect(cell.accessibilityLabel() == "Trips, Indexing")
-    cell.configure(title: "Trips", mark: moving, detail: nil, reducesMotion: true)
-    #expect(!cell.showsProgress)
-    let still = cell.symbolName
-    #expect(still != nil)
-    #expect(!FolderMark.allShapes.contains(.symbol(still ?? "")))
 
     cell.configure(title: "Trips", detail: nil)
     #expect(cell.symbolName == nil)
-    #expect(!cell.showsProgress)
     #expect(cell.toolTip == nil)
-}
-
-/// Also for rows that are in view already.
-@MainActor
-@Test func turningOnReduceMotionChangesTheRowsInView() {
-    let isReduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    let cell = OutlineRowCellView(frame: .zero)
-    // As if the setting had been the other one when the row was made.
-    cell.configure(
-        title: "Trips",
-        mark: OutlineMark(shape: .progress, text: "Indexing"),
-        detail: "Red label",
-        reducesMotion: !isReduced
-    )
-    #expect(cell.showsProgress == isReduced)
-    NSWorkspace.shared.notificationCenter.post(
-        name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
-        object: NSWorkspace.shared
-    )
-    #expect(cell.showsProgress == !isReduced)
-    #expect(cell.detailText == "Red label")
-}
-
-private extension FolderMark {
-    static var allShapes: Set<OutlineMark.Shape> {
-        Set([notIndexed, partlyIndexed, indexed, needsALook(.missing)].map(\.outlineMark.shape))
-    }
 }
 
 @MainActor

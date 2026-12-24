@@ -55,6 +55,8 @@ final class HostedApp {
 
     let model: AppModel
     let window: PretendWindow
+    /// Shows the app again, with Reduce Motion on or off.
+    private let show: (_ reducesMotion: Bool) -> Void
 
     /// - Parameter size: The size of the window below its toolbar.
     init(_ model: AppModel, size: NSSize = HostedApp.smallest) async {
@@ -71,9 +73,15 @@ final class HostedApp {
         // SwiftUI describes its controls to assistive apps only while one is
         // running. This makes it do so here too.
         describeScrolledContent()
-        let host = NSHostingView(
-            rootView: AppShellView(model: model).environment(\.accessibilityEnabled, true)
-        )
+        // `accessibilityReduceMotion` can't be set. SwiftUI has this one for tests and
+        // previews, and it changes the other.
+        func content(reducesMotion: Bool) -> some View {
+            AppShellView(model: model)
+                .environment(\.accessibilityEnabled, true)
+                .environment(\._accessibilityReduceMotion, reducesMotion)
+        }
+        let host = NSHostingView(rootView: content(reducesMotion: false))
+        show = { host.rootView = content(reducesMotion: $0) }
         // Passes the title and the toolbar on to the window, which otherwise only
         // SwiftUI's own windows show.
         host.sceneBridgingOptions = .all
@@ -84,6 +92,12 @@ final class HostedApp {
 
     func close() {
         window.close()
+    }
+
+    /// What turning Reduce Motion on or off in System Settings does to the window.
+    func setReduceMotion(_ isOn: Bool) async {
+        show(isOn)
+        await settle()
     }
 
     func resize(to size: NSSize) async {
