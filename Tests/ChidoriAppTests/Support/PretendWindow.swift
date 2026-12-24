@@ -1,15 +1,106 @@
 import AppKit
+import Testing
 
 /// A window that is never shown can't be the one in front, so a test says whether it is.
 final class PretendWindow: NSWindow {
     var isInFront = false {
-        didSet {
-            NotificationCenter.default.post(
-                name: isInFront ? NSWindow.didBecomeKeyNotification : NSWindow.didResignKeyNotification,
-                object: self
-            )
-        }
+        // What macOS calls then. Both tell everyone who observes the window, and the
+        // title gets paler or darker.
+        didSet { isInFront ? becomeKey() : resignKey() }
     }
 
     override var isKeyWindow: Bool { isInFront || super.isKeyWindow }
+    override var isMainWindow: Bool { isInFront || super.isMainWindow }
+
+    // MARK: - Pictures
+
+    /// Whether macOS draws windows now. It doesn't while the display sleeps.
+    nonisolated static var canBePictured: Bool { CGDisplayIsAsleep(CGMainDisplayID()) == 0 }
+
+    /// macOS would move a window back onto the screen.
+    override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
+
+    /// The window as macOS draws it, with its toolbar and all glass, which only the window
+    /// server can draw. For that it has to be open, but it is far away from every screen.
+    ///
+    /// The function is still in macOS but no longer in the SDK, so it is looked up by its
+    /// name. ScreenCaptureKit, which replaces it, asks the user for permission even for a
+    /// window of this process.
+    ///
+    /// - Parameter frames: Where something is to be seen, in the window. A new window is
+    ///   empty at first.
+    func picture(showing frames: [NSRect]) async throws -> WindowPicture {
+        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        // -2 stands for all libraries that are loaded (`RTLD_DEFAULT`).
+        let symbol = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"))
+        let createImage = unsafeBitCast(symbol, to: CreateImage.self)
+        if !isVisible {
+            animationBehavior = .none
+            collectionBehavior = [.transient, .ignoresCycle, .stationary]
+            setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+            orderBack(nil)
+        }
+        // The window server draws on its own time and doesn't say when it is done, so this
+        // waits until the frames no longer change. Elsewhere, something may move all the time.
+        var last: [Double] = []
+        let deadline = SuspendingClock.now + hangLimit
+        while SuspendingClock.now < deadline {
+            layoutIfNeeded()
+            displayIfNeeded()
+            CATransaction.flush()
+            await waitUntilMainThreadIsIdle()
+            try await Task.sleep(for: .milliseconds(100))
+            // Only this window (1 << 3), without its shadow (1) and with every pixel (1 << 3).
+            let image = try #require(createImage(.null, 1 << 3, UInt32(windowNumber), 1 | 1 << 3)).takeRetainedValue()
+            let picture = try WindowPicture(image, size: frame.size)
+            let contrasts = frames.map(picture.contrast)
+            if contrasts == last, contrasts.allSatisfy({ $0 > 1 }) {
+                return picture
+            }
+            last = contrasts
+        }
+        throw Timeout()
+    }
+
+    private struct Timeout: Error, CustomStringConvertible {
+        let description = "Nothing is to be seen in the window, or it doesn't come to rest"
+    }
+}
+
+/// The pixels of a window. Positions are in points from its lower left corner, as in AppKit.
+struct WindowPicture {
+    let image: CGImage
+    private let pixels: Data
+    private let size: NSSize
+
+    init(_ image: CGImage, size: NSSize) throws {
+        // Drawn again, so that the order of the bytes and the colors are known.
+        let colors = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+            bytesPerRow: image.width * 4, space: colors,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        self.image = try #require(context.makeImage())
+        pixels = Data(bytes: try #require(context.data), count: image.width * image.height * 4)
+        self.size = size
+    }
+
+    /// The contrast between the most frequent color in the frame, which is the background,
+    /// and the one that differs most from it. The edges of letters are paler.
+    func contrast(in frame: NSRect) -> Double {
+        let scale = Double(image.width) / size.width
+        let area = frame.intersection(NSRect(origin: .zero, size: size))
+        guard !area.isEmpty else { return 1 }
+        var counts: [CellPicture.Pixel: Int] = [:]
+        for y in Int((size.height - area.maxY) * scale)..<Int((size.height - area.minY) * scale) {
+            for x in Int(area.minX * scale)..<Int(area.maxX * scale) {
+                let start = (y * image.width + x) * 4
+                counts[.init(red: pixels[start], green: pixels[start + 1], blue: pixels[start + 2]), default: 0] += 1
+            }
+        }
+        guard let background = counts.max(by: { $0.value < $1.value })?.key else { return 1 }
+        // A few pixels at least, so that no single one counts.
+        return counts.filter { $0.value >= 4 }.keys.map { $0.contrast(to: background) }.max() ?? 1
+    }
 }

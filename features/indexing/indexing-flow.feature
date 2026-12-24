@@ -9,7 +9,7 @@ Feature: Start and control indexing
     Then a queued job covers the whole root
     And indexing runs off the main thread while the window stays responsive
     And the toolbar says how many folders are done
-    And the details show indexed, indexing and not-indexed folders
+    And the details show how many folders are indexed, how many are being indexed or wait for it, and how many are not indexed
 
   @ui
   Scenario: I can see how far indexing is
@@ -103,7 +103,7 @@ Feature: Start and control indexing
   Scenario: The chosen folder that is indexed first opens
     Given nothing is indexed yet
     When I choose two folders to index
-    Then the one that is indexed first opens
+    Then the one that is indexed first opens, which is the upper one in the folder tree
     And its photos appear while indexing runs
     But a folder I opened in the meantime stays open
 

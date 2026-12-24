@@ -123,8 +123,10 @@ extension AppModel {
                 locations.append(try resolver.location(forFolderAtPath: path))
             }
             let plan = try environment.chooseIndexSubtrees.execute(locations)
-            // A job starts with the lowest ID.
-            return plan.changes.map(\.folderID).min()
+            let queuedIDs = Set(plan.changes.map(\.folderID))
+            return try environment.catalogStore.folders()
+                .filter { queuedIDs.contains($0.id) }
+                .min { $0.path.isBeforeInTree($1.path) }?.id
         }
     }
 

@@ -6,9 +6,15 @@ enum ThumbnailGridMetrics {
     static let minimumSide: Double = 96
     static let maximumSide: Double = 320
     static let defaultSide: Double = 160
-    /// About half the size of the grid's thumbnails, so that the strip shows many
-    /// neighbors and leaves the window to the photos above it.
-    static let filmstripSide: Double = 72
+    /// The filmstrip's thumbnails, whose size the user chooses by dragging the strip's
+    /// upper edge. At first about half as large as the grid's, so that the strip shows
+    /// many neighbors and leaves the window to the photos above it. DESIGN.md has the
+    /// reasons for the limits.
+    static let minimumFilmstripSide: Double = 72
+    static let maximumFilmstripSide: Double = 144
+    static let defaultFilmstripSide = minimumFilmstripSide
+    /// How much taller or shorter one step of the menu or VoiceOver makes them.
+    static let filmstripStep: Double = 8
 
     /// Space in a cell around the thumbnail.
     static let margin: Double = 4
@@ -23,14 +29,22 @@ enum ThumbnailGridMetrics {
     static let gridInset: Double = 16
     /// Space between two cells.
     static let gap: Double = 12
-    /// The filmstrip's cells with 4 points above and below, and a scroll bar that
-    /// is always visible. One that appears while scrolling lies over the cells.
+    /// Space above and below the filmstrip's cells.
+    static let filmstripInset: Double = 4
+
+    /// The filmstrip's cells with the space around them, and a scroll bar that is
+    /// always visible. One that appears while scrolling lies over the cells.
     @MainActor
-    static func filmstripHeight(scrollerStyle: NSScroller.Style) -> Double {
-        let cells = cellSize(layout: .filmstrip, requested: filmstripSide).height + 8
-        return scrollerStyle == .legacy
-            ? cells + NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
-            : cells
+    static func filmstripHeight(side: Double, scrollerStyle: NSScroller.Style) -> Double {
+        side + aroundFilmstripSide(scrollerStyle: scrollerStyle)
+    }
+
+    /// What the filmstrip's height has besides the thumbnails.
+    @MainActor
+    private static func aroundFilmstripSide(scrollerStyle: NSScroller.Style) -> Double {
+        let bar = scrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        return 2 * margin + filmstripCaptionHeight + 2 * filmstripInset + bar
     }
 
     /// The toolbar that floats over the lower edge of the grid.
@@ -44,10 +58,21 @@ enum ThumbnailGridMetrics {
     /// takes the largest size that the thumbnails get while they fill the rows.
     static let fullRowHeight = gridInset + gridCellSize(side: largestDefaultSide).height + gridToolbarHeight
 
-    /// Whether the grid still shows a full row when the filmstrip is below it.
+    /// The largest thumbnails that the filmstrip can have while the grid above it still
+    /// shows a full row. Nil if even the smallest ones leave no room for that.
     @MainActor
-    static func fitsFilmstrip(inHeight height: Double, scrollerStyle: NSScroller.Style) -> Bool {
-        height >= fullRowHeight + gridInset + filmstripHeight(scrollerStyle: scrollerStyle)
+    static func largestFilmstripSide(inHeight height: Double, scrollerStyle: NSScroller.Style) -> Double? {
+        let room = height - fullRowHeight - gridInset - aroundFilmstripSide(scrollerStyle: scrollerStyle)
+        return room < minimumFilmstripSide ? nil : min(room.rounded(.down), maximumFilmstripSide)
+    }
+
+    /// The nearest size that the filmstrip can have, in whole points. For anything that
+    /// isn't a number, the one it has at first.
+    static func clampedFilmstripSide(_ requested: Double) -> Double {
+        guard requested.isFinite else {
+            return defaultFilmstripSide
+        }
+        return min(max(requested.rounded(), minimumFilmstripSide), maximumFilmstripSide)
     }
 
     /// Two columns of the default size, in a width that is one point too small for a
@@ -124,14 +149,8 @@ enum ThumbnailGridMetrics {
         case .grid:
             return clampedSide(requested)
         case .filmstrip:
-            return filmstripSide
+            return clampedFilmstripSide(requested)
         }
-    }
-
-    /// Whether the name is below a thumbnail of this size. The filmstrip has no
-    /// names, and its thumbnails are smaller than any in the grid.
-    static func showsName(side: Double) -> Bool {
-        side >= minimumSide
     }
 
     /// The size of a cell before the rows are filled, whatever it shows.
@@ -139,16 +158,22 @@ enum ThumbnailGridMetrics {
         layout: ThumbnailGridViewLayout,
         requested: Double
     ) -> CGSize {
-        gridCellSize(side: thumbnailSide(layout: layout, requested: requested))
+        let side = thumbnailSide(layout: layout, requested: requested)
+        switch layout {
+        case .grid:
+            return gridCellSize(side: side)
+        case .filmstrip:
+            return cellSize(side: side, textHeight: filmstripCaptionHeight)
+        }
     }
 
-    /// The thumbnail with a margin on each side, and its two lines of text, or one
-    /// in the filmstrip.
+    /// The thumbnail with its two lines of text.
     static func gridCellSize(side: Double) -> CGSize {
-        let textHeight = showsName(side: side) ? nameHeight + captionHeight : filmstripCaptionHeight
-        return CGSize(
-            width: side + 2 * margin,
-            height: side + 2 * margin + textHeight
-        )
+        cellSize(side: side, textHeight: nameHeight + captionHeight)
+    }
+
+    /// The thumbnail with a margin on each side, and the text below it.
+    private static func cellSize(side: Double, textHeight: Double) -> CGSize {
+        CGSize(width: side + 2 * margin, height: side + 2 * margin + textHeight)
     }
 }

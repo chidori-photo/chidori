@@ -1,12 +1,10 @@
-# Build and test the production Swift package on a clean GitHub Mac after each
-# merge to main, every night and on demand. It does not run on pull requests and
-# does not block merging: hosted Macs can take many minutes to start, so the
-# required check is `just local-check` on the maintainer's Mac (docs/CI.md).
+# Build and test the production Swift package on a clean GitHub Mac every night
+# and on demand. It does not run on pull requests or after merges and does not
+# block merging: hosted Macs can take many minutes to start, so the required
+# check is `just local-check` on the maintainer's Mac (docs/CI.md).
 name: CI
 
 on:
-  push:
-    branches: [main]
   schedule:
     - cron: "17 8 * * *"
   workflow_dispatch:
@@ -14,8 +12,8 @@ on:
 permissions:
   contents: read
 
-# A run that has begun is finished, because on a day with many merges no run would
-# ever end otherwise. GitHub keeps only the newest of those that wait behind it.
+# A run that has begun is finished. GitHub keeps only the newest of those that
+# wait behind it.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: false
@@ -32,7 +30,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -50,7 +48,7 @@ jobs:
 
       # Restore the newest build artifacts for this Xcode build and save new ones
       # when the job passes. A miss simply rebuilds from scratch.
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .build

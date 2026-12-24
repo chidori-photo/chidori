@@ -64,12 +64,7 @@ public struct GetLibraryFolders: Sendable {
             }
         }
         for key in children.keys {
-            children[key]?.sort {
-                if $0.path.canonicalKey != $1.path.canonicalKey {
-                    return $0.path.canonicalKey < $1.path.canonicalKey
-                }
-                return $0.id < $1.id
-            }
+            children[key]?.sort { $0.path.isBeforeInTree($1.path) }
         }
 
         // Iterative depth-first walk: no recursion depth limit from untrusted

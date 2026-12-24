@@ -115,7 +115,8 @@ private struct HeldIndexing {
         guard let root = model.folderNodes.first else {
             return []
         }
-        return ([root] + root.children).map { $0.mark?.text }
+        // As the rows show them.
+        return ([root] + root.children).map { (model.movingMarks[$0.id] ?? $0.mark)?.text }
     }
 
     func finish() async {
@@ -138,7 +139,9 @@ private struct HeldIndexing {
     // The open folder has no photos of its own, so only its state changed.
     await waitUntil { model.folderContents?.folder.indexState == .indexed }
     #expect(model.folderContents?.folder.indexState == .indexed)
-    #expect(model.openFolderMark == .indexed)
+    #expect(!model.isReadingOpenFolder)
+    // A folder inside it is being read, although the tree doesn't show that one yet.
+    #expect(model.openFolderMark == .indexing)
 
     await indexing.finish()
     #expect(indexing.treeMarks == ["Indexed", "Indexed", "Indexed"])
@@ -209,5 +212,5 @@ private struct HeldIndexing {
     gate.open()
     await reading.value
 
-    #expect(model.folderNodes.first?.accessibilityLabel == "Library, Indexing, Red label")
+    #expect(model.folderNodes.first?.accessibilityLabel == "Library, Waiting to be indexed, Red label")
 }

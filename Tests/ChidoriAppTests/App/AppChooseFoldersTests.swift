@@ -74,15 +74,14 @@ private func openLibrary(
 @Test func firstChosenFolderOpensSoItsPhotosAppear() async throws {
     let directory = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    // Folders new to the catalog are indexed in the order the picker returns
-    // them, not in alphabetical order.
+    // They are indexed in the order of the tree, whatever order the picker returns.
     let (model, _) = try await openLibrary(in: directory, choosing: ["Trip", "Archive"])
     #expect(model.folderContents?.folder.displayName == "Library")
 
     await model.chooseFoldersToIndex()
     #expect(model.indexingError == nil)
-    #expect(model.folderContents?.folder.displayName == "Trip")
-    #expect(model.folderContents?.items.map(\.displayName) == ["Trip.jpg"])
+    #expect(model.folderContents?.folder.displayName == "Archive")
+    #expect(model.folderContents?.items.map(\.displayName) == ["Archive.jpg"])
 }
 
 /// Holds up the scope choice until the test calls `finish`.

@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and the catalog schema
 
-- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4).
+- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), and the order of a job (section 1).
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
@@ -23,6 +23,8 @@ It builds on [decision 0016](0016-nas-connection-checks.md) for telling an outag
 | Missing | The folder is gone from the NAS |
 | Chosen | The user wants this folder indexed, because they chose it or a folder above it (section 6) |
 
+`indexing` covers every folder of a job from the moment it is queued, so it also means "waits to be read". Which folder is being read now is only known in memory (`IndexProgress.readingFolderIDs`), and only that one and those above it are shown as being indexed ([#400](https://github.com/chidori-photo/chidori/issues/400)). It isn't stored, because that would take another write for each folder and be wrong after a crash.
+
 Two transitions are new:
 
 - `indexing → notIndexed`: indexing stopped before a folder that was never completely indexed got any items. If it has items or was completely indexed before, it becomes `stale` instead. This is the **stop rule** below.
@@ -31,6 +33,8 @@ Two transitions are new:
 **Rescans** accept folders that are not missing, are `indexed` or `stale`, and were completely indexed before. So folders recover without user action, and a rescan never indexes a folder itself: that is always the work of an index job. A disconnect, a stop or quitting the app leaves the state of a rescanned folder unchanged. Only a failure of the folder itself makes it `stale`.
 
 A paused index job doesn't block rescans; only a running one does. Folders that a queued or paused job still has to index are left to it, though. A rescan would mark them `indexed` without reading every file again, and resuming would then skip them.
+
+**The order of a job:** it reads a folder, then everything inside it, and only then the next one, in the order of the folder tree in the window (`RelativePath.isBeforeInTree`). So the first folders can be used while the job goes on. The maintainer decided this on 2026-12-24 ([#401](https://github.com/chidori-photo/chidori/issues/401)); before, a job went level by level, and a folder with several levels was done only near the end. No order is stored: resuming sorts what is left in the same way. The number of folders found keeps growing for longer, because later ones are found later. Rescans keep their own order (section 4).
 
 ### 2. One bad folder doesn't stop a job
 

@@ -344,7 +344,7 @@ final class HostedApp {
         }
     }
 
-    /// The whole grid, including what scrolls under the toolbars.
+    /// The whole grid, including what scrolls under its own toolbar.
     func gridFrame() throws -> NSRect {
         let scrollView = try #require(try grid().enclosingScrollView)
         return scrollView.convert(scrollView.bounds, to: nil)
