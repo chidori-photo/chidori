@@ -32,9 +32,12 @@ extension AppModel {
 
     /// Sets or clears a folder's color label and updates the visible tree and
     /// the open folder. Catalog I/O runs off the main actor.
-    func setFolderLabel(_ label: Label?, for folderID: Int64) async {
+    ///
+    /// - Returns: Whether the folder has the label now.
+    @discardableResult
+    func setFolderLabel(_ label: Label?, for folderID: Int64) async -> Bool {
         guard !isUpdatingLabel, let environment else {
-            return
+            return false
         }
         isUpdatingLabel = true
         defer { isUpdatingLabel = false }
@@ -50,6 +53,7 @@ extension AppModel {
             }
             labelError = nil
             labeledFolderLast = true
+            return true
         } catch let error as CatalogError {
             switch error {
             case .folderNotFound:
@@ -60,6 +64,7 @@ extension AppModel {
         } catch {
             setLabelError(.failed)
         }
+        return false
     }
 
     /// So many items can get a label or keywords at once. Their details are in memory
@@ -132,6 +137,7 @@ extension AppModel {
             // what is shown here.
             showReadItems(updated.filter { isLoadedOrLoading($0.id) })
             labelError = nil
+            say(ColorLabelText.changed(label, KeywordText.photos(count)))
             if label != nil {
                 // Only with a fingerprint does a label follow a photo that moves. A
                 // task of its own, so that the next label doesn't wait for the indexer.

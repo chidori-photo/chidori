@@ -83,6 +83,9 @@ public struct AppShellView: View {
         .onChange(of: model.labelErrorSequence) { _, _ in
             announce(model.labelError?.userMessage)
         }
+        .onChange(of: model.spokenText) { _, spoken in
+            announce(spoken?.text)
+        }
         .onChange(of: model.keywordAnnouncement) { _, announcement in
             announce(announcement?.text)
         }

@@ -211,11 +211,11 @@ extension AppModel {
     /// message stays.
     func setFolderLabel(_ label: ChidoriDomain.Label?, for menu: FolderLabelMenu) async {
         for id in menu.folderIDs {
-            await setFolderLabel(label, for: id)
-            guard labelError == nil else {
+            guard await setFolderLabel(label, for: id) else {
                 return
             }
         }
+        say(ColorLabelText.changed(label, "\(menu.folderIDs.count) \(menu.folderIDs.count == 1 ? "folder" : "folders")"))
     }
 }
 

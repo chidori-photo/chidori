@@ -22,3 +22,16 @@ enum Announcement {
         )
     }
 }
+
+/// Something that VoiceOver says once. Its number makes the same text news again.
+struct SpokenText: Equatable {
+    let number: Int
+    let text: String
+}
+
+extension AppModel {
+    /// Lets VoiceOver say what the user's action did. The window says it (`AppShellView`).
+    func say(_ text: String) {
+        spokenText = SpokenText(number: (spokenText?.number ?? 0) + 1, text: text)
+    }
+}
