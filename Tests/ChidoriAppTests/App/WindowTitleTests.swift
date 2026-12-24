@@ -176,6 +176,10 @@ extension WindowTests {
             try await app.hideAndShowToolbar()
             try app.expectReadableStatus("shown again, \(time)")
         }
+        // SwiftUI could also give the window its toolbar only later, or another one.
+        app.window.toolbar = NSToolbar()
+        await app.settle()
+        try app.expectReadableStatus("with another toolbar")
     }
 
     @Test(

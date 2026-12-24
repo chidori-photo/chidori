@@ -17,17 +17,46 @@ struct ReadableTitle: NSViewRepresentable {
 
 /// An empty view, which only knows its window.
 final class ReadableTitleView: NSView {
-    /// Ends by itself when it is released.
-    private var observation: NSKeyValueObservation?
+    /// They end by themselves when they are released.
+    private var observations: [NSKeyValueObservation] = []
+    private var toolbarObservation: NSKeyValueObservation?
 
+    /// macOS makes the texts anew, with its own gray, when the toolbar comes back after it
+    /// was hidden, and maybe on the way into full screen and back. The status also has none
+    /// while it is empty. So this follows everything that can bring new ones.
+    ///
+    /// It can't go round in circles: `updateTexts` changes nothing that is observed here.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        // macOS makes the text field for the status with the first one, and keeps it and
-        // its color from then on. `.initial` also calls this now.
-        observation = window?.observe(\.subtitle, options: .initial) { [weak self] _, _ in
-            // Later, because a new window has no text fields yet when it gets its title.
-            Task { @MainActor in self?.updateTexts() }
+        observations = []
+        toolbarObservation = nil
+        guard let window else {
+            return
         }
+        observations = [
+            window.observe(\.subtitle) { [weak self] _, _ in
+                // AppKit changes it on the main thread, which the compiler can't know.
+                MainActor.assumeIsolated { self?.updateTextsSoon() }
+            },
+            // `.initial` also calls it now.
+            window.observe(\.toolbar, options: .initial) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.followToolbar() }
+            },
+        ]
+        for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(updateTextsSoon), name: name, object: window)
+        }
+    }
+
+    private func followToolbar() {
+        toolbarObservation = window?.toolbar?.observe(\.isVisible, options: .initial) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.updateTextsSoon() }
+        }
+    }
+
+    /// Later, because macOS makes the texts only after it has said what changed.
+    @objc private func updateTextsSoon() {
+        Task { updateTexts() }
     }
 
     /// There is no public way to these text fields, so they are found by what they say. If
@@ -38,7 +67,9 @@ final class ReadableTitleView: NSView {
         }
         // In full screen, macOS moves the title and the buttons into a window of their own.
         let button = window.toolbar?.items.lazy.compactMap(\.view).first { $0.window != nil }
-        for field in Self.textFields(in: Self.root(of: button ?? content), except: content) {
+        // Without a status, an empty field, such as one for searching, isn't meant.
+        for field in Self.textFields(in: Self.root(of: button ?? content), except: content)
+        where !field.stringValue.isEmpty {
             if field.stringValue == window.subtitle {
                 field.textColor = .labelColor
             }
