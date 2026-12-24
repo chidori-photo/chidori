@@ -360,25 +360,20 @@ extension WindowTests {
         #expect(model.keywordList.highlighted == nil)
     }
 
-    /// It goes to the top while I am far down. A moment later, AppKit takes away the view of a
-    /// row that moved while it was out of view, also if it is in view by then.
+    /// It goes to the top while I am far down. If SwiftUI moved its row there, AppKit would take
+    /// the row's view away a moment later, although the row is in view by then.
     @Test func aRenamedKeywordIsShownAtItsNewPlace() async throws {
         let (model, _, app) = try await renamingFarDownTheList()
         defer { app.close() }
-        let list = try app.panelList()
-        let field = try #require(app.keywordNameField)
-        let oldRow = list.row(for: field)
-        let oldView = try #require(list.rowView(atRow: oldRow, makeIfNecessary: false))
         let id = try model.keywordID("K250")
-        let oldPlace = try #require(model.keywordList.rows.firstIndex { $0.keywordID == id })
+        let oldView = RemovalSensor(in: try app.rowOfKeywordName())
         for letter in "A250\r" { try app.pressAnywhere(String(letter)) }
         await model.newestChange?.value
-        await waitUntil { model.keywordList.highlighted == id }
+        // Until then, its text can still be there. Where the view is afterwards says nothing:
+        // the list can use it again for any row, also for this one.
+        await waitUntil { oldView.wasRemoved }
         await app.settle()
-        try #require(model.keywordList.rows.first?.keywordID == id)
-        // Until then, its text can still be there.
-        await waitUntil { oldView.superview == nil || list.row(for: oldView) != oldRow - oldPlace }
-        await app.settle()
+        #expect(model.keywordList.rows.first?.keywordID == id && model.keywordList.highlighted == id)
         #expect(try app.panelTexts().contains("A250"))
     }
 
