@@ -54,6 +54,7 @@ enum KeywordText {
     static let selectFirst = "Select a photo or video first."
     static let fieldName = "Add Keywords"
     static let fieldHelp = "Separate keywords with commas. Italy > Rome puts Rome inside Italy."
+    static let noneExist = "There are no keywords yet."
     static let tooMany = "Too many photos and videos are selected to show or change their keywords. Select at most \(AppModel.labelLimit.formatted())."
 
     static func photos(_ count: Int) -> String {

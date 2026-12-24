@@ -1,0 +1,126 @@
+import Observation
+import ChidoriDomain
+
+/// One keyword in the Keyword List, as deep as it is nested.
+struct KeywordListRow: Identifiable, Equatable {
+    /// Not the keyword's plain ID, which the keywords of the selection above the list have
+    /// too. The panel couldn't tell which of the two to scroll to.
+    struct ID: Hashable {
+        let keywordID: Int64
+    }
+
+    let id: ID
+    let name: String
+    /// The name after those of the keywords it is in, as in `Italy > Rome`.
+    let path: String
+    let depth: Int
+    /// Whether the keywords inside it are shown, or nil if it can't be opened.
+    let isOpen: Bool?
+
+    var keywordID: Int64 { id.keywordID }
+}
+
+/// How many of the selected photos have a keyword. Each has a shape of its own, so that it
+/// isn't told by color.
+enum KeywordMark: Equatable {
+    case onAll, onSome, onNone
+
+    /// The name of an SF Symbol, one of the system's icons.
+    var symbol: String {
+        switch self {
+        case .onAll: "checkmark.square"
+        case .onSome: "minus.square"
+        case .onNone: "square"
+        }
+    }
+}
+
+/// Which of the photos that the panel is about have each keyword.
+struct KeywordMarks: Equatable {
+    let photoCount: Int
+    /// By keyword ID. Keywords that no photo has are left out.
+    let counts: [Int64: Int]
+
+    func mark(of keywordID: Int64) -> KeywordMark {
+        .onNone
+    }
+
+    /// What VoiceOver reads for the mark.
+    func text(of keywordID: Int64) -> String {
+        let count = counts[keywordID] ?? 0
+        guard photoCount > 1 else {
+            return count == 0 ? "Not added" : "Added"
+        }
+        return switch mark(of: keywordID) {
+        case .onAll: "On all \(photoCount.formatted()) photos and videos"
+        case .onSome: "On \(count.formatted()) of \(photoCount.formatted()) photos and videos"
+        case .onNone: "On none of \(photoCount.formatted()) photos and videos"
+        }
+    }
+}
+
+/// The Keyword List: all keywords as a tree, and the text that narrows it.
+///
+/// The rows are worked out only when the keywords, the text or what is open changes. The
+/// marks are apart from them, so selecting another photo redraws the marks in view and
+/// doesn't touch the tree.
+@MainActor
+@Observable
+final class KeywordListState {
+    private(set) var rows: [KeywordListRow] = []
+    /// Nil while it isn't known what the photos have, or if there are none.
+    var marks: KeywordMarks?
+    /// The keyword that Return and the arrow keys are about.
+    var highlighted: Int64?
+    /// Only keywords with this in their name are shown, with those they are in.
+    var text = "" {
+        didSet {
+            if text != oldValue {
+                highlighted = nil
+                updateRows()
+            }
+        }
+    }
+    var couldNotRead = false
+    /// Goes up when the user asks for the field, so that the panel scrolls to it.
+    var fieldRequest = 0
+    @ObservationIgnored let field = KeywordFieldFocus()
+
+    @ObservationIgnored private var openIDs: Set<Int64> = []
+    /// Nil until the keywords have been read.
+    private(set) var tree: KeywordTree?
+    /// The keywords directly inside each one, or at the top, in the order of Finder.
+    @ObservationIgnored private var children: [Int64?: [Keyword]] = [:]
+
+    var highlightedRow: KeywordListRow? {
+        highlighted.flatMap { id in rows.first { $0.keywordID == id } }
+    }
+
+    /// While a text narrows the list, everything that fits is shown and nothing can be
+    /// opened or closed. What was open before is open again afterwards.
+    var isNarrowed: Bool { !text.allSatisfy(\.isWhitespace) }
+
+    func show(_ tree: KeywordTree?) {
+        guard tree != self.tree else {
+            return
+        }
+        self.tree = tree
+        children = Dictionary(grouping: tree?.keywords ?? [], by: \.parentID).mapValues { siblings in
+            siblings.sorted { $0.name.text.localizedStandardCompare($1.name.text) == .orderedAscending }
+        }
+        updateRows()
+    }
+
+    func setOpen(_ isOpen: Bool, _ keywordID: Int64) {
+        if isOpen {
+            openIDs.insert(keywordID)
+        } else {
+            openIDs.remove(keywordID)
+        }
+        updateRows()
+    }
+
+    private func updateRows() {
+        rows = []
+    }
+}

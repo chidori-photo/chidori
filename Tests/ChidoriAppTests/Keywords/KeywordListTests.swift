@@ -1,0 +1,478 @@
+// Scenarios: features/labeling/keyword-list.feature
+#if DEBUG
+import AppKit
+import SwiftUI
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+@MainActor
+private func makeModel(adding typed: String = "") async throws -> (AppModel, KeywordCatalogProbe) {
+    let (model, probe) = try makeKeywordModel()
+    if !typed.isEmpty { try model.create(typed) }
+    model.expandsKeywordList = true
+    await model.readKeywordTree()
+    return (model, probe)
+}
+
+@MainActor
+private extension AppModel {
+    /// Creates keywords, and gives them to a photo that the tests don't look at.
+    func create(_ typed: String) throws {
+        let item = try #require(folderContents?.items.first { $0.displayName == "missing.jpg" })
+        let choices = try KeywordPath.list(in: typed).map { KeywordChoice.new($0, inside: nil) }
+        _ = try #require(environment).photoKeywords.add(choices, to: [item])
+    }
+
+    var paths: [String] { keywordList.rows.map(\.path) }
+
+    func id(_ path: String) throws -> Int64 {
+        let tree = try #require(environment).photoKeywords.all()
+        return try #require(tree.keywords.first {
+            tree.path(of: $0.id).map(\.name.text).joined(separator: " > ") == path
+        }, "\(path)").id
+    }
+
+    func readMarks() async { await readKeywords(of: itemsForKeywords) }
+
+    func marks(_ paths: [String]) throws -> [KeywordMark?] {
+        try paths.map { keywordList.marks?.mark(of: try id($0)) }
+    }
+
+    func clickMark(_ path: String) async throws {
+        toggleKeyword(try id(path))
+        await newestChange?.value
+    }
+
+    var highlightedPath: String? { keywordList.highlightedRow?.path }
+}
+
+private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
+
+// MARK: - The tree
+
+@MainActor
+@Test func theListHasAllKeywordsAsATree() async throws {
+    let (model, _) = try await makeModel(adding: "10, 2, Italy > Lazio > Latina")
+    #expect(model.paths == ["2", "10", "Family", "Italy"])
+    #expect(model.keywordList.rows.map(\.isOpen) == [nil, nil, nil, false])
+    model.keywordList.setOpen(true, try model.id("Italy"))
+    #expect(model.paths == ["2", "10", "Family", "Italy", "Italy > Lazio", "Italy > Rome"])
+    #expect(model.keywordList.rows.map(\.depth) == [0, 0, 0, 0, 1, 1])
+    #expect(model.keywordList.rows.map(\.name).last == "Rome")
+    model.keywordList.setOpen(true, try model.id("Italy > Lazio"))
+    model.keywordList.setOpen(false, try model.id("Italy"))
+    #expect(model.paths == ["2", "10", "Family", "Italy"])
+    // What was open inside it is open again.
+    model.keywordList.setOpen(true, try model.id("Italy"))
+    #expect(model.paths.contains("Italy > Lazio > Latina"))
+}
+
+@MainActor
+@Test func typingShowsWhatFitsAlsoInsideClosedKeywords() async throws {
+    let (model, _) = try await makeModel(adding: "Café, Italy > Lazio > Latina")
+    let before = model.keywordList.rows
+    model.keywordList.text = "ROM"
+    #expect(model.paths == ["Italy", "Italy > Rome"])
+    #expect(model.keywordList.rows.allSatisfy { $0.isOpen == nil }, "there is nothing to open")
+    model.keywordList.text = "cafe"
+    #expect(model.paths == ["Café"])
+    model.keywordList.text = "latina"
+    #expect(model.paths == ["Italy", "Italy > Lazio", "Italy > Lazio > Latina"])
+    model.keywordList.text = "xyz"
+    #expect(model.paths == [])
+    model.keywordList.text = " "
+    #expect(model.keywordList.rows == before)
+    model.keywordList.text = ""
+    #expect(model.keywordList.rows == before)
+}
+
+@MainActor
+@Test func theListFollowsNewKeywordsAndUndo() async throws {
+    let (model, _) = try await makeModel()
+    try model.select(["harbor.jpg"])
+    await model.addKeywords("Boats")
+    await model.readKeywordTree()
+    #expect(model.paths == ["Boats", "Family", "Italy"])
+    await model.takeBack(.undo).value
+    await model.readKeywordTree()
+    #expect(model.paths == ["Family", "Italy"])
+}
+
+/// Going through photos or typing never reads all keywords, only what is selected.
+@MainActor
+@Test func neitherAnotherPhotoNorALetterReadsAllKeywords() async throws {
+    let (model, probe) = try await makeModel()
+    try #require(probe.treeReads == [false])
+    for name in threePhotos {
+        try model.select([name])
+        await model.readMarks()
+        #expect(model.keywordList.marks != nil)
+    }
+    for text in ["r", "ro", "rom", ""] { model.keywordList.text = text }
+    #expect(probe.treeReads.count == 1)
+    // A keyword that isn't known yet needs its name.
+    try model.create("Boats")
+    try model.select(["missing.jpg"])
+    await model.readMarks()
+    #expect(probe.treeReads.count == 2)
+    #expect(model.shownKeywords?.entries?.map(\.path) == ["Boats"])
+    #expect(model.paths.contains("Boats"))
+    // So does whatever the user changed.
+    await model.addKeywords("Sea")
+    let reads = probe.treeReads.count
+    await model.readMarks()
+    #expect(probe.treeReads.count == reads + 1)
+}
+
+// MARK: - The marks
+
+@MainActor
+@Test func aMarkSaysHowManyOfThePhotosHaveAKeyword() async throws {
+    let (model, _) = try await makeModel()
+    let paths = ["Family", "Italy > Rome", "Italy"]
+    try model.select(threePhotos)
+    #expect(try model.marks(paths) == [nil, nil, nil], "not known yet")
+    await model.readMarks()
+    #expect(try model.marks(paths) == [.onAll, .onSome, .onNone])
+    let marks = try #require(model.keywordList.marks)
+    #expect(try paths.map { marks.text(of: try model.id($0)) } == [
+        "On all 3 photos and videos", "On 1 of 3 photos and videos", "On none of 3 photos and videos",
+    ])
+    // Each has a shape of its own.
+    #expect(Set([KeywordMark.onAll, .onSome, .onNone].map(\.symbol)).count == 3)
+
+    // Never those of the photos before.
+    try model.select(["beach.jpg"])
+    #expect(model.keywordList.marks == nil)
+    await model.readMarks()
+    #expect(try model.marks(paths) == [.onAll, .onAll, .onNone])
+    let one = try #require(model.keywordList.marks)
+    #expect(try paths.map { one.text(of: try model.id($0)) } == ["Added", "Added", "Not added"])
+    model.selectItem(nil)
+    await model.readMarks()
+    #expect(model.keywordList.marks == nil)
+}
+
+@MainActor
+@Test func inLoupeViewTheMarksAreAboutThePhotoShown() async throws {
+    let (model, _) = try await makeModel()
+    try model.select(["beach.jpg", "sunset.jpg"])
+    await model.readMarks()
+    model.openLoupe()
+    #expect(model.keywordList.marks == nil)
+    await model.readMarks()
+    let shown = try #require(model.selectedItem?.displayName)
+    #expect(try model.marks(["Italy > Rome"]) == [shown == "beach.jpg" ? .onAll : .onNone])
+    try await model.clickMark("Italy")
+    #expect(try model.savedKeywords(of: ["beach.jpg", "sunset.jpg"]).filter { $0.contains("Italy") }.count == 1)
+    #expect(try model.savedKeywords(of: [shown])[0].contains("Italy"))
+}
+
+@MainActor
+@Test func aClickOnTheMarkAddsAKeywordOrRemovesIt() async throws {
+    let (model, _) = try await makeModel()
+    try model.select(threePhotos)
+    await model.readMarks()
+    try await model.clickMark("Italy > Rome")
+    #expect(try model.savedKeywords(of: threePhotos) == Array(repeating: ["Family", "Italy > Rome"], count: 3))
+    #expect(model.keywordAnnouncement?.text == "Added “Rome” to 2 photos and videos")
+    await model.readMarks()
+    #expect(try model.marks(["Italy > Rome"]) == [.onAll])
+    try await model.clickMark("Italy > Rome")
+    #expect(try model.savedKeywords(of: threePhotos) == Array(repeating: ["Family"], count: 3))
+    // Each click is one step to undo.
+    await model.takeBack(.undo).value
+    await model.takeBack(.undo).value
+    #expect(try model.savedKeywords(of: threePhotos) == [["Family", "Italy > Rome"], ["Family"], ["Family"]])
+}
+
+/// The question, the refusal and the locked photos are those of the field.
+@MainActor
+@Test func aMarkFollowsTheRulesForAllChanges() async throws {
+    let folder = try await LargeFolder(names: ["a.jpg", "b.jpg", "c.jpg"])
+    defer { folder.remove() }
+    let model = folder.model
+    model.selectItem(try #require(model.folderContents?.snapshot.itemIDs.first))
+    await model.addKeywords("Boats")
+    // Those that nobody scrolled to are asked about.
+    model.selectAllItems(activating: nil)
+    try await model.clickMark("Boats")
+    #expect(model.keywordsToConfirm?.title == "Add “Boats” to 3 photos and videos?")
+    model.keywordsToConfirm = nil
+
+    model.selectItem(try #require(model.folderContents?.snapshot.itemIDs.first))
+    folder.fileSystem.setListing(
+        [LargeFolder.file("a.jpg", modifiedAt: 9_000), LargeFolder.file("b.jpg"), LargeFolder.file("c.jpg")],
+        at: LargeFolder.photosPath)
+    _ = try await folder.environment.indexer.rescanFolder(folder.photos.id, policy: .folderOpen)
+    try await model.clickMark("Boats")
+    #expect(model.keywordError == .notRemoved(["Boats"], .itemMoved))
+}
+
+@MainActor
+@Test func aKeyWithoutASelectionSaysWhatToDo() async throws {
+    let (model, _) = try await makeModel()
+    model.showsRightPanel = true
+    model.selectItem(nil)
+    try await model.clickMark("Family")
+    #expect(model.keywordError == .nothingSelected)
+    // One that is gone by now.
+    try model.select(["harbor.jpg"])
+    model.toggleKeyword(9_999)
+    await model.newestChange?.value
+    #expect(model.keywordError == .keywordNotFound)
+}
+
+/// The next photo becomes the active one, as after any other change.
+@MainActor
+@Test func aPhotoThatLosesTheKeywordOfTheFilterDisappears() async throws {
+    let (model, _) = try await makeModel()
+    model.filterByKeyword(try model.id("Family"))
+    await model.waitForFilter()
+    let photos = try #require(model.folderContents?.snapshot.itemIDs)
+    model.selectItem(photos[0])
+    try await model.clickMark("Family")
+    #expect(model.folderContents?.snapshot.itemIDs == Array(photos.dropFirst()))
+    #expect(model.selectedItemID == photos[1])
+}
+
+// MARK: - The arrow
+
+@MainActor
+@Test func theArrowFiltersByOneKeyword() async throws {
+    let (model, _) = try await makeModel()
+    let all = try #require(model.folderContents?.snapshot.count)
+    model.filterByKeyword(try model.id("Italy"))
+    await model.waitForFilter()
+    #expect(model.folderContents?.items.map(\.displayName) == ["beach.jpg"], "Rome is in Italy")
+    #expect(FilterText.summary(model.namedFilter, in: model.filtering.keywords) == "Italy")
+    model.toggleFilterLabel(.yellow)
+    model.filterByKeyword(try model.id("Family"))
+    #expect(model.filtering.chosen == MediaFilter(keywordIDs: [try model.id("Family")], labels: [.yellow]))
+    model.filterByKeyword(try model.id("Family"))
+    #expect(model.filtering.chosen == MediaFilter(labels: [.yellow]))
+    model.toggleFilterLabel(.yellow)
+    await model.waitForFilter()
+    #expect(model.folderContents?.snapshot.count == all)
+}
+
+// MARK: - The keyboard
+
+@MainActor
+@Test func theArrowKeysGoThroughTheTree() async throws {
+    let (model, _) = try await makeModel()
+    try model.select(["beach.jpg"])
+    await model.readMarks()
+    #expect(!model.stepInKeywordList(into: true), "the key is for the text")
+    #expect(model.moveInKeywordList(forward: true))
+    #expect(model.highlightedPath == "Family")
+    #expect(model.keywordAnnouncement?.text == "Family, Added, 1 of 2")
+    _ = model.stepInKeywordList(into: true)
+    #expect(model.highlightedPath == "Family", "nothing is inside it")
+    _ = model.moveInKeywordList(forward: true)
+    #expect(model.keywordAnnouncement?.text == "Italy, Not added, closed, 2 of 2")
+    _ = model.moveInKeywordList(forward: true)
+    #expect(model.highlightedPath == "Italy", "it is the last one")
+    _ = model.stepInKeywordList(into: true)
+    #expect(model.paths == ["Family", "Italy", "Italy > Rome"])
+    #expect(model.keywordAnnouncement?.text == "Italy, Not added, open, 2 of 3")
+    _ = model.stepInKeywordList(into: true)
+    #expect(model.highlightedPath == "Italy > Rome")
+    _ = model.stepInKeywordList(into: false)
+    #expect(model.highlightedPath == "Italy")
+    _ = model.stepInKeywordList(into: false)
+    #expect(model.paths == ["Family", "Italy"])
+    // Hiding the highlighted one with the mouse.
+    _ = model.stepInKeywordList(into: true)
+    _ = model.stepInKeywordList(into: true)
+    model.keywordList.setOpen(false, try model.id("Italy"))
+    #expect(model.highlightedPath == nil && model.keywordList.highlighted == nil)
+    // Up from the first one, nothing is chosen.
+    _ = model.moveInKeywordList(forward: true)
+    _ = model.moveInKeywordList(forward: false)
+    #expect(model.keywordList.highlighted == nil)
+    // Another text shows others.
+    _ = model.moveInKeywordList(forward: true)
+    model.keywordList.text = "rom"
+    #expect(model.keywordList.highlighted == nil)
+    _ = model.moveInKeywordList(forward: true)
+    #expect(!model.stepInKeywordList(into: false), "it moves in the text")
+}
+
+@MainActor
+@Test func theSectionIsAsILeftIt() throws {
+    let name = "KeywordListTests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let first = AppModel(loupeDefaults: defaults)
+    #expect(first.expandsKeywordList)
+    first.expandsKeywordList = false
+    let second = AppModel(loupeDefaults: defaults)
+    #expect(!second.expandsKeywordList && second.expandsKeywording)
+}
+
+// MARK: - In the window
+
+extension HostedApp {
+    var keywordListField: NSTextField? { keywordFieldNamed("Find Keywords") }
+
+    var isInKeywordList: Bool {
+        keywordListField?.currentEditor().map { $0 === window.firstResponder } ?? false
+    }
+
+    /// What VoiceOver reads for the mark of this keyword. Its name in Keywording has none.
+    func markValue(_ path: String) throws -> String? {
+        try panelElements().filter { $0.value(forKey: "accessibilityLabel") as? String == path }
+            .compactMap { $0.value(forKey: "accessibilityValue") as? String }.first { !$0.isEmpty }
+    }
+}
+
+extension WindowTests {
+    @Test func iUseTheKeywordListWithoutTheMouse() async throws {
+        let (model, _) = try await makeModel()
+        model.expandsKeywordList = false
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        try await app.select("harbor.jpg")
+        model.goToKeywordList()
+        try #require(model.showsRightPanel && model.expandsKeywordList)
+        await waitUntil { app.isInKeywordList }
+        for letter in "rom" { try app.pressAnywhere(String(letter)) }
+        #expect(model.paths == ["Italy", "Italy > Rome"])
+        try await app.press(.down)
+        try await app.press(.down)
+        #expect(model.highlightedPath == "Italy > Rome")
+        try await app.press(.returnKey)
+        await model.newestChange?.value
+        #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Italy > Rome"]])
+        await waitUntil { (try? app.markValue("Italy > Rome")) == "Added" }
+        // Holding it down doesn't take it away again.
+        try app.pressAnywhere("\r", isRepeat: true)
+        await model.newestChange?.value
+        #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Italy > Rome"]])
+
+        try await app.press(.returnKey, .option)
+        await model.waitForFilter()
+        #expect(model.folderContents?.items.map(\.displayName).sorted() == ["beach.jpg", "harbor.jpg"])
+        #expect(app.isInKeywordList)
+
+        try await app.press(.escape)
+        #expect(model.keywordList.text == "" && app.keywordListField?.stringValue == "")
+        #expect(app.isInKeywordList)
+        try await app.press(.down)
+        try await app.press(.down)
+        try await app.press(.right)
+        #expect(model.paths == ["Family", "Italy", "Italy > Rome"])
+        try await app.press(.left)
+        #expect(model.paths == ["Family", "Italy"])
+        try await app.press(.escape)
+        #expect(app.window.firstResponder === (try app.grid()))
+        #expect(model.keywordList.highlighted == nil, "no key is about it anymore")
+    }
+
+    @Test func theItemMenuGoesToTheKeywordList() async throws {
+        let (model, _) = try await makeModel()
+        let menu = NSHostingMenu(rootView: KeywordMenuItems(model: model))
+        menu.update()
+        let index = menu.indexOfItem(withTitle: "Go to Keyword List")
+        try #require(index >= 0)
+        menu.performActionForItem(at: index)
+        #expect(model.showsRightPanel && model.keywordList.fieldRequest == 1)
+    }
+
+    @Test func voiceOverFindsWhatTheKeywordListOffers() async throws {
+        let (model, _) = try await makeModel()
+        model.showsRightPanel = true
+        model.expandsKeywording = false
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        try #require(app.keywordListField != nil)
+        try model.select(threePhotos)
+        await waitUntil { (try? app.markValue("Family")) == "On all 3 photos and videos" }
+        try app.pressPanelButton("Show Keywords in Italy")
+        await waitUntil { (try? app.markValue("Italy > Rome")) == "On 1 of 3 photos and videos" }
+        try app.pressPanelButton("Italy > Rome")
+        await model.newestChange?.value
+        await waitUntil { (try? app.markValue("Italy > Rome")) == "On all 3 photos and videos" }
+        #expect(try model.savedKeywords(of: threePhotos).allSatisfy { $0.contains("Italy > Rome") })
+        try app.pressPanelButton("Filter by Italy")
+        #expect(model.filtering.chosen.keywordIDs == [try model.id("Italy")])
+        await model.waitForFilter()
+        try app.pressPanelButton("Hide Keywords in Italy")
+        await app.settle()
+        #expect(try !app.panelTexts().contains("Italy > Rome"))
+        model.keywordList.text = "xyz"
+        await app.settle()
+        #expect(try app.panelTexts().contains("No keyword has this in its name."))
+    }
+
+    @Test func keywordsThatCannotBeReadAreNotCalledNone() async throws {
+        let (model, probe) = try makeKeywordModel()
+        model.expandsKeywordList = true
+        model.showsRightPanel = true
+        model.selectItem(nil)
+        probe.setTreeFails(true)
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        try #require(app.keywordListField != nil)
+        await waitUntil { (try? app.panelTexts().contains(KeywordText.notRead)) == true }
+        #expect(try !app.panelTexts().contains(KeywordText.noneExist))
+        probe.setTreeFails(false)
+        try app.pressPanelButton("Try Again to Read All Keywords")
+        await waitUntil { (try? app.panelTexts().contains("Filter by Italy")) == true }
+        #expect(try !app.panelTexts().contains(KeywordText.notRead))
+        // An empty catalog is something else.
+        model.keywordTree = try KeywordTree([])
+        await app.settle()
+        #expect(try app.panelTexts().contains(KeywordText.noneExist))
+    }
+
+    /// 20 at the top, 9 inside each, and 10 inside each of these.
+    @Test func thousandsOfKeywordsFitIntoTheSmallestWindow() async throws {
+        let streets = (1...20).flatMap { place in
+            (1...9).flatMap { town in (1...10).map { "Place \(place) > Town \(town) > Street \($0)" } }
+        }
+        let (model, probe) = try await makeModel(adding: streets.joined(separator: ","))
+        for keyword in try #require(model.keywordTree).keywords { model.keywordList.setOpen(true, keyword.id) }
+        try #require(model.keywordList.rows.count == 2_003)
+        let app = await HostedApp(model, size: HostedApp.smallest)
+        defer { app.close() }
+        try app.splitView().setPosition(1_000, ofDividerAt: 0)
+        await app.settle()
+        model.goToKeywordList()
+        await waitUntil { app.isInKeywordList }
+        await app.settle()
+        #expect(app.window.contentView?.frame.width == 960)
+        #expect(app.model.gridRow.columns >= 2)
+        #expect(try app.showsFullRow())
+        #expect(try app.gridFrame().maxX <= 960 - 241)
+
+        let list = try app.panelList()
+        func madeRows() -> Int {
+            var count = 0
+            list.enumerateAvailableRowViews { _, _ in count += 1 }
+            return count
+        }
+        #expect((10...200).contains(madeRows()))
+        // Far down, the highlighted keyword is in view, and the field still has the keyboard.
+        for _ in 1...300 { _ = model.moveInKeywordList(forward: true) }
+        await app.settle()
+        #expect((10...200).contains(madeRows()))
+        let place = try #require(model.highlightedPath)
+        let button = try #require(app.panelElements().first {
+            $0.value(forKey: "accessibilityLabel") as? String == place
+        }, "\(place)")
+        let frame = app.window.convertFromScreen(try #require(button.value(forKey: "accessibilityFrame") as? NSRect))
+        #expect(frame.minY >= 0 && frame.maxY <= app.window.contentLayoutRect.maxY)
+        #expect(frame.minX >= 960 - 240 && frame.maxX <= 960)
+        try app.pressAnywhere("s")
+        #expect(model.keywordList.text == "s")
+        await app.settle()
+        let field = try #require(app.keywordListField)
+        #expect(list.visibleRect.intersects(field.convert(field.bounds, to: list)), "I see what I type")
+        #expect(probe.treeReads.count <= 2)
+    }
+}
+#endif

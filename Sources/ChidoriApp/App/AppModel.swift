@@ -222,6 +222,9 @@ public final class AppModel {
         }
     }
     private static let expandsKeywordingKey = "expandsKeywording"
+    var expandsKeywordList = true
+    /// The section with all keywords.
+    let keywordList = KeywordListState()
     /// The keywords that were read last. `shownKeywords` says whether they still fit.
     var selectionKeywords: SelectionKeywords?
     /// How often the user asked to read them again after an error.
