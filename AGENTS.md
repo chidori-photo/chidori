@@ -107,7 +107,7 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 - **What needs approval:** once the maintainer has approved a piece of work, you may push its branch, and open and update its pull request. Merge only if the maintainer allowed that, for this work or the whole session, and all checks and reviews pass. Ask each time before closing a pull request, releasing, deleting data, force-pushing, changing GitHub settings, or touching someone else's branch or pull request. Subagents leave pushing to whoever started them.
 - **Merging:** nobody pushes to `main`. When everything else is done, run `git fetch origin && git merge origin/main`, push, run `just local-check`, and squash-merge at once, because `main` rejects a branch that is behind. If `main` moved meanwhile, do it once more; if it moves again, tell the maintainer instead of looping. Never post the `Local check` status any other way. Clean up only after GitHub reports the merge.
 - **Stack pull requests only when needed,** such as when one builds on another that isn't merged yet. `just red-first` judges a branch's first commit against `main`. So once the lower one is merged, put the next one's own commits on the current `origin/main`, their `test:` commit first, and run `just local-check` on the result. If the branch was pushed, that takes a new branch: force-pushing and closing pull requests still need approval.
-- **`CI`** runs on `main` after merging. Don't wait for it, don't add macOS jobs to pull requests, and tell the maintainer when it fails.
+- **`CI`** runs on `main` once a day, not after merging. Don't wait for it, don't add macOS jobs to pull requests, and tell the maintainer when it fails.
 
 ## Review
 
