@@ -1,5 +1,6 @@
 // Covers features/browsing/id-snapshot.feature, and an open folder's new name in
-// features/indexing/name-conflicts.feature.
+// features/indexing/name-conflicts.feature. Late details of a refused label are in
+// features/labeling/color-labels.feature.
 import AppKit
 import Foundation
 import Testing
@@ -245,4 +246,61 @@ private func withFailingMediaLookups(
     await waitUntil { model.folderContents?.items.count == 3 || !model.unavailableItemIDs.isEmpty }
     #expect(model.folderContents?.items.last?.path.displayPath == "Library/PHOTOS/c.jpg")
     #expect(model.unavailableItemIDs.isEmpty)
+}
+
+/// Starts what the window does after a refused label, and returns once it has read the
+/// selected photos but not yet shown them.
+@MainActor
+private func readSelectedItems(of folder: LargeFolder, until gate: ReadGate) async throws -> Task<Void, Never> {
+    folder.probe.afterNextItemsRead { gate.pass() }
+    let reading = Task { await folder.model.readSelectedItems(using: folder.environment) }
+    await waitUntil { gate.didEnter }
+    try #require(gate.didEnter)
+    return reading
+}
+
+@MainActor
+@Test func lateDetailsOfARefusedLabelStayOutOfTheNextFolder() async throws {
+    let folder = try await LargeFolder(names: ["a.jpg", "b.jpg"])
+    defer { folder.remove() }
+    let model = folder.model
+    model.selectAllItems(activating: nil)
+    let gate = ReadGate()
+    let reading = try await readSelectedItems(of: folder, until: gate)
+    await model.selectFolder(folder.travel.id)
+    try #require(model.folderContents?.folder.id == folder.travel.id)
+    gate.release()
+    await reading.value
+    #expect(model.folderContents?.loadedItems.count == 0)
+}
+
+@MainActor
+@Test func lateDetailsOfARefusedLabelDoNotReplaceNewerOnes() async throws {
+    let folder = try await LargeFolder(names: ["a.jpg", "b.jpg"])
+    defer { folder.remove() }
+    let model = folder.model
+    model.selectAllItems(activating: nil)
+    let ids = Array(model.selection.itemIDs)
+    let gate = ReadGate()
+    let reading = try await readSelectedItems(of: folder, until: gate)
+    _ = try await folder.environment.undoableChanges.setColorLabels(
+        try folder.environment.catalogStore.mediaItems(ids: ids), label: .green)
+    await model.refreshLibrary()
+    try #require(folder.items.map(\.colorLabel) == [.green, .green])
+    gate.release()
+    await reading.value
+    #expect(folder.items.map(\.colorLabel) == [.green, .green])
+}
+
+/// The next refresh takes it out of the view.
+@MainActor
+@Test func detailsOfAPhotoThatLeftTheFolderAreNotShownAfterARefusedLabel() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let moved = try #require(browser.shown.first)
+    model.selectItem(moved)
+    try browser.move(moved, to: browser.other)
+    await model.readSelectedItems(using: browser.environment)
+    #expect(model.folderContents?.loadedItems[moved]?.folderID == browser.trip.id)
 }

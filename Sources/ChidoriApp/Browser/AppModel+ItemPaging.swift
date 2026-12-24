@@ -130,14 +130,18 @@ extension AppModel {
         kept.formUnion(pendingItemLoads)
         kept.formUnion(queuedItemLoadIDs)
         kept.formUnion(thumbnailTasks.keys)
-        // What the user saw of a selected photo is what a label or keyword is for.
-        // Larger selections can't get one.
-        if selection.count <= Self.labelLimit {
-            kept.formUnion(selection.itemIDs)
-        } else if let selectedItemID {
+        if let selectedItemID {
             kept.insert(selectedItemID)
         }
-        for id in loadedItems.release(downTo: loadedItemLimit, keeping: kept) {
+        // What the user saw of a selected photo is what a label or keyword is for.
+        // Larger selections can't get one. This is a function and not a part of `kept`,
+        // because copying 100,000 IDs for each page would take too long.
+        let selected = selection
+        let keepsSelected = selected.count <= Self.labelLimit
+        let released = loadedItems.release(
+            downTo: loadedItemLimit, keeping: kept, selectionRevision: selectionRevision
+        ) { keepsSelected && selected.contains($0) }
+        for id in released {
             invalidateThumbnail(for: id)
         }
     }
@@ -183,19 +187,30 @@ extension AppModel {
 
     /// Reads the active item now, and the selected ones that the window has details
     /// of. It returns once they are shown, while `loadItemsIfNeeded` doesn't wait.
+    ///
+    /// Where there is no answer, or it came too late, the old details stay. The next label
+    /// is then refused too.
     func readSelectedItems(using environment: AppEnvironment) async {
         let ids = selection.itemIDs.filter {
             $0 == selectedItemID || folderContents?.loadedItems[$0] != nil
         }
-        guard !ids.isEmpty else {
+        guard let folderID = folderContents?.folder.id, !ids.isEmpty else {
             return
         }
+        let generation = itemLoadGeneration
         let service = environment.getMediaItems
         let read = try? await Task.detached(priority: .userInitiated) {
             try service.execute(ids: Array(ids))
         }.value
-        // Without an answer, the old details stay, and the next label is refused too.
-        showReadItems(read ?? [])
+        // While this waited, another folder may have been opened, or a refresh may have
+        // brought newer details. A photo may also have left the folder.
+        guard generation == itemLoadGeneration, let current = folderContents,
+              current.folder.id == folderID else {
+            return
+        }
+        showReadItems((read ?? []).filter {
+            current.snapshot.population.includes($0, openFolder: current.folder)
+        })
     }
 
     /// Whether an item should be read and no read of it is running. One that

@@ -121,8 +121,8 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
 
 @MainActor
 @Test func aMarkSaysHowManyOfThePhotosHaveAKeyword() async throws {
-    let (model, _) = try await makeModel()
-    let paths = ["Family", "Italy > Rome", "Italy"]
+    let (model, _) = try await makeModel(adding: "Boats")
+    let paths = ["Family", "Italy > Rome", "Boats"]
     try model.select(threePhotos)
     #expect(try model.marks(paths) == [nil, nil, nil], "not known yet")
     await model.readMarks()
@@ -131,8 +131,10 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     #expect(try paths.map { marks.text(of: try model.keywordID($0)) } == [
         "On all 3 photos and videos", "On 1 of 3 photos and videos", "On none of 3 photos and videos",
     ])
-    // Each has a shape of its own.
-    #expect(Set([KeywordMark.onAll, .onSome, .onNone].map(\.symbol)).count == 3)
+    // Each has a shape of its own, which macOS has.
+    let symbols = Set([KeywordMark.onAll, .onSome, .onlyInside, .onNone].map(\.symbol))
+    #expect(symbols.count == 4)
+    #expect(symbols.allSatisfy { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil })
 
     // Never those of the photos before.
     try model.select(["beach.jpg"])
@@ -144,6 +146,72 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     model.selectItem(nil)
     await model.readMarks()
     #expect(model.keywordList.marks == nil)
+}
+
+@MainActor
+@Test func aMarkSaysThatOnlyAKeywordInsideIsOnThePhotos() async throws {
+    let (model, _) = try await makeModel(adding: "Places > Spain")
+    try model.select(["beach.jpg", "sunset.jpg"])
+    await model.addKeywords("Places > Portugal > Lisbon > Alfama")
+    try model.select(threePhotos)
+    await model.readMarks()
+    let above = ["Places", "Places > Portugal", "Places > Portugal > Lisbon"]
+    #expect(try model.marks(above) == [.onlyInside, .onlyInside, .onlyInside])
+    #expect(try model.marks(["Places > Portugal > Lisbon > Alfama", "Places > Spain"]) == [.onSome, .onNone])
+    func text(_ path: String) throws -> String? {
+        model.keywordList.marks?.text(of: try model.keywordID(path))
+    }
+    #expect(try text("Places") == "On none of 3 photos and videos, but 2 of them have a keyword inside it")
+    #expect(try text("Italy") == "On none of 3 photos and videos, but 1 of them has a keyword inside it")
+
+    // Spain can be on one of the two with Alfama or on the third, and only the catalog knows.
+    try model.select(["beach.jpg"])
+    await model.addKeywords("Places > Spain")
+    try model.select(threePhotos)
+    await model.readMarks()
+    #expect(try text("Places") == "On none of 3 photos and videos, but keywords inside it are")
+    #expect(try text("Places > Portugal") == "On none of 3 photos and videos, but 2 of them have a keyword inside it")
+    // More than all of them can't have one.
+    try await model.clickMark("Places > Spain")
+    await model.readMarks()
+    #expect(try text("Places") == "On none of 3 photos and videos, but all of them have a keyword inside it")
+
+    try model.select(["beach.jpg"])
+    await model.readMarks()
+    #expect(try text("Places") == "Not added, but a keyword inside it is")
+
+    // A click is about the keyword itself. Its own mark comes first then.
+    try model.select(threePhotos)
+    await model.readMarks()
+    try await model.clickMark("Places > Portugal")
+    #expect(try model.savedKeywords(of: threePhotos).allSatisfy { $0.contains("Places > Portugal") })
+    await model.readMarks()
+    #expect(try model.marks(above) == [.onlyInside, .onAll, .onlyInside])
+}
+
+@MainActor
+@Test func theMarkForWhatIsInsideFollowsMyChanges() async throws {
+    let (model, _) = try await makeModel()
+    try model.select(["harbor.jpg"])
+    func mark(_ path: String = "Italy") async throws -> KeywordMark? {
+        await model.readMarks()
+        return try model.marks([path])[0]
+    }
+    #expect(try await mark() == .onNone)
+    await model.addKeywords("Italy > Pisa")
+    #expect(try await mark() == .onlyInside)
+    try await model.clickMark("Italy > Pisa")
+    #expect(try await mark() == .onNone)
+    await model.takeBack(.undo).value
+    #expect(try await mark() == .onlyInside)
+    await model.takeBack(.undo).value
+    #expect(try await mark() == .onNone)
+    try model.select(["beach.jpg"])
+    #expect(try await mark() == .onlyInside)
+    // The panel learns of these keywords only when it reads those of a photo that has them.
+    try model.createKeywords("Boats > Ferry")
+    try model.select(["missing.jpg"])
+    #expect(try await mark("Boats") == .onlyInside)
 }
 
 @MainActor
@@ -322,12 +390,12 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     _ = model.stepInKeywordList(into: true)
     #expect(model.highlightedPath == "Family", "nothing is inside it")
     _ = model.moveInKeywordList(forward: true)
-    #expect(model.spokenText?.text == "Italy, Not added, closed, 2 of 2")
+    #expect(model.spokenText?.text == "Italy, Not added, but a keyword inside it is, closed, 2 of 2")
     _ = model.moveInKeywordList(forward: true)
     #expect(model.highlightedPath == "Italy", "it is the last one")
     _ = model.stepInKeywordList(into: true)
     #expect(model.paths == ["Family", "Italy", "Italy > Rome"])
-    #expect(model.spokenText?.text == "Italy, Not added, open, 2 of 3")
+    #expect(model.spokenText?.text == "Italy, Not added, but a keyword inside it is, open, 2 of 3")
     _ = model.stepInKeywordList(into: true)
     #expect(model.highlightedPath == "Italy > Rome")
     _ = model.stepInKeywordList(into: false)
@@ -378,6 +446,12 @@ extension HostedApp {
     func markValue(_ path: String) throws -> String? {
         try panelElements().filter { $0.value(forKey: "accessibilityLabel") as? String == path }
             .compactMap { $0.value(forKey: "accessibilityValue") as? String }.first { !$0.isEmpty }
+    }
+
+    /// The tooltip of the mark of this keyword, which VoiceOver reads as its help.
+    func tooltip(_ path: String) throws -> String? {
+        try panelElements().filter { $0.value(forKey: "accessibilityLabel") as? String == path }
+            .compactMap { $0.value(forKey: "accessibilityHelp") as? String }.first { !$0.isEmpty }
     }
 }
 
@@ -446,10 +520,19 @@ extension WindowTests {
         try #require(app.keywordListField != nil)
         try model.select(threePhotos)
         await waitUntil { (try? app.markValue("Family")) == "On all 3 photos and videos" }
-        #expect(try app.markValue("Italy") == "On none of 3 photos and videos, closed")
+        let onlyInside = "On none of 3 photos and videos, but 1 of them has a keyword inside it"
+        #expect(try app.markValue("Italy") == "\(onlyInside), closed")
+        #expect(try app.tooltip("Italy") == "\(onlyInside). Add Italy (Return)")
+        #expect(try app.tooltip("Family") == "Add Family, or remove it if all have it (Return)")
         try app.pressPanelButton("Show Keywords in Italy")
         await waitUntil { (try? app.markValue("Italy > Rome")) == "On 1 of 3 photos and videos" }
-        #expect(try app.markValue("Italy") == "On none of 3 photos and videos, open")
+        #expect(try app.markValue("Italy") == "\(onlyInside), open")
+        // Narrowed, the list has nothing to open or close.
+        model.keywordList.text = "ital"
+        await waitUntil { (try? app.markValue("Italy")) == onlyInside }
+        #expect(model.paths == ["Italy"])
+        model.keywordList.text = ""
+        await waitUntil { (try? app.markValue("Italy > Rome")) != nil }
         try app.pressPanelButton("Italy > Rome")
         await model.newestChange?.value
         await waitUntil { (try? app.markValue("Italy > Rome")) == "On all 3 photos and videos" }

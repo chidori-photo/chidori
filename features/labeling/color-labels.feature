@@ -73,6 +73,12 @@ Feature: Folder and media item color labels
     And I have to select it before I can label it
 
   @ui
+  Scenario: Opening another folder right after a refused label
+    Given a refused label, after which the window reads the selected photos again
+    When I open another folder before they are read
+    Then only the photos of the other folder are there
+
+  @ui
   Scenario: Labeling a photo whose details are still loading
     Given I went to a photo in the grid or in Loupe view, and its details aren't there yet
     When I label it, and go to the next photo right away
