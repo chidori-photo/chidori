@@ -11,7 +11,7 @@ Feature: The Keywording panel
       Then the panel appears beside the photos, or goes away
       And the photos I was looking at stay in view
       And pressing F8 twice quickly shows and hides it
-      And while it is hidden, no keywords are read
+      And while it is hidden, the keywords of the selection aren't read
       And it is as I left it when I open chidori again
 
     @ui
@@ -240,6 +240,24 @@ Feature: The Keywording panel
       And pressing the key again before that removes nothing, and I read why
       When I undo it
       Then the photo is there again
+
+  Rule: The nine keywords that I used last have keys
+
+    @ui
+    Scenario: Adding one of them with a key
+      Given I added Rome and then Family to a photo
+      When I select another photo
+      Then the panel and the Item menu list Family as 1 and Rome as 2, up to nine
+      When I press Option-2
+      Then the selected photo has Rome
+      And the numbers stay in place until I select other photos
+      And they are still there when I open chidori again
+
+    @ui
+    Scenario: Option and a number belong to the text while I type
+      Given the field for adding keywords has the keyboard
+      When I press Option-1
+      Then its character is in the text, and no photo gets a keyword
 
   Rule: A keyword only goes to the photos that I selected, as they were then
 

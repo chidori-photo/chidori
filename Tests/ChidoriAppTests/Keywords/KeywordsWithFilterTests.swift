@@ -186,18 +186,18 @@ extension WindowTests {
         await model.filter(keywords: [rome.id])
         model.goToKeywordField()
         try #require(model.showsRightPanel)
-        await waitUntil { self.isInField(app) }
+        await waitUntil { app.isInKeywordField }
         let gate = AppTestGate()
         defer { gate.open() }
         let running = model.afterEarlierChanges { _ in
             await Task.detached { gate.blockUntilOpen() }.value
         }
-        for letter in "Sea\rBoats" { try press(String(letter), in: app.window, model) }
+        for letter in "Sea\rBoats" { try app.pressAnywhere(String(letter)) }
         #expect(model.keywordEntry.text == "Boats")
         #expect(model.keywordError == .notAdded(["Sea"], .stillChanging))
         gate.open()
         await running.value
-        try press("\r", in: app.window, model)
+        try app.pressAnywhere("\r")
         await model.newestChange?.value
         #expect(try model.savedKeywords(of: ["beach.jpg"]) == [["Boats", "Family", "Italy > Rome"]])
     }

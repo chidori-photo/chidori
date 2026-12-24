@@ -838,37 +838,6 @@ func aPhotoThatJustLeftTheViewRefusesTheKeyword(isBack: Bool) async throws {
 // MARK: - In the window
 
 extension WindowTests {
-    func field(_ app: HostedApp) -> NSTextField? {
-        app.views(NSTextField.self).first { $0.accessibilityLabel() == "Add Keywords" }
-    }
-
-    func isInField(_ app: HostedApp) -> Bool {
-        field(app)?.currentEditor().map { $0 === app.window.firstResponder } ?? false
-    }
-
-    /// Presses a key as macOS handles it: the menus first, then what has the keyboard.
-    func press(
-        _ characters: String, _ modifiers: NSEvent.ModifierFlags = [], in window: NSWindow, _ model: AppModel
-    ) throws {
-        let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
-            windowNumber: window.windowNumber, context: nil, characters: characters,
-            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 0))
-        NSApplication.shared.setValue(event, forKey: "currentEvent")
-        defer { NSApplication.shared.setValue(nil, forKey: "currentEvent") }
-        for menu in [
-            NSHostingMenu(rootView: SelectionMenuItems(model: model)),
-            NSHostingMenu(rootView: GridMenuItems(model: model)),
-            NSHostingMenu(rootView: KeywordMenuItems(model: model)),
-        ] {
-            menu.update()
-            if menu.performKeyEquivalent(with: event) {
-                return
-            }
-        }
-        window.firstResponder?.keyDown(with: event)
-    }
-
     @Test func iAddKeywordsWithoutTheMouse() async throws {
         let (model, _) = try makeKeywordModel()
         model.expandsKeywording = false
@@ -876,27 +845,27 @@ extension WindowTests {
         defer { app.close() }
         try await app.select("harbor.jpg")
         app.window.makeFirstResponder(try app.grid())
-        try press("k", .command, in: app.window, model)
+        try app.pressAnywhere("k", .command)
         try #require(model.showsRightPanel && model.expandsKeywording)
-        await waitUntil { self.isInField(app) }
+        await waitUntil { app.isInKeywordField }
         await waitUntil { model.shownKeywords != nil }
 
-        for letter in "rome" { try press(String(letter), in: app.window, model) }
+        for letter in "rome" { try app.pressAnywhere(String(letter)) }
         #expect(model.keywordEntry.text == "rome")
         await waitUntil { (try? app.panelTexts().contains("Italy > Rome")) == true }
         try await app.press(.returnKey)
         await waitUntil { (try? app.panelTexts().contains("Italy > Rome")) == true && model.keywordEntry.text == "" }
         #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Italy > Rome"]])
-        #expect(isInField(app) && field(app)?.stringValue == "")
+        #expect(app.isInKeywordField && app.keywordField?.stringValue == "")
 
         // The next one, with the arrow keys.
-        for letter in "fam" { try press(String(letter), in: app.window, model) }
+        for letter in "fam" { try app.pressAnywhere(String(letter)) }
         try await app.press(.down)
         #expect(model.keywordEntry.highlighted != nil)
         try await app.press(.returnKey)
         await waitUntil { model.shownKeywords?.entries?.count == 2 }
         #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Family", "Italy > Rome"]])
-        #expect(isInField(app))
+        #expect(app.isInKeywordField)
         try await app.press(.escape)
         #expect(app.window.firstResponder === (try app.grid()))
     }
@@ -908,7 +877,7 @@ extension WindowTests {
         defer { app.close() }
         model.goToKeywordField()
         try #require(model.showsRightPanel)
-        await waitUntil { self.isInField(app) }
+        await waitUntil { app.isInKeywordField }
         model.sortError = .failed
         await app.settle()
         let escape = try #require(NSEvent.keyEvent(
@@ -929,14 +898,14 @@ extension WindowTests {
         let other = NSWindow(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: false)
         other.isReleasedWhenClosed = false
         defer { other.close() }
-        try press("k", .command, in: other, model)
+        try app.pressAnywhere("k", .command, in: other)
         await app.settle()
-        #expect(!isInField(app))
+        #expect(!app.isInKeywordField)
         let text = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
         app.window.contentView?.addSubview(text)
         try #require(app.window.makeFirstResponder(text))
-        try press("k", .command, in: app.window, model)
-        #expect(isInField(app))
+        try app.pressAnywhere("k", .command)
+        #expect(app.isInKeywordField)
     }
 
     @Test func lettersBelongToTheTextWhileIType() async throws {
@@ -946,9 +915,9 @@ extension WindowTests {
         try await app.select("harbor.jpg")
         model.goToKeywordField()
         try #require(model.showsRightPanel)
-        await waitUntil { self.isInField(app) }
+        await waitUntil { app.isInKeywordField }
         let selection = model.selection
-        for letter in "gez/5" { try press(String(letter), in: app.window, model) }
+        for letter in "gez/5" { try app.pressAnywhere(String(letter)) }
         #expect(model.keywordEntry.text == "gez/5")
         #expect(model.loupe == nil && model.selection == selection)
     }
@@ -961,8 +930,8 @@ extension WindowTests {
         try await app.select("harbor.jpg")
         model.goToKeywordField()
         try #require(model.showsRightPanel)
-        await waitUntil { self.isInField(app) }
-        for letter in "Boats\rSea\r" { try press(String(letter), in: app.window, model) }
+        await waitUntil { app.isInKeywordField }
+        for letter in "Boats\rSea\r" { try app.pressAnywhere(String(letter)) }
         #expect(model.keywordEntry.text == "")
         await model.newestChange?.value
         #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Boats", "Sea"]])
@@ -979,16 +948,16 @@ extension WindowTests {
         await app.settle()
         model.goToKeywordField()
         try #require(model.showsRightPanel)
-        await waitUntil { self.isInField(app) }
+        await waitUntil { app.isInKeywordField }
         try await folder.replace("00.jpg")
-        for letter in "Boats\r" { try press(String(letter), in: app.window, model) }
+        for letter in "Boats\r" { try app.pressAnywhere(String(letter)) }
         await model.newestChange?.value
-        await waitUntil { self.field(app)?.stringValue == "Boats" }
+        await waitUntil { app.keywordField?.stringValue == "Boats" }
         await app.settle()
-        for letter in "Sea" { try press(String(letter), in: app.window, model) }
+        for letter in "Sea" { try app.pressAnywhere(String(letter)) }
         try #require(model.keywordEntry.text == "Sea")
         #expect(model.keywordError?.userMessage.contains("“Boats” wasn't added") == true)
-        try press("\r", in: app.window, model)
+        try app.pressAnywhere("\r")
         await model.newestChange?.value
         #expect(try folder.counts() == ["Sea": 1])
     }
@@ -1002,7 +971,7 @@ extension WindowTests {
             await waitUntil { (try? app.panelTexts().isSuperset(of: texts)) == true }
             #expect(try app.panelTexts().isSuperset(of: texts))
         }
-        try #require(field(app) != nil)
+        try #require(app.keywordField != nil)
         model.keywordEntry.text = "Boats, foo"
         try await shows(["Add Keywords", "New keyword Boats", "New keyword foo", "Italy > Food", "France > Food"])
         await model.addKeywords("Food")
@@ -1015,7 +984,7 @@ extension WindowTests {
         await waitUntil { model.keywordQuestions == nil }
         await model.newestChange?.value
         #expect(try model.savedKeywords(of: ["forest.jpg"]) == [["Family", "France > Food"]])
-        #expect(isInField(app))
+        #expect(app.isInKeywordField)
         await model.addKeywords("Italy >")
         try await shows(["A name is missing next to “>”."])
         model.keywordError = .itemsMoved
@@ -1028,7 +997,7 @@ extension WindowTests {
         model.showsRightPanel = true
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
         defer { app.close() }
-        try #require(field(app) != nil)
+        try #require(app.keywordField != nil)
         model.selection = MediaSelection(Set(1...Int64(AppModel.labelLimit + 1)), activeID: 1)
         await waitUntil { (try? app.panelTexts().contains(KeywordText.tooMany)) == true }
         #expect(try app.panelTexts().contains(KeywordText.tooMany))

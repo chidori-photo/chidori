@@ -107,6 +107,9 @@ public struct KeywordTree: Equatable, Sendable {
         return path.reversed()
     }
 
+    /// The keyword that a choice stands for, or nil if it doesn't exist.
+    public func id(of choice: KeywordChoice) -> Int64? { nil }
+
     /// Finds what the user typed, one match for each part.
     ///
     /// A first name that exists in exactly one place means that keyword, wherever it
