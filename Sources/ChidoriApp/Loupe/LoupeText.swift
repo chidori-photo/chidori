@@ -13,6 +13,11 @@ enum LoupeText {
         )
     }
 
+    /// For VoiceOver, as the value of the photo and when that changes.
+    static func zoom(_ isZoomed: Bool) -> String {
+        isZoomed ? "Zoomed to 100%" : "Zoomed to fit"
+    }
+
     /// The date is stored as if the camera's clock showed UTC, so it is read that way too.
     static func date(_ milliseconds: Int64) -> String {
         var style = Date.FormatStyle(date: .long, time: .shortened)
