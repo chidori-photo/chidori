@@ -54,6 +54,16 @@ Feature: The library window
         | black  |
 
     @ui
+    Scenario Outline: The status stays readable when the toolbar comes back
+      When I <change>
+      Then the status below the title is as readable as before
+
+      Examples:
+        | change                          |
+        | hide the toolbar and show it    |
+        | enter full screen, and leave it |
+
+    @ui
     Scenario: A long folder name
       Given the open folder's name or the status is longer than there is room for
       When I look at the window's toolbar

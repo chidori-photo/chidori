@@ -42,6 +42,23 @@ private extension HostedApp {
         await settle()
     }
 
+    /// What View > Hide Toolbar and Show Toolbar do.
+    func hideAndShowToolbar() async throws {
+        let toolbar = try #require(window.toolbar)
+        for isVisible in [false, true] {
+            window.toggleToolbarShown(nil)
+            await settle()
+            try #require(toolbar.isVisible == isVisible)
+        }
+    }
+
+    func expectReadableStatus(_ moment: String, sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let status = try titleField("Indexed")
+        #expect(status.textColor == .labelColor, "\(moment)", sourceLocation: sourceLocation)
+        #expect(status.allowsExpansionToolTips, "\(moment)", sourceLocation: sourceLocation)
+        #expect(try titleField(window.title).allowsExpansionToolTips, "\(moment)", sourceLocation: sourceLocation)
+    }
+
     /// Opens a folder with this name instead.
     func renameFolder(to name: String) async throws {
         let contents = try #require(model.folderContents)
@@ -149,6 +166,60 @@ extension WindowTests {
         await app.settle()
         let place = isFullScreen ? other.contentView : nil
         #expect(try app.titleField("Indexed", in: place).textColor == .labelColor)
+    }
+
+    /// macOS makes new texts for the toolbar when it comes back, in its own gray.
+    @Test func theStatusStaysReadableWhenTheToolbarWasHidden() async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel())
+        defer { app.close() }
+        for time in 1...2 {
+            try await app.hideAndShowToolbar()
+            try app.expectReadableStatus("shown again, \(time)")
+        }
+    }
+
+    @Test(
+        .enabled("macOS draws no windows while the display sleeps") { PretendWindow.canBePictured },
+        arguments: [NSAppearance.Name.aqua, .darkAqua]
+    )
+    func theStatusKeepsItsContrastWhenTheToolbarWasHidden(appearance: NSAppearance.Name) async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel())
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: appearance)
+        app.window.isInFront = true
+        try await app.hideAndShowToolbar()
+        let status = try app.titleFrame("Indexed")
+        let contrast = try await app.window.picture(showing: [status]).contrast(in: status)
+        #expect(contrast >= 4.5, "\(contrast)")
+    }
+
+    /// Real full screen would take over the display, so this does what macOS could do on
+    /// the way: it gives the status its gray again, and says that it is done.
+    @Test(arguments: [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification])
+    func theStatusStaysReadableAfterFullScreen(change: Notification.Name) async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel())
+        defer { app.close() }
+        let status = try app.titleField("Indexed")
+        status.textColor = .secondaryLabelColor
+        status.allowsExpansionToolTips = false
+        NotificationCenter.default.post(name: change, object: app.window)
+        await app.settle()
+        try app.expectReadableStatus(change.rawValue)
+    }
+
+    /// Such as a search field that nothing was typed into.
+    @Test func withoutAStatusAnEmptyFieldInTheToolbarStaysAsItIs() async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel())
+        defer { app.close() }
+        let field = NSTextField(string: "")
+        field.textColor = .systemRed
+        try #require(try app.titleField("Indexed").superview).superview?.addSubview(field)
+        app.window.title = ""
+        app.window.subtitle = ""
+        await app.settle()
+        #expect(field.window === app.window)
+        #expect(field.textColor == .systemRed)
+        #expect(!field.allowsExpansionToolTips)
     }
 
     @Test func aLongTitleIsShortenedAndCanStillBeRead() async throws {
