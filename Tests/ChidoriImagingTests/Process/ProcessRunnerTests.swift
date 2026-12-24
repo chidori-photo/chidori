@@ -71,6 +71,24 @@ private func runShell(
     )
 }
 
+/// Runs a script on a thread of its own, because the caller has to go on.
+private func runShellOnAThread(
+    _ script: String,
+    timeoutSeconds: Double,
+    cancellation: ProcessCancellation = ProcessCancellation(),
+    hooks: ProcessHooks
+) -> Box<Result<ProcessOutput, any Error>> {
+    let result = Box<Result<ProcessOutput, any Error>>()
+    Thread {
+        result.value = Result {
+            try runShell(
+                script, timeoutSeconds: timeoutSeconds, cancellation: cancellation, hooks: hooks
+            )
+        }
+    }.start()
+    return result
+}
+
 /// Whether macOS still knows the process. That includes a zombie, which has
 /// ended but was never waited for.
 private func exists(_ pid: pid_t) -> Bool {
@@ -95,28 +113,6 @@ private func waitUntilEnded(_ pid: pid_t) {
         #expect(String(decoding: output.stdout, as: UTF8.self) == "complete\n")
         #expect(String(decoding: output.stderr, as: UTF8.self) == "warning\n")
         #expect(output.exitCode == 0)
-    }
-
-    @Test func runDoesNotWaitForAThreadOfTheGlobalQueue() async {
-        let queue = ExhaustedGlobalQueue()
-        defer { queue.release() }
-        let result = Box<Result<ProcessOutput, any Error>>()
-        let task = Task {
-            do {
-                result.value = .success(try await ProcessRunner.run(
-                    executablePath: "/bin/echo",
-                    arguments: ["complete"],
-                    timeoutSeconds: 30
-                ))
-            } catch {
-                result.value = .failure(error)
-            }
-        }
-
-        #expect(await waitUntil(within: .seconds(10)) { result.value != nil })
-        queue.release()
-        await task.value
-        #expect((try? result.value?.get().stdout) == Data("complete\n".utf8))
     }
 
     /// The shell ends at once, but a process it started still writes to one pipe.
@@ -242,7 +238,7 @@ private func waitUntilEnded(_ pid: pid_t) {
 
     /// The process ignores SIGTERM, and is only canceled once it does. Without
     /// a wake-up it would end by itself and get no signals.
-    @Test func cancelingTheTaskKillsAProcessThatIgnoresTermination() async throws {
+    @Test func cancelingKillsAProcessThatIgnoresTermination() async throws {
         let isReady = Box<Bool>()
         let pid = Box<pid_t>()
         let signals = Box<[Int32]>()
@@ -258,59 +254,43 @@ private func waitUntilEnded(_ pid: pid_t) {
                 return count
             }
         )
-        let task = Task {
-            try await ProcessRunner.run(
-                executablePath: "/bin/sh",
-                arguments: ["-c", "trap '' TERM; echo ready; exec sleep 20"],
-                timeoutSeconds: 50,
-                hooks: hooks
-            )
-        }
+        let cancellation = ProcessCancellation()
+        let result = runShellOnAThread(
+            "trap '' TERM; echo ready; exec sleep 20",
+            timeoutSeconds: 50, cancellation: cancellation, hooks: hooks
+        )
         #expect(await waitUntil { isReady.value != nil })
-        task.cancel()
+        cancellation.cancel()
 
-        await #expect(throws: ProcessRunnerError.cancelled) { try await task.value }
+        #expect(await waitUntil { result.value != nil })
+        #expect(throws: ProcessRunnerError.cancelled) { try result.value?.get() }
         #expect(signals.value == [SIGTERM, SIGKILL])
         let child = try #require(pid.value)
-        #expect(await waitUntil { !exists(child) })
-    }
-
-    @Test func canceledTaskStartsNothing() async {
-        let pid = Box<pid_t>()
-        let task = Task {
-            withUnsafeCurrentTask { $0?.cancel() }
-            return try await ProcessRunner.run(
-                executablePath: "/bin/sleep",
-                arguments: ["60"],
-                timeoutSeconds: 30,
-                hooks: ProcessHooks(didLaunch: { pid.value = $0 })
-            )
-        }
-        await #expect(throws: CancellationError.self) { try await task.value }
-        #expect(pid.value == nil)
+        #expect(!exists(child))
     }
 
     // MARK: - Nothing is left behind
 
     /// Stands for a process that waits for a stalled NAS: macOS can't end it
     /// yet, not even with SIGKILL.
-    @Test func callerDoesNotWaitForAProcessThatCannotBeEndedYet() async throws {
+    @Test func threadStaysBlockedByAProcessThatCannotBeEndedYet() async throws {
         let pid = Box<pid_t>()
-        let hooks = ProcessHooks(didLaunch: { pid.value = $0 }, kill: { _, _ in })
-        await #expect(throws: ProcessRunnerError.timedOut) {
-            try await ProcessRunner.run(
-                executablePath: "/bin/sleep",
-                arguments: ["60"],
-                timeoutSeconds: 0.1,
-                hooks: hooks
-            )
-        }
+        let isKilled = Box<Bool>()
+        let hooks = ProcessHooks(
+            didLaunch: { pid.value = $0 },
+            kill: { if $1 == SIGKILL { isKilled.value = true } }
+        )
+        let result = runShellOnAThread("exec sleep 60", timeoutSeconds: 0.1, hooks: hooks)
+        #expect(await waitUntil { isKilled.value != nil })
         let child = try #require(pid.value)
         #expect(exists(child))
+        #expect(result.value == nil)
 
         // Once it does end, it doesn't stay a zombie.
         kill(child, SIGKILL)
-        #expect(await waitUntil { !exists(child) })
+        #expect(await waitUntil { result.value != nil })
+        #expect(throws: ProcessRunnerError.timedOut) { try result.value?.get() }
+        #expect(!exists(child))
     }
 
     /// Other tests open files too, but nowhere near 100 at the same time.

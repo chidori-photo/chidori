@@ -72,9 +72,7 @@ extension AppModel {
         let itemID = item.id
         let task = Task { @MainActor [weak self] in
             do {
-                let request = try await Task.detached(priority: .userInitiated) {
-                    try builder.makeRequest(for: item)
-                }.value
+                let request = try await builder.makeRequest(for: item)
                 guard let self, self.thumbnailGenerations[itemID] == generation else {
                     return
                 }

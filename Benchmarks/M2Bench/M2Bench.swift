@@ -77,11 +77,14 @@ final class CountingGenerator: ThumbnailGenerator, @unchecked Sendable {
     func thumbnailJPEG(
         atPath path: String,
         kind: MediaKind,
-        spec: ThumbnailSpec
-    ) async throws -> Data {
+        spec: ThumbnailSpec,
+        cancellation: ReadCancellation
+    ) throws -> Data {
         beginCall()
         defer { endCall() }
-        return try await decoder.thumbnailJPEG(atPath: path, kind: kind, spec: spec)
+        return try decoder.thumbnailJPEG(
+            atPath: path, kind: kind, spec: spec, cancellation: cancellation
+        )
     }
 
     var stats: (calls: Int, peak: Int) {
@@ -298,6 +301,7 @@ func makeService(
         clock: SystemCatalogClock(),
         budget: budget,
         spec: .current,
+        reader: NASReader(maxReads: concurrency, maxThreads: concurrency * 2),
         maxConcurrentGenerations: concurrency,
         accessBatchSize: 32
     )
@@ -305,44 +309,12 @@ func makeService(
 }
 
 final class GateGenerator: ThumbnailGenerator, @unchecked Sendable {
-    private final class Waiter: @unchecked Sendable {
-        private let lock = NSLock()
-        private var continuation: CheckedContinuation<Void, Never>?
-        private var resumed = false
-
-        func wait() async {
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                lock.lock()
-                if resumed {
-                    lock.unlock()
-                    continuation.resume()
-                } else {
-                    self.continuation = continuation
-                    lock.unlock()
-                }
-            }
-        }
-
-        func resume() {
-            lock.lock()
-            guard !resumed else {
-                lock.unlock()
-                return
-            }
-            resumed = true
-            let continuation = self.continuation
-            self.continuation = nil
-            lock.unlock()
-            continuation?.resume()
-        }
-    }
-
     private let decoder = ChidoriImageDecoder()
     private let lock = NSLock()
     private var started = 0
     private var cancelledStarted = 0
     private var released = false
-    private var waiters: [Waiter] = []
+    private var waiters: [DispatchSemaphore] = []
 
     var startedCount: Int {
         lock.lock()
@@ -363,18 +335,18 @@ final class GateGenerator: ThumbnailGenerator, @unchecked Sendable {
         self.waiters.removeAll()
         lock.unlock()
         for waiter in waiters {
-            waiter.resume()
+            waiter.signal()
         }
     }
 
-    private func markCancelled(_ waiter: Waiter) {
+    private func markCancelled(_ waiter: DispatchSemaphore) {
         lock.lock()
         if let index = waiters.firstIndex(where: { $0 === waiter }) {
             waiters.remove(at: index)
             cancelledStarted += 1
         }
         lock.unlock()
-        waiter.resume()
+        waiter.signal()
     }
 
     private func markStarted() {
@@ -383,7 +355,7 @@ final class GateGenerator: ThumbnailGenerator, @unchecked Sendable {
         lock.unlock()
     }
 
-    private func registerWaiter(_ waiter: Waiter) -> Bool {
+    private func registerWaiter(_ waiter: DispatchSemaphore) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         if released {
@@ -393,17 +365,14 @@ final class GateGenerator: ThumbnailGenerator, @unchecked Sendable {
         return true
     }
 
-    private func waitForRelease() async throws {
-        let waiter = Waiter()
+    private func waitForRelease(_ cancellation: ReadCancellation) throws {
+        let waiter = DispatchSemaphore(value: 0)
         if !registerWaiter(waiter) {
             return
         }
-        await withTaskCancellationHandler {
-            await waiter.wait()
-        } onCancel: {
-            self.markCancelled(waiter)
-        }
-        if Task.isCancelled {
+        cancellation.onCancel { self.markCancelled(waiter) }
+        waiter.wait()
+        if cancellation.isCanceled {
             throw CancellationError()
         }
     }
@@ -411,11 +380,14 @@ final class GateGenerator: ThumbnailGenerator, @unchecked Sendable {
     func thumbnailJPEG(
         atPath path: String,
         kind: MediaKind,
-        spec: ThumbnailSpec
-    ) async throws -> Data {
+        spec: ThumbnailSpec,
+        cancellation: ReadCancellation
+    ) throws -> Data {
         markStarted()
-        try await waitForRelease()
-        return try await decoder.thumbnailJPEG(atPath: path, kind: kind, spec: spec)
+        try waitForRelease(cancellation)
+        return try decoder.thumbnailJPEG(
+            atPath: path, kind: kind, spec: spec, cancellation: cancellation
+        )
     }
 }
 
@@ -726,6 +698,7 @@ func runCancellationProbe(
         clock: SystemCatalogClock(),
         budget: budget,
         spec: .current,
+        reader: NASReader(maxReads: options.concurrency, maxThreads: options.concurrency * 2),
         maxConcurrentGenerations: options.concurrency,
         accessBatchSize: 32
     )

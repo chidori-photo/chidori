@@ -52,44 +52,6 @@ enum ProcessRunner {
         defer { process.waitForExit() }
         return try process.result().get()
     }
-
-    /// Runs the process on a thread of its own, and ends it when the calling
-    /// task is canceled.
-    static func run(
-        executablePath: String,
-        arguments: [String],
-        timeoutSeconds: Double,
-        hooks: ProcessHooks = ProcessHooks()
-    ) async throws -> ProcessOutput {
-        try Task.checkCancellation()
-        let cancellation = ProcessCancellation()
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let thread = Thread {
-                    do {
-                        let process = try ChildProcess(
-                            executablePath: executablePath,
-                            arguments: arguments,
-                            timeoutSeconds: timeoutSeconds,
-                            cancellation: cancellation,
-                            hooks: hooks
-                        )
-                        continuation.resume(with: process.result())
-                        // The caller needn't wait for a process that macOS
-                        // can't end yet, but this thread must.
-                        process.waitForExit()
-                    } catch {
-                        continuation.resume(throwing: error)
-                    }
-                }
-                thread.name = "chidori.process-runner"
-                thread.qualityOfService = .utility
-                thread.start()
-            }
-        } onCancel: {
-            cancellation.cancel()
-        }
-    }
 }
 
 /// The system calls that tests replace or watch.
