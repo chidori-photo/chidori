@@ -1,0 +1,80 @@
+Feature: Smart collections
+  I save rules under a name, such as "Italy, but not in Already printed". Which
+  photos are in the collection follows from the rules, and never has to be kept
+  up to date by hand.
+
+  Rule: The catalog keeps my smart collections
+
+    @domain @services @persistence
+    Scenario: Saving a smart collection
+      Given rules about labels, keywords, capture dates, folders, kinds and other smart collections
+      When I save them under a name
+      Then the smart collection has that name and exactly these rules
+      And renaming it changes none of its rules
+
+    @domain
+    Scenario: Rules that say nothing are refused
+      When I save a group without any rule in it
+      Then it is refused
+
+    @services
+    Scenario: Rules can only name what exists
+      When I save a rule about a keyword, folder or smart collection that is gone
+      Then it is refused, and nothing has changed
+
+    @persistence
+    Scenario: Updating chidori keeps my catalog
+      Given a catalog of the release before, with labels, keywords and missing photos
+      When I open it with this version
+      Then everything is still there
+      And I can save smart collections in it
+
+    @persistence
+    Scenario: Going back to a version that doesn't know a rule
+      Given a newer version of chidori saved a smart collection with a new kind of rule
+      When I open it with this version
+      Then chidori says that it can't read its rules, and doesn't leave out the new one
+      And all other smart collections still work
+
+    @persistence
+    Scenario: One smart collection has a name that chidori can't read
+      Given something else changed the name of a smart collection in the catalog
+      When I look at my smart collections
+      Then all of them are there, and that one has no name
+      And giving it a new name makes it work again
+
+  Rule: No smart collection uses itself
+
+    @domain @services @persistence
+    Scenario Outline: A loop is refused
+      Given a chain of <count> smart collections, each using the one before
+      When I make the first one use the last one
+      Then it is refused, and nothing has changed
+      And I read which smart collections are on the way
+
+      Examples:
+        | count |
+        | 1     |
+        | 2     |
+        | 4     |
+
+    @domain @services
+    Scenario: Two ways to the same smart collection
+      Given two smart collections that both use "Already printed"
+      When I save a third one that uses both
+      Then it is saved
+
+  Rule: Nothing that a rule names disappears unnoticed
+
+    @services
+    Scenario: Deleting a smart collection that others use
+      Given "Italy" leaves out what is in "Already printed"
+      When I delete "Already printed"
+      Then it is refused, and I read that "Italy" uses it
+
+    @services
+    Scenario: Deleting a keyword that a rule names
+      Given a smart collection with the keyword Rome
+      When I delete Rome
+      Then the keyword is deleted, and the rule still names it
+      And undoing the deletion makes the smart collection work as before

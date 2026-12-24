@@ -83,7 +83,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 
 ## v0.2: Find and organize
 **Goal:** find and group what you've labeled.
-- Collections and smart collections (rule tree compiled to SQL, golden-file tested).
+- Collections and smart collections ([decision 0023](decisions/0023-smart-collections.md)). The catalog can save smart collections; finding their photos and the window are missing.
 - Filter bar (label, rating, keyword, capture date, text) for the whole library, reusing the smart-collection compiler.
 - Text search with FTS5.
 - Move keywords by dragging, and merge two of them.
@@ -159,6 +159,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 - Single root folder: [decision 0003](decisions/0003-single-root-folder.md).
 - Ratings, color labels and keyword identity: [decision 0004](decisions/0004-labels-ratings-keywords.md).
 - How nested keywords are stored, follow their photos and can be undone: [decision 0021](decisions/0021-keywords-in-the-catalog.md). Only photos and videos have keywords, not folders.
+- Which rules smart collections have, how they are stored and what refuses loops: [decision 0023](decisions/0023-smart-collections.md).
 - Catalog backups: destination [decision 0005](decisions/0005-backup-destination.md), schedule and retention [decision 0014](decisions/0014-backup-schedule-and-retention.md).
 - SMB volume identity: [decision 0013](decisions/0013-volume-identity-on-smb.md).
 - NAS connection checks and time limits: [decision 0016](decisions/0016-nas-connection-checks.md).

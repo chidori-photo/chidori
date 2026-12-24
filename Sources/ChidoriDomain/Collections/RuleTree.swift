@@ -1,0 +1,114 @@
+/// One rule of a smart collection: what an item has to be, or a combination of
+/// other rules (decision 0023).
+///
+/// Every rule is either true or false for an item, also if the item lacks what the
+/// rule asks about. So `not` finds exactly the items that the rule doesn't find.
+///
+/// `indirect` lets a rule contain rules: Swift then stores them behind a pointer.
+public indirect enum CollectionRule: Hashable, Sendable {
+    case all([CollectionRule])
+    case any([CollectionRule])
+    case not(CollectionRule)
+    /// Nil stands for "no label", as everywhere else.
+    case label(Label?)
+    /// Has this keyword itself or, if `includesNested`, one nested in it.
+    case keyword(Int64, includesNested: Bool)
+    case noKeyword
+    case captured(CaptureDateRange)
+    case kind(MediaKind)
+    case folder(Int64, includesSubfolders: Bool)
+    /// Is in another smart collection. `not` around it means "is not in".
+    case collection(Int64)
+
+    /// The rules directly inside this one.
+    fileprivate var parts: [CollectionRule] {
+        switch self {
+        case .all(let rules), .any(let rules): rules
+        case .not(let rule): [rule]
+        case .label, .keyword, .noKeyword, .captured, .kind, .folder, .collection: []
+        }
+    }
+
+    fileprivate var target: RuleTarget? {
+        switch self {
+        case .keyword(let id, _): .keyword(id)
+        case .folder(let id, _): .folder(id)
+        case .collection(let id): .collection(id)
+        case .all, .any, .not, .label, .noKeyword, .captured, .kind: nil
+        }
+    }
+}
+
+/// When a photo or video was taken, in milliseconds of local clock time like
+/// `MediaItem.captureDate`. An item without a capture date is in no range.
+public struct CaptureDateRange: Hashable, Sendable {
+    /// The first moment that belongs to the range, or nil if it has no start.
+    public let from: Int64?
+    /// The first moment after the range, or nil if it has no end. A range of days ends
+    /// at the start of the next day, so nothing in the last second can be forgotten.
+    public let before: Int64?
+
+    /// Nil if the range has neither start nor end, or is empty.
+    public init?(from: Int64?, before: Int64?) {
+        if let from, let before, from >= before { return nil }
+        guard from != nil || before != nil else { return nil }
+        self.from = from
+        self.before = before
+    }
+}
+
+/// Something in the catalog that a rule names by its ID.
+public enum RuleTarget: Hashable, Sendable {
+    case keyword(Int64)
+    case folder(Int64)
+    case collection(Int64)
+}
+
+/// The rules of a smart collection, checked: no group is empty, and there are neither
+/// too many rules nor too many levels (domain invariant D15).
+///
+/// Whether the rules make a loop depends on the other collections, so
+/// `CollectionUses` answers that.
+public struct RuleTree: Hashable, Sendable {
+    /// Far more than anyone would build by hand. SQLite limits how deep and long a
+    /// query can be, and a damaged catalog mustn't fill the memory.
+    public static let maxDepth = 10
+    public static let maxRuleCount = 200
+
+    public let root: CollectionRule
+    /// Groups count too.
+    public let ruleCount: Int
+    /// What the rules name, in the order of the rules and each only once.
+    public let targets: [RuleTarget]
+
+    /// - Throws: `CatalogError.invalidRuleTree`. An empty group is refused because
+    ///   "all of nothing" finds everything, and "any of nothing" finds nothing.
+    public init(_ root: CollectionRule) throws {
+        var ruleCount = 0
+        var targets: [RuleTarget] = []
+        // Recursion is safe, because it ends at `maxDepth`.
+        func check(_ rule: CollectionRule, depth: Int) throws {
+            ruleCount += 1
+            guard depth <= Self.maxDepth, ruleCount <= Self.maxRuleCount else {
+                throw CatalogError.invalidRuleTree
+            }
+            switch rule {
+            case .all([]), .any([]): throw CatalogError.invalidRuleTree
+            default: break
+            }
+            if let target = rule.target, !targets.contains(target) { targets.append(target) }
+            for part in rule.parts { try check(part, depth: depth + 1) }
+        }
+        try check(root, depth: 1)
+        self.root = root
+        self.ruleCount = ruleCount
+        self.targets = targets
+    }
+
+    /// The smart collections that the rules name.
+    public var usedCollectionIDs: Set<Int64> {
+        Set(targets.compactMap { target in
+            if case .collection(let id) = target { id } else { nil }
+        })
+    }
+}

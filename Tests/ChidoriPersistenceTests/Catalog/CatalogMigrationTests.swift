@@ -11,7 +11,11 @@ private let rememberedPhoto: Set = [
 ]
 
 /// What the migrations since release 0.0.4 take away or add.
-private let changedSinceRelease4 = rememberedPhoto.union(["random_key"])
+private let changedSinceRelease4 = rememberedPhoto.union(["random_key"]).union(unusedSeed)
+
+/// What migration 7 takes away: the seed of each folder, which nothing reads since the
+/// whole app has one (decision 0019). Nothing else is lost.
+private let unusedSeed: Set = ["shuffle_seed"]
 
 /// Every row of the tables that hold the library, as text, and the highest ID
 /// that each table ever gave out. Columns that a migration changes are left out.
@@ -194,7 +198,7 @@ private func expectUpgrade(of old: OldCatalog, keeping before: [String]) throws 
     try queue.close()
     #expect(try old.read(RecordedCatalogs.record) == RecordedCatalogs.sql(catalogNumber: 3))
 
-    try expectUpgrade(of: old, keeping: old.read { try contents($0) })
+    try expectUpgrade(of: old, keeping: old.read { try contents($0, without: changedSinceRelease4) })
 }
 
 /// The job covers a folder that doesn't exist. GRDB notices that at the end of
@@ -268,14 +272,14 @@ private let contentOfRelease9 = """
 @Test func aLabeledItemThatShowsAnotherPhotoBecomesTwo() throws {
     let old = try OldCatalog(catalogNumber: 4, content: contentOfRelease9)
     defer { old.remove() }
-    let before = try old.read { try contents($0, without: rememberedPhoto) }
+    let before = try old.read { try contents($0, without: rememberedPhoto.union(unusedSeed)) }
     let rows = try old.read { try Row.fetchAll($0, sql: "SELECT * FROM media_items WHERE id > 10 ORDER BY id") }
 
     let catalog = try CatalogDatabase(path: old.path)
     try catalog.read(expectNewestAndSound)
 
     // Only those six rows changed, and the highest ID of the table.
-    let after = try catalog.read { try contents($0, without: rememberedPhoto) }
+    let after = try catalog.read { try contents($0, without: rememberedPhoto.union(unusedSeed)) }
     #expect(Set(before).subtracting(after).count == 6 + 1)
     #expect(after.count == before.count + 5)
 
@@ -340,11 +344,11 @@ private let contentOfRelease10 = """
 @Test func aCatalogOfRelease10KeepsEverythingAndCanHaveKeywords() throws {
     let old = try OldCatalog(catalogNumber: 5, content: contentOfRelease10)
     defer { old.remove() }
-    let before = try old.read { try contents($0) }
+    let before = try old.read { try contents($0, without: unusedSeed) }
 
     let catalog = try CatalogDatabase(path: old.path)
     #expect(CatalogDatabase.catalogNumber > 5)
-    #expect(try catalog.read { try contents($0) } == before)
+    #expect(try catalog.read { try contents($0, without: unusedSeed) } == before)
     try catalog.read(expectNewestAndSound)
     #expect(try catalog.mediaItems(ids: [1, 2, 3, 4]).map(\.colorLabel) == [.red, nil, .yellow, .blue])
     #expect(try catalog.activeIndexJob()?.status == .interrupted)
@@ -357,6 +361,38 @@ private let contentOfRelease10 = """
     let new = try #require(change.newKeywords.first)
     #expect(change.photos.map(\.itemID) == [2, 3])
     #expect(try catalog.keywordCounts(ofItems: [1, 2, 3, 4]) == [new.id: 2])
+    try catalog.read(expectNewestAndSound)
+}
+
+/// Releases 0.1.0 to 0.1.2 have catalog number 6.
+private let keywordsOfRelease0_1 = """
+    INSERT INTO keywords (id, parent_id, name, canonical_name)
+    VALUES (1, NULL, 'Italy', 'italy'), (2, 1, 'Rome', 'rome'), (4, NULL, 'Family', 'family'), (9, NULL, 'x', 'x');
+    DELETE FROM keywords WHERE id = 9;
+    INSERT INTO media_item_keywords (item_id, keyword_id) VALUES (1, 2), (2, 1), (2, 4), (3, 2);
+    """
+
+@Test func aCatalogOfRelease0_1KeepsEverythingAndCanHaveSmartCollections() throws {
+    let old = try OldCatalog(catalogNumber: 6, content: contentOfRelease10 + keywordsOfRelease0_1)
+    defer { old.remove() }
+    func everything(_ db: Database) throws -> [String] {
+        try contents(db, without: unusedSeed) + ["keywords", "media_item_keywords"].flatMap { table in
+            try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY 1, 2").map { "\(table): \($0)" }
+        }
+    }
+    let before = try old.read(everything)
+
+    let catalog = try CatalogDatabase(path: old.path)
+    #expect(CatalogDatabase.catalogNumber > 6)
+    #expect(try catalog.read(everything) == before)
+    try catalog.read(expectNewestAndSound)
+    #expect(try catalog.keywordCounts(ofItems: [1, 2, 3, 4]) == [1: 1, 2: 2, 4: 1])
+    #expect(try catalog.activeIndexJob()?.status == .interrupted)
+
+    #expect(try catalog.smartCollections().isEmpty)
+    let rules = try RuleTree(.all([.keyword(1, includesNested: true), .folder(2, includesSubfolders: true)]))
+    let italy = try catalog.createSmartCollection(named: CollectionName("Italy"), rules: rules)
+    #expect(try catalog.smartCollection(id: italy.id) == italy)
     try catalog.read(expectNewestAndSound)
 }
 
@@ -400,8 +436,8 @@ private final class CrashCopies: TransactionObserver {
 
     // Each migration is a transaction of its own, so a crash before the commit
     // of number 4 leaves a complete catalog 3.
-    #expect(crash.copies.count == 4)
-    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5]) {
+    #expect(crash.copies.count == 5)
+    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6]) {
         let copy = OldCatalog(directory: directory)
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))
