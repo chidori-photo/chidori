@@ -134,6 +134,19 @@ private func locationCases() throws -> [LocationCase] {
     #expect(privatePath.relativePath.displayPath == "private/tmp/existing/sub")
 }
 
+@Test func folderLocationSplitsAndComparesPathsLikeTheCatalog() throws {
+    let real = SystemFolderLocationResolver(mountedVolumes: { mountedFixture() })
+    // As a `Character`, a slash and the accent after it are one, but not the separator.
+    let accent = try real.location(forFolderAtPath: "/Volumes//Photos/\u{0301}album//2024/")
+    #expect(accent.volumeIdentity == networkIdentity)
+    #expect(accent.relativePath.hasSameDisplaySpelling(as: try RelativePath("\u{0301}album/2024")))
+
+    let mount = SystemVolumeMountResolver.MountedVolumeInfo(path: "/Volumes/Straße", remountURL: nil, uuid: localUUID)
+    let folded = try SystemFolderLocationResolver(mountedVolumes: { [mount] })
+        .location(forFolderAtPath: "/Volumes/STRASSE/2024")
+    #expect(folded == FolderLocation(volumeIdentity: localIdentity, relativePath: try RelativePath("2024")))
+}
+
 private struct FakeFolderLocationResolver: FolderLocationResolver {
     let outcomes: [String: Result<FolderLocation, FolderLocationError>]
 

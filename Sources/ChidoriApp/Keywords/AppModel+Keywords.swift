@@ -42,8 +42,10 @@ struct SelectionKeywords: Equatable, Sendable {
 /// What one read for the panel returns.
 struct KeywordRead: Sendable {
     let shown: SelectionKeywords
-    /// All keywords, for the suggestions. Nil if they couldn't be read.
+    /// All keywords, if they had to be read as well.
     let tree: KeywordTree?
+    /// The `keywordRevision` that they are from.
+    var treeRevision = 0
 }
 
 /// What the panel says.
@@ -54,6 +56,10 @@ enum KeywordText {
     static let selectFirst = "Select a photo or video first."
     static let fieldName = "Add Keywords"
     static let fieldHelp = "Separate keywords with commas. Italy > Rome puts Rome inside Italy."
+    static let listFieldName = "Find Keywords"
+    static let listFieldHelp = "The arrow keys go through the keywords. Return adds one or removes it, Option-Return filters by it."
+    static let noneExist = "There are no keywords yet."
+    static let noneFound = "No keyword has this in its name."
     static let tooMany = "Too many photos and videos are selected to show or change their keywords. Select at most \(AppModel.labelLimit.formatted())."
 
     static func photos(_ count: Int) -> String {
@@ -166,12 +172,21 @@ extension AppModel {
         }
         // So many can't get a keyword, and reading them would hold up the next selection.
         let counted = itemIDs.count <= Self.labelLimit ? itemIDs : []
+        // Going through photos doesn't change the keywords. So all of them are read again only
+        // after the user changed some, or if a photo has one that isn't known yet.
+        let revision = keywordRevision
+        let known = keywordTreeRevision == revision ? keywordTree : nil
         let read = Task.detached(priority: .userInitiated) {
             do {
                 let counts = counted.isEmpty ? [:] : try keywords.counts(ofSelection: counted)
+                if let known, counts.keys.allSatisfy({ known.keyword(id: $0) != nil }) {
+                    return KeywordRead(
+                        shown: SelectionKeywords(itemIDs: itemIDs, counts: counts, tree: known), tree: nil)
+                }
                 let tree = try keywords.all()
                 return KeywordRead(
-                    shown: SelectionKeywords(itemIDs: itemIDs, counts: counts, tree: tree), tree: tree
+                    shown: SelectionKeywords(itemIDs: itemIDs, counts: counts, tree: tree), tree: tree,
+                    treeRevision: revision
                 )
             } catch {
                 return KeywordRead(shown: SelectionKeywords(notReadFor: itemIDs), tree: nil)
@@ -189,9 +204,17 @@ extension AppModel {
             return
         }
         selectionKeywords = result.shown
-        if let tree = result.tree, tree != keywordTree {
+        if let tree = result.tree {
+            keepKeywordTree(tree, from: result.treeRevision)
+        }
+    }
+
+    func keepKeywordTree(_ tree: KeywordTree, from revision: Int) {
+        if tree != keywordTree {
             keywordTree = tree
         }
+        keywordTreeRevision = revision
+        keywordList.couldNotRead = false
     }
 
     /// Whether the user can see the keywords of the selection.

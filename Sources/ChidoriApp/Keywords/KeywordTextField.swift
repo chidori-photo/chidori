@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Gives the keyboard to the field for adding keywords. The panel can still be hidden
+/// Gives the keyboard to one of the panel's fields. The panel can still be hidden
 /// then, so the field takes it as soon as it is in the window.
 @MainActor
 final class KeywordFieldFocus {
@@ -53,7 +53,10 @@ struct KeywordTextField: NSViewRepresentable {
     let onChange: (String) -> Void
     /// Whether there was something to move in. Otherwise the key moves in the text.
     let onMove: (_ forward: Bool) -> Bool
+    /// The right and the left arrow key, and whether they did anything in the list.
+    var onStep: (_ into: Bool) -> Bool = { _ in false }
     let onReturn: () -> Void
+    var onOptionReturn: () -> Void = {}
     /// The delete key in the empty field. Returns whether it did anything.
     let onDelete: () -> Bool
     let onEscape: () -> Void
@@ -120,12 +123,21 @@ struct KeywordTextField: NSViewRepresentable {
             switch command {
             case #selector(NSResponder.moveDown(_:)): return view.onMove(true)
             case #selector(NSResponder.moveUp(_:)): return view.onMove(false)
+            case #selector(NSResponder.moveRight(_:)): return view.onStep(true)
+            case #selector(NSResponder.moveLeft(_:)): return view.onStep(false)
             case #selector(NSResponder.deleteBackward(_:)) where textView.string.isEmpty: return view.onDelete()
             case #selector(NSResponder.insertNewline(_:)): view.onReturn()
+            // What macOS calls Return together with Option.
+            case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)): view.onOptionReturn()
             case #selector(NSResponder.cancelOperation(_:)): view.onEscape()
             default: return false
             }
             return true
         }
     }
+}
+
+extension NSApplication {
+    /// Whether the key that is being handled is one that the user holds down.
+    var isKeyHeldDown: Bool { currentEvent?.type == .keyDown && currentEvent?.isARepeat == true }
 }

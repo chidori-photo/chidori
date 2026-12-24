@@ -1,4 +1,3 @@
-import Foundation
 import ChidoriDomain
 import ChidoriServices
 
@@ -8,9 +7,6 @@ import ChidoriServices
 /// so the display spelling is preserved exactly (Foundation URL paths can
 /// convert NFC to NFD and rewrite `/private/...` aliases).
 public struct SystemFolderLocationResolver: FolderLocationResolver, Sendable {
-    private static let caseFoldLocale = Locale(identifier: "en_US_POSIX")
-    private static let slash: Unicode.Scalar = "/"
-
     private let mountedVolumesProvider: @Sendable () -> [SystemVolumeMountResolver.MountedVolumeInfo]
 
     public init() {
@@ -90,47 +86,19 @@ public struct SystemFolderLocationResolver: FolderLocationResolver, Sendable {
     /// collapsed. A path containing NUL or `.`/`..` components is rejected so
     /// resolution never depends on lexical tricks or symlink traversal.
     private static func scalarComponents(_ raw: String) throws -> [String] {
-        guard raw.unicodeScalars.first == slash,
+        guard raw.unicodeScalars.first == "/",
               !raw.utf8.contains(UInt8(0)) else {
             throw FolderLocationError.invalidFolderPath
         }
-        var components: [String] = []
-        var current: [Unicode.Scalar] = []
-        for scalar in raw.unicodeScalars {
-            if scalar == slash {
-                if !current.isEmpty {
-                    components.append(String(String.UnicodeScalarView(current)))
-                    current.removeAll(keepingCapacity: true)
-                }
-            } else {
-                current.append(scalar)
-            }
-        }
-        if !current.isEmpty {
-            components.append(String(String.UnicodeScalarView(current)))
-        }
-        for component in components where component == "." || component == ".." {
+        let components = RelativePath.components(of: raw)
+        guard !components.contains("."), !components.contains("..") else {
             throw FolderLocationError.invalidFolderPath
         }
         return components
     }
 
     private static func isPrefix(_ prefix: [String], of components: [String]) -> Bool {
-        guard prefix.count <= components.count else {
-            return false
-        }
-        for (prefixComponent, component) in zip(prefix, components) {
-            if comparisonKey(prefixComponent) != comparisonKey(component) {
-                return false
-            }
-        }
-        return true
-    }
-
-    private static func comparisonKey(_ component: String) -> String {
-        let nfc = component.precomposedStringWithCanonicalMapping
-        return nfc
-            .folding(options: [.caseInsensitive], locale: caseFoldLocale)
-            .precomposedStringWithCanonicalMapping
+        prefix.count <= components.count
+            && zip(prefix, components).allSatisfy { CanonicalText.folded($0) == CanonicalText.folded($1) }
     }
 }

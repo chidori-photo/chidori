@@ -258,51 +258,16 @@ struct FFprobeVideoMetadataReader: Sendable {
     /// Rejects whitespace, missing timezone and impossible calendar dates.
     private static func parseISO8601(_ value: String) -> RecordedTime? {
         let scalars = Array(value.unicodeScalars)
-        guard scalars.count >= 20,
-              scalars[4].value == 45,
-              scalars[7].value == 45,
-              scalars[10].value == 84,
-              scalars[13].value == 58,
-              scalars[16].value == 58 else {
-            return nil
-        }
-        func digit(at index: Int) -> Int? {
-            let value = scalars[index].value
-            guard value >= 48, value <= 57 else {
-                return nil
-            }
-            return Int(value - 48)
-        }
-        func number(start: Int, length: Int) -> Int? {
-            var result = 0
-            for index in start..<(start + length) {
-                guard let digit = digit(at: index) else {
-                    return nil
-                }
-                result = result * 10 + digit
-            }
-            return result
-        }
-        guard let year = number(start: 0, length: 4),
-              let month = number(start: 5, length: 2),
-              let day = number(start: 8, length: 2),
-              let hour = number(start: 11, length: 2),
-              let minute = number(start: 14, length: 2),
-              let second = number(start: 17, length: 2),
-              (1...12).contains(month),
-              (1...31).contains(day),
-              (0...23).contains(hour),
-              (0...59).contains(minute),
-              (0...59).contains(second) else {
+        guard let clockTime = ClockTime(scalars, dateSeparator: "-", timeSeparator: "T") else {
             return nil
         }
 
-        var index = 19
+        var index = ClockTime.length
         var fractionMilliseconds = 0
         if index < scalars.count, scalars[index].value == 46 {
             index += 1
             var digits: [Int] = []
-            while index < scalars.count, let digit = digit(at: index) {
+            while index < scalars.count, let digit = ClockTime.number(in: scalars, start: index, length: 1) {
                 digits.append(digit)
                 index += 1
             }
@@ -325,8 +290,8 @@ struct FFprobeVideoMetadataReader: Sendable {
             let hasColon = scalars.count == index + 6 && scalars[index + 3].value == 58
             let minuteIndex = index + (hasColon ? 4 : 3)
             guard scalars.count == minuteIndex + 2,
-                  let offsetHour = number(start: index + 1, length: 2),
-                  let offsetMinute = number(start: minuteIndex, length: 2),
+                  let offsetHour = ClockTime.number(in: scalars, start: index + 1, length: 2),
+                  let offsetMinute = ClockTime.number(in: scalars, start: minuteIndex, length: 2),
                   offsetMinute <= 59 else {
                 return nil
             }
@@ -340,34 +305,9 @@ struct FFprobeVideoMetadataReader: Sendable {
             return nil
         }
 
-        var calendar = Calendar(identifier: .gregorian)
-        // The clock time is read as if it were UTC, which has no daylight saving
-        // time, so no hour is skipped or repeated here.
-        calendar.timeZone = .gmt
-        let components = DateComponents(
-            year: year,
-            month: month,
-            day: day,
-            hour: hour,
-            minute: minute,
-            second: second
+        return RecordedTime(
+            clockMilliseconds: clockTime.milliseconds + Int64(fractionMilliseconds),
+            offsetSeconds: offsetSeconds
         )
-        guard let date = calendar.date(from: components) else {
-            return nil
-        }
-        let roundTrip = calendar.dateComponents(
-            [.year, .month, .day, .hour, .minute, .second],
-            from: date
-        )
-        guard roundTrip.year == year,
-              roundTrip.month == month,
-              roundTrip.day == day,
-              roundTrip.hour == hour,
-              roundTrip.minute == minute,
-              roundTrip.second == second else {
-            return nil
-        }
-        let clockMilliseconds = Int64(date.timeIntervalSince1970) * 1000 + Int64(fractionMilliseconds)
-        return RecordedTime(clockMilliseconds: clockMilliseconds, offsetSeconds: offsetSeconds)
     }
 }

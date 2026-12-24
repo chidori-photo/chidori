@@ -96,6 +96,29 @@ func malformedAppleTagFallsBackToCreationTime(value: String) throws {
     #expect(try date == photoDate("2024:07:01 12:00:00"))
 }
 
+@Test(arguments: [
+    ("2024-02-30", "07:08:09"), ("2023-02-29", "07:08:09"), ("2024-04-31", "07:08:09"),
+    ("2024-00-06", "07:08:09"), ("2024-13-06", "07:08:09"), ("2024-05-00", "07:08:09"),
+    ("0000-05-06", "07:08:09"), ("2024-05-06", "24:08:09"), ("2024-05-06", "07:60:09"),
+    ("2024-05-06", "07:08:60"), ("2024-0x-06", "07:08:09"), ("2024-05-06", "07:08: 9"),
+])
+func aTimeThatNoClockShowsIsNoCaptureDate(day: String, time: String) throws {
+    let exif = "\(day.replacingOccurrences(of: "-", with: ":")) \(time)"
+    #expect(ImageIOPhotoMetadataReader.parseEXIFDate(exif) == nil)
+    #expect(try videoDate([appleTag: "\(day)T\(time)+0900"]) == nil)
+}
+
+@Test func eachFormatHasItsOwnSeparatorsAndLength() throws {
+    for clock in ["", "2024:07:01 19:00:0", "2024:07:01 19:00:00Z", "2024-07-01 19:00:00", "2024:07:01T19:00:00",
+                  "2024:07:01 19-00:00", "2024:07:01 19:00-00"] {
+        #expect(ImageIOPhotoMetadataReader.parseEXIFDate(clock) == nil, "\(clock)")
+    }
+    for tag in ["2024-07-01T19:00:0Z", "2024:07:01T19:00:00Z", "2024-07-01 19:00:00Z",
+                "2024-07-01T19-00:00Z", "2024-07-01T19:00-00Z"] {
+        #expect(try videoDate([appleTag: tag]) == nil, "\(tag)")
+    }
+}
+
 // ffmpeg can write the creation time twice, and ffprobe then joins the two.
 private let doubledCreationTime = "2024-07-01T10:00:00.000000Z;2024-07-01T10:00:00Z"
 
