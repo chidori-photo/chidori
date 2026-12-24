@@ -464,6 +464,11 @@ struct Bench {
         defer { window.close() }
         guard let grid = collectionViews(in: window.contentView ?? NSView()).first else { return }
         let refreshed = FolderContents(folder: folder, snapshot: snapshot, items: try items(0..<512))
+        // One photo of 100 is in the folder itself, the others are in subfolders.
+        let own = try MediaIDSnapshot(folderID: 1, itemIDs: Array(snapshot.itemIDs[..<(count / 100)]))
+        let withoutSubfolders = FolderContents(
+            folder: folder, snapshot: own, items: try items(0..<min(512, own.count)))
+        let loaded = try items(512..<5_000)
         let steps: [(String, () -> Void)] = [
             ("⌘A", { grid.selectAll(nil) }),
             ("⇧→ with all selected", { grid.moveRightAndModifySelection(nil) }),
@@ -474,10 +479,19 @@ struct Bench {
                 model.extendSelection(to: snapshot.itemIDs[count - 1])
             }),
             ("Escape", { grid.cancelOperation(nil) }),
+            // The last one, because it leaves another view.
+            ("subfolders off with all selected", { model.showFolderContents(withoutSubfolders) }),
         ]
         var blocks = Array(repeating: [Double](), count: steps.count)
         for _ in 0..<5 {
+            model.showFolderContents(refreshed)
+            Self.runLoop(for: 0.5)
             for (index, step) in steps.enumerated() {
+                if index == steps.count - 1 {
+                    model.showReadItems(loaded)
+                    model.selectAllItems(activating: nil)
+                    Self.runLoop(for: 0.5)
+                }
                 let block = LongestBlock()
                 block.watch {
                     // From the event loop, as a key press comes.
