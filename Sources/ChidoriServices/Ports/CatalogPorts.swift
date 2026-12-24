@@ -15,6 +15,9 @@ public protocol CatalogStore: Sendable {
     func folders() throws -> [Folder]
     /// Returns direct child folders of a parent ordered by ID.
     func childFolders(parentID: Int64) throws -> [Folder]
+    /// Returns how much of the library is indexed, or nil without a root folder.
+    /// All of it is from one moment, also while an index job writes.
+    func indexCoverage() throws -> IndexCoverage?
     /// Returns counts of folders that aren't missing, grouped by their
     /// persisted index state.
     func folderIndexStateCounts() throws -> [IndexState: Int]
@@ -76,6 +79,23 @@ public protocol CatalogStore: Sendable {
 }
 
 public extension CatalogStore {
+    /// Default for lightweight fakes and test stores. The real catalog reads all
+    /// of it in one transaction.
+    func indexCoverage() throws -> IndexCoverage? {
+        guard let root = try rootFolder() else {
+            return nil
+        }
+        return try IndexCoverage(
+            rootID: root.id,
+            folderCounts: folderIndexStateCounts(),
+            activeJob: activeIndexJob(),
+            failedFolders: failedFolders(),
+            nameConflicts: nameConflicts(),
+            hasMissingFolders: hasMissingFolders(),
+            chosenFolderCounts: chosenFolderIndexStateCounts()
+        )
+    }
+
     /// Default for lightweight fakes and test stores; the real catalog stores
     /// the time with the volume.
     func lastScheduledRescanAt(volumeID: Int64) throws -> Int64? {

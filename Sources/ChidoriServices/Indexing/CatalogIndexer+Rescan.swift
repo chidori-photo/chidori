@@ -420,6 +420,9 @@ extension CatalogIndexer {
         }
         try Task.checkCancellation()
         let comparison = try compare(listed, with: folder)
+        if !comparison.unreadableFiles.isEmpty {
+            try await requireConnection(connection, after: folder)
+        }
 
         // Register newly discovered direct child folders as notIndexed so they
         // stay honestly unindexed until a job covers them: the user's, or an

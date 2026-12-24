@@ -8,23 +8,47 @@ extension CatalogDatabase {
     /// Reads the catalog's single root folder, if one has been added.
     public func rootFolder() throws -> RootFolder? {
         do {
+            return try dbQueue.read { try Self.fetchRootFolder($0) }
+        } catch let error as CatalogError {
+            throw error
+        } catch {
+            throw CatalogError.storageFailure
+        }
+    }
+
+    private static func fetchRootFolder(_ db: Database) throws -> RootFolder? {
+        let row = try Row.fetchOne(
+            db,
+            sql: "SELECT \(folderColumns) FROM folders WHERE parent_id IS NULL LIMIT 1"
+        )
+        guard let row else {
+            return nil
+        }
+        let folder = try decodeFolder(row)
+        return RootFolder(
+            id: folder.id,
+            volumeID: folder.volumeID,
+            path: folder.path,
+            indexState: folder.indexState
+        )
+    }
+
+    /// Reads everything in one transaction, so what indexing writes meanwhile is
+    /// either in all of it or in none.
+    public func indexCoverage() throws -> IndexCoverage? {
+        do {
             return try dbQueue.read { db in
-                let row = try Row.fetchOne(
-                    db,
-                    sql: """
-                        SELECT \(Self.folderColumns)
-                        FROM folders WHERE parent_id IS NULL LIMIT 1
-                        """
-                )
-                guard let row else {
+                guard let root = try Self.fetchRootFolder(db) else {
                     return nil
                 }
-                let folder = try Self.decodeFolder(row)
-                return RootFolder(
-                    id: folder.id,
-                    volumeID: folder.volumeID,
-                    path: folder.path,
-                    indexState: folder.indexState
+                return try IndexCoverage(
+                    rootID: root.id,
+                    folderCounts: Self.countFolders(db, where: Self.isPresent),
+                    activeJob: Self.fetchActiveIndexJob(db),
+                    failedFolders: Self.fetchFailedFolders(db),
+                    nameConflicts: Self.fetchNameConflicts(db),
+                    hasMissingFolders: Self.hasMissingFolders(db),
+                    chosenFolderCounts: Self.countFolders(db, where: Self.isChosenAndPresent)
                 )
             }
         } catch let error as CatalogError {
@@ -50,92 +74,102 @@ extension CatalogDatabase {
     /// Reads the folders that couldn't be read, in path order.
     public func failedFolders() throws -> [Folder] {
         do {
-            return try dbQueue.read { db in
-                let rows = try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT \(Self.folderColumns)
-                        FROM folders
-                        WHERE failure IS NOT NULL AND is_missing = 0
-                        ORDER BY canonical_key
-                        """
-                )
-                return try rows.map { try Self.decodeFolder($0) }
-            }
+            return try dbQueue.read { try Self.fetchFailedFolders($0) }
         } catch let error as CatalogError {
             throw error
         } catch {
             throw CatalogError.storageFailure
         }
+    }
+
+    private static func fetchFailedFolders(_ db: Database) throws -> [Folder] {
+        try Row.fetchAll(
+            db,
+            sql: """
+                SELECT \(folderColumns)
+                FROM folders
+                WHERE failure IS NOT NULL AND is_missing = 0
+                ORDER BY canonical_key
+                """
+        ).map { try decodeFolder($0) }
     }
 
     /// Groups the index states of all folders that aren't missing into counts
     /// without loading rows.
     public func folderIndexStateCounts() throws -> [IndexState: Int] {
-        try countFolders(where: "is_missing = 0")
+        try countFolders(where: Self.isPresent)
     }
 
+    public func chosenFolderIndexStateCounts() throws -> [IndexState: Int] {
+        try countFolders(where: Self.isChosenAndPresent)
+    }
+
+    private static let isPresent = "is_missing = 0"
     /// Repeats the condition of `idx_folders_chosen`, so SQLite reads only that
     /// index.
-    public func chosenFolderIndexStateCounts() throws -> [IndexState: Int] {
-        try countFolders(where: "is_chosen = 1 AND is_missing = 0")
-    }
+    private static let isChosenAndPresent = "is_chosen = 1 AND is_missing = 0"
 
-    /// `condition` becomes part of the SQL, so it must be fixed text.
     private func countFolders(where condition: String) throws -> [IndexState: Int] {
         do {
-            return try dbQueue.read { db in
-                let rows = try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT index_state, COUNT(*) AS folder_count
-                        FROM folders
-                        WHERE \(condition)
-                        GROUP BY index_state
-                        """
-                )
-                var counts: [IndexState: Int] = [:]
-                for row in rows {
-                    let stateValue: DatabaseValue = row["index_state"]
-                    let countValue: DatabaseValue = row["folder_count"]
-                    guard let rawState = String.fromDatabaseValue(stateValue),
-                          let state = IndexState(rawValue: rawState),
-                          let count = Int.fromDatabaseValue(countValue),
-                          count >= 0,
-                          counts[state] == nil else {
-                        throw CatalogError.invalidStoredData
-                    }
-                    counts[state] = count
-                }
-                return counts
-            }
+            return try dbQueue.read { try Self.countFolders($0, where: condition) }
         } catch let error as CatalogError {
             throw error
         } catch {
             throw CatalogError.storageFailure
         }
+    }
+
+    /// `condition` becomes part of the SQL, so it must be fixed text.
+    private static func countFolders(
+        _ db: Database, where condition: String
+    ) throws -> [IndexState: Int] {
+        let rows = try Row.fetchAll(
+            db,
+            sql: """
+                SELECT index_state, COUNT(*) AS folder_count
+                FROM folders
+                WHERE \(condition)
+                GROUP BY index_state
+                """
+        )
+        var counts: [IndexState: Int] = [:]
+        for row in rows {
+            let stateValue: DatabaseValue = row["index_state"]
+            let countValue: DatabaseValue = row["folder_count"]
+            guard let rawState = String.fromDatabaseValue(stateValue),
+                  let state = IndexState(rawValue: rawState),
+                  let count = Int.fromDatabaseValue(countValue),
+                  count >= 0,
+                  counts[state] == nil else {
+                throw CatalogError.invalidStoredData
+            }
+            counts[state] = count
+        }
+        return counts
     }
 
     /// Reads the folders and files that also exist in another spelling, in path
     /// order.
     public func nameConflicts() throws -> [NameConflict] {
         do {
-            return try dbQueue.read { db in
-                try Row.fetchAll(db, sql: Self.nameConflictsSQL).map { row in
-                    guard let path = try? RelativePath(row["display_path"]) else {
-                        throw CatalogError.invalidStoredData
-                    }
-                    return NameConflict(
-                        kind: row["is_folder"] ? .folder : .file,
-                        path: path,
-                        otherName: row["other_name"]
-                    )
-                }
-            }
+            return try dbQueue.read { try Self.fetchNameConflicts($0) }
         } catch let error as CatalogError {
             throw error
         } catch {
             throw CatalogError.storageFailure
+        }
+    }
+
+    private static func fetchNameConflicts(_ db: Database) throws -> [NameConflict] {
+        try Row.fetchAll(db, sql: nameConflictsSQL).map { row in
+            guard let path = try? RelativePath(row["display_path"]) else {
+                throw CatalogError.invalidStoredData
+            }
+            return NameConflict(
+                kind: row["is_folder"] ? .folder : .file,
+                path: path,
+                otherName: row["other_name"]
+            )
         }
     }
 
@@ -420,12 +454,14 @@ extension CatalogDatabase {
     /// Reads whether any folder is missing.
     public func hasMissingFolders() throws -> Bool {
         do {
-            return try dbQueue.read { db in
-                try Row.fetchOne(db, sql: "SELECT 1 FROM folders WHERE is_missing = 1 LIMIT 1") != nil
-            }
+            return try dbQueue.read { try Self.hasMissingFolders($0) }
         } catch {
             throw CatalogError.storageFailure
         }
+    }
+
+    private static func hasMissingFolders(_ db: Database) throws -> Bool {
+        try Row.fetchOne(db, sql: "SELECT 1 FROM folders WHERE is_missing = 1 LIMIT 1") != nil
     }
 
     /// Reads which missing folders have items directly inside them.

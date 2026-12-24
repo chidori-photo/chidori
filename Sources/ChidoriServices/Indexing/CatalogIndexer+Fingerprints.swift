@@ -108,11 +108,11 @@ extension CatalogIndexer {
         guard let folder = try store.folder(id: item.folderID) else {
             return nil
         }
-        let file = FileEntry(
-            name: item.displayName, kind: .regularFile, fileSize: item.fileSize, modifiedAt: item.modifiedAt
-        )
         return try await read(
-            ListedEntry(entry: file, path: item.path, otherName: item.otherName),
+            ListedFile(
+                path: item.path, otherName: item.otherName,
+                fileSize: item.fileSize, modifiedAt: item.modifiedAt
+            ),
             in: folder,
             connection: connection,
             readsMedia: false,

@@ -2,6 +2,11 @@ import Foundation
 import ChidoriDomain
 import ChidoriServices
 
+/// What the NAS doesn't say about a file, or says wrongly.
+enum UnknownDetail: CaseIterable, Sendable {
+    case size, negativeSize, modificationTime
+}
+
 /// A small NAS in memory. Listings, lookups, metadata, fingerprints and the
 /// connection check all see the same files, so a deleted one is gone for all of
 /// them. Tests can also make it answer wrongly, as during an outage.
@@ -34,6 +39,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
     private var afterReading: (@Sendable (String) -> Void)?
     private var unreadable: Set<String> = []
     private var lookupTimeOffset: Int64 = 0
+    private var unknownDetails: [String: UnknownDetail] = [:]
 
     /// Every name looked up so far.
     var lookups: [String] { lock.withLock { lookedUp } }
@@ -117,6 +123,23 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         lock.withLock { lookupTimeOffset = milliseconds }
     }
 
+    /// Makes listings and lookups of a file leave out its size or modification time.
+    /// Nil makes them complete again.
+    func setUnknownDetail(_ detail: UnknownDetail?, of path: String) {
+        lock.withLock { unknownDetails[path] = detail }
+    }
+
+    /// Only for use while the lock is held.
+    private func fileEntry(_ path: String, name: String, size: Int64, modified: Int64) -> FileEntry {
+        let detail = unknownDetails[path]
+        return FileEntry(
+            name: name,
+            kind: .regularFile,
+            fileSize: detail == .size ? nil : detail == .negativeSize ? -1 : size,
+            modifiedAt: detail == .modificationTime ? nil : modified
+        )
+    }
+
     /// During an outage nothing is found, although the share is still mounted.
     func setConnected(_ value: Bool) {
         lock.withLock { isConnected = value }
@@ -193,7 +216,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
                 case .folder:
                     return FileEntry(name: name, kind: .directory)
                 case .file(let size, let modified, _):
-                    return FileEntry(name: name, kind: .regularFile, fileSize: size, modifiedAt: modified)
+                    return fileEntry(key, name: name, size: size, modified: modified)
                 case .other(let kind):
                     return FileEntry(name: name, kind: kind)
                 }
@@ -227,8 +250,9 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         case .folder: return FileEntry(name: fileName, kind: .directory)
         case .other(let kind): return FileEntry(name: fileName, kind: kind)
         case .file(let size, let modified, _):
-            return FileEntry(name: fileName, kind: .regularFile, fileSize: size,
-                             modifiedAt: modified + lock.withLock { lookupTimeOffset })
+            return lock.withLock {
+                fileEntry(name, name: fileName, size: size, modified: modified + lookupTimeOffset)
+            }
         }
     }
 
