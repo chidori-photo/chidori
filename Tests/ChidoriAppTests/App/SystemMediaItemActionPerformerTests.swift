@@ -1,3 +1,4 @@
+// Covers features/browsing/media-item-actions.feature.
 import Foundation
 import Testing
 import ChidoriDomain
@@ -134,4 +135,24 @@ private func expectActionError(
     await expectActionError(.playerUnavailable) {
         try await failing.perform(try actionTarget(.openVideoExternally, kind: .video))
     }
+}
+
+/// Without being told, `URL` looks at the disk to find out whether a path is a
+/// folder. That could freeze the window while the NAS doesn't answer. A folder at
+/// the path shows whether it looked, because then the URL says so.
+@MainActor
+@Test func systemPerformerDoesNotLookAtTheFile() async throws {
+    let folder = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let opened = OpenedURLs()
+    let performer = SystemMediaItemActionPerformer(
+        revealInFinder: { url in opened.urls.append(url) },
+        preferredVideoPlayer: { nil },
+        openVideoWithPlayer: { _, _ in },
+        openVideoDefault: { url in opened.urls.append(url) }
+    )
+    for action in MediaItemBrowserAction.allCases {
+        try await performer.perform(try actionTarget(action, path: folder.path, kind: .video))
+    }
+    #expect(opened.urls.map(\.hasDirectoryPath) == [false, false])
 }

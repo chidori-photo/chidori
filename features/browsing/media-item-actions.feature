@@ -36,3 +36,23 @@ Feature: Media item browser actions
     When a video opens externally
     Then the preferred player is used
     And when it is unavailable or fails the system default handler is used
+
+  @services @ui
+  Scenario Outline: The commands give up when the NAS doesn't answer
+    Given the NAS doesn't answer when chidori looks for <what>
+    When I choose Reveal in Finder or Open in External Player
+    And the time limit has passed
+    Then I see that it didn't work
+    And I can choose both commands again
+    And they work once the NAS answers
+
+    Examples:
+      | what       |
+      | the volume |
+      | the file   |
+
+  @ui
+  Scenario: The window doesn't wait for another look at the file
+    Given chidori has found the file of my photo or video
+    When the NAS stops answering before the file is shown or opened
+    Then chidori hands the file over without looking at it again

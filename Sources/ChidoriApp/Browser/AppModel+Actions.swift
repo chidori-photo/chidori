@@ -66,10 +66,10 @@ extension AppModel {
         defer { isPerformingMediaItemAction = false }
         let actionRevision = mediaActionRevision
         do {
-            let resolver = environment.resolveMediaItemAction
-            let target = try await Task.detached(priority: .userInitiated) {
-                try resolver.execute(itemID: itemID, action: action)
-            }.value
+            // `execute` belongs to no actor, so it doesn't run on the main thread.
+            let target = try await environment.resolveMediaItemAction.execute(
+                itemID: itemID, action: action
+            )
             try await environment.mediaItemActionPerformer.perform(target)
             guard actionRevision == mediaActionRevision else {
                 return

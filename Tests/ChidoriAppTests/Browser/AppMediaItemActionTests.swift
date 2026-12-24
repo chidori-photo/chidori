@@ -1,7 +1,8 @@
+// Covers features/browsing/media-item-actions.feature.
 import Foundation
 import Testing
 import ChidoriDomain
-import ChidoriServices
+@testable import ChidoriServices
 @testable import ChidoriApp
 
 private struct PhotoVideoTestDecoder: ImageDecoder {
@@ -42,6 +43,60 @@ private final class RecordingActionFileProbe: MediaItemFileProbing, @unchecked S
         onMainThread = onMainThread || Thread.isMainThread
         lock.unlock()
         return present
+    }
+}
+
+/// The first call blocks until the test opens the gate, like a lookup on a NAS
+/// that doesn't answer. Later ones succeed at once.
+private final class StallingLookup: MediaItemFileProbing, VolumeMountResolver, @unchecked Sendable {
+    private let lock = NSLock()
+    private let gate = AppTestGate()
+    private var calls = 0
+
+    var hasStarted: Bool { lock.withLock { calls > 0 } }
+
+    func end() {
+        gate.open()
+    }
+
+    private func lookUp() {
+        let isFirst = lock.withLock {
+            calls += 1
+            return calls == 1
+        }
+        if isFirst {
+            gate.blockUntilOpen()
+        }
+    }
+
+    func isPresent(atPath path: String) throws -> Bool {
+        lookUp()
+        return true
+    }
+
+    func mountPath(for volume: Volume) -> String? {
+        lookUp()
+        return "/Volumes/Test"
+    }
+}
+
+/// Lets a test decide when the time limit passes.
+private final class ActionTimeLimit: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting: [@Sendable () -> Void] = []
+
+    var isRunning: Bool { lock.withLock { !waiting.isEmpty } }
+
+    func schedule(_ action: @escaping @Sendable () -> Void) {
+        lock.withLock { waiting.append(action) }
+    }
+
+    func pass() {
+        let actions = lock.withLock {
+            defer { waiting.removeAll() }
+            return waiting
+        }
+        actions.forEach { $0() }
     }
 }
 
@@ -337,4 +392,45 @@ private func copyEnvironment(
     await second.value
     #expect(model.mediaActionError == nil)
     #expect(model.selectedItemID == library.video.id)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(4)), arguments: MediaItemBrowserAction.allCases)
+func commandsWorkAgainAfterAFileLookupThatNeverEnds(action: MediaItemBrowserAction) async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup()
+    defer { files.end() }
+    let timeLimit = ActionTimeLimit()
+    let environment = copyEnvironment(
+        library.environment,
+        resolveMediaItemAction: ResolveMediaItemAction(
+            store: library.environment.catalogStore,
+            mountResolver: FakeMountResolver(path: "/Volumes/Test"),
+            fileProbe: files,
+            reader: NASReader(maxReads: 1, maxThreads: 4) { timeLimit.schedule($0) },
+            lookup: MountPathLookup()
+        )
+    )
+    let model = AppModel(openEnvironment: { environment })
+    await model.start()
+    await model.selectFolder(1)
+    model.selectItem(library.video.id)
+
+    let first = Task { await model.performMediaItemAction(action) }
+    await waitUntil { files.hasStarted }
+    #expect(!model.canPerformMediaItemAction(action))
+    // The time limit starts before the lookup does.
+    try #require(timeLimit.isRunning)
+    timeLimit.pass()
+    await first.value
+    #expect(model.mediaActionError == .actionFailed)
+    #expect(performer.performed.isEmpty)
+
+    // The first lookup still hasn't ended.
+    #expect(model.canPerformMediaItemAction(action))
+    await model.performMediaItemAction(action)
+    #expect(model.mediaActionError == nil)
+    #expect(performer.performed.map(\.action) == [action])
 }

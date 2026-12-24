@@ -16,10 +16,21 @@ public struct ResolveMediaItemAction: Sendable {
         self.fileProbe = fileProbe
     }
 
+    /// Not used yet: `reader` and `lookup` are to limit how long a command waits.
+    init(
+        store: any CatalogStore,
+        mountResolver: any VolumeMountResolver,
+        fileProbe: any MediaItemFileProbing,
+        reader: NASReader,
+        lookup: MountPathLookup
+    ) {
+        self.init(store: store, mountResolver: mountResolver, fileProbe: fileProbe)
+    }
+
     public func execute(
         itemID: Int64,
         action: MediaItemBrowserAction
-    ) throws -> ResolvedMediaItemAction {
+    ) async throws -> ResolvedMediaItemAction {
         guard itemID > 0 else {
             throw MediaItemActionError.itemNotFound(itemID)
         }
