@@ -97,7 +97,7 @@ struct ShuffleSettingsView: View {
                 if preset == nil {
                     // `nil as T?` gives the tag the type of the selection. With
                     // another type, the picker wouldn't find it.
-                    Text("Custom").tag(nil as ShufflePreset.ID?)
+                    Text(ShuffleText.custom).tag(nil as ShufflePreset.ID?)
                 }
                 ForEach(presets.all) { preset in
                     if preset.id == presets.named.first.map({ .named($0.id) }) {

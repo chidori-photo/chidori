@@ -30,7 +30,7 @@ Feature: Browsing in random order
       Given a folder sorted by filename
       When I choose a shuffle preset, or apply the shuffle settings
       Then I see the folder in random order
-      And the menu shows random order and the preset as chosen
+      And the toolbar shows random order and the preset as chosen
 
     @ui
     Scenario: Applying the settings as they are

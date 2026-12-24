@@ -60,6 +60,23 @@ func presetNamesAreUniqueWithoutRegardToCase(name: String, existing: String) thr
     #expect(presets == before)
 }
 
+/// A menu says Custom when no preset has the settings in use.
+@Test(arguments: ["Custom", " custom ", "CUSTOM"])
+func noPresetCanBeNamedCustom(name: String) throws {
+    var presets = ShufflePresets()
+    let trips = try presets.save(.uniform, as: "Trips")
+    let before = presets
+
+    #expect(throws: ShufflePresetNameProblem.meansNoPreset) {
+        try presets.save(.uniform, as: name)
+    }
+    #expect(throws: ShufflePresetNameProblem.meansNoPreset) {
+        try presets.rename(trips.id, to: name)
+    }
+    #expect(presets == before)
+    try presets.save(.uniform, as: "Custom Trips")
+}
+
 @Test func renamingKeepsThePlaceAndSettings() throws {
     var presets = ShufflePresets()
     let trips = try presets.save(try weightedSettings(), as: "trips")
@@ -105,6 +122,9 @@ func presetNamesAreUniqueWithoutRegardToCase(name: String, existing: String) thr
     #expect(ShuffleText.problem(.empty) == "Enter a name.")
     #expect(
         ShuffleText.problem(.taken(by: "Trips")) == "There is already a preset named “Trips”.")
+    #expect(
+        ShuffleText.problem(.meansNoPreset)
+            == "“Custom” stands for settings without a preset. Enter another name.")
 }
 
 @Test func theLimitOnRunsNamesWhatIsBalanced() {

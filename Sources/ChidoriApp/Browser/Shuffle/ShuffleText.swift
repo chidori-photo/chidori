@@ -36,6 +36,9 @@ enum ShuffleText {
         }
     }
 
+    /// Stands for settings that no preset has.
+    static let custom = "Custom"
+
     /// What a strategy does, in one line that tells it apart from the others.
     static func explanation(_ strategy: ShuffleStrategy) -> String {
         switch strategy {
@@ -100,6 +103,7 @@ enum ShuffleText {
         switch problem {
         case .empty: "Enter a name."
         case let .taken(name): "There is already a preset named “\(name)”."
+        case .meansNoPreset: "“\(custom)” stands for settings without a preset. Enter another name."
         }
     }
 

@@ -50,9 +50,7 @@ enum FilterText {
     /// Everything that is chosen, in words. A photo needs all the keywords, but only one of
     /// the labels.
     static func summary(_ filter: MediaFilter, in keywords: KeywordTree?) -> String {
-        let labels = ColorLabelText.choices.filter(filter.labels.contains).map { label in
-            label.map(ColorLabelText.name) ?? ColorLabelText.labelText(for: nil)
-        }
+        let labels = ColorLabelText.choices.filter(filter.labels.contains).map(ColorLabelText.shortText)
         return (Self.keywords(filter, in: keywords).map(\.name) + [labels.joined(separator: " or ")])
             .filter { !$0.isEmpty }.joined(separator: ", ")
     }

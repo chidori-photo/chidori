@@ -388,12 +388,6 @@ func theSettingsFormAppliesTheSeedOfAReshuffleThatFailedMeanwhile(strategy: Shuf
     #expect(try FolderSortText.subfolder(of: item("Library/Trip/\u{301}Day/a.jpg"), in: trip) == "\u{301}Day")
 }
 
-@Test func theSortMenuSaysHowPhotosAreShuffled() {
-    #expect(FolderSortText.value(for: .filename, presetName: nil) == "Filename")
-    #expect(FolderSortText.value(for: .random, presetName: "Trips") == "Random, Trips")
-    #expect(FolderSortText.value(for: .random, presetName: nil) == "Random, custom settings")
-}
-
 @MainActor
 @Test func aFolderThatIsNotIndexedShowsItsIndexedSubfolders() throws {
     let folder = Folder(

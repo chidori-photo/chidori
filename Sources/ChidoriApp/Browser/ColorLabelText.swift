@@ -28,6 +28,11 @@ enum ColorLabelText {
         return "\(name(for: label)) label"
     }
 
+    /// Without the word "label" after a color. "None" alone wouldn't say of what.
+    static func shortText(for label: ChidoriDomain.Label?) -> String {
+        label.map(name) ?? labelText(for: nil)
+    }
+
     /// What VoiceOver says once a label was set or removed.
     static func changed(_ label: ChidoriDomain.Label?, _ target: String) -> String {
         label.map { "\(labelText(for: $0)) set for \(target)" } ?? "Label removed from \(target)"
@@ -121,6 +126,8 @@ struct ColorLabelMenu: View {
     let label: ChidoriDomain.Label?
     let isDisabled: Bool
     let accessibilityName: String
+    /// Whether the title has only the name of the color, such as "Red".
+    var isShort = false
     let onSelect: (ChidoriDomain.Label?) -> Void
 
     var body: some View {
@@ -131,7 +138,7 @@ struct ColorLabelMenu: View {
                 if let label {
                     Image(nsImage: swatch(of: label))
                 }
-                Text(ColorLabelText.labelText(for: label))
+                Text(isShort ? ColorLabelText.shortText(for: label) : ColorLabelText.labelText(for: label))
             }
         }
         .disabled(isDisabled)

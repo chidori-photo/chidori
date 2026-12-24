@@ -107,6 +107,28 @@ final class HostedApp {
         await settle()
     }
 
+    /// The least room that the photos and their toolbar can get: in the smallest window,
+    /// between the widest sidebar and the right panel, which has 240 points and a line.
+    nonisolated static let narrowestPhotos: CGFloat = 419
+
+    /// Shows the right panel beside the widest sidebar, and gives the window the width that
+    /// leaves the photos this much room. Fails if they get another width, or if the window
+    /// can't be that small.
+    func resizePhotos(
+        to width: CGFloat, height: CGFloat = 600, sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws {
+        model.showsRightPanel = true
+        try splitView().setPosition(1_000, ofDividerAt: 0)
+        await settle()
+        let size = NSSize(width: width - Self.narrowestPhotos + Self.smallest.width, height: height)
+        try #require(size.width >= Self.smallest.width, sourceLocation: sourceLocation)
+        await resize(to: size)
+        // The grid gets wider with a toolbar that doesn't fit, so its frame alone isn't enough.
+        let column = try photoColumn()
+        try #require(column.end - column.start - 1 == width, sourceLocation: sourceLocation)
+        try #require(try gridFrame().width == width, sourceLocation: sourceLocation)
+    }
+
     /// Lets SwiftUI apply changes of the model and lay out the window. Returns once the
     /// main thread has nothing left to do and that no longer moves any view.
     ///
@@ -476,6 +498,83 @@ final class HostedApp {
     /// The controls of the toolbar below the photos: name and frame in the window.
     func photoToolbar() throws -> [String: NSRect] {
         try controls(Self.buttonRoles.union(["AXSlider"]), inside: "Photo toolbar").mapValues(window.convertFromScreen)
+    }
+
+    /// The controls of the toolbar below the photos that Tab goes to with Keyboard Navigation
+    /// on, in its order. That is a setting of the whole Mac, so this follows the loop of views itself.
+    func keyboardStops() async throws -> [(name: String, view: NSView)] {
+        window.makeFirstResponder(try grid())
+        // SwiftUI puts its views into the loop only once macOS has looked for the next one.
+        window.selectNextKeyView(nil)
+        await settle()
+        let controls = try controls(Self.buttonRoles.union(["AXCheckBox", "AXSlider"]), inside: "Photo toolbar")
+        // From the first to the last one. The group's own frame is smaller.
+        let area = controls.values.reduce(NSRect.null) { $0.union($1) }
+        var stops: [(name: String, view: NSView)] = []
+        var seen: Set<ObjectIdentifier> = []
+        var next: NSView? = try grid()
+        while let view = next, seen.insert(ObjectIdentifier(view)).inserted {
+            next = view.nextKeyView
+            // SwiftUI has one of these for each control that isn't AppKit's.
+            guard "\(type(of: view))".contains("KeyViewProxy") || view is NSButton && view.acceptsFirstResponder else {
+                continue
+            }
+            let frame = window.convertToScreen(view.convert(view.bounds, to: nil))
+            let middle = NSPoint(x: frame.midX, y: frame.midY)
+            guard area.contains(middle) else { continue }
+            stops.append((controls.first { $0.value.contains(middle) }?.key ?? "?", view))
+        }
+        return stops
+    }
+
+    /// The tooltip that the mouse gets at this place in the window, or nil.
+    ///
+    /// SwiftUI gives a view no `toolTip`. macOS asks an object of the hosting view for it,
+    /// and for assistive apps an `accessibilityHint` takes its place. The names of both
+    /// functions aren't in the SDK.
+    func tooltip(at point: NSPoint) throws -> String? {
+        let content = try #require(window.contentView)
+        let ask = Selector(("dynamicToolTipStringAtPoint:trackingRect:"))
+        typealias Ask = @convention(c) (NSObject, Selector, NSPoint, UnsafeMutablePointer<NSRect>) -> Unmanaged<AnyObject>?
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        for view in all(content) where "\(type(of: view))".contains("NSHostingView") {
+            guard let manager = view.perform(Selector(("_dynamicToolTipManager")))?.takeUnretainedValue() as? NSObject,
+                  let function = manager.method(for: ask) else { continue }
+            var area = NSRect.zero
+            let text = unsafeBitCast(function, to: Ask.self)(manager, ask, view.convert(point, from: nil), &area)
+            if let text = text?.takeUnretainedValue() as? String, !text.isEmpty { return text }
+        }
+        return nil
+    }
+
+    /// The only element with this role and label in the window's content, or nil. A second
+    /// one fails the test.
+    func element(
+        _ role: String, _ label: String, sourceLocation: SourceLocation = #_sourceLocation
+    ) throws -> NSObject? {
+        try element(role, sourceLocation) { $0 == label }
+    }
+
+    func element(
+        _ role: String, hasPrefix prefix: String, sourceLocation: SourceLocation = #_sourceLocation
+    ) throws -> NSObject? {
+        try element(role, sourceLocation) { $0.hasPrefix(prefix) }
+    }
+
+    private func element(
+        _ role: String, _ sourceLocation: SourceLocation, where matches: (String) -> Bool
+    ) throws -> NSObject? {
+        var found: [NSObject] = []
+        func search(_ element: NSObject) {
+            guard element.responds(to: Selector(("accessibilityRole"))) else { return }
+            if element.value(forKey: "accessibilityRole") as? String == role, matches(Self.name(of: element)) {
+                found.append(element)
+            }
+            (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).forEach(search)
+        }
+        search(try #require(window.contentView))
+        #expect(found.count <= 1, "\(found.map(Self.name)) with the role \(role)", sourceLocation: sourceLocation)
+        return found.first
     }
 
     private var toolbarViews: [NSView] {

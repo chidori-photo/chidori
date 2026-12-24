@@ -34,12 +34,6 @@ enum FolderSortText {
         return new.showsSubfolders ? "Showing photos in subfolders" : "No longer showing photos in subfolders"
     }
 
-    /// What VoiceOver reads as the value of the sort menu. Random order also says
-    /// how, because the menu shows that only once it is open.
-    static func value(for order: FolderSortOrder, presetName: String?) -> String {
-        order == .random ? "\(name(for: order)), \(presetName ?? "custom settings")" : name(for: order)
-    }
-
     /// Where a photo is, as seen from the open folder, or nil if it is directly in
     /// it. Without this, photos from different folders would look alike.
     static func subfolder(of item: MediaItem, in folder: Folder) -> String? {
