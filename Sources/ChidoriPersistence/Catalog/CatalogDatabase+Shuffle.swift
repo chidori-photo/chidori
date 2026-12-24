@@ -2,7 +2,7 @@ import GRDB
 import ChidoriDomain
 import ChidoriServices
 
-/// Reading populations for ordering sessions, and the seeds of reshuffled folders.
+/// Reading populations for ordering sessions.
 extension CatalogDatabase: ShuffleCatalog {
     public func shuffleInput(
         of population: Population,
@@ -136,36 +136,6 @@ extension CatalogDatabase: ShuffleCatalog {
                 return PopulationItemIDs(itemIDs: itemIDs, lastItemID: try Self.lastItemID(db))
             }
         } catch is DatabaseError {
-            throw CatalogError.storageFailure
-        }
-    }
-
-    public func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? {
-        try readForShuffle { db in
-            guard let row = try Row.fetchOne(
-                db, sql: "SELECT shuffle_seed FROM folders WHERE id = ?", arguments: [folderID]
-            ) else {
-                throw CatalogError.folderNotFound(folderID)
-            }
-            return (row[0] as Int64?).map { ShuffleSeed(rawValue: UInt64(bitPattern: $0)) }
-        }
-    }
-
-    public func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws {
-        do {
-            try dbQueue.write { db in
-                // SQLite's integers are signed. `bitPattern` keeps the 64 bits, so
-                // a large seed is stored as a negative number.
-                try db.execute(
-                    sql: "UPDATE folders SET shuffle_seed = ? WHERE id = ?",
-                    arguments: [Int64(bitPattern: seed.rawValue), folderID])
-                guard db.changesCount == 1 else {
-                    throw CatalogError.folderNotFound(folderID)
-                }
-            }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
             throw CatalogError.storageFailure
         }
     }

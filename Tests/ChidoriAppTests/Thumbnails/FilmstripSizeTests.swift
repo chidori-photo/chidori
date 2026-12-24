@@ -71,6 +71,9 @@ private extension HostedApp {
     func scroll(at point: NSPoint) throws -> NSEvent {
         let event = try #require(CGEvent(
             scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: -5, wheel2: -5, wheel3: 0))
+        // It comes with the modifier keys that someone holds down on this Mac right now, and
+        // with Shift, macOS turns the wheel sideways, where the grid has nothing to scroll.
+        event.flags = []
         // Without a window, AppKit gives the place on the screen, counted from below.
         event.location = .zero
         let top = try #require(NSEvent(cgEvent: event)).locationInWindow.y

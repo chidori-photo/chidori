@@ -2,8 +2,7 @@ import Foundation
 import ChidoriDomain
 import ChidoriServices
 
-/// What the user applied: the settings for the whole app, and which seed the open
-/// folder gets.
+/// What the user applied: the settings and the seed, both for the whole app.
 struct ShuffleSettingsChange: Hashable, Sendable {
     let settings: ShuffleSettings
     let seed: SeedChoice
@@ -80,8 +79,9 @@ struct ShuffleSettingsDraft: Equatable, Sendable {
     /// What to apply. Also counts without changes, because photos may be shown in
     /// another sort order. In random order, the app does nothing with it then.
     var change: ShuffleSettingsChange {
-        ShuffleSettingsChange(
-            settings: settings, seed: seed == seedInUse ? .kept : .given(seed))
+        // Not `.kept`: a reshuffle can begin or fail while the settings are open, and then
+        // that would be another seed than the one shown.
+        ShuffleSettingsChange(settings: settings, seed: .given(seed))
     }
 
     /// Whether something differs from what is in use.
@@ -97,7 +97,7 @@ struct ShuffleSettingsDraft: Equatable, Sendable {
         return chosen?.settings == settings ? chosen : presets.preset(matching: settings)
     }
 
-    /// Takes over the settings of a preset. The seed belongs to the folder and stays.
+    /// Takes over the settings of a preset. The seed isn't part of it and stays.
     mutating func use(_ preset: ShufflePreset) {
         use(preset.settings)
         chosenPreset = preset.id

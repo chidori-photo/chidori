@@ -203,20 +203,34 @@ Feature: Shuffle strategies
       When I shuffle a folder with or without its subfolders
       Then only the photos of those folders are read, and nothing is sorted by the catalog
 
-  Rule: Each folder keeps its own shuffle
+  Rule: One seed decides the random order of every folder
 
     @services
     Scenario: A shuffle is the same after a restart
       Given a folder I shuffled
-      When I quit chidori, open it again and shuffle the same photos in the same way
-      Then I see them in the same order
+      When I quit chidori, open it again and shuffle the folder in the same way
+      Then I see the same photos in the same order
 
     @services
-    Scenario: Reshuffling a folder leaves the others alone
+    Scenario: Folders of the same size are shuffled differently
+      Given two folders with the same number of photos
+      When I shuffle both in the same way
+      Then their photos are mixed in different ways
+      And if the third photo by name comes first in one, that says nothing about the other
+
+    @services
+    Scenario: Reshuffling one folder changes the others too
       Given two folders I shuffled
       When I reshuffle one of them
-      Then it has another order, also after a restart
-      And the other folder has the order it had
+      Then I see it in another order
+      And the other folder has another order too when I open it
+      And both stay that way after a restart
+
+    @services
+    Scenario: Going back to a seed from before
+      Given two folders I shuffled, and their seed
+      When I reshuffle one of them and then enter that seed
+      Then both folders have the order from before
 
     @services
     Scenario: Another strategy keeps the seed
@@ -269,6 +283,20 @@ Feature: Shuffle strategies
       Then I see the photos in the new way, with the new seed
 
     @services
+    Scenario: Opening another folder during a reshuffle
+      Given a large folder that chidori is still reshuffling
+      When I open another folder in random order
+      Then I see that one in a new order
+      And the first folder has a new order too when I open it again
+
+    @services
+    Scenario: Sorting the photos during a reshuffle
+      Given a shuffled folder that chidori is reshuffling
+      When I choose another sort order
+      Then the reshuffle is given up
+      And every folder has the order from before when I shuffle it again
+
+    @services
     Scenario: Photos arrive while a folder is being shuffled
       Given a large folder that chidori is still shuffling
       When new photos are indexed in the meantime
@@ -280,6 +308,7 @@ Feature: Shuffle strategies
       Given a shuffled folder that chidori is reshuffling
       When I cancel that
       Then I still see the order from before, also after a restart
+      And the other folders have theirs from before too
       And photos that arrived meanwhile follow at the end
 
     @services
@@ -291,5 +320,6 @@ Feature: Shuffle strategies
     @services
     Scenario: A shuffle that fails
       Given a shuffled folder
-      When another way to shuffle it fails
+      When another way to shuffle it, or a reshuffle, fails
       Then I still see the order from before
+      And the other folders have theirs from before too
