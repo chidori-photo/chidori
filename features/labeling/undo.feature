@@ -145,3 +145,76 @@ Feature: Undoing and redoing labels and keywords
     When I quit and open chidori again
     Then there is nothing to undo
     And the photo still has both
+
+  @ui
+  Scenario: The Edit menu undoes and redoes
+    Given I gave a photo a red label
+    Then the Edit menu has Undo Set Red Label, and Redo is disabled
+    When I press ⌘Z
+    Then the photo has the label it had before
+    And the Edit menu has Redo Set Red Label, and Undo is disabled
+
+  @ui
+  Scenario: Undo belongs to the text that I type
+    Given I gave a photo a label
+    When I press ⌘Z in a text field, whether I typed something or not
+    Then only the text changes, and the photo keeps its label
+    When I go back to the photos
+    Then the Edit menu undoes the label again
+
+  @ui
+  Scenario: Undo after labeling a folder
+    Given I gave a photo a red label, and then a folder
+    Then the Edit menu says that Undo is about photos
+    When I undo
+    Then the folder keeps its label
+
+  @ui
+  Scenario: The window shows the result at once
+    Given several selected photos that I labeled
+    When I undo that
+    Then the grid, the filmstrip, Loupe view, the label menu and the panel show what each had before
+    And my selection and the scroll position stay
+    And VoiceOver says what was undone
+
+  @ui
+  Scenario: None of the changed photos is in view
+    Given I labeled two photos and opened another folder
+    When I undo that
+    Then a message says what was undone and for how many photos
+    When I go back to their folder, even while it is being undone
+    Then they show the labels they had before
+
+  @ui
+  Scenario: The window says how many photos were left out
+    Given I removed the label of two photos, and one of them has another file since
+    When I undo that
+    Then only the other one gets its label back
+    And a message says that one was left out, and why
+
+  @ui
+  Scenario: Undo fails
+    Given I labeled a photo, and the catalog can't be written
+    When I undo that
+    Then I read that it couldn't be undone
+    And I can try again
+
+  @ui
+  Scenario: Undo while something else is running
+    Given a change to many photos that isn't done yet
+    When I press ⌘Z
+    Then that change is undone once it is done
+    When I label a photo while an undo is running
+    Then it gets the label after that, even if I selected another one meanwhile
+
+  @ui
+  Scenario: Holding ⌘Z down
+    Given I labeled two photos, one after the other
+    When I hold ⌘Z down
+    Then only the last label is undone
+
+  @ui
+  Scenario: A photo that gets its label back
+    Given a labeled photo without a fingerprint, whose label I removed
+    When I undo that
+    Then chidori reads its fingerprint, so that the label follows it when it is moved

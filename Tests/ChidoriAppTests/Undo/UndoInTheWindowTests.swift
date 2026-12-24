@@ -1,0 +1,304 @@
+// Scenarios: features/labeling/undo.feature (@ui)
+import Foundation
+import SQLite3
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+@MainActor
+private extension ShuffledBrowser {
+    /// Trip in the order of its names, with the details of the first `count` photos.
+    static func opened(loading count: Int = 4) async throws -> ShuffledBrowser {
+        let browser = try await ShuffledBrowser(order: .filename)
+        await browser.load(Array(browser.shown.prefix(count)))
+        return browser
+    }
+
+    func load(_ ids: [Int64]) async {
+        model.loadItemsIfNeeded(ids: ids)
+        await waitUntil { ids.allSatisfy { self.model.folderContents?.loadedItems[$0] != nil } }
+    }
+
+    func select(_ ids: [Int64]) {
+        model.selection = MediaSelection(Set(ids), activeID: ids[0])
+    }
+
+    /// The labels in the catalog.
+    func savedLabels(_ ids: some Collection<Int64>) throws -> [ChidoriDomain.Label?] {
+        try ids.map { try item($0).colorLabel }
+    }
+
+    /// The labels that the grid, the filmstrip and the label menu show.
+    func shownLabels(_ ids: some Collection<Int64>) -> [ChidoriDomain.Label?] {
+        ids.map { model.folderContents?.loadedItems[$0]?.colorLabel }
+    }
+
+    /// Makes every later change of a label fail, or work again.
+    func setLabelsFail(_ fail: Bool) throws {
+        var database: OpaquePointer?
+        let path = directory.appendingPathComponent("Chidori/catalog.sqlite").path
+        try #require(sqlite3_open(path, &database) == SQLITE_OK)
+        defer { sqlite3_close(database) }
+        // A fingerprint may be written at the same time.
+        sqlite3_busy_timeout(database, 60_000)
+        try #require(sqlite3_exec(database, fail
+            ? "CREATE TRIGGER test_failure BEFORE UPDATE OF color_label ON media_items BEGIN SELECT RAISE(ABORT, 'test'); END"
+            : "DROP TRIGGER test_failure", nil, nil, nil) == SQLITE_OK)
+    }
+}
+
+@Test(arguments: [
+    (UndoHistory.Action.setLabel(.red), "Set Red Label"), (.removeLabel, "Remove Label"),
+    (.addKeywords(count: 1), "Add Keyword"), (.addKeywords(count: 3), "Add Keywords"),
+    (.removeKeyword, "Remove Keyword"),
+])
+func theMenuNamesEachChange(action: UndoHistory.Action, name: String) {
+    #expect(UndoText.name(action) == name)
+}
+
+@MainActor
+@Test func undoAndRedoShowWhatEachPhotoHadAtOnce() async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    let ids = Array(browser.shown.prefix(4))
+    #expect(model.undoMenu == UndoMenu(undo: nil, redo: nil))
+    model.selectItem(ids[0])
+    await model.setSelectedItemLabel(.red)
+    #expect(model.undoMenu == UndoMenu(undo: "Set Red Label", redo: nil))
+    // The last one isn't loaded.
+    browser.select(ids + [browser.shown[9]])
+    await model.setSelectedItemLabel(.green)
+    let selection = model.selection
+
+    await model.takeBack(.undo).value
+    #expect(browser.shownLabels(ids) == [.red, nil, nil, nil])
+    #expect(try browser.savedLabels(ids + [browser.shown[9]]) == [.red, nil, nil, nil, nil])
+    #expect(model.folderContents?.loadedItems[browser.shown[9]] == nil, "it isn't loaded because of it")
+    #expect(model.selection == selection)
+    #expect(model.undoMenu == UndoMenu(undo: "Set Red Label", redo: "Set Green Label"))
+
+    await model.takeBack(.redo).value
+    #expect(browser.shownLabels(ids) == Array(repeating: .green, count: 4))
+    #expect(model.undoReport?.text == "Redid “Set Green Label” for 5 photos and videos.")
+    #expect(model.undoMenu == UndoMenu(undo: "Set Green Label", redo: nil))
+}
+
+@MainActor
+@Test func theMenuNamesThePhotosAfterAFolderGotALabel() async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    model.selectItem(browser.shown[0])
+    await model.setSelectedItemLabel(.red)
+    await model.setFolderLabel(.red, for: browser.other.id)
+    #expect(model.undoMenu.undo == "Set Red Label on Photos")
+    await model.takeBack(.undo).value
+    #expect(try browser.savedLabels([browser.shown[0]]) == [nil])
+    #expect(model.folderList.known([browser.other.id]).map(\.colorLabel) == [.red])
+    #expect(model.undoMenu.redo == "Set Red Label")
+}
+
+@MainActor
+@Test func aMessageSaysWhatWasUndoneWhereICannotSeeIt() async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    let ids = Array(browser.shown.prefix(2))
+    model.visibleItemIDsByView[UUID()] = { [weak model] in
+        Array(model?.folderContents?.snapshot.itemIDs.prefix(4) ?? [])
+    }
+    browser.select(ids)
+    await model.setSelectedItemLabel(.red)
+    await model.takeBack(.undo).value
+    #expect(model.undoReport?.text == "Undid “Set Red Label” for 2 photos and videos.")
+    #expect(model.undoReport?.isShown == false, "the photos show it")
+    let said = model.undoReportSequence
+
+    await model.takeBack(.redo).value
+    await model.selectFolder(browser.other.id)
+    #expect(model.undoReport == nil)
+    await model.takeBack(.undo).value
+    #expect(model.undoReport?.isShown == true)
+    #expect(model.undoReport?.isProblem == false)
+    #expect(model.undoReportSequence == said + 2)
+    #expect(browser.shown.allSatisfy { !ids.contains($0) })
+
+    await model.selectFolder(browser.trip.id)
+    #expect(browser.shownLabels(ids) == [nil, nil])
+}
+
+/// The window starts to open the folder before the undo and shows it after that.
+@MainActor
+@Test func aFolderThatOpensDuringAnUndoShowsTheResult() async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    let ids = Array(browser.shown.prefix(2))
+    browser.select(ids)
+    await model.setSelectedItemLabel(.red)
+    await model.selectFolder(browser.other.id)
+    let gate = ReadGate()
+    browser.pages.afterNextItemsRead { gate.pass() }
+    let opening = Task { await model.selectFolder(browser.trip.id) }
+    await waitUntil { gate.didEnter }
+    await model.takeBack(.undo).value
+    gate.release()
+    await opening.value
+    #expect(browser.shownLabels(ids) == [nil, nil])
+}
+
+@MainActor
+@Test func aPhotoThatLoadsDuringAnUndoShowsTheResult() async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    let id = browser.shown[7]
+    model.selectItem(id)
+    await browser.load([id])
+    await model.setSelectedItemLabel(.red)
+    model.selectItem(nil)
+    await model.selectFolder(browser.other.id)
+    await model.selectFolder(browser.trip.id)
+    await waitUntil { model.browserStatePendingKeyFetches.isEmpty }
+    try #require(model.folderContents?.loadedItems[id] == nil)
+    let gate = ReadGate()
+    browser.items.afterNextItemsRead { gate.pass() }
+    model.loadItemsIfNeeded(ids: [id])
+    await waitUntil { gate.didEnter }
+    try #require(model.pendingItemLoads == [id])
+    await model.takeBack(.undo).value
+    gate.release()
+    await waitUntil { model.pendingItemLoads.isEmpty }
+    #expect(browser.shownLabels([id]) == [nil])
+}
+
+@MainActor
+@Test func photosThatChangedSinceAreLeftOutAndCounted() async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    let ids = Array(browser.shown.prefix(2))
+    model.visibleItemIDsByView[UUID()] = { ids }
+    browser.select(ids)
+    await model.setSelectedItemLabel(.red)
+    await model.setSelectedItemLabel(nil)
+    // Without a label, the item stands for whatever photo has its name.
+    try browser.save(2, as: browser.item(ids[0]).displayName, in: browser.trip)
+    await model.takeBack(.undo).value
+    #expect(try browser.savedLabels(ids) == [nil, .red])
+    #expect(model.undoReport == UndoReport(
+        text: "Undid “Remove Label” for 1 photo or video. 1 photo or video was left out, because its file, label or keywords have changed since.",
+        isShown: true, isProblem: true))
+
+    // Nothing is left that this could take back.
+    try browser.save(3, as: browser.item(ids[0]).displayName, in: browser.trip)
+    model.selectItem(ids[0])
+    await model.refreshLibrary()
+    await model.setSelectedItemLabel(.blue)
+    await model.setSelectedItemLabel(nil)
+    try browser.save(4, as: browser.item(ids[0]).displayName, in: browser.trip)
+    await model.takeBack(.undo).value
+    #expect(model.undoReport?.text == "Couldn't undo “Remove Label”. 1 photo or video was left out, because its file, label or keywords have changed since.")
+    #expect(model.undoMenu.redo == nil)
+}
+
+@MainActor
+@Test func anUndoThatFailsCanBeTriedAgain() async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    let id = browser.shown[0]
+    model.selectItem(id)
+    await model.setSelectedItemLabel(.red)
+    try browser.setLabelsFail(true)
+    await model.takeBack(.undo).value
+    #expect(model.undoReport == UndoReport(
+        text: "Couldn't undo “Set Red Label”. Try again.", isShown: true, isProblem: true))
+    #expect(browser.shownLabels([id]) == [.red])
+    #expect(model.undoMenu.undo == "Set Red Label")
+    try browser.setLabelsFail(false)
+    await model.takeBack(.undo).value
+    #expect(browser.shownLabels([id]) == [nil])
+}
+
+@MainActor
+@Test func undoDuringARunningLabelTakesThatLabelBack() async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    let ids = [browser.shown[0], browser.shown[8]]
+    browser.select(ids)
+    await waitUntil { model.browserStatePendingKeyFetches.isEmpty && model.pendingItemLoads.isEmpty }
+    // Of the second photo only the ID is known, so labeling it reads it first.
+    let gate = ReadGate()
+    browser.items.afterNextItemsRead { gate.pass() }
+    let labeling = Task { await model.setSelectedItemLabel(.red) }
+    await waitUntil { gate.didEnter }
+    #expect(model.undoMenu == UndoMenu(undo: "", redo: ""), "it can be undone already")
+    let undo = model.takeBack(.undo)
+    gate.release()
+    await undo.value
+    await labeling.value
+    #expect(try browser.savedLabels(ids) == [nil, nil])
+    #expect(model.undoMenu == UndoMenu(undo: nil, redo: "Set Red Label"))
+
+    // Pressed faster than they are done.
+    model.takeBack(.redo)
+    model.takeBack(.undo)
+    await model.takeBack(.redo).value
+    #expect(try browser.savedLabels(ids) == [.red, .red])
+    #expect(browser.shownLabels([ids[0]]) == [.red])
+}
+
+@MainActor
+@Test func changesNeverRunAtOnce() async throws {
+    let model = PreviewFixtures.makeModel()
+    var steps: [String] = []
+    for name in ["first", "second"] {
+        model.afterEarlierChanges { _ in
+            steps.append("\(name) starts")
+            // Leaves plenty of turns to the other one.
+            for _ in 0..<100 { await Task.yield() }
+            steps.append("\(name) ends")
+        }
+    }
+    await model.afterEarlierChanges { _ in steps.append("third") }.value
+    #expect(steps == ["first starts", "first ends", "second starts", "second ends", "third"])
+}
+
+/// The photos are chosen when the user chooses the label, not when its turn comes.
+@MainActor
+@Test func aLabelDuringARunningUndoGoesToThePhotosIChose() async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    let ids = Array(browser.shown.prefix(3))
+    model.selectItem(ids[0])
+    await waitUntil { model.browserStatePendingKeyFetches.isEmpty }
+    await model.setSelectedItemLabel(.red)
+    // Undo reads the photo again to show it, away from the main thread.
+    let gate = ReadGate()
+    browser.items.afterNextItemsRead {
+        if Thread.isMainThread {
+            Issue.record("the window waits for the catalog")
+        } else {
+            gate.pass()
+        }
+    }
+    let undo = model.takeBack(.undo)
+    await waitUntil { gate.didEnter }
+    let second = model.takeBack(.undo)
+    model.selectItem(ids[1])
+    let labeling = Task.immediate { await model.setSelectedItemLabel(.blue) }
+    model.selectItem(ids[2])
+    #expect(try browser.savedLabels(ids) == [nil, nil, nil], "it waits for the undo")
+    gate.release()
+    await undo.value
+    await second.value
+    await labeling.value
+    #expect(try browser.savedLabels(ids) == [nil, .blue, nil])
+    #expect(browser.shownLabels(ids) == [nil, .blue, nil])
+    #expect(model.undoMenu == UndoMenu(undo: "Set Blue Label", redo: nil))
+}
