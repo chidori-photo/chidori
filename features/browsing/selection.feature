@@ -53,6 +53,21 @@ Feature: Select several photos
       Then the first photo that I see is selected
 
     @ui
+    Scenario Outline: I see where the arrow keys go
+      Given <what> is selected
+      When I click into the grid or the filmstrip
+      Then that one has the frame that the large photo has in Loupe view, and the other has none
+      And I see the whole frame, also in the smallest window
+      And no photo moves
+      When another window is in front, or the folder tree has the keyboard
+      Then neither has a frame
+
+      Examples:
+        | what     |
+        | nothing  |
+        | a photo  |
+
+    @ui
     Scenario Outline: The keys of Lightroom Classic
       Given several photos are selected
       When I press <key> or choose <item> in the Edit menu

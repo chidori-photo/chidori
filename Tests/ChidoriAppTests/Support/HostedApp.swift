@@ -54,12 +54,12 @@ final class HostedApp {
     }
 
     let model: AppModel
-    let window: NSWindow
+    let window: PretendWindow
 
     /// - Parameter size: The size of the window below its toolbar.
     init(_ model: AppModel, size: NSSize = HostedApp.smallest) async {
         self.model = model
-        window = NSWindow(
+        window = PretendWindow(
             contentRect: NSRect(origin: .zero, size: size),
             // SwiftUI's own windows also reach under their toolbar.
             styleMask: [.titled, .resizable, .fullSizeContentView],

@@ -437,7 +437,7 @@ process.waitUntilExit()
 - `NSHostingMenu` makes an AppKit menu of SwiftUI's buttons. The context menu of the large photo is one, because AppKit asks its view for it (`menu(for:)`).
 - `LoupeLayout` works out the size of the photo from the catalog, before the file is read. So the thumbnail already has the right place.
 - `LoupeScrollView` is an `NSScrollView` with one layer that draws the `CGImage`. Its clip view overrides `constrainBoundsRect`, the function AppKit asks where it may scroll to, to keep a small photo in the middle.
-- `LoupeFocusFrame` around it draws the frame that shows the keyboard focus. AppKit tells a view about that with `becomeFirstResponder` and `resignFirstResponder`, and about the window in front with notifications. It calls `updateLayer` again when the appearance changes, so a color put into the layer there always fits.
+- `KeyboardFrame` draws the frame that shows the keyboard focus. AppKit tells a view about that with `becomeFirstResponder` and `resignFirstResponder`, and about the window in front with notifications. It calls `updateLayer` again when the appearance changes, so a color put into the layer there always fits.
 - A *live resize* is the time while the user drags the edge of the window. AppKit reports its start and end, and the photo is only loaded for the last size.
 - Keys without ⌘: macOS asks the menu before the focused view. `SelectionMenuItems.ifForPhotos` runs an item only if a `PhotoKeyView` has the keyboard, and hands the key on otherwise. A menu item has one key only, so the second ones (Space, Return, Escape, = and -) are in `performPhotoKey`, which those views call.
 
