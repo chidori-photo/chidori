@@ -39,8 +39,8 @@ public struct AppShellView: View {
         .onChange(of: model.rootFolderError) { _, error in
             announce(error?.userMessage)
         }
-        .onChange(of: model.indexingError) { _, error in
-            announce(error?.userMessage)
+        .onChange(of: model.indexingErrorSequence) { _, _ in
+            announce(model.indexingError?.userMessage)
         }
         .onChange(of: model.isIndexing) { _, isIndexing in
             announce(LibrarySummaryText.indexingAnnouncement(
@@ -75,8 +75,8 @@ public struct AppShellView: View {
         .onChange(of: model.browserErrorSequence) { _, _ in
             announce(model.browserError?.userMessage)
         }
-        .onChange(of: model.sortError) { _, error in
-            announce(error?.userMessage)
+        .onChange(of: model.sortErrorSequence) { _, _ in
+            announce(model.sortError?.userMessage)
         }
         .onChange(of: model.showsShuffleProgress) { _, isShuffling in
             // An error has its own announcement.
