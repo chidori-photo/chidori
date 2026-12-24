@@ -326,10 +326,12 @@ final class BackupLab: Sendable {
     }
 
     /// A new one stands for chidori after it was opened again.
-    func makeBackups(reader: NASReader = NASReader(maxReads: 1, maxThreads: 4)) -> CatalogBackups {
+    func makeBackups(
+        reader: NASReader = NASReader(maxReads: 1, maxThreads: 4), partSize: Int = 16 * 1_024
+    ) -> CatalogBackups {
         CatalogBackups(
             store: catalog, copier: copier, files: files, iCloud: iCloud, connection: connection,
-            settings: settings, clock: clock, reader: reader, partSize: 16 * 1_024
+            settings: settings, clock: clock, reader: reader, partSize: partSize
         )
     }
 
