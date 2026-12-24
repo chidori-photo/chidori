@@ -141,6 +141,7 @@ private func copyEnvironment(
         setFolderColorLabel: environment.setFolderColorLabel,
         undoableChanges: environment.undoableChanges,
         photoKeywords: environment.photoKeywords,
+        filterMediaItems: environment.filterMediaItems,
         shuffle: environment.shuffle,
         resolveMediaItemAction: resolveMediaItemAction ?? environment.resolveMediaItemAction,
         mediaItemActionPerformer: performer ?? environment.mediaItemActionPerformer,
@@ -310,9 +311,15 @@ private func copyEnvironment(
     await waitUntil { performer.startedCount == 1 }
     #expect(model.isPerformingMediaItemAction)
 
-    // A second call while the first is suspended must be ignored.
-    await model.performMediaItemAction(.revealInFinder, forItemID: library.photo.id)
-    #expect(performer.startedCount == 1)
+    // A second call while the first is suspended must be ignored. If it isn't, it
+    // would wait for `resume` like the first, so the test doesn't wait for it.
+    var isSecondOver = false
+    Task {
+        await model.performMediaItemAction(.revealInFinder, forItemID: library.photo.id)
+        isSecondOver = true
+    }
+    await waitUntil { isSecondOver || performer.startedCount == 2 }
+    try #require(performer.startedCount == 1)
 
     performer.resume()
     await first.value

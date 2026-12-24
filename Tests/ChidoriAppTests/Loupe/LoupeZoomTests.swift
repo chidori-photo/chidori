@@ -55,9 +55,8 @@ extension WindowTests {
         defer { app.close() }
         let message = try #require(LoupeText.message(for: error))
         await waitUntil { (try? app.texts().contains(message)) == true }
-        await app.settle()
-        #expect(app.isZoomButtonEnabled == false)
-        #expect(app.largePhoto?.cursor == .arrow)
+        // The toolbar is drawn separately, so it can still show the state before.
+        await waitUntil { app.isZoomButtonEnabled == false && app.largePhoto?.cursor == .arrow }
         try await app.press(.space)
         #expect(app.model.loupe?.isZoomed == false, "or the next photo would open at 100%")
 
@@ -73,8 +72,10 @@ extension WindowTests {
         defer { gate.open() }
         loader.block(with: gate)
         app.model.selectItem(10_010)
-        await waitUntil { app.largePhoto?.accessibilityLabel()?.hasPrefix("photo-10.jpg") == true }
-        #expect(app.sharpNumber != 10 && app.isZoomButtonEnabled == true)
+        await waitUntil {
+            app.largePhoto?.accessibilityLabel()?.hasPrefix("photo-10.jpg") == true && app.isZoomButtonEnabled == true
+        }
+        #expect(app.sharpNumber != 10)
         gate.open()
 
         app.model.selectItem(10_002)

@@ -1,6 +1,6 @@
 # 0021: Keywords in the catalog
 
-- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Partly built on 2026-12-23 ([#248](https://github.com/chidori-photo/chidori/issues/248)): names, storage, adding and removing keywords, and what becomes of them when files change. Undo ([#249](https://github.com/chidori-photo/chidori/issues/249)) is built. Not built yet: the panel (#248), which also has to start reading the fingerprints of photos that got keywords, the filter bar ([#250](https://github.com/chidori-photo/chidori/issues/250); what it asks the catalog is built, see section 9), and renaming and deleting ([#251](https://github.com/chidori-photo/chidori/issues/251)).
+- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Built in parts since then; what is left is in [#248](https://github.com/chidori-photo/chidori/issues/248) (panel) and [#251](https://github.com/chidori-photo/chidori/issues/251) (rename and delete).
 - **Date:** 2026-12-23
 - **Decides:** how nested keywords are stored, which photo has them after every kind of change on the NAS, and what undo needs ([#246](https://github.com/chidori-photo/chidori/issues/246); domain invariants D10, D11 and D17).
 
@@ -128,7 +128,11 @@ Not in this migration. A rating is one column of `media_items`, which a later mi
 
 ### 4. Undo
 
+<<<<<<< origin/main
 Built for color labels and keywords of photos on 2026-12-23 ([#249](https://github.com/chidori-photo/chidori/issues/249)). The label of a folder can't be undone. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
+=======
+Built on 2026-12-23 ([#249](https://github.com/chidori-photo/chidori/issues/249), [#251](https://github.com/chidori-photo/chidori/issues/251)), but not yet in the window. The label of a folder can't be undone. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
+>>>>>>> 3b51932a
 
 - **For keywords on photos:** the ID, size and modification time of each photo that changed, and which keywords it got or lost. Photos on which the change did nothing aren't in it, so undoing "add Rome" doesn't take Rome from those that had it before.
 - **For labels:** the same, with the label before.
@@ -145,15 +149,22 @@ Built for color labels and keywords of photos on 2026-12-23 ([#249](https://gith
 
 The catalog remembers in memory what matches brought (`MatchHistory`), and numbers them. Each change keeps the number of the last match before it, so undo and redo can tell what came later. A change after the match is undone as usual, also if it takes away and gives back the same keyword. It needs no table, because it is only of use to steps that are in memory too. It is written down when the match has been saved, before anything else can be written. A match that fails counts for nothing.
 
-**A deleted keyword comes back with its old ID.** SQLite never gives an ID out again (`AUTOINCREMENT`), so it is free, and earlier steps that name it still work. If its name is taken by now under the same parent, its links go to the keyword that has the name, and from then on the history uses that one. The same goes for each keyword nested in it.
+**A deleted keyword always comes back,** with its old ID, its place and its photos. SQLite never gives an ID out again (`AUTOINCREMENT`), so it is free, and earlier steps that name it still work.
 
-**Redo** follows the same rules. Every undo records what it changed as a step of its own, so redo takes back exactly that, also if links went to another keyword. A new change ends redo. If all photos of an undo were left out, there is nothing to redo.
+- **If its name is taken by now** in that place, it gets the first free number: "Rome 2", then "Rome 3". chidori says so, and the user can rename it. As undo takes the newest step first, this only happens if an undo in between left the other keyword in use.
+- **An earlier version gave its photos to the keyword that had the name,** and made all steps mean that one from then on. That needed a second ID in every step, and marks on photos that had the other keyword already. A review still found an order in which undo deleted a keyword that the user had made, after which a step failed for good. A number can't be wrong about anything.
+- **A keyword with a photo that was left out isn't deleted again by redo,** because that photo still has it.
+- **Deleting the largest branch takes about 2 s,** and so does undoing it ([keywords.md](../benchmarks/keywords.md)). The catalog can be read meanwhile, but not written.
+
+**A step that can't be done is used up,** so that those before it can still be undone. Undo leaves out what isn't possible with what is in the catalog by now, such as an old name that is taken. Only if the catalog can't be read or written does the step stay, to be tried again. A keyword that undo deletes because nothing uses it can still be named by newer steps, but not by older ones, and redo creates it again before it comes to those.
+
+**Redo** follows the same rules. Every undo records what it changed as a step of its own, so redo takes back exactly that. A new change ends redo. If all photos of an undo were left out, there is nothing to redo.
 
 **Only what `UndoableChanges` changed can be undone.** It writes a change to the catalog and remembers it in one step, so the window makes every change to photos there (`AppModel.changePhotos`). If the write fails, the history stays as it is.
 
 **In the window,** changes, undo and redo run one after the other in the order in which the user asked for them, so ⌘Z also takes back a change that is still being written. Holding ⌘Z down undoes one change, because nobody could follow more. After a folder got a label, the menu says "Undo Set Red Label on Photos", so that it doesn't seem to mean the folder.
 
-**The last 100 changes can be undone,** and fewer if they are for more than 1,000,000 photos altogether, but always the last one. A photo takes 32 bytes. As arrays have room to grow, a step for 100,000 photos takes 3 to 6 MB, and the whole history about 60 MB at most. Photos with the same keywords share one list of them.
+**The last 100 changes can be undone,** and fewer if they are for more than 1,000,000 photos altogether, but always the last one. A photo takes 32 bytes. As arrays have room to grow, a step for 100,000 photos takes 3 to 6 MB, and the whole history about 60 MB at most. Photos with the same keywords share one list of them. If a deleted keyword had many nested ones, the lists can differ, which takes more.
 
 ### 5. Names
 
@@ -183,9 +194,10 @@ The domain type `KeywordName` enforces this, and `KeywordTree` the uniqueness. I
 
 `RandomLabelSafetyTests` stays one test, with labels and keywords in the same library.
 
-- **The user** also adds and removes one of three keywords, on one to three photos the window shows, and undoes earlier steps. A refused change must leave everything as it was.
+- **The user** also adds and removes one of three keywords, one of them nested, on one to three photos the window shows, deletes keywords, and undoes earlier steps. A refused change must leave everything as it was.
 - **After every step,** the keywords in the catalog are exactly those the user gave, each on the content it was given to. The test knows the content from the size and time it wrote each file with, and doesn't ask the catalog. There are no exceptions to this.
-- It counts combined keywords, replaced photos, refused matches and undone steps, and fails if there were hardly any.
+- **What random steps rarely reach gets more weight:** a photo is moved, its new item gets a label or the name of a keyword that was just deleted, chidori recognizes the photo, and all of that is undone.
+- It counts combined keywords, replaced photos, refused matches, undone steps and keywords that came back with a number, and fails if there were hardly any.
 
 Next to it, plain tests for what random steps rarely reach. Removing any rule of [0017, section 8](0017-folder-states-and-missing-files.md#8-an-item-stands-for-one-photo) by hand must make the random test or one of these fail:
 
@@ -255,11 +267,19 @@ A filter has keywords and color labels. A photo needs all of the keywords, where
 
 - **The answer is a set of IDs,** and `FilterMediaItems` leaves out the others from the order that is there. Nothing is sorted again, and clearing the filter doesn't ask the catalog. The window keeps the order with all photos and always filters that one.
 - **What the window asks again:** the whole filter, whenever it or the order with all photos changes, and after keywords or labels change, undo and deleting included. Working out what one change does to the filter would repeat its rules in a second place, to save the milliseconds [measured](../benchmarks/keywords.md#filtering).
-- **While photos are being indexed,** the order with all photos changes several times a second, and a search in a very large view can take longer than that. A refresh that only brings new photos therefore doesn't cancel a search: the window lets it end and then searches once more. Only another filter or folder cancels it.
+- **While photos are being indexed,** the order with all photos changes several times a second, and a search in a very large view can take longer than that. A refresh that only brings new photos therefore doesn't cancel a search: the window lets it end and then searches once more. Only what makes the answer wrong cancels it: another filter, folder or sort order, or a check that recognized a selected photo in another place. Each of them cancels only a search that started before it. Otherwise every refresh after a new sort order would restart the search, which would never end.
 - **The whole library goes through the folders too,** as the root with its subfolders. That takes 0.4 s with a million photos and would take about 1.5 s with 3.5 million, calculated and not measured. Starting from the keywords (section 1) is only faster for the whole library and for rare keywords, so that second query waits until the whole library is really searched.
 - **A deleted keyword finds nothing,** because no photo has it. The filter stays as the user set it, and if undo brings the keyword back with its old ID, it finds the same photos again. An error would say no more, and leaving the keyword out would suddenly show photos the user had filtered away. `KeywordTree.keyword(id:)` tells the window that it is gone.
 - **Whether photos may be lacking** (decision [0015](0015-index-scope.md)) depends on the folders and not on the filter. `FolderTreeMarks.isPartial` answers it from the folder tree in memory, which also stays right when indexing ends without a change to the photos. It counts the same folders as `IndexCoverage.isPartial`: all that aren't completely indexed, but no missing ones.
 - **Canceling interrupts SQLite.** Checking between two results, as the shuffle does, wouldn't help while nothing matches, and a few forgotten searches could take up all connections that browsing reads with.
+
+**In the window** ([#250](https://github.com/chidori-photo/chidori/issues/250)):
+
+- **Photos that the filter hides are no longer selected.** A label or keyword would change them, and nobody would see it. If the active one is hidden, the next selected one becomes active. If none is left, the next photo in the order that fits is selected, or else the last one before it. So photos can be labeled one after another although each disappears, as in Lightroom Classic, and the user stays where they were. A photo that left the folder has no such successor, as without a filter.
+- **Labeling waits until the filter has answered.** Otherwise a second key would change the photo that is about to disappear, although the user means the next one. Lightroom had [a bug like that](https://community.adobe.com/bug-reports-674/p-labeling-problem-when-assigning-color-labels-under-a-filter-on-currently-assigned-color-labels-662864). So whatever changes labels or keywords, undo included, asks `AppModel.canChangePhotos` first if it is for the selection, runs in `afterEarlierChanges` and ends with `filterAfterChange`. A label under a filter by keywords only needs no search, and the other way around.
+- **Another folder opens without the filter,** and it isn't there again on the way back. That is [Lightroom Classic's default](https://helpx.adobe.com/lightroom-classic/desktop/viewing-photos/browse-compare-photos.html). Its Lock Filters can come later if the maintainer wants it. Nothing is saved across launches.
+- **Hiding the bar leaves the filter on.** Lightroom has [a key of its own](https://helpx.adobe.com/lightroom-classic/desktop/introduction-to-lightroom-classic/keyboard-shortcuts.html) for turning it off, `⌘L`.
+- **If a search fails,** the photos and the filter stay as they were, and a message offers to try again. So the photos in view always belong to the filter that is named there. Only after a changed label or keyword can one be in view that no longer fits. Then the message says so.
 
 ## What this gives up
 

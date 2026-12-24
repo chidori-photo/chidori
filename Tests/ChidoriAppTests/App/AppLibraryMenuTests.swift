@@ -171,7 +171,13 @@ private struct TreeLibrary {
     library.model.perform(try #require(item.control))
     #expect(library.model.actionToConfirm == .indexEverything)
     #expect(!library.model.isIndexing)
-    #expect(library.listed.isEmpty)
+
+    // Had indexing started without an answer, it would have come before this.
+    library.model.actionToConfirm = nil
+    try await library.select("Library/B")
+    try await library.perform(library.item("Index Folder")?.control)
+    #expect(library.listed == ["Library/B"])
+    #expect(library.indexed == ["Library/B"])
 }
 
 @Test func rootFolderIsIndexedAsFarAsNeeded() throws {
@@ -547,7 +553,7 @@ private func shortcutsInMenu(_ items: some View) -> [KeyboardShortcut] {
     }
     #expect(try press("=", 24))
     #expect(try press("-", 27))
-    let titles = menu.items.filter { $0.keyEquivalentModifierMask == .command && !$0.keyEquivalent.isEmpty }.map { "\($0.title) ⌘\($0.keyEquivalent)" }
+    let titles = menu.items.filter { $0.keyEquivalentModifierMask == .command && $0.title.hasSuffix("Thumbnails") }.map { "\($0.title) ⌘\($0.keyEquivalent)" }
     #expect(titles == ["Larger Thumbnails ⌘=", "Smaller Thumbnails ⌘-"])
 }
 

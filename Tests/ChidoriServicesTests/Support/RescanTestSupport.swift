@@ -23,64 +23,6 @@ struct RescanClock: CatalogClock {
     }
 }
 
-final class RescanFileSystem: FileSystem, @unchecked Sendable {
-    private let lock = NSLock()
-    private var entries: [String: [FileEntry]] = [:]
-    private var failures: [String: FileSystemError] = [:]
-    private var listed: [String] = []
-
-    func set(_ path: String, _ entries: [FileEntry]) {
-        lock.lock()
-        self.entries[path] = entries
-        lock.unlock()
-    }
-
-    func fail(_ path: String, _ error: FileSystemError) {
-        lock.lock()
-        failures[path] = error
-        lock.unlock()
-    }
-
-    func listDirectory(atPath path: String) throws -> [FileEntry] {
-        lock.lock()
-        listed.append(path)
-        let failure = failures[path]
-        let result = entries[path] ?? []
-        lock.unlock()
-        if let failure {
-            throw failure
-        }
-        return result.sorted { $0.name < $1.name }
-    }
-
-    /// Finds what the parent's listing shows, unless listing the path itself
-    /// says that it is gone.
-    func entryKind(atPath path: String) throws -> FileEntryKind? {
-        try entry(atPath: path)?.kind
-    }
-
-    func entry(atPath path: String) throws -> FileEntry? {
-        lock.withLock {
-            switch failures[path] {
-            case .notFound: return nil
-            case .notDirectory:
-                let name = String(path.split(separator: "/").last ?? "")
-                return FileEntry(name: name, kind: .regularFile)
-            default: break
-            }
-            let slash = path.lastIndex(of: "/") ?? path.startIndex
-            let name = path[path.index(after: slash)...]
-            return entries[String(path[..<slash])]?.first { $0.name == name }
-        }
-    }
-
-    var listedPaths: [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return listed
-    }
-}
-
 final class RescanDecoder: ImageDecoder, @unchecked Sendable {
     private let lock = NSLock()
     private var photoPaths: [String] = []
@@ -249,7 +191,7 @@ func makeRescanDraft(
 
 func makeRescanIndexer(
     catalog: RescanCatalog,
-    fileSystem: RescanFileSystem,
+    fileSystem: TestFileSystem,
     decoder: RescanDecoder,
     hasher: any ContentHasher = RescanHasher(),
     mountResolver: any VolumeMountResolver = RescanMountResolver(path: rescanMount),

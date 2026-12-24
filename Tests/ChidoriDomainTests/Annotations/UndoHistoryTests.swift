@@ -104,3 +104,11 @@ private let nothing = AnnotationChange.colorLabels(ColorLabelChange(photos: []))
     #expect(!photo.hasSameFile(size: 5, modifiedAt: 2_000))
     #expect(!photo.hasSameFile(size: 6, modifiedAt: 1_200))
 }
+
+@Test func onlyAnotherSpellingIsARename() throws {
+    let rome = try KeywordName("rome")
+    #expect(AnnotationChange.rename(KeywordRename(keywordID: 1, before: rome, after: rome)).isEmpty)
+    let rename = AnnotationChange.rename(KeywordRename(keywordID: 1, before: rome, after: try KeywordName("Rome")))
+    #expect(!rename.isEmpty)
+    #expect(rename.itemIDs.isEmpty)
+}

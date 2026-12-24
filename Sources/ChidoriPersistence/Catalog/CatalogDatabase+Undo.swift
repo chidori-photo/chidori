@@ -10,6 +10,7 @@ extension CatalogDatabase {
                 switch change {
                 case .colorLabels(let change): try undo(db, change)
                 case .keywords(let change): try undo(db, change)
+                case .rename(let rename): try Self.undo(db, rename)
                 }
             }
         } catch let error as CatalogError {
@@ -49,52 +50,91 @@ extension CatalogDatabase {
         )
     }
 
-    private func undo(_ db: Database, _ change: KeywordChange) throws -> UndoneChange {
-        let matches = matches.withLock { $0 }
-        var photos = try Self.photosWithSameFile(db, change.photos)
-        var leftOutCount = change.photos.count - photos.count
-        let undone: KeywordChange
-        switch change.kind {
-        case .added:
-            // The user also gave these to the item that a match removed, so they stay.
-            if matches.count > change.matchCount {
-                photos = photos.map { photo in
-                    let own = photo.keywordIDs.filter {
-                        !matches.broughtKeyword($0, toItem: photo.itemID, after: change.matchCount)
-                    }
-                    if own.count < photo.keywordIDs.count { leftOutCount += 1 }
-                    return KeywordChange.Photo(
-                        itemID: photo.itemID, fileSize: photo.fileSize, modifiedAt: photo.modifiedAt, keywordIDs: own
-                    )
-                }
-            }
-            let changed = try Self.changeLinks(db, .removed, photos)
-            undone = KeywordChange(
-                .removed, photos: changed, deletedKeywords: try Self.deleteUnusedKeywords(db, change.newKeywords),
-                matchCount: matches.count
-            )
-        case .removed:
-            // Each comes after its parent, and before its links. SQLite never gives an
-            // ID out again, so the old ones are free.
-            for keyword in change.deletedKeywords {
-                try db.execute(
-                    sql: "INSERT INTO keywords (id, parent_id, name, canonical_name) VALUES (?, ?, ?, ?)",
-                    arguments: [keyword.id, keyword.parentID, keyword.name.text, keyword.name.canonicalText]
-                )
-            }
-            undone = KeywordChange(
-                .added, photos: try Self.changeLinks(db, .added, photos), newKeywords: change.deletedKeywords,
-                matchCount: matches.count
+    private static func undo(_ db: Database, _ rename: KeywordRename) throws -> UndoneChange {
+        guard let keyword = try findKeyword(db, id: rename.keywordID) else {
+            // Nothing to do, and the step is used up.
+            return UndoneChange(
+                change: .rename(KeywordRename(
+                    keywordID: rename.keywordID, before: rename.before, after: rename.before
+                )),
+                leftOutCount: 0
             )
         }
-        return UndoneChange(change: .keywords(undone), leftOutCount: leftOutCount)
+        let isTaken = try Self.rename(db, keyword, to: rename.before) != nil
+        return UndoneChange(
+            change: .rename(KeywordRename(
+                keywordID: keyword.id, before: keyword.name, after: isTaken ? keyword.name : rename.before
+            )),
+            leftOutCount: 0,
+            takenName: isTaken ? rename.before : nil
+        )
     }
 
-    /// Deletes those of `keywords` that no photo has and that no other keyword is inside,
-    /// and returns them in the same order. Each has to come after its parent.
+    private func undo(_ db: Database, _ change: KeywordChange) throws -> UndoneChange {
+        let matches = matches.withLock { $0 }
+        var existing = Set(try Int64.fetchAll(db, sql: "SELECT id FROM keywords"))
+        // First, so that the photos can get them back.
+        let restored = try Self.restoreKeywords(db, change.deletedKeywords, existing: &existing)
+        var photos = try Self.photosWithSameFile(db, change.photos)
+        var leftOutCount = change.photos.count - photos.count
+        func isLeftOut(_ keywordID: Int64, _ photo: KeywordChange.Photo) -> Bool {
+            switch change.kind {
+            // The user also gave it to the item that a match removed, so it stays.
+            case .added: matches.broughtKeyword(keywordID, toItem: photo.itemID, after: change.matchCount)
+            case .removed: !existing.contains(keywordID)
+            }
+        }
+        photos = photos.map { photo in
+            guard photo.keywordIDs.contains(where: { isLeftOut($0, photo) }) else { return photo }
+            leftOutCount += 1
+            return KeywordChange.Photo(
+                itemID: photo.itemID, fileSize: photo.fileSize, modifiedAt: photo.modifiedAt,
+                keywordIDs: photo.keywordIDs.filter { !isLeftOut($0, photo) }
+            )
+        }
+        let kind: KeywordChange.Kind = change.kind == .added ? .removed : .added
+        let changed = try Self.changeLinks(db, kind, photos)
+        let deleted = try Self.deleteUnusedKeywords(db, change.newKeywords.filter { existing.contains($0.id) })
+        return UndoneChange(
+            change: .keywords(KeywordChange(
+                kind, photos: changed, newKeywords: restored, deletedKeywords: deleted, matchCount: matches.count
+            )),
+            leftOutCount: leftOutCount,
+            newNames: zip(change.deletedKeywords, restored).filter { $0.name != $1.name }.map {
+                KeywordRename(keywordID: $0.id, before: $0.name, after: $1.name)
+            }
+        )
+    }
+
+    /// Puts deleted keywords back, each of which has to come after its parent, and adds
+    /// them to `existing`. Returns all of them as they are now.
+    ///
+    /// They get their old IDs, which are free because SQLite never gives one out again. If
+    /// the name is taken by now, they get a number. This can't be refused: the photos need
+    /// their keyword back, and the steps before this one name its ID.
+    private static func restoreKeywords(
+        _ db: Database, _ keywords: [Keyword], existing: inout Set<Int64>
+    ) throws -> [Keyword] {
+        try keywords.map { deleted in
+            // Without its parent, it comes back at the top.
+            let parentID = deleted.parentID.flatMap { existing.contains($0) ? $0 : nil }
+            let name = try deleted.name.firstFree { try keywordID(db, named: $0, inside: parentID) != nil }
+            try db.execute(
+                sql: "INSERT INTO keywords (id, parent_id, name, canonical_name) VALUES (?, ?, ?, ?)",
+                arguments: [deleted.id, parentID, name.text, name.canonicalText]
+            )
+            existing.insert(deleted.id)
+            return Keyword(id: deleted.id, parentID: parentID, name: name)
+        }
+    }
+
+    /// Deletes those of `keywords` that no photo has and that no other keyword is inside.
+    /// Returns them in the same order, as they were at the end: they can have another
+    /// name by now. Each has to come after its parent.
     private static func deleteUnusedKeywords(_ db: Database, _ keywords: [Keyword]) throws -> [Keyword] {
         // The innermost first, because a parent is used as long as they are there.
-        try keywords.reversed().filter { keyword in
+        try keywords.reversed().compactMap { keyword in
+            let now = try fetchKeyword(db, id: keyword.id)
             try db.execute(
                 sql: """
                     DELETE FROM keywords WHERE id = ?1
@@ -103,7 +143,7 @@ extension CatalogDatabase {
                     """,
                 arguments: [keyword.id]
             )
-            return db.changesCount > 0
+            return db.changesCount > 0 ? now : nil
         }.reversed()
     }
 

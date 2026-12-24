@@ -5,7 +5,7 @@ import ChidoriServices
 @testable import ChidoriPersistence
 
 /// Four photos in the root folder, `a.jpg` to `d.jpg`, with the IDs 1 to 4.
-private struct UndoTest {
+struct UndoTest {
     let catalog: any CatalogStore & CatalogWriter & KeywordCatalog
     let root: RootFolder
     let keywords: PhotoKeywords

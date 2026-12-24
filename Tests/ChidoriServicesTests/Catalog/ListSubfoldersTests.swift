@@ -17,7 +17,8 @@ private struct Library {
     var database: CatalogDatabase { catalog.database }
 
     /// `decoder` reads photos for index jobs instead of the NAS.
-    init(decoder: (any ImageDecoder)? = nil) throws {
+    /// - Parameter maxReads: How many reads the indexer may have open at once.
+    init(decoder: (any ImageDecoder)? = nil, maxReads: Int = 1) throws {
         catalog = try makeCatalog()
         connection = FakeVolumeConnection(mountResolver: mountResolver)
         indexer = makeIndexer(
@@ -25,6 +26,7 @@ private struct Library {
             fileSystem: nas,
             decoder: decoder ?? nas,
             connection: nas,
+            maxReads: maxReads,
             contentHasher: nas
         )
         let timeLimit = timeLimit
@@ -288,7 +290,8 @@ struct ListSubfoldersTests {
 
     /// Work that starts while a deleted folder is looked up goes first.
     @Test func startingToIndexEndsTheLookupsOfDeletedFolders() async throws {
-        let library = try Library()
+        // The lookup below holds one of them.
+        let library = try Library(maxReads: 2)
         library.nas.addFolders("Library/A", "Library/Gone")
         library.nas.addFile("Library/A/a.jpg")
         try await library.expand("Library")
@@ -302,6 +305,7 @@ struct ListSubfoldersTests {
 
         try await library.index("Library/A")
         #expect(try library.folder("Library/A").indexState == .indexed)
+        #expect(held.blockedCount == 1, "indexing must not wait for the lookup")
         held.open()
         await #expect(throws: CancellationError.self) { try await expanding.value }
         #expect(try library.folder("Library/Gone").isMissing == false)

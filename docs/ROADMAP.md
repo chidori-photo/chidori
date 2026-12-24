@@ -33,7 +33,7 @@ A fix or feature belongs here only if that goal needs it. Everything else waits,
 
 Small milestones, each of which ends in something the user can do. Their issues are in [GitHub's milestones](https://github.com/chidori-photo/chidori/milestones), and [Up next](https://github.com/chidori-photo/chidori/issues/243) has the order of work.
 
-**Built so far:** the catalog, indexing by groups of folders, daily checks for changes that recognize moved photos and also come due while chidori is closed, thumbnails, the grid, the filmstrip and the folder tree, sorting and shuffling, color labels, Loupe view, daily catalog backups, releases, and the Liquid Glass window. Until 2026-12-23 the plan had the milestones M0 to M5, which older documents still name. M0 to M3 is what is built; what was left of M1 to M5 is below. Benchmarks are in [docs/benchmarks/](benchmarks/).
+**Built so far:** the catalog, indexing by groups of folders, daily checks for changes that recognize moved photos and also come due while chidori is closed, thumbnails, the grid, the filmstrip and the folder tree, sorting and shuffling, color labels, a filter for the open folder, Loupe view, daily catalog backups, releases, and the Liquid Glass window. Until 2026-12-23 the plan had the milestones M0 to M5, which older documents still name. M0 to M3 is what is built; what was left of M1 to M5 is below. Benchmarks are in [docs/benchmarks/](benchmarks/).
 
 ### 1. First real group
 - Index one group of about 50,000 photos, including one of the largest folders, and use it ([#125](https://github.com/chidori-photo/chidori/issues/125)). Whatever bothers there moves up.

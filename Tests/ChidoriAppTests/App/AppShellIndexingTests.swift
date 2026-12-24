@@ -262,6 +262,7 @@ import ChidoriServices
     let resolver = MutableMountResolver(nil)
     let environment = try makeTestEnvironment(
         databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
+        fileSystem: FakeFileSystem(["/Volumes/Test/Library": []]),
         mountResolver: resolver
     )
     try addLibraryRoot(to: environment)

@@ -14,6 +14,8 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         case folder
         /// `content` stands for the bytes: equal ones have the same fingerprint.
         case file(size: Int64, modified: Int64, content: Character)
+        /// Such as a symbolic link.
+        case other(FileEntryKind)
     }
 
     private let lock = NSLock()
@@ -50,6 +52,11 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
 
     func addFile(_ path: String, size: Int64 = 100, modified: Int64 = 1_000, content: Character = "a") {
         lock.withLock { nodes[path] = .file(size: size, modified: modified, content: content) }
+    }
+
+    /// Adds what is neither a file nor a folder.
+    func addEntry(_ path: String, _ kind: FileEntryKind) {
+        lock.withLock { nodes[path] = .other(kind) }
     }
 
     /// Sets the capture date that metadata reads return for one file.
@@ -167,7 +174,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         }
         switch node(path) {
         case nil: throw FileSystemError.notFound
-        case .file: throw FileSystemError.notDirectory
+        case .file, .other: throw FileSystemError.notDirectory
         case .folder: break
         }
         return lock.withLock {
@@ -187,6 +194,8 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
                     return FileEntry(name: name, kind: .directory)
                 case .file(let size, let modified, _):
                     return FileEntry(name: name, kind: .regularFile, fileSize: size, modifiedAt: modified)
+                case .other(let kind):
+                    return FileEntry(name: name, kind: kind)
                 }
             }
             .sorted { $0.name < $1.name }
@@ -209,8 +218,14 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         }
         let fileName = String(name.split(separator: "/").last ?? "")
         switch node(path) {
-        case nil: return nil
+        case nil:
+            // Nothing can be below a file, but this says nothing about the name itself.
+            switch node(String(path.dropLast(fileName.count + 1))) {
+            case .file, .other: throw FileSystemError.notDirectory
+            case .folder, nil: return nil
+            }
         case .folder: return FileEntry(name: fileName, kind: .directory)
+        case .other(let kind): return FileEntry(name: fileName, kind: kind)
         case .file(let size, let modified, _):
             return FileEntry(name: fileName, kind: .regularFile, fileSize: size,
                              modifiedAt: modified + lock.withLock { lookupTimeOffset })
@@ -251,7 +266,7 @@ final class FakeNAS: FileSystem, VolumeConnection, ImageDecoder, ContentHasher, 
         func look() throws -> (modifiedAt: Int64, content: Character) {
             switch node(path) {
             case nil: throw ContentHashingError.notFound
-            case .folder: throw ContentHashingError.notRegularFile
+            case .folder, .other: throw ContentHashingError.notRegularFile
             case .file(let nodeSize, let modified, let content):
                 guard nodeSize == size, KnownFile.isSameTime(modified, modifiedAt) else {
                     throw ContentHashingError.fileChanged

@@ -43,6 +43,10 @@ private final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
         gate?.blockUntilOpen()
         return counts
     }
+
+    func keywordDeletionSize(of keywordID: Int64) throws -> KeywordDeletionSize {
+        try base.deletionSize(of: keywordID)
+    }
 }
 
 @MainActor

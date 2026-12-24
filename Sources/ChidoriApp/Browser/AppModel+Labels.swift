@@ -46,11 +46,7 @@ extension AppModel {
             foldersLabeledDuringLoad[updated.id] = updated
             await changeFolderList { $0.settingColorLabel(updated.colorLabel, of: updated.id) }
             if let contents = folderContents, contents.folder.id == updated.id {
-                folderContents = OpenFolderContents(
-                    folder: updated,
-                    snapshot: contents.snapshot,
-                    loadedItems: contents.loadedItems
-                )
+                folderContents = contents.with(updated)
             }
             labelError = nil
             labeledFolderLast = true
@@ -77,7 +73,7 @@ extension AppModel {
 
     /// The details of the active photo may still be on their way. It can be seen already.
     var canLabelSelectedItem: Bool {
-        selectedItemID != nil && !isUpdatingLabel
+        selectedItemID != nil && canChangePhotos
     }
 
     /// Sets or clears the color label of all `itemsToLabel`, or of none.
@@ -88,7 +84,7 @@ extension AppModel {
     /// Labels these items and updates the loaded ones that the grid and the filmstrip
     /// show. Whatever the user selects meanwhile gets no label.
     private func setLabel(_ label: Label?, for target: MediaSelection) async {
-        guard !target.isEmpty, let environment, !isUpdatingLabel else {
+        guard !target.isEmpty, let environment, canChangePhotos else {
             return
         }
         let selected = target.itemIDs
@@ -140,6 +136,7 @@ extension AppModel {
                 // task of its own, so that the next label doesn't wait for the indexer.
                 Task { await environment.indexer.readFingerprints(ofItems: updated.map(\.id)) }
             }
+            await filterAfterChange(.labels)
         } catch let error as CatalogError {
             switch error {
             case .mediaItemMoved, .mediaItemNotFound:
@@ -201,6 +198,7 @@ extension AppModel {
     private func refuseLabel(of count: Int, using environment: AppEnvironment) async {
         await loadLibrary(using: environment, refreshing: .everything)
         await readSelectedItems(using: environment)
+        await waitForAnswer(to: filtering.request)
         setLabelError(count == 1 ? .itemMoved : .itemsMoved)
     }
 

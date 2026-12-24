@@ -52,6 +52,8 @@ public enum CatalogError: Error, Equatable, Sendable {
     case mediaItemNotMissing(Int64)
     /// No keyword with this catalog ID exists.
     case keywordNotFound(Int64)
+    /// This other keyword in the same place already has the name.
+    case keywordNameTaken(by: Int64)
     /// Keywords contain each other, or share an ID or a name under one parent.
     case invalidKeywordTree
     /// A thumbnail render spec has an invalid version, pixel size or quality.
