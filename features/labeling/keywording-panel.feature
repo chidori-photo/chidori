@@ -18,11 +18,7 @@ Feature: The Keywording panel
     Scenario: The panel has room of its own
       Given the window is as small as it can get
       When I show the panel
-      Then the window gets wide enough for the folders, the photos and the panel
-      And it stays on the screen
-      And I still see a full row of photos, and nothing ends outside the window
-      When I hide the panel
-      Then the window has its former size and place, unless I changed them
+      Then I still see a full row of photos, and nothing ends outside the window
 
     @ui
     Scenario: The keyboard stays with the photos

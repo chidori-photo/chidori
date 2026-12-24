@@ -8,9 +8,17 @@ import ChidoriServices
 @testable import ChidoriApp
 
 extension WindowTests {
-    @Test func theTestsUseTheSmallestWindow() {
-        let app = NSHostingController(rootView: AppShellView(model: PreviewFixtures.makeModel()))
-        #expect(app.sizeThatFits(in: .zero) == HostedApp.smallest)
+    /// Whatever it shows, so that nothing changes its size.
+    @Test func theWindowHasOneSmallestSize() {
+        let withPanel = PreviewFixtures.makeModel()
+        withPanel.showsRightPanel = true
+        for model in [
+            PreviewFixtures.makeModel(), withPanel, PreviewFixtures.makeNoRootModel(),
+            PreviewFixtures.makeStartupFailureModel(),
+        ] {
+            let app = NSHostingController(rootView: AppShellView(model: model))
+            #expect(app.sizeThatFits(in: .zero) == HostedApp.smallest)
+        }
     }
 
     @Test func smallestWindowShowsAFullRowOfPhotos() async throws {
@@ -43,10 +51,13 @@ extension WindowTests {
             ("a damaged folder", show(.stale, .unreadable)),
         ]
         for (name, model) in cases {
-            let app = await HostedApp(model)
-            defer { app.close() }
-            let height = try app.gridFrame().height
-            #expect(try app.showsFullRow(), "\(name): the photos have \(height) points")
+            for showsPanel in [false, true] {
+                model.showsRightPanel = showsPanel
+                let app = await HostedApp(model)
+                defer { app.close() }
+                let height = try app.gridFrame().height
+                #expect(try app.showsFullRow(), "\(name): the photos have \(height) points, panel: \(showsPanel)")
+            }
         }
     }
 
@@ -54,13 +65,14 @@ extension WindowTests {
     /// points. These widths include the largest rows and those just before another
     /// column fits.
     @Test func aFullRowStaysAtEveryWidthOfALowWindow() async throws {
-        let app = await HostedApp(manyMessages())
+        let model = manyMessages()
+        let app = await HostedApp(model)
         defer { app.close() }
         var highest: CGFloat = 0
         func check(_ width: Double, _ sidebar: String) async throws {
             let size = HostedApp.size(width: width, height: HostedApp.smallest.height)
             await app.resize(to: size)
-            #expect(try app.gridFrame().maxX == size.width)
+            #expect(try app.gridFrame().maxX == size.width - (model.showsRightPanel ? 241 : 0))
             let cell = try app.cellFrame(ofItem: 0)
             let area = try app.uncoveredGridFrame()
             highest = max(highest, cell.height)
@@ -73,18 +85,22 @@ extension WindowTests {
             // The messages still have room for more than one of them.
             #expect(try #require(app.messageArea).frame.height > 100)
         }
-        for width in [720.0, 740, 760, 780, 800, 819, 820, 960, 980, 1_180] {
+        for width in [960.0, 980, 1_180] {
+            try await check(width, "with")
+        }
+        model.showsRightPanel = true
+        for width in [960.0, 981, 1_001, 1_021, 1_041, 1_060, 1_061] {
             try await check(width, "with")
         }
         try await app.toggleSidebar(photosStartAt: 0)
-        for width in [720.0, 740, 760] {
+        for width in [960.0, 981, 1_001] {
             try await check(width, "without")
         }
         #expect(highest == 287, "the highest row was among them")
     }
 
     @Test func aFullRowStaysHoweverManyMessagesThereAre() async throws {
-        let app = await HostedApp(manyMessages())
+        let app = await HostedApp(manyMessages(showsPanel: true))
         defer { app.close() }
         #expect(try app.showsFullRow())
         #expect(try app.uncoveredGridFrame().height > app.window.contentLayoutRect.height / 2)
@@ -132,17 +148,18 @@ extension WindowTests {
         #expect(reached.isSuperset(of: names), "\(reached)")
 
         // In a higher window, there is room for all, and the photos get the rest.
-        await app.resize(to: NSSize(width: 720, height: 1_200))
+        await app.resize(to: NSSize(width: 960, height: 1_200))
         #expect(area.contentView.bounds.height == area.documentView?.frame.height)
 
         // In between, the photos keep more than half of the height.
-        await app.resize(to: NSSize(width: 720, height: 640))
+        await app.resize(to: NSSize(width: 960, height: 640))
         #expect(area.frame.height <= 256, "40 percent")
     }
 
-    /// As when the NAS is having a bad day.
-    private func manyMessages() -> AppModel {
+    /// As when the NAS is having a bad day. Beside the right panel, they need more lines.
+    private func manyMessages(showsPanel: Bool = false) -> AppModel {
         let model = PreviewFixtures.makeFailedFoldersModel(failure: .timedOut)
+        model.showsRightPanel = showsPanel
         model.catalogBackupStatus = PreviewFixtures.overdueCatalogBackupStatus
         model.indexingError = .failed
         model.rescanError = .volumeDisconnected
@@ -152,8 +169,10 @@ extension WindowTests {
         return model
     }
 
-    @Test func nothingEndsOutsideTheSmallestWindow() async throws {
+    @Test(arguments: [false, true])
+    func nothingEndsOutsideTheSmallestWindow(showsPanel: Bool) async throws {
         let model = PreviewFixtures.makeModel()
+        model.showsRightPanel = showsPanel
         // The widest title below the photos.
         model.folderSortOrder = .captureDate
         let app = await HostedApp(model, size: NSSize(width: 1_440, height: 850))
@@ -161,7 +180,7 @@ extension WindowTests {
         func check(_ moment: String) throws {
             let grid = try app.gridFrame()
             #expect(grid.minX == (try app.folderPaneWidth()), "\(moment)")
-            #expect(grid.maxX == HostedApp.smallest.width, "\(moment)")
+            #expect(grid.maxX == HostedApp.smallest.width - (showsPanel ? 241 : 0), "\(moment)")
             let slider = try app.controls(["AXSlider"])
             for (name, frame) in try app.buttons().merging(slider, uniquingKeysWith: { a, _ in a }) {
                 #expect(app.window.convertFromScreen(frame).maxX <= HostedApp.smallest.width, "\(name) \(moment)")
@@ -208,7 +227,7 @@ extension WindowTests {
 
     @Test func filmstripMakesRoomForThePhotosInAShortWindow() async throws {
         // The smallest window has room for both, unless messages take much of it.
-        let app = await HostedApp(manyMessages(), size: NSSize(width: 720, height: 900))
+        let app = await HostedApp(manyMessages(showsPanel: true), size: NSSize(width: 960, height: 900))
         defer { app.close() }
         #expect(app.filmstrip != nil)
 
@@ -217,7 +236,7 @@ extension WindowTests {
         await app.resize(to: HostedApp.smallest)
         #expect(app.filmstrip == nil)
 
-        await app.resize(to: NSSize(width: 720, height: 900))
+        await app.resize(to: NSSize(width: 960, height: 900))
         let filmstrip = try #require(app.filmstrip)
         let last = try #require(app.model.folderContents).snapshot.count - 1
         #expect(app.selectedCells(in: filmstrip) == [last])
@@ -227,6 +246,8 @@ extension WindowTests {
 
     @Test func noButtonTitleIsCutOffInTheNarrowestWindow() async throws {
         let model = PreviewFixtures.makeModel()
+        // It leaves the photos and their toolbar the least room.
+        model.showsRightPanel = true
         // The widest titles: Capture Date, and a purple label for the video.
         model.folderSortOrder = .captureDate
         let app = await HostedApp(model)
@@ -259,7 +280,9 @@ extension WindowTests {
 
     @Test func nothingMovesWhenAPhotoIsSelected() async throws {
         for size in [HostedApp.smallest, NSSize(width: 1_440, height: 900)] {
-            let app = await HostedApp(PreviewFixtures.makeModel(), size: size)
+            let model = PreviewFixtures.makeModel()
+            model.showsRightPanel = true
+            let app = await HostedApp(model, size: size)
             defer { app.close() }
             try await app.select(nil)
             let grid = try app.gridFrame()
@@ -273,9 +296,11 @@ extension WindowTests {
     }
 
     @Test func aLongerColorLabelDoesNotRearrangeTheControls() async throws {
-        let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 720, height: 900))
+        let model = PreviewFixtures.makeModel()
+        model.showsRightPanel = true
+        let app = await HostedApp(model, size: NSSize(width: 960, height: 900))
         defer { app.close() }
-        for width in [720.0, 900, 1_440] {
+        for width in [960.0, 1_140, 1_440] {
             await app.resize(to: NSSize(width: width, height: 900))
             // Red and purple.
             try await app.select("beach.jpg")
@@ -303,7 +328,7 @@ extension WindowTests {
     }
 
     @Test func folderPaneOpensAtItsIdealWidthAndKeepsMine() async throws {
-        for width in [720.0, 1_440] {
+        for width in [960.0, 1_440] {
             let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: width, height: 600))
             defer { app.close() }
             #expect(try app.folderPaneWidth() == 260)

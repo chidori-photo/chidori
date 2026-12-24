@@ -320,7 +320,7 @@ extension WindowTests {
     }
 
     @Test func aMessageTakesRoomFromTheFilmstripOnlyForTheTimeBeing() async throws {
-        let app = try await openApp(size: NSSize(width: 720, height: 560))
+        let app = try await openApp(size: NSSize(width: 960, height: 560))
         defer { app.close() }
         try await app.dragEdge(to: [500])
         #expect(try app.stripSide() == 144)

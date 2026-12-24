@@ -330,7 +330,8 @@ extension WindowTests {
         model.finishedIndexing = nil
         model.indexingError = .failed
         model.folderListingError = .init(folderName: "Trips", reason: .timedOut)
-        let app = await HostedApp(model, size: NSSize(width: 720, height: 800))
+        model.showsRightPanel = true
+        let app = await HostedApp(model, size: NSSize(width: 960, height: 800))
         defer { app.close() }
         let buttons = try app.buttons()
         let grid = try app.gridFrame()

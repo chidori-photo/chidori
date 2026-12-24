@@ -41,8 +41,9 @@ func waitUntilMainThreadIsIdle() async {
 /// and AppKit really lay out in it.
 @MainActor
 final class HostedApp {
-    /// The smallest size the app's window can get, without its toolbar.
-    static let smallest = NSSize(width: 720, height: 500)
+    /// The smallest size the app's window can get, without its toolbar. The photos have the
+    /// least room in it while the right panel is shown.
+    static let smallest = NSSize(width: 960, height: 500)
 
     /// A window whose rows of photos are as wide as in a window of this size without a
     /// permanent scroll bar. GitHub's Mac always shows scroll bars, and in the same window

@@ -233,7 +233,7 @@ extension WindowTests {
         app.model.filtering.showsBar = true
         if showsPanel {
             app.model.toggleRightPanel()
-            await waitUntil { (try? app.gridFrame().maxX) == 960 - 241 }
+            await waitUntil { (try? app.gridFrame().maxX) == HostedApp.smallest.width - 241 }
         }
         let tree = try #require(app.model.environment).photoKeywords.all()
         await app.model.loadFilterKeywords()
@@ -278,9 +278,12 @@ extension WindowTests {
         defer { app.close() }
         #expect(app.showsControls)
         // Among them those with the highest rows.
-        for width in [720.0, 760, 819, 980, 1_180] {
-            await app.resize(to: NSSize(width: width, height: HostedApp.smallest.height))
-            #expect(try app.showsFullRow(), "\(width)")
+        for (showsPanel, widths) in [(false, [960.0, 980, 1_180]), (true, [960, 1_001, 1_060])] {
+            model.showsRightPanel = showsPanel
+            for width in widths {
+                await app.resize(to: NSSize(width: width, height: HostedApp.smallest.height))
+                #expect(try app.showsFullRow(), "\(width), panel: \(showsPanel)")
+            }
         }
     }
 

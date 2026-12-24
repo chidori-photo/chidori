@@ -224,15 +224,18 @@ private extension HostedApp {
 
 extension WindowTests {
     @Test(arguments: [
-        (1_440, 848, true, 4...10),
-        (1_440, 848, false, 5...12),
-        (720, 500, true, 2...3),
-        (720, 500, false, 3...6),
+        (1_440, 848, true, false, 4...10),
+        (1_440, 848, false, false, 5...12),
+        (960, 500, true, false, 2...5),
+        (960, 500, true, true, 2...3),
+        (960, 500, false, true, 3...6),
     ])
     func eachStepChangesTheColumnsByOne(
-        width: Double, height: Double, hasSidebar: Bool, choices: ClosedRange<Int>
+        width: Double, height: Double, hasSidebar: Bool, hasPanel: Bool, choices: ClosedRange<Int>
     ) async throws {
-        let app = await HostedApp(PreviewFixtures.makeModel(), size: HostedApp.size(width: width, height: height))
+        let model = PreviewFixtures.makeModel()
+        model.showsRightPanel = hasPanel
+        let app = await HostedApp(model, size: HostedApp.size(width: width, height: height))
         defer { app.close() }
         try await app.showPhotos(200)
         if !hasSidebar {
@@ -271,10 +274,10 @@ extension WindowTests {
         let chosen = try app.frame(0).width
 
         await app.resize(to: HostedApp.smallest)
-        await app.waitForColumns(3)
+        await app.waitForColumns(4)
         #expect(try app.frame(0).width != chosen)
         // The slider is at this stop already.
-        app.model.chooseColumns(3)
+        app.model.chooseColumns(4)
         await app.resize(to: large)
         await app.waitForColumns(8)
         #expect(try app.frame(0).width == chosen)
@@ -302,7 +305,7 @@ extension WindowTests {
     @Test func withoutPhotosThereIsNoSizeToChoose() async throws {
         let app = await HostedApp(PreviewFixtures.makeModel())
         defer { app.close() }
-        await app.waitForColumns(2)
+        await app.waitForColumns(3)
         #expect(app.model.canStepThumbnailSize(-1))
         app.model.openLoupe()
         #expect(!app.model.canStepThumbnailSize(-1))
@@ -332,8 +335,13 @@ extension WindowTests {
 
     /// The window of 1440 by 900 points has 848 below its toolbar.
     @Test func theGapsStayNarrowInEveryWindow() async throws {
-        for (size, columns, whole) in [(HostedApp.size(width: 1_440, height: 848), 6, 18), (HostedApp.smallest, 2, 2)] {
-            let app = await HostedApp(PreviewFixtures.makeModel(), size: size)
+        for (size, showsPanel, columns, whole) in [
+            (HostedApp.size(width: 1_440, height: 848), false, 6, 18),
+            (HostedApp.smallest, false, 3, 3), (HostedApp.smallest, true, 2, 2),
+        ] {
+            let model = PreviewFixtures.makeModel()
+            model.showsRightPanel = showsPanel
+            let app = await HostedApp(model, size: size)
             defer { app.close() }
             // The last row has one photo less than the others.
             let count = columns * 40 - 1
