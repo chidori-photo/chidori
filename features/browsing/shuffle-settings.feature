@@ -112,6 +112,13 @@ Feature: Shuffle settings and presets
       And I apply the settings
       Then photos are shuffled with the seed that the settings show
 
+    @ui
+    Scenario: Applying the settings as they are after a reshuffle began
+      Given a folder in random order, and I opened the shuffle settings
+      When a reshuffle begins, and I apply the settings without a change
+      Then the reshuffle is given up, and the photos stay in place
+      And VoiceOver doesn't say that there is a new order
+
   Rule: Nothing changes until I apply it
 
     @ui

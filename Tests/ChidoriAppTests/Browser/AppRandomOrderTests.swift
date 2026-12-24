@@ -222,6 +222,42 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
     #expect(try browser.shown == browser.freshOrder(of: browser.trip, change.settings))
 }
 
+/// The settings say what is shown, so there is nothing to work out.
+@MainActor
+@Test func applyingUnchangedSettingsGivesUpALaterReshuffle() async throws {
+    let browser = try await ShuffledBrowser(progressDelay: .milliseconds(1))
+    defer { browser.remove() }
+    let model = browser.model
+    let before = browser.shown
+    let draft = try #require(await model.makeShuffleSettingsDraft())
+    try #require(!draft.hasChanges)
+    let reshuffle = try await browser.startHeld { await $0.reshuffleCurrentFolder() }
+    await waitUntil { model.orderProgress == .shuffling }
+    let (reads, scrolls) = (browser.catalog.orderReads, model.newOrderRevision)
+    let applying = Task { await model.applyShuffleSettings(draft.change) }
+    await reshuffle.value
+    browser.catalog.release()
+    await applying.value
+    #expect(browser.shown == before)
+    #expect(browser.savedSeed == ShuffleSeed(rawValue: 500))
+    #expect(browser.catalog.orderReads == reads, "nothing was shuffled")
+    #expect(model.newOrderRevision == scrolls, "the photos keep their place")
+    #expect(model.spokenText?.text == "Shuffling has ended.")
+    #expect(model.pendingOrder == nil && model.orderProgress == nil)
+
+    // A reshuffle that is complete has replaced the seed already.
+    let gate = ReadGate()
+    browser.pages.afterNextItemsRead { gate.pass() }
+    let complete = Task { await model.reshuffleCurrentFolder() }
+    await waitUntil { gate.didEnter }
+    try #require(browser.savedSeed == ShuffleSeed(rawValue: 1_001))
+    await model.applyShuffleSettings(draft.change)
+    gate.release()
+    await complete.value
+    #expect(browser.shown == before)
+    #expect(browser.savedSeed == ShuffleSeed(rawValue: 500))
+}
+
 @MainActor
 @Test(arguments: [ShuffleStrategy.uniform, .stratified])
 func theSettingsFormAppliesTheSeedOfAReshuffleThatFailedMeanwhile(strategy: ShuffleStrategy) async throws {
