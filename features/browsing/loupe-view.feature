@@ -200,4 +200,7 @@ Feature: Loupe view
       Given a photo is shown large
       Then it is described by its name, date and color label
       And when I go to another photo, VoiceOver says the same about that one
+      And it says whether I see the whole photo or 100%
       And the buttons for zooming and for the external player have names
+      When I zoom
+      Then VoiceOver says how the photo is shown now

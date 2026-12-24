@@ -53,3 +53,10 @@ Feature: Thumbnail cells
     When I select the photo without a label
     Then only the selected photo has a blue outline
     And only the photo with the blue label has a blue dot
+
+  @ui
+  Scenario: VoiceOver reads a photo once
+    Given photos with and without a color label, in the grid and in the filmstrip
+    When I go through them with VoiceOver
+    Then I hear each once, with its name, kind, state and color label
+    And I don't hear the thumbnail or the texts below it again
