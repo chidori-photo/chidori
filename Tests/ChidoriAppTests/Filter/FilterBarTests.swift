@@ -31,13 +31,19 @@ private extension HostedApp {
         await settle()
     }
 
-    /// Presses the backslash key as macOS does: the menu gets it first.
     func pressBackslash(in other: NSWindow? = nil) async throws {
+        try await pressMenuKey("\\", code: 42, in: other)
+    }
+
+    /// Presses a key as macOS does: the menu gets it first.
+    func pressMenuKey(
+        _ key: String, code: UInt16, _ modifiers: NSEvent.ModifierFlags = [], in other: NSWindow? = nil
+    ) async throws {
         let target = other ?? window
         let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-            windowNumber: target.windowNumber, context: nil, characters: "\\",
-            charactersIgnoringModifiers: "\\", isARepeat: false, keyCode: 42))
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+            windowNumber: target.windowNumber, context: nil, characters: key,
+            charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
         // The menu item looks at the app's current event. Taking one from the queue would
         // start the app, which ends the test process.
         NSApplication.shared.setValue(event, forKey: "currentEvent")
@@ -63,6 +69,23 @@ private extension HostedApp {
     func firstPhotoInView() throws -> Int {
         try numbers[photosInView().range.lowerBound]
     }
+}
+
+/// The names of the buttons that VoiceOver calls selected.
+@MainActor
+private func selectedButtons(in window: NSWindow) -> [String] {
+    var names: [String] = []
+    func collect(_ element: NSObject) {
+        guard element.responds(to: Selector(("accessibilityRole"))) else { return }
+        if element.value(forKey: "accessibilitySelected") as? Bool == true,
+           element.value(forKey: "accessibilityRole") as? String == "AXButton" {
+            names.append(["accessibilityLabel", "accessibilityTitle"].lazy
+                .compactMap { element.value(forKey: $0) as? String }.first { !$0.isEmpty } ?? "")
+        }
+        (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).forEach(collect)
+    }
+    window.contentView.map(collect)
+    return names
 }
 
 extension WindowTests {
@@ -198,18 +221,7 @@ extension WindowTests {
         defer { app.close() }
         try await app.pressBackslash()
         await app.filter(labels: [.blue])
-        var chosen: [String] = []
-        func collect(_ element: NSObject) {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return }
-            if element.value(forKey: "accessibilitySelected") as? Bool == true,
-               element.value(forKey: "accessibilityRole") as? String == "AXButton",
-               let label = element.value(forKey: "accessibilityLabel") as? String, label.hasSuffix("label") {
-                chosen.append(label)
-            }
-            (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).forEach(collect)
-        }
-        collect(try #require(app.window.contentView))
-        #expect(chosen == ["Blue label"])
+        #expect(selectedButtons(in: app.window).filter { $0.hasSuffix("label") } == ["Blue label"])
     }
 
     /// With and without the panel on the right, next to the widest sidebar, and with the
@@ -292,9 +304,33 @@ extension WindowTests {
         let app = await HostedApp(PreviewFixtures.makeModel(selection: .videos), size: NSSize(width: 1_000, height: 700))
         defer { app.close() }
         #expect(try !app.texts().contains(FilterText.mayLackPhotos))
+        // Photos of a subfolder, although this folder isn't completely indexed.
+        let contents = try #require(app.model.folderContents)
+        app.model.setFolderContents(OpenFolderContents(
+            folder: contents.folder, snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: [1, 2]),
+            loadedItems: LoadedMediaItems()))
         app.model.probeFilter { _, _ in [] }
         await app.filter(labels: [.red])
-        #expect(try app.texts().contains(FilterText.mayLackPhotos))
+        var texts: [String] = []
+        _ = try app.controls(["AXStaticText"]) { text in
+            texts.append(text.value(forKey: "accessibilityValue") as? String ?? "")
+            return ""
+        }
+        #expect(texts.contains(FilterText.nothingFound))
+        #expect(texts.filter { $0 == FilterText.mayLackPhotos }.count == 1)
+    }
+
+    /// The photos of the filter stay until all others are there.
+    @Test func theHiddenBarNamesTheFilterUntilItIsGone() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        await app.filter(labels: [.red])
+        // As right after Clear Filter, before the answer.
+        app.model.filtering.chosen = MediaFilter()
+        await app.settle()
+        #expect(app.numbers.count == 67)
+        #expect(try app.texts().contains("Filter: Red"))
+        #expect(try app.texts().contains(FilterText.looking))
     }
 
     @Test func aFailedFilterOffersToTryAgain() async throws {
@@ -378,7 +414,7 @@ extension WindowTests {
         app.model.probeFilter { _, _ in
             Set((Int64(0)..<200).filter { $0 % 3 != 0 && $0 != Int64(photo) }.map { $0 + 10_001 })
         }
-        await app.model.filterAfterChange()
+        await app.model.filterAfterChange(.labels)
         await app.settle()
         #expect(app.model.selectedItemID == Int64(next) + 10_001)
         #expect(try app.photosInView().range.lowerBound == before.range.lowerBound)
@@ -398,6 +434,25 @@ extension WindowTests {
         #expect(!app.model.filtering.isChoosingKeywords)
     }
 
+    @Test func theKeyForKeywordsWorksOnlyInTheLibrary() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        // A sheet or the settings.
+        let other = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: .titled, backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        defer { other.close() }
+        try await app.pressMenuKey("f", code: 3, .command, in: other)
+        #expect(!app.model.filtering.isChoosingKeywords)
+        #expect(!app.model.filtering.showsBar)
+        // Also while I type there.
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
+        app.window.contentView?.addSubview(field)
+        try #require(app.window.makeFirstResponder(field))
+        try await app.pressMenuKey("f", code: 3, .command)
+        #expect(app.model.filtering.isChoosingKeywords)
+    }
+
     @Test func keywordsAreChosenByTyping() async throws {
         let model = PreviewFixtures.makeModel()
         model.probeFilter { _, _ in [] }
@@ -409,31 +464,35 @@ extension WindowTests {
         describeScrolledContent()
         window.contentView = NSHostingView(
             rootView: FilterKeywordList(model: model).environment(\.accessibilityEnabled, true))
-        func type(_ text: String, code: UInt16 = 0) async throws {
+        func type(_ text: String, code: UInt16 = 0, until condition: @escaping @MainActor () -> Bool) async throws {
             let event = try #require(NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
                 context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
             window.sendEvent(event)
-            try await Task.sleep(for: .milliseconds(30))
-            window.layoutIfNeeded()
+            await waitUntil {
+                window.layoutIfNeeded()
+                return condition()
+            }
         }
         await waitUntil {
             window.layoutIfNeeded()
             return window.firstResponder is NSText && model.filtering.keywords != nil
         }
-        // Italy, Italy > Rome and Family have an "a" or an "m" in their name.
-        try await type("m")
-        try await type(HostedApp.Key.down.characters, code: HostedApp.Key.down.code)
-        try await type(HostedApp.Key.returnKey.characters, code: HostedApp.Key.returnKey.code)
         let tree = try #require(model.filtering.keywords)
         func chosen() -> Set<String> {
             Set(model.filtering.chosen.keywordIDs.map { FilterText.keyword($0, in: tree) })
         }
-        #expect(chosen() == ["Italy > Rome"])
+        /// What Return would choose.
+        func next() -> [String] { selectedButtons(in: window) }
+        func isEmpty() -> Bool { (window.firstResponder as? NSText)?.string.isEmpty == true }
+        let (down, enter) = (HostedApp.Key.down, HostedApp.Key.returnKey)
+        // Family and Italy > Rome have an "m" in their name.
+        try await type("m") { next() == ["Family"] }
+        try await type(down.characters, code: down.code) { next() == ["Italy > Rome"] }
+        try await type(enter.characters, code: enter.code) { chosen() == ["Italy > Rome"] && isEmpty() }
         // The next one can be typed at once.
-        try await type("m")
-        try await type(HostedApp.Key.returnKey.characters, code: HostedApp.Key.returnKey.code)
-        #expect(chosen() == ["Italy > Rome", "Family"])
+        try await type("m") { next() == ["Family"] }
+        try await type(enter.characters, code: enter.code) { chosen() == ["Italy > Rome", "Family"] }
     }
 }
 #endif

@@ -134,7 +134,7 @@ enum LibraryWorkspaceLoader {
                 if !refresh.contains(.contents),
                    let previousContents,
                    previousContents.folder == contents.folder,
-                   previousContents.snapshot.itemIDs.count
+                   previousContents.allItems.itemIDs.count
                        == contents.snapshot.itemIDs.count {
                     return LoadedWorkspace(
                         snapshot: snapshot,

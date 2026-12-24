@@ -1,18 +1,369 @@
+import Foundation
 import ChidoriDomain
 import ChidoriServices
 
-/// Filtering the open folder. Not built yet: nothing here does anything.
+/// Filtering the open folder (decision 0021, section 9).
+///
+/// One search runs at a time. A new order or new photos wait for it and are searched
+/// afterward, because they can come several times a second while photos are indexed. Only
+/// what makes its answer wrong cancels it: another filter, folder or sort order.
 extension AppModel {
-    var showsFilterRow: Bool { false }
-    var isLookingForPhotos: Bool { false }
-    var filterMayLackPhotos: Bool { false }
+    // MARK: - What the user does
 
-    func toggleFilterBar() {}
-    func setFilter(_ filter: MediaFilter) {}
-    func clearFilter() {}
-    func toggleFilterLabel(_ label: Label?) {}
-    func tryFilterAgain() {}
-    func filterAgain() {}
-    func filterAfterChange() async {}
-    func loadFilterKeywords() async {}
+    func toggleFilterBar() {
+        filtering.showsBar.toggle()
+        if !filtering.showsBar {
+            filtering.isChoosingKeywords = false
+        }
+    }
+
+    /// Shows the bar with the list for choosing keywords, ready to type.
+    func chooseFilterKeywords() {
+        guard openContents != nil else {
+            return
+        }
+        filtering.showsBar = true
+        filtering.isChoosingKeywords = true
+    }
+
+    /// Shows only the photos that this filter finds. What was shown before stays until
+    /// they are found.
+    func setFilter(_ filter: MediaFilter) {
+        guard openContents != nil, filter != filtering.chosen else {
+            return
+        }
+        filtering.chosen = filter
+        filtering.failed = nil
+        restartSearch()
+    }
+
+    func clearFilter() {
+        setFilter(MediaFilter())
+    }
+
+    /// Chooses a label, or no longer. Nil stands for "no label".
+    func toggleFilterLabel(_ label: Label?) {
+        var filter = filtering.chosen
+        if filter.labels.remove(label) == nil {
+            filter.labels.insert(label)
+        }
+        setFilter(filter)
+    }
+
+    func toggleFilterKeyword(_ keywordID: Int64) {
+        var filter = filtering.chosen
+        if filter.keywordIDs.remove(keywordID) == nil {
+            filter.keywordIDs.insert(keywordID)
+        }
+        setFilter(filter)
+    }
+
+    /// After an error.
+    func tryFilterAgain() {
+        guard let failed = filtering.failed else {
+            return
+        }
+        filtering.failed = nil
+        filtering.chosen = failed
+        restartSearch()
+    }
+
+    // MARK: - What the window shows
+
+    /// Whether the row with the filter is there: the whole bar, or without it a line that
+    /// says what is filtered.
+    var showsFilterRow: Bool {
+        filtering.showsBar || openContents.map { !$0.filter.isEmpty || !filtering.chosen.isEmpty } == true
+    }
+
+    /// Whether the photos in view are the answer to another filter than the chosen one.
+    var isLookingForPhotos: Bool {
+        openContents.map { $0.filter != filtering.chosen } ?? false
+    }
+
+    /// Whether the filter can't find some photos because folders of the view aren't
+    /// completely indexed.
+    var filterMayLackPhotos: Bool {
+        guard let contents = openContents, !filtering.chosen.isEmpty else {
+            return false
+        }
+        return folderList.marks.isPartial(contents.allItems.population, openFolder: contents.folder)
+    }
+
+    /// The filter to name while the bar is hidden. After Clear Filter, that is still the
+    /// one before until all photos are there.
+    var namedFilter: MediaFilter {
+        filtering.chosen.isEmpty ? openContents?.filter ?? MediaFilter() : filtering.chosen
+    }
+
+    /// The message about a search that failed. If it was for the filter in view, something
+    /// has changed since, such as the label of a photo that doesn't fit anymore.
+    var filterFailureText: String? {
+        filtering.failed.map { $0 == openContents?.filter ? FilterText.notUpdated : FilterText.failed }
+    }
+
+    // MARK: - Finding the photos
+
+    /// Whether a filter hides photos, or a search is running, also the one that brings all
+    /// photos back.
+    var isFiltering: Bool {
+        !filtering.chosen.isEmpty || folderContents?.filter.isEmpty == false || filtering.search != nil
+    }
+
+    /// Forgets the filter, because another folder opens. Lightroom Classic does so too.
+    func endFilter() {
+        filtering.search?.cancel()
+        filtering.search = nil
+        filtering.failed = nil
+        filtering.isChoosingKeywords = false
+        if !filtering.chosen.isEmpty {
+            filtering.chosen = MediaFilter()
+        }
+    }
+
+    /// Looks for the photos again, after the search that may be running.
+    func filterAgain() {
+        guard isFiltering else {
+            return
+        }
+        filtering.request += 1
+        if filtering.search == nil {
+            startSearch()
+        }
+    }
+
+    private func restartSearch() {
+        filtering.search?.cancel()
+        filtering.request += 1
+        startSearch()
+    }
+
+    /// Whether the labels and keywords of photos can be changed now. Whatever changes them
+    /// for the selection asks this first.
+    ///
+    /// With a filter, one change locks the next until `filterAfterChange` has returned.
+    /// Otherwise the user could change a photo that is about to disappear, and mean the
+    /// next one.
+    var canChangePhotos: Bool {
+        !isUpdatingLabel && (runningChangeCount == 0 || !isFiltering)
+    }
+
+    /// Every change to labels or keywords of photos ends with this, inside
+    /// `afterEarlierChanges`. Returns once the view shows what fits now, or a message says
+    /// that it couldn't be found out.
+    func filterAfterChange(_ change: FilteredChange) async {
+        // The window goes back to the filter in view if the search for the chosen one fails.
+        guard change.matters(to: filtering.chosen)
+                || folderContents.map({ change.matters(to: $0.filter) }) == true else {
+            return
+        }
+        filterAgain()
+        let request = filtering.request
+        if change == .keywords {
+            await loadFilterKeywords()
+        }
+        await waitForAnswer(to: request)
+    }
+
+    /// Returns once the view shows the answer to this request or a newer one.
+    func waitForAnswer(to request: Int) async {
+        // Not only one search: the running one may have asked before a change.
+        while filtering.answer < request, let search = filtering.search {
+            await search.value
+        }
+    }
+
+    /// Takes over a refresh of the open folder while a filter hides photos. The photos in
+    /// view stay until the search is done, but their details are read again.
+    func showRefreshedFolder(_ loaded: FolderContents, in previous: OpenFolderContents) {
+        dropItemReads()
+        previous.loadedItems.markAllOutdated()
+        folderContents = OpenFolderContents(
+            folder: loaded.folder, snapshot: previous.snapshot, allItems: loaded.snapshot,
+            filter: previous.filter, loadedItems: previous.loadedItems
+        )
+        showReadItems(loaded.items)
+        // Each new order and each replacement cancels only what was started before it. If
+        // later refreshes did so too, no search would end while photos are being indexed.
+        var isOutdated = false
+        if filtering.sortRevision != sortRevision {
+            filtering.sortRevision = sortRevision
+            filtering.showsOldOrder = true
+            isOutdated = true
+        }
+        if !selectionReplacements.isEmpty {
+            // A selected item gives way to its replacement only in an answer that has both.
+            filtering.replacements.merge(selectionReplacements) { $1 }
+            selectionReplacements.removeAll()
+            isOutdated = true
+        }
+        if !filtering.showsOldOrder {
+            // The grid scrolls to the selection when it gets the new order, so it mustn't
+            // reload before that.
+            folderSnapshotRevision += 1
+        }
+        isOutdated ? restartSearch() : filterAgain()
+    }
+
+    private func startSearch() {
+        // A `Task` made on the main actor runs there too, except while it awaits. So nothing
+        // else can come between a check for cancellation and the lines after it.
+        filtering.search = Task {
+            await search()
+        }
+    }
+
+    private func search() async {
+        let request = filtering.request
+        let filter = filtering.chosen
+        guard !Task.isCancelled, let environment, let contents = folderContents else {
+            return
+        }
+        do {
+            let found = try await environment.filterMediaItems.execute(filter, in: contents.allItems)
+            await show(found, of: filter, in: contents.allItems)
+        } catch {
+            // Without a new answer, the photos and the filter stay as they were.
+            if !Task.isCancelled {
+                filtering.chosen = folderContents?.filter ?? MediaFilter()
+                filtering.failed = filter
+            }
+        }
+        // Whoever canceled it has taken care of the rest.
+        guard !Task.isCancelled else {
+            return
+        }
+        filtering.answer = request
+        if filtering.request == request {
+            filtering.search = nil
+        } else {
+            startSearch()
+        }
+    }
+
+    // MARK: - Showing them
+
+    /// What the photos in view decide about: the selection, and where the grid and the
+    /// filmstrip are scrolled to.
+    private struct Place: Equatable, Sendable {
+        var selection: MediaSelection
+        var anchors: [ThumbnailGridViewLayout: BrowserScrollAnchor]
+    }
+
+    /// The same after other photos came into view.
+    private struct NewPlace: Sendable {
+        let place: Place
+        let isSameOrder: Bool
+    }
+
+    /// - Parameter all: What was searched. It can be older than `folderContents` by now.
+    private func show(_ found: MediaIDSnapshot, of filter: MediaFilter, in all: MediaIDSnapshot) async {
+        var before: Place
+        var new: NewPlace
+        repeat {
+            before = Place(selection: selection, anchors: browserScrollAnchors)
+            new = await Self.place(
+                before, from: folderContents?.snapshot, to: found, in: all, replacements: filtering.replacements)
+            filtering.whilePlacing?()
+            guard !Task.isCancelled else {
+                return
+            }
+            // The user may have selected something else meanwhile.
+        } while selection != before.selection
+        guard let contents = folderContents else {
+            return
+        }
+
+        let isAnotherFilter = contents.filter != filter
+        let isAnotherPhoto = selection.activeID != new.place.selection.activeID
+        folderContents = OpenFolderContents(
+            folder: contents.folder, snapshot: found, allItems: contents.allItems, filter: filter,
+            loadedItems: contents.loadedItems
+        )
+        // Loading the same photos again would only cost time.
+        if !new.isSameOrder || filtering.showsOldOrder {
+            // With a new sort order, the views go to the active photo by themselves.
+            // While the user scrolls, they stay where they are.
+            if !filtering.showsOldOrder, browserScrollAnchors == before.anchors {
+                restoreScroll(new.place.anchors, showsActiveItem: isAnotherFilter || isAnotherPhoto)
+            }
+            filtering.showsOldOrder = false
+            folderSnapshotRevision += 1
+        }
+        filtering.replacements.removeAll()
+        if filtering.failed == filter {
+            filtering.failed = nil
+        }
+        if selection != new.place.selection {
+            selection = new.place.selection
+            mediaActionRevision += 1
+            recordBrowserStateChange()
+        }
+        if let activeID = selection.activeID {
+            loadItemsIfNeeded(ids: [activeID])
+        }
+        if found.isEmpty {
+            // Nothing is left that handles G and Esc.
+            loupe = nil
+        }
+    }
+
+    private func restoreScroll(
+        _ anchors: [ThumbnailGridViewLayout: BrowserScrollAnchor], showsActiveItem: Bool
+    ) {
+        browserScrollAnchors = anchors
+        scrollRestoreToken += 1
+        func restore(_ layout: ThumbnailGridViewLayout) -> BrowserScrollRestore? {
+            anchors[layout].map {
+                BrowserScrollRestore(anchor: $0, token: scrollRestoreToken, showsActiveItem: showsActiveItem)
+            }
+        }
+        gridScrollRestore = restore(.grid)
+        filmstripScrollRestore = restore(.filmstrip)
+    }
+
+    /// Finds out what is selected and where the views are among the photos in `found`.
+    /// Off the main actor, because it goes through all photos of the view.
+    ///
+    /// - Photos that are hidden now aren't selected anymore: nobody would see what a
+    ///   change does to them.
+    /// - If none is left, the next photo becomes the active one, or else the last one
+    ///   before it. So photos can be labeled one after another although each disappears,
+    ///   as in Lightroom Classic. If the photo has left the folder, nothing is selected, as
+    ///   without a filter.
+    @concurrent
+    private nonisolated static func place(
+        _ old: Place, from shown: MediaIDSnapshot?, to found: MediaIDSnapshot, in all: MediaIDSnapshot,
+        replacements: [Int64: Int64]
+    ) async -> NewPlace {
+        var new = old
+        let shown = shown?.itemIDs ?? []
+        new.selection.follow(from: shown, to: found.itemIDs, replacements: replacements)
+        if new.selection.isEmpty, let active = old.selection.activeID {
+            new.selection = MediaSelection(all.nearest(to: active, in: found))
+        }
+        for (layout, anchor) in old.anchors {
+            // Without any photo, it stays for when the filter is cleared.
+            if let itemID = all.nearest(to: anchor.itemID, in: found), itemID != anchor.itemID {
+                new.anchors[layout] = BrowserScrollAnchor(
+                    itemID: itemID, offsetX: anchor.offsetX, offsetY: anchor.offsetY)
+            }
+        }
+        return NewPlace(place: new, isSameOrder: shown == found.itemIDs)
+    }
+
+    // MARK: - Keywords
+
+    /// Reads all keywords, for the names in the bar and the suggestions.
+    func loadFilterKeywords() async {
+        guard let keywords = environment?.photoKeywords else {
+            return
+        }
+        let read = try? await Task.detached(priority: .userInitiated) { try keywords.all() }.value
+        filtering.couldNotReadKeywords = read == nil
+        // Old names are better than none.
+        if let read, read != filtering.keywords {
+            filtering.keywords = read
+        }
+    }
 }

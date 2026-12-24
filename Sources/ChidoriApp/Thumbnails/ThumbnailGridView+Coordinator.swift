@@ -336,8 +336,9 @@ extension ThumbnailGridView {
         /// Shows the active photo after Loupe view, if it isn't in view. That can only
         /// be told once macOS has said how much the toolbars cover.
         func scrollViewDidTile() {
-            guard showsActiveItemOnceCovered, let scrollView, let collectionView,
-                  scrollView.window != nil, scrollView.contentInsets.bottom > 0 else {
+            guard showsActiveItemOnceCovered, let scrollView, let collectionView, scrollView.window != nil,
+                  // Nothing covers the filmstrip.
+                  layout == .filmstrip || scrollView.contentInsets.bottom > 0 else {
                 return
             }
             showsActiveItemOnceCovered = false
@@ -416,7 +417,7 @@ extension ThumbnailGridView {
                 lastScrollRestoreToken = restore.token
                 pendingScrollRestore = nil
                 consumeRestoreInModel(token: restore.token)
-                if restore.isReturnFromLoupe {
+                if restore.showsActiveItem {
                     revealSelection(in: collectionView)
                 }
                 return
@@ -428,7 +429,7 @@ extension ThumbnailGridView {
             lastScrollRestoreToken = restore.token
             pendingScrollRestore = nil
             consumeRestoreInModel(token: restore.token)
-            if restore.isReturnFromLoupe {
+            if restore.showsActiveItem {
                 showsActiveItemOnceCovered = true
                 scrollViewDidTile()
             }

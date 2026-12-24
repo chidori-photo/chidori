@@ -27,6 +27,12 @@ Feature: Filter the photos in the window
       And the filter bar stays as it is
 
     @ui
+    Scenario: ⌘F in another window
+      Given a sheet or the settings have the keyboard
+      When I press ⌘F
+      Then nothing happens behind them
+
+    @ui
     Scenario: The bar had the keyboard
       Given a button of the bar has the keyboard
       When I hide the bar
@@ -70,7 +76,7 @@ Feature: Filter the photos in the window
       When I filter by red
       Then I see "67 of 200 photos" and what I filter by
       When I press Clear Filter
-      Then I see all photos
+      Then I read what I filtered by until all photos are there
 
       Examples:
         | view          | bar    |
@@ -83,7 +89,7 @@ Feature: Filter the photos in the window
     Scenario: Some folders aren't indexed
       Given a folder of the view isn't completely indexed
       When I filter
-      Then chidori says that photos may be lacking
+      Then chidori says once that photos may be lacking
 
     @ui
     Scenario: No photo fits
@@ -98,6 +104,15 @@ Feature: Filter the photos in the window
       When I filter by red
       Then the photos and the filter stay as they were
       And chidori says so and offers to try again
+
+    @ui
+    Scenario: The photos couldn't be found again after a label
+      Given I filter by "no label", and the catalog can't be read
+      When I label a photo
+      Then it stays in view
+      And chidori says that some photos may not fit the filter, and offers to try again
+      When the photos are found again
+      Then the message is gone
 
   Rule: Everything follows the photos I see
 
@@ -120,6 +135,7 @@ Feature: Filter the photos in the window
       When I filter, or clear the filter
       Then the active photo is still in view if it fits
       And without a selection I see the same part of the folder
+      But what I select or where I scroll meanwhile stays
 
   Rule: Photos that the filter hides aren't selected
 
@@ -170,6 +186,21 @@ Feature: Filter the photos in the window
       Given the photo I just labeled is still in view
       When I choose another label
       Then it doesn't go to that photo
+      And the same is true after a changed keyword or a refused label
+
+    @ui
+    Scenario: Undo and redo
+      Given I filter by "no label", and a photo disappeared because I labeled it
+      When I undo that
+      Then it is back in its place
+      When I redo it
+      Then it disappears again
+
+    @ui
+    Scenario: A change that the filter ignores
+      Given I filter by Rome in a very large view
+      When I label a photo
+      Then I can label the next one at once, without a search
 
     @ui
     Scenario: Several photos in a large view
@@ -204,6 +235,7 @@ Feature: Filter the photos in the window
       Given chidori is looking for photos in a large view
       When new photos arrive again and again
       Then the search goes on, and is repeated once with the new photos
+      And the same is true after I chose another sort order
 
     @ui
     Scenario: A check recognizes a photo

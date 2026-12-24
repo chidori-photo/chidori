@@ -64,6 +64,11 @@ extension AppModel {
         await waitUntil { !self.isLookingForPhotos && self.filtering.search == nil }
     }
 
+    /// Gives everything that could go on without waiting plenty of turns.
+    func leaveTurns() async {
+        for _ in 0..<300 { await Task.yield() }
+    }
+
     func filter(keywords: Set<Int64> = [], labels: Set<ChidoriDomain.Label?> = []) async {
         setFilter(MediaFilter(keywordIDs: keywords, labels: labels))
         await waitForFilter()

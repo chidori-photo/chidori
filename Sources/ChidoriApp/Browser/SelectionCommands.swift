@@ -97,15 +97,34 @@ struct SelectionMenuItems: View {
     /// Runs the action, unless its key was pressed while a text has the keyboard, or in
     /// a sheet or another window than `library`. The photos don't need to have it, so
     /// that a panel can hide itself.
+    ///
+    /// - Parameter isCharacter: The key also types something, unlike F6. Then it goes on to
+    ///   whatever has the keyboard, because macOS asks the menu first.
     static func unlessTyping(
-        in library: NSWindow?, event: NSEvent? = NSApp.currentEvent, _ action: () -> Void
+        in library: NSWindow?, isCharacter: Bool = false, event: NSEvent? = NSApp.currentEvent,
+        _ action: () -> Void
     ) {
-        if event?.type == .keyDown {
+        if let event, event.type == .keyDown {
             // A key goes to the sheet if there is one, because that is a window too.
             // While a text field is edited, an `NSText` has the keyboard for it.
-            guard let window = event?.window, window === library, !(window.firstResponder is NSText) else {
+            guard let window = event.window, window === library, !(window.firstResponder is NSText) else {
+                if isCharacter, let focused = event.window?.firstResponder, focused !== event.window {
+                    focused.keyDown(with: event)
+                }
                 return
             }
+        }
+        action()
+    }
+
+    /// Runs the action, unless its key was pressed in a sheet or another window than
+    /// `library`. For keys with ⌘, which also work while a text has the keyboard.
+    static func unlessElsewhere(
+        than library: NSWindow?, event: NSEvent? = NSApp.currentEvent, _ action: () -> Void
+    ) {
+        // A key goes to the sheet if there is one, because that is a window too.
+        guard event?.type != .keyDown || event?.window != nil && event?.window === library else {
+            return
         }
         action()
     }
