@@ -213,6 +213,21 @@ private func seedFolder(
     #expect(try catalog.activeIndexJob()?.scope == expectedScope)
 }
 
+@Test func chooseSubtreesFindsAFolderWhoseNameBeginsWithACombiningMark() throws {
+    let catalog = try CatalogDatabase(path: ":memory:")
+    let root = try makeRoot(catalog)
+    let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+    // As a `Character`, a slash and the accent after it are one, but not the separator.
+    let path = try RelativePath("Library/\u{0301}album")
+
+    let plan = try ChooseIndexSubtrees(store: catalog, writer: catalog).execute([
+        FolderLocation(volumeIdentity: identity, relativePath: path),
+    ])
+    let album = try #require(try catalog.folders().first { $0.path == path })
+    #expect(album.parentID == root.id)
+    #expect(plan.coveredFolderIDs == [album.id])
+}
+
 @Test func chooseSubtreesRejectsSelectingTheRootItself() throws {
     let catalog = try CatalogDatabase(path: ":memory:")
     _ = try makeRoot(catalog)

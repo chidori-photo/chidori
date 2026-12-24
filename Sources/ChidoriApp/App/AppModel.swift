@@ -131,6 +131,7 @@ public final class AppModel {
             readUnseenSelectedItems()
             endKeywordQuestionsForOtherPhotos()
             updateShownRecentKeywords()
+            updateKeywordMarks()
         }
     }
     /// The active one of the selected items. Everything that is about a single photo
@@ -213,6 +214,7 @@ public final class AppModel {
         didSet {
             endKeywordQuestionsForOtherPhotos()
             updateShownRecentKeywords()
+            updateKeywordMarks()
         }
     }
     /// The filter of the open folder and its bar.
@@ -247,14 +249,32 @@ public final class AppModel {
         }
     }
     private static let expandsKeywordingKey = "expandsKeywording"
+    var expandsKeywordList: Bool {
+        didSet {
+            loupeDefaults?.set(expandsKeywordList, forKey: Self.expandsKeywordListKey)
+        }
+    }
+    private static let expandsKeywordListKey = "expandsKeywordList"
+    /// The section with all keywords.
+    let keywordList = KeywordListState()
     /// The keywords that were read last. `shownKeywords` says whether they still fit.
-    var selectionKeywords: SelectionKeywords?
+    var selectionKeywords: SelectionKeywords? {
+        didSet {
+            updateKeywordMarks()
+        }
+    }
     /// How often the user asked to read them again after an error.
     var keywordRetries = 0
     @ObservationIgnored var keywordRead: Task<KeywordRead, Never>?
     /// All keywords, as they were read last. Suggestions come from here, so typing never
     /// waits for the catalog.
-    var keywordTree: KeywordTree?
+    var keywordTree: KeywordTree? {
+        didSet {
+            keywordList.show(keywordTree)
+        }
+    }
+    /// The `keywordRevision` from which `keywordTree` was read, or nil before that.
+    @ObservationIgnored var keywordTreeRevision: Int?
     /// The keywords that were added last, the newest first. More than have a number, because
     /// some can be gone, such as after undoing what created them.
     var recentKeywordIDs: [Int64] {
@@ -486,6 +506,7 @@ public final class AppModel {
         self.showsFilmstrip = loupeDefaults?.object(forKey: Self.showsFilmstripKey) as? Bool ?? true
         self.showsRightPanel = loupeDefaults?.bool(forKey: Self.showsRightPanelKey) ?? false
         self.expandsKeywording = loupeDefaults?.object(forKey: Self.expandsKeywordingKey) as? Bool ?? true
+        self.expandsKeywordList = loupeDefaults?.object(forKey: Self.expandsKeywordListKey) as? Bool ?? true
         self.recentKeywordIDs = loupeDefaults?.array(forKey: Self.recentKeywordsKey) as? [Int64] ?? []
         self.chosenKeywordSetting = (loupeDefaults?.object(forKey: Self.chosenKeywordKey) as? Int64)
             .map { ChosenKeyword(.existing($0)) }
