@@ -10,7 +10,7 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 - Index the first real group and check it on the NAS ([#125](https://github.com/chidori-photo/chidori/issues/125)), and later measure thumbnails on it ([#145](https://github.com/chidori-photo/chidori/issues/145)).
 - Try each new part of the window by hand, with the keyboard and VoiceOver.
 - Restore a backup once, by hand ([#70](https://github.com/chidori-photo/chidori/issues/70)).
-- Use chidori every day for two weeks before the MVP is done.
+- Use chidori every day for two weeks. This follows 0.1.0 and doesn't hold it up.
 - Provide a writable test folder on the NAS, away from the library, before v0.3.
 
 ## Summary
@@ -31,6 +31,11 @@ How chidori gets from an empty repository to a full MVP: releases, milestones, e
 
 A fix or feature belongs here only if that goal needs it. Everything else waits, however useful it is.
 
+**0.1.0 doesn't wait for everything below.** The maintainer decided on 2026-12-24 that these don't hold it up. They stay open and are done afterwards:
+- Restoring a backup by hand ([#70](https://github.com/chidori-photo/chidori/issues/70)).
+- 2,000 real photos with keywords in one session, the checks by hand with VoiceOver and the keyboard, and two weeks of daily use ([#267](https://github.com/chidori-photo/chidori/issues/267)).
+- Renaming and deleting keywords ([#251](https://github.com/chidori-photo/chidori/issues/251)), what is left of the accessibility fixes, and small things in keywords ([#323](https://github.com/chidori-photo/chidori/issues/323)).
+
 Small milestones, each of which ends in something the user can do. Their issues are in [GitHub's milestones](https://github.com/chidori-photo/chidori/milestones), and [Up next](https://github.com/chidori-photo/chidori/issues/243) has the order of work.
 
 **Built so far:** the catalog, indexing by groups of folders, daily checks for changes that recognize moved photos and also come due while chidori is closed, thumbnails, the grid, the filmstrip and the folder tree, sorting and shuffling, color labels, a filter for the open folder, Loupe view, daily catalog backups, releases, and the Liquid Glass window. Until 2026-12-23 the plan had the milestones M0 to M5, which older documents still name. M0 to M3 is what is built; what was left of M1 to M5 is below. Benchmarks are in [docs/benchmarks/](benchmarks/).
@@ -50,9 +55,9 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 - **Exit:** 2,000 real photos get keywords in one session with the keyboard only, in the grid and in Loupe view. 10,000 selected photos get one within a second, ⌘Z restores what each had before, and the filter finds them.
 
 ### 3. Two weeks of daily use
-- Before thousands of photos have keywords, restore a backup once by hand ([#70](https://github.com/chidori-photo/chidori/issues/70)).
+- Soon after 0.1.0, and before thousands of photos have keywords, restore a backup once by hand ([#70](https://github.com/chidori-photo/chidori/issues/70)).
 - Accessibility pass of the whole window: VoiceOver, keyboard focus, contrast, full screen.
-- **Exit:** two weeks of daily use in which macOS records no hang over 2 seconds, `PRAGMA integrity_check` passes, and the numbers of labels and keywords only change between backups as the maintainer changed them. Then comes 0.1.0.
+- **Exit:** two weeks of daily use in which macOS records no hang over 2 seconds, `PRAGMA integrity_check` passes, and the numbers of labels and keywords only change between backups as the maintainer changed them.
 
 ---
 
