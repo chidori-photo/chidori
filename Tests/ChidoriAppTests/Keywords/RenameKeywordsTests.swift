@@ -126,7 +126,7 @@ func aRefusedNameStaysInTheField(name: String, reason: String) async throws {
         isShown: true, isProblem: true))
 }
 
-/// See `replaceMovedRows`. The keywords inside one move with it.
+/// See `KeywordListState.show`. The keywords inside one move with it.
 @MainActor
 @Test func onlyKeywordsThatMovedGetNewRows() async throws {
     let model = try await makeModel(adding: "Boats, Zoo")
@@ -400,6 +400,28 @@ extension WindowTests {
         #expect(model.keywordList.rows.prefix(2).map(\.path) == ["A250", "A250 > Inner"])
         #expect(app.isInKeywordList && model.keywordList.highlighted == id)
         #expect(try app.panelTexts().contains("A250 > Inner"))
+    }
+
+    /// While I look at a photo, nothing holds the list back.
+    @Test func theListShowsWhatMovedOnceINoLongerType() async throws {
+        let model = try await makeModel()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        model.goToKeywordList()
+        await waitUntil { app.isInKeywordList }
+        let italy = try model.keywordID("Italy")
+        model.startRenamingKeyword(try model.keywordID("Italy > Rome"))
+        await waitUntil { app.isInKeywordName }
+        for letter in "Ro" { try app.pressAnywhere(String(letter)) }
+        let environment = try #require(model.environment)
+        _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(italy, to: "Alps") }
+        await model.readKeywordTree()
+        await app.settle()
+        #expect(app.isInKeywordName)
+        app.window.makeFirstResponder(try app.grid())
+        await app.settle()
+        #expect(model.keywordList.rows.map(\.path) == ["Alps", "Alps > Rome", "Family"])
+        #expect(app.keywordNameField?.stringValue == "Ro")
     }
 
     /// The window reads the keywords after each change too, and can be faster.
