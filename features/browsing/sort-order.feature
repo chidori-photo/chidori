@@ -9,7 +9,7 @@ Feature: Folder sort orders
     When they are sorted by filename, capture date and date added
     Then each order is deterministic
     And capture date and date added are newest first with missing dates last
-    And ties fall back to canonical filename then item ID
+    And ties fall back to canonical filename, then the folder's path, then item ID
 
   @persistence
   Scenario: Sort queries use covering indexes

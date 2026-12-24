@@ -45,9 +45,15 @@ final class GatedShuffleCatalog: ShuffleCatalog {
     func sortedItemIDs(
         of population: Population, by order: StoredSortOrder
     ) async throws -> PopulationItemIDs {
+        noteThread()
         let read = try await base.sortedItemIDs(of: population, by: order)
         try gate.block()
         return read
+    }
+
+    /// Not `async`, because Swift doesn't let such a function ask for its thread.
+    private func noteThread() {
+        threads.append(Thread.isMainThread)
     }
 
     func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? {

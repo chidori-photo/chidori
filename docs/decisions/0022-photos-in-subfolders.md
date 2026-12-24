@@ -63,7 +63,7 @@ Starting a sorted session gives up a reshuffle that isn't complete, because the 
 | After changes | Items come and leave, the others keep their places | Read and sorted again. An item whose date or name changed moves |
 | When indexing ends | Balanced again if indexing added items | As after changes |
 
-- **The pause is ten times as long as the last sorting took,** counted from its end. Progress is polled every 400 ms, and sorting the whole library that often would keep the disk and the processor busy all the time. This way it is at most about a tenth of the time. Small folders are sorted in a few milliseconds, so there nobody notices the pause.
+- **The pause is ten times as long as the last sorting took,** counted from its end. Progress is polled every 400 ms, and sorting the whole library that often would keep the disk and the processor busy all the time. This way it is at most about a tenth of the time. One slow sorting, such as the first after launch, makes for one long pause; the next one is as short as usual again. Small folders are sorted in a few milliseconds, so there nobody notices the pause.
 - **A skipped refresh loses nothing.** The session goes on counting the items as new, so the next refresh finds them again. After changes and when indexing ends there is no pause.
 - **The same items in the same order aren't a change,** so the grid isn't updated. Comparing two arrays is enough for that; no set of millions of IDs is made.
 - The highest ID in the catalog is read together with the items. Otherwise an item added between two reads would be neither among them nor new.
@@ -82,6 +82,7 @@ With the switch off, a sorted folder is still read by `GetFolderContentsPage` an
 - **An index over the whole library for each order.** Slower for all but the largest folders, 213 MB more, and every write has to update it.
 - **Folder by folder, each sorted on its own.** Needs no sorting, but photos of one day in two folders would be far apart. The maintainer wants one order.
 - **Merging the sorted folders in Swift.** The index gives each folder's photos in order, but there can be 50,000 folders, and it would be a second implementation of the order.
+- **Sorting by a number for each folder instead of its path.** It would make the sorted entries shorter, but the spike sorted 3,500,000 photos no faster with only a date and an ID than with names and paths.
 - **Sorting in Swift.** Millions of names would have to be read into memory first.
 - **A second mechanism next to `OrderingSessions`.** It would need the same rules about overlapping requests, and rules for switching between the two.
 - **Inserting new photos into the shown order.** Finding their places needs the names and dates of the others, which a session doesn't keep.

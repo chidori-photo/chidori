@@ -462,6 +462,7 @@ struct OverlappingSessionsTests {
         _ = try await sessions.start(library.own, configuration: .uniform)
         try library.add(1, to: library.trip)
         _ = try await sessions.refresh(.indexingEnded, of: library.own)
-        #expect(library.gated.readsOnMainThread == [false, false, false])
+        _ = try await sessions.start(library.own, sortedBy: .filename)
+        #expect(library.gated.readsOnMainThread == [false, false, false, false])
     }
 }
