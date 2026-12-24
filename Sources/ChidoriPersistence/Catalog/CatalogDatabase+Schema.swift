@@ -178,9 +178,9 @@ extension CatalogDatabase {
                     rules TEXT NOT NULL CHECK (json_valid(rules))
                 ) STRICT;
 
-                -- Only the two triggers below write it, and no row that the rules name can be
-                -- deleted. A collection takes its own rows along when it is deleted, but can't
-                -- be deleted while others use it.
+                -- The first two triggers below write it. The others refuse to add a row that the
+                -- rules don't name, and to delete one that they name. A collection takes its own
+                -- rows along when it is deleted, but can't be deleted while others use it.
                 CREATE TABLE smart_collection_uses (
                     collection_id INTEGER NOT NULL REFERENCES smart_collections(id) ON DELETE CASCADE,
                     used_id INTEGER NOT NULL REFERENCES smart_collections(id) ON DELETE RESTRICT,
@@ -212,9 +212,12 @@ extension CatalogDatabase {
                     );
                 END;
 
-                -- Follows what the used collection uses itself. `UNION` leaves out what was
-                -- found before, so this ends even if a loop is there already.
-                CREATE TRIGGER prevent_smart_collection_loop
+                -- First refuses a loop: it follows what the used collection uses itself. `UNION`
+                -- leaves out what was found before, so this ends even if a loop is there already.
+                -- Then it refuses what the rules don't name. They are saved before the triggers
+                -- above add a row. One trigger does both, because SQLite doesn't promise which
+                -- of two triggers runs first.
+                CREATE TRIGGER check_new_smart_collection_use
                 BEFORE INSERT ON smart_collection_uses
                 BEGIN
                     SELECT RAISE(ABORT, 'a smart collection cannot use itself')
@@ -226,6 +229,11 @@ extension CatalogDatabase {
                             JOIN smart_collection_uses AS uses ON uses.collection_id = used.id
                         )
                         SELECT id FROM used
+                    );
+                    SELECT RAISE(ABORT, 'change the rules instead')
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM smart_collections AS collections, json_tree(collections.rules) AS rules
+                        WHERE collections.id = NEW.collection_id AND rules.key = 'collection' AND rules.atom = NEW.used_id
                     );
                 END;
                 CREATE TRIGGER prevent_smart_collection_uses_update

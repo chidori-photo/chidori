@@ -216,7 +216,7 @@ BEGIN
     );
 END;
 
-CREATE TRIGGER prevent_smart_collection_loop
+CREATE TRIGGER check_new_smart_collection_use
 BEFORE INSERT ON smart_collection_uses
 BEGIN
     SELECT RAISE(ABORT, 'a smart collection cannot use itself')
@@ -228,6 +228,11 @@ BEGIN
             JOIN smart_collection_uses AS uses ON uses.collection_id = used.id
         )
         SELECT id FROM used
+    );
+    SELECT RAISE(ABORT, 'change the rules instead')
+    WHERE NOT EXISTS (
+        SELECT 1 FROM smart_collections AS collections, json_tree(collections.rules) AS rules
+        WHERE collections.id = NEW.collection_id AND rules.key = 'collection' AND rules.atom = NEW.used_id
     );
 END;
 

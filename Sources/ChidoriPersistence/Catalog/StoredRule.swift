@@ -106,10 +106,13 @@ struct StoredRule: Codable {
         return String(decoding: try encoder.encode(StoredRule(rules.root)), as: UTF8.self)
     }
 
-    /// Reads what `text(of:)` wrote. Throws any error if it is something else.
+    /// How many bytes of text the catalog reads at most. The longest text that `text(of:)`
+    /// writes is much shorter.
+    static let maxTextLength = 1_000 * RuleTree.maxRuleCount
+
+    /// Reads what `text(of:)` wrote. Throws any error if it is something else. Whoever reads
+    /// the text from the catalog checks `maxTextLength` before.
     static func rules(in text: String) throws -> RuleTree {
-        // The longest text of a valid tree is much shorter.
-        guard text.utf8.count <= 1_000 * RuleTree.maxRuleCount else { throw CatalogError.invalidRuleTree }
-        return try RuleTree(JSONDecoder().decode(StoredRule.self, from: Data(text.utf8)).rule)
+        try RuleTree(JSONDecoder().decode(StoredRule.self, from: Data(text.utf8)).rule)
     }
 }

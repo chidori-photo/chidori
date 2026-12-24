@@ -1,3 +1,4 @@
+import Foundation
 import GRDB
 import ChidoriDomain
 import ChidoriServices
@@ -6,7 +7,7 @@ import ChidoriServices
 extension CatalogDatabase: SmartCollectionCatalog {
     public func smartCollections() throws -> [CollectionReference] {
         try readSmartCollections { db in
-            try Row.fetchAll(db, sql: "SELECT id, name FROM smart_collections ORDER BY id")
+            try Row.fetchAll(db, sql: "SELECT \(Self.referenceColumns) FROM smart_collections ORDER BY id")
                 .map(Self.decodeReference)
         }
     }
@@ -37,7 +38,7 @@ extension CatalogDatabase: SmartCollectionCatalog {
         try writeSmartCollections { db in
             _ = try Self.fetchReference(db, id: id)
             try Self.requireTargets(db, of: rules)
-            // The trigger `prevent_smart_collection_loop` refuses it too, but can't say
+            // The trigger `check_new_smart_collection_use` refuses it too, but can't say
             // which collections are on the way.
             if let loop = try Self.fetchUses(db).loop(from: id, using: rules.usedCollectionIDs) {
                 throw CatalogError.smartCollectionLoop(try loop.map { try Self.fetchReference(db, id: $0) })
@@ -52,7 +53,7 @@ extension CatalogDatabase: SmartCollectionCatalog {
         try writeSmartCollections { db in
             _ = try Self.fetchReference(db, id: id)
             let users = try Row.fetchAll(db, sql: """
-                SELECT collections.id, collections.name
+                SELECT \(Self.referenceColumns)
                 FROM smart_collection_uses AS uses
                 JOIN smart_collections AS collections ON collections.id = uses.collection_id
                 WHERE uses.used_id = ? ORDER BY collections.id
@@ -65,11 +66,16 @@ extension CatalogDatabase: SmartCollectionCatalog {
     // MARK: Helpers
 
     static func fetchSmartCollection(_ db: Database, id: Int64) throws -> SmartCollection {
-        guard let row = try Row.fetchOne(
-            db, sql: "SELECT id, name, rules FROM smart_collections WHERE id = ?", arguments: [id]
+        // `octet_length` counts the bytes without reading them, unlike `length`. So a text that
+        // is too long never gets into memory, and is NULL here.
+        guard let row = try Row.fetchOne(db, sql: """
+            SELECT \(referenceColumns), iif(octet_length(rules) <= ?, rules, NULL)
+            FROM smart_collections WHERE id = ?
+            """, arguments: [StoredRule.maxTextLength, id]
         ) else { throw CatalogError.smartCollectionNotFound(id) }
         let reference = decodeReference(row)
-        guard let name = reference.name, let rules = try? StoredRule.rules(in: row[2]) else {
+        guard let name = reference.name, let text: String = row[2],
+              let rules = try? StoredRule.rules(in: text) else {
             throw CatalogError.unreadableSmartCollection(reference)
         }
         // Triggers keep both the same. If they aren't, something else wrote the catalog.
@@ -81,7 +87,7 @@ extension CatalogDatabase: SmartCollectionCatalog {
 
     static func fetchReference(_ db: Database, id: Int64) throws -> CollectionReference {
         guard let row = try Row.fetchOne(
-            db, sql: "SELECT id, name FROM smart_collections WHERE id = ?", arguments: [id]
+            db, sql: "SELECT \(referenceColumns) FROM smart_collections WHERE id = ?", arguments: [id]
         ) else { throw CatalogError.smartCollectionNotFound(id) }
         return decodeReference(row)
     }
@@ -95,12 +101,16 @@ extension CatalogDatabase: SmartCollectionCatalog {
         return CollectionUses(usedIDs)
     }
 
-    /// Reads a row that starts with the ID and the name. Without an error for a name that
+    /// What `decodeReference` reads. The name comes as bytes, because GRDB replaces those that
+    /// aren't valid UTF-8 when it makes a `String`, and nobody would notice.
+    private static let referenceColumns = "id, CAST(name AS BLOB)"
+
+    /// Reads a row that starts with `referenceColumns`. Without an error for a name that
     /// chidori didn't write, because that would hide all other collections in the list.
     private static func decodeReference(_ row: Row) -> CollectionReference {
-        let stored: String = row[1]
-        let name = try? CollectionName(stored)
-        let isReadable = name?.text.utf8.elementsEqual(stored.utf8) ?? false
+        let stored: Data = row[1]
+        let name = try? CollectionName(String(decoding: stored, as: UTF8.self))
+        let isReadable = name?.text.utf8.elementsEqual(stored) ?? false
         return CollectionReference(id: row[0], name: isReadable ? name : nil)
     }
 
