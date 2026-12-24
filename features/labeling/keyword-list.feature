@@ -44,9 +44,25 @@ Feature: The Keyword List
     @ui
     Scenario: The marks of several photos
       Given three selected photos, all with Family and one with Rome
-      Then Family has a check mark, Rome a dash and Italy an empty box
+      Then Family has a check mark and Rome a dash
+      And a keyword that none of them has is an empty box
       And VoiceOver reads on how many of the three each of them is
-      And Italy has none, because only Rome was given to a photo
+
+    @ui
+    Scenario: Only a keyword inside another one is on my photos
+      Given my photos have Alfama, which is in Lisbon, Portugal and Places
+      Then Lisbon, Portugal and Places have a mark that is no check, dash or empty box
+      And it is the same whether they are open or closed, and while I narrow the list
+      And its tooltip and VoiceOver say that a keyword inside it is on my photos
+      And they say on how many, if that is certain
+      When I add Places to all of my photos
+      Then it has a check mark
+      But a click on the mark of Portugal adds Portugal
+
+    @ui
+    Scenario: The mark for what is inside follows my changes
+      When I add a keyword inside Italy, remove it, undo that or select another photo
+      Then Italy has the mark only while a keyword inside it is on my photos
 
     @ui
     Scenario: Loupe view is about one photo

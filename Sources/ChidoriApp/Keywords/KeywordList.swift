@@ -26,13 +26,15 @@ struct KeywordListRow: Identifiable, Equatable {
 /// isn't told by color.
 enum KeywordMark: Equatable {
     case onAll, onSome, onNone
+    /// None of the photos has it, but some have a keyword inside it.
+    case onlyInside
 
     /// The name of an SF Symbol, one of the system's icons.
     var symbol: String {
         switch self {
         case .onAll: "checkmark.square"
         case .onSome: "minus.square"
-        case .onNone: "square"
+        case .onlyInside, .onNone: "square"
         }
     }
 }
@@ -60,7 +62,7 @@ struct KeywordMarks: Equatable {
         return switch mark(of: keywordID) {
         case .onAll: "On all \(photoCount.formatted()) photos and videos"
         case .onSome: "On \(count.formatted()) of \(photoCount.formatted()) photos and videos"
-        case .onNone: "On none of \(photoCount.formatted()) photos and videos"
+        case .onlyInside, .onNone: "On none of \(photoCount.formatted()) photos and videos"
         }
     }
 }
