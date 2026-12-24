@@ -94,7 +94,8 @@ extension WindowTests {
     func theGridComesBackAsItWas(how: String) async throws {
         let app = try await openApp()
         defer { app.close() }
-        try app.scrollGrid(to: 2_030)
+        // The selected photo is completely in view. Otherwise the grid would scroll to it.
+        try app.scrollGrid(to: 2_082)
         await app.settle()
         let before = try app.photosInView()
         let first = before.range.lowerBound

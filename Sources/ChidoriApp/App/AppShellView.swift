@@ -560,6 +560,7 @@ private struct LibraryWorkspaceView: View {
                 // macOS shows both in the toolbar.
                 .navigationTitle(AppBuild.current.windowTitle(folder: model.openFolder?.displayName))
                 .navigationSubtitle(model.librarySubtitle)
+                .background(ReadableTitle())
                 .toolbar {
                     LibraryToolbar(model: model, snapshot: snapshot)
                 }
