@@ -83,10 +83,11 @@ extension WindowTests {
         let model = PreviewFixtures.makeShuffledModel()
         let app = await HostedApp(model)
         defer { app.close() }
-        for width in [720.0, 860, 1_440] {
+        for width in [HostedApp.narrowestPhotos, 520, 900] {
             model.closeLoupe()
             model.folderSortOrder = .filename
-            await app.resize(to: NSSize(width: width, height: 600))
+            await app.settle()
+            try await app.resizePhotos(to: width)
             let place = try app.switchFrame()
             #expect(place.maxX <= app.window.convertFromScreen(try #require(try app.menus()["Filename"])).minX)
             for order in FolderSortOrder.allCases {
@@ -94,11 +95,11 @@ extension WindowTests {
                 model.showsSubfolders.toggle()
                 model.selectAllItems(activating: nil)
                 await app.settle()
-                #expect(try app.switchFrame() == place, "\(order), \(width) wide")
+                #expect(try app.switchFrame() == place, "\(order), \(width) points")
             }
             model.openLoupe()
             await app.settle()
-            #expect(try app.switchFrame() == place, "in Loupe view, \(width) wide")
+            #expect(try app.switchFrame() == place, "in Loupe view, \(width) points")
         }
     }
 
@@ -257,8 +258,9 @@ extension WindowTests {
         let browser = try await ShuffledBrowser(order: .filename)
         defer { browser.remove() }
         let model = browser.model
-        let app = await HostedApp(model, size: NSSize(width: 720, height: 700))
+        let app = await HostedApp(model)
         defer { app.close() }
+        try await app.resizePhotos(to: HostedApp.narrowestPhotos, height: 700)
         let active = browser.shown[7]
         model.selectItem(active)
         if isLoupe { model.openLoupe() }
@@ -283,8 +285,9 @@ extension WindowTests {
         let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
         defer { browser.remove() }
         let model = browser.model
-        let app = await HostedApp(model, size: NSSize(width: 720, height: 700))
+        let app = await HostedApp(model)
         defer { app.close() }
+        try await app.resizePhotos(to: HostedApp.narrowestPhotos, height: 700)
         let (hidden, other) = (browser.shown[0], browser.shown[16])
         try #require(browser.ids(in: browser.day).contains(hidden))
         model.selection = MediaSelection([hidden, other], activeID: hidden)

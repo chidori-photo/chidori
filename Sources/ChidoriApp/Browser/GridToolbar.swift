@@ -104,7 +104,7 @@ struct GridToolbar: View {
     private var selectionCount: some View {
         ViewThatFits(in: .horizontal) {
             Text(SelectionText.count(model.selection.count))
-            // In the narrowest window there is only room for the number.
+            // In the narrowest place there is only room for the number.
             Text(model.selection.count.formatted())
                 .minimumScaleFactor(0.6)
                 .accessibilityLabel(SelectionText.count(model.selection.count))
@@ -222,7 +222,8 @@ struct GridToolbarRoom: Equatable {
     init(width: CGFloat, isShuffled: Bool, textScale: CGFloat = 1) {
         let scale = max(textScale, 1)
         let width = width / scale
-        // The narrowest grid has 410 points.
+        // The narrowest grid has 419 points: in the smallest window, between the widest
+        // sidebar and the right panel.
         showsLabelWord = width >= 520
         spacing = showsLabelWord ? 8 : 4
         labelWidth = (showsLabelWord ? 110 : 76) * scale

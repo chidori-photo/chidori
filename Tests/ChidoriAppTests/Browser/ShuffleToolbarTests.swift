@@ -19,6 +19,23 @@ private extension HostedApp {
         try #require(try element("AXButton", "Reshuffle"), "the toolbar has the button")
     }
 
+    /// What the menus of the grid's toolbar say, from left to right. One with only a symbol
+    /// has an empty title. Fails if one is cut off.
+    func menuTitles(sourceLocation: SourceLocation = #_sourceLocation) throws -> [String] {
+        let end = try photoColumn().end
+        func start(_ view: NSView) -> CGFloat { view.convert(NSPoint.zero, to: nil).x }
+        // Not those of the right panel.
+        let menus = views(NSPopUpButton.self).filter { start($0) < end }.sorted { start($0) < start($1) }
+        return try menus.map { menu in
+            guard let text = menu.subviews.compactMap({ $0 as? NSTextField }).first else { return "" }
+            let needed = try #require(text.cell).cellSize.width
+            #expect(
+                text.frame.width >= needed, "“\(text.stringValue)” isn't cut off",
+                sourceLocation: sourceLocation)
+            return text.stringValue
+        }
+    }
+
     /// The controls of the grid's toolbar from left to right, in the window.
     func toolbarFrames() throws -> [NSRect] {
         let toolbar = try #require(try element("AXGroup", "Photo toolbar"))
@@ -177,10 +194,11 @@ extension WindowTests {
 
     // MARK: - Keyboard and tooltips
 
-    @Test(arguments: [720.0, 1_440])
-    func theKeyboardGoesThroughTheToolbarFromLeftToRight(width: Double) async throws {
-        let app = await HostedApp(PreviewFixtures.makeShuffledModel(), size: NSSize(width: width, height: 600))
+    @Test(arguments: [HostedApp.narrowestPhotos, 900])
+    func theKeyboardGoesThroughTheToolbarFromLeftToRight(width: CGFloat) async throws {
+        let app = await HostedApp(PreviewFixtures.makeShuffledModel())
         defer { app.close() }
+        try await app.resizePhotos(to: width)
         try await app.select("beach.jpg")
         let stops = try await app.keyboardStops()
         #expect(stops.map(\.name) == [
@@ -276,11 +294,11 @@ extension WindowTests {
         #expect(haveFaded(), "the menu and the button: \(before), then \(after)")
     }
 
-    @Test(arguments: [720.0, 1_440])
-    func eachControlHasATooltip(width: Double) async throws {
-        let app = await HostedApp(PreviewFixtures.makeShuffledModel(), size: NSSize(width: width, height: 600))
+    @Test(arguments: [HostedApp.narrowestPhotos, 900])
+    func eachControlHasATooltip(width: CGFloat) async throws {
+        let app = await HostedApp(PreviewFixtures.makeShuffledModel())
         defer { app.close() }
-        try app.splitView().setPosition(1_000, ofDividerAt: 0)
+        try await app.resizePhotos(to: width)
         try await app.select("beach.jpg")
         func tooltip(_ role: String, _ name: String) throws -> String? {
             let element = try #require(try app.element(role, name), "\(name)")
@@ -298,39 +316,34 @@ extension WindowTests {
 
     // MARK: - Room
 
-    /// Beside the widest sidebar, only the word "label" after a color has no room.
+    /// Between the widest sidebar and the right panel, only the word "label" after a color has
+    /// no room.
     @Test func theNarrowestWindowShowsTheWholeNameOfTheLabel() async throws {
         let app = await HostedApp(PreviewFixtures.makeShuffledModel())
         defer { app.close() }
-        try app.splitView().setPosition(1_000, ofDividerAt: 0)
+        try await app.resizePhotos(to: HostedApp.narrowestPhotos)
         for (photo, title, spoken) in [
             ("clip.mkv", "Purple", "Purple label"), ("beach.jpg", "Red", "Red label"),
             ("missing.jpg", "No label", "No label"),
         ] {
             try await app.select(photo)
-            // The last menu of the toolbar.
-            let menu = try #require(app.views(NSPopUpButton.self).max {
-                $0.convert(NSPoint.zero, to: nil).x < $1.convert(NSPoint.zero, to: nil).x
-            })
-            let text = try #require(menu.subviews.compactMap { $0 as? NSTextField }.first)
-            #expect(text.stringValue == title)
-            #expect(text.frame.width >= (try #require(text.cell).cellSize.width), "\(title) isn't cut off")
+            #expect(try app.menuTitles().last == title)
             let label = try #require(try app.element("AXMenuButton", hasPrefix: "Color label for"))
             #expect(value(of: label) == spoken)
         }
     }
 
-    /// Beside the widest sidebar, the grid has 420 points in the smallest window.
-    @Test(arguments: [720.0, 860, 1_050, 1_200, 1_440])
-    func nothingInTheToolbarOverlapsOrMovesTheLabel(width: Double) async throws {
+    /// In the narrowest place, on both sides of each limit in `GridToolbarRoom`, and in a wide
+    /// window.
+    @Test(arguments: [HostedApp.narrowestPhotos, 519, 520, 749, 750, 799, 800, 1_139])
+    func nothingInTheToolbarOverlapsOrMovesTheLabel(width: CGFloat) async throws {
         let model = PreviewFixtures.makeShuffledModel()
         var presets = PreviewFixtures.shufflePresets()
         try presets.save(custom, as: "Everything from the Last Ten Years, but Balanced by Kind and Spread Out")
         model.shufflePresets = presets
-        let app = await HostedApp(model, size: NSSize(width: width, height: 600))
+        let app = await HostedApp(model)
         defer { app.close() }
-        try app.splitView().setPosition(1_000, ofDividerAt: 0)
-        await app.settle()
+        try await app.resizePhotos(to: width)
         let photos = try app.gridFrame()
 
         // Where the middle of the label was at first.
@@ -380,28 +393,36 @@ extension WindowTests {
         }
     }
 
+    /// Each limit in `GridToolbarRoom` from both sides.
     @Test func aNarrowWindowHasNoWordForSortAndThenNoNameOfThePreset() async throws {
         let model = PreviewFixtures.makeShuffledModel()
-        let app = await HostedApp(model, size: NSSize(width: 1_440, height: 600))
+        let app = await HostedApp(model)
         defer { app.close() }
-        func widths(_ width: Double) async throws -> (sort: CGFloat, shuffle: CGFloat) {
-            await app.resize(to: NSSize(width: width, height: 600))
-            func measure(_ name: String) throws -> CGFloat {
-                let menu = try #require(try app.element("AXMenuButton", name), "\(name)")
-                let frame = try #require(menu.value(forKey: "accessibilityFrame") as? NSRect)
-                return frame.width
-            }
-            return (try measure("Sort order"), try measure("Shuffle"))
+        for (width, titles) in [
+            (900, ["Sort: Random", "Balanced Folders", "Red label"]),
+            (800, ["Sort: Random", "Balanced Folders", "Red label"]),
+            (799, ["Random", "Balanced Folders", "Red label"]),
+            (750, ["Random", "Balanced Folders", "Red label"]),
+            (749, ["Random", "", "Red label"]),
+            (520, ["Random", "", "Red label"]),
+            (519, ["Random", "", "Red"]),
+            (HostedApp.narrowestPhotos, ["Random", "", "Red"]),
+        ] as [(CGFloat, [String])] {
+            try await app.resizePhotos(to: width)
+            try await app.select("beach.jpg")
+            #expect(try app.menuTitles() == titles, "\(width) points")
+            #expect(value(of: try app.shuffleMenu()) == "Balanced Folders")
         }
-        let wide = try await widths(1_440)
-        let medium = try await widths(1_030)
-        let narrow = try await widths(720)
-        #expect(medium.sort < wide.sort - 20, "without the word")
-        #expect(abs(medium.shuffle - wide.shuffle) <= 1, "still with the name")
-        #expect(wide.shuffle > 120)
-        #expect(abs(narrow.sort - medium.sort) <= 1)
-        #expect(narrow.shuffle < 45, "only the symbol")
-        #expect(value(of: try app.shuffleMenu()) == "Balanced Folders")
+        // Without the shuffle, there is room for the word longer.
+        model.folderSortOrder = .captureDate
+        for (width, titles) in [
+            (520, ["Sort: Capture Date", "Red label"]),
+            (519, ["Capture Date", "Red"]),
+            (HostedApp.narrowestPhotos, ["Capture Date", "Red"]),
+        ] as [(CGFloat, [String])] {
+            try await app.resizePhotos(to: width)
+            #expect(try app.menuTitles() == titles, "\(width) points")
+        }
     }
 }
 #endif

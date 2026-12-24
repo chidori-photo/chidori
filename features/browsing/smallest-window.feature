@@ -54,7 +54,7 @@ Feature: Browse photos in a small window
 
   @ui
   Scenario: Titles of buttons are readable in the narrowest window
-    Given the window is as small as it gets
+    Given the window is as small as it gets, with the widest sidebar and the right panel
     When I look at the buttons of the toolbars
     Then no title is cut off, also with the longest color label and sort order
     But the words "Sort:" and "label" are gone, which the symbols beside them say too

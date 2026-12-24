@@ -107,6 +107,28 @@ final class HostedApp {
         await settle()
     }
 
+    /// The least room that the photos and their toolbar can get: in the smallest window,
+    /// between the widest sidebar and the right panel, which has 240 points and a line.
+    nonisolated static let narrowestPhotos: CGFloat = 419
+
+    /// Shows the right panel beside the widest sidebar, and gives the window the width that
+    /// leaves the photos this much room. Fails if they get another width, or if the window
+    /// can't be that small.
+    func resizePhotos(
+        to width: CGFloat, height: CGFloat = 600, sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws {
+        model.showsRightPanel = true
+        try splitView().setPosition(1_000, ofDividerAt: 0)
+        await settle()
+        let size = NSSize(width: width - Self.narrowestPhotos + Self.smallest.width, height: height)
+        try #require(size.width >= Self.smallest.width, sourceLocation: sourceLocation)
+        await resize(to: size)
+        // The grid gets wider with a toolbar that doesn't fit, so its frame alone isn't enough.
+        let column = try photoColumn()
+        try #require(column.end - column.start - 1 == width, sourceLocation: sourceLocation)
+        try #require(try gridFrame().width == width, sourceLocation: sourceLocation)
+    }
+
     /// Lets SwiftUI apply changes of the model and lay out the window. Returns once the
     /// main thread has nothing left to do and that no longer moves any view.
     ///
@@ -478,14 +500,16 @@ final class HostedApp {
         try controls(Self.buttonRoles.union(["AXSlider"]), inside: "Photo toolbar").mapValues(window.convertFromScreen)
     }
 
-    /// The controls beside the sidebar that Tab goes to with Keyboard Navigation on, in its
-    /// order. That is a setting of the whole Mac, so this follows the loop of views itself.
+    /// The controls of the toolbar below the photos that Tab goes to with Keyboard Navigation
+    /// on, in its order. That is a setting of the whole Mac, so this follows the loop of views itself.
     func keyboardStops() async throws -> [(name: String, view: NSView)] {
         window.makeFirstResponder(try grid())
         // SwiftUI puts its views into the loop only once macOS has looked for the next one.
         window.selectNextKeyView(nil)
         await settle()
-        let controls = try controls(Self.buttonRoles.union(["AXCheckBox", "AXSlider"]))
+        let controls = try controls(Self.buttonRoles.union(["AXCheckBox", "AXSlider"]), inside: "Photo toolbar")
+        // From the first to the last one. The group's own frame is smaller.
+        let area = controls.values.reduce(NSRect.null) { $0.union($1) }
         var stops: [(name: String, view: NSView)] = []
         var seen: Set<ObjectIdentifier> = []
         var next: NSView? = try grid()
@@ -497,6 +521,7 @@ final class HostedApp {
             }
             let frame = window.convertToScreen(view.convert(view.bounds, to: nil))
             let middle = NSPoint(x: frame.midX, y: frame.midY)
+            guard area.contains(middle) else { continue }
             stops.append((controls.first { $0.value.contains(middle) }?.key ?? "?", view))
         }
         return stops

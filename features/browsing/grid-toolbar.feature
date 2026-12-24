@@ -47,7 +47,7 @@ Feature: The toolbar below the photos
     @ui
     Scenario: With VoiceOver and the mouse
       Then VoiceOver says the name of each control, and which order and preset are in use
-      And each control has a tooltip, which also says what a narrow window has no room for
+      And each control has a tooltip, which also says what the toolbar has no room for
 
   Rule: Everything fits, and nothing jumps
 
@@ -68,8 +68,8 @@ Feature: The toolbar below the photos
     @ui
     Scenario: Less room
       Given the photos are in random order, in a wide window
-      When I make the window narrower
+      When I make the window narrower, or show the right panel
       Then first the word "Sort:" goes, and then the name of the preset, which leaves its symbol
-      And in the narrowest window, a color label is only its name, without the word "label"
+      And in the smallest window, between the widest sidebar and the right panel, a color label is only its name, without the word "label"
       But without a color it is still "No label"
       And VoiceOver still says all of it
