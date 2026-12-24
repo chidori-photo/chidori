@@ -58,8 +58,9 @@ extension WindowTests {
         defer { app.close() }
         var highest: CGFloat = 0
         func check(_ width: Double, _ sidebar: String) async throws {
-            await app.resize(to: NSSize(width: width, height: HostedApp.smallest.height))
-            #expect(try app.gridFrame().maxX == width)
+            let size = HostedApp.size(width: width, height: HostedApp.smallest.height)
+            await app.resize(to: size)
+            #expect(try app.gridFrame().maxX == size.width)
             let cell = try app.cellFrame(ofItem: 0)
             let area = try app.uncoveredGridFrame()
             highest = max(highest, cell.height)

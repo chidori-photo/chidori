@@ -11,6 +11,9 @@ extension CatalogIndexer {
     ) async throws -> FolderIndexResult {
         let volume = connection.volume
         let comparison = try compare(entries, with: folder)
+        if !comparison.unreadableFiles.isEmpty {
+            try await requireConnection(connection, after: folder)
+        }
 
         var discoveredFolders: [Folder] = []
         for listed in comparison.listedFolders {
