@@ -293,8 +293,10 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     _ = model.moveInKeywordList(forward: true)
     _ = model.moveInKeywordList(forward: false)
     #expect(model.keywordList.highlighted == nil)
-    // Another text shows others.
+    // Another text shows others. Italy is still there, but nobody chose it again.
     _ = model.moveInKeywordList(forward: true)
+    _ = model.moveInKeywordList(forward: true)
+    try #require(model.highlightedPath == "Italy")
     model.keywordList.text = "rom"
     #expect(model.keywordList.highlighted == nil)
     _ = model.moveInKeywordList(forward: true)

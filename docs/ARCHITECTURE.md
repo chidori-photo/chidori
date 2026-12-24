@@ -27,7 +27,8 @@ Milestone tags refer to [docs/ROADMAP.md](ROADMAP.md); components for later rele
 | Component | Responsibility |
 |---|---|
 | Grid and filmstrip | `NSCollectionView` over an ID snapshot; recycled cells, thumbnail size slider |
-| Folder and keyword trees | Shared AppKit outline presentation kit (`OutlineTreeView`, `OutlineTreeController`, `OutlineRowCellView`, `OutlineNodeSnapshot`) over stable-ID presentation snapshots; folder and keyword adapters stay domain-specific |
+| Folder tree | AppKit outline presentation kit (`OutlineTreeView`, `OutlineTreeController`, `OutlineRowCellView`, `OutlineNodeSnapshot`) over stable-ID presentation snapshots; the folder adapter stays domain-specific |
+| Keyword List | Rows in the right panel's SwiftUI `List`, so that they scroll with its other sections; `KeywordListState` works them out from `KeywordTree`, and apart from them the marks for the selection |
 | Inspector panels | SwiftUI with `@Observable` view models; Lightroom-style single Library workspace |
 
 The app calls services and renders domain values. It owns no SQL, no NAS access and no file operations beyond the services. The composition root in the app target is the only place that wires concrete adapters to ports.
@@ -278,7 +279,8 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree, validated in the domain and compiled to SQL in persistence. |
 | Loupe view | Shows one photo large in the center of the window, in place of the grid. The folder tree and the filmstrip stay. |
-| Right panel | Beside the photos on the right, in the grid and in Loupe view. Its sections are about the selection, or in Loupe view about the photo shown. Keywording is the first one. |
+| Right panel | Beside the photos on the right, in the grid and in Loupe view. Its sections are about the selection, or in Loupe view about the photo shown. Keywording is the first one, the Keyword List the second. |
+| Keyword List | All keywords as a tree in the right panel, each with a mark that says whether all, some or none of the photos have it. Implied keywords don't count. |
 | Recent keywords | The nine keywords that the user added last, the newest first. Each has a key, and keeps it until other photos are selected. |
 | Chosen keyword | The one keyword that `⇧K` adds to the selected photos, or removes if all of them have it. |
 | Large photo | A photo decoded for Loupe view, either as large as fits into the view or with every pixel, for 100%. Kept only in memory. A video has none, so its thumbnail is shown. |

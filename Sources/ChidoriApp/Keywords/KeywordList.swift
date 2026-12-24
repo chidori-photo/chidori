@@ -42,7 +42,11 @@ struct KeywordMarks: Equatable {
     let counts: [Int64: Int]
 
     func mark(of keywordID: Int64) -> KeywordMark {
-        .onNone
+        switch counts[keywordID] ?? 0 {
+        case 0: .onNone
+        case photoCount: .onAll
+        default: .onSome
+        }
     }
 
     /// What VoiceOver reads for the mark.
@@ -121,6 +125,29 @@ final class KeywordListState {
     }
 
     private func updateRows() {
-        rows = []
+        var shown: Set<Int64>?
+        if isNarrowed, let tree {
+            shown = Set(tree.suggestions(for: text).flatMap { tree.path(of: $0.id).map(\.id) })
+        }
+        var rows: [KeywordListRow] = []
+        func add(inside parentID: Int64?, path: String, depth: Int) {
+            for keyword in children[parentID] ?? [] where shown?.contains(keyword.id) ?? true {
+                let name = keyword.name.text
+                let path = depth == 0 ? name : "\(path) > \(name)"
+                let isOpen = openIDs.contains(keyword.id)
+                rows.append(KeywordListRow(
+                    id: .init(keywordID: keyword.id), name: name, path: path, depth: depth,
+                    isOpen: shown != nil || children[keyword.id] == nil ? nil : isOpen
+                ))
+                if shown != nil || isOpen {
+                    add(inside: keyword.id, path: path, depth: depth + 1)
+                }
+            }
+        }
+        add(inside: nil, path: "", depth: 0)
+        self.rows = rows
+        if highlighted != nil, highlightedRow == nil {
+            highlighted = nil
+        }
     }
 }

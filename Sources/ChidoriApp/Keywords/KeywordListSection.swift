@@ -1,0 +1,182 @@
+import SwiftUI
+
+/// The section of the right panel with all keywords.
+struct KeywordListSection: View {
+    static let fieldID = "keywordListField"
+
+    let model: AppModel
+
+    var body: some View {
+        KeywordListField(model: model)
+            .id(Self.fieldID)
+        if let hint {
+            Text(hint)
+                .lineLimit(nil)
+        }
+        if model.keywordList.couldNotRead, model.keywordList.tree == nil {
+            Button("Try Again") {
+                Task { await model.readKeywordTree() }
+            }
+            .accessibilityLabel("Try Again to Read All Keywords")
+        }
+        // The list only makes views for the rows in view.
+        ForEach(model.keywordList.rows) { row in
+            KeywordListRowView(model: model, row: row)
+        }
+    }
+
+    /// Why there are no keywords.
+    private var hint: String? {
+        let list = model.keywordList
+        guard let tree = list.tree else {
+            return list.couldNotRead ? KeywordText.notRead : nil
+        }
+        guard !tree.keywords.isEmpty else {
+            return KeywordText.noneExist
+        }
+        return list.rows.isEmpty ? KeywordText.noneFound : nil
+    }
+}
+
+/// A view of its own, so that typing doesn't redraw the rest.
+private struct KeywordListField: View {
+    let model: AppModel
+
+    var body: some View {
+        let list = model.keywordList
+        KeywordTextField(
+            text: list.text,
+            label: KeywordText.listFieldName,
+            help: KeywordText.listFieldHelp,
+            focus: list.field,
+            onChange: { list.text = $0 },
+            onMove: { model.moveInKeywordList(forward: $0) },
+            onStep: { model.stepInKeywordList(into: $0) },
+            onReturn: {
+                // Holding the key down would add and remove it in turn.
+                if !NSApplication.shared.isKeyHeldDown {
+                    list.highlighted.map(model.toggleKeyword)
+                }
+            },
+            onOptionReturn: { list.highlighted.map(model.filterByKeyword) },
+            onDelete: { false },
+            onEscape: {
+                model.leaveKeywordList()
+                list.field.show(list.text)
+            },
+            // Without the keyboard, no key would be about it.
+            onLeave: { list.highlighted = nil }
+        )
+    }
+}
+
+/// One keyword: whether it is open, how many of the selected photos have it, its name, and
+/// the arrow that filters by it.
+///
+/// The mark and the arrow are views of their own. SwiftUI updates only the views that read
+/// what has changed, and selecting another photo changes nothing but the marks.
+private struct KeywordListRowView: View {
+    let model: AppModel
+    let row: KeywordListRow
+
+    var body: some View {
+        let isHighlighted = model.keywordList.highlighted == row.keywordID
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            triangle
+                .frame(width: 14)
+            KeywordMarkButton(model: model, row: row)
+            Text(row.name)
+                .lineLimit(nil)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // The mark says it.
+                .accessibilityHidden(true)
+                .help(row.path)
+            KeywordFilterButton(model: model, row: row)
+        }
+        .padding(.leading, CGFloat(row.depth) * OutlinePresentationMetrics.indentationPerLevel)
+        .keywordRow(isHighlighted: isHighlighted, verticalPadding: 0)
+        .listRowInsets(EdgeInsets())
+    }
+
+    @ViewBuilder
+    private var triangle: some View {
+        if let isOpen = row.isOpen {
+            KeywordRowButton(symbol: isOpen ? "chevron.down" : "chevron.right") {
+                model.keywordList.setOpen(!isOpen, row.keywordID)
+            }
+            .imageScale(.small)
+            .accessibilityLabel("\(isOpen ? "Hide" : "Show") Keywords in \(row.path)")
+        } else {
+            // Text, so that it has a baseline to stand on.
+            Text(verbatim: "")
+        }
+    }
+}
+
+private struct KeywordMarkButton: View {
+    let model: AppModel
+    let row: KeywordListRow
+
+    var body: some View {
+        let marks = model.keywordList.marks
+        KeywordRowButton(symbol: marks?.mark(of: row.keywordID).symbol) {
+            model.toggleKeyword(row.keywordID)
+        }
+        .disabled(marks == nil || !model.canChangePhotos)
+        .help("Add \(row.path), or remove it if all have it (Return)")
+        .accessibilityLabel(row.path)
+        .accessibilityValue(marks?.text(of: row.keywordID) ?? "")
+    }
+}
+
+private struct KeywordFilterButton: View {
+    let model: AppModel
+    let row: KeywordListRow
+
+    var body: some View {
+        let isOn = model.filtering.chosen.keywordIDs.contains(row.keywordID)
+        KeywordRowButton(symbol: isOn ? "arrow.right.circle.fill" : "arrow.right") {
+            model.filterByKeyword(row.keywordID)
+        }
+        .imageScale(isOn ? .medium : .small)
+        .help("Show only photos with \(row.path) (Option-Return)")
+        .accessibilityLabel("Filter by \(row.path)")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+private struct KeywordRowButton: View {
+    /// Without a symbol, it keeps its room.
+    let symbol: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol ?? "square")
+                .opacity(symbol == nil ? 0 : 1)
+                .frame(minWidth: 20, minHeight: 20)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+#if DEBUG
+#Preview("Keyword List") {
+    let model = PreviewFixtures.makeModel()
+    model.expandsKeywording = false
+    model.selectAllItems(activating: nil)
+    return RightPanel(model: model)
+        .frame(width: 240, height: 400)
+}
+
+#Preview("Keyword List, narrowed") {
+    let model = PreviewFixtures.makeModel()
+    model.expandsKeywording = false
+    model.keywordTree = try? model.environment?.photoKeywords.all()
+    model.keywordList.text = "rom"
+    _ = model.moveInKeywordList(forward: true)
+    return RightPanel(model: model)
+        .frame(width: 240, height: 400)
+}
+#endif

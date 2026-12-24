@@ -75,6 +75,15 @@ extension AppModel {
             setKeywordError(.noChosenKeyword)
             return
         }
+        toggleKeyword(orSay: .noChosenKeyword) { chosen.option(in: $0)?.choice }
+    }
+
+    /// Gives a keyword to the photos that are selected now, or takes it away if all of them
+    /// have it.
+    ///
+    /// - Parameter error: What to say if there is no such keyword anymore.
+    /// - Parameter choice: Finds it among all keywords.
+    func toggleKeyword(orSay error: KeywordActionError, _ choice: @escaping (KeywordTree) -> KeywordChoice?) {
         guard let photos = takePhotosToKeyword() else {
             return
         }
@@ -93,15 +102,15 @@ extension AppModel {
                 return
             }
             model.keywordTree = read.tree
-            guard let option = chosen.option(in: read.tree) else {
+            guard let choice = choice(read.tree) else {
                 model.noteThatNothingChanged()
-                model.setKeywordError(.noChosenKeyword)
+                model.setKeywordError(error)
                 return
             }
-            if case .existing(let id) = option.choice, read.counts[id] == photos.count {
+            if case .existing(let id) = choice, read.counts[id] == photos.count {
                 await model.confirmOrChange(.remove(id), of: photos)
             } else {
-                await model.confirmOrChange(.add([option.choice]), of: photos)
+                await model.confirmOrChange(.add([choice]), of: photos)
             }
         }
     }
@@ -151,10 +160,9 @@ struct ChosenKeywordMenuItems: View {
         Button(model.chosenKeyword.map { "Add or Remove “\($0.names.last ?? "")”" } ?? "Add or Remove the Chosen Keyword") {
             SelectionMenuItems.unlessTyping(in: model.panels?.window, isCharacter: true) {
                 // Holding the key down would add and remove it in turn.
-                if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat {
-                    return
+                if !NSApplication.shared.isKeyHeldDown {
+                    model.toggleChosenKeyword()
                 }
-                model.toggleChosenKeyword()
             }
         }
         .keyboardShortcut("k", modifiers: .shift)

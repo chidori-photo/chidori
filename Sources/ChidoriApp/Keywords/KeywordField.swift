@@ -136,9 +136,9 @@ struct KeywordOptionList: View {
 
 extension View {
     /// The look of a row that the arrow keys can choose.
-    func keywordRow(isHighlighted: Bool) -> some View {
+    func keywordRow(isHighlighted: Bool, verticalPadding: CGFloat = 3) -> some View {
         padding(.horizontal, 6)
-            .padding(.vertical, 3)
+            .padding(.vertical, verticalPadding)
             .foregroundStyle(isHighlighted ? Color(nsColor: .alternateSelectedControlTextColor) : .primary)
             .background(
                 isHighlighted ? Color(nsColor: .selectedContentBackgroundColor) : .clear,
@@ -217,6 +217,10 @@ struct KeywordMenuItems: View {
             SelectionMenuItems.unlessElsewhere(than: model.panels?.window) { model.goToKeywordField() }
         }
         .keyboardShortcut("k", modifiers: .command)
+        .disabled(!model.hasLibrary)
+        Button("Go to Keyword List") {
+            SelectionMenuItems.unlessElsewhere(than: model.panels?.window) { model.goToKeywordList() }
+        }
         .disabled(!model.hasLibrary)
         ChosenKeywordMenuItems(model: model)
         RecentKeywordMenuItems(model: model)
