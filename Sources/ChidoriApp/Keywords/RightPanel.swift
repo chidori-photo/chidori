@@ -4,9 +4,6 @@ import SwiftUI
 /// same next to the grid and next to Loupe view.
 struct RightPanel: View {
     static let width: CGFloat = 240
-    /// Room for the widest sidebar (300), the photos (410), the panel and the lines
-    /// between them.
-    static let smallestWindowWidth: CGFloat = 960
 
     fileprivate static let fieldID = "keywordField"
 
