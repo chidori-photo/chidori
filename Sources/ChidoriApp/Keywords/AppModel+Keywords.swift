@@ -86,6 +86,60 @@ enum KeywordText {
         "“\(typed)” exists in several places. Pick one."
     }
 
+    static let askedAgain = "The keywords have changed. Answer again."
+
+    /// For a path that would create a keyword whose name exists elsewhere.
+    ///
+    /// - Parameters:
+    ///   - paths: Of the keywords that have the name, each from the top.
+    ///   - canMove: Whether any of them can be moved there, or nil if that isn't the question.
+    ///   - isMovedAlready: Whether the same text already moves one of them.
+    static func existsElsewhere(_ paths: [[String]], moving canMove: Bool?, isMovedAlready: Bool) -> String {
+        let name = paths.first?.last ?? ""
+        let isOne = paths.count == 1
+        let parents = paths.first?.dropLast().joined(separator: " > ") ?? ""
+        let place = !isOne ? "in several places" : parents.isEmpty ? "at the top" : "in “\(parents)”"
+        let question = switch canMove {
+        case true?: isOne ? "Move it, or create a second one?" : "Move one of them, or create another one?"
+        case false?:
+            (isMovedAlready ? "The same text already moves \(isOne ? "it there" : "one of them")." : "It can't be moved there, because that is inside it.")
+                + " Create \(isOne ? "a second" : "another") one?"
+        case nil: isOne ? "Choose it, or a new one?" : "Choose one of them, or a new one?"
+        }
+        return "“\(name)” already exists \(place). \(question)"
+    }
+
+    /// What comes along when a keyword is moved.
+    ///
+    /// - Parameter size: Nil if that isn't known.
+    static func comesAlong(_ size: KeywordDeletionSize?) -> String {
+        guard let size else {
+            return "All its photos and videos go with it"
+        }
+        let inside = switch size.keywordCount - 1 {
+        case ...0: ""
+        case 1: "1 keyword inside it"
+        case let count: "\(count.formatted()) keywords inside it"
+        }
+        return switch (inside.isEmpty, size.photoCount) {
+        case (true, 0): "It has no photos or videos"
+        case (true, 1): "Its 1 photo or video goes with it"
+        case (true, let count): "Its \(photos(count)) go with it"
+        case (false, 0): "\(inside) \(size.keywordCount == 2 ? "goes" : "go") with it, but no photos or videos"
+        case (false, let count): "\(inside) and \(photos(count)) go with it"
+        }
+    }
+
+    /// Below the answers to a question, if not every keyword with the name is among them.
+    static func notOffered(_ count: Int) -> String {
+        "\(count.formatted()) more. To use \(count == 1 ? "it" : "one of them") where it is, type its full path."
+    }
+
+    /// What an answer moves, as in `“Japan” into “Travel”`.
+    static func move(_ option: KeywordQuestions.Option) -> String {
+        "“\(option.keyword.names.last ?? "")” into “\(option.target?.path ?? "")”"
+    }
+
     static func hidden(_ count: Int) -> String {
         "\(count.formatted()) more. Type more letters to find them."
     }
@@ -101,6 +155,26 @@ enum KeywordText {
     static func spoken(_ option: KeywordOption) -> String {
         option.isNew ? "New keyword \(option.path)" : option.path
     }
+
+    /// What VoiceOver reads for an answer.
+    static func spoken(_ option: KeywordQuestions.Option) -> String {
+        guard let target = option.target else {
+            return if case .create = option.answer {
+                "\(createAnother(option)): \(option.path)"
+            } else {
+                spoken(option.keyword)
+            }
+        }
+        let move = "Move \(option.path) into \(newKeyword(target))\(target.path)"
+        return "\(move). \(comesAlong(option.size))"
+    }
+
+    static func createAnother(_ option: KeywordQuestions.Option) -> String {
+        "Create \(option.isAnother ? "another" : "a second") one"
+    }
+
+    /// Stands before a keyword that is created for that.
+    static func newKeyword(_ target: KeywordOption) -> String { target.isNew ? "the new keyword " : "" }
 
     /// Why typed text can't be added.
     static func problem(_ error: KeywordTextError?) -> String {
@@ -279,11 +353,7 @@ extension AppModel {
     func toggleRightPanel() {
         if showsRightPanel {
             panels?.rightPanelWillHide()
-            showsRightPanel = false
-            panels?.rightPanelDidHide()
-        } else {
-            panels?.rightPanelWillShow()
-            showsRightPanel = true
         }
+        showsRightPanel.toggle()
     }
 }

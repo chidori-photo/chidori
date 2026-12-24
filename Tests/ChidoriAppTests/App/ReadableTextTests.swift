@@ -102,7 +102,7 @@ extension WindowTests {
         /// - Parameter expected: A text that has to be there, so that the test can't pass
         ///   with an empty view.
         func check(
-            _ view: some View, width: CGFloat = 720, height: CGFloat = 500, expecting expected: String,
+            _ view: some View, width: CGFloat = 960, height: CGFloat = 500, expecting expected: String,
             sourceLocation: SourceLocation = #_sourceLocation
         ) async throws {
             let drawn = try await DrawnView(view, width: width, height: height, appearance)
@@ -172,7 +172,7 @@ extension WindowTests {
         #expect(loupe.middle >= 4.5)
 
         let startup = try await DrawnView(
-            AppShellView(model: PreviewFixtures.makeStartupFailureModel()), width: 720, height: 500, appearance)
+            AppShellView(model: PreviewFixtures.makeStartupFailureModel()), width: 960, height: 500, appearance)
         defer { startup.close() }
         #expect(startup.middle >= 4.5)
     }

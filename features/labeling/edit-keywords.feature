@@ -188,6 +188,15 @@ Feature: Renaming, moving and deleting keywords
     And the arrow keys go on from there
 
   @ui
+  Scenario: The keyword around the one I rename moves
+    Given I typed another name for a keyword in Italy
+    When an earlier change gives Italy a name that puts it elsewhere in the list
+    Then I can go on typing, and the list stays as it is
+    When I press Return
+    Then the list shows both keywords at their new place, mine highlighted
+    But if I go to the photos instead, it shows Italy at its new place then
+
+  @ui
   Scenario: Return in an unchanged name
     When I press Return without changing the name
     Then I no longer edit it, and nothing is announced

@@ -304,7 +304,7 @@ private func makeFoodModel() async throws -> AppModel {
     #expect(model.keywordEntry.text == "Boats, Food > Pizza, Food")
     // Nothing is chosen yet, so a second Return takes nothing.
     model.takeKeywordText()
-    #expect(model.keywordQuestions?.current?.id == 1)
+    #expect(model.keywordQuestions?.current?.id.part == 1)
     _ = model.moveInKeywordOptions(forward: true)
     _ = model.moveInKeywordOptions(forward: true)
     model.takeKeywordText()
@@ -322,11 +322,11 @@ private func makeFoodModel() async throws -> AppModel {
 @Test func theQuestionEndsWhenOtherPhotosAreSelected() async throws {
     let model = try await makeFoodModel()
     await model.addKeywords("Food")
-    let option = try #require(model.keywordQuestions?.current?.options.first)
+    let question = try #require(model.keywordQuestions?.current)
     try model.select(["sunset.jpg"])
     #expect(model.keywordQuestions == nil)
     #expect(model.keywordError == .notAdded(["Food"], .notPicked(["Food"])))
-    model.pickKeyword(option, for: 0)
+    model.pickKeyword(question.options[0], for: question.id)
     await model.newestChange?.value
     #expect(try model.savedKeywords(of: ["forest.jpg", "sunset.jpg"]) == [["Family"], ["Family"]])
     #expect(model.keywordEntry.text == "Food")
@@ -366,7 +366,7 @@ private func makeFoodModel() async throws -> AppModel {
     #expect(model.keywordQuestions == nil)
     #expect(model.keywordEntry.text == "Food")
     #expect(model.keywordError?.userMessage == """
-        “Food” wasn't added. “Food” exists in several places, and none was picked. Add it again.
+        “Food” wasn't added. The question about “Food” wasn't answered. Add it again.
         """)
 }
 

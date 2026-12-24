@@ -105,9 +105,9 @@ extension AppModel {
         return [readingFolderIDs.first, indexProgress?.readingFolderIDs.first].contains(folder.id)
     }
 
-    /// The marks in the tree that move, by folder. They aren't part of `folderNodes`, so
+    /// The marks of the folders being indexed, by folder. They aren't part of `folderNodes`, so
     /// that the tree isn't built again whenever the next folder is read.
-    var movingMarks: [Int64: OutlineMark] {
+    var indexingMarks: [Int64: OutlineMark] {
         var marks: [Int64: OutlineMark] = [:]
         for folder in folderList.known(readingFolderIDs) where Self.isBeingRead(folder, readingFolderIDs) {
             marks[folder.id] = folderList.marks.mark(for: folder, isBeingRead: true).outlineMark

@@ -81,8 +81,20 @@ Feature: The library window
     Scenario: The toolbar keeps still while indexing runs
       Given indexing runs
       When it moves on
-      Then the subtitle and a moving symbol show it
+      Then the subtitle and the symbol of the details show it
       And no button of the toolbar moves
+
+    @ui
+    Scenario Outline: One symbol moves while something runs
+      When chidori is <working>
+      Then the symbol of the details in the toolbar moves, and nothing else that shows this work
+      But if Reduce Motion is on in System Settings, or I turn it on, a still symbol takes its place
+      And the toolbar stays as wide as it was
+
+      Examples:
+        | working              |
+        | indexing             |
+        | checking for changes |
 
     @ui
     Scenario: The details open again

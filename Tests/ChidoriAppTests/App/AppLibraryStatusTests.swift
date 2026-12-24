@@ -280,12 +280,12 @@ private func report(_ folders: Int, _ media: Int, isResumed: Bool = false) -> In
         == "Indexing rest: 1 of 2")
 }
 
-/// The height that messages take from the photos next to the opened sidebar in
-/// the smallest window.
+/// The height that messages take from the photos between the opened sidebar and the right
+/// panel in the smallest window.
 @MainActor
 private func messageHeight(_ model: AppModel) throws -> CGFloat {
     let snapshot = try #require(model.currentSnapshot)
-    let messages = LibraryMessages(model: model, snapshot: snapshot).frame(width: 460)
+    let messages = LibraryMessages(model: model, snapshot: snapshot).frame(width: 459)
     return NSHostingView(rootView: VStack(spacing: 0) { messages }).fittingSize.height
 }
 

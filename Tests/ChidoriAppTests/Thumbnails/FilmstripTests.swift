@@ -153,7 +153,7 @@ extension WindowTests {
     /// The window of 1440 by 900 points has 848 below its toolbar.
     @Test func theFilmstripIsHalfAsHighAndShowsTwiceAsManyPhotos() async throws {
         for (size, inGrid, inFilmstrip) in [
-            (NSSize(width: 1_440, height: 848), 18, 12), (HostedApp.smallest, 2, 4),
+            (NSSize(width: 1_440, height: 848), 18, 12), (HostedApp.smallest, 3, 6),
         ] {
             let app = await HostedApp(PreviewFixtures.makeModel(), size: size)
             defer { app.close() }

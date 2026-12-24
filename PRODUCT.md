@@ -104,7 +104,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - Collections and smart collections
 - Filter bar for the whole library (label, rating, keyword, capture date, text)
 - Text search over filenames, folder paths and keywords
-- Move and merge keywords
+- Move keywords by dragging, and merge them
 - Photo counts in the folder tree and keyword list
 
 ### v0.3: File operations

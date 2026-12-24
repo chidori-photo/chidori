@@ -67,7 +67,7 @@ func filterByRome(_ positions: [Int], in browser: ShuffledBrowser) async throws 
     model.pickKeyword(question.options[0], for: question.id)
     #expect(model.keywordQuestions?.current?.id == question.id, "I can pick it again")
     let confirmed = KeywordsToConfirm(
-        edit: .add([question.options[0].choice]), names: ["Food"], photos: model.photosToKeyword,
+        edit: .add([question.options[0].keyword.choice]), names: ["Food"], photos: model.photosToKeyword,
         text: KeywordEntry.Typed(text: "Food"))
     model.confirmKeywords(confirmed)
     #expect(model.keywordError == .notAdded(["Food"], .stillChanging))

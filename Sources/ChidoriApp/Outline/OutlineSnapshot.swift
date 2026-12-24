@@ -6,23 +6,17 @@ import AppKit
 /// It is a class so that thousands of nodes can share one, and comparing two of
 /// them usually only compares where they are in memory (`===`).
 final class OutlineMark: Equatable, Sendable {
-    enum Shape: Hashable, Sendable {
-        /// The name of an SF Symbol, one of the system's icons.
-        case symbol(String)
-        /// Something is going on.
-        case progress
-    }
-
-    let shape: Shape
+    /// The name of an SF Symbol, one of the system's icons.
+    let symbolName: String
     let text: String
 
-    init(shape: Shape, text: String) {
-        self.shape = shape
+    init(symbolName: String, text: String) {
+        self.symbolName = symbolName
         self.text = text
     }
 
     static func == (first: OutlineMark, second: OutlineMark) -> Bool {
-        first === second || (first.shape == second.shape && first.text == second.text)
+        first === second || (first.symbolName == second.symbolName && first.text == second.text)
     }
 }
 

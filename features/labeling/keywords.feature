@@ -58,6 +58,32 @@ Feature: Keywords
       | Spain        | there is a new keyword Spain at the top    |
       | Italy > Pisa | there is a new keyword Pisa inside Italy   |
 
+  @domain
+  Scenario Outline: A path whose name already exists elsewhere
+    Given the keywords Kyoto in Japan, Food in Italy, Food in France, and Asia
+    When I type <typed>
+    Then <result>
+
+    Examples:
+      | typed                      | result                                                                    |
+      | Travel > Japan             | I am asked whether to move Japan into Travel or to create a second one    |
+      | Asia > Food                | I am asked whether to move one of the two, or to create another one       |
+      | Kyoto > Japan              | I can only create a second one, because Kyoto is inside Japan             |
+      | Travel > Japan > Kyoto     | I am asked about Japan, and about Kyoto only if I want a second Japan     |
+      | Travel > Japan, Travel > Kyoto | I am asked about both at once                                         |
+      | Travel > Japan, Japan      | I am asked about the second part only if I want a second Japan            |
+      | Travel > Japan, Asia > Japan | I can move Japan only once, and else create a second one                |
+      | Italy > Pizza, France > Pizza | there are two new keywords, and I am asked nothing                     |
+      | Japan                      | I get the one that exists                                                 |
+
+  @domain @services
+  Scenario: Random texts do what their questions said
+    When I type any texts and answer whatever I am asked
+    Then the photo has one keyword for each part, and keeps the others
+    And only the keywords that I wanted to move are in another place
+    And there is no second keyword with a name that I wasn't asked about
+    And one undo takes all of it back
+
   @domain @services
   Scenario: A name that I typed twice is one keyword
     Given no keywords
@@ -72,6 +98,7 @@ Feature: Keywords
     Then Family is a new keyword
     And I have to pick one of the two for "Food > Pizza" and for "Food"
     And nothing changes until I did
+    But in "Food > Pizza, Pizza", both mean the same Pizza once I picked the Food
 
   @domain
   Scenario: Suggestions ignore case and accents

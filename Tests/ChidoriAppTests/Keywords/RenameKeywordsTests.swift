@@ -126,7 +126,7 @@ func aRefusedNameStaysInTheField(name: String, reason: String) async throws {
         isShown: true, isProblem: true))
 }
 
-/// See `replaceMovedRows`. The keywords inside one move with it.
+/// See `KeywordListState.show`. The keywords inside one move with it.
 @MainActor
 @Test func onlyKeywordsThatMovedGetNewRows() async throws {
     let model = try await makeModel(adding: "Boats, Zoo")
@@ -194,6 +194,35 @@ extension HostedApp {
 
     var isInKeywordName: Bool {
         keywordNameField?.currentEditor().map { $0 === window.firstResponder } ?? false
+    }
+
+    /// The view of the row in which a name is being typed.
+    func rowOfKeywordName() throws -> NSTableRowView {
+        let list = try panelList()
+        let field = try #require(keywordNameField)
+        return try #require(list.rowView(atRow: list.row(for: field), makeIfNecessary: false))
+    }
+}
+
+/// Tells whether the view that it is put in has left the window since then, also if it is back.
+private final class RemovalSensor: NSView {
+    private(set) var wasRemoved = false
+
+    init(in view: NSView) {
+        super.init(frame: .zero)
+        view.addSubview(self)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            wasRemoved = true
+        }
     }
 }
 
@@ -331,26 +360,68 @@ extension WindowTests {
         #expect(model.keywordList.highlighted == nil)
     }
 
-    /// It goes to the top while I am far down. A moment later, AppKit takes away the view of a
-    /// row that moved while it was out of view, also if it is in view by then.
+    /// It goes to the top while I am far down. If SwiftUI moved its row there, AppKit would take
+    /// the row's view away a moment later, although the row is in view by then.
     @Test func aRenamedKeywordIsShownAtItsNewPlace() async throws {
         let (model, _, app) = try await renamingFarDownTheList()
         defer { app.close() }
-        let list = try app.panelList()
-        let field = try #require(app.keywordNameField)
-        let oldRow = list.row(for: field)
-        let oldView = try #require(list.rowView(atRow: oldRow, makeIfNecessary: false))
         let id = try model.keywordID("K250")
-        let oldPlace = try #require(model.keywordList.rows.firstIndex { $0.keywordID == id })
+        let oldView = RemovalSensor(in: try app.rowOfKeywordName())
         for letter in "A250\r" { try app.pressAnywhere(String(letter)) }
         await model.newestChange?.value
-        await waitUntil { model.keywordList.highlighted == id }
+        // Until then, its text can still be there. Where the view is afterwards says nothing:
+        // the list can use it again for any row, also for this one.
+        await waitUntil { oldView.wasRemoved }
         await app.settle()
-        try #require(model.keywordList.rows.first?.keywordID == id)
-        // Until then, its text can still be there.
-        await waitUntil { oldView.superview == nil || list.row(for: oldView) != oldRow - oldPlace }
-        await app.settle()
+        #expect(model.keywordList.rows.first?.keywordID == id && model.keywordList.highlighted == id)
         #expect(try app.panelTexts().contains("A250"))
+    }
+
+    /// An earlier change can finish while I type. The keyword around it goes to the top, and so
+    /// does the row with the field.
+    @Test func iFinishANameFarDownTheListWhileTheKeywordAroundItMoves() async throws {
+        let (model, _, app) = try await renamingFarDownTheList("K250 > Child")
+        defer { app.close() }
+        let (outer, id) = (try model.keywordID("K250"), try model.keywordID("K250 > Child"))
+        let oldView = RemovalSensor(in: try app.rowOfKeywordName())
+        let environment = try #require(model.environment)
+        _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(outer, to: "A250") }
+        await model.readKeywordTree()
+        await app.settle()
+        for letter in "Inner\r" { try app.pressAnywhere(String(letter)) }
+        await model.newestChange?.value
+        await waitUntil { oldView.wasRemoved }
+        await app.settle()
+        #expect(model.keywordList.rows.prefix(2).map(\.path) == ["A250", "A250 > Inner"])
+        #expect(app.isInKeywordList && model.keywordList.highlighted == id)
+        #expect(try app.panelTexts().contains("A250 > Inner"))
+    }
+
+    /// While I look at a photo, nothing holds the list back.
+    @Test func theListShowsWhatMovedOnceINoLongerType() async throws {
+        let model = try await makeModel()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        model.goToKeywordList()
+        await waitUntil { app.isInKeywordList }
+        let italy = try model.keywordID("Italy")
+        model.startRenamingKeyword(try model.keywordID("Italy > Rome"))
+        await waitUntil { app.isInKeywordName }
+        for letter in "Ro" { try app.pressAnywhere(String(letter)) }
+        let environment = try #require(model.environment)
+        _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(italy, to: "Alps") }
+        await model.readKeywordTree()
+        await app.settle()
+        #expect(app.isInKeywordName)
+        app.window.makeFirstResponder(try app.grid())
+        await app.settle()
+        #expect(model.keywordList.rows.map(\.path) == ["Alps", "Alps > Rome", "Family"])
+        #expect(app.keywordNameField?.stringValue == "Ro")
+
+        // The name isn't finished, but I'm not typing it, so the next change shows at once.
+        _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(italy, to: "Italy") }
+        await model.readKeywordTree()
+        #expect(model.keywordList.rows.map(\.path) == ["Family", "Italy", "Italy > Rome"])
     }
 
     /// The window reads the keywords after each change too, and can be faster.
@@ -394,17 +465,20 @@ extension WindowTests {
         #expect(try model.allPaths.sorted() == ["Family", newName, "\(newName) > Roma"].sorted())
     }
 
-    /// The Keyword List with 300 more keywords, and the keyboard in the name of `K250`. I have
-    /// scrolled away from it, so the list has its row only because of the keyboard.
-    private func renamingFarDownTheList() async throws -> (AppModel, KeywordCatalogProbe, HostedApp) {
+    /// The Keyword List with 300 more keywords, and the keyboard in the name of `K250` or of one
+    /// inside it. I have scrolled away, so the list has the row only because of the keyboard.
+    private func renamingFarDownTheList(
+        _ path: String = "K250"
+    ) async throws -> (AppModel, KeywordCatalogProbe, HostedApp) {
         let names = (1...300).map { "K\(String(format: "%03d", $0))" }
         let (model, probe) = try makeKeywordModel()
-        try model.createKeywords(names.joined(separator: ", "))
+        try model.createKeywords((names + [path]).joined(separator: ", "))
         await model.readKeywordTree()
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
         model.goToKeywordList()
         await waitUntil { app.isInKeywordList }
-        let id = try model.keywordID("K250")
+        model.keywordList.setOpen(true, try model.keywordID("K250"))
+        let id = try model.keywordID(path)
         while model.keywordList.highlighted != id { try #require(model.moveInKeywordList(forward: true)) }
         await app.settle()
         model.startRenamingKeyword(id)

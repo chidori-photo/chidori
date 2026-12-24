@@ -2,7 +2,7 @@ Feature: Explore folders before they are indexed
   The folder tree shows every folder of the library, not only the indexed ones.
   Expanding a folder looks for its subfolders on the NAS. That reads no photos
   and never waits for indexing. A mark before each name shows how much of
-  everything known inside the folder is indexed, and moves where indexing is now.
+  everything known inside the folder is indexed, and where indexing is now.
 
   @services
   Scenario: Expanding a folder finds its subfolders
@@ -146,7 +146,7 @@ Feature: Explore folders before they are indexed
       | the folder is indexed, but a folder deep inside is not    | a half circle       | Partly indexed   |
       | only a folder deep inside is indexed                      | a half circle       | Partly indexed   |
       | I paused or abandoned indexing halfway                    | a half circle       | Partly indexed   |
-      | a folder deep inside is being read now                    | a moving indicator  | Indexing         |
+      | a folder deep inside is being read now                    | arrows in a circle  | Indexing         |
       | the folder and everything known inside are indexed        | a filled circle     | Indexed          |
 
   @domain
@@ -184,23 +184,22 @@ Feature: Explore folders before they are indexed
   Scenario: The marks follow while indexing runs
     Given I opened some folders in the tree, selected one and scrolled
     When indexing reads one folder after the other
-    Then only the marks of the folder being read and of those above it move
+    Then only the folder being read and those above it are marked as Indexing
     And a folder changes from waiting to Indexing to Indexed without a click
     And those above it are Indexed as soon as everything in them is
     And my selection, the folders I opened and the place I scrolled to stay
-    And a mark that goes on moving doesn't start again
 
   @ui
   Scenario: A folder that is done never looks as if it still waited
     Given indexing is running in a large library, where the tree follows a few seconds later
     When a folder is done and the next one is read
-    Then the mark of the first moves until the tree shows it as Indexed
+    Then the first is marked as Indexing until the tree shows it as Indexed
 
   @ui
-  Scenario: Nothing moves after a pause
+  Scenario: No folder is marked as Indexing after a pause
     Given indexing is reading a folder
     When I pause it
-    Then no mark in the tree moves
+    Then nothing in the tree says Indexing
 
   @ui
   Scenario: An open folder says whether it is being read or waits
@@ -251,10 +250,10 @@ Feature: Explore folders before they are indexed
     And I don't have to scroll sideways
 
   @ui
-  Scenario: Nothing moves with Reduce Motion
+  Scenario: The tree says where indexing is without moving
     Given a folder is being indexed
-    When Reduce Motion is on in System Settings, or I turn it on
     Then its mark is a symbol of its own that doesn't move
+    And its tooltip and VoiceOver say Indexing
 
   @ui
   Scenario: The open folder's state never lags behind

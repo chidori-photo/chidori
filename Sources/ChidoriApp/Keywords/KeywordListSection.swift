@@ -156,7 +156,7 @@ private struct KeywordNameField: View {
                 onReturn: { model.renameKeyword() },
                 onDelete: { false },
                 onEscape: { model.stopRenamingKeyword() },
-                onLeave: {}
+                onLeave: { list.showWaitingTree() }
             )
             if let problem = list.renameProblem {
                 KeywordProblem(text: problem)

@@ -116,7 +116,7 @@ private struct HeldIndexing {
             return []
         }
         // As the rows show them.
-        return ([root] + root.children).map { (model.movingMarks[$0.id] ?? $0.mark)?.text }
+        return ([root] + root.children).map { (model.indexingMarks[$0.id] ?? $0.mark)?.text }
     }
 
     func finish() async {

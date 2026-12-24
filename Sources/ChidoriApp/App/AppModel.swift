@@ -83,7 +83,7 @@ public final class AppModel {
     var folderRows: [LibraryFolderRow] { folderList.rows }
     /// The folder tree shown in the sidebar.
     var folderNodes: [OutlineNodeSnapshot<Int64>] { folderList.nodes }
-    /// The folder whose mark moves because it is being read, and then those above it. It
+    /// The folder marked as Indexing because it is being read, and then those above it. It
     /// follows `folderList` and not `indexProgress`: a folder that is done would
     /// otherwise look as if it still waited, until the list is read again.
     var readingFolderIDs: [Int64] = []
