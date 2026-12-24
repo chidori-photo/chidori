@@ -196,6 +196,8 @@ func stalledLookupsReportTheLastAnswerAndUseOneThread(answeredBefore: Bool) asyn
         #expect(try await status.value.availability == (answeredBefore ? .available : .unavailable))
         passTime.cancel()
     }
+    // On a busy Mac, the time can be up before the lookup's thread has begun.
+    try await waitUntil { stall.startedCount > 0 }
     #expect(stall.startedCount == 1)
 
     // The next lookup after the stall finds out what is true now.
@@ -203,6 +205,7 @@ func stalledLookupsReportTheLastAnswerAndUseOneThread(answeredBefore: Bool) asyn
     resolver.setPath(answeredBefore ? nil : "/Volumes/Share")
     stall.open()
     try await waitUntil { stall.allEnded }
+    #expect(stall.startedCount == 1)
     #expect(try await getStatus.execute().availability == (answeredBefore ? .unavailable : .available))
 }
 
