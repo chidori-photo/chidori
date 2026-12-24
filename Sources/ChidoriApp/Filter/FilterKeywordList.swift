@@ -63,7 +63,6 @@ struct FilterKeywordList: View {
             if suggestions.isEmpty {
                 if let hint {
                     Text(hint)
-                        .foregroundStyle(.secondary)
                 }
             } else {
                 list(suggestions)

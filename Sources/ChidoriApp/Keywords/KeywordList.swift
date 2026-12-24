@@ -7,6 +7,8 @@ struct KeywordListRow: Identifiable, Equatable {
     /// too. The panel couldn't tell which of the two to scroll to.
     struct ID: Hashable {
         let keywordID: Int64
+        /// Another number makes SwiftUI take the row for a new one.
+        let generation: Int
     }
 
     let id: ID
@@ -81,7 +83,14 @@ final class KeywordListState {
         didSet {
             if text != oldValue {
                 highlighted = nil
+                let count = rows.count
                 updateRows()
+                if abs(rows.count - count) > 500 {
+                    // To put many rows between the ones that stay, SwiftUI takes up to five times
+                    // as long as to replace them all. The panel scrolls to the field anyway.
+                    generation += 1
+                    updateRows()
+                }
             }
         }
     }
@@ -90,6 +99,7 @@ final class KeywordListState {
     var fieldRequest = 0
     @ObservationIgnored let field = KeywordFieldFocus()
 
+    @ObservationIgnored private var generation = 0
     @ObservationIgnored private var openIDs: Set<Int64> = []
     /// Nil until the keywords have been read.
     private(set) var tree: KeywordTree?
@@ -100,9 +110,11 @@ final class KeywordListState {
         highlighted.flatMap { id in rows.first { $0.keywordID == id } }
     }
 
-    /// While a text narrows the list, everything that fits is shown and nothing can be
-    /// opened or closed. What was open before is open again afterwards.
-    var isNarrowed: Bool { !text.allSatisfy(\.isWhitespace) }
+    /// What VoiceOver reads after the path: the mark, and whether the keyword is open.
+    func spokenState(of row: KeywordListRow) -> String {
+        [marks?.text(of: row.keywordID), row.isOpen.map { $0 ? "open" : "closed" }]
+            .compactMap { $0 }.joined(separator: ", ")
+    }
 
     func show(_ tree: KeywordTree?) {
         guard tree != self.tree else {
@@ -125,9 +137,11 @@ final class KeywordListState {
     }
 
     private func updateRows() {
+        // While a text narrows the list, everything that fits is shown and nothing can be
+        // opened or closed. What was open before is open again afterwards.
         var shown: Set<Int64>?
-        if isNarrowed, let tree {
-            shown = Set(tree.suggestions(for: text).flatMap { tree.path(of: $0.id).map(\.id) })
+        if let tree, let found = tree.keywords(containing: text) {
+            shown = Set(found.flatMap { tree.path(of: $0.id).map(\.id) })
         }
         var rows: [KeywordListRow] = []
         func add(inside parentID: Int64?, path: String, depth: Int) {
@@ -136,7 +150,7 @@ final class KeywordListState {
                 let path = depth == 0 ? name : "\(path) > \(name)"
                 let isOpen = openIDs.contains(keyword.id)
                 rows.append(KeywordListRow(
-                    id: .init(keywordID: keyword.id), name: name, path: path, depth: depth,
+                    id: .init(keywordID: keyword.id, generation: generation), name: name, path: path, depth: depth,
                     isOpen: shown != nil || children[keyword.id] == nil ? nil : isOpen
                 ))
                 if shown != nil || isOpen {

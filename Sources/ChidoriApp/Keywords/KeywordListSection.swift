@@ -58,7 +58,11 @@ private struct KeywordListField: View {
                     list.highlighted.map(model.toggleKeyword)
                 }
             },
-            onOptionReturn: { list.highlighted.map(model.filterByKeyword) },
+            onOptionReturn: {
+                if !NSApplication.shared.isKeyHeldDown {
+                    list.highlighted.map(model.filterByKeyword)
+                }
+            },
             onDelete: { false },
             onEscape: {
                 model.leaveKeywordList()
@@ -124,8 +128,10 @@ private struct KeywordMarkButton: View {
         }
         .disabled(marks == nil || !model.canChangePhotos)
         .help("Add \(row.path), or remove it if all have it (Return)")
+        // SwiftUI tells VoiceOver neither the level of a row nor that it is open. The path
+        // stands for the first, and the value says the second.
         .accessibilityLabel(row.path)
-        .accessibilityValue(marks?.text(of: row.keywordID) ?? "")
+        .accessibilityValue(model.keywordList.spokenState(of: row))
     }
 }
 

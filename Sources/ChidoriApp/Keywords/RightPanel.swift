@@ -96,9 +96,9 @@ private struct PanelScrolling: ViewModifier {
                 // The arrow keys can have gone far down from it.
                 scrolling.scrollTo(KeywordListSection.fieldID)
             }
-            .onChange(of: list.highlighted) { _, id in
-                if let id {
-                    scrolling.scrollTo(KeywordListRow.ID(keywordID: id))
+            .onChange(of: list.highlighted) {
+                if let row = list.highlightedRow {
+                    scrolling.scrollTo(row.id)
                 }
             }
     }
