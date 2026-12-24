@@ -9,8 +9,11 @@ final class PretendWindow: NSWindow {
         didSet { isInFront ? becomeKey() : resignKey() }
     }
 
+    /// Whether a sheet over it is the one in front.
+    var isBehindSheet = false
+
     override var isKeyWindow: Bool { isInFront || super.isKeyWindow }
-    override var isMainWindow: Bool { isInFront || super.isMainWindow }
+    override var isMainWindow: Bool { isInFront || isBehindSheet || super.isMainWindow }
 
     // MARK: - Pictures
 

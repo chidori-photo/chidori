@@ -94,6 +94,43 @@ Feature: Select several photos
       Then all of them are selected without being loaded
       And the photos stay where they are
 
+    @ui
+    Scenario Outline: Select All means the photos
+      Given I opened a folder and <place> has the keyboard
+      When I press Command-A or choose Select All in the Edit menu
+      Then all photos of the folder are selected
+      And <place> keeps the keyboard, and nothing scrolls
+      And the same folders are selected in the folder tree
+      When I press Command-D
+      Then no photo is selected
+
+      Examples:
+        | place               |
+        | the folder tree     |
+        | the Keyword List    |
+        | the grid            |
+        | the filmstrip       |
+        | Loupe view          |
+        | nothing             |
+
+    @ui
+    Scenario: Select All while I type
+      Given I'm typing in a text field
+      When I press Command-A or choose Select All in the Edit menu
+      Then the text is selected, and the selected photos stay the same
+
+    @ui
+    Scenario: Select All while a sheet or a question is open
+      Given a sheet or a question is open
+      When I press Command-A or Command-D
+      Then the selected photos and folders stay the same
+
+    @ui
+    Scenario: Select All without photos
+      Given no folder is open, or the open folder shows no photos
+      Then Select All is disabled in the Edit menu
+      And Command-A doesn't select the folders in the folder tree
+
   Rule: The selection stays with its photos
 
     @domain @ui
