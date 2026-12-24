@@ -51,13 +51,7 @@ public struct MediaItem: Hashable, Sendable {
         hasKeywords: Bool = false,
         otherName: String? = nil
     ) throws {
-        guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0 else {
-            throw CatalogError.invalidMediaItem
-        }
-        switch (kind, metadata) {
-        case (.photo, .photo), (.video, .video), (.unsupported, .unsupported):
-            break
-        default:
+        guard id > 0, volumeID > 0, folderID > 0, fileSize >= 0, metadata.kind == kind else {
             throw CatalogError.invalidMediaItem
         }
         if let contentFingerprint, contentFingerprint.fileSize != fileSize {
