@@ -209,10 +209,12 @@ extension WindowTests {
         await waitUntil { library.words == ["Indexing", "Indexing", waits, waits] }
         #expect(library.moving == ["20", "New"])
 
-        // Whichever of the two comes next, the last one is Deep.
         library.release("20/New")
-        library.release("20/Other")
-        await waitUntil { library.words == ["Indexing", "Indexing", "Indexing", "Indexed"] }
+        await library.waitUntilTreeShows(indexed: 2)
+        try #require(library.words == ["Indexing", "Indexing", "Indexing", waits])
+        // New is done with everything inside it before the next folder begins.
+        library.release("20/New/Deep")
+        await waitUntil { library.words == ["Indexing", "Indexed", "Indexed", "Indexing"] }
         // It was never taken away, so it turned all the time.
         #expect(library.cell("20") === above)
         #expect(app.views(NSProgressIndicator.self, in: above).first === spinner)
@@ -221,7 +223,7 @@ extension WindowTests {
         #expect(clip.bounds.origin == position)
         #expect(tree.numberOfRows == rows)
 
-        library.release("20/New/Deep")
+        library.release("20/Other")
         await waitUntil { library.words == Array(repeating: "Indexed", count: 4) }
         #expect(library.moving.isEmpty)
         #expect(model.openFolderMark == .indexed)
