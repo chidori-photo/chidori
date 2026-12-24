@@ -83,6 +83,8 @@ public final class AppModel {
     var folderRows: [LibraryFolderRow] { folderList.rows }
     /// The folder tree shown in the sidebar.
     var folderNodes: [OutlineNodeSnapshot<Int64>] { folderList.nodes }
+    /// The folder whose mark moves because it is being read, and then those above it.
+    var readingFolderIDs: [Int64] = []
     /// The open folder, whose items the grid shows.
     var selectedFolderID: Int64? {
         didSet {

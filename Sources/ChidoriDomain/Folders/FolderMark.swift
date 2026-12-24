@@ -9,12 +9,22 @@ public enum FolderMark: Hashable, Sendable {
         case mayHaveChanged
     }
 
+    /// How much of a folder is indexed that waits for an index job.
+    public enum Coverage: Hashable, Sendable, CaseIterable {
+        case nothing
+        case some
+        /// All of it was indexed before, and is indexed again.
+        case everything
+    }
+
     /// Nothing known inside is indexed.
     case notIndexed
     /// Some of it is indexed.
     case partlyIndexed
     /// At least one folder is being indexed.
     case indexing
+    /// An index job still has to read everything that isn't indexed yet.
+    case waiting(Coverage)
     /// Everything known inside is indexed.
     case indexed
     case needsALook(Reason)
@@ -105,7 +115,7 @@ public struct FolderTreeMarks: Sendable {
 
     /// The mark of one folder. It may have been read later than the tree: then its
     /// own newer state is combined with what the tree knows to be inside it.
-    public func mark(for folder: Folder) -> FolderMark {
+    public func mark(for folder: Folder, isBeingRead: Bool = false) -> FolderMark {
         if folder.isMissing {
             return .needsALook(.missing)
         }

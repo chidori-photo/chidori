@@ -282,6 +282,13 @@ import ChidoriServices
     let shapes = Set((marks + reasons).map(\.outlineMark.shape))
     // All reasons share the triangle.
     #expect(shapes.count == marks.count + 1)
+    // What waits looks like what is known of it, but says so.
+    let waiting = FolderMark.Coverage.allCases.map { FolderMark.waiting($0) }
+    #expect(waiting.map(\.outlineMark.shape)
+        == [FolderMark.notIndexed, .partlyIndexed, .indexed].map(\.outlineMark.shape))
+    #expect(waiting.map(\.text) == [
+        "Waiting to be indexed", "Partly indexed, the rest is waiting", "Indexed, waiting to be indexed again",
+    ])
     #expect(FolderMark.indexing.outlineMark.shape == .progress)
     for mark in marks + reasons {
         #expect(mark.outlineMark.text == mark.text)

@@ -89,6 +89,12 @@ extension AppModel {
         folderContents.map { folderList.marks.mark(for: $0.folder) }
     }
 
+    /// Whether the open folder itself is being read, and not only one inside it.
+    var isReadingOpenFolder: Bool { false }
+
+    /// The marks in the tree that move, by folder.
+    var movingMarks: [Int64: OutlineMark] { [:] }
+
     /// The contents of the open folder, or nil while another one is opening.
     var openContents: OpenFolderContents? {
         folderContents.flatMap { $0.folder.id == selectedFolderID ? $0 : nil }
