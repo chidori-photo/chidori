@@ -1,6 +1,6 @@
 # 0022: Photos in subfolders, in every sort order
 
-- **Status:** Accepted — 2026-12-24. Built. How fast it is was only measured in a spike before that (section 3).
+- **Status:** Accepted — 2026-12-24. Built, and measured in [shuffle.md](../benchmarks/shuffle.md).
 - **Date:** 2026-12-24
 - **Decides:** how photos of several folders are sorted together, where that order comes from, and how it stays up to date. Replaces section 8 of [decision 0019](0019-shuffle-strategies.md#8-subfolders-belong-to-the-shuffle-settings).
 
@@ -40,7 +40,7 @@ It is stored apart from the shuffle settings, which lose their own choice.
 
 ### 3. SQLite sorts, without a new index
 
-Measured on 2026-12-24 in a spike with Python and SQLite, with synthetic photos in 50,000 folders. The numbers come from that spike and not from the app. `just bench-shuffle-sessions` measures the real code. It is still to be run, once the Mac is free, and its results go into `docs/benchmarks/` and replace these.
+Measured on 2026-12-24 in a spike with Python and SQLite, with synthetic photos in 50,000 folders. The numbers led to the decision and come from that spike. The real code is faster: 1.4 to 1.8 seconds for 3,500,000 photos and 39 to 48 ms for 134,400 ([shuffle.md](../benchmarks/shuffle.md)).
 
 | Photos below the open folder | Read and sorted, no new index | With an index over the whole library |
 |---|---:|---:|

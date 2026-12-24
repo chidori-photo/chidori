@@ -92,7 +92,7 @@ Decoding thumbnails while scrolling fast ([#140](https://github.com/chidori-phot
 ## Phase 7: Finish
 
 - [ ] Benchmark from the catalog to the grid with 1,000,000 and 3,500,000 items
-- [ ] Results in `docs/benchmarks/shuffle.md`
+- [x] Results of the sessions in [shuffle.md](../benchmarks/shuffle.md), without the grid
 - [ ] PRODUCT.md, ROADMAP.md, glossary and Swift guide describe what was built
 
 ## Assumptions
