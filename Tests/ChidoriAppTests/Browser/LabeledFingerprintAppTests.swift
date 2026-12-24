@@ -115,3 +115,18 @@ private struct LabelingWindow {
     #expect(model.labelError == nil && model.rescanError == nil)
     #expect(try window.environment.catalogStore.mediaItems(ids: window.ids).allSatisfy { $0.colorLabel == .red })
 }
+
+/// The first read failed, so the photo has no fingerprint when it gets its label back.
+@MainActor
+@Test func aPhotoThatGetsItsLabelBackGetsAFingerprint() async throws {
+    let window = try await LabelingWindow(fails: true)
+    defer { window.close() }
+    window.hasher.gate.open()
+    window.model.selectItem(window.ids[0])
+    await window.model.setSelectedItemLabel(.red)
+    await waitUntil { window.hasher.readNames.count == 1 }
+    await window.environment.indexer.waitForFingerprints()
+    await window.model.setSelectedItemLabel(nil)
+    await window.model.takeBack(.undo).value
+    await waitUntil { window.hasher.readNames == ["1.jpg", "1.jpg"] }
+}

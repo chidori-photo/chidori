@@ -13,6 +13,7 @@ extension AppModel {
         }
         unavailableItemIDs.removeAll()
         labelError = nil
+        undoReport = nil
         sortError = nil
         mediaActionRevision += 1
         mediaActionError = nil
@@ -53,6 +54,7 @@ extension AppModel {
         selectionGeneration += 1
         let generation = selectionGeneration
         labelError = nil
+        undoReport = nil
         sortError = nil
         mediaActionRevision += 1
         mediaActionError = nil
@@ -93,7 +95,8 @@ extension AppModel {
                 }
             } while folderContentsVersion != versionAtStart
                 && folderContents?.folder.id == folderID
-            showFolderContents(contents)
+            // Undo can change photos of this folder while another one is still shown.
+            showFolderContents(withLabelsSetDuringLoad(contents))
             await finishOpening(using: environment)
         } catch {
             guard generation == selectionGeneration else {
@@ -167,7 +170,7 @@ extension AppModel {
         let refresh = pendingRefresh
         // Labels set until now are in the catalog, so this load reads them.
         if runningPageReads == 0 {
-            itemsLabeledDuringLoad.removeAll()
+            labelsSetDuringLoad.removeAll()
             foldersLabeledDuringLoad.removeAll()
         }
         let preferredSelection = selectedFolderID
