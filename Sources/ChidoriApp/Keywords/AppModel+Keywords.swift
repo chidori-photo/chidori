@@ -69,6 +69,13 @@ enum KeywordText {
         names.count == 1 ? "“\(names[0])”" : "\(names.count.formatted()) keywords"
     }
 
+    // Keys are written in words, because VoiceOver doesn't read the symbols well.
+    static let chooseFieldName = "Keyword for Shift-K"
+    static let chooseHelp = "Shift-K gives this keyword to the selected photos, or takes it away if all have it. Escape cancels."
+    static let chooseOne = "Choose a single keyword."
+
+    static func chosen(_ option: KeywordOption) -> String { "Shift-K adds or removes \(spoken(option))" }
+
     static func question(_ typed: String) -> String {
         "“\(typed)” exists in several places. Pick one."
     }
@@ -195,6 +202,11 @@ extension AppModel {
 
     /// Gives the keyboard to the field for adding keywords, and shows it if it is hidden.
     func goToKeywordField() {
+        keywordEntry.stopChoosing()
+        showKeywordField()
+    }
+
+    func showKeywordField() {
         if !showsRightPanel {
             toggleRightPanel()
         }

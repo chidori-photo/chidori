@@ -242,6 +242,14 @@ public final class AppModel {
     /// until the next change. Selecting a photo doesn't end it, because the photos would
     /// move while the user clicks on one.
     var keywordNotice: String?
+    /// The keyword that ⇧K adds or removes. A new one is created when it is added first.
+    var chosenKeywordSetting: ChosenKeyword? {
+        didSet {
+            // Until a new one exists, there is nothing to find it by after quitting.
+            loupeDefaults?.set(chosenKeywordSetting?.id, forKey: Self.chosenKeywordKey)
+        }
+    }
+    private static let chosenKeywordKey = "chosenKeyword"
     /// Those that the user sees since adding one. The numbers stay in their place until
     /// other photos are selected.
     var heldRecentKeywords: HeldRecentKeywords?
@@ -453,6 +461,8 @@ public final class AppModel {
         self.showsRightPanel = loupeDefaults?.bool(forKey: Self.showsRightPanelKey) ?? false
         self.expandsKeywording = loupeDefaults?.object(forKey: Self.expandsKeywordingKey) as? Bool ?? true
         self.recentKeywordIDs = loupeDefaults?.array(forKey: Self.recentKeywordsKey) as? [Int64] ?? []
+        self.chosenKeywordSetting = (loupeDefaults?.object(forKey: Self.chosenKeywordKey) as? Int64)
+            .map { ChosenKeyword(.existing($0)) }
         let resolvedBrowserStateStore = browserStateStore ?? BrowserStateStore.ephemeral()
         self.browserStateStore = resolvedBrowserStateStore
         self.browserStateWriter = BrowserStateWriter(store: resolvedBrowserStateStore)

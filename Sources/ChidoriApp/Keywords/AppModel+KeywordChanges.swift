@@ -23,6 +23,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
     case selectionChanged
     /// With a filter, one change locks the next (`canChangePhotos`).
     case stillChanging
+    /// ⇧K was pressed, but no keyword is chosen for it.
+    case noChosenKeyword
     case failed
     /// These texts weren't added and these keywords not removed, the last one for this
     /// reason. A text is named even if it is in the field again, because the next letter
@@ -51,6 +53,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
             "The selection changed before you confirmed. Check it and try again."
         case .stillChanging:
             "chidori was still looking for the photos that fit the filter. Try again."
+        case .noChosenKeyword:
+            "No keyword is chosen for Shift-K. Choose one with Option-Shift-Command-K."
         case .failed:
             "The catalog couldn't be read or changed. Try again."
         case .notChanged(let added, let removed, let reason):
@@ -141,7 +145,7 @@ extension AppModel {
         if let highlighted = keywordEntry.highlightedKeyword, highlighted.itemIDs != itemsForKeywords {
             keywordEntry.highlightedKeyword = nil
         }
-        if let questions = keywordEntry.questions, questions.photos.itemIDs != itemsForKeywords {
+        if let questions = keywordEntry.questions, let photos = questions.photos, photos.itemIDs != itemsForKeywords {
             keywordEntry.questions = nil
             keywordEntry.highlighted = nil
             sayNotChanged(added: questions.text.text, .notPicked(questions.names))
@@ -180,7 +184,9 @@ extension AppModel {
         if let question = keywordQuestions?.current {
             option.map { pickKeyword($0, for: question.id) }
         } else if let entry = highlightedKeyword {
-            if entry.count < itemsForKeywords.count {
+            if keywordEntry.isChoosing {
+                chooseKeyword([.existing(entry.id)])
+            } else if entry.count < itemsForKeywords.count {
                 changeSelectedKeyword(.add([.existing(entry.id)]))
             }
         } else {
@@ -190,7 +196,7 @@ extension AppModel {
 
     /// Answers one of the questions, and adds the keywords once all are answered.
     func pickKeyword(_ option: KeywordOption, for questionID: Int) {
-        guard var questions = keywordQuestions, canChangePhotos else {
+        guard var questions = keywordQuestions, questions.photos == nil || canChangePhotos else {
             return
         }
         questions.pick(option, for: questionID)
@@ -198,6 +204,11 @@ extension AppModel {
         keywordEntry.highlighted = nil
         if let choices = questions.choices {
             let (photos, text) = (questions.photos, questions.text)
+            guard let photos else {
+                keywordEntry.questions = nil
+                chooseKeyword(choices)
+                return
+            }
             keywordEntry.empty()
             afterEarlierChanges { await $0.confirmOrChange(.add(choices), of: photos, text: text) }
         } else if let next = questions.current {
@@ -205,8 +216,8 @@ extension AppModel {
         }
     }
 
-    /// Adds what is in the field to the photos that are selected now, and empties it, so
-    /// that the user can type on at once.
+    /// Adds what is in the field to the photos that are selected now, or chooses it for ⇧K,
+    /// and empties the field, so that the user can type on at once.
     ///
     /// - Parameter option: Stands for the last part of the text, if the user chose it.
     ///   Until the text changes, it also does the next time.
@@ -222,14 +233,15 @@ extension AppModel {
             announceKeywords(keywordEntry.problem)
             return
         }
-        guard canChangePhotos else {
+        guard keywordEntry.isChoosing || canChangePhotos else {
             // The selected photo may be about to disappear, and the user may mean the next
             // one. The text stays, but what is typed next replaces it.
             sayNotChanged(added: keywordEntry.text, .stillChanging)
             keywordField.selectText()
             return
         }
-        guard let photos = takePhotosToKeyword() else {
+        let photos = keywordEntry.isChoosing ? nil : takePhotosToKeyword()
+        guard photos != nil || keywordEntry.isChoosing else {
             return
         }
         if let option {
@@ -244,7 +256,7 @@ extension AppModel {
 
     /// The photos that the user means now, or nil after saying why there are none, or that
     /// one change still locks the next. A key has no other sign that it did nothing.
-    private func takePhotosToKeyword() -> PhotosToKeyword? {
+    func takePhotosToKeyword() -> PhotosToKeyword? {
         guard canChangePhotos else {
             setKeywordError(.stillChanging)
             return nil
@@ -270,7 +282,7 @@ extension AppModel {
     }
 
     private func findAndAdd(
-        _ typed: String, _ option: KeywordOption?, to photos: PhotosToKeyword, text: KeywordEntry.Typed
+        _ typed: String, _ option: KeywordOption?, to photos: PhotosToKeyword?, text: KeywordEntry.Typed
     ) async {
         guard let keywords = environment?.photoKeywords else {
             return
@@ -279,16 +291,26 @@ extension AppModel {
             (tree: try keywords.all(), matches: try keywords.matches(typed: typed))
         }.value
         guard let found else {
-            failToAdd(text, to: photos, .failed)
+            if let photos {
+                failToAdd(text, to: photos, .failed)
+            } else {
+                _ = keywordEntry.putBack(text, isForChoosing: true)
+                setKeywordError(.failed)
+            }
             return
         }
         keywordTree = found.tree
         let matches = found.matches + (option.map { [.one($0.choice)] } ?? [])
         if let questions = KeywordQuestions(matches, text: text, photos: photos, tree: found.tree) {
-            noteThatNothingChanged()
-            guard photos.itemIDs == itemsForKeywords, let first = questions.current,
-                  keywordEntry.putBack(text) else {
-                sayNotChanged(added: text.text, .notPicked(questions.names))
+            if photos != nil {
+                noteThatNothingChanged()
+            }
+            guard keywordEntry.isChoosing == (photos == nil),
+                  photos.map({ $0.itemIDs == itemsForKeywords }) ?? true, let first = questions.current,
+                  keywordEntry.putBack(text, isForChoosing: photos == nil) else {
+                if photos != nil {
+                    sayNotChanged(added: text.text, .notPicked(questions.names))
+                }
                 return
             }
             keywordEntry.questions = questions
@@ -296,7 +318,11 @@ extension AppModel {
             return
         }
         let choices = matches.compactMap { if case .one(let choice) = $0 { choice } else { nil } }
-        await confirmOrChange(.add(choices), of: photos, text: text)
+        if let photos {
+            await confirmOrChange(.add(choices), of: photos, text: text)
+        } else {
+            chooseKeyword(choices, text: text)
+        }
     }
 
     // MARK: - The keywords of the selection
@@ -336,7 +362,7 @@ extension AppModel {
     ///
     /// - Returns: Whether a keyword was chosen to be removed.
     func removeHighlightedKeyword() -> Bool {
-        guard let entry = highlightedKeyword else {
+        guard let entry = highlightedKeyword, !keywordEntry.isChoosing else {
             return false
         }
         guard canChangePhotos else {
@@ -353,7 +379,7 @@ extension AppModel {
     // MARK: - Changing
 
     /// Changes the keywords, but asks first if that reaches many photos, as for a label.
-    private func confirmOrChange(_ edit: KeywordEdit, of photos: PhotosToKeyword, text: KeywordEntry.Typed = .init()) async {
+    func confirmOrChange(_ edit: KeywordEdit, of photos: PhotosToKeyword, text: KeywordEntry.Typed = .init()) async {
         let names = keywordNames(of: edit)
         let change = KeywordsToConfirm(edit: edit, names: names, photos: photos, text: text)
         if asksBeforeChanging(photos.count, hasUnseen: photos.hasUnseen) {
@@ -389,9 +415,7 @@ extension AppModel {
             failToMake(confirmed, .stillChanging)
             return
         }
-        if keywordEntry.text == confirmed.text.text {
-            keywordEntry.empty()
-        }
+        keywordEntry.remove(confirmed.text)
         afterEarlierChanges { await $0.make(confirmed) }
     }
 
@@ -409,6 +433,11 @@ extension AppModel {
         }
         if case .add(let choices) = confirmed.edit {
             noteUse(of: choices)
+            if let chosen = chosenKeywordSetting, choices.contains(chosen.choice),
+               let id = keywordTree?.id(of: chosen.choice) {
+                // It exists now, and keeps its ID if it is renamed.
+                chosenKeywordSetting?.id = id
+            }
         }
         let text = KeywordText.changed(confirmed.names, change: change, of: confirmed.photos.count)
         announceKeywords(text)
@@ -471,7 +500,7 @@ extension AppModel {
     }
 
     /// Pressing ⌘Z right after this meant it, and not the change before.
-    private func noteThatNothingChanged() { failedChangeCount += 1 }
+    func noteThatNothingChanged() { failedChangeCount += 1 }
 
     /// Puts a text back into the field if it can, and says why it wasn't added.
     private func failToAdd(_ text: KeywordEntry.Typed, to photos: PhotosToKeyword, _ error: KeywordActionError) {
@@ -497,7 +526,7 @@ extension AppModel {
 
     /// Several changes can fail after each other, and there is only one message. So it
     /// still names what failed before, until the user makes the next change.
-    private func sayNotChanged(added: String? = nil, removed: String? = nil, _ error: KeywordActionError) {
+    func sayNotChanged(added: String? = nil, removed: String? = nil, _ error: KeywordActionError) {
         var (allAdded, allRemoved): ([String], [String]) = ([], [])
         if case .notChanged(let added, let removed, _) = keywordError {
             (allAdded, allRemoved) = (added, removed)
@@ -525,13 +554,13 @@ extension AppModel {
         return choices.compactMap { KeywordOption($0, in: keywordTree).names.last }
     }
 
-    private func setKeywordError(_ error: KeywordActionError) {
+    func setKeywordError(_ error: KeywordActionError) {
         keywordError = error
         keywordNotice = nil
         announceKeywords(error.userMessage)
     }
 
-    private func announceKeywords(_ text: String?) {
+    func announceKeywords(_ text: String?) {
         if let text {
             keywordAnnouncement = KeywordAnnouncement(
                 number: (keywordAnnouncement?.number ?? 0) + 1, text: text

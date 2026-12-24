@@ -76,12 +76,13 @@ struct KeywordQuestions: Sendable {
     }
 
     let text: KeywordEntry.Typed
-    let photos: PhotosToKeyword
+    /// Nil while a keyword is chosen for ⇧K, which isn't about photos.
+    let photos: PhotosToKeyword?
     private let matches: [KeywordTree.Match]
     private(set) var questions: [Question]
 
     /// Nil if every part means one keyword.
-    init?(_ matches: [KeywordTree.Match], text: KeywordEntry.Typed, photos: PhotosToKeyword, tree: KeywordTree) {
+    init?(_ matches: [KeywordTree.Match], text: KeywordEntry.Typed, photos: PhotosToKeyword?, tree: KeywordTree) {
         self.text = text
         self.photos = photos
         self.matches = matches
@@ -162,6 +163,33 @@ struct KeywordEntry: Sendable {
     /// Why the text can't be added.
     var problem: String?
     var questions: KeywordQuestions?
+    /// Whether the field is for choosing the keyword of ⇧K instead of adding some.
+    private(set) var isChoosing = false
+    /// What was in the field before.
+    private var textBefore = ""
+    private var takenBefore: KeywordOption?
+
+    mutating func startChoosing() {
+        guard !isChoosing else {
+            return
+        }
+        let (typed, chosen) = (text, taken)
+        self = KeywordEntry()
+        isChoosing = true
+        textBefore = typed
+        takenBefore = chosen
+    }
+
+    mutating func stopChoosing() {
+        guard isChoosing else {
+            return
+        }
+        let (typed, chosen) = (textBefore, takenBefore)
+        self = KeywordEntry()
+        text = typed
+        taken = chosen
+        showsSuggestions = false
+    }
 
     /// Puts the whole name of an option in place of the last part of the text, so that the
     /// text says what Return adds.
@@ -177,10 +205,29 @@ struct KeywordEntry: Sendable {
         return Typed(text: text, taken: taken)
     }
 
-    /// Puts a text back, unless there is another one by now.
+    /// Takes a text out again that was put back.
+    mutating func remove(_ typed: Typed) {
+        if isChoosing {
+            if textBefore == typed.text {
+                (textBefore, takenBefore) = ("", nil)
+            }
+        } else if text == typed.text {
+            text = ""
+        }
+    }
+
+    /// Puts a text back, unless there is another one by now. While the field is used to
+    /// choose a keyword, the text of what is added waits until that is over.
     ///
-    /// - Returns: Whether it is in the field.
-    mutating func putBack(_ typed: Typed) -> Bool {
+    /// - Returns: Whether it is there.
+    mutating func putBack(_ typed: Typed, isForChoosing: Bool = false) -> Bool {
+        guard isForChoosing == isChoosing else {
+            guard isChoosing, textBefore.isEmpty || textBefore == typed.text else {
+                return false
+            }
+            (textBefore, takenBefore) = (typed.text, typed.taken)
+            return true
+        }
         guard text.isEmpty || text == typed.text else {
             return false
         }

@@ -105,8 +105,10 @@ extension AppModel {
 }
 
 extension HostedApp {
-    var keywordField: NSTextField? {
-        views(NSTextField.self).first { $0.accessibilityLabel() == "Add Keywords" }
+    var keywordField: NSTextField? { keywordFieldNamed("Add Keywords") }
+
+    func keywordFieldNamed(_ name: String) -> NSTextField? {
+        views(NSTextField.self).first { $0.accessibilityLabel() == name }
     }
 
     var isInKeywordField: Bool {
@@ -115,14 +117,15 @@ extension HostedApp {
 
     /// Presses a key as macOS handles it: the menus first, then what has the keyboard.
     func pressAnywhere(
-        _ characters: String, _ modifiers: NSEvent.ModifierFlags = [], in window: NSWindow? = nil
+        _ characters: String, _ modifiers: NSEvent.ModifierFlags = [], in window: NSWindow? = nil,
+        isRepeat: Bool = false
     ) throws {
         let window = window ?? self.window
         let event = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: characters,
             // A real event says "K" here, but macOS compares its key too, which this one lacks.
-            charactersIgnoringModifiers: characters.lowercased(), isARepeat: false, keyCode: 0))
+            charactersIgnoringModifiers: characters.lowercased(), isARepeat: isRepeat, keyCode: 0))
         NSApplication.shared.setValue(event, forKey: "currentEvent")
         defer { NSApplication.shared.setValue(nil, forKey: "currentEvent") }
         for menu in [

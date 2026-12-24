@@ -66,10 +66,6 @@ struct KeywordTextField: NSViewRepresentable {
         let field = Field()
         field.focus = focus
         field.delegate = context.coordinator
-        field.placeholderString = label
-        field.setAccessibilityLabel(label)
-        field.toolTip = help
-        field.setAccessibilityHelp(help)
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         // Otherwise a long text would make the panel wider.
@@ -80,6 +76,12 @@ struct KeywordTextField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.view = self
+        if field.placeholderString != label {
+            field.placeholderString = label
+            field.setAccessibilityLabel(label)
+            field.toolTip = help
+            field.setAccessibilityHelp(help)
+        }
         if field.stringValue != text {
             field.stringValue = text
         }

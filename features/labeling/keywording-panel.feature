@@ -274,6 +274,53 @@ Feature: The Keywording panel
       When I press Option-1
       Then its character is in the text, and no photo gets a keyword
 
+  Rule: One chosen keyword has a key of its own
+
+    @ui
+    Scenario: Giving one keyword to many photos in turn
+      Given I pressed Option-Shift-Command-K, typed "rome" and pressed Return
+      Then the panel shows Rome as the keyword for Shift-K, and no photo has changed
+      And the keyboard is back with the photos
+      When I press Shift-K
+      Then all of the selected photos have Rome
+      When I press Shift-K again
+      Then none of them has it
+      And it is still chosen when I open chidori again
+
+    @ui
+    Scenario: Choosing a keyword that doesn't exist yet
+      When I choose "Boats" for Shift-K
+      Then I read that it would be new
+      When I press Shift-K
+      Then it exists, and the selected photos have it
+      When I undo that
+      Then it is gone, but still chosen, and Shift-K creates it again
+
+    @ui
+    Scenario: No keyword is chosen
+      When I press Shift-K
+      Then I read how to choose one
+
+    @ui
+    Scenario: Shift-K while I filter by its keyword
+      Given I filter by photos with Rome, and Rome is chosen for Shift-K
+      When I press Shift-K
+      Then the selected photo disappears, and the next one is selected
+      But if I press it twice too fast, the second one does nothing, and I read why
+      When I undo it
+      Then the photo is there again
+
+    @ui
+    Scenario: Shift-K fails
+      Given I added a keyword, and the catalog can't be read at the moment
+      When I press Shift-K and then Command-Z
+      Then I read that it failed, and the keyword from before stays
+
+    @ui
+    Scenario: Shift-K belongs to the text while I type
+      When I press Shift-K in the field for adding keywords
+      Then the letter is in the text, and no photo changes
+
   Rule: A keyword only goes to the photos that I selected, as they were then
 
     @ui

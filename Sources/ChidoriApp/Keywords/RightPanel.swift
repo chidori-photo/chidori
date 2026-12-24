@@ -39,6 +39,8 @@ struct RightPanel: View {
                     KeywordingRows(model: model)
                     RecentKeywordRows(model: model)
                         .lineLimit(nil)
+                    ChosenKeywordRow(model: model)
+                        .lineLimit(nil)
                 }
             }
             .onChange(of: model.keywordFieldRequest) {
