@@ -551,8 +551,10 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
     let browser = try await ShuffledBrowser(settings: balanced)
     defer { browser.remove() }
     let before = browser.shown
-    let gone = before[2]
-    browser.model.selectItem(before[4])
+    // Not one of Day, whose new listing below would bring it back.
+    let gone = try #require(browser.ids(in: browser.trip).first)
+    let selected = try #require(before.first { $0 != gone })
+    browser.model.selectItem(selected)
     try browser.move(gone, to: browser.other)
     // The new photo is in a subfolder.
     browser.fileSystem.setListing(
@@ -562,7 +564,7 @@ func photosFollowAtTheEndWhileIndexingAndAreBalancedAfterwards(isPaused: Bool) a
 
     let new = try #require(browser.ids(in: browser.day).max())
     #expect(browser.shown == before.filter { $0 != gone } + [new])
-    #expect(browser.model.selectedItemID == before[4])
+    #expect(browser.model.selectedItemID == selected)
 }
 
 @MainActor

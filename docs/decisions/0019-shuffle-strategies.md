@@ -74,11 +74,13 @@ It isn't offered for uniform shuffle, because the result would no longer be unif
 
 ### 5. Reproducibility
 
-- The same item IDs, groups, configuration, seed and **algorithm version** give the same order. The order in which the catalog returns items or groups doesn't matter: items are sorted by ID and groups by their key first.
+- The same folder, item IDs, groups, configuration, seed and **algorithm version** give the same order. The order in which the catalog returns items or groups doesn't matter: items are sorted by ID and groups by their key first.
 - Randomness comes from the existing `SplitMix64`. Numbers in a range are drawn without modulo bias. Neither Swift's `Hasher` nor the order of a `Set` or `Dictionary` is used.
-- This holds across launches on one Mac. For a weighted strength between 0 and 1, `pow` may round differently in another version of macOS. After the catalog is rebuilt, items have new IDs, so the order changes.
+- This holds across launches on one Mac. For a weighted strength between 0 and 1, `pow` may round differently in another version of macOS. After the catalog is rebuilt, folders and items have new IDs, so the order changes.
 - A change that alters any result raises the algorithm version. Only the current version is implemented; an order saved with an older one is made anew with the same seed.
-- With other items, the same seed gives another order. Items added to an open view are shuffled with numbers made from the seed and all their IDs, so each batch has its own pattern.
+- **Each folder is shuffled with a seed of its own,** made from the app's seed (section 6) and the ID of the open folder. A shuffle draws its random numbers from the seed alone, and they decide which place gets which photo by ID. So with the app's seed itself, all folders with equally many photos would be mixed in the same way: the photo with the third lowest ID, usually the third by name, would have the same place in each. The seed is made in `OrderingSession` for everything it shuffles: the first order, balancing again, items that arrive and missing ones. The strategies don't know about it. The app only ever shows and saves its own seed.
+- Whether subfolders are included makes no difference to the folder's seed.
+- Items added to an open view are shuffled with numbers made from the folder's seed and all their IDs, so each batch has its own pattern.
 
 ### 6. Ordering sessions
 
@@ -105,7 +107,7 @@ A view that includes subfolders is balanced when the whole job ends. The job fin
 - The whole order is computed once, off the main thread, and paging reads from it. A newer request cancels an older one, whose result is dropped. It waits until the older one has stopped, so only one order at a time needs memory.
 - If a new request cancels a refresh and is then canceled itself, the refresh is made up for.
 - **The session lives in an actor of the services** (`OrderingSessions`), not in the app model. Which request counts and what waits for what are rules of this decision, and there they can be tested without a window. The app model only shows the newest result. Results have a number that goes up, because two of them may reach the main thread in the wrong order.
-- **One seed for the whole app.** Decided by the maintainer on 2026-12-24 ([#413](https://github.com/chidori-photo/chidori/issues/413)); before, each folder had its own. So one reshuffle changes the order of all folders: the open one at once, the others the next time they are opened. Folders still have different orders, because an order also follows from its photos.
+- **One seed for the whole app.** Decided by the maintainer on 2026-12-24 ([#413](https://github.com/chidori-photo/chidori/issues/413)); before, each folder had its own. So one reshuffle changes the order of all folders: the open one at once, the others the next time they are opened. Folders are still mixed in different ways, even with equally many photos, because each is shuffled with a seed made from the app's and its ID (section 5).
   - It is kept in the app's settings next to the shuffle settings, with a key of its own. It isn't in the catalog, and not part of a preset.
   - If none is saved, or it can't be read, a random one is made once and saved. So the first launch with this version gives every shuffled folder another order once.
   - The column `folders.shuffle_seed` isn't used anymore. The next catalog change that is needed anyway drops it, because it isn't worth a change of its own.
@@ -135,7 +137,7 @@ A preset saves this choice too, because balancing folders only makes sense with 
 
 - **A date or label changed while a view is open** doesn't move the item until the view is opened again.
 - **Reopening a folder that gained photos** changes the whole order, where stored keys only inserted the new ones.
-- **A renamed folder counts as a new one,** so a shuffle that balances folders can give another order, although the seed is the same.
+- **A renamed folder counts as a new one,** so its order changes, although the seed is the same.
 - **One folder can't be reshuffled on its own.** To get the orders of all folders back after a reshuffle, enter the seed from before, if you noted it.
 - **Catalog backups don't have the seed.** With another seed, a restored catalog shows its photos in other orders.
 - **Balancing is only as good as the metadata.** A camera with a wrong clock makes a wrong year.

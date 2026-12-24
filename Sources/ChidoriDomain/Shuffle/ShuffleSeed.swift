@@ -1,6 +1,9 @@
 /// The number a shuffle starts from. The same photos, configuration and seed
-/// always give the same order; another seed gives another one. The app has one seed for
-/// all folders. Their orders still differ, because their photos do.
+/// always give the same order; another seed gives another one.
+///
+/// The app has one seed for all folders, which the user sees, enters and keeps. Each folder
+/// is shuffled with a seed made from it, `derived(forFolder:)`. With the app's own,
+/// folders with equally many photos would all be mixed in the same way.
 ///
 /// `RawRepresentable` with `Codable` saves it as the plain number.
 public struct ShuffleSeed: RawRepresentable, Hashable, Codable, Sendable {
@@ -19,6 +22,15 @@ public struct ShuffleSeed: RawRepresentable, Hashable, Codable, Sendable {
         case groupChoice = 2
         /// Shuffling the missing items at the end of an order.
         case missingItems = 3
+        /// Making the seed of a folder from the app's.
+        case folder = 4
+    }
+
+    /// The seed that a folder is shuffled with, if this is the app's. It only depends on
+    /// the two, so the folder has the same order after a restart. Even neighboring IDs give
+    /// unrelated seeds.
+    func derived(forFolder folderID: Int64) -> ShuffleSeed {
+        ShuffleSeed(rawValue: generator(for: .folder, itemIDs: [folderID]).firstNumber)
     }
 
     /// The random numbers for the order itself.
@@ -29,8 +41,8 @@ public struct ShuffleSeed: RawRepresentable, Hashable, Codable, Sendable {
     /// Random numbers for another purpose.
     ///
     /// - Parameter itemIDs: Tells apart the times that a purpose needs numbers of
-    ///   its own. Their order matters. A purpose that comes up only once uses 0,
-    ///   which is no item's ID.
+    ///   its own, by items or by another ID. Their order matters. A purpose that comes up
+    ///   only once uses 0, which is no item's ID.
     func generator(for purpose: Purpose, itemIDs: [Int64] = [0]) -> SplitMix64 {
         // Each step scrambles the seed together with one more value.
         var scrambled = SplitMix64(seed: rawValue).firstNumber
