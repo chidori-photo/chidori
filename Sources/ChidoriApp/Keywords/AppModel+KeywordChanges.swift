@@ -239,10 +239,11 @@ extension AppModel {
         }
     }
 
-    /// The photos that the user means now, or nil after saying why there are none. Says
-    /// nothing while one change locks the next, as for a color label.
+    /// The photos that the user means now, or nil after saying why there are none, or that
+    /// one change still locks the next. A key has no other sign that it did nothing.
     private func takePhotosToKeyword() -> PhotosToKeyword? {
         guard canChangePhotos else {
+            setKeywordError(.stillChanging)
             return nil
         }
         // About something the user did before. Not when a change succeeds, because that can
@@ -328,7 +329,12 @@ extension AppModel {
     ///
     /// - Returns: Whether a keyword was chosen to be removed.
     func removeHighlightedKeyword() -> Bool {
-        guard let entry = highlightedKeyword, canChangePhotos else {
+        guard let entry = highlightedKeyword else {
+            return false
+        }
+        guard canChangePhotos else {
+            // It stays chosen, so that Delete can be pressed again.
+            setKeywordError(.stillChanging)
             return false
         }
         // Another press shouldn't remove the next one as well.

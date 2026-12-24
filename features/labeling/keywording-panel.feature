@@ -237,7 +237,7 @@ Feature: The Keywording panel
       Given I filter by photos with Rome, and one of them is selected
       When I remove Rome from it
       Then the photo disappears, and the next one is selected
-      And pressing the key again before that removes nothing
+      And pressing the key again before that removes nothing, and I read why
       When I undo it
       Then the photo is there again
 

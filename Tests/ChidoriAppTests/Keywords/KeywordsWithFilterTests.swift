@@ -104,13 +104,14 @@ func aPhotoThatLosesTheKeywordOfTheFilterMakesRoomForTheNextOne(with: String) as
     // Once more, too fast.
     try await remove()
     #expect(model.runningChangeCount == 1, "it isn't even queued")
+    // The panel has read by now that Rome is gone, so Delete has nothing to remove.
+    #expect(model.keywordError == (with == "button" ? .stillChanging : nil))
     let last = model.newestChange
     gate.open()
     await last?.value
     #expect(browser.shown == Array(photos.dropFirst()))
     #expect(model.selection == MediaSelection(photos[1]))
     #expect(try photos.map { try model.savedKeywords(ofItem: $0) } == [[], ["Rome"], ["Rome"]])
-    #expect(model.keywordError == nil)
 
     await model.takeBack(.undo).value
     #expect(browser.shown == photos)
@@ -121,6 +122,7 @@ func aPhotoThatLosesTheKeywordOfTheFilterMakesRoomForTheNextOne(with: String) as
     await model.newestChange?.value
     #expect(browser.shown == [photos[0], photos[2]])
     #expect(model.selection == MediaSelection(photos[2]))
+    #expect(model.keywordError == nil, "the next change ends the message")
 }
 
 /// Delete does nothing then, and I can press it again.
@@ -138,6 +140,7 @@ func aPhotoThatLosesTheKeywordOfTheFilterMakesRoomForTheNextOne(with: String) as
     defer { gate.open() }
     let running = model.afterEarlierChanges { _ in await Task.detached { gate.blockUntilOpen() }.value }
     #expect(!model.removeHighlightedKeyword())
+    #expect(model.keywordError == .stillChanging)
     gate.open()
     await running.value
     #expect(try model.savedKeywords(ofItem: photos[0]) == ["Boats", "Rome"])
