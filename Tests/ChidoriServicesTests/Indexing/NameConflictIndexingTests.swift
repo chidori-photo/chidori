@@ -301,7 +301,7 @@ struct NameConflictIndexingTests {
             ),
         ])
         let old = try #require(try catalog.database.mediaItems(inFolder: catalog.folder.id).first)
-        let fileSystem = RescanFileSystem()
+        let fileSystem = TestFileSystem()
         let indexer = makeRescanIndexer(
             catalog: catalog,
             fileSystem: fileSystem,
