@@ -167,6 +167,12 @@ func itemsToMatchAreCountedByFingerprint(kind: CatalogKind) throws {
     #expect(try test.catalog.countsOfItemsToMatch([]).isEmpty)
 }
 
+@Test(arguments: CatalogKind.allCases)
+func itemsToMatchAreCountedBySize(kind: CatalogKind) throws {
+    let catalog = try ItemsToMatch(kind).test.catalog
+    #expect(try [500, 600, 650, 700].map { try catalog.countOfItemsToMatch(fileSize: $0) } == [3, 0, 0, 1])
+}
+
 // MARK: - A file that another one replaced
 
 /// Whatever the new file is, unless its fingerprint says that it is the same photo.

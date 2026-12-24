@@ -80,6 +80,8 @@ public protocol CatalogStore: Sendable {
     /// Returns how many items to match have each of the fingerprints. Those that none
     /// has are left out.
     func countsOfItemsToMatch(_ fingerprints: [ContentFingerprint]) throws -> [ContentFingerprint: Int]
+    /// Returns how many items to match have a file size.
+    func countOfItemsToMatch(fileSize: Int64) throws -> Int
     /// Returns the IDs of the items with a label or keywords directly in these folders
     /// that aren't missing and have no fingerprint. Until they have one, their labels
     /// and keywords can't follow a move.
@@ -172,6 +174,8 @@ public extension CatalogStore {
             .filter { wanted.contains($0.key) }
             .mapValues(\.count)
     }
+
+    func countOfItemsToMatch(fileSize: Int64) throws -> Int { 0 }
 
     private func itemsToMatch() throws -> [MediaItem] {
         try folders()

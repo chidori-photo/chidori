@@ -35,6 +35,7 @@ import ChidoriServices
     #expect(try catalog.mediaItems(fileSize: size, afterID: 0, limit: 10) == [item])
     let fingerprint = try #require(item.contentFingerprint)
     #expect(try catalog.countsOfItemsToMatch([fingerprint]) == [fingerprint: 1])
+    #expect(try catalog.countOfItemsToMatch(fileSize: size) == 1)
 
     try catalog.dbQueue.writeWithoutTransaction { $0.trace(nil) }
     let sql = queries.withLock { $0 }
@@ -46,7 +47,19 @@ import ChidoriServices
         "\(toMatch)=? AND (quick_hash,rowid)>(?,?))",
         "SEARCH media_items USING INDEX idx_media_items_file_size (file_size=? AND rowid>?)",
         "\(toMatch)=? AND quick_hash=?)",
+        "\(toMatch)=? AND quick_hash>?)",
     ])
     // Sorting would read all of them first, however few are wanted.
     #expect(!plans.joined().contains { $0.contains("SCAN media_items") || $0.contains("TEMP B-TREE") })
+}
+
+/// After a first index nearly every photo is provisional. An index of all of them would be
+/// written with every new photo, and nothing reads it.
+@Test func onlyTheNewPhotosToMatchHaveAnIndex() throws {
+    let indexes = try makeDatabase().read { db in
+        try String.fetchAll(db, sql: """
+            SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE '%is_provisional%'
+            """)
+    }
+    #expect(indexes == ["idx_media_items_to_match"])
 }

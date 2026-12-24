@@ -680,6 +680,10 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     func countsOfItemsToMatch(_ fingerprints: [ContentFingerprint]) throws -> [ContentFingerprint: Int] {
         try base.countsOfItemsToMatch(fingerprints)
     }
+
+    func countOfItemsToMatch(fileSize: Int64) throws -> Int {
+        try base.countOfItemsToMatch(fileSize: fileSize)
+    }
 }
 
 struct TestCatalog {

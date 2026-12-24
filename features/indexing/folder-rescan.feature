@@ -316,6 +316,7 @@ Feature: Folder rescan for external changes
     When I give the new item there a keyword while new photos are compared
     Then it is compared the next time
     And the photo has its label and the keyword
+    And until then no missing photo with the same content takes its place
 
   @services
   Scenario: Quitting while copies are compared
