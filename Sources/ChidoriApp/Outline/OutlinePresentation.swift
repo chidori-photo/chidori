@@ -204,8 +204,6 @@ final class OutlineRowCellView: NSTableCellView {
         // The secondary color would be too pale for small text on the sidebar's gray.
         detailField.textColor = .labelColor
         detailField.alignment = .right
-        // The row's own label says it in full, "Red label" instead of "Red".
-        detailField.setAccessibilityElement(false)
         detailField.maximumNumberOfLines = 1
         detailField.setContentCompressionResistancePriority(.required, for: .horizontal)
         detailField.setContentHuggingPriority(.required, for: .horizontal)
@@ -213,13 +211,15 @@ final class OutlineRowCellView: NSTableCellView {
         dotView.translatesAutoresizingMaskIntoConstraints = false
         dotView.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
         dotView.imageScaling = .scaleProportionallyUpOrDown
-        // The row's own label names the color.
-        dotView.setAccessibilityElement(false)
 
         markView.translatesAutoresizingMaskIntoConstraints = false
         markView.symbolConfiguration = .init(textStyle: .body, scale: .small)
-        // The row's own label says what the mark means.
-        markView.setAccessibilityElement(false)
+
+        // The row's own label says all of it in words, "Red label" instead of "Red".
+        // VoiceOver doesn't read these views but the cell inside each.
+        for part in [markView, titleField, dotView, detailField] {
+            part.cell?.setAccessibilityElement(false)
+        }
 
         addSubview(markView)
         addSubview(titleField)
