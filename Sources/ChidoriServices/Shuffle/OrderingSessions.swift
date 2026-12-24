@@ -14,10 +14,12 @@ public enum SeedChoice: Hashable, Sendable {
 /// Why an ordering session is refreshed, which decides how much is compared.
 public enum OrderingRefresh: Hashable, Sendable {
     /// Photos are being indexed. Only finds items added since the last refresh,
-    /// and is quick enough to run several times per second.
+    /// and is quick enough to run several times per second. A sorted order takes them
+    /// in only now and then, because it has to be read as a whole for that.
     case whileIndexing
     /// Something may have changed, for example in a rescan. Finds all items that
-    /// came or left. The others keep their places, also when indexing ends later.
+    /// came or left. The others keep their places, also when indexing ends later,
+    /// but in a sorted order an item moves if its name or date changed.
     /// Not for use while photos are being indexed: those it finds count as found by
     /// a rescan.
     case afterChanges
@@ -36,7 +38,8 @@ public struct OrderingUpdate: Sendable {
     public let revision: Int
 }
 
-/// Keeps the ordering session of the open view (decision 0019, section 6).
+/// Keeps the ordering session of the open view, shuffled (decision 0019, section 6)
+/// or sorted (decision 0022).
 ///
 /// The rules about time are here, in an actor, and not in the app model: which
 /// request counts if several overlap, and what waits for what. An actor lets only
@@ -51,13 +54,46 @@ public struct OrderingUpdate: Sendable {
 ///   can't store or publish anything after a newer one, and the memory for
 ///   millions of items is needed only once.
 /// - `refresh` never starts a session, and never holds one up.
+/// - While photos are being indexed, a sorted order is read again only after a pause
+///   that is much longer than the reading took. Otherwise a huge folder would keep
+///   the disk and the processor busy all the time.
 public actor OrderingSessions {
     /// A request for a new session.
     private struct Start {
+        enum Order {
+            /// `newSeed` is set if this is a reshuffle, or follows one that wasn't
+            /// finished.
+            case shuffled(ShuffleConfiguration, newSeed: ShuffleSeed?)
+            case sorted(StoredSortOrder)
+        }
+
         let population: Population
-        let configuration: ShuffleConfiguration
-        /// Set if this is a reshuffle, or follows one that wasn't finished.
-        let newSeed: ShuffleSeed?
+        let order: Order
+
+        var newSeed: ShuffleSeed? {
+            if case let .shuffled(_, newSeed) = order { newSeed } else { nil }
+        }
+    }
+
+    /// The last time the catalog sorted the current session.
+    private struct Sorting {
+        /// How many times as long as the sorting took the pause after it is.
+        private static let pauseFactor = 10
+
+        let duration: Duration
+        let end: ContinuousClock.Instant
+
+        func isLongAgo(at now: ContinuousClock.Instant) -> Bool {
+            end.duration(to: now) >= duration * Self.pauseFactor
+        }
+    }
+
+    /// A session that was worked out outside the actor.
+    private struct Outcome {
+        var session: OrderingSession
+        var isChanged = true
+        /// Nil for a shuffled session.
+        var lastSorting: Sorting?
     }
 
     /// A new seed whose order isn't complete yet.
@@ -78,12 +114,15 @@ public actor OrderingSessions {
     private let catalog: any ShuffleCatalog
     private let writer: any CatalogWriter
     private let makeSeed: @Sendable () -> ShuffleSeed
+    private let now: @Sendable () -> ContinuousClock.Instant
     /// Replaced only by a newer `start`, and otherwise set to nil by the request
     /// itself, before its task ends.
     private var running: Running?
     /// Kept when its request is canceled, because another one usually follows.
     private var unfinishedReshuffle: UnfinishedReshuffle?
     private var current: OrderingUpdate?
+    /// Belongs to `current`.
+    private var lastSorting: Sorting?
     /// The request that started the current session.
     private var currentRequest = 0
     /// Requests are numbered in the order in which they arrive. Tests read this to
@@ -91,7 +130,10 @@ public actor OrderingSessions {
     private(set) var lastRequest = 0
     private var lastRevision = 0
 
-    /// - Parameter makeSeed: Returns a random seed for `SeedChoice.new`.
+    /// - Parameters:
+    ///   - makeSeed: Returns a random seed for `SeedChoice.new`.
+    ///   - now: The time, by which sorting is measured. Not the time of day, because
+    ///     that can be set back.
     public init(
         catalog: any ShuffleCatalog,
         writer: any CatalogWriter,
@@ -101,9 +143,10 @@ public actor OrderingSessions {
         self.catalog = catalog
         self.writer = writer
         self.makeSeed = makeSeed
+        self.now = now
     }
 
-    /// Starts a new session, and returns it once its order is complete. Until
+    /// Starts a new shuffled session, and returns it once its order is complete. Until
     /// then, and if it fails, the current session stays.
     ///
     /// The seed of a reshuffle is stored only after its order is complete. If
@@ -127,12 +170,31 @@ public actor OrderingSessions {
         case .new: makeSeed()
         case let .given(given): given
         }
-        let start = Start(population: population, configuration: configuration, newSeed: newSeed)
+        return try await establish(
+            Start(population: population, order: .shuffled(configuration, newSeed: newSeed)))
+    }
+
+    /// Starts a new sorted session, and returns it once its order is complete. Until
+    /// then, and if it fails, the current session stays, as for a shuffled one.
+    ///
+    /// A reshuffle that isn't complete is given up, because the user chose something
+    /// else than a random order.
+    ///
+    /// - Throws: `CancellationError` also if a newer request replaced this one.
+    ///   Otherwise `CatalogError`.
+    public func start(
+        _ population: Population, sortedBy order: StoredSortOrder
+    ) async throws -> OrderingUpdate {
+        try await establish(Start(population: population, order: .sorted(order)))
+    }
+
+    private func establish(_ start: Start) async throws -> OrderingUpdate {
         lastRequest += 1
         let request = lastRequest
-        // `map` makes nil from nil: a request for another folder forgets the seed.
-        unfinishedReshuffle = newSeed.map {
-            UnfinishedReshuffle(request: request, folderID: folderID, seed: $0)
+        // `map` makes nil from nil: a request for another folder, or for a sorted
+        // order, forgets the seed.
+        unfinishedReshuffle = start.newSeed.map {
+            UnfinishedReshuffle(request: request, folderID: start.population.folderID, seed: $0)
         }
         // Only now, so that a reshuffle canceled before it began isn't lost either.
         try Task.checkCancellation()
@@ -144,22 +206,17 @@ public actor OrderingSessions {
             // The error of the older request is for its own caller.
             _ = await previous?.result
             return try await finish(request) {
-                let session = try await Self.establish(start, catalog: self.catalog, writer: self.writer)
+                let result = try await Self.newSession(
+                    for: start, catalog: catalog, writer: writer, now: now)
                 // Whoever replaces or closes this request cancels its task, also
                 // if the order was already complete.
                 try Task.checkCancellation()
                 currentRequest = request
-                return publish(session)
+                return publish(result)
             }
         }
         running = Running(request: request, start: start, task: task)
         return try await Self.value(of: task)
-    }
-
-    public func start(
-        _ population: Population, sortedBy order: StoredSortOrder
-    ) async throws -> OrderingUpdate {
-        try await start(population, configuration: .uniform)
     }
 
     /// Brings the current session up to date, and returns it. The revision only
@@ -171,7 +228,8 @@ public actor OrderingSessions {
     ///
     /// If an order is still being worked out, this waits for it. If a newer
     /// `start` interrupts it, it waits for that too, so what a refresh was asked
-    /// to notice is never lost.
+    /// to notice is never lost. Neither is what `whileIndexing` leaves out of a sorted
+    /// order because it was sorted just before: the next refresh finds it again.
     public func refresh(
         _ reason: OrderingRefresh, of population: Population
     ) async throws -> OrderingUpdate? {
@@ -189,10 +247,10 @@ public actor OrderingSessions {
 
             let task = Task {
                 try await finish(request) {
-                    let (session, isChanged) = try await Self.refreshed(
-                        current.session, reason, catalog: self.catalog)
+                    let result = try await Self.refreshed(
+                        current.session, reason, lastSorting: lastSorting, catalog: catalog, now: now)
                     try Task.checkCancellation()
-                    return publish(session, isChanged: isChanged)
+                    return publish(result)
                 }
             }
             running = Running(request: request, start: nil, task: task)
@@ -215,6 +273,7 @@ public actor OrderingSessions {
         cancel()
         running?.task.cancel()
         current = nil
+        lastSorting = nil
         lastRevision += 1
         return lastRevision
     }
@@ -251,10 +310,11 @@ public actor OrderingSessions {
         }
     }
 
-    private func publish(_ session: OrderingSession, isChanged: Bool = true) -> OrderingUpdate {
-        if isChanged { lastRevision += 1 }
-        let update = OrderingUpdate(session: session, revision: lastRevision)
+    private func publish(_ outcome: Outcome) -> OrderingUpdate {
+        if outcome.isChanged { lastRevision += 1 }
+        let update = OrderingUpdate(session: outcome.session, revision: lastRevision)
         current = update
+        lastSorting = outcome.lastSorting
         return update
     }
 
@@ -270,26 +330,35 @@ public actor OrderingSessions {
 
     // MARK: Work outside the actor
 
-    /// Reads and shuffles a population. `@concurrent` runs it on Swift's shared
+    /// Reads and orders a population. `@concurrent` runs it on Swift's shared
     /// threads, neither in the actor nor on the main thread.
     @concurrent
-    private static func establish(
-        _ start: Start,
+    private static func newSession(
+        for start: Start,
         catalog: any ShuffleCatalog,
-        writer: any CatalogWriter
-    ) async throws -> OrderingSession {
+        writer: any CatalogWriter,
+        now: @Sendable () -> ContinuousClock.Instant
+    ) async throws -> Outcome {
         try Task.checkCancellation()
-        let folderID = start.population.folderID
-        let seed = try start.newSeed
-            ?? catalog.shuffleSeed(ofFolder: folderID)
-            ?? ShuffleSeed(derivedFromFolder: folderID)
-        let session = try newSession(start.population, start.configuration, seed, catalog)
-        if start.newSeed != nil {
-            // The last steps of a new session can't be interrupted.
-            try Task.checkCancellation()
-            try writer.setShuffleSeed(seed, ofFolder: folderID)
+        switch start.order {
+        case let .sorted(order):
+            let (read, sorting) = try await sortedItemIDs(of: start.population, by: order, catalog, now)
+            return Outcome(
+                session: OrderingSession(of: start.population, read: read, sortedBy: order),
+                lastSorting: sorting)
+        case let .shuffled(configuration, newSeed):
+            let folderID = start.population.folderID
+            let seed = try newSeed
+                ?? catalog.shuffleSeed(ofFolder: folderID)
+                ?? ShuffleSeed(derivedFromFolder: folderID)
+            let session = try shuffledSession(start.population, configuration, seed, catalog)
+            if newSeed != nil {
+                // The last steps of a new session can't be interrupted.
+                try Task.checkCancellation()
+                try writer.setShuffleSeed(seed, ofFolder: folderID)
+            }
+            return Outcome(session: session)
         }
-        return session
     }
 
     /// The session with the changes since it was last read, and whether its order
@@ -298,37 +367,61 @@ public actor OrderingSessions {
     private static func refreshed(
         _ session: OrderingSession,
         _ reason: OrderingRefresh,
-        catalog: any ShuffleCatalog
-    ) async throws -> (OrderingSession, isChanged: Bool) {
-        var session = session
+        lastSorting: Sorting?,
+        catalog: any ShuffleCatalog,
+        now: @Sendable () -> ContinuousClock.Instant
+    ) async throws -> Outcome {
+        var result = Outcome(session: session, isChanged: false, lastSorting: lastSorting)
         func read(newerThan itemID: Int64? = nil) throws -> PopulationItemIDs {
             try catalog.itemIDs(
                 of: session.population, newerThan: itemID,
                 checkCancellation: Task.checkCancellation)
         }
 
-        if reason == .whileIndexing {
-            let isChanged = try session.append(
+        switch session.order {
+        case let .sorted(order):
+            if reason == .whileIndexing {
+                let newer = try read(newerThan: session.lastItemID)
+                // Only remembers how far it read, and with new items not even that.
+                _ = try result.session.append(newer)
+                let isTooEarly = lastSorting.map { !$0.isLongAgo(at: now()) } ?? false
+                if newer.itemIDs.isEmpty || isTooEarly { return result }
+            }
+            let (all, sorting) = try await sortedItemIDs(of: session.population, by: order, catalog, now)
+            result.isChanged = try result.session.match(all, afterIndexing: reason != .afterChanges)
+            result.lastSorting = sorting
+        case .shuffled where reason == .whileIndexing:
+            result.isChanged = try result.session.append(
                 read(newerThan: session.lastItemID), checkCancellation: Task.checkCancellation)
-            return (session, isChanged)
+        case let .shuffled(configuration, seed):
+            // If the order is made again anyway, there is nothing to compare.
+            if reason == .afterChanges || !session.needsBalancing {
+                result.isChanged = try result.session.match(
+                    read(), afterIndexing: reason == .indexingEnded,
+                    checkCancellation: Task.checkCancellation)
+            }
+            if reason == .indexingEnded, result.session.needsBalancing {
+                result.session = try shuffledSession(session.population, configuration, seed, catalog)
+                result.isChanged = true
+            }
         }
-        var isChanged = false
-        // If the order is made again anyway, there is nothing to compare.
-        if reason == .afterChanges || !session.needsBalancing {
-            isChanged = try session.match(
-                read(), afterIndexing: reason == .indexingEnded,
-                checkCancellation: Task.checkCancellation)
-        }
-        if reason == .indexingEnded, session.needsBalancing,
-           case let .shuffled(configuration, seed) = session.order {
-            session = try newSession(
-                session.population, configuration, seed, catalog)
-            isChanged = true
-        }
-        return (session, isChanged)
+        return result
     }
 
-    private static func newSession(
+    /// Lets the catalog sort a population, and measures how long that takes.
+    private static func sortedItemIDs(
+        of population: Population,
+        by order: StoredSortOrder,
+        _ catalog: any ShuffleCatalog,
+        _ now: @Sendable () -> ContinuousClock.Instant
+    ) async throws -> (PopulationItemIDs, Sorting) {
+        let start = now()
+        let read = try await catalog.sortedItemIDs(of: population, by: order)
+        let end = now()
+        return (read, Sorting(duration: start.duration(to: end), end: end))
+    }
+
+    private static func shuffledSession(
         _ population: Population,
         _ configuration: ShuffleConfiguration,
         _ seed: ShuffleSeed,

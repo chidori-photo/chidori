@@ -59,7 +59,7 @@ public struct OrderingSession: Sendable {
     public init(of population: Population, read: PopulationItemIDs, sortedBy order: StoredSortOrder) {
         self.order = .sorted(order)
         // The catalog reads each item once and refuses impossible IDs.
-        snapshot = MediaIDSnapshot(population: population, checkedItemIDs: [])
+        snapshot = MediaIDSnapshot(population: population, checkedItemIDs: read.itemIDs)
         lastItemID = read.lastItemID
     }
 
@@ -105,7 +105,12 @@ public struct OrderingSession: Sendable {
         checkCancellation: @escaping () throws -> Void = {}
     ) throws -> Bool {
         guard case let .shuffled(_, seed) = order else {
-            return false
+            lastItemID = max(lastItemID, all.lastItemID)
+            // Equal arrays have the same items in the same places, so no `Set` of
+            // millions of IDs is needed.
+            guard all.itemIDs != snapshot.itemIDs else { return false }
+            snapshot = MediaIDSnapshot(population: population, checkedItemIDs: all.itemIDs)
+            return true
         }
         var cancellation = CancellationCheck(checkCancellation)
         var notShown = Set<Int64>(minimumCapacity: all.itemIDs.count)

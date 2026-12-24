@@ -42,6 +42,15 @@ public struct RelativePath: Hashable, Sendable {
         return String(canonicalKey[canonicalKey.utf8.index(after: slash)...])
     }
 
+    /// The part of `canonicalKey` before the name, which is the canonical key of
+    /// the folder. Empty if there is none.
+    var canonicalFolder: String {
+        guard let slash = canonicalKey.utf8.lastIndex(of: UInt8(ascii: "/")) else {
+            return ""
+        }
+        return String(canonicalKey[..<slash])
+    }
+
     /// The separator as a Unicode scalar, not a grapheme cluster.
     ///
     /// Swift `Character` groups a `/` with a following combining mark into one
