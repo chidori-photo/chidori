@@ -40,6 +40,11 @@ final class LoadedMediaItems {
         return entries[id]?.item
     }
 
+    /// Those of `ids` whose items are loaded.
+    func loadedIDs(among ids: Set<Int64>) -> Set<Int64> {
+        entries.keys(among: ids)
+    }
+
     /// Whether the item has to be read from the catalog: it isn't loaded, or was
     /// loaded before the last refresh and may have changed since.
     func needsReading(_ id: Int64) -> Bool {
@@ -90,5 +95,16 @@ final class LoadedMediaItems {
             changeCount += 1
         }
         return released
+    }
+}
+
+extension Dictionary {
+    /// The keys that are also in `wanted`. Goes through the smaller of the two, because
+    /// one can have a few entries and the other a million.
+    func keys(among wanted: Set<Key>) -> Set<Key> {
+        wanted.count < count
+            ? wanted.filter { self[$0] != nil }
+            // `lazy` passes on one key at a time instead of building an array first.
+            : Set(keys.lazy.filter(wanted.contains))
     }
 }
