@@ -225,6 +225,20 @@ func aCollectionThatUsesOthersCanBeReplacedAndDeleted(recursiveTriggers: Bool) t
     #expect(try catalog.smartCollections().count == 4)
 }
 
+/// SQLite would turn these into the ID of a collection, but not find them in the rules later.
+@Test(arguments: [#""2""#, "2.0", "true"])
+func sqliteRefusesACollectionThatIsNotNamedByANumber(id: String) throws {
+    let catalog = try makeChain()
+    let before = try catalog.read(uses)
+    let rules = #"{"collection":\#(id)}"#
+    #expect(throws: DatabaseError.self) { try catalog.write { try insert($0, "5", rules) } }
+    // The second one uses that collection already.
+    for collection: Int64 in [3, 4] {
+        #expect(throws: DatabaseError.self) { try catalog.write { try setRules($0, collection, rules) } }
+    }
+    #expect(try catalog.read(uses) == before)
+}
+
 /// Only a program that also changes the triggers can do this.
 @Test func rulesThatDoNotFitTheTableAreAnError() throws {
     let catalog = try makeChain()
