@@ -69,6 +69,12 @@ class KeyboardFrame: NSView {
         }
     }
 
+    /// The photos can have the keyboard before this view is in their window.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        showFocus()
+    }
+
     @objc private func keyWindowDidChange(_ notification: Notification) {
         showFocus()
     }

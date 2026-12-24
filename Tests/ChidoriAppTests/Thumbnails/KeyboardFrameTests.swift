@@ -58,6 +58,23 @@ extension WindowTests {
         #expect(try app.framesOfGridAndFilmstrip() == [false, false])
     }
 
+    /// The grid gets the keyboard while it is put into the window, before its frame is there.
+    @Test func theGridHasItsFrameAfterLoupeView() async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 1_440, height: 848))
+        defer { app.close() }
+        app.window.isInFront = true
+        try await app.select("beach.jpg")
+        app.model.openLoupe()
+        await app.settle()
+        app.window.makeFirstResponder(app.filmstrip)
+        await app.settle()
+        #expect(try app.frame(around: app.filmstrip) != nil)
+        app.model.closeLoupe()
+        await waitUntil { app.window.firstResponder is ThumbnailCollectionView && app.window.firstResponder !== app.filmstrip }
+        await app.settle()
+        #expect(try app.framesOfGridAndFilmstrip() == [true, false])
+    }
+
     /// The photos scroll under the toolbars, but a frame there couldn't be seen.
     @Test func nothingCoversTheFrameOfTheGridOrTheFilmstrip() async throws {
         let large = NSSize(width: 1_440, height: 848)
