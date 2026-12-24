@@ -9,6 +9,8 @@ enum ThumbnailGridMetrics {
     /// About half the size of the grid's thumbnails, so that the strip shows many
     /// neighbors and leaves the window to the photos above it.
     static let filmstripSide: Double = 72
+    static let minimumFilmstripSide: Double = 72
+    static let maximumFilmstripSide: Double = 144
 
     /// Space in a cell around the thumbnail.
     static let margin: Double = 4
@@ -31,6 +33,18 @@ enum ThumbnailGridMetrics {
         return scrollerStyle == .legacy
             ? cells + NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
             : cells
+    }
+
+    // Not built yet: the filmstrip has one height.
+
+    @MainActor
+    static func filmstripHeight(side: Double, scrollerStyle: NSScroller.Style) -> Double {
+        filmstripHeight(scrollerStyle: scrollerStyle)
+    }
+
+    @MainActor
+    static func largestFilmstripSide(inHeight height: Double, scrollerStyle: NSScroller.Style) -> Double? {
+        fitsFilmstrip(inHeight: height, scrollerStyle: scrollerStyle) ? filmstripSide : nil
     }
 
     /// The toolbar that floats over the lower edge of the grid.
