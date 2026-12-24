@@ -21,7 +21,7 @@ extension FolderMark {
     }
 
     var outlineMark: OutlineMark {
-        Self.outlineMarks[self] ?? OutlineMark(shape: shape, text: text)
+        Self.outlineMarks[self] ?? OutlineMark(symbolName: symbolName, text: text)
     }
 
     /// One shared object for each mark; see `OutlineMark`.
@@ -29,17 +29,18 @@ extension FolderMark {
         let all = [notIndexed, partlyIndexed, indexing, indexed]
             + Coverage.allCases.map { waiting($0) } + Reason.allCases.map { needsALook($0) }
         return Dictionary(uniqueKeysWithValues: all.map {
-            ($0, OutlineMark(shape: $0.shape, text: $0.text))
+            ($0, OutlineMark(symbolName: $0.symbolName, text: $0.text))
         })
     }()
 
-    private var shape: OutlineMark.Shape {
+    private var symbolName: String {
         switch self {
-        case .notIndexed, .waiting(.nothing): return .symbol("circle")
-        case .partlyIndexed, .waiting(.some): return .symbol("circle.lefthalf.filled")
-        case .indexing: return .progress
-        case .indexed, .waiting(.everything): return .symbol("circle.fill")
-        case .needsALook: return .symbol("exclamationmark.triangle")
+        case .notIndexed, .waiting(.nothing): return "circle"
+        case .partlyIndexed, .waiting(.some): return "circle.lefthalf.filled"
+        // Doesn't move. Only the symbol in the window's toolbar does.
+        case .indexing: return "arrow.triangle.2.circlepath"
+        case .indexed, .waiting(.everything): return "circle.fill"
+        case .needsALook: return "exclamationmark.triangle"
         }
     }
 }

@@ -153,9 +153,9 @@ private final class SlowLibrary {
         try #require(root.children.first { $0.title == title }).id
     }
     model.readingFolderIDs = [try id("Trips"), root.id]
-    #expect(Set(model.movingMarks.keys) == [try id("Trips"), root.id])
+    #expect(Set(model.indexingMarks.keys) == [try id("Trips"), root.id])
     model.readingFolderIDs = [try id("Zoo and more"), root.id]
-    #expect(Array(model.movingMarks.keys) == [root.id])
+    #expect(Array(model.indexingMarks.keys) == [root.id])
 }
 
 /// The next folder is known a moment before the window has read that this one is done.

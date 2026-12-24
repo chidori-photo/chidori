@@ -376,7 +376,7 @@ private func symbolName(of mark: FolderMark) -> String? {
 @MainActor
 @Test(arguments: [false, true])
 func rowsFitTheFolderPaneWithMarkLongNameAndColorLabel(alwaysShowsScrollBars: Bool) throws {
-    let mark = OutlineMark(shape: .symbol("circle.lefthalf.filled"), text: "Partly indexed")
+    let mark = OutlineMark(symbolName: "circle.lefthalf.filled", text: "Partly indexed")
     let longName = "2024-08-17 Summer holidays with the whole family"
     let longestLabel = try #require(
         Label.allCases.map(ColorLabelText.outlineDetail).max { $0.text.count < $1.text.count }

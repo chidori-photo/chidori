@@ -139,15 +139,12 @@ final class OutlineRowCellView: NSTableCellView {
         let mark: OutlineMark?
         let detail: OutlineDetail?
         let isLoading: Bool
-        let reducesMotion: Bool
     }
 
     private let markView = NSImageView()
     /// What the row shows now. Updates of the tree configure all rows in view,
     /// and most of them don't change.
     private var content: Content?
-    /// Only made for rows that need it.
-    private var progressIndicator: NSProgressIndicator?
     private let titleField = NSTextField(labelWithString: "")
     private let detailField = NSTextField(labelWithString: "")
     private let dotView = NSImageView()
@@ -172,28 +169,7 @@ final class OutlineRowCellView: NSTableCellView {
         configureSubviews()
     }
 
-    /// The user can turn on Reduce Motion while the row is in view. AppKit calls
-    /// this through its Objective-C name, which `@objc` gives it.
-    @objc private func displayOptionsChanged() {
-        guard let content else {
-            return
-        }
-        configure(
-            title: content.title,
-            mark: content.mark,
-            detail: content.detail,
-            isLoading: content.isLoading
-        )
-    }
-
     private func configureSubviews() {
-        // An observer added this way needs no removal; it ends with the view.
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self,
-            selector: #selector(displayOptionsChanged),
-            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
-            object: nil
-        )
         identifier = Self.reuseIdentifier
         titleField.translatesAutoresizingMaskIntoConstraints = false
         titleField.lineBreakMode = .byTruncatingMiddle
@@ -246,39 +222,27 @@ final class OutlineRowCellView: NSTableCellView {
         titleField.stringValue
     }
 
-    /// The name of the shown symbol, or nil if there is none or something moves.
+    /// The name of the shown symbol, or nil if there is none.
     private(set) var symbolName: String?
-
-    var showsProgress: Bool {
-        progressIndicator?.isHidden == false
-    }
 
     var detailText: String? {
         detailField.isHidden ? nil : detailField.stringValue
     }
 
     /// - Parameter isLoading: Whether the row's children are being looked for.
-    /// - Parameter reducesMotion: Whether the user turned on Reduce Motion.
     func configure(
         title: String,
         mark: OutlineMark? = nil,
         detail: OutlineDetail?,
-        isLoading: Bool = false,
-        reducesMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        isLoading: Bool = false
     ) {
-        let content = Content(
-            title: title,
-            mark: mark,
-            detail: detail,
-            isLoading: isLoading,
-            reducesMotion: reducesMotion
-        )
+        let content = Content(title: title, mark: mark, detail: detail, isLoading: isLoading)
         guard content != self.content else {
             return
         }
         self.content = content
         titleField.stringValue = title
-        show(mark, reducesMotion: reducesMotion)
+        show(mark)
         let shownDetail = isLoading ? "Loading…" : detail?.text ?? ""
         let dotColor = isLoading ? nil : detail?.dotColor
         dotView.contentTintColor = dotColor
@@ -293,26 +257,10 @@ final class OutlineRowCellView: NSTableCellView {
         ))
     }
 
-    private func show(_ mark: OutlineMark?, reducesMotion: Bool) {
-        switch mark?.shape {
-        case .symbol(let name):
-            symbolName = name
-        case .progress where reducesMotion:
-            symbolName = "arrow.triangle.2.circlepath"
-        case .progress, nil:
-            symbolName = nil
-        }
+    private func show(_ mark: OutlineMark?) {
+        symbolName = mark?.symbolName
         markView.image = symbolName.flatMap {
             NSImage(systemSymbolName: $0, accessibilityDescription: nil)
-        }
-        let moves = mark?.shape == .progress && !reducesMotion
-        if moves {
-            let indicator = progressIndicator ?? makeProgressIndicator()
-            indicator.isHidden = false
-            indicator.startAnimation(nil)
-        } else {
-            progressIndicator?.stopAnimation(nil)
-            progressIndicator?.isHidden = true
         }
         // Deactivate one before the other, because they contradict each other.
         if mark == nil {
@@ -322,21 +270,6 @@ final class OutlineRowCellView: NSTableCellView {
             titleAtEdge.isActive = false
             titleAfterMark.isActive = true
         }
-    }
-
-    private func makeProgressIndicator() -> NSProgressIndicator {
-        let indicator = NSProgressIndicator()
-        indicator.style = .spinning
-        indicator.controlSize = .mini
-        indicator.setAccessibilityElement(false)
-        indicator.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(indicator)
-        NSLayoutConstraint.activate([
-            indicator.centerXAnchor.constraint(equalTo: markView.centerXAnchor),
-            indicator.centerYAnchor.constraint(equalTo: markView.centerYAnchor),
-        ])
-        progressIndicator = indicator
-        return indicator
     }
 }
 
