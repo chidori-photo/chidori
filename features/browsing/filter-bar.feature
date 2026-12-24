@@ -67,6 +67,34 @@ Feature: Filter the photos in the window
       And "no label" is one of them
       And those I chose have a frame, and VoiceOver calls them selected
 
+    @ui
+    Scenario Outline: Color labels in the View menu
+      Given <view> is shown, and the filter bar too
+      When I open Filter by Color Label in the View menu
+      Then it has the same labels as the bar, in the same order, and "no label"
+      When I choose red and "no label" there, and purple in the bar
+      Then all three have a check mark in the menu, and a frame in the bar
+      When I press purple in the bar again, and choose red in the menu again
+      Then I filter only by "no label"
+      When I press Clear Filter
+      Then no label has a check mark
+
+      Examples:
+        | view          |
+        | the grid      |
+        | a large photo |
+
+    @ui
+    Scenario: A color label from the menu while the bar is hidden
+      Given the filter bar is hidden, and I filter by Family
+      When I choose red in Filter by Color Label
+      Then I read that I filter by Family and red, and the bar stays hidden
+
+    @ui
+    Scenario: Color labels without an open folder
+      Given no folder is open
+      Then neither the menu nor the bar lets me choose a color label
+
   Rule: An active filter is always visible
 
     @ui

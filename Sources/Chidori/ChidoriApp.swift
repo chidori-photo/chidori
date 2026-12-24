@@ -12,7 +12,15 @@ import ChidoriApp
 /// the main actor.
 @main
 struct Chidori: App {
-    @State private var model = AppModel()
+    @State private var model: AppModel
+
+    init() {
+        // Whoever asks first decides the class of the app object, so this comes before
+        // anything else.
+        _ = LibraryApplication.shared
+        // `@State` keeps the model in a wrapper, whose name starts with an underscore.
+        _model = State(initialValue: AppModel())
+    }
 
     var body: some Scene {
         Window(AppBuild.current.windowTitle, id: "library") {
