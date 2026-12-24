@@ -1,9 +1,11 @@
+// Covers features/browsing/sort-order.feature.
 import Testing
 import ChidoriDomain
 
 private func sortItem(
     id: Int64,
     name: String,
+    in folder: String = "Library",
     captureDate: Int64? = nil,
     dateAdded: Int64 = 1_000
 ) throws -> MediaItem {
@@ -12,7 +14,7 @@ private func sortItem(
         volumeID: 1,
         folderID: 1,
         kind: .photo,
-        path: try RelativePath("Library/\(name)"),
+        path: try RelativePath("\(folder)/\(name)"),
         metadata: .photo(try PhotoMetadata(captureDate: captureDate)),
         fileSize: 100,
         modifiedAt: 1_000,
@@ -46,4 +48,32 @@ private func sortItem(
     #expect(items[1].captureDate == nil)
     #expect(FolderSortOrder.allCases.map(\.rawValue) == ["filename", "captureDate", "dateAdded", "random"])
     #expect(FolderSortOrder.allCases.map(\.stored) == [.filename, .captureDate, .dateAdded, nil])
+}
+
+@Test func itemsOfSeveralFoldersAreMixedInOneOrder() throws {
+    let trip = "Library/Trip"
+    let items = [
+        try sortItem(id: 1, name: "B.jpg", in: "Library/Zoo", captureDate: 200, dateAdded: 5),
+        try sortItem(id: 2, name: "a.jpg", in: "Library/Zoo", captureDate: nil, dateAdded: 7),
+        try sortItem(id: 3, name: "b.jpg", in: trip, captureDate: 200, dateAdded: 5),
+        try sortItem(id: 4, name: "A.jpg", in: trip, captureDate: 100, dateAdded: 5),
+        try sortItem(id: 5, name: "c.jpg", in: "\(trip)/Day", captureDate: 300, dateAdded: 6),
+        try sortItem(id: 6, name: "a.jpg", in: "\(trip)/Day", captureDate: nil, dateAdded: 5),
+    ]
+    // Name first, then the folder.
+    #expect(FolderSort.sorted(items, by: .filename).map(\.id) == [4, 6, 2, 3, 1, 5])
+    #expect(FolderSort.sorted(items, by: .captureDate).map(\.id) == [5, 3, 1, 4, 6, 2])
+    #expect(FolderSort.sorted(items, by: .dateAdded).map(\.id) == [2, 5, 4, 6, 3, 1])
+}
+
+/// A space, `!` and `-` come before `/`, so in whole paths "Trip 2/a.jpg" comes
+/// before "Trip/a.jpg".
+@Test func foldersWithTheSameStartAreOrderedByTheirOwnPaths() throws {
+    let folders = ["Trip", "Trip 2", "Trip!", "trip-3", "Trip/Day"]
+    let items = try folders.enumerated().map { index, folder in
+        try sortItem(id: Int64(index + 1), name: "a.jpg", in: "Library/\(folder)")
+    }
+    for order in StoredSortOrder.allCases {
+        #expect(FolderSort.sorted(items.reversed(), by: order).map(\.id) == [1, 2, 3, 4, 5])
+    }
 }

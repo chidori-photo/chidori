@@ -97,6 +97,12 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
         return read
     }
 
+    func sortedItemIDs(
+        of population: Population, by order: StoredSortOrder
+    ) async throws -> PopulationItemIDs {
+        try await base.sortedItemIDs(of: population, by: order)
+    }
+
     func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? {
         try base.shuffleSeed(ofFolder: folderID)
     }

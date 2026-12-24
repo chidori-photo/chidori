@@ -37,3 +37,47 @@ Feature: Folder sort orders
     When I choose another sort order, or shuffle the photos again
     Then VoiceOver says how they are sorted now
     But not when I open a folder in the order that I chose before
+
+  Rule: The photos of all subfolders can be sorted together
+
+    @domain @services
+    Scenario: Photos of all subfolders are mixed in one order
+      Given a folder with photos of its own and in subfolders at several levels
+      When I sort it together with its subfolders by filename, capture date or date added
+      Then I see all of them in one order, and not folder by folder
+      And photos with the same name, and the same date if I sort by date, are ordered by the path of their folder
+      And missing photos are in their places among the others
+
+    @services
+    Scenario: A folder on its own is sorted as before
+      Given a folder with photos of its own and in subfolders
+      When I sort it without its subfolders
+      Then I see only its own photos, in the same order as always
+
+    @services
+    Scenario: A photo changes while the view is open
+      Given a folder sorted by capture date together with its subfolders
+      When chidori checks for changes and finds another capture date for a photo
+      Then the photo moves to where it belongs now
+      But if nothing changed, nothing moves
+
+    @services
+    Scenario: An older photo is moved into a subfolder
+      Given a folder sorted together with its subfolders
+      When a photo that chidori has known for long is moved into one of them
+      And chidori checks for changes, or indexing ends
+      Then I see the photo in its place
+
+    @services
+    Scenario: Photos appear while they are indexed
+      Given a large folder sorted together with its subfolders
+      When chidori indexes photos in one of them
+      Then they appear in their places from time to time, less often the longer sorting takes
+      And once indexing ends, I see all of them
+
+    @services @persistence
+    Scenario: Changing my mind while a large folder is sorted
+      Given a large folder that is being sorted together with its subfolders
+      When I cancel that, or choose another order
+      Then sorting stops at once
+      And I see the order from before, or only the one I chose last

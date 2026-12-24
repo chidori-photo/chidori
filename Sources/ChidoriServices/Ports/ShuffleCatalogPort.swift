@@ -1,7 +1,8 @@
 import ChidoriDomain
 
-/// Read port for shuffling: what the catalog knows about a whole population, as
-/// plain numbers instead of a `MediaItem` for each of millions of items.
+/// Read port for ordering sessions: what the catalog knows about a whole
+/// population, as plain numbers instead of a `MediaItem` for each of millions of
+/// items.
 ///
 /// Each call reads the catalog at one moment, also while photos are being
 /// indexed. All IDs are positive; any other is `CatalogError.invalidStoredData`,
@@ -29,6 +30,16 @@ public protocol ShuffleCatalog: Sendable {
         newerThan itemID: Int64?,
         checkCancellation: @escaping () throws -> Void
     ) throws -> PopulationItemIDs
+
+    /// Reads the IDs of a population, missing items included, in the order of
+    /// `FolderSort`.
+    ///
+    /// The catalog sorts them itself, and has no first item before it has sorted
+    /// all. A check between two items would come too late, so this stops when its
+    /// task is canceled, wherever the read is, and throws `CancellationError`.
+    func sortedItemIDs(
+        of population: Population, by order: StoredSortOrder
+    ) async throws -> PopulationItemIDs
 
     /// The seed a folder got when it was reshuffled, or nil if it never was.
     func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed?

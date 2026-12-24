@@ -95,7 +95,8 @@ public actor OrderingSessions {
     public init(
         catalog: any ShuffleCatalog,
         writer: any CatalogWriter,
-        makeSeed: @escaping @Sendable () -> ShuffleSeed
+        makeSeed: @escaping @Sendable () -> ShuffleSeed,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) {
         self.catalog = catalog
         self.writer = writer
@@ -153,6 +154,12 @@ public actor OrderingSessions {
         }
         running = Running(request: request, start: start, task: task)
         return try await Self.value(of: task)
+    }
+
+    public func start(
+        _ population: Population, sortedBy order: StoredSortOrder
+    ) async throws -> OrderingUpdate {
+        try await start(population, configuration: .uniform)
     }
 
     /// Brings the current session up to date, and returns it. The revision only
@@ -312,9 +319,10 @@ public actor OrderingSessions {
                 read(), afterIndexing: reason == .indexingEnded,
                 checkCancellation: Task.checkCancellation)
         }
-        if reason == .indexingEnded, session.needsBalancing {
+        if reason == .indexingEnded, session.needsBalancing,
+           case let .shuffled(configuration, seed) = session.order {
             session = try newSession(
-                session.population, session.configuration, session.seed, catalog)
+                session.population, configuration, seed, catalog)
             isChanged = true
         }
         return (session, isChanged)

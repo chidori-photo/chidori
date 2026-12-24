@@ -108,8 +108,9 @@ extension AppModel {
             return nil
         }
         let seed: ShuffleSeed
-        if let session = shownOrder?.session, session.population.folderID == folderID {
-            seed = session.seed
+        if let session = shownOrder?.session, session.population.folderID == folderID,
+           case let .shuffled(_, shownSeed) = session.order {
+            seed = shownSeed
         } else {
             let shuffle = environment.shuffle
             do {
@@ -237,9 +238,11 @@ extension AppModel {
             // If the user asked for a new order, saying that there is one replaces this.
             say(ShuffleText.progressEnded)
         }
-        useRandomOrder(with: ShuffleSettings(
-            configuration: order.session.configuration,
-            includesSubfolders: order.session.population.includesSubfolders))
+        if case let .shuffled(configuration, _) = order.session.order {
+            useRandomOrder(with: ShuffleSettings(
+                configuration: configuration,
+                includesSubfolders: order.session.population.includesSubfolders))
+        }
         // Tells the grid to scroll to the selection, and library loads that are
         // running that they read the order from before.
         sortRevision += 1

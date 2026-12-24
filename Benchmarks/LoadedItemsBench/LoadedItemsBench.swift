@@ -89,6 +89,13 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
         return PopulationItemIDs(itemIDs: Array((itemID ?? 0) + 1..<last + 1), lastItemID: last)
     }
 
+    func sortedItemIDs(
+        of population: Population, by order: StoredSortOrder
+    ) async throws -> PopulationItemIDs {
+        let last = last
+        return PopulationItemIDs(itemIDs: Array(1...last), lastItemID: last)
+    }
+
     func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? { nil }
 
     func folder(id: Int64) throws -> Folder? {

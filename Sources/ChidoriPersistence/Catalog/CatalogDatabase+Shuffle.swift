@@ -117,6 +117,18 @@ extension CatalogDatabase: ShuffleCatalog {
         }
     }
 
+    public func sortedItemIDs(
+        of population: Population, by order: StoredSortOrder
+    ) async throws -> PopulationItemIDs {
+        throw CatalogError.storageFailure
+    }
+
+    static func sortedItemIDs(
+        of population: Population, by order: StoredSortOrder
+    ) -> (sql: String, arguments: StatementArguments) {
+        (mediaItemIDsSQL(sortedBy: .filename), [population.folderID])
+    }
+
     public func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? {
         try readForShuffle { db in
             guard let row = try Row.fetchOne(
