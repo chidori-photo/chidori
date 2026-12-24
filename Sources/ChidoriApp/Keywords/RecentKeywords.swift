@@ -117,3 +117,15 @@ struct RecentKeywordMenuItems: View {
         }
     }
 }
+
+/// No keyword can be chosen for a key yet.
+extension AppModel {
+    var chosenKeyword: KeywordOption? { nil }
+
+    func startChoosingKeyword() {}
+    func toggleChosenKeyword() {}
+}
+
+extension KeywordEntry {
+    var isChoosing: Bool { false }
+}

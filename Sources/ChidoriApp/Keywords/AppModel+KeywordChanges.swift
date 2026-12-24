@@ -23,6 +23,7 @@ enum KeywordActionError: Error, Equatable, Sendable {
     case selectionChanged
     /// With a filter, one change locks the next (`canChangePhotos`).
     case stillChanging
+    case noChosenKeyword
     case failed
     /// These texts weren't added and these keywords not removed, the last one for this
     /// reason. A text is named even if it is in the field again, because the next letter
@@ -51,6 +52,7 @@ enum KeywordActionError: Error, Equatable, Sendable {
             "The selection changed before you confirmed. Check it and try again."
         case .stillChanging:
             "chidori was still looking for the photos that fit the filter. Try again."
+        case .noChosenKeyword: ""
         case .failed:
             "The catalog couldn't be read or changed. Try again."
         case .notChanged(let added, let removed, let reason):
