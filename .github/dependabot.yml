@@ -6,8 +6,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
-    # A week leaves time to notice a bad or hijacked release. Security updates,
-    # if they are ever turned on, don't wait.
+    # A week leaves time to notice a bad release. It is no protection from a
+    # hijacked one, whose tag can carry any date: read the changes (docs/CI.md).
     cooldown:
       default-days: 7
     commit-message:
