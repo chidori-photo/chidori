@@ -33,15 +33,22 @@ import ChidoriDomain
 func aViewIsPartialIfItCoversFoldersThatAreNotIndexed(
     open: IndexState, deep: IndexState, own: Bool, whole: Bool
 ) throws {
-    func folder(_ id: Int64, _ path: String, _ state: IndexState, isMissing: Bool = false) throws -> Folder {
+    func folder(_ id: Int64, _ path: String, _ state: IndexState, isMissing: Bool = false, lastCheckedAt: Int64? = nil
+    ) throws -> Folder {
         Folder(
             id: id, volumeID: 1, parentID: id == 1 ? nil : id - 1, path: try RelativePath(path), indexState: state,
-            isMissing: isMissing)
+            lastCheckedAt: lastCheckedAt, isMissing: isMissing)
     }
     let root = try folder(1, "L", open)
     let marks = FolderTreeMarks(parentFirst: [root, try folder(2, "L/A", .indexed), try folder(3, "L/A/B", deep)])
     #expect(marks.isPartial(Population(folderID: 1), openFolder: root) == own)
     #expect(marks.isPartial(Population(folderID: 1, includesSubfolders: true), openFolder: root) == whole)
+
+    // The mark of the open folder doesn't show that this one, once complete, may have
+    // changed, but photos may be lacking.
+    let changed = try folder(2, "L/A", .stale, lastCheckedAt: 1)
+    let marksAbove = FolderTreeMarks(parentFirst: [root, changed])
+    #expect(marksAbove.isPartial(Population(folderID: 1, includesSubfolders: true), openFolder: root))
 
     // Nothing more can be found in a missing folder.
     let gone = try folder(2, "L/A", .stale, isMissing: true)
