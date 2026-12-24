@@ -6,7 +6,7 @@ import ChidoriServices
 
 struct UnreadableFileRescanTests {
     private let catalog: RescanCatalog
-    private let fileSystem = RescanFileSystem()
+    private let fileSystem = TestFileSystem()
     private let decoder = RescanDecoder()
     private let connection = FakeVolumeConnection(
         mountResolver: RescanMountResolver(path: rescanMount)

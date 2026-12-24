@@ -32,15 +32,27 @@ private struct IndexedLibrary {
 
     init() async throws {
         directoryURL = try makeTemporaryDirectory()
+        // The folder that the dialog for indexing returns.
+        let pickedURL = URL(fileURLWithPath: libraryPath + "/Trip", isDirectory: true)
         let environment = try makeTestEnvironment(
             databaseURL: directoryURL.appendingPathComponent("Chidori/catalog.sqlite"),
-            fileSystem: fileSystem
+            fileSystem: fileSystem,
+            folderLocationResolver: FakeFolderLocationResolver(outcomes: [
+                pickedURL.path: .success(FolderLocation(
+                    volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
+                    relativePath: try RelativePath("Library/Trip")
+                )),
+            ])
         )
         self.environment = environment
         try addLibraryRoot(to: environment)
         _ = try environment.chooseIndexScope.execute(.everything)
         _ = try await environment.indexer.runNextJob()
-        model = AppModel(openEnvironment: { environment }, scheduledRescansEnabled: false)
+        model = AppModel(
+            openEnvironment: { environment },
+            folderPicker: FakeFolderPicker(multiple: [[pickedURL]]),
+            scheduledRescansEnabled: false
+        )
         await model.start()
     }
 
@@ -165,10 +177,17 @@ private struct IndexedLibrary {
 
 @MainActor
 @Test func missingFolderPickedForIndexingExplainsWhatToDo() async throws {
-    #expect(AppModel.IndexingActionError.folderMissing.userMessage.contains("Check for Changes"))
     let library = try await IndexedLibrary()
     defer { library.remove() }
-    #expect(library.model.mapIndexingError(IndexSubtreeError.folderMissing) == .folderMissing)
+    library.deleteFolders()
+    await library.model.rescanIndexedFolders()
+    library.fileSystem.resetCalls()
+
+    await library.model.chooseFoldersToIndex()
+    #expect(library.model.indexingError == .folderMissing)
+    #expect(library.model.indexingError?.userMessage.contains("Check for Changes") == true)
+    #expect(library.fileSystem.listedPaths.isEmpty)
+    #expect(try library.environment.catalogStore.activeIndexJob() == nil)
 }
 
 @MainActor

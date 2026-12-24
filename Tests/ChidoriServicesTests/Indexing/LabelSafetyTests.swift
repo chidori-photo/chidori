@@ -56,15 +56,29 @@ func interruptedPassStillKnowsTheFirstPhoto(interruption: Interruption, replacem
     library.nas.addPhoto(inbox, "d")
     library.nas.addPhoto("Library/Inbox/z.jpg", "e")
 
+    let box = CancelBox()
     library.nas.setBeforeHash { path in
         guard path == "Library/Inbox/z.jpg" else { return }
         switch interruption {
         case .limit: break
-        case .stop: withUnsafeCurrentTask { $0?.cancel() }; throw CancellationError()
+        case .stop: box.cancelOnceSet()
         case .disconnect: throw ContentHashingError.unavailable
         }
     }
-    try? await library.indexer.rescanScheduledFolders(hashingLimit: interruption == .limit ? 1 : 50_000)
+    let pass = Task {
+        try await library.indexer.rescanScheduledFolders(hashingLimit: interruption == .limit ? 1 : 50_000)
+    }
+    box.set(pass)
+    switch interruption {
+    case .limit:
+        try await pass.value
+    case .stop:
+        await #expect(throws: CancellationError.self) { try await pass.value }
+    case .disconnect:
+        let folderID = try library.folder("Library/Inbox").id
+        await #expect(throws: IndexingError.volumeDisconnected(folderID: folderID)) { try await pass.value }
+    }
+    #expect(try library.items("Library/Inbox/z.jpg").allSatisfy { $0.contentFingerprint == nil })
     library.nas.setBeforeHash(nil)
 
     library.nas.addPhoto(archive, "a")
@@ -91,10 +105,12 @@ private final class CancelBox: @unchecked Sendable {
     private var task: Task<Void, any Error>?
 
     func set(_ task: Task<Void, any Error>) { lock.withLock { self.task = task } }
-    func cancel() -> Bool {
-        lock.withLock {
-            task?.cancel()
-            return task != nil
+    func cancelOnceSet() {
+        while true {
+            if let task = lock.withLock({ task }) {
+                return task.cancel()
+            }
+            Thread.sleep(forTimeInterval: 0.001)
         }
     }
 }
@@ -111,9 +127,7 @@ private final class CancelBox: @unchecked Sendable {
     for name in names { library.nas.move("Library/Inbox/" + name, to: "Library/Archive/" + name) }
 
     let box = CancelBox()
-    library.catalog.writer.setBeforeMatch {
-        while !box.cancel() { Thread.sleep(forTimeInterval: 0.001) }
-    }
+    library.catalog.writer.setBeforeMatch { box.cancelOnceSet() }
     let pass = Task { try await library.rescanAll() }
     box.set(pass)
     await #expect(throws: CancellationError.self) { try await pass.value }
@@ -215,9 +229,7 @@ func checkTellsWhichFoldersMatchingChanged(isReplaced: Bool) async throws {
     library.nas.addPhoto("Library/Archive/3.jpg", "c")
 
     let box = CancelBox()
-    library.catalog.writer.setBeforeMatch {
-        while !box.cancel() { Thread.sleep(forTimeInterval: 0.001) }
-    }
+    library.catalog.writer.setBeforeMatch { box.cancelOnceSet() }
     let state = Task { () -> ScheduledRescan in
         var check = ScheduledRescan(hashingLimit: 2)
         await #expect(throws: CancellationError.self) {
