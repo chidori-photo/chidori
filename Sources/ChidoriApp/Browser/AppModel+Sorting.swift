@@ -169,8 +169,9 @@ extension AppModel {
             sortError = nil
             return
         }
-        guard !isStillShown(choice, in: folderID, seed: seed) else {
-            await giveUpPendingOrder(using: environment)
+        // Another shuffle takes over the seed of a reshuffle.
+        let isReshuffled = seed != .kept || choice.sortOrder == .random && pendingOrder?.hasNewSeed == true
+        if isStillShown(choice, in: folderID, seed: seed), await giveUpPendingOrder(using: environment) {
             return
         }
         let before = orderChoice
@@ -183,7 +184,9 @@ extension AppModel {
         guard isShown else {
             return
         }
-        say(FolderSortText.changed(from: before, to: choice, isReshuffled: seed != .kept))
+        if choice != before || isReshuffled {
+            say(FolderSortText.changed(from: before, to: choice, isReshuffled: isReshuffled))
+        }
         if isOpening {
             // `selectFolder` left this to the newest request.
             await finishOpening(using: environment)
@@ -194,27 +197,38 @@ extension AppModel {
     /// order only has to be given up.
     private func isStillShown(_ choice: OrderChoice, in folderID: Int64, seed: SeedChoice) -> Bool {
         guard let pendingOrder, seed == .kept, choice == orderChoice,
-              folderContents?.folder.id == folderID,
-              // Its session has taken the place of the one that is shown.
-              !pendingOrder.isComplete else {
+              folderContents?.folder.id == folderID, isShownOrderCurrent else {
             return false
         }
         // The user asked for a new order before, and another shuffle takes that over.
         return !(pendingOrder.hasNewSeed && choice.sortOrder == .random)
     }
 
-    private func giveUpPendingOrder(using environment: AppEnvironment) async {
-        let progress = endPendingOrder()
-        await environment.shuffle.sessions.cancel()
+    /// - Returns: False if the order was complete just before, so that the sessions no
+    ///   longer have the one that is shown. It has to be worked out again.
+    private func giveUpPendingOrder(using environment: AppEnvironment) async -> Bool {
+        if let progress = endPendingOrder() {
+            say(progress.ended)
+        }
         sortError = nil
-        if shownOrder == nil {
-            await closeOrder()
-        } else {
+        await cancelRequest(using: environment)
+        // During the `await`, the user may have chosen something else.
+        guard pendingOrder == nil, !isShownOrderCurrent else {
             // A refresh may have ended while the order was pending.
             showNewestOrder()
+            return true
         }
-        if let progress {
-            say(progress.ended)
+        return false
+    }
+
+    /// Cancels the request of a pending order that was ended here. The order can be
+    /// complete already without the app knowing it, so this notes which one counts now, or
+    /// ends the session if nothing shows one.
+    private func cancelRequest(using environment: AppEnvironment) async {
+        if shownOrder == nil {
+            await closeOrder()
+        } else if let current = await environment.shuffle.sessions.cancel() {
+            noteOrder(current)
         }
     }
 
@@ -231,7 +245,7 @@ extension AppModel {
         if pendingOrder != nil {
             // Only the latest choice counts.
             _ = endPendingOrder()
-            await environment.shuffle.sessions.cancel()
+            await cancelRequest(using: environment)
         }
         let generation = selectionGeneration
         let revision = sortRevision

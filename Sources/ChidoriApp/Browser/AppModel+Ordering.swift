@@ -35,8 +35,6 @@ struct PendingOrder {
     /// Whether the shuffle turned the switch for subfolders on, and not the user. If
     /// the shuffle is given up for something else, the switch isn't turned on either.
     var turnsOnSubfolders: Bool
-    /// Whether the order is there and only its first page is still being read.
-    var isComplete = false
     /// Whether photos may have changed in the catalog since the request began, so
     /// that the details it reads are too old.
     var isOutdated = false
@@ -136,7 +134,6 @@ extension AppModel {
             guard pendingOrder?.request == request else {
                 return false
             }
-            pendingOrder?.isComplete = true
             // Labels set from here on may be missing in the page.
             runningPageReads += 1
             defer { runningPageReads -= 1 }
@@ -282,8 +279,9 @@ extension AppModel {
             if !isCanceled {
                 sortError = isFolderGone ? .folderNotFound : .notChanged(choice.progress)
             }
-            // A refresh may have ended while the order was pending.
-            showNewestOrder()
+            if await !returnToShownOrder() {
+                await loadLibrary(using: environment, refreshing: .contents)
+            }
             return
         }
 
@@ -295,11 +293,6 @@ extension AppModel {
         }
         if let previous = folderContents {
             selectedFolderID = previous.folder.id
-            if let newestOrder, newestOrder.session.population.folderID != previous.folder.id {
-                // An order for the other folder was complete before this one began, so
-                // there is no session for this view anymore. The load below starts one.
-                shownOrder = nil
-            }
         } else {
             // There is nothing to go back to, and an empty window would have no menu
             // to choose another order. The saved choice stays, for the next launch.
@@ -309,8 +302,42 @@ extension AppModel {
             showsSubfolders = false
             sortRevision += 1
         }
+        _ = await returnToShownOrder()
         // Whatever changed in the meantime wasn't shown.
         await loadLibrary(using: environment, refreshing: .contents)
+    }
+
+    /// Whether the sessions still have the order that is shown, or the window shows a
+    /// folder that needs none. Otherwise another one has replaced it without being shown:
+    /// it was complete, but gave way to a newer request.
+    var isShownOrderCurrent: Bool {
+        guard orderChoice.plainOrder == nil else {
+            return true
+        }
+        guard let shown = shownOrder?.session, let newest = newestOrder?.session else {
+            return false
+        }
+        return newest.order == shown.order && newest.population == shown.population
+    }
+
+    /// After a request came to nothing, makes the window and the sessions agree again.
+    /// Refreshes only find photos for the order that the sessions have.
+    ///
+    /// - Returns: False if the sessions had only an order for another folder. Then a
+    ///   library load has to start one for what is shown. It doesn't have to if there was
+    ///   none before either: otherwise an order that fails would be tried again without end.
+    private func returnToShownOrder() async -> Bool {
+        guard let newest = newestOrder?.session.population else {
+            return true
+        }
+        let hadOrder = shownOrder != nil
+        if hadOrder, newest.folderID == folderContents?.folder.id {
+            showNewestOrder()
+            return true
+        }
+        // Nothing shows it, and it may hold millions of IDs.
+        await closeOrder()
+        return !hadOrder
     }
 
     // MARK: - Changes to the shown order
@@ -398,7 +425,10 @@ extension AppModel {
             // Nil if another view has replaced this one in the meantime.
             if let update = try await environment.shuffle.sessions.refresh(reason, of: population) {
                 noteOrder(update)
-                showNewestOrder()
+                // A folder on its own is being read, because the user chose that.
+                if !isUpdatingSort {
+                    showNewestOrder()
+                }
             }
         } catch {
             // Only the shown view has a place for the message.
