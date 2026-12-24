@@ -40,3 +40,8 @@ Feature: User-set thumbnail cache cap
     Given a lower limit is still removing thumbnails
     When I choose a higher limit
     Then no more thumbnails are removed
+
+  @ui
+  Scenario: The limit can't be changed
+    When I choose another limit and that fails
+    Then I read why in the settings, and VoiceOver says it each time
