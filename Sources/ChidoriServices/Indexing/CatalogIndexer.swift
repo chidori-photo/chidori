@@ -74,10 +74,33 @@ public actor CatalogIndexer {
         let path: RelativePath
         /// The second of two names that differ only by case or Unicode form.
         let otherName: String?
+    }
 
-        // Values a file has in the catalog if the NAS doesn't report them.
-        var fileSize: Int64 { max(0, entry.fileSize ?? 0) }
-        var modifiedAt: Int64 { entry.modifiedAt ?? 0 }
+    /// A listed file whose size and modification time are known.
+    struct ListedFile: Sendable {
+        let path: RelativePath
+        /// The second of two names that differ only by case or Unicode form.
+        let otherName: String?
+        let fileSize: Int64
+        let modifiedAt: Int64
+
+        /// Nil if the NAS didn't say how large the file is or when it was changed.
+        /// Then nobody can tell whether it is still the same one, so it counts as a
+        /// file that couldn't be read, and never as another one (decision 0017).
+        init?(_ entry: FileEntry, path: RelativePath, otherName: String?) {
+            guard let fileSize = entry.fileSize, fileSize >= 0,
+                  let modifiedAt = entry.modifiedAt else {
+                return nil
+            }
+            self.init(path: path, otherName: otherName, fileSize: fileSize, modifiedAt: modifiedAt)
+        }
+
+        init(path: RelativePath, otherName: String?, fileSize: Int64, modifiedAt: Int64) {
+            self.path = path
+            self.otherName = otherName
+            self.fileSize = fileSize
+            self.modifiedAt = modifiedAt
+        }
 
         /// Whether this is the file that `item` was last seen with. If its time
         /// differs by less than a second, the item keeps the one it has.
@@ -87,7 +110,7 @@ public actor CatalogIndexer {
     }
 
     struct MediaIndexWork: Sendable {
-        let listed: ListedEntry
+        let listed: ListedFile
         let absolutePath: String
         /// Whether the file may be another photo than a labeled one that was there.
         let readsFingerprint: Bool
