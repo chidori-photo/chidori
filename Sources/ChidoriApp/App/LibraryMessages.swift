@@ -3,7 +3,7 @@ import ChidoriDomain
 import ChidoriServices
 
 /// Everything the window has to say about problems, errors, the open folder and
-/// a running shuffle, in one matte area below the toolbar. Each message has a
+/// an order that takes a while, in one matte area below the toolbar. Each message has a
 /// line of its own. Without messages, the area takes no space, and many of them
 /// scroll inside it.
 struct LibraryMessages: View {
@@ -71,12 +71,12 @@ struct LibraryMessages: View {
 
     /// Escape dismisses a message, because Tab reaches buttons only when Keyboard
     /// Navigation is on in System Settings. With several messages, SwiftUI presses
-    /// the first button in the window. So while a shuffle can be canceled, Escape
+    /// the first button in the window. So while an order can be canceled, Escape
     /// has to be only for that. In Loupe view it goes back to the grid first.
     private func dismissButton(
         _ accessibilityLabel: String, action: @escaping @MainActor () -> Void
     ) -> some View {
-        let hasEscape = !model.showsShuffleProgress && model.loupe == nil
+        let hasEscape = model.orderProgress == nil && model.loupe == nil
         return Button("Dismiss", action: action)
             .keyboardShortcut(hasEscape ? .cancelAction : nil)
             .help(hasEscape ? "Dismiss this message (Esc)" : "Dismiss this message")
@@ -87,8 +87,8 @@ struct LibraryMessages: View {
     private var messages: some View {
         libraryMessages
         errors
-        if model.showsShuffleProgress, model.openContents != nil {
-            ShuffleProgressView(model: model)
+        if let progress = model.orderProgress, model.openContents != nil {
+            OrderProgressView(model: model, progress: progress)
         }
         if let contents = model.openContents {
             FolderNotices(model: model, snapshot: snapshot, contents: contents)

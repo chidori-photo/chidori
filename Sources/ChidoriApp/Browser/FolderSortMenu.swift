@@ -7,6 +7,8 @@ import ChidoriDomain
 /// never conveyed by an icon alone.
 struct FolderSortMenu: View {
     let model: AppModel
+    /// Whether the title begins with "Sort:". The symbol says it too.
+    var showsWord = true
 
     /// VoiceOver takes a menu's name from the picture in its title. Without a
     /// description, that would be the symbol's, "sort".
@@ -18,7 +20,8 @@ struct FolderSortMenu: View {
             FolderSortMenuItems(model: model)
         } label: {
             Label {
-                Text("Sort: \(FolderSortText.name(for: model.folderSortOrder))")
+                let name = FolderSortText.name(for: model.folderSortOrder)
+                Text(showsWord ? "Sort: \(name)" : name)
             } icon: {
                 Image(nsImage: Self.icon)
             }
@@ -26,9 +29,7 @@ struct FolderSortMenu: View {
         .disabled(model.isUpdatingSort)
         .accessibilityLabel("Sort order")
         .accessibilityValue(
-            FolderSortText.value(
-                for: model.folderSortOrder, presetName: model.shufflePresetInUse?.name,
-                includesSubfolders: model.shuffleSettings.includesSubfolders))
+            FolderSortText.value(for: model.folderSortOrder, presetName: model.shufflePresetInUse?.name))
         .accessibilityHint("Chooses how items in this folder are ordered.")
     }
 }

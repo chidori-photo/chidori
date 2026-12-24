@@ -1,6 +1,8 @@
 // Scenario: The same error again in features/app/voiceover.feature.
 #if DEBUG
 import Testing
+import ChidoriDomain
+import ChidoriServices
 @testable import ChidoriApp
 
 extension WindowTests {
@@ -20,7 +22,15 @@ extension WindowTests {
             model.isRescanning = true
         } else {
             // As when another build has changed the catalog.
+            let contents = try #require(model.folderContents)
+            let folder = contents.folder
             model.selectedFolderID = 999_999
+            model.folderContents = OpenFolderContents(
+                folder: Folder(
+                    id: 999_999, volumeID: folder.volumeID, parentID: folder.parentID, path: folder.path,
+                    indexState: folder.indexState),
+                snapshot: try MediaIDSnapshot(folderID: 999_999, itemIDs: contents.snapshot.itemIDs),
+                loadedItems: contents.loadedItems)
         }
         func fail() async -> String? {
             switch action {

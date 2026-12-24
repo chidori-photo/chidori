@@ -91,7 +91,7 @@ A session is one established order with its population, configuration and seed. 
 | Scrolling, loading details, thumbnails | None |
 | Reshuffle, or another seed entered in the settings | New seed for the whole app, new session. Every other folder gets another order the next time it is opened |
 | Other strategy, criterion, strength or run limit | New session, same seed |
-| Subfolders shown or hidden | New session, same seed |
+| Subfolders shown or hidden ([decision 0022](0022-photos-in-subfolders.md)) | New session, same seed |
 | Items added while the view is open | They follow at the end, shuffled uniformly among themselves |
 | Items that leave the population while the view is open | They disappear; the others stay in order. One that comes back follows at the end |
 | An item's date, label, missing state or folder changes within the population | None |
@@ -115,6 +115,7 @@ A view that includes subfolders is balanced when the whole job ends. The job fin
 - **A request that replaces an unfinished reshuffle takes over its seed,** because the user already asked for another order: another strategy, and also another folder, because the seed belongs to none. So the shuffle settings already show that seed. If that request is canceled or fails, the reshuffle is given up with it.
 - **What gives a reshuffle up:** the user's Cancel, a sorted order, and `close()`, which ends the session because nothing shows its order. In all three no order with the new seed was ever there, and the user no longer waits for one. So random order later shows the photos as before. The cancellation of the task that waits for a reshuffle doesn't give it up, because an app also cancels a task to replace it.
 - **Once it is complete, a reshuffle keeps its seed,** even if a newer request, Cancel or `close()` comes before the app has shown its order.
+- **The window and the session must agree,** because a refresh only finds photos for the current session. They can differ: an order that is complete replaces the session before its first page is read, and by then the user may have asked for something else. If that is canceled or fails, the complete order is shown after all, if it is for the folder that is shown. Otherwise the app closes it and starts a session for what the window shows, if that needs one. If the user chooses again what is still shown, that is what counts, and the app starts its session again. An order that starts again after a reshuffle elsewhere has the new seed, so it counts as a new order. If it can't start again, only a choice of the user, opening a folder or a full refresh tries it once more, not every poll while indexing.
 - **Configuration:** one for the app, like the sort order today, with named presets. Both are kept in the settings as versioned JSON. An unreadable one falls back to uniform.
 
 ### 7. No stored random keys
@@ -127,9 +128,9 @@ Uniform shuffle replaces the stored key of each item (`random_key`), so a reshuf
 
 ### 8. Subfolders belong to the shuffle settings
 
-**Replaced on 2026-12-24 by [decision 0022](0022-photos-in-subfolders.md):** every sort order can include subfolders, and one switch for the whole app says so. Until the app has that switch, what follows still describes it. Section 6 stays as it is for shuffled sessions; sorted ones are in decision 0022.
+**Replaced on 2026-12-24 by [decision 0022](0022-photos-in-subfolders.md):** every sort order can include subfolders, and one switch for the whole app says so. Section 6 stays as it is for shuffled sessions; sorted ones are in decision 0022.
 
-Showing the photos of all subfolders is offered with random order only. Filename and date order across folders would need their own rules and indexes, and nobody has asked for them.
+What was decided first: showing the photos of all subfolders is offered with random order only. Filename and date order across folders would need their own rules and indexes, and nobody has asked for them.
 
 A preset saves this choice too, because balancing folders only makes sense with subfolders. If they are off, all photos are in one group and the result is like a uniform shuffle. The settings say so, but neither forbid it nor turn subfolders on by themselves.
 

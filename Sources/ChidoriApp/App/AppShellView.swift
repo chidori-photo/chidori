@@ -94,11 +94,9 @@ public struct AppShellView: View {
         .onChange(of: model.sortErrorSequence) { _, _ in
             announce(model.sortError?.userMessage)
         }
-        .onChange(of: model.showsShuffleProgress) { _, isShuffling in
+        .onChange(of: model.orderProgress) { _, progress in
             // `AppModel` says how it ended.
-            if isShuffling {
-                announce(ShuffleText.progress)
-            }
+            announce(progress?.text)
         }
         .onChange(of: model.labelErrorSequence) { _, _ in
             announce(model.labelError?.userMessage)
@@ -266,7 +264,7 @@ enum LibrarySummaryText {
         [
             mark?.text,
             label.map(ColorLabelText.labelText),
-            includesSubfolders ? ShuffleText.includesSubfolders : nil,
+            includesSubfolders ? FolderSortText.includesSubfolders : nil,
         ].compactMap { $0 }.joined(separator: " · ")
     }
 

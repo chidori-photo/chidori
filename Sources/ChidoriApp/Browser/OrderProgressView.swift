@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Says that a random order is being worked out, and lets the user give it up.
+/// Says that an order is being worked out, and lets the user give it up.
 ///
 /// How far it is isn't shown: the steps take very different times, so a bar would
 /// jump.
-struct ShuffleProgressView: View {
+struct OrderProgressView: View {
     let model: AppModel
+    let progress: OrderProgress
 
     var body: some View {
         HStack(spacing: 8) {
@@ -13,26 +14,31 @@ struct ShuffleProgressView: View {
                 .controlSize(.small)
                 // The text says it already.
                 .accessibilityHidden(true)
-            Text(ShuffleText.progress)
+            Text(progress.text)
                 .font(.callout)
             Button("Cancel") {
-                Task { await model.cancelShuffle() }
+                Task { await model.cancelOrder() }
             }
                 .controlSize(.small)
                 .keyboardShortcut(.cancelAction)
-                .help("Stop shuffling (Esc)")
-                .accessibilityLabel("Cancel Shuffling")
-                .accessibilityHint("Stops shuffling.")
+                .help(progress.cancelHelp)
+                .accessibilityLabel(progress.cancel)
+                .accessibilityHint("Keeps the photos as they are.")
         }
         // VoiceOver reads the text and the button as parts of one group.
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Shuffle progress")
+        .accessibilityLabel("Progress")
     }
 }
 
 #if DEBUG
 #Preview("Shuffling") {
-    ShuffleProgressView(model: PreviewFixtures.makeShuffledModel(showsProgress: true))
+    OrderProgressView(model: PreviewFixtures.makeShuffledModel(progress: .shuffling), progress: .shuffling)
+        .padding(24)
+}
+
+#Preview("Sorting") {
+    OrderProgressView(model: PreviewFixtures.makeShuffledModel(progress: .sorting), progress: .sorting)
         .padding(24)
 }
 #endif

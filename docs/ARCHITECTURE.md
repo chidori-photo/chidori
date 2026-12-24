@@ -40,7 +40,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `CatalogWriter` | The single SQL writer; serializes catalog mutations | M1 |
 | `FileOperations` | Plan, journal, execute, commit moves and renames; undo is planning the inverse | v0.3 |
 | `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
-| `OrderingSessions` | The order of the open view if it is shuffled (decision [0019](decisions/0019-shuffle-strategies.md)) or sorted together with subfolders (decision [0022](decisions/0022-photos-in-subfolders.md)): starting, reshuffling, refreshing and canceling. The app uses it for shuffles only so far | M3 |
+| `OrderingSessions` | The order of the open view if it is shuffled (decision [0019](decisions/0019-shuffle-strategies.md)) or sorted together with subfolders (decision [0022](decisions/0022-photos-in-subfolders.md)): starting, reshuffling, refreshing and canceling | M3 |
 | `UndoableChanges` | Changes the labels and keywords of photos, and undoes and redoes that (decision [0021](decisions/0021-keywords-in-the-catalog.md#4-undo)) | Keywords |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
 | `LargePhotos` | The photo Loupe view shows, decoded as large as the view or with every pixel, and its neighbors ahead. Keeps the last few decoded photos within a memory limit | Keywords |
@@ -301,7 +301,8 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Grouping criterion | What a shuffle balances, such as folder, capture year, color label or kind. |
 | Stratum | The items of a population that share one value of the grouping criterion. Called a group in the app. |
 | Shuffle configuration | A strategy with its criterion and options. |
-| Shuffle settings | What the user chose for the whole app: a shuffle configuration, and whether photos of subfolders are included. |
+| Shuffle settings | What the user chose for the whole app: a shuffle configuration. |
+| Show Photos in Subfolders | The switch for the whole app that decides whether every folder also shows the photos of all folders below it, in any sort order (decision [0022](decisions/0022-photos-in-subfolders.md)). |
 | Shuffle preset | Shuffle settings with a name: one that comes with chidori, or one the user saved. The seed isn't part of it. |
 | Shuffle seed | The number that makes a shuffle repeatable. There is one for the whole app, kept with the shuffle settings. Together with a folder's ID it decides how that folder is mixed, so folders with equally many photos still look different. A reshuffle replaces it, and so changes the order of every folder. |
 | Ordering session | One established order of a population: shuffled, with a configuration and seed, or sorted by filename or a date (decision [0022](decisions/0022-photos-in-subfolders.md)). It lasts until the user or a listed event replaces it. |

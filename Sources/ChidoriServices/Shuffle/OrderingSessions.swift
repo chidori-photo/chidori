@@ -301,9 +301,14 @@ public actor OrderingSessions {
     /// Gives up the session that is being worked out, because the user canceled it.
     /// Its request throws `CancellationError`, the current session stays, and the
     /// seed of a reshuffle is forgotten. A refresh isn't affected.
-    public func cancel() {
+    ///
+    /// - Returns: The current session. It is the one that was to be given up if that was
+    ///   complete just before, even if its request hasn't returned yet.
+    @discardableResult
+    public func cancel() -> OrderingUpdate? {
         unfinishedReshuffle = nil
         if let running, running.start != nil { running.task.cancel() }
+        return current
     }
 
     // MARK: State

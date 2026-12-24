@@ -74,6 +74,18 @@ struct ShuffleSettingsStore: Sendable {
         return settings
     }
 
+    /// Whether settings saved up to version 0.1.3 included the photos of subfolders. That
+    /// is a setting of its own now (`FolderSortPreferenceStore`).
+    var savedSettingsIncludeSubfolders: Bool {
+        struct OldSettings: Decodable {
+            /// Those versions used the settings only if it could read this too.
+            let configuration: ShuffleConfiguration
+            let includesSubfolders: Bool
+        }
+        guard let data = read(Self.settingsKey) as? Data else { return false }
+        return (try? JSONDecoder().decode(OldSettings.self, from: data))?.includesSubfolders ?? false
+    }
+
     func save(_ settings: ShuffleSettings) {
         guard let data = Self.json(settings) else { return }
         write(Self.settingsKey, data)

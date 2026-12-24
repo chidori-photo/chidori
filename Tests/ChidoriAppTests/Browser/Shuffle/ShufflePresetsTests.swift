@@ -10,13 +10,11 @@ import ChidoriDomain
         "Uniform", "Balanced Folders", "Balanced Capture Years", "Hierarchical Folders",
     ])
     #expect(presets.all.map(\.settings) == [
-        ShuffleSettings(configuration: .uniform, includesSubfolders: false),
-        ShuffleSettings(configuration: .stratified(by: .folder), includesSubfolders: true),
-        ShuffleSettings(configuration: .stratified(by: .captureYear), includesSubfolders: true),
-        ShuffleSettings(configuration: .hierarchical(), includesSubfolders: true),
+        ShuffleSettings(configuration: .uniform),
+        ShuffleSettings(configuration: .stratified(by: .folder)),
+        ShuffleSettings(configuration: .stratified(by: .captureYear)),
+        ShuffleSettings(configuration: .hierarchical()),
     ])
-    // Each of them has something to balance.
-    #expect(!presets.all.contains { $0.settings.hasOnlyOneFolderToBalance })
 }
 
 @Test func savedPresetsFollowInTheOrderTheyWereSaved() throws {
@@ -93,32 +91,7 @@ func presetNamesAreUniqueWithoutRegardToCase(name: String, existing: String) thr
 
     #expect(presets.preset(matching: try weightedSettings())?.id == .named(trips.id))
     #expect(presets.preset(matching: .uniform)?.id == .builtIn(.uniform))
-    // The choice of subfolders is part of a preset.
-    #expect(presets.preset(
-        matching: ShuffleSettings(configuration: .uniform, includesSubfolders: true)) == nil)
-}
-
-@Test func onlyFolderGroupingsNeedSubfolders() throws {
-    let half = try strength(0.5)
-    func hasOnlyOne(_ configuration: ShuffleConfiguration, _ includesSubfolders: Bool) -> Bool {
-        ShuffleSettings(configuration: configuration, includesSubfolders: includesSubfolders)
-            .hasOnlyOneFolderToBalance
-    }
-    let folderShuffles: [ShuffleConfiguration] = [
-        .stratified(by: .folder), .weighted(by: .topLevelFolder, strength: half),
-        .distributed(by: .folder), .hierarchical(),
-    ]
-    let others: [ShuffleConfiguration] = [
-        .uniform, .stratified(by: .captureDay), .weighted(by: .kind, strength: half),
-        .distributed(by: .colorLabel),
-    ]
-    for configuration in folderShuffles {
-        #expect(hasOnlyOne(configuration, false))
-        #expect(!hasOnlyOne(configuration, true))
-    }
-    for configuration in others {
-        #expect(!hasOnlyOne(configuration, false))
-    }
+    #expect(presets.preset(matching: ShuffleSettings(configuration: .stratified(by: .kind))) == nil)
 }
 
 @Test func menuNamesTellEveryChoiceApart() {
