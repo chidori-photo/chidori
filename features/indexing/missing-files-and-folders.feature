@@ -77,6 +77,32 @@ Feature: Missing files and folders
       | no other photo can show that the NAS answers          | the next rescan tries again          |
 
   @services
+  Scenario Outline: A file whose size or date the NAS doesn't say changes nothing
+    Given a photo with a red label
+    When its folder is indexed again or rescanned, and the NAS doesn't say <detail>
+    Then the photo is neither missing nor changed, and keeps its label
+    And the same holds if I copied it to another folder
+
+    Examples:
+      | detail              |
+      | how large it is     |
+      | when it was changed |
+
+  @services
+  Scenario: A new file is added once its size and date are known
+    Given a new file whose size or date the NAS doesn't say
+    When its folder is indexed or rescanned
+    Then the other new files are added, but not this one
+    When the NAS says both and a scheduled rescan runs
+    Then the file is added too
+
+  @services
+  Scenario: An unknown size or date can be a sign of an outage
+    Given a photo whose size the NAS doesn't say
+    When its folder is indexed again or rescanned, and the NAS no longer answers
+    Then I see that the volume disconnected
+
+  @services
   Scenario: A new photo with a repeated name doesn't get the old color label
     Given a missing photo IMG_0001.JPG with a color label
     When another photo with that name appears in its folder

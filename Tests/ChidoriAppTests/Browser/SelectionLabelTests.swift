@@ -42,6 +42,9 @@ func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, isWhileSa
     model.selectAllItems(activating: nil)
     try #require(model.selectedItem != nil)
     if isWhileSaving {
+        // Saving the selection reads the paths of its photos with the same probe, and would
+        // use up the hook.
+        await waitUntil { model.browserStatePendingKeyFetches.isEmpty }
         // The unseen photos were just read, but nothing is written yet.
         browser.items.afterNextItemsRead(match)
     } else {
