@@ -1,0 +1,76 @@
+import Foundation
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+/// Finds photos in the real catalog, or as a test says. Searches can fail or wait for a
+/// gate. A search that waits has read the catalog already, so it doesn't know later changes.
+final class FilterProbe: FilterCatalog, @unchecked Sendable {
+    typealias Search = @Sendable (MediaFilter, Population) async throws -> Set<Int64>
+
+    private let find: Search
+    private let lock = NSLock()
+    private var started: [MediaFilter] = []
+    private var ended = 0
+    private var gate: AppTestGate?
+    private var fails = false
+
+    init(_ find: @escaping Search) { self.find = find }
+
+    /// What was searched for so far.
+    var searches: [MediaFilter] { lock.withLock { started } }
+    var endedCount: Int { lock.withLock { ended } }
+
+    func holdNextSearch(with gate: AppTestGate) { lock.withLock { self.gate = gate } }
+    func setFails(_ fails: Bool) { lock.withLock { self.fails = fails } }
+
+    func itemIDs(matching filter: MediaFilter, in population: Population) async throws -> Set<Int64> {
+        let (gate, fails) = lock.withLock {
+            defer { self.gate = nil }
+            started.append(filter)
+            return (self.gate, self.fails)
+        }
+        defer { lock.withLock { ended += 1 } }
+        let found = try await find(filter, population)
+        await gate?.wait()
+        if fails {
+            throw CatalogError.storageFailure
+        }
+        return found
+    }
+}
+
+@MainActor
+extension AppModel {
+    /// Puts a probe between the filter and the catalog.
+    func probeFilter() -> FilterProbe? {
+        guard let database = environment?.catalogStore as? any FilterCatalog
+                ?? (environment?.catalogStore as? BrowserReadProbe)?.base as? any FilterCatalog else {
+            return nil
+        }
+        return probeFilter { try await database.itemIDs(matching: $0, in: $1) }
+    }
+
+    @discardableResult
+    func probeFilter(_ find: @escaping FilterProbe.Search) -> FilterProbe {
+        let probe = FilterProbe(find)
+        environment?.filterMediaItems = FilterMediaItems(catalog: probe)
+        return probe
+    }
+
+    /// Waits until the view shows what the chosen filter finds.
+    func waitForFilter() async {
+        await waitUntil { !self.isLookingForPhotos && self.filtering.search == nil }
+    }
+
+    /// Gives everything that could go on without waiting plenty of turns.
+    func leaveTurns() async {
+        for _ in 0..<300 { await Task.yield() }
+    }
+
+    func filter(keywords: Set<Int64> = [], labels: Set<ChidoriDomain.Label?> = []) async {
+        setFilter(MediaFilter(keywordIDs: keywords, labels: labels))
+        await waitForFilter()
+    }
+}

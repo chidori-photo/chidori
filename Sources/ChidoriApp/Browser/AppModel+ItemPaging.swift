@@ -8,17 +8,26 @@ import ChidoriServices
 /// ask for them, and those not used for longest are released again, so a long
 /// scroll doesn't fill the memory.
 extension AppModel {
-    /// Replaces the open folder or its order. Reads that are still running are
-    /// for the earlier one, so their results are dropped. The new revision makes
-    /// the grid show the order and find the selection again.
+    /// Replaces the open folder or its order. The new revision makes the grid show the
+    /// order and find the selection again.
     func setFolderContents(_ contents: OpenFolderContents?) {
+        dropItemReads()
+        if contents?.folder.id != folderContents?.folder.id {
+            endFilter()
+        }
+        folderContents = contents
+        folderSnapshotRevision += 1
+        filterAgain()
+    }
+
+    /// Reads that are still running are for an earlier order or state of the folder, so
+    /// their results are dropped.
+    func dropItemReads() {
         itemLoadGeneration += 1
         pendingItemLoads.removeAll()
         queuedItemLoadIDs.removeAll()
         itemLoadFlushTask?.cancel()
         itemLoadFlushTask = nil
-        folderContents = contents
-        folderSnapshotRevision += 1
     }
 
     /// Shows contents just read from the catalog.
@@ -32,9 +41,18 @@ extension AppModel {
     ///
     /// Items that left the folder aren't looked for, which would take long in a
     /// folder of millions. Nothing shows them anymore, so they are soon released.
+    ///
+    /// With a filter, `showRefreshedFolder` does the rest.
     func showFolderContents(_ loaded: FolderContents) {
+        if let previous = folderContents, previous.folder.id == loaded.folder.id, isFiltering {
+            showRefreshedFolder(loaded, in: previous)
+            return
+        }
         // Used once: later, the same item can stand for another photo.
         defer { selectionReplacements.removeAll() }
+        filtering.sortRevision = sortRevision
+        filtering.showsOldOrder = false
+        filtering.replacements.removeAll()
         let loadedItems: LoadedMediaItems
         let previousOrder = folderContents?.snapshot.itemIDs ?? []
         if let previous = folderContents, previous.folder.id == loaded.folder.id {

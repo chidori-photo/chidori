@@ -68,9 +68,10 @@ struct PersistedBrowserState: Codable, Equatable, Sendable {
 struct BrowserScrollRestore: Equatable, Sendable {
     let anchor: BrowserScrollAnchor
     let token: Int
-    /// The grid takes the place of Loupe view again. Then it also shows the active
-    /// photo, which can be another one by now, and takes the keyboard.
-    var isReturnFromLoupe = false
+    /// The photos in view changed: the grid takes the place of Loupe view again, or a
+    /// filter hid or showed some. Then the view also shows the active photo, which can be
+    /// another one by now, and a new grid takes the keyboard.
+    var showsActiveItem = false
 }
 
 /// Persists browser state as small JSON data in user defaults, or an

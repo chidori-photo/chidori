@@ -16,9 +16,12 @@ struct FolderContentsView: View {
     var body: some View {
         // Measures the height for the messages and the photos together.
         GeometryReader { space in
-            content(messagesHeight: LibraryMessages.maxHeight(in: space.size.height))
+            content(messagesHeight: LibraryMessages.maxHeight(
+                in: space.size.height - (model.showsFilterRow ? FilterBar.height : 0)
+            ))
         }
         .background(LibraryPanels(model: model))
+        .announcesFilter(model: model)
         .onReceive(
             NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)
         ) { _ in
@@ -29,6 +32,9 @@ struct FolderContentsView: View {
     private func content(messagesHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
             LibraryMessages(model: model, snapshot: snapshot, maxHeight: messagesHeight)
+            if model.showsFilterRow {
+                FilterBar(model: model)
+            }
             if let contents = model.openContents {
                 photos(contents)
             } else if let error = model.browserError, model.selectedFolderID == nil {
@@ -59,10 +65,10 @@ struct FolderContentsView: View {
 
     /// A folder that was never indexed isn't shown as an empty one, and neither
     /// is one without items that is missing or couldn't be read. Any of them may
-    /// still show items of subfolders.
+    /// still show items of subfolders. That a filter hides them all doesn't matter here.
     static func showsItems(of contents: OpenFolderContents) -> Bool {
         if contents.folder.isMissing || contents.folder.failure != nil || showsOnlySubfolders(contents) {
-            return !contents.snapshot.isEmpty
+            return !contents.allItems.isEmpty
         }
         return contents.folder.indexState != .notIndexed
     }
@@ -71,7 +77,7 @@ struct FolderContentsView: View {
     static func showsOnlySubfolders(_ contents: OpenFolderContents) -> Bool {
         contents.folder.indexState == .notIndexed
             && contents.snapshot.population.includesSubfolders
-            && !contents.snapshot.isEmpty
+            && !contents.allItems.isEmpty
     }
 
     private func photos(_ contents: OpenFolderContents) -> some View {
@@ -101,6 +107,8 @@ struct FolderContentsView: View {
         if !Self.showsItems(of: contents) {
             // The message above says why there are no photos.
             Color.clear
+        } else if contents.snapshot.isEmpty, !contents.filter.isEmpty, !contents.allItems.isEmpty {
+            NothingFoundView(model: model)
         } else if contents.snapshot.isEmpty {
             Text(Self.emptyText(contents))
                 .font(.callout)

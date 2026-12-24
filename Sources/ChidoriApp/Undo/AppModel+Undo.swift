@@ -121,20 +121,22 @@ extension AppModel {
         case .keywords, .rename:
             // The panel reads them again.
             keywordRetries += 1
+            await filterAfterChange(.keywords)
         case .colorLabels(let labels):
             for photo in labels.photos {
                 labelsSetDuringLoad.updateValue(photo.after, forKey: photo.itemID)
             }
             let shown = itemIDs.filter(isLoadedOrLoading)
-            guard !shown.isEmpty else {
-                return
+            if !shown.isEmpty {
+                let service = environment.getMediaItems
+                let read = try? await Task.detached(priority: .userInitiated) {
+                    try service.execute(ids: shown)
+                }.value
+                // Another folder can be open by now.
+                showReadItems((read ?? []).filter { isLoadedOrLoading($0.id) })
             }
-            let service = environment.getMediaItems
-            let read = try? await Task.detached(priority: .userInitiated) {
-                try service.execute(ids: shown)
-            }.value
-            // Another folder can be open by now.
-            showReadItems((read ?? []).filter { isLoadedOrLoading($0.id) })
+            // Also without any of them: the filter may have hidden them all until now.
+            await filterAfterChange(.labels)
         }
     }
 
