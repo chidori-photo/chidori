@@ -138,6 +138,7 @@ private func withFailingMediaLookups(
         indexer: environment.indexer,
         thumbnailService: environment.thumbnailService,
         thumbnailRequestBuilder: environment.thumbnailRequestBuilder,
+        thumbnailDecoding: environment.thumbnailDecoding,
         largePhotos: environment.largePhotos
     )
 }

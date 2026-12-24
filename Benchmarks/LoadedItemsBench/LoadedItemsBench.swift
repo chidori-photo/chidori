@@ -631,6 +631,7 @@ struct LoadedItemsBench {
             indexer: base.indexer,
             thumbnailService: base.thumbnailService,
             thumbnailRequestBuilder: base.thumbnailRequestBuilder,
+            thumbnailDecoding: base.thumbnailDecoding,
             largePhotos: base.largePhotos
         )
         var loadedSnapshot: LibrarySnapshot?

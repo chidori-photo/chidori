@@ -97,8 +97,11 @@ struct LargeFolder {
         names: [String],
         decoderGate: AppTestGate? = nil,
         thumbnailGenerator: any ThumbnailGenerator = NumberedThumbnailGenerator(),
+        thumbnailDecoder: any ThumbnailDecoder = FakeThumbnailDecoder(),
+        memoryPressure: FakeMemoryPressure = FakeMemoryPressure(),
         loadedItemLimit: Int = 5_000,
-        thumbnailLimit: Int = 4_096
+        thumbnailLimit: Int = 4_096,
+        thumbnailByteLimit: Int64 = 1 << 30
     ) async throws {
         directory = try makeTemporaryDirectory()
         fileSystem = FakeFileSystem([Self.photosPath: names.map { Self.file($0) }, travelPath: []])
@@ -111,7 +114,8 @@ struct LargeFolder {
             fileSystem: fileSystem,
             decoder: GatedDecoder(gate: gate),
             hasher: NameHasher(),
-            thumbnailGenerator: thumbnailGenerator
+            thumbnailGenerator: thumbnailGenerator,
+            thumbnailDecoder: thumbnailDecoder
         )
         try addLibraryRoot(to: base)
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
@@ -150,7 +154,9 @@ struct LargeFolder {
             indexer: base.indexer,
             thumbnailService: base.thumbnailService,
             thumbnailRequestBuilder: base.thumbnailRequestBuilder,
-            largePhotos: base.largePhotos
+            thumbnailDecoding: base.thumbnailDecoding,
+            largePhotos: base.largePhotos,
+            observeMemoryPressure: memoryPressure.observe
         )
         self.probe = probe
         self.pageProbe = pageProbe
@@ -158,6 +164,7 @@ struct LargeFolder {
         model = AppModel(
             openEnvironment: { environment },
             pollInterval: .milliseconds(5),
+            thumbnailMemoryByteLimit: thumbnailByteLimit,
             thumbnailMemoryCountLimit: thumbnailLimit,
             loadedItemLimit: loadedItemLimit
         )

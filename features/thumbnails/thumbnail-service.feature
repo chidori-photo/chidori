@@ -104,3 +104,28 @@ Feature: Thumbnail service
     Given the NAS needs a while to answer for the first time
     When I open a folder
     Then its thumbnails load once the NAS answers, instead of being unavailable
+
+  @services
+  Scenario: Thumbnails in view get ready first
+    Given many thumbnails arrive at once, some of them of photos I don't see yet
+    When chidori prepares their pictures
+    Then it prepares only a few at a time, and those in view first
+    And it leaves out photos that I have scrolled away from
+
+  @services
+  Scenario: A thumbnail keeps its colors and its orientation
+    Given a photo with colors beyond sRGB, taken upright
+    When I look at its thumbnail
+    Then it is upright and has the photo's colors
+
+  @services @ui
+  Scenario Outline: A damaged thumbnail is made again
+    Given the cached thumbnail of a photo is damaged
+    When the photo comes into view
+    Then chidori makes its thumbnail again, once
+    And <result>
+
+    Examples:
+      | result                                                                        |
+      | the photo shows the new thumbnail                                             |
+      | if that is damaged too, the photo is unavailable, and VoiceOver says the same |

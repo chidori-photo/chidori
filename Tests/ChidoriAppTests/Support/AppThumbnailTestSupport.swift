@@ -112,3 +112,45 @@ final class GatedThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
         return Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9])
     }
 }
+
+/// Turns each byte of a file into a gray pixel, so the made-up files of the other fakes
+/// needn't be pictures. Counts its calls, and those on the main thread.
+final class FakeThumbnailDecoder: ThumbnailDecoder, @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls = 0
+    private var mainThreadCalls = 0
+
+    var callCount: Int { lock.withLock { calls } }
+    var mainThreadCallCount: Int { lock.withLock { mainThreadCalls } }
+
+    static func pixels(of file: Data) -> Data {
+        Data(file.flatMap { [$0, $0, $0, 255] })
+    }
+
+    func decodeThumbnail(_ jpeg: Data) throws(LargePhotoError) -> LargePhoto {
+        lock.withLock {
+            calls += 1
+            mainThreadCalls += Thread.isMainThread ? 1 : 0
+        }
+        guard let size = PixelSize(width: jpeg.count, height: 1),
+              let photo = LargePhoto(size: size, fullSize: size, pixels: Self.pixels(of: jpeg)) else {
+            throw .damaged
+        }
+        return photo
+    }
+}
+
+/// Holds what the app does when memory is short, so that a test can cause it.
+final class FakeMemoryPressure: @unchecked Sendable {
+    private let lock = NSLock()
+    private var actions: [@Sendable () -> Void] = []
+
+    func observe(_ action: @escaping @Sendable () -> Void) -> any Sendable {
+        lock.withLock { actions.append(action) }
+        return self
+    }
+
+    func occur() {
+        lock.withLock { actions }.forEach { $0() }
+    }
+}

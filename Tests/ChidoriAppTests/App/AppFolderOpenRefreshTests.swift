@@ -114,6 +114,7 @@ private struct OpenedLibrary {
             indexer: base.indexer,
             thumbnailService: base.thumbnailService,
             thumbnailRequestBuilder: base.thumbnailRequestBuilder,
+            thumbnailDecoding: base.thumbnailDecoding,
             largePhotos: base.largePhotos
         )
         self.probe = probe

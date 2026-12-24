@@ -2,6 +2,7 @@
 import Foundation
 import ChidoriDomain
 import ChidoriServices
+import ChidoriImaging
 import ChidoriPersistence
 
 /// The synthetic library, and a model that shows it.
@@ -121,6 +122,9 @@ extension PreviewFixtures {
 
     // MARK: - Environment and seeding
 
+    /// The real one, because the made-up thumbnails are real files.
+    static let thumbnailDecoder: any ThumbnailDecoder = ImageIOLargePhotoLoader()
+
     static func makeEnvironment(includePartialFolders: Bool = true) throws -> AppEnvironment {
         let database = try CatalogDatabase(path: ":memory:")
         try seed(database, includePartialFolders: includePartialFolders)
@@ -188,6 +192,7 @@ extension PreviewFixtures {
                 store: database,
                 mountResolver: mountResolver
             ),
+            thumbnailDecoding: ThumbnailDecoding(decoder: thumbnailDecoder),
             largePhotos: LargePhotos(
                 store: database,
                 connection: PreviewVolumeConnection(),
