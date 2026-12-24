@@ -33,7 +33,7 @@ private let hundredNames = (0..<100).map { String(format: "%03d.jpg", $0) }
         at: LargeFolder.photosPath
     )
     _ = try await folder.environment.indexer.rescanFolder(folder.photos.id, policy: .folderOpen)
-    _ = try folder.environment.setMediaItemColorLabels.execute(
+    _ = try await folder.environment.undoableChanges.setColorLabels(
         try folder.environment.catalogStore.mediaItems(ids: [labeled]), label: .green)
     grid.update()
     grid.scrollToStart()
@@ -348,7 +348,7 @@ private final class HostedFolderView {
 
     // The refresh brings the label of photo a and builds the cells again. The
     // label of photo c arrives after that, and nothing else changes then.
-    _ = try folder.environment.setMediaItemColorLabels.execute(
+    _ = try await folder.environment.undoableChanges.setColorLabels(
         try folder.environment.catalogStore.mediaItems(ids: [ids[0], ids[2]]), label: .green)
     await folder.model.refreshLibrary()
     #expect(view.labels(ofItem: 2) == ["c.jpg, Photo", "c.jpg, Photo"])

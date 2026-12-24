@@ -145,6 +145,19 @@ public final class AppModel {
     var isUpdatingLabel = false
     /// The label for many photos that the user is asked about.
     var labelToConfirm: LabelToConfirm?
+    /// What `UndoableChanges` can undo and redo now.
+    var undoState = UndoHistory.State()
+    /// How many changes to the labels and keywords of photos run or wait.
+    var runningChangeCount = 0
+    /// How many of them failed or were refused since chidori was opened.
+    @ObservationIgnored var failedChangeCount = 0
+    /// The last of them. The next one waits for it.
+    @ObservationIgnored var newestChange: Task<Void, Never>?
+    /// Whether a folder got its label after the change that Undo would take back.
+    var labeledFolderLast = false
+    /// What the last undo or redo did, until the user dismisses it or goes on.
+    var undoReport: UndoReport?
+    var undoReportSequence = 0
     var folderSortOrder: FolderSortOrder = .filename
     var sortError: SortActionError?
     var isUpdatingSort = false
@@ -250,10 +263,10 @@ public final class AppModel {
     /// What library loads were asked to refresh and haven't shown yet. If a newer
     /// load replaces one, it takes this over, so that no change is lost.
     @ObservationIgnored var pendingRefresh: BrowserRefresh = []
-    /// The items and folders that got or lost a color label since the newest
+    /// The labels of items, and the folders, that got or lost one since the newest
     /// library load started, by ID. The load may have read them before that, so
-    /// it takes their labels from here.
-    @ObservationIgnored var itemsLabeledDuringLoad: [Int64: MediaItem] = [:]
+    /// it takes their labels from here. A nil inside means that the label was removed.
+    @ObservationIgnored var labelsSetDuringLoad: [Int64: Label?] = [:]
     @ObservationIgnored var foldersLabeledDuringLoad: [Int64: Folder] = [:]
     @ObservationIgnored var selectionGeneration = 0
     @ObservationIgnored var currentSnapshot: LibrarySnapshot?
@@ -308,7 +321,7 @@ public final class AppModel {
     @ObservationIgnored var queuedOrderRefreshes: [OrderingRefresh] = []
     @ObservationIgnored var orderRefreshTask: Task<Void, Never>?
     /// How many changes of the order are reading a page now. They need the labels
-    /// in `itemsLabeledDuringLoad` too, so a library load must not clear them.
+    /// in `labelsSetDuringLoad` too, so a library load must not clear them.
     @ObservationIgnored var runningPageReads = 0
     /// Asks each grid and filmstrip which items it shows now. Asking when it
     /// matters is safer than keeping a list that every scroll has to update.

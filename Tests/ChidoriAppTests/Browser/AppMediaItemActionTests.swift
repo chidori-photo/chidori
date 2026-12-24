@@ -139,7 +139,7 @@ private func copyEnvironment(
         getFolderContentsPage: environment.getFolderContentsPage,
         getMediaItems: environment.getMediaItems,
         setFolderColorLabel: environment.setFolderColorLabel,
-        setMediaItemColorLabels: environment.setMediaItemColorLabels,
+        undoableChanges: environment.undoableChanges,
         photoKeywords: environment.photoKeywords,
         filterMediaItems: environment.filterMediaItems,
         shuffle: environment.shuffle,

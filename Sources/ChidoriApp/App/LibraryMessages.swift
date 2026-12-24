@@ -178,6 +178,14 @@ struct LibraryMessages: View {
                 dismissButton("Dismiss Label Message") { model.labelError = nil }
             }
         }
+        if let report = model.undoReport, report.isShown {
+            LibraryMessage(
+                text: report.text,
+                symbol: report.isProblem ? "exclamationmark.triangle" : "checkmark.circle"
+            ) {
+                dismissButton("Dismiss Undo Message") { model.undoReport = nil }
+            }
+        }
         if let error = model.sortError {
             LibraryMessage(text: error.userMessage) {
                 dismissButton("Dismiss Sort Message") { model.sortError = nil }

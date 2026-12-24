@@ -140,7 +140,7 @@ struct LargeFolder {
             getFolderContentsPage: GetFolderContentsPage(store: pageProbe, pageSize: 2),
             getMediaItems: GetMediaItems(store: probe),
             setFolderColorLabel: base.setFolderColorLabel,
-            setMediaItemColorLabels: base.setMediaItemColorLabels,
+            undoableChanges: base.undoableChanges,
             photoKeywords: base.photoKeywords,
             filterMediaItems: base.filterMediaItems,
             shuffle: base.shuffle,

@@ -180,7 +180,7 @@ private struct HeldIndexing {
         getFolderContentsPage: base.getFolderContentsPage,
         getMediaItems: base.getMediaItems,
         setFolderColorLabel: base.setFolderColorLabel,
-        setMediaItemColorLabels: base.setMediaItemColorLabels,
+        undoableChanges: base.undoableChanges,
         photoKeywords: base.photoKeywords,
         filterMediaItems: base.filterMediaItems,
         shuffle: base.shuffle,

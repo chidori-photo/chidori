@@ -1,6 +1,6 @@
 # 0021: Keywords in the catalog
 
-- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Built in parts since then; what is left is in [#248](https://github.com/chidori-photo/chidori/issues/248) (panel), [#249](https://github.com/chidori-photo/chidori/issues/249) (undo), [#250](https://github.com/chidori-photo/chidori/issues/250) (filter) and [#251](https://github.com/chidori-photo/chidori/issues/251) (rename and delete).
+- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Built in parts since then; what is left is in [#248](https://github.com/chidori-photo/chidori/issues/248) (panel) and [#251](https://github.com/chidori-photo/chidori/issues/251) (rename and delete).
 - **Date:** 2026-12-23
 - **Decides:** how nested keywords are stored, which photo has them after every kind of change on the NAS, and what undo needs ([#246](https://github.com/chidori-photo/chidori/issues/246); domain invariants D10, D11 and D17).
 
@@ -128,7 +128,7 @@ Not in this migration. A rating is one column of `media_items`, which a later mi
 
 ### 4. Undo
 
-Built for color labels and keywords of photos on 2026-12-23 ([#249](https://github.com/chidori-photo/chidori/issues/249)), but not yet in the window. The label of a folder can't be undone. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
+Built for color labels and keywords of photos on 2026-12-23 ([#249](https://github.com/chidori-photo/chidori/issues/249)). The label of a folder can't be undone. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
 
 - **For keywords on photos:** the ID, size and modification time of each photo that changed, and which keywords it got or lost. Photos on which the change did nothing aren't in it, so undoing "add Rome" doesn't take Rome from those that had it before.
 - **For labels:** the same, with the label before.
@@ -149,7 +149,9 @@ The catalog remembers in memory what matches brought (`MatchHistory`), and numbe
 
 **Redo** follows the same rules. Every undo records what it changed as a step of its own, so redo takes back exactly that, also if links went to another keyword. A new change ends redo. If all photos of an undo were left out, there is nothing to redo.
 
-**Only what `UndoableChanges` changed can be undone.** It writes a change to the catalog and remembers it in one step, so the window has to make every change to photos there. If the write fails, the history stays as it is.
+**Only what `UndoableChanges` changed can be undone.** It writes a change to the catalog and remembers it in one step, so the window makes every change to photos there (`AppModel.changePhotos`). If the write fails, the history stays as it is.
+
+**In the window,** changes, undo and redo run one after the other in the order in which the user asked for them, so ⌘Z also takes back a change that is still being written. Holding ⌘Z down undoes one change, because nobody could follow more. After a folder got a label, the menu says "Undo Set Red Label on Photos", so that it doesn't seem to mean the folder.
 
 **The last 100 changes can be undone,** and fewer if they are for more than 1,000,000 photos altogether, but always the last one. A photo takes 32 bytes. As arrays have room to grow, a step for 100,000 photos takes 3 to 6 MB, and the whole history about 60 MB at most. Photos with the same keywords share one list of them.
 

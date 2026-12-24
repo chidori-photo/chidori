@@ -577,7 +577,7 @@ struct LoadedItemsBench {
             getFolderContentsPage: base.getFolderContentsPage,
             getMediaItems: GetMediaItems(store: MadeUpCatalog()),
             setFolderColorLabel: base.setFolderColorLabel,
-            setMediaItemColorLabels: base.setMediaItemColorLabels,
+            undoableChanges: base.undoableChanges,
             photoKeywords: base.photoKeywords,
             filterMediaItems: base.filterMediaItems,
             shuffle: base.shuffle,
