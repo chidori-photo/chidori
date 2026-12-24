@@ -36,6 +36,17 @@ public struct KeywordName: Hashable, Sendable {
         canonicalText = Self.comparable(text)
     }
 
+    /// This name, or if that is taken, the first free one with a number, such as "Rome 2".
+    public func firstFree(_ isTaken: (KeywordName) throws -> Bool) throws -> KeywordName {
+        var name = self
+        var number = 2
+        while try isTaken(name) {
+            name = try KeywordName("\(text) \(number)")
+            number += 1
+        }
+        return name
+    }
+
     /// Cleaned text as names are compared. Joiners and variation selectors only change
     /// how a character looks, so "❤" is the same name in color and in black.
     static func comparable(_ cleaned: String) -> String {

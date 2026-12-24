@@ -7,7 +7,8 @@ import ChidoriPersistence
 // Benchmark of keywords (decision 0021): how long do adding, removing, undoing and counting
 // them take for 10,000 selected photos? And how long does a scheduled rescan look for
 // photos with keywords but no fingerprint (decision 0017) in the largest library? And
-// how long does a filter take, from the question to the photos in their order?
+// how long does a filter take, from the question to the photos in their order? How long
+// do renaming a keyword and deleting one with half of all others in it take?
 //
 // It makes catalogs of its own in a temporary folder and removes them again. It never
 // opens the real one and never reads the NAS.
@@ -132,6 +133,32 @@ private func report(_ name: String, _ times: [Double]) {
     print("| \(name) | \(String(format: "%.1f", times[2])) ms | \(String(format: "%.1f", times[4])) ms |")
 }
 
+/// Times renaming and deleting the keyword that most others are nested in. The filters
+/// need it afterwards, so every deletion is undone.
+private func measureEditing(_ path: String) throws {
+    let catalog = try CatalogDatabase(path: path)
+    let keywords = PhotoKeywords(catalog: catalog, writer: catalog)
+    let size = try keywords.deletionSize(of: 1)
+    print("\n| A keyword with \(size.keywordCount - 1) nested ones and \(size.photoCount) photos | Median | Longest |")
+    print("|---|---:|---:|")
+    try measure("Count what deleting affects") { _ = try keywords.deletionSize(of: 1) }
+    var isRenamed = false
+    try measure("Rename it") {
+        isRenamed.toggle()
+        _ = try keywords.rename(1, to: isRenamed ? "Renamed" : "keyword 1")
+    }
+    _ = try keywords.rename(1, to: "keyword 1")
+    var deleted = KeywordChange(.removed)
+    try measure("Delete it", before: {
+        if !deleted.photos.isEmpty { _ = try catalog.undo(.keywords(deleted)) }
+    }) { deleted = try keywords.delete(1) }
+    try measure("Undo that", before: {
+        if try keywords.all().keyword(id: 1) != nil { deleted = try keywords.delete(1) }
+    }) {
+        guard try catalog.undo(.keywords(deleted)).change.photoCount == size.photoCount else { throw WrongResult() }
+    }
+}
+
 /// Prints how much memory the undo history needs for one step with 100,000 photos.
 private func measureStep(_ path: String) throws {
     try fill(path, photoCount: 100_000, folderCount: 100, hashedEvery: 1)
@@ -228,6 +255,7 @@ struct KeywordBench {
         try measureStep(directory.appendingPathComponent("small.sqlite").path)
         let keywordPath = directory.appendingPathComponent("catalog.sqlite").path
         try measureKeywords(keywordPath)
+        try measureEditing(keywordPath)
         try prepareFilters(keywordPath)
         try await measureFilters(keywordPath)
 

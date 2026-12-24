@@ -536,6 +536,14 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.removeKeyword(keywordID, from: shown)
     }
 
+    func renameKeyword(_ keywordID: Int64, to name: KeywordName) throws -> KeywordRename {
+        try base.renameKeyword(keywordID, to: name)
+    }
+
+    func deleteKeyword(_ keywordID: Int64) throws -> KeywordChange {
+        try base.deleteKeyword(keywordID)
+    }
+
     func undo(_ change: AnnotationChange) throws -> UndoneChange {
         try base.undo(change)
     }

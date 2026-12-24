@@ -68,7 +68,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `FileSystem` | Directory walking, stat, hashing, rename/move; fakeable for crash tests | `FileManager` and `rename()` |
 | `FolderLocationResolver` | Maps a selected folder path to a volume identity and volume-relative path | `SystemFolderLocationResolver` |
 | `CatalogStore` | Named catalog reads and writes; no SQL leaks to the core | GRDB + SQLite (WAL) |
-| `KeywordCatalog` | Reads all keywords as a tree, and how many of the selected photos have each. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
+| `KeywordCatalog` | Reads all keywords as a tree, how many of the selected photos have each, and what deleting one affects. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
 | `FilterCatalog` | Finds the items of a population that match a filter | GRDB + SQLite (WAL) |
 | `ShuffleCatalog` | Reads a whole population as numbers for a shuffle, and the seeds of folders | GRDB + SQLite (WAL) |
 | `ImageDecoder` | Technical image metadata and video metadata via ImageIO/ffprobe | ImageIO; ffprobe |

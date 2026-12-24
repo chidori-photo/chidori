@@ -45,10 +45,11 @@ public struct ColorLabelChange: Equatable, Sendable {
     }
 }
 
-/// One change to what the user gave to photos, with everything that undoing it needs.
+/// One change to labels or keywords, with everything that undoing it needs.
 public enum AnnotationChange: Equatable, Sendable {
     case colorLabels(ColorLabelChange)
     case keywords(KeywordChange)
+    case rename(KeywordRename)
 
     /// Whether nothing was changed, so there is nothing to undo.
     public var isEmpty: Bool {
@@ -56,6 +57,7 @@ public enum AnnotationChange: Equatable, Sendable {
         case .colorLabels(let change): change.photos.isEmpty
         case .keywords(let change):
             change.photos.isEmpty && change.newKeywords.isEmpty && change.deletedKeywords.isEmpty
+        case .rename(let rename): rename.before == rename.after
         }
     }
 
@@ -63,6 +65,7 @@ public enum AnnotationChange: Equatable, Sendable {
         switch self {
         case .colorLabels(let change): change.photos.count
         case .keywords(let change): change.photos.count
+        case .rename: 0
         }
     }
 
@@ -71,6 +74,7 @@ public enum AnnotationChange: Equatable, Sendable {
         switch self {
         case .colorLabels(let change): change.photos.map(\.itemID)
         case .keywords(let change): change.photos.map(\.itemID)
+        case .rename: []
         }
     }
 
@@ -80,6 +84,7 @@ public enum AnnotationChange: Equatable, Sendable {
         switch self {
         case .colorLabels(let change): change.photos.filter { $0.after != nil }.map(\.itemID)
         case .keywords(let change): change.kind == .added ? change.photos.map(\.itemID) : []
+        case .rename: []
         }
     }
 }
@@ -89,12 +94,22 @@ public struct UndoneChange: Equatable, Sendable {
     /// Undoing is a change too, so taking it back is undoing this one.
     public let change: AnnotationChange
     /// How many photos kept something that the change gave them, or didn't get back what
-    /// it took: their file is another one by now, they are gone from the catalog, or a
-    /// match brought them the same or another label or keyword.
+    /// it took: their file is another one by now, they or the keyword are gone from the
+    /// catalog, or a match brought them the same or another label or keyword.
     public let leftOutCount: Int
+    /// The old name of a keyword that keeps its new one, because another keyword in the
+    /// same place has the old name by now.
+    public let takenName: KeywordName?
+    /// Deleted keywords that came back under another name, because another keyword in the
+    /// same place has theirs by now.
+    public let newNames: [KeywordRename]
 
-    public init(change: AnnotationChange, leftOutCount: Int) {
+    public init(
+        change: AnnotationChange, leftOutCount: Int, takenName: KeywordName? = nil, newNames: [KeywordRename] = []
+    ) {
         self.change = change
         self.leftOutCount = leftOutCount
+        self.takenName = takenName
+        self.newNames = newNames
     }
 }
