@@ -195,6 +195,35 @@ extension HostedApp {
     var isInKeywordName: Bool {
         keywordNameField?.currentEditor().map { $0 === window.firstResponder } ?? false
     }
+
+    /// The view of the row in which a name is being typed.
+    func rowOfKeywordName() throws -> NSTableRowView {
+        let list = try panelList()
+        let field = try #require(keywordNameField)
+        return try #require(list.rowView(atRow: list.row(for: field), makeIfNecessary: false))
+    }
+}
+
+/// Tells whether the view that it is put in has left the window since then, also if it is back.
+private final class RemovalSensor: NSView {
+    private(set) var wasRemoved = false
+
+    init(in view: NSView) {
+        super.init(frame: .zero)
+        view.addSubview(self)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            wasRemoved = true
+        }
+    }
 }
 
 extension WindowTests {
@@ -353,6 +382,26 @@ extension WindowTests {
         #expect(try app.panelTexts().contains("A250"))
     }
 
+    /// An earlier change can finish while I type. The keyword around it goes to the top, and so
+    /// does the row with the field.
+    @Test func iFinishANameFarDownTheListWhileTheKeywordAroundItMoves() async throws {
+        let (model, _, app) = try await renamingFarDownTheList("K250 > Child")
+        defer { app.close() }
+        let (outer, id) = (try model.keywordID("K250"), try model.keywordID("K250 > Child"))
+        let oldView = RemovalSensor(in: try app.rowOfKeywordName())
+        let environment = try #require(model.environment)
+        _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(outer, to: "A250") }
+        await model.readKeywordTree()
+        await app.settle()
+        for letter in "Inner\r" { try app.pressAnywhere(String(letter)) }
+        await model.newestChange?.value
+        await waitUntil { oldView.wasRemoved }
+        await app.settle()
+        #expect(model.keywordList.rows.prefix(2).map(\.path) == ["A250", "A250 > Inner"])
+        #expect(app.isInKeywordList && model.keywordList.highlighted == id)
+        #expect(try app.panelTexts().contains("A250 > Inner"))
+    }
+
     /// The window reads the keywords after each change too, and can be faster.
     @Test func theKeyboardIsBackInTheListIfTheNewNameIsShownEarly() async throws {
         let (model, probe, app) = try await renamingFarDownTheList()
@@ -394,17 +443,20 @@ extension WindowTests {
         #expect(try model.allPaths.sorted() == ["Family", newName, "\(newName) > Roma"].sorted())
     }
 
-    /// The Keyword List with 300 more keywords, and the keyboard in the name of `K250`. I have
-    /// scrolled away from it, so the list has its row only because of the keyboard.
-    private func renamingFarDownTheList() async throws -> (AppModel, KeywordCatalogProbe, HostedApp) {
+    /// The Keyword List with 300 more keywords, and the keyboard in the name of `K250` or of one
+    /// inside it. I have scrolled away, so the list has the row only because of the keyboard.
+    private func renamingFarDownTheList(
+        _ path: String = "K250"
+    ) async throws -> (AppModel, KeywordCatalogProbe, HostedApp) {
         let names = (1...300).map { "K\(String(format: "%03d", $0))" }
         let (model, probe) = try makeKeywordModel()
-        try model.createKeywords(names.joined(separator: ", "))
+        try model.createKeywords((names + [path]).joined(separator: ", "))
         await model.readKeywordTree()
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
         model.goToKeywordList()
         await waitUntil { app.isInKeywordList }
-        let id = try model.keywordID("K250")
+        model.keywordList.setOpen(true, try model.keywordID("K250"))
+        let id = try model.keywordID(path)
         while model.keywordList.highlighted != id { try #require(model.moveInKeywordList(forward: true)) }
         await app.settle()
         model.startRenamingKeyword(id)
