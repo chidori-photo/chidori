@@ -99,7 +99,7 @@ Feature: Select several photos
       Given I opened a folder and <place> has the keyboard
       When I press Command-A or choose Select All in the Edit menu
       Then all photos of the folder are selected
-      And <place> keeps the keyboard, and nothing scrolls
+      And <place> keeps the keyboard, and the grid stays where it is
       And the same folders are selected in the folder tree
       When I press Command-D
       Then no photo is selected
