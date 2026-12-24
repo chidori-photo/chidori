@@ -14,9 +14,15 @@ final class KeywordFieldFocus {
     var hasKeyboard: Bool { field?.currentEditor() != nil }
 
     /// Whether nothing else has taken the keyboard from the field. If its row goes away, the
-    /// list gets it, where no key does anything.
+    /// list or the window gets it, where no key does anything.
     var canPassOnKeyboard: Bool {
-        hasKeyboard || list.map { $0.window?.firstResponder === $0 } ?? false
+        guard !hasKeyboard else {
+            return true
+        }
+        guard let list, let window = list.window else {
+            return false
+        }
+        return window.firstResponder === list || window.firstResponder === window
     }
 
     /// - Parameter action: What to do once the field has the keyboard.

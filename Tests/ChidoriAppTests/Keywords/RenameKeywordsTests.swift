@@ -126,6 +126,25 @@ func aRefusedNameStaysInTheField(name: String, reason: String) async throws {
         isShown: true, isProblem: true))
 }
 
+/// See `replaceMovedRows`. The keywords inside one move with it.
+@MainActor
+@Test func onlyKeywordsThatMovedGetNewRows() async throws {
+    let model = try await makeModel(adding: "Boats, Zoo")
+    func rowIDs() -> [KeywordListRow.ID] { model.keywordList.rows.map(\.id) }
+    let (boats, family, italy, rome, zoo) = try {
+        let ids = rowIDs()
+        try #require(ids.count == 5)
+        return (ids[0], ids[1], ids[2], ids[3], ids[4])
+    }()
+    try await model.rename("Italy", to: "Japan")
+    #expect(rowIDs() == [boats, family, italy, rome, zoo])
+
+    try await model.rename("Japan", to: "Alps")
+    #expect(model.keywordList.rows.map(\.path) == ["Alps", "Alps > Rome", "Boats", "Family", "Zoo"])
+    #expect(Array(rowIDs().dropFirst(2)) == [boats, family, zoo])
+    #expect(rowIDs()[0] != italy && rowIDs()[1] != rome)
+}
+
 /// Return in an unchanged name only ends renaming, also pressed twice after a change.
 @MainActor
 @Test func anUnchangedNameIsNotAnnounced() async throws {
@@ -326,6 +345,25 @@ extension WindowTests {
         await app.settle()
         #expect(app.isInKeywordList && model.keywordList.highlighted == id)
         #expect(model.spokenText?.text == "Renamed “K250” to “A250”. A250, Not added, 1 of 302")
+    }
+
+    @Test func iKeepTypingANameWhileTheKeywordAroundItGetsAnother() async throws {
+        let model = try await makeModel()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        model.goToKeywordList()
+        await waitUntil { app.isInKeywordList }
+        let italy = try model.keywordID("Italy")
+        model.startRenamingKeyword(try model.keywordID("Italy > Rome"))
+        await waitUntil { app.isInKeywordName }
+        try app.pressAnywhere("R")
+        let environment = try #require(model.environment)
+        _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(italy, to: "Italia") }
+        await model.readKeywordTree()
+        await app.settle()
+        for letter in "oma\r" { try app.pressAnywhere(String(letter)) }
+        await model.newestChange?.value
+        #expect(try model.allPaths == ["Family", "Italia", "Italia > Roma"])
     }
 
     /// The Keyword List with 300 more keywords, and the keyboard in the name of `K250`. I have
