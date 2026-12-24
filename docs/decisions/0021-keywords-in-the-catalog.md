@@ -1,6 +1,6 @@
 # 0021: Keywords in the catalog
 
-- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Partly built on 2026-12-23 ([#248](https://github.com/chidori-photo/chidori/issues/248)): names, storage, adding and removing keywords, and what becomes of them when files change. Undo ([#249](https://github.com/chidori-photo/chidori/issues/249)) is built except for its menu items. Not built yet: the panel (#248), which also has to start reading the fingerprints of photos that got keywords, search ([#250](https://github.com/chidori-photo/chidori/issues/250)), and renaming and deleting ([#251](https://github.com/chidori-photo/chidori/issues/251)).
+- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Partly built on 2026-12-23 ([#248](https://github.com/chidori-photo/chidori/issues/248)): names, storage, adding and removing keywords, and what becomes of them when files change. Undo ([#249](https://github.com/chidori-photo/chidori/issues/249)) is built except for its menu items. Not built yet: the panel (#248), which also has to start reading the fingerprints of photos that got keywords, the filter bar ([#250](https://github.com/chidori-photo/chidori/issues/250); what it asks the catalog is built, see section 9), and renaming and deleting ([#251](https://github.com/chidori-photo/chidori/issues/251)).
 - **Date:** 2026-12-23
 - **Decides:** how nested keywords are stored, which photo has them after every kind of change on the NAS, and what undo needs ([#246](https://github.com/chidori-photo/chidori/issues/246); domain invariants D10, D11 and D17).
 
@@ -51,7 +51,7 @@ WHERE EXISTS (
 )
 ```
 
-- **In the whole library:** start from the keywords, because no folder has to be compared. A rare keyword is found at once.
+- **In the whole library:** start from the keywords, because no folder has to be compared. A rare keyword is found at once. (Not built yet, see section 9.)
 
 ```sql
 WITH RECURSIVE wanted(id) AS (…)  -- as above
@@ -246,6 +246,18 @@ As decision 0018 asks, it comes with the recorded catalog 6 and a test that upgr
 - **Backups** need no change. They copy the whole catalog, so keywords are in them, on the NAS and in iCloud Drive. 5,000,000 links add 130 MB. Checking the 1.2 GB copy took 2.7 s. After quitting, a deleted keyword is only in a backup, for as long as the five newest reach back.
 - **The shuffle** needs no change. Its index stays, and keywords aren't a grouping criterion yet; [decision 0019](0019-shuffle-strategies.md) already says how overlapping groups would work. A filter hides photos in the finished order, so clearing it brings the same order back.
 - **Invariants:** D10 has no closure table and a trigger against cycles, D11 no links to folders, and D17 covers keywords.
+
+### 9. Filtering the open view
+
+A filter has keywords and color labels. A photo needs all of the keywords, where a nested one counts as those it is in, and any one of the labels, where "no label" is one of the choices. It covers what the view shows: missing photos and other files too, and subfolders only if the view includes them.
+
+- **The answer is a set of IDs,** and `FilterMediaItems` leaves out the others from the order that is there. Nothing is sorted again, and clearing the filter doesn't ask the catalog. The window keeps the order with all photos and always filters that one.
+- **What the window asks again:** the whole filter, whenever it or the order with all photos changes, and after keywords or labels change, undo and deleting included. Working out what one change does to the filter would repeat its rules in a second place, to save the milliseconds [measured](../benchmarks/keywords.md#filtering).
+- **While photos are being indexed,** the order with all photos changes several times a second, and a search in a very large view can take longer than that. A refresh that only brings new photos therefore doesn't cancel a search: the window lets it end and then searches once more. Only another filter or folder cancels it.
+- **The whole library goes through the folders too,** as the root with its subfolders. That takes 0.4 s with a million photos and would take about 1.5 s with 3.5 million, calculated and not measured. Starting from the keywords (section 1) is only faster for the whole library and for rare keywords, so that second query waits until the whole library is really searched.
+- **A deleted keyword finds nothing,** because no photo has it. The filter stays as the user set it, and if undo brings the keyword back with its old ID, it finds the same photos again. An error would say no more, and leaving the keyword out would suddenly show photos the user had filtered away. `KeywordTree.keyword(id:)` tells the window that it is gone.
+- **Whether photos may be lacking** (decision [0015](0015-index-scope.md)) depends on the folders and not on the filter. `FolderTreeMarks.isPartial` answers it from the folder tree in memory, which also stays right when indexing ends without a change to the photos. It counts the same folders as `IndexCoverage.isPartial`: all that aren't completely indexed, but no missing ones.
+- **Canceling interrupts SQLite.** Checking between two results, as the shuffle does, wouldn't help while nothing matches, and a few forgotten searches could take up all connections that browsing reads with.
 
 ## What this gives up
 

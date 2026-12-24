@@ -241,7 +241,7 @@ extension CatalogDatabase: ShuffleCatalog {
         }
     }
 
-    private static func requireFolder(_ db: Database, _ id: Int64) throws {
+    static func requireFolder(_ db: Database, _ id: Int64) throws {
         guard try Row.fetchOne(
             db, sql: "SELECT 1 FROM folders WHERE id = ?", arguments: [id]) != nil
         else {

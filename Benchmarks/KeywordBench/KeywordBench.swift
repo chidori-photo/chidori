@@ -6,12 +6,15 @@ import ChidoriPersistence
 
 // Benchmark of keywords (decision 0021): how long do adding, removing, undoing and counting
 // them take for 10,000 selected photos? And how long does a scheduled rescan look for
-// photos with keywords but no fingerprint (decision 0017) in the largest library?
+// photos with keywords but no fingerprint (decision 0017) in the largest library? And
+// how long does a filter take, from the question to the photos in their order?
 //
 // It makes catalogs of its own in a temporary folder and removes them again. It never
 // opens the real one and never reads the NAS.
 
 private let largeFolderID: Int64 = 2
+/// With its subfolders, it has about 100,000 photos.
+private let groupFolderID: Int64 = 3
 private let selectionSize = 10_000
 private let keywordCount = 2_000
 
@@ -121,7 +124,11 @@ private func measure(_ name: String, before: () throws -> Void = {}, _ body: () 
         try before()
         times.append(try clock.measure(body) / .milliseconds(1))
     }
-    times.sort()
+    report(name, times)
+}
+
+private func report(_ name: String, _ times: [Double]) {
+    let times = times.sorted()
     print("| \(name) | \(String(format: "%.1f", times[2])) ms | \(String(format: "%.1f", times[4])) ms |")
 }
 
@@ -160,17 +167,69 @@ private func measureStep(_ path: String) throws {
     print("| Label set | \(String(format: "%.1f", labels / 1_000_000)) MB |")
 }
 
+/// Puts 100 of the folders with about 1,000 photos each inside one of them, and gives
+/// every 21st photo a color label. The paths no longer fit, which no filter looks at.
+private func prepareFilters(_ path: String) throws {
+    let queue = try DatabaseQueue(path: path)
+    try queue.write { db in
+        try db.execute(sql: """
+            UPDATE folders SET parent_id = \(groupFolderID)
+            WHERE id > \(groupFolderID) AND id < \(groupFolderID + 100);
+            UPDATE media_items SET color_label = CASE WHEN id % 42 = 0 THEN 'red' ELSE 'blue' END WHERE id % 21 = 0;
+            """)
+    }
+    try queue.writeWithoutTransaction { _ = try $0.checkpoint(.truncate) }
+    try queue.close()
+}
+
+/// Times filters of a folder, a group of folders and the whole library, each in random
+/// order. The most used keyword has about half of all others nested in it.
+private func measureFilters(_ path: String) async throws {
+    let catalog = try CatalogDatabase(path: path)
+    let filterItems = FilterMediaItems(catalog: catalog)
+    let clock = ContinuousClock()
+    let filters = [
+        ("a keyword with many nested", MediaFilter(keywordIDs: [1])),
+        ("two keywords", MediaFilter(keywordIDs: [1, 2])),
+        ("two keywords, a label or none", MediaFilter(keywordIDs: [1, 2], labels: [.red, nil])),
+        ("no label", MediaFilter(labels: [nil])),
+        ("a keyword that is gone", MediaFilter(keywordIDs: [999_999])),
+    ]
+    print("\n| Filter | Median | Longest |\n|---|---:|---:|")
+    for population in [
+        Population(folderID: largeFolderID), Population(folderID: groupFolderID, includesSubfolders: true),
+        Population(folderID: 1, includesSubfolders: true),
+    ] {
+        var random = SplitMix64(seed: 7)
+        let ids = try catalog.itemIDs(of: population, newerThan: nil, checkCancellation: {}).itemIDs
+        let snapshot = try MediaIDSnapshot(population: population, itemIDs: ids.shuffled(using: &random))
+        for (name, filter) in filters {
+            var times: [Double] = []
+            var found = 0
+            for _ in 0..<5 {
+                let start = clock.now
+                found = try await filterItems.execute(filter, in: snapshot).count
+                times.append((clock.now - start) / .milliseconds(1))
+            }
+            report("\(snapshot.count) photos, \(name), \(found) found", times)
+        }
+    }
+}
+
 private struct WrongResult: Error {}
 
 @main
 struct KeywordBench {
-    static func main() throws {
+    static func main() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("chidori-keyword-bench-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         try measureStep(directory.appendingPathComponent("small.sqlite").path)
-        try measureKeywords(directory.appendingPathComponent("catalog.sqlite").path)
+        let keywordPath = directory.appendingPathComponent("catalog.sqlite").path
+        try measureKeywords(keywordPath)
+        try prepareFilters(keywordPath)
+        try await measureFilters(keywordPath)
 
         // Most photos have no fingerprint, as in a library that was just indexed.
         // Every 17th gets keywords, and half of these have a fingerprint.
