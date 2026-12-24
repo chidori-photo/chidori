@@ -56,10 +56,13 @@ enum UndoText {
             let target = count > 0 ? " for \(photos(count))" : ""
             done = "\(direction == .undo ? "Undid" : "Redid") “\(name)”\(target)."
         }
+        let renamed = result.undone.newNames.map {
+            " “\($0.before.text)” is called “\($0.after.text)” now, because another keyword has its name."
+        }.joined()
         return switch leftOut {
-        case 0: done
-        case 1: "\(done) 1 photo or video was left out, because its file, label or keywords have changed since."
-        default: "\(done) \(photos(leftOut)) were left out, because their files, labels or keywords have changed since."
+        case 0: done + renamed
+        case 1: "\(done)\(renamed) 1 photo or video was left out, because its file, label or keywords have changed since."
+        default: "\(done)\(renamed) \(photos(leftOut)) were left out, because their files, labels or keywords have changed since."
         }
     }
 

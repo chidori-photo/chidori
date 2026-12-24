@@ -1,7 +1,8 @@
+// Covers features/browsing/media-item-actions.feature.
 import Foundation
 import Testing
 import ChidoriDomain
-import ChidoriServices
+@testable import ChidoriServices
 @testable import ChidoriPersistence
 
 private struct ActionMountResolver: VolumeMountResolver {
@@ -36,8 +37,10 @@ private final class ActionFileProbe: MediaItemFileProbing, @unchecked Sendable {
 }
 
 private struct ThrowingFileProbe: MediaItemFileProbing {
+    var error: any Error = CatalogError.storageFailure
+
     func isPresent(atPath path: String) throws -> Bool {
-        throw CatalogError.storageFailure
+        throw error
     }
 }
 
@@ -93,7 +96,7 @@ private func makeActionFixture(
 
 private func assertActionResolutionContract(
     _ catalog: any CatalogStore & CatalogWriter
-) throws {
+) async throws {
     let fixture = try makeActionFixture(catalog)
     let paths = [
         "/Volumes/Test/Library/photo.jpg",
@@ -107,34 +110,34 @@ private func assertActionResolutionContract(
         fileProbe: probe
     )
 
-    let revealPhoto = try resolver.execute(itemID: fixture.photo.id, action: .revealInFinder)
+    let revealPhoto = try await resolver.execute(itemID: fixture.photo.id, action: .revealInFinder)
     #expect(revealPhoto.item.id == fixture.photo.id)
     #expect(revealPhoto.action == .revealInFinder)
     #expect(revealPhoto.absolutePath == "/Volumes/Test/Library/photo.jpg")
-    let revealUnsupported = try resolver.execute(itemID: fixture.unsupported.id, action: .revealInFinder)
+    let revealUnsupported = try await resolver.execute(itemID: fixture.unsupported.id, action: .revealInFinder)
     #expect(revealUnsupported.item.id == fixture.unsupported.id)
 
-    let openVideo = try resolver.execute(itemID: fixture.video.id, action: .openVideoExternally)
+    let openVideo = try await resolver.execute(itemID: fixture.video.id, action: .openVideoExternally)
     #expect(openVideo.action == .openVideoExternally)
     #expect(openVideo.absolutePath == "/Volumes/Test/Library/clip.mkv")
 
-    #expect(throws: MediaItemActionError.unsupportedAction(.photo)) {
-        _ = try resolver.execute(itemID: fixture.photo.id, action: .openVideoExternally)
+    await #expect(throws: MediaItemActionError.unsupportedAction(.photo)) {
+        _ = try await resolver.execute(itemID: fixture.photo.id, action: .openVideoExternally)
     }
-    #expect(throws: MediaItemActionError.unsupportedAction(.unsupported)) {
-        _ = try resolver.execute(itemID: fixture.unsupported.id, action: .openVideoExternally)
+    await #expect(throws: MediaItemActionError.unsupportedAction(.unsupported)) {
+        _ = try await resolver.execute(itemID: fixture.unsupported.id, action: .openVideoExternally)
     }
-    #expect(throws: MediaItemActionError.itemMissing) {
-        _ = try resolver.execute(itemID: fixture.missing.id, action: .revealInFinder)
+    await #expect(throws: MediaItemActionError.itemMissing) {
+        _ = try await resolver.execute(itemID: fixture.missing.id, action: .revealInFinder)
     }
-    #expect(throws: MediaItemActionError.itemNotFound(99_999)) {
-        _ = try resolver.execute(itemID: 99_999, action: .revealInFinder)
+    await #expect(throws: MediaItemActionError.itemNotFound(99_999)) {
+        _ = try await resolver.execute(itemID: 99_999, action: .revealInFinder)
     }
 
     // Missing file at the resolved path.
     probe.setPresent([])
-    #expect(throws: MediaItemActionError.fileNotFound) {
-        _ = try resolver.execute(itemID: fixture.video.id, action: .openVideoExternally)
+    await #expect(throws: MediaItemActionError.fileNotFound) {
+        _ = try await resolver.execute(itemID: fixture.video.id, action: .openVideoExternally)
     }
 
     // Unmounted or blank mount path.
@@ -143,8 +146,8 @@ private func assertActionResolutionContract(
         mountResolver: ActionMountResolver(path: nil),
         fileProbe: probe
     )
-    #expect(throws: MediaItemActionError.volumeUnavailable) {
-        _ = try unmounted.execute(itemID: fixture.photo.id, action: .revealInFinder)
+    await #expect(throws: MediaItemActionError.volumeUnavailable) {
+        _ = try await unmounted.execute(itemID: fixture.photo.id, action: .revealInFinder)
     }
     for invalidMount in ["   ", "Volumes/Test", " /Volumes/Test"] {
         let invalid = ResolveMediaItemAction(
@@ -152,8 +155,8 @@ private func assertActionResolutionContract(
             mountResolver: ActionMountResolver(path: invalidMount),
             fileProbe: probe
         )
-        #expect(throws: MediaItemActionError.volumeUnavailable) {
-            _ = try invalid.execute(itemID: fixture.photo.id, action: .revealInFinder)
+        await #expect(throws: MediaItemActionError.volumeUnavailable) {
+            _ = try await invalid.execute(itemID: fixture.photo.id, action: .revealInFinder)
         }
     }
 
@@ -164,8 +167,19 @@ private func assertActionResolutionContract(
         mountResolver: ActionMountResolver(path: "/Volumes/Test"),
         fileProbe: failingProbe
     )
-    #expect(throws: MediaItemActionError.actionFailed) {
-        _ = try failingResolver.execute(itemID: fixture.photo.id, action: .revealInFinder)
+    await #expect(throws: MediaItemActionError.actionFailed) {
+        _ = try await failingResolver.execute(itemID: fixture.photo.id, action: .revealInFinder)
+    }
+
+    // macOS can end a call itself during a stall, before the time limit. That
+    // always means a disconnect (decision 0016).
+    let disconnected = ResolveMediaItemAction(
+        store: catalog,
+        mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+        fileProbe: ThrowingFileProbe(error: FileSystemError.unavailable)
+    )
+    await #expect(throws: MediaItemActionError.timedOut) {
+        _ = try await disconnected.execute(itemID: fixture.photo.id, action: .revealInFinder)
     }
 
     // Trailing slash and root mount path join cleanly.
@@ -178,21 +192,163 @@ private func assertActionResolutionContract(
         mountResolver: ActionMountResolver(path: "/Volumes/Test/"),
         fileProbe: probeWithPaths
     )
-    #expect(try trailingSlash.execute(itemID: fixture.photo.id, action: .revealInFinder).absolutePath
+    #expect(try await trailingSlash.execute(itemID: fixture.photo.id, action: .revealInFinder).absolutePath
         == "/Volumes/Test/Library/photo.jpg")
     let rootMount = ResolveMediaItemAction(
         store: catalog,
         mountResolver: ActionMountResolver(path: "/"),
         fileProbe: probeWithPaths
     )
-    #expect(try rootMount.execute(itemID: fixture.photo.id, action: .revealInFinder).absolutePath
+    #expect(try await rootMount.execute(itemID: fixture.photo.id, action: .revealInFinder).absolutePath
         == "/Library/photo.jpg")
 }
 
-@Test func fakeCatalogSatisfiesMediaItemActionResolutionContract() throws {
-    try assertActionResolutionContract(FakeCatalog())
+@Test func fakeCatalogSatisfiesMediaItemActionResolutionContract() async throws {
+    try await assertActionResolutionContract(FakeCatalog())
 }
 
-@Test func grdbCatalogSatisfiesMediaItemActionResolutionContract() throws {
-    try assertActionResolutionContract(try CatalogDatabase(path: ":memory:"))
+@Test func grdbCatalogSatisfiesMediaItemActionResolutionContract() async throws {
+    try await assertActionResolutionContract(try CatalogDatabase(path: ":memory:"))
+}
+
+/// Finds every file. While the stall lasts, lookups block first.
+private struct StallingFileProbe: MediaItemFileProbing {
+    let stall: StalledReads
+
+    func isPresent(atPath path: String) throws -> Bool {
+        try stall.block()
+        return true
+    }
+}
+
+/// Reveal in Finder and Open in External Player while the NAS doesn't answer.
+@Suite(.timeLimit(.minutes(1)))
+struct MediaItemActionStallTests {
+    private let database: CatalogDatabase
+    private let video: MediaItem
+    private let stall = StalledReads()
+
+    init() throws {
+        database = try CatalogDatabase(path: ":memory:")
+        video = try makeActionFixture(database).video
+    }
+
+    @Test(arguments: MediaItemBrowserAction.allCases)
+    func fileLookupThatNeverEndsFailsAfterTheTimeLimit(action: MediaItemBrowserAction) async throws {
+        defer { stall.open() }
+        let timeLimit = ManualTimeLimit()
+        let resolver = ResolveMediaItemAction(
+            store: database,
+            mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+            fileProbe: StallingFileProbe(stall: stall),
+            reader: NASReader(maxReads: 1, maxThreads: 4) { timeLimit.schedule($0) },
+            lookup: MountPathLookup(after: { _, _ in })
+        )
+
+        let first = Task { try await resolver.execute(itemID: video.id, action: action) }
+        try await stall.waitForBlocked(1)
+        // The time limit starts before the lookup does.
+        try #require(timeLimit.waitingCount == 1)
+        timeLimit.pass()
+        // Not `fileNotFound`: nobody knows whether the file is there.
+        await #expect(throws: MediaItemActionError.timedOut) { try await first.value }
+
+        // The next one works, although the first lookup still hasn't ended.
+        stall.letNewReadsPass()
+        let second = try await resolver.execute(itemID: video.id, action: action)
+        #expect(second.absolutePath == "/Volumes/Test/Library/clip.mkv")
+        #expect(stall.blockedCount == 1)
+    }
+
+    @Test(arguments: MediaItemBrowserAction.allCases)
+    func volumeLookupThatNeverEndsFailsAfterTheTimeLimit(action: MediaItemBrowserAction) async throws {
+        defer { stall.open() }
+        let timeLimit = ManualTimeLimit()
+        let mountResolver = StallingMountResolver(stall: stall)
+        let resolver = ResolveMediaItemAction(
+            store: database,
+            mountResolver: mountResolver,
+            fileProbe: ActionFileProbe(present: ["/Volumes/Share/Library/clip.mkv"]),
+            reader: NASReader(),
+            lookup: MountPathLookup(after: { timeLimit.schedule($1) })
+        )
+
+        // Trying again during the stall fails the same way, on the same thread.
+        for _ in 1...2 {
+            let attempt = Task { try await resolver.execute(itemID: video.id, action: action) }
+            try await waitUntil { timeLimit.waitingCount == 1 }
+            try await stall.waitForBlocked(1)
+            timeLimit.pass()
+            await #expect(throws: MediaItemActionError.timedOut) { try await attempt.value }
+        }
+        #expect(stall.startedCount == 1)
+
+        mountResolver.setStall(nil)
+        stall.open()
+        let last = try await resolver.execute(itemID: video.id, action: action)
+        #expect(last.absolutePath == "/Volumes/Share/Library/clip.mkv")
+    }
+
+    @Test func stuckFileLookupsLeaveThreadsForTheNextCommand() async throws {
+        defer { stall.open() }
+        let resolver = ResolveMediaItemAction(
+            store: database,
+            mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+            fileProbe: StallingFileProbe(stall: stall)
+        )
+        // Canceling leaves a lookup stuck, as the time limit does.
+        for number in 1...3 {
+            let command = Task {
+                try await resolver.execute(itemID: video.id, action: .revealInFinder)
+            }
+            try await stall.waitForBlocked(number)
+            command.cancel()
+            await #expect(throws: MediaItemActionError.actionFailed) { try await command.value }
+        }
+
+        stall.letNewReadsPass()
+        _ = try await resolver.execute(itemID: video.id, action: .revealInFinder)
+        #expect(stall.blockedCount == 3)
+    }
+
+    /// A NAS can take long to answer without being gone, for example after a restart.
+    @Test func slowFirstLookupOfTheVolumeDelaysTheCommandInsteadOfFailingIt() async throws {
+        defer { stall.open() }
+        let timeLimit = ManualTimeLimit()
+        let resolver = ResolveMediaItemAction(
+            store: database,
+            mountResolver: StallingMountResolver(stall: stall),
+            fileProbe: ActionFileProbe(present: ["/Volumes/Share/Library/clip.mkv"]),
+            reader: NASReader(),
+            // The time that the status display waits is over at once.
+            lookup: ResolveMediaItemAction.makeLookup { limit, stopWaiting in
+                if limit == MountPathLookup.longWait {
+                    stopWaiting()
+                } else {
+                    timeLimit.schedule(stopWaiting)
+                }
+            }
+        )
+        let command = Task {
+            try await resolver.execute(itemID: video.id, action: .revealInFinder)
+        }
+        try await stall.waitForBlocked(1)
+        try await waitUntil { timeLimit.waitingCount == 1 }
+        stall.open()
+        #expect(try await command.value.absolutePath == "/Volumes/Share/Library/clip.mkv")
+    }
+
+    /// The other tests decide themselves when the time is up.
+    @Test func eachLookupGetsSixtySeconds() async throws {
+        let waits = WaitRecorder()
+        let resolver = ResolveMediaItemAction(
+            store: database,
+            mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+            fileProbe: ActionFileProbe(present: ["/Volumes/Test/Library/clip.mkv"]),
+            reader: ResolveMediaItemAction.makeReader { limit, _ in waits.append(limit) },
+            lookup: ResolveMediaItemAction.makeLookup { limit, _ in waits.append(limit) }
+        )
+        _ = try await resolver.execute(itemID: video.id, action: .revealInFinder)
+        #expect(waits.all == [.seconds(60), .seconds(60)])
+    }
 }

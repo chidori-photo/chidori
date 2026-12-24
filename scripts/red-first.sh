@@ -75,7 +75,7 @@ if [[ -z "$first" ]]; then
 fi
 
 subject=$(git show -s --format=%s "$first")
-if ! printf '%s\n' "$subject" | grep -Eq '^test(\([^)]+\))?: .+'; then
+if ! grep -Eq '^test(\([^)]+\))?: .+' <<< "$subject"; then
   echo "First commit must be a test: commit; got: $subject" >&2
   exit 1
 fi
