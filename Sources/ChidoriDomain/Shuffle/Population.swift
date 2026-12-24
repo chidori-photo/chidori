@@ -39,8 +39,8 @@ public struct PopulationInput: Sendable {
     }
 }
 
-/// The IDs of a population, or of its newer items, at one moment. They are in no
-/// particular order.
+/// The IDs of a population, or of its newer items, at one moment. They are in the
+/// order that was asked for, or else in no particular one.
 public struct PopulationItemIDs: Equatable, Sendable {
     public let itemIDs: [Int64]
     /// As in `PopulationInput`.

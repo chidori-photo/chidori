@@ -24,7 +24,7 @@ public enum FolderSortOrder: String, CaseIterable, Hashable, Sendable {
 /// An order that follows from what the catalog knows about each item.
 ///
 /// Every order is total and deterministic: ties fall back to canonical
-/// filename then item ID.
+/// filename, then the folder's canonical path, then item ID.
 public enum StoredSortOrder: CaseIterable, Hashable, Sendable {
     case filename
     case captureDate
@@ -33,47 +33,51 @@ public enum StoredSortOrder: CaseIterable, Hashable, Sendable {
 
 /// Pure ordering rules shared by adapters, services and tests.
 public enum FolderSort {
-    /// Returns items in the requested deterministic order.
+    /// Returns items, of one folder or of several, in the requested deterministic
+    /// order.
     ///
-    /// Filename orders by canonical key then ID. Capture date and date added
-    /// are newest first, with items missing that date placed last.
+    /// Filename orders by canonical name, then the folder's canonical path, then
+    /// ID. Capture date and date added are newest first, with items missing that
+    /// date placed last. So the photos of all folders are mixed, and those with the
+    /// same name are next to each other.
     public static func sorted(
         _ items: [MediaItem],
         by order: StoredSortOrder
     ) -> [MediaItem] {
-        switch order {
-        case .filename:
-            return items.sorted(by: filenameBefore)
-        case .captureDate:
-            return items.sorted { lhs, rhs in
-                switch (lhs.captureDate, rhs.captureDate) {
-                case let (left?, right?):
-                    if left != right {
-                        return left > right
-                    }
-                case (nil, _?):
-                    return false
-                case (_?, nil):
-                    return true
-                case (nil, nil):
-                    break
-                }
-                return filenameBefore(lhs, rhs)
-            }
-        case .dateAdded:
-            return items.sorted { lhs, rhs in
-                if lhs.dateAdded != rhs.dateAdded {
-                    return lhs.dateAdded > rhs.dateAdded
-                }
-                return filenameBefore(lhs, rhs)
-            }
-        }
+        // Taking a path apart makes new strings, so it is done once for each item
+        // and not in every comparison.
+        let keys = items.map { SortKey($0, order) }
+        return items.indices.sorted { keys[$0] < keys[$1] }.map { items[$0] }
     }
 
-    private static func filenameBefore(_ lhs: MediaItem, _ rhs: MediaItem) -> Bool {
-        if lhs.path.canonicalKey != rhs.path.canonicalKey {
-            return lhs.path.canonicalKey < rhs.path.canonicalKey
+    private struct SortKey: Comparable {
+        /// Nil for every item if the order is by filename.
+        let date: Int64?
+        let name: String
+        /// Compared on its own and not as part of the whole path. There, the `/`
+        /// after "Trip" would count too, and put "Trip" after "Trip 2".
+        let folder: String
+        let id: Int64
+
+        init(_ item: MediaItem, _ order: StoredSortOrder) {
+            date = switch order {
+            case .filename: nil
+            case .captureDate: item.captureDate
+            case .dateAdded: item.dateAdded
+            }
+            name = item.path.canonicalName
+            folder = item.path.canonicalFolder
+            id = item.id
         }
-        return lhs.id < rhs.id
+
+        static func < (lhs: SortKey, rhs: SortKey) -> Bool {
+            if lhs.date != rhs.date {
+                guard let left = lhs.date else { return false }
+                guard let right = rhs.date else { return true }
+                return left > right
+            }
+            // Swift compares tuples from left to right.
+            return (lhs.name, lhs.folder, lhs.id) < (rhs.name, rhs.folder, rhs.id)
+        }
     }
 }

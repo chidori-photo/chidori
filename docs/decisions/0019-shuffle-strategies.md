@@ -119,6 +119,8 @@ Uniform shuffle replaces the stored key of each item (`random_key`), so a reshuf
 
 ### 8. Subfolders belong to the shuffle settings
 
+**Replaced on 2026-12-24 by [decision 0022](0022-photos-in-subfolders.md):** every sort order can include subfolders, and one switch for the whole app says so. Until the app has that switch, what follows still describes it. Section 6 stays as it is for shuffled sessions; sorted ones are in decision 0022.
+
 Showing the photos of all subfolders is offered with random order only. Filename and date order across folders would need their own rules and indexes, and nobody has asked for them.
 
 A preset saves this choice too, because balancing folders only makes sense with subfolders. If they are off, all photos are in one group and the result is like a uniform shuffle. The settings say so, but neither forbid it nor turn subfolders on by themselves.

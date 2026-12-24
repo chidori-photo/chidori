@@ -1,4 +1,5 @@
-// Covers "Only my latest choice counts" in features/browsing/shuffle.feature.
+// Covers "Only my latest choice counts" in features/browsing/shuffle.feature, and
+// the same for sorted orders in features/browsing/sort-order.feature.
 import Testing
 import ChidoriDomain
 @testable import ChidoriServices
@@ -26,6 +27,10 @@ struct OverlappingSessionsTests {
     ) -> Task<OrderingUpdate, any Error> {
         let population = population ?? library.own
         return Task { try await sessions.start(population, configuration: configuration, seed: seed) }
+    }
+
+    private func startSorted(by order: StoredSortOrder = .filename) -> Task<OrderingUpdate, any Error> {
+        Task { try await sessions.start(library.own, sortedBy: order) }
     }
 
     private func refresh(_ reason: OrderingRefresh) -> Task<OrderingUpdate?, any Error> {
@@ -63,7 +68,7 @@ struct OverlappingSessionsTests {
         gate.release(2)
 
         let update = try await reshuffled.value
-        #expect(update.session.seed.rawValue == 1_000)
+        #expect(update.session.seed?.rawValue == 1_000)
         #expect(update.revision == 1)
         #expect(try storedSeed() == 1_000)
         gate.open()
@@ -81,7 +86,7 @@ struct OverlappingSessionsTests {
 
         await expectCanceled(tasks[0])
         await expectCanceled(second)
-        #expect(try await third.value.session.seed.rawValue == 3)
+        #expect(try await third.value.session.seed?.rawValue == 3)
         #expect(try storedSeed() == 3)
         // The second one had nothing left to do, so it never read the catalog.
         #expect(gate.startedCount == 2)
@@ -118,7 +123,7 @@ struct OverlappingSessionsTests {
         let update = try #require(try await refreshed.value)
         #expect(update.itemIDs.starts(with: order.itemIDs))
         #expect(update.itemIDs.suffix(3).sorted() == added)
-        #expect(update.session.seed.rawValue == 1_000)
+        #expect(update.session.seed?.rawValue == 1_000)
     }
 
     @Test(arguments: [nil, CatalogError.storageFailure])
@@ -202,7 +207,7 @@ struct OverlappingSessionsTests {
 
         await expectCanceled(reshuffled)
         let update = try await stratified.value
-        #expect(update.session.seed.rawValue == 1_000)
+        #expect(update.session.seed?.rawValue == 1_000)
         #expect(update.session.configuration == byFolder)
         #expect(try storedSeed() == 1_000)
     }
@@ -237,7 +242,7 @@ struct OverlappingSessionsTests {
         gate.open()
 
         await expectCanceled(reshuffled)
-        #expect(try await stratified.value.session.seed.rawValue == 1_000)
+        #expect(try await stratified.value.session.seed?.rawValue == 1_000)
         #expect(try storedSeed() == 1_000)
     }
 
@@ -251,7 +256,7 @@ struct OverlappingSessionsTests {
         await expectCanceled(reshuffled)
         _ = try await refresh(.whileIndexing).value
 
-        #expect(try await start().value.session.seed.rawValue == 1_000)
+        #expect(try await start().value.session.seed?.rawValue == 1_000)
     }
 
     @Test func aReshuffleCanceledBeforeItBeganStillGivesItsSeed() async throws {
@@ -262,7 +267,7 @@ struct OverlappingSessionsTests {
             return try await sessions.start(library.own, configuration: .uniform, seed: .new)
         }
         await expectCanceled(reshuffled)
-        #expect(try await start().value.session.seed.rawValue == 1_000)
+        #expect(try await start().value.session.seed?.rawValue == 1_000)
     }
 
     @Test(arguments: [true, false])
@@ -354,12 +359,110 @@ struct OverlappingSessionsTests {
         #expect(try await start().value.itemIDs.count == 20)
     }
 
+    // MARK: Sorted orders
+
+    @Test(arguments: [true, false])
+    func theNewestOfASortedAndAShuffledOrderCounts(isSortedLast: Bool) async throws {
+        let first = isSortedLast ? start() : startSorted()
+        try await gate.waitForRead(1)
+        let second = isSortedLast ? startSorted() : start()
+        try await library.waitForRequest(2)
+        // It waits until the first one has stopped.
+        #expect(gate.startedCount == 1)
+        gate.open()
+
+        await expectCanceled(first)
+        let update = try await second.value
+        #expect(update.revision == 1)
+        #expect((update.session.order == .sorted(.filename)) == isSortedLast)
+        #expect((update.session.seed == nil) == isSortedLast)
+        #expect(try await sessions.refresh(.afterChanges, of: library.own)?.session.order
+            == update.session.order)
+    }
+
+    @Test func cancelingASortedOrderKeepsTheOneFromBefore() async throws {
+        let before = try await startFirst()
+        let sorted = startSorted()
+        try await gate.waitForRead(2)
+        await sessions.cancel()
+        gate.open()
+
+        await expectCanceled(sorted)
+        let update = try #require(try await sessions.refresh(.afterChanges, of: library.own))
+        #expect(update.itemIDs == before.itemIDs)
+        #expect(update.session.order == before.session.order)
+        #expect(update.revision == before.revision)
+    }
+
+    @Test func closingEndsAnOrderThatIsStillSorted() async throws {
+        let sorted = startSorted()
+        try await gate.waitForRead(1)
+        let refreshed = refresh(.afterChanges)
+        try await library.waitForRequest(2)
+        await sessions.close()
+        gate.open()
+
+        await expectCanceled(sorted)
+        #expect(try await refreshed.value == nil)
+        #expect(try await sessions.refresh(.afterChanges, of: library.own) == nil)
+    }
+
+    @Test func aRefreshWaitsForASortedOrder() async throws {
+        let sorted = startSorted()
+        try await gate.waitForRead(1)
+        // Too late for the read that is already held.
+        let added = try library.put("a new one.jpg", in: library.trip)
+        let refreshed = refresh(.indexingEnded)
+        try await library.waitForRequest(2)
+        #expect(gate.startedCount == 1)
+        gate.open()
+
+        let before = try await sorted.value
+        #expect(before.itemIDs.count == 20)
+        let update = try #require(try await refreshed.value)
+        #expect(update.itemIDs == (try library.sorted(library.own, by: .filename)))
+        #expect(update.itemIDs.contains(added))
+        #expect(update.revision == before.revision + 1)
+    }
+
+    @Test func anotherOrderReplacesARefreshThatIsStillSorting() async throws {
+        let first = startSorted()
+        try await gate.waitForRead(1)
+        gate.release(1)
+        _ = try await first.value
+        let refreshed = refresh(.afterChanges)
+        try await gate.waitForRead(2)
+        let byDate = startSorted(by: .captureDate)
+        try await library.waitForRequest(3)
+        gate.open()
+
+        let update = try await byDate.value
+        #expect(update.session.order == .sorted(.captureDate))
+        #expect(try await refreshed.value?.revision == update.revision)
+        #expect(gate.startedCount == 3)
+    }
+
+    /// The user chose something else than another random order.
+    @Test func sortingGivesUpAnUnfinishedReshuffle() async throws {
+        let reshuffled = start(seed: .new)
+        try await gate.waitForRead(1)
+        let sorted = startSorted()
+        try await library.waitForRequest(2)
+        gate.open()
+
+        await expectCanceled(reshuffled)
+        _ = try await sorted.value
+        #expect(try await start().value.session.seed == ShuffleSeed(derivedFromFolder: library.trip.id))
+        #expect(try storedSeed() == nil)
+    }
+
     @MainActor
     @Test func readingNeverRunsOnTheMainThread() async throws {
         gate.open()
         _ = try await sessions.start(library.own, configuration: .uniform)
         try library.add(1, to: library.trip)
         _ = try await sessions.refresh(.indexingEnded, of: library.own)
-        #expect(library.gated.readsOnMainThread == [false, false, false])
+        _ = try await sessions.start(library.own, sortedBy: .filename)
+        #expect(library.gated.readsOnMainThread == [false, false, false, false])
     }
 }

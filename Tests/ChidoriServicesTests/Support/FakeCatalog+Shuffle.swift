@@ -90,6 +90,15 @@ extension FakeCatalog: ShuffleCatalog {
             itemIDs: ids.filter { $0 > itemID ?? 0 }, lastItemID: lastItemID)
     }
 
+    func sortedItemIDs(
+        of population: Population, by order: StoredSortOrder
+    ) async throws -> PopulationItemIDs {
+        try Task.checkCancellation()
+        let items = items(in: try folderIDs(of: population))
+        return PopulationItemIDs(
+            itemIDs: FolderSort.sorted(items, by: order).map(\.id), lastItemID: lastItemID)
+    }
+
     func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? {
         guard storedFolders[folderID] != nil else {
             throw CatalogError.folderNotFound(folderID)

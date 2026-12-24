@@ -322,15 +322,17 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 
 ## Ordering sessions: requests that overlap
 
-`OrderingSessions` in `ChidoriServices/Shuffle` keeps the random order of the open view. Working one out can take a second, and meanwhile the user may reshuffle, or a refresh may come. The actor shows how to let the newest request win:
+`OrderingSessions` in `ChidoriServices/Shuffle` keeps the order of the open view, shuffled or sorted together with subfolders. Working one out can take a second or more, and meanwhile the user may reshuffle, or a refresh may come. The actor shows how to let the newest request win:
 
 - **`Task { ... }` in an actor** runs its code in the same actor, but later: nothing else happens there until the current call reaches an `await`. So `start` can store the new task in `running` before the task looks at it.
 - **`@concurrent`** on an `async` function makes it run on Swift's shared threads, not in the actor that calls it. The actor stays free for other calls while an order is worked out.
 - **`task.cancel()`** only sets a mark. The work has to look at it with `Task.checkCancellation()`, which throws `CancellationError`. The reads and the shuffle do so every few thousand photos.
 - **`await task.result`** waits for a task and returns its value or its error, without throwing. A new request waits like this for the canceled one to stop. Never write a loop that awaits a finished task until some state changes: that `await` returns at once, so the actor might never get to the change. Here each request updates the state before its task ends.
 - **`withTaskCancellationHandler`** passes a cancellation on. A task made with `Task { ... }` is independent, so canceling the caller doesn't cancel it by itself.
-- **GRDB's `read` has two forms.** `try await read` interrupts SQLite when the task is canceled, even in the middle of a long search without results. `CatalogDatabase+Filter.swift` uses it. In a function that isn't `async`, `read` keeps going until the code inside it checks.
+- **GRDB's `read` has two forms.** `try await read` interrupts SQLite when the task is canceled, even in the middle of a long search without results, or while SQLite sorts and has no first row yet. `CatalogDatabase+Filter.swift` and `sortedItemIDs(of:by:)` use it. In a function that isn't `async`, `read` keeps going until the code inside it checks.
 - **After every `await`, look again:** another call may have changed the actor's state. `Task.checkCancellation()` right after the work is enough here, because whoever replaces or closes a request also cancels its task.
+- **Time comes in as a function,** `now`, which returns a `ContinuousClock.Instant`. That clock only goes forward, unlike the time of day. A test passes a clock of its own and moves it, so it checks a pause of 20 seconds without waiting.
+- **An enum for what a session can be:** `OrderingSession.Order` is `.shuffled` with a configuration and seed, or `.sorted` with a sort order. So no sorted session can have a seed, and `switch` makes the compiler ask for both cases.
 
 ## Random order: showing results that come late
 
@@ -470,7 +472,7 @@ Media item actions are split between off-main resolution and main-actor AppKit c
 | `Sources/ChidoriApp/Browser/AppModel+RandomOrder.swift` | Showing results that arrive late, or after the user chose something else |
 | `Sources/ChidoriServices/Shuffle/OrderingSessions.swift` | An actor in which the newest of several overlapping requests wins |
 | `Benchmarks/KeywordBench/` | Adding, removing and counting keywords for 10,000 photos of a made-up catalog, and filtering up to 1,000,000 (`just bench-keywords`) |
-| `Benchmarks/ShuffleSessionBench/` | A shuffle from the catalog to the finished order, with up to 3,500,000 made-up photos (`just bench-shuffle-sessions`) |
+| `Benchmarks/ShuffleSessionBench/` | A shuffled or sorted order from the catalog to the finished order, with up to 3,500,000 made-up photos (`just bench-shuffle-sessions`) |
 
 ## Swift glossary
 

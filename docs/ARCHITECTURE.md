@@ -40,7 +40,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `CatalogWriter` | The single SQL writer; serializes catalog mutations | M1 |
 | `FileOperations` | Plan, journal, execute, commit moves and renames; undo is planning the inverse | v0.3 |
 | `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
-| `OrderingSessions` | The random order of the open view: starting, reshuffling, refreshing and canceling (decision [0019](decisions/0019-shuffle-strategies.md)). | M3 |
+| `OrderingSessions` | The order of the open view if it is shuffled (decision [0019](decisions/0019-shuffle-strategies.md)) or sorted together with subfolders (decision [0022](decisions/0022-photos-in-subfolders.md)): starting, reshuffling, refreshing and canceling. The app uses it for shuffles only so far | M3 |
 | `UndoableChanges` | Changes the labels and keywords of photos, and undoes and redoes that (decision [0021](decisions/0021-keywords-in-the-catalog.md#4-undo)) | Keywords |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
 | `LargePhotos` | The photo Loupe view shows, decoded as large as the view or with every pixel, and its neighbors ahead. Keeps the last few decoded photos within a memory limit | Keywords |
@@ -72,7 +72,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `CatalogStore` | Named catalog reads and writes; no SQL leaks to the core | GRDB + SQLite (WAL) |
 | `KeywordCatalog` | Reads all keywords as a tree, how many of the selected photos have each, and what deleting one affects. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
 | `FilterCatalog` | Finds the items of a population that match a filter | GRDB + SQLite (WAL) |
-| `ShuffleCatalog` | Reads a whole population as numbers for a shuffle, and the seeds of folders | GRDB + SQLite (WAL) |
+| `ShuffleCatalog` | Reads a whole population for an ordering session, as numbers for a shuffle or as sorted IDs, and the seeds of folders | GRDB + SQLite (WAL) |
 | `ImageDecoder` | Technical image metadata and video metadata via ImageIO/ffprobe | ImageIO; ffprobe |
 | `ThumbnailGenerator` | Thumbnail JPEG bytes for stills and videos at the versioned spec | `ChidoriImageDecoder` with ImageIO stills and ffmpeg video poster frames |
 | `LargePhotoLoader` | Reads a photo file completely, then decodes it upright, in Display P3 and standard range | `ImageIOLargePhotoLoader` |
@@ -299,7 +299,8 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Shuffle settings | What the user chose for the whole app: a shuffle configuration, and whether photos of subfolders are included. |
 | Shuffle preset | Shuffle settings with a name: one that comes with chidori, or one the user saved. The seed isn't part of it. |
 | Shuffle seed | The number that makes a shuffle repeatable. Each folder has its own: a stored one after a reshuffle, or else one derived from its ID. |
-| Ordering session | One established random order with its population, configuration and seed. It lasts until the user or a listed event replaces it. |
+| Ordering session | One established order of a population: shuffled, with a configuration and seed, or sorted by filename or a date (decision [0022](decisions/0022-photos-in-subfolders.md)). It lasts until the user or a listed event replaces it. |
+| Stored sort order | Filename, capture date or date added: an order that follows from what the catalog knows about each item, unlike random order. Across folders, photos that are otherwise equal are ordered by the path of their folder. |
 | Thumbnail | An on-demand JPEG preview (512 px longest side) cached as a sharded local file within the user-set size cap, keyed by an immutable versioned cache key. Disposable; never in the catalog or backups. |
 | Thumbnail spec | The versioned format definition for a thumbnail: baseline JPEG, maximum pixel size, JPEG quality and renderer version. A spec change produces new cache keys. |
 | Thumbnail cache key | The immutable SHA-256 key derived from the thumbnail spec, volume ID, canonical path, file size, modification time and edit version; its hex characters determine the sharded cache path. |

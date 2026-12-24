@@ -107,7 +107,7 @@ bench-progress:
 bench-loaded-items:
     @{{slot}} --all 3600 swift run -c release --force-resolved-versions --scratch-path .build/bench-loaded-items -Xswiftc -enable-testing -Xswiftc -DCHIDORI_BENCH LoadedItemsBench
 
-# Time ordering sessions on synthetic catalogs with 1,000,000 and 3,500,000 photos (release).
+# Time ordering sessions, shuffled and sorted, on synthetic catalogs with 1,000,000 and 3,500,000 photos (release).
 bench-shuffle-sessions:
     @{{slot}} --all 3600 swift run -c release --force-resolved-versions ShuffleSessionBench
 
