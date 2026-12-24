@@ -113,6 +113,16 @@ private struct KeywordListRowView: View {
     }
 }
 
+/// What a right-click on a keyword offers, as a view so that tests can make a menu of it.
+struct KeywordRowMenuItems: View {
+    let model: AppModel
+    let keywordID: Int64
+
+    var body: some View {
+        EmptyView()
+    }
+}
+
 private struct KeywordMarkButton: View {
     let model: AppModel
     let row: KeywordListRow

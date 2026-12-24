@@ -114,4 +114,8 @@ extension AppModel {
         keywordList.fieldRequest += 1
         keywordList.field.takeKeyboard()
     }
+
+    func startRenamingKeyword(_ keywordID: Int64) {}
+
+    func renameKeyword() {}
 }

@@ -90,6 +90,12 @@ final class KeywordListState {
     var fieldRequest = 0
     @ObservationIgnored let field = KeywordFieldFocus()
 
+    /// The keyword whose name is being edited in its row.
+    var renamedID: Int64?
+    var newName = ""
+    /// Why the keyword can't have that name.
+    var renameProblem: String?
+
     @ObservationIgnored private var openIDs: Set<Int64> = []
     /// Nil until the keywords have been read.
     private(set) var tree: KeywordTree?
