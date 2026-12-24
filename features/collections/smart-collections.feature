@@ -36,6 +36,13 @@ Feature: Smart collections
       Then chidori says that it can't read its rules, and doesn't leave out the new one
       And all other smart collections still work
 
+    @persistence
+    Scenario: One smart collection has a name that chidori can't read
+      Given something else changed the name of a smart collection in the catalog
+      When I look at my smart collections
+      Then all of them are there, and that one has no name
+      And giving it a new name makes it work again
+
   Rule: No smart collection uses itself
 
     @domain @services @persistence

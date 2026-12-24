@@ -39,7 +39,8 @@ A rule tree (`RuleTree`) has groups and rules about an item:
 
 - **JSON, not a table of rules.** Rules are always read and saved as a whole, and SQLite never searches them. A new kind of rule, such as one for ratings, needs no migration.
 - **Every rule has its own key,** such as `{"keyword":12,"nested":true}` or `{"label":null}`. `StoredRule` has all of them, and a test has the text of each. Catalogs keep these texts, so a key never changes its meaning.
-- **What a version doesn't know, it refuses.** Without a migration, an older version opens a catalog with newer rules. Leaving a rule out would show other photos than the user asked for. So that collection gives an error with its name. It stays in the list and can be renamed, deleted or given new rules, and all others work.
+- **What a version doesn't know, it refuses.** Without a migration, an older version opens a catalog with newer rules. Leaving a rule out would show other photos than the user asked for. So that collection gives an error with its name. It stays in the list and can be renamed, deleted or given new rules, and all others work. It still protects the ones it uses, because the triggers find the key `collection` anywhere in the rules.
+- **A name that can't be read hides nothing either.** If a name isn't stored as chidori writes it, for example after a change by hand, that collection is in the list without a name and can't be opened. A new name repairs it.
 - **Triggers write the second table** from the rules, and nothing else does. So SQLite's foreign keys and its check for loops always see what the rules say, also after a change by hand. If the two differ anyway, reading the collection is an error.
 - **IDs are never used again** (`AUTOINCREMENT`), so a rule can't come to mean something else.
 

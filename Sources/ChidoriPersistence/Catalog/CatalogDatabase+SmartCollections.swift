@@ -68,7 +68,7 @@ extension CatalogDatabase: SmartCollectionCatalog {
         guard let row = try Row.fetchOne(
             db, sql: "SELECT id, name, rules FROM smart_collections WHERE id = ?", arguments: [id]
         ) else { throw CatalogError.smartCollectionNotFound(id) }
-        let reference = try decodeReference(row)
+        let reference = decodeReference(row)
         guard let name = reference.name, let rules = try? StoredRule.rules(in: row[2]) else {
             throw CatalogError.unreadableSmartCollection(reference)
         }
@@ -83,7 +83,7 @@ extension CatalogDatabase: SmartCollectionCatalog {
         guard let row = try Row.fetchOne(
             db, sql: "SELECT id, name FROM smart_collections WHERE id = ?", arguments: [id]
         ) else { throw CatalogError.smartCollectionNotFound(id) }
-        return try decodeReference(row)
+        return decodeReference(row)
     }
 
     static func fetchUses(_ db: Database) throws -> CollectionUses {
@@ -95,13 +95,13 @@ extension CatalogDatabase: SmartCollectionCatalog {
         return CollectionUses(usedIDs)
     }
 
-    /// Reads a row that starts with the ID and the name.
-    private static func decodeReference(_ row: Row) throws -> CollectionReference {
+    /// Reads a row that starts with the ID and the name. Without an error for a name that
+    /// chidori didn't write, because that would hide all other collections in the list.
+    private static func decodeReference(_ row: Row) -> CollectionReference {
         let stored: String = row[1]
-        guard let name = try? CollectionName(stored), name.text.utf8.elementsEqual(stored.utf8) else {
-            throw CatalogError.invalidStoredData
-        }
-        return CollectionReference(id: row[0], name: name)
+        let name = try? CollectionName(stored)
+        let isReadable = name?.text.utf8.elementsEqual(stored.utf8) ?? false
+        return CollectionReference(id: row[0], name: isReadable ? name : nil)
     }
 
     private static func requireTargets(_ db: Database, of rules: RuleTree) throws {
