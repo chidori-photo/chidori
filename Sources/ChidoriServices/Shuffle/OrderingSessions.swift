@@ -1,13 +1,13 @@
 import ChidoriDomain
 
-/// Which seed a new ordering session starts from.
+/// Which seed a new shuffled session starts from. There is one for the whole app, not
+/// one per folder.
 public enum SeedChoice: Hashable, Sendable {
-    /// The folder's own: the one it got when it was last reshuffled, or else the
-    /// one derived from its ID.
+    /// The app's seed, or the new one of a reshuffle that isn't complete yet.
     case kept
-    /// A new random one, which becomes the folder's own (Reshuffle).
+    /// A new random one, which becomes the app's (Reshuffle).
     case new
-    /// One the user entered, which becomes the folder's own.
+    /// One the user entered, which becomes the app's.
     case given(ShuffleSeed)
 }
 
@@ -53,6 +53,7 @@ public struct OrderingUpdate: Sendable {
 ///   canceled one to stop, which takes some milliseconds. So an older request
 ///   can't store or publish anything after a newer one, and the memory for
 ///   millions of items is needed only once.
+/// - A new seed counts for every folder, and only once an order with it is complete.
 /// - `refresh` never starts a session, and never holds one up.
 /// - While photos are being indexed, a sorted order is read again only after a pause
 ///   that is much longer than the reading took. Otherwise a huge folder would keep
@@ -60,19 +61,8 @@ public struct OrderingUpdate: Sendable {
 public actor OrderingSessions {
     /// A request for a new session.
     private struct Start {
-        enum Order {
-            /// `newSeed` is set if this is a reshuffle, or follows one that wasn't
-            /// finished.
-            case shuffled(ShuffleConfiguration, newSeed: ShuffleSeed?)
-            case sorted(StoredSortOrder)
-        }
-
         let population: Population
-        let order: Order
-
-        var newSeed: ShuffleSeed? {
-            if case let .shuffled(_, newSeed) = order { newSeed } else { nil }
-        }
+        let order: OrderingSession.Order
     }
 
     /// The last time the catalog sorted the current session.
@@ -99,7 +89,6 @@ public actor OrderingSessions {
     /// A new seed whose order isn't complete yet.
     private struct UnfinishedReshuffle {
         let request: Int
-        let folderID: Int64
         let seed: ShuffleSeed
     }
 
@@ -112,9 +101,16 @@ public actor OrderingSessions {
     }
 
     private let catalog: any ShuffleCatalog
-    private let writer: any CatalogWriter
+    /// The app's seed, which counts for every folder. A new one takes its place in the
+    /// same step in which its order becomes the current session.
+    public private(set) var seed: ShuffleSeed
+    /// The seed that the next order starts from, unless it gets another one: the app's, or
+    /// the new one of a reshuffle that isn't complete yet.
+    public var requestedSeed: ShuffleSeed { unfinishedReshuffle?.seed ?? seed }
+    private let saveSeed: @Sendable (ShuffleSeed) -> Void
     private let makeSeed: @Sendable () -> ShuffleSeed
     private let now: @Sendable () -> ContinuousClock.Instant
+    private let orderIsComplete: @Sendable () -> Void
     /// Replaced only by a newer `start`, and otherwise set to nil by the request
     /// itself, before its task ends.
     private var running: Running?
@@ -131,27 +127,36 @@ public actor OrderingSessions {
     private var lastRevision = 0
 
     /// - Parameters:
+    ///   - seed: The saved seed.
+    ///   - saveSeed: Saves a new seed. Called once the order with it is complete.
     ///   - makeSeed: Returns a random seed for `SeedChoice.new`.
     ///   - now: The time, by which sorting is measured. Not the time of day, because
     ///     that can be set back.
+    ///   - orderIsComplete: Called outside the actor when the order of a new session is
+    ///     complete, just before it counts. Only tests need it: they replace the request
+    ///     at that moment.
     public init(
         catalog: any ShuffleCatalog,
-        writer: any CatalogWriter,
+        seed: ShuffleSeed,
+        saveSeed: @escaping @Sendable (ShuffleSeed) -> Void,
         makeSeed: @escaping @Sendable () -> ShuffleSeed,
-        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
+        orderIsComplete: @escaping @Sendable () -> Void = {}
     ) {
         self.catalog = catalog
-        self.writer = writer
+        self.seed = seed
+        self.saveSeed = saveSeed
         self.makeSeed = makeSeed
         self.now = now
+        self.orderIsComplete = orderIsComplete
     }
 
     /// Starts a new shuffled session, and returns it once its order is complete. Until
     /// then, and if it fails, the current session stays.
     ///
-    /// The seed of a reshuffle is stored only after its order is complete. If
-    /// another request for the same folder comes before that, it takes over the
-    /// seed, because the user already asked for another order.
+    /// The seed of a reshuffle counts only after its order is complete. If another
+    /// request comes before that, it takes over the seed, because the user already
+    /// asked for another order. It may be for another folder: the seed belongs to none.
     ///
     /// Canceling the calling task stops the work, but doesn't mean that the user
     /// gave up. So an app can cancel its old task and start a new one as usual, and
@@ -164,14 +169,13 @@ public actor OrderingSessions {
         configuration: ShuffleConfiguration,
         seed: SeedChoice = .kept
     ) async throws -> OrderingUpdate {
-        let folderID = population.folderID
-        let newSeed: ShuffleSeed? = switch seed {
-        case .kept: unfinishedReshuffle?.folderID == folderID ? unfinishedReshuffle?.seed : nil
+        let seed = switch seed {
+        case .kept: requestedSeed
         case .new: makeSeed()
         case let .given(given): given
         }
         return try await establish(
-            Start(population: population, order: .shuffled(configuration, newSeed: newSeed)))
+            Start(population: population, order: .shuffled(configuration, seed: seed)))
     }
 
     /// Starts a new sorted session, and returns it once its order is complete. Until
@@ -191,10 +195,11 @@ public actor OrderingSessions {
     private func establish(_ start: Start) async throws -> OrderingUpdate {
         lastRequest += 1
         let request = lastRequest
-        // `map` makes nil from nil: a request for another folder, or for a sorted
-        // order, forgets the seed.
-        unfinishedReshuffle = start.newSeed.map {
-            UnfinishedReshuffle(request: request, folderID: start.population.folderID, seed: $0)
+        // A request for a sorted order forgets a reshuffle that isn't complete.
+        unfinishedReshuffle = if case let .shuffled(_, newSeed) = start.order, newSeed != seed {
+            UnfinishedReshuffle(request: request, seed: newSeed)
+        } else {
+            nil
         }
         // Only now, so that a reshuffle canceled before it began isn't lost either.
         try Task.checkCancellation()
@@ -207,11 +212,14 @@ public actor OrderingSessions {
             _ = await previous?.result
             return try await finish(request) {
                 let result = try await Self.newSession(
-                    for: start, catalog: catalog, writer: writer, now: now)
+                    for: start, catalog: catalog, now: now, orderIsComplete: orderIsComplete)
                 // Whoever replaces or closes this request cancels its task, also
                 // if the order was already complete.
                 try Task.checkCancellation()
+                // From here on there is no `await`, so nothing can come between the
+                // order and its seed.
                 currentRequest = request
+                if let seed = result.session.seed { use(seed) }
                 return publish(result)
             }
         }
@@ -262,8 +270,20 @@ public actor OrderingSessions {
         }
     }
 
-    /// Ends the session, because the view shows another sort order or folder. An
-    /// unfinished request throws `CancellationError`.
+    /// Makes a seed the app's at once. Only for a time when no folder is open: with an
+    /// open one, `start` replaces the seed together with the order.
+    public func use(_ newSeed: ShuffleSeed) {
+        guard newSeed != seed else { return }
+        seed = newSeed
+        saveSeed(newSeed)
+    }
+
+    /// Ends the session, because nothing shows its order anymore. An unfinished request
+    /// throws `CancellationError`.
+    ///
+    /// A reshuffle that isn't complete is given up, as by `cancel()`: no order with its
+    /// seed was ever there. To show another folder in random order, call `start` without
+    /// this, and the reshuffle goes on there. A complete one keeps its seed.
     ///
     /// - Returns: A revision higher than that of any earlier result. Remember it as
     ///   the one shown, and a result that is still on its way is dropped by the same
@@ -336,29 +356,23 @@ public actor OrderingSessions {
     private static func newSession(
         for start: Start,
         catalog: any ShuffleCatalog,
-        writer: any CatalogWriter,
-        now: @Sendable () -> ContinuousClock.Instant
+        now: @Sendable () -> ContinuousClock.Instant,
+        orderIsComplete: @Sendable () -> Void
     ) async throws -> Outcome {
         try Task.checkCancellation()
+        let outcome: Outcome
         switch start.order {
         case let .sorted(order):
             let (read, sorting) = try await sortedItemIDs(of: start.population, by: order, catalog, now)
-            return Outcome(
+            outcome = Outcome(
                 session: OrderingSession(of: start.population, read: read, sortedBy: order),
                 lastSorting: sorting)
-        case let .shuffled(configuration, newSeed):
-            let folderID = start.population.folderID
-            let seed = try newSeed
-                ?? catalog.shuffleSeed(ofFolder: folderID)
-                ?? ShuffleSeed(derivedFromFolder: folderID)
-            let session = try shuffledSession(start.population, configuration, seed, catalog)
-            if newSeed != nil {
-                // The last steps of a new session can't be interrupted.
-                try Task.checkCancellation()
-                try writer.setShuffleSeed(seed, ofFolder: folderID)
-            }
-            return Outcome(session: session)
+        case let .shuffled(configuration, seed):
+            outcome = Outcome(
+                session: try shuffledSession(start.population, configuration, seed, catalog))
         }
+        orderIsComplete()
+        return outcome
     }
 
     /// The session with the changes since it was last read, and whether its order

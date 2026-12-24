@@ -40,7 +40,4 @@ public protocol ShuffleCatalog: Sendable {
     func sortedItemIDs(
         of population: Population, by order: StoredSortOrder
     ) async throws -> PopulationItemIDs
-
-    /// The seed a folder got when it was reshuffled, or nil if it never was.
-    func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed?
 }
