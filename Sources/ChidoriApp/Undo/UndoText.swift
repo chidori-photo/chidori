@@ -46,6 +46,9 @@ enum UndoText {
         let name = name(result.action)
         let count = result.undone.change.photoCount
         let leftOut = result.undone.leftOutCount
+        if let taken = result.undone.takenName {
+            return "Couldn't \(verb(direction)) “\(name)”, because another keyword is called “\(taken.text)” by now."
+        }
         let done: String
         if leftOut > 0, result.undone.change.isEmpty {
             done = "Couldn't \(verb(direction)) “\(name)”."

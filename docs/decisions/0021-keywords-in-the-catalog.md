@@ -1,6 +1,6 @@
 # 0021: Keywords in the catalog
 
-- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Built since then: storage and what becomes of keywords when files change, undo, the filter bar, and adding and removing keywords in the panel ([#248](https://github.com/chidori-photo/chidori/issues/248)). Not built yet: renaming and deleting them in the window ([#251](https://github.com/chidori-photo/chidori/issues/251)).
+- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Built since then: storage and what becomes of keywords when files change, undo, the filter bar, adding and removing keywords in the panel ([#248](https://github.com/chidori-photo/chidori/issues/248)), the Keyword List ([#268](https://github.com/chidori-photo/chidori/issues/268)), and renaming in it. Not built yet: deleting keywords in the window ([#251](https://github.com/chidori-photo/chidori/issues/251)).
 - **Date:** 2026-12-23
 - **Decides:** how nested keywords are stored, which photo has them after every kind of change on the NAS, and what undo needs ([#246](https://github.com/chidori-photo/chidori/issues/246); domain invariants D10, D11 and D17).
 
@@ -130,7 +130,7 @@ Not in this migration. A rating is one column of `media_items`, which a later mi
 
 ### 4. Undo
 
-Undo of color labels and keywords of photos is built, also in the window ([#249](https://github.com/chidori-photo/chidori/issues/249)). Undo of renaming and deleting keywords is built in the catalog, but not yet in the window ([#251](https://github.com/chidori-photo/chidori/issues/251)). The label of a folder can't be undone. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
+Undo of color labels and keywords of photos is built, also in the window ([#249](https://github.com/chidori-photo/chidori/issues/249)). So is undo of renaming keywords. Undo of deleting them is built in the catalog, but not yet in the window ([#251](https://github.com/chidori-photo/chidori/issues/251)). The label of a folder can't be undone. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
 
 - **For keywords on photos:** the ID, size and modification time of each photo that changed, and which keywords it got or lost. Photos on which the change did nothing aren't in it, so undoing "add Rome" doesn't take Rome from those that had it before.
 - **For labels:** the same, with the label before.
