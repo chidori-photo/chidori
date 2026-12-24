@@ -212,6 +212,12 @@ public final class AppModel {
     var selectionKeywords: SelectionKeywords?
     /// How often the user asked to read them again after an error.
     var keywordRetries = 0
+    var keywordTree: KeywordTree?
+    var keywordEntry = KeywordEntry()
+    var keywordsToConfirm: KeywordsToConfirm?
+    var keywordError: KeywordActionError?
+    var keywordAnnouncement: KeywordAnnouncement?
+    @ObservationIgnored var keywordChange: Task<Void, Never>?
     @ObservationIgnored var keywordRead: Task<SelectionKeywords, Never>?
     /// What the filmstrip showed when it was hidden.
     @ObservationIgnored var hiddenFilmstrip: HiddenFilmstrip?

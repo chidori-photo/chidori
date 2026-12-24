@@ -1,0 +1,117 @@
+#if DEBUG
+import AppKit
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriApp
+
+/// The keywords of the made-up library. Reads can fail, or wait for a gate.
+final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
+    private let base: PhotoKeywords
+    private let lock = NSLock()
+    private var fails = false
+    private var gate: AppTestGate?
+    private var reads = 0
+    private var treeReadsOnMainThread: [Bool] = []
+
+    init(_ base: PhotoKeywords) { self.base = base }
+
+    var readCount: Int { lock.withLock { reads } }
+    /// Whether each read of all keywords ran on the main thread.
+    var treeReads: [Bool] { lock.withLock { treeReadsOnMainThread } }
+    func setFails(_ fails: Bool) { lock.withLock { self.fails = fails } }
+    func blockNextRead(with gate: AppTestGate) { lock.withLock { self.gate = gate } }
+
+    func keywordTree() throws -> KeywordTree {
+        lock.withLock { treeReadsOnMainThread.append(Thread.isMainThread) }
+        return try base.all()
+    }
+
+    func keywordCounts(ofItems itemIDs: Set<Int64>) throws -> [Int64: Int] {
+        let (fails, gate) = lock.withLock {
+            defer { self.gate = nil }
+            reads += 1
+            return (self.fails, self.gate)
+        }
+        if fails {
+            gate?.blockUntilOpen()
+            throw CatalogError.storageFailure
+        }
+        // A slow read has what was in the catalog when it started.
+        let counts = try base.counts(ofSelection: itemIDs)
+        gate?.blockUntilOpen()
+        return counts
+    }
+
+    func keywordDeletionSize(of keywordID: Int64) throws -> KeywordDeletionSize {
+        try base.deletionSize(of: keywordID)
+    }
+}
+
+@MainActor
+func makeKeywordModel() throws -> (AppModel, KeywordCatalogProbe) {
+    let model = PreviewFixtures.makeModel()
+    var environment = try #require(model.environment)
+    let probe = KeywordCatalogProbe(environment.photoKeywords)
+    let database = try #require(environment.catalogStore as? any CatalogWriter)
+    environment.photoKeywords = PhotoKeywords(catalog: probe, writer: database)
+    model.environment = environment
+    return (model, probe)
+}
+
+@MainActor
+extension AppModel {
+    func select(_ names: [String]) throws {
+        selectItem(nil)
+        for name in names {
+            toggleItem(try #require(folderContents?.items.first { $0.displayName == name }).id)
+        }
+    }
+
+    /// The keywords of each of these photos, as the catalog has them.
+    func savedKeywords(of names: [String]) throws -> [[String]] {
+        let items = try #require(folderContents).items
+        return try names.map { name in
+            try savedKeywords(ofItem: try #require(items.first { $0.displayName == name }).id)
+        }
+    }
+
+    func savedKeywords(ofItem id: Int64) throws -> [String] {
+        let keywords = try #require(environment).photoKeywords
+        let tree = try keywords.all()
+        return try keywords.counts(ofSelection: [id]).keys
+            .map { tree.path(of: $0).map(\.name.text).joined(separator: " > ") }.sorted()
+    }
+
+    /// Types into the field and presses Return.
+    func addKeywords(_ typed: String) async {
+        keywordEntry.text = typed
+        takeKeywordText()
+        await keywordChange?.value
+    }
+}
+
+extension HostedApp {
+    func panelList() throws -> NSOutlineView {
+        // The folder tree is the only other one.
+        try #require(views(NSOutlineView.self).first { $0.accessibilityLabel() != "Folders" })
+    }
+
+    /// What VoiceOver finds in the panel. Its rows are views of SwiftUI inside of AppKit's list.
+    func panelElements() throws -> [NSObject] {
+        func collect(_ element: NSObject) -> [NSObject] {
+            guard element.responds(to: Selector(("accessibilityRole"))) else { return [] }
+            return [element]
+                + (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).flatMap(collect)
+        }
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        return try all(panelList()).dropFirst().flatMap(collect)
+    }
+
+    func panelTexts() throws -> Set<String> {
+        Set(try panelElements().flatMap { element in
+            ["accessibilityLabel", "accessibilityValue"].compactMap { element.value(forKey: $0) as? String }
+        })
+    }
+}
+#endif

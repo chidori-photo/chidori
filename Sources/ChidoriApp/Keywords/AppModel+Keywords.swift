@@ -41,6 +41,11 @@ enum KeywordText {
     static let nothingSelected = "No photo selected"
     static let noKeywords = "No keywords"
     static let notRead = "Couldn't read the keywords."
+    static let selectFirst = "Select a photo or video first."
+    static let tooMany = "Too many photos and videos are selected to show or change their keywords."
+
+    static func question(_ typed: String) -> String { "" }
+    static func spoken(_ option: KeywordOption) -> String { "" }
 
     /// Beside a keyword, or nil for a single photo.
     static func share(_ count: Int, of total: Int) -> String? {
