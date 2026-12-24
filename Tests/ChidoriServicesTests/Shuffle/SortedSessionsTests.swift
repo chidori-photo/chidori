@@ -46,10 +46,6 @@ private final class TimedCatalog: ShuffleCatalog, @unchecked Sendable {
     ) throws -> PopulationItemIDs {
         try base.itemIDs(of: population, newerThan: itemID, checkCancellation: checkCancellation)
     }
-
-    func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? {
-        try base.shuffleSeed(ofFolder: folderID)
-    }
 }
 
 /// Sessions whose sorting takes two seconds on the clock of `timed`.
@@ -58,7 +54,8 @@ private func makeTimedSessions(
 ) -> (timed: TimedCatalog, sessions: OrderingSessions) {
     let timed = TimedCatalog(base: library.catalog, sortDuration: .seconds(2))
     let sessions = OrderingSessions(
-        catalog: timed, writer: library.catalog, makeSeed: { ShuffleSeed(rawValue: 1) },
+        catalog: timed, seed: ShuffleSeed(rawValue: 1), saveSeed: { _ in },
+        makeSeed: { ShuffleSeed(rawValue: 1) },
         now: { timed.now })
     return (timed, sessions)
 }

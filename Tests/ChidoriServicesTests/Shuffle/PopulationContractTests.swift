@@ -1,4 +1,4 @@
-// Covers how photos are found for a shuffle, and seeds, in
+// Covers how photos are found for a shuffle, in
 // features/browsing/shuffle.feature.
 import Foundation
 import Testing
@@ -215,7 +215,7 @@ func onlyNewerItemsOfThePopulationAreRead(kind: CatalogKind) throws {
 }
 
 @Test(arguments: CatalogKind.allCases)
-func anUnknownFolderHasNoPopulationOrSeed(kind: CatalogKind) throws {
+func anUnknownFolderHasNoPopulation(kind: CatalogKind) throws {
     let catalog = try Library(kind).catalog
     let unknown = CatalogError.folderNotFound(999)
     for includesSubfolders in [false, true] {
@@ -229,24 +229,6 @@ func anUnknownFolderHasNoPopulationOrSeed(kind: CatalogKind) throws {
             }
         }
     }
-    #expect(throws: unknown) { _ = try catalog.shuffleSeed(ofFolder: 999) }
-    #expect(throws: unknown) {
-        try catalog.setShuffleSeed(ShuffleSeed(rawValue: 1), ofFolder: 999)
-    }
-}
-
-@Test(arguments: CatalogKind.allCases)
-func aSeedBelongsToOneFolder(kind: CatalogKind) throws {
-    let library = try Library(kind)
-    let catalog = library.catalog
-    #expect(try catalog.shuffleSeed(ofFolder: library.trip) == nil)
-
-    // The highest number doesn't fit in a signed one.
-    for number in [UInt64.max, 0, 7] {
-        try catalog.setShuffleSeed(ShuffleSeed(rawValue: number), ofFolder: library.trip)
-        #expect(try catalog.shuffleSeed(ofFolder: library.trip)?.rawValue == number)
-    }
-    #expect(try catalog.shuffleSeed(ofFolder: library.day) == nil)
 }
 
 @Test(arguments: CatalogKind.allCases)

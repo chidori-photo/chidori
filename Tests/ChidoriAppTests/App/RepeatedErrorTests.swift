@@ -5,7 +5,7 @@ import Testing
 
 extension WindowTests {
     enum FailingAction: CaseIterable {
-        case sort, openShuffleSettings, index
+        case sort, index
     }
 
     @Test(arguments: FailingAction.allCases)
@@ -25,7 +25,6 @@ extension WindowTests {
         func fail() async -> String? {
             switch action {
             case .sort: await model.setFolderSortOrder(.captureDate)
-            case .openShuffleSettings: _ = await model.makeShuffleSettingsDraft()
             case .index: model.perform(.start(.indexEverything), isConfirmed: true)
             }
             return model.sortError?.userMessage ?? model.indexingError?.userMessage
