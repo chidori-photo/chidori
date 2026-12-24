@@ -446,8 +446,9 @@ process.waitUntilExit()
 
 Media item actions are split between off-main resolution and main-actor AppKit calls:
 
-- `ResolveMediaItemAction` (in `ChidoriServices`) reads the catalog item, checks missing/unsupported states, resolves the mounted volume path and probes the file (`LocalMediaItemFileProbe`); `AppModel` runs that work in `Task.detached`.
+- `ResolveMediaItemAction` (in `ChidoriServices`) reads the catalog item, checks missing/unsupported states, resolves the mounted volume path through a `MountPathLookup` and probes the file (`LocalMediaItemFileProbe`) through a `NASReader`, both of its own. So a stalled NAS ends the command with an error after the time limit. `execute` is `async` and belongs to no actor: called from the main actor, it runs on another thread.
 - `SystemMediaItemActionPerformer` (in `ChidoriApp`) receives the resolved absolute path and runs AppKit work on the main actor: `NSWorkspace.activateFileViewerSelecting` for Reveal in Finder, and `NSWorkspace` async `open` with IINA preferred when installed.
+- `URL(fileURLWithPath:)` doesn't look like file access, but it asks the disk whether the path is a folder. Always pass `isDirectory:` for a path on the NAS.
 - Injected opener closures keep adapter tests free of real windows and installed apps.
 
 ## Where to read the code

@@ -51,6 +51,12 @@ Feature: Media item browser actions
       | the volume |
       | the file   |
 
+  @services
+  Scenario: The commands wait for a slow NAS after chidori starts
+    Given the NAS needs a while to answer for the first time
+    When I choose Reveal in Finder or Open in External Player
+    Then the file is shown or opened once the NAS answers, instead of an error
+
   @ui
   Scenario: The window doesn't wait for another look at the file
     Given chidori has found the file of my photo or video

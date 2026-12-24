@@ -30,7 +30,8 @@ public struct ResolvedMediaItemAction: Equatable, Sendable {
     }
 }
 
-/// Checks whether a resolved catalog path is still present on disk.
+/// Checks whether a resolved catalog path is still present on disk. The check can
+/// block on a stalled NAS, so call it through `NASReader`.
 public protocol MediaItemFileProbing: Sendable {
     func isPresent(atPath path: String) throws -> Bool
 }

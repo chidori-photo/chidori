@@ -1,22 +1,28 @@
 import ChidoriDomain
 
 /// Use case that resolves a cataloged media item and action to an absolute path.
+///
+/// Looking for the volume and for the file can block while the NAS is stalled. So
+/// neither runs on the caller's thread, and the command fails when a time limit
+/// passes (decision 0016).
 public struct ResolveMediaItemAction: Sendable {
     private let store: any CatalogStore
     private let mountResolver: any VolumeMountResolver
     private let fileProbe: any MediaItemFileProbing
+    private let reader: NASReader
+    private let lookup: MountPathLookup
 
     public init(
         store: any CatalogStore,
         mountResolver: any VolumeMountResolver,
         fileProbe: any MediaItemFileProbing
     ) {
-        self.store = store
-        self.mountResolver = mountResolver
-        self.fileProbe = fileProbe
+        self.init(
+            store: store, mountResolver: mountResolver, fileProbe: fileProbe,
+            reader: Self.makeReader(), lookup: Self.makeLookup()
+        )
     }
 
-    /// Not used yet: `reader` and `lookup` are to limit how long a command waits.
     init(
         store: any CatalogStore,
         mountResolver: any VolumeMountResolver,
@@ -24,9 +30,33 @@ public struct ResolveMediaItemAction: Sendable {
         reader: NASReader,
         lookup: MountPathLookup
     ) {
-        self.init(store: store, mountResolver: mountResolver, fileProbe: fileProbe)
+        self.store = store
+        self.mountResolver = mountResolver
+        self.fileProbe = fileProbe
+        self.reader = reader
+        self.lookup = lookup
     }
 
+    /// The reader for the file lookups. It is separate, so that these commands and
+    /// thumbnails, indexing or Loupe view never wait for each other.
+    ///
+    /// The user runs one command at a time. The spare threads let the next one work
+    /// while earlier lookups are still stuck.
+    static func makeReader() -> NASReader {
+        NASReader(maxReads: 1, maxThreads: 4)
+    }
+
+    /// While no mount path is known, a command waits as long as for any other read
+    /// (decision 0016), because the NAS may only be slow.
+    static func makeLookup(
+        after: @escaping MountPathLookup.Timer = MountPathLookup.dispatchTimer
+    ) -> MountPathLookup {
+        MountPathLookup(waitWithoutPath: .seconds(60), after: after)
+    }
+
+    /// - Throws: `MediaItemActionError`. It is `volumeUnavailable` if the volume isn't
+    ///   found in time. A file lookup that takes too long is `actionFailed` and not
+    ///   `fileNotFound`, because a stall doesn't tell whether the file is there.
     public func execute(
         itemID: Int64,
         action: MediaItemBrowserAction
@@ -56,21 +86,19 @@ public struct ResolveMediaItemAction: Sendable {
                 throw MediaItemActionError.unsupportedAction(item.kind)
             }
         }
-        let mountPath: String?
+        let volume: Volume
         do {
             guard let folder = try store.folder(id: item.folderID),
                   folder.id == item.folderID,
                   folder.volumeID == item.volumeID,
-                  let volume = try store.volume(id: folder.volumeID) else {
+                  let found = try store.volume(id: folder.volumeID) else {
                 throw MediaItemActionError.actionFailed
             }
-            mountPath = VolumeMountPath.resolve(volume, using: mountResolver)
-        } catch let error as MediaItemActionError {
-            throw error
+            volume = found
         } catch {
             throw MediaItemActionError.actionFailed
         }
-        guard let mountPath else {
+        guard let mountPath = await lookup.mountPath(for: volume, using: mountResolver) else {
             throw MediaItemActionError.volumeUnavailable
         }
         let absolutePath = VolumeMountPath.absolutePath(
@@ -79,7 +107,9 @@ public struct ResolveMediaItemAction: Sendable {
         )
         let present: Bool
         do {
-            present = try fileProbe.isPresent(atPath: absolutePath)
+            present = try await reader.read { [fileProbe] in
+                try fileProbe.isPresent(atPath: absolutePath)
+            }
         } catch {
             throw MediaItemActionError.actionFailed
         }

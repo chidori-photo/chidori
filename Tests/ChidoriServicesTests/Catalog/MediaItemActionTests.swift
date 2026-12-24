@@ -229,7 +229,7 @@ struct MediaItemActionStallTests {
             mountResolver: ActionMountResolver(path: "/Volumes/Test"),
             fileProbe: StallingFileProbe(stall: stall),
             reader: NASReader(maxReads: 1, maxThreads: 4) { timeLimit.schedule($0) },
-            lookup: MountPathLookup()
+            lookup: MountPathLookup(after: { _, _ in })
         )
 
         let first = Task { try await resolver.execute(itemID: video.id, action: action) }
@@ -274,5 +274,54 @@ struct MediaItemActionStallTests {
         stall.open()
         let last = try await resolver.execute(itemID: video.id, action: action)
         #expect(last.absolutePath == "/Volumes/Share/Library/clip.mkv")
+    }
+
+    @Test func stuckFileLookupsLeaveThreadsForTheNextCommand() async throws {
+        defer { stall.open() }
+        let resolver = ResolveMediaItemAction(
+            store: database,
+            mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+            fileProbe: StallingFileProbe(stall: stall)
+        )
+        // Canceling leaves a lookup stuck, as the time limit does.
+        for number in 1...3 {
+            let command = Task {
+                try await resolver.execute(itemID: video.id, action: .revealInFinder)
+            }
+            try await stall.waitForBlocked(number)
+            command.cancel()
+            await #expect(throws: MediaItemActionError.actionFailed) { try await command.value }
+        }
+
+        stall.letNewReadsPass()
+        _ = try await resolver.execute(itemID: video.id, action: .revealInFinder)
+        #expect(stall.blockedCount == 3)
+    }
+
+    /// A NAS can take long to answer without being gone, for example after a restart.
+    @Test func slowFirstLookupOfTheVolumeDelaysTheCommandInsteadOfFailingIt() async throws {
+        defer { stall.open() }
+        let timeLimit = ManualTimeLimit()
+        let resolver = ResolveMediaItemAction(
+            store: database,
+            mountResolver: StallingMountResolver(stall: stall),
+            fileProbe: ActionFileProbe(present: ["/Volumes/Share/Library/clip.mkv"]),
+            reader: NASReader(),
+            // The time that the status display waits is over at once.
+            lookup: ResolveMediaItemAction.makeLookup { limit, stopWaiting in
+                if limit == MountPathLookup.longWait {
+                    stopWaiting()
+                } else {
+                    timeLimit.schedule(stopWaiting)
+                }
+            }
+        )
+        let command = Task {
+            try await resolver.execute(itemID: video.id, action: .revealInFinder)
+        }
+        try await stall.waitForBlocked(1)
+        try await waitUntil { timeLimit.waitingCount == 1 }
+        stall.open()
+        #expect(try await command.value.absolutePath == "/Volumes/Share/Library/clip.mkv")
     }
 }

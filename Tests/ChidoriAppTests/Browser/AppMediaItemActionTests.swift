@@ -394,6 +394,52 @@ private func copyEnvironment(
     #expect(model.selectedItemID == library.video.id)
 }
 
+/// A model with the library's video selected, which finds files with `resolver`.
+@MainActor
+private func makeModel(
+    in library: ActionLibrary,
+    resolver: ResolveMediaItemAction
+) async -> AppModel {
+    let environment = copyEnvironment(library.environment, resolveMediaItemAction: resolver)
+    let model = AppModel(openEnvironment: { environment })
+    await model.start()
+    await model.selectFolder(1)
+    model.selectItem(library.video.id)
+    return model
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(4)), arguments: MediaItemBrowserAction.allCases)
+func commandsWorkAgainAfterAVolumeLookupThatNeverEnds(action: MediaItemBrowserAction) async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let volumes = StallingLookup()
+    defer { volumes.end() }
+    let timeLimit = ActionTimeLimit()
+    let model = await makeModel(in: library, resolver: ResolveMediaItemAction(
+        store: library.environment.catalogStore,
+        mountResolver: volumes,
+        fileProbe: AlwaysPresentMediaFileProbe(),
+        reader: NASReader(timeLimit: .never),
+        lookup: MountPathLookup(after: { timeLimit.schedule($1) })
+    ))
+
+    let first = Task { await model.performMediaItemAction(action) }
+    await waitUntil { volumes.hasStarted && timeLimit.isRunning }
+    #expect(!model.canPerformMediaItemAction(action))
+    timeLimit.pass()
+    await first.value
+    #expect(model.mediaActionError == .volumeUnavailable)
+    #expect(performer.performed.isEmpty)
+    #expect(model.canPerformMediaItemAction(action))
+
+    volumes.end()
+    await model.performMediaItemAction(action)
+    #expect(model.mediaActionError == nil)
+    #expect(performer.performed.map(\.action) == [action])
+}
+
 @MainActor
 @Test(.timeLimit(.minutes(4)), arguments: MediaItemBrowserAction.allCases)
 func commandsWorkAgainAfterAFileLookupThatNeverEnds(action: MediaItemBrowserAction) async throws {
@@ -403,20 +449,13 @@ func commandsWorkAgainAfterAFileLookupThatNeverEnds(action: MediaItemBrowserActi
     let files = StallingLookup()
     defer { files.end() }
     let timeLimit = ActionTimeLimit()
-    let environment = copyEnvironment(
-        library.environment,
-        resolveMediaItemAction: ResolveMediaItemAction(
-            store: library.environment.catalogStore,
-            mountResolver: FakeMountResolver(path: "/Volumes/Test"),
-            fileProbe: files,
-            reader: NASReader(maxReads: 1, maxThreads: 4) { timeLimit.schedule($0) },
-            lookup: MountPathLookup()
-        )
-    )
-    let model = AppModel(openEnvironment: { environment })
-    await model.start()
-    await model.selectFolder(1)
-    model.selectItem(library.video.id)
+    let model = await makeModel(in: library, resolver: ResolveMediaItemAction(
+        store: library.environment.catalogStore,
+        mountResolver: FakeMountResolver(path: "/Volumes/Test"),
+        fileProbe: files,
+        reader: NASReader(maxReads: 1, maxThreads: 4) { timeLimit.schedule($0) },
+        lookup: MountPathLookup(after: { _, _ in })
+    ))
 
     let first = Task { await model.performMediaItemAction(action) }
     await waitUntil { files.hasStarted }
