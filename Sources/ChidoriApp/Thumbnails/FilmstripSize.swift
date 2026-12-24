@@ -1,10 +1,10 @@
 import Foundation
 import Observation
 
-/// How large the filmstrip's thumbnails are, which makes the strip taller or lower.
+/// How large the filmstrip's thumbnails are, which makes the strip taller or shorter.
 ///
 /// What the user chose and what fits into the window are kept apart. So a low window or
-/// a permanent scroll bar makes the strip lower only for the time being.
+/// a permanent scroll bar makes the strip shorter only for the time being.
 @MainActor
 @Observable
 final class FilmstripSize {
@@ -52,7 +52,7 @@ final class FilmstripSize {
 
     // MARK: - Steps
 
-    /// Whether the strip can get taller (1) or lower (-1).
+    /// Whether the strip can get taller (1) or shorter (-1).
     func canStep(_ step: Int) -> Bool {
         guard let largest else {
             return false
@@ -60,7 +60,7 @@ final class FilmstripSize {
         return step > 0 ? drawn < largest : drawn > ThumbnailGridMetrics.minimumFilmstripSide
     }
 
-    /// Makes the strip taller (1) or lower (-1), starting from what the user sees.
+    /// Makes the strip taller (1) or shorter (-1), starting from what the user sees.
     func step(_ step: Int) {
         if canStep(step) {
             chosen = limited(drawn + Double(step) * ThumbnailGridMetrics.filmstripStep)

@@ -13,7 +13,7 @@ enum ThumbnailGridMetrics {
     static let minimumFilmstripSide: Double = 72
     static let maximumFilmstripSide: Double = 144
     static let defaultFilmstripSide = minimumFilmstripSide
-    /// How much taller or lower one step of the menu or VoiceOver makes them.
+    /// How much taller or shorter one step of the menu or VoiceOver makes them.
     static let filmstripStep: Double = 8
 
     /// Space in a cell around the thumbnail.

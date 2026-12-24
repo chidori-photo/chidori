@@ -14,7 +14,7 @@ Feature: Filmstrip
   @ui
   Scenario: No names below the photos
     Given the filmstrip shows photos and videos
-    When I look at it at its lowest or its tallest
+    When I look at it at its shortest or its tallest
     Then there is no name below them
     And VoiceOver still reads name, kind, state and color label
 
@@ -72,8 +72,8 @@ Feature: Filmstrip
 
     @ui
     Scenario: Without the mouse
-      When I choose Taller Filmstrip or Lower Filmstrip in the View menu
-      Then the filmstrip gets one step taller or lower
+      When I choose Taller Filmstrip or Shorter Filmstrip in the View menu
+      Then the filmstrip gets one step taller or shorter
       And at the largest size, the smallest one, or without a filmstrip, the item is disabled
       And VoiceOver reads the edge with its size, and can adjust it
 
@@ -85,9 +85,9 @@ Feature: Filmstrip
       But if what was saved makes no sense, it has a valid height
 
     @ui
-    Scenario: A low window makes it lower for the time being
+    Scenario: A low window makes it shorter for the time being
       Given I made the filmstrip as tall as it gets
       When the window gets too low for that, or a message takes the room
-      Then the filmstrip is lower, and I still see a full row of the grid
+      Then the filmstrip is shorter, and I still see a full row of the grid
       When there is room again
       Then the filmstrip is as tall as I chose

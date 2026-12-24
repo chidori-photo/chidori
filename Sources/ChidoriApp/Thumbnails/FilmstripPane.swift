@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The filmstrip with its upper edge, which the user drags to make it taller or lower.
+/// The filmstrip with its upper edge, which the user drags to make it taller or shorter.
 ///
 /// A view of its own, so that SwiftUI updates nothing else at each step of a drag.
 struct FilmstripPane: View {

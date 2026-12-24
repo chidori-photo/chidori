@@ -8,7 +8,7 @@ import ChidoriServices
 @testable import ChidoriApp
 
 private let taller = "Taller Filmstrip"
-private let lower = "Lower Filmstrip"
+private let shorter = "Shorter Filmstrip"
 
 private let wholeWindow = NSSize(width: 1_440, height: 848)
 
@@ -208,23 +208,23 @@ extension WindowTests {
     }
 
     @Test(arguments: [false, true])
-    func theMenuMakesTheFilmstripTallerAndLower(isLoupe: Bool) async throws {
+    func theMenuMakesTheFilmstripTallerAndShorter(isLoupe: Bool) async throws {
         let app = try await openApp(isLoupe: isLoupe)
         defer { app.close() }
         try await app.choose(taller)
         #expect(try app.stripSide() == 80)
-        try await app.choose(lower)
+        try await app.choose(shorter)
         #expect(try app.stripSide() == 72)
-        #expect(try !app.isEnabled(lower))
+        #expect(try !app.isEnabled(shorter))
         #expect(try app.isEnabled(taller))
         for _ in 1...9 { try await app.choose(taller) }
         #expect(try app.stripSide() == 144)
-        #expect(try app.isEnabled(lower))
+        #expect(try app.isEnabled(shorter))
         #expect(try !app.isEnabled(taller))
 
         app.model.toggleFilmstrip()
         await app.settle()
-        #expect(try !app.isEnabled(lower), "nobody would see it")
+        #expect(try !app.isEnabled(shorter), "nobody would see it")
         #expect(try !app.isEnabled(taller))
         app.model.toggleFilmstrip()
         await app.settle()
@@ -301,7 +301,7 @@ extension WindowTests {
 
         // From what can be seen there, and not from what was chosen.
         await app.resize(to: HostedApp.smallest)
-        try await app.choose(lower)
+        try await app.choose(shorter)
         #expect(try app.stripSide() == 97 - bar)
         await app.resize(to: wholeWindow)
         #expect(try app.stripSide() == 97 - bar)

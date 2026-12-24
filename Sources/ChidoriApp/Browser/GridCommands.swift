@@ -81,7 +81,7 @@ private struct FilmstripSizeMenuItems: View {
             size.step(1)
         }
         .disabled(!size.canStep(1))
-        Button("Lower Filmstrip") {
+        Button("Shorter Filmstrip") {
             size.step(-1)
         }
         .disabled(!size.canStep(-1))
