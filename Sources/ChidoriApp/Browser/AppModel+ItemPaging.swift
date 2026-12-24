@@ -187,19 +187,30 @@ extension AppModel {
 
     /// Reads the active item now, and the selected ones that the window has details
     /// of. It returns once they are shown, while `loadItemsIfNeeded` doesn't wait.
+    ///
+    /// Where there is no answer, or it came too late, the old details stay. The next label
+    /// is then refused too.
     func readSelectedItems(using environment: AppEnvironment) async {
         let ids = selection.itemIDs.filter {
             $0 == selectedItemID || folderContents?.loadedItems[$0] != nil
         }
-        guard !ids.isEmpty else {
+        guard let folderID = folderContents?.folder.id, !ids.isEmpty else {
             return
         }
+        let generation = itemLoadGeneration
         let service = environment.getMediaItems
         let read = try? await Task.detached(priority: .userInitiated) {
             try service.execute(ids: Array(ids))
         }.value
-        // Without an answer, the old details stay, and the next label is refused too.
-        showReadItems(read ?? [])
+        // While this waited, another folder may have been opened, or a refresh may have
+        // brought newer details. A photo may also have left the folder.
+        guard generation == itemLoadGeneration, let current = folderContents,
+              current.folder.id == folderID else {
+            return
+        }
+        showReadItems((read ?? []).filter {
+            current.snapshot.population.includes($0, openFolder: current.folder)
+        })
     }
 
     /// Whether an item should be read and no read of it is running. One that
