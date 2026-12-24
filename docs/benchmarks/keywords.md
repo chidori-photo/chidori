@@ -51,6 +51,26 @@ From the question to the matching photos in their random order ([decision 0021](
 
 The time grows with the photos in view, not with those found. `filteringOnlyReadsThePhotosOfTheViewAndTheirOwnKeywords` checks the plan.
 
+## The Keyword List
+
+Measured on 2026-12-24 in a window that is never shown, 1,440 by 848 points, with 2,003 made-up keywords, all open. A debug build that also describes every control for VoiceOver, so the app itself should be faster. Each is the time until the main thread has nothing left to do.
+
+| | Time |
+|---|---:|
+| Sort all keywords and work out the rows, after a change | 1.2 ms |
+| Work out the rows for a letter, 2,000 fit | 3 ms |
+| Show them, if most rows stay | 4 to 38 ms |
+| … if more than 500 come or go | 20 to 90 ms |
+| Next keyword with the arrow key, median | 6 to 17 ms |
+| … longest | 21 to 190 ms |
+| Next photo, median, with the list open | 15 to 35 ms |
+| … with the list closed | 4 to 10 ms |
+| Marks for 100,000 selected photos, once their keywords are read | 0.2 ms |
+
+The ranges are from several runs, while the Mac did other things too. Rows that come between others take longer than new ones: 200 rows that became 2,001 took 240 to 430 ms before the list replaced them all in that case. Each new photo draws the marks in view twice, first empty and then with what was read, so that no mark is ever about another photo. AppKit logs "reentrant operation in its NSTableView delegate" once for a list this long. A plain SwiftUI `List` with 2,000 texts does the same.
+
+Neither typing nor going to another photo reads all keywords from the catalog.
+
 ## Rescans
 
 **Each scheduled rescan looks for photos with a label or keywords but no fingerprint** ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#fingerprints-for-labeled-and-keyworded-photos)). This was measured in a second catalog with 3,500,000 photos in 3,900 folders, where only one in 34 has a fingerprint, as in a library that was indexed lately. A call that waits for the indexer, such as opening a folder, can wait as long as one step takes.

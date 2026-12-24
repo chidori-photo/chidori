@@ -49,15 +49,22 @@ extension AppModel {
         }
     }
 
-    /// Reads all keywords for the menu, which needs their names even without the panel.
+    /// Reads all keywords for the menu, which needs their names even without the panel, and
+    /// for the Keyword List.
     func readKeywordTree() async {
         guard let keywords = environment?.photoKeywords else {
             return
         }
+        let revision = keywordRevision
         let tree = try? await Task.detached(priority: .userInitiated) { try keywords.all() }.value
         // A newer read may be under way.
-        if let tree, !Task.isCancelled, tree != keywordTree {
-            keywordTree = tree
+        guard !Task.isCancelled else {
+            return
+        }
+        if let tree {
+            keepKeywordTree(tree, from: revision)
+        } else {
+            keywordList.couldNotRead = true
         }
     }
 }

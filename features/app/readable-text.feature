@@ -14,5 +14,6 @@ Feature: Readable text
       | the shuffle settings                                                       |
       | the window before I add a root folder                                      |
       | a folder without photos, or one that couldn't be loaded                    |
+      | the filter's list of keywords, when there are none                         |
       | Loupe view without a photo                                                 |
       | the message that chidori can't open its catalog                            |

@@ -11,6 +11,7 @@ final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
     private let base: PhotoKeywords
     private let lock = NSLock()
     private var fails = false
+    private var treeFails = false
     private var gate: AppTestGate?
     private var reads = 0
     private var treeReadsOnMainThread: [Bool] = []
@@ -21,10 +22,16 @@ final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
     /// Whether each read of all keywords ran on the main thread.
     var treeReads: [Bool] { lock.withLock { treeReadsOnMainThread } }
     func setFails(_ fails: Bool) { lock.withLock { self.fails = fails } }
+    /// Only reads of all keywords.
+    func setTreeFails(_ fails: Bool) { lock.withLock { treeFails = fails } }
     func blockNextRead(with gate: AppTestGate) { lock.withLock { self.gate = gate } }
 
     func keywordTree() throws -> KeywordTree {
-        lock.withLock { treeReadsOnMainThread.append(Thread.isMainThread) }
+        let fails = lock.withLock {
+            treeReadsOnMainThread.append(Thread.isMainThread)
+            return treeFails
+        }
+        if fails { throw CatalogError.storageFailure }
         return try base.all()
     }
 
@@ -69,6 +76,9 @@ func makeKeywordModel() throws -> (AppModel, KeywordCatalogProbe) {
     let database = try #require(environment.catalogStore as? any CatalogWriter)
     environment.photoKeywords = PhotoKeywords(catalog: probe, writer: database)
     model.environment = environment
+    // It has every keyword, so most tests couldn't tell what the photos have. Those about it
+    // open it.
+    model.expandsKeywordList = false
     return (model, probe)
 }
 

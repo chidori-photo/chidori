@@ -151,10 +151,9 @@ struct ChosenKeywordMenuItems: View {
         Button(model.chosenKeyword.map { "Add or Remove “\($0.names.last ?? "")”" } ?? "Add or Remove the Chosen Keyword") {
             SelectionMenuItems.unlessTyping(in: model.panels?.window, isCharacter: true) {
                 // Holding the key down would add and remove it in turn.
-                if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat {
-                    return
+                if !NSApplication.shared.isKeyHeldDown {
+                    model.toggleChosenKeyword()
                 }
-                model.toggleChosenKeyword()
             }
         }
         .keyboardShortcut("k", modifiers: .shift)
