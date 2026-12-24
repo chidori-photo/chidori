@@ -192,11 +192,57 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
     let draft = try #require(await model.makeShuffleSettingsDraft())
     #expect(draft.seed == ShuffleSeed(rawValue: 1_001))
     #expect(!draft.hasChanges)
-    await model.applyShuffleSettings(draft.change)
+    let reads = browser.catalog.orderReads
+    let applying = Task { await model.applyShuffleSettings(draft.change) }
     browser.catalog.release()
+    await applying.value
     await reshuffle.value
+    // The reshuffle went on, and nothing else began.
+    #expect(browser.catalog.orderReads == reads)
     #expect(browser.savedSeed == draft.seed)
     #expect(try browser.shown == browser.freshOrder(of: browser.trip, .uniform))
+}
+
+/// The menu bar still works while the settings are open.
+@MainActor
+@Test func theSettingsFormAppliesTheSeedItShowsDuringALaterReshuffle() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let model = browser.model
+    var draft = try #require(await model.makeShuffleSettingsDraft())
+    let reshuffle = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    draft.strategy = .stratified
+    let change = draft.change
+    let applying = Task { await model.applyShuffleSettings(change) }
+    // The settings replace the reshuffle, so it ends before the catalog is released.
+    await reshuffle.value
+    browser.catalog.release()
+    await applying.value
+    #expect(browser.savedSeed == ShuffleSeed(rawValue: 500))
+    #expect(model.shuffleSettings == change.settings)
+    #expect(try browser.shown == browser.freshOrder(of: browser.trip, change.settings))
+}
+
+@MainActor
+@Test(arguments: [ShuffleStrategy.uniform, .stratified])
+func theSettingsFormAppliesTheSeedOfAReshuffleThatFailedMeanwhile(strategy: ShuffleStrategy) async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let model = browser.model
+    let reshuffle = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    var draft = try #require(await model.makeShuffleSettingsDraft())
+    browser.catalog.setOrderFailure(CatalogError.storageFailure)
+    browser.catalog.release()
+    await reshuffle.value
+    #expect(model.sortError == .notShuffled)
+    #expect(browser.savedSeed == ShuffleSeed(rawValue: 500))
+    browser.catalog.setOrderFailure(nil)
+
+    // Uniform is what the settings showed already.
+    draft.strategy = strategy
+    await model.applyShuffleSettings(draft.change)
+    #expect(browser.savedSeed == ShuffleSeed(rawValue: 1_000))
+    #expect(try browser.shown == browser.freshOrder(of: browser.trip, draft.settings))
 }
 
 @MainActor

@@ -93,6 +93,13 @@ Feature: Shuffle settings and presets
       Then I see the new seed, and applying the settings as they are goes on with it
       But if I cancel the reshuffle first, they show the seed from before
 
+    @ui
+    Scenario: A reshuffle begins or fails while the settings are open
+      Given I opened the shuffle settings
+      When a reshuffle begins, or one that was running fails
+      And I apply the settings
+      Then photos are shuffled with the seed that the settings show
+
   Rule: Nothing changes until I apply it
 
     @ui
