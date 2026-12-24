@@ -115,6 +115,25 @@ Feature: Renaming and deleting keywords
     Then nothing has changed, and Rome is highlighted again
 
   @ui
+  Scenario: Renaming a keyword far down the list
+    Given 300 keywords, and I went to one far down with the arrow keys
+    When I press Shift-Command-K, and then Return or Escape
+    Then the keyword is highlighted, in view, and named by VoiceOver
+    And the arrow keys go on from there
+    But once I click on a photo, no keyword is highlighted
+
+  @ui
+  Scenario: Return in an unchanged name
+    When I press Return without changing the name
+    Then I no longer edit it, and nothing is announced
+
+  @ui
+  Scenario: Going on before a keyword is renamed
+    Given an earlier change is still running
+    When I press Return in the name of a keyword, and then type in another field
+    Then the keyboard stays in that field once the keyword is renamed
+
+  @ui
   Scenario Outline: A refused name stays in the field
     Given the keywords Rome and Pisa in Italy
     When I rename Pisa to <name>

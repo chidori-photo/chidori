@@ -243,7 +243,9 @@ private struct KeywordListMenuItem: View {
         let row = model.keywordList.highlightedRow
         Button(row.map { "Rename “\($0.name)”…" } ?? "Go to Keyword List") {
             SelectionMenuItems.unlessElsewhere(than: model.panels?.window) {
-                if let row {
+                // Not the one that the item names. An arrow key pressed right before can have
+                // gone on from it.
+                if let row = model.keywordList.highlightedRow {
                     model.startRenamingKeyword(row.keywordID)
                 } else {
                     model.goToKeywordList()

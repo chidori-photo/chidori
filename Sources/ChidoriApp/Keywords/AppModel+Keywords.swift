@@ -127,8 +127,14 @@ enum KeywordText {
         }
     }
 
-    static func renamed(_ rename: KeywordRename) -> String {
-        "Renamed “\(rename.before.text)” to “\(rename.after.text)”"
+    /// - Parameter highlighted: What is said about the keyword that is highlighted afterwards.
+    static func renamed(_ rename: KeywordRename, highlighted: String?) -> String {
+        said("Renamed “\(rename.before.text)” to “\(rename.after.text)”", highlighted)
+    }
+
+    /// A message, and what is said about the keyword that is highlighted now.
+    private static func said(_ message: String, _ highlighted: String?) -> String {
+        highlighted.map { "\(message). \($0)" } ?? message
     }
 
     /// What VoiceOver says after a change.

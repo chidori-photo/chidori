@@ -100,12 +100,30 @@ extension AppModel {
 
     /// The keyboard stays in the field, so VoiceOver doesn't notice.
     private func announceRow(_ keywordID: Int64) {
+        announceKeywords(spokenRow(keywordID))
+    }
+
+    /// What VoiceOver says about a row, or nil if the keyword has none.
+    private func spokenRow(_ keywordID: Int64) -> String? {
         let rows = keywordList.rows
         guard let index = rows.firstIndex(where: { $0.keywordID == keywordID }) else {
-            return
+            return nil
         }
         let parts = [rows[index].path, keywordList.spokenState(of: rows[index]), "\(index + 1) of \(rows.count)"]
-        announceKeywords(parts.filter { !$0.isEmpty }.joined(separator: ", "))
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// Highlights a keyword if it is in the list. Only for while the field above the list has
+    /// the keyboard: without that, no key would be about it.
+    ///
+    /// - Returns: What VoiceOver says about it, or nil if it isn't highlighted. It belongs in
+    ///   the message about the change before, because the window says only the last of several.
+    private func highlightKeyword(_ keywordID: Int64?) -> String? {
+        guard let keywordID, let spoken = spokenRow(keywordID) else {
+            return nil
+        }
+        keywordList.highlighted = keywordID
+        return spoken
     }
 
     /// Escape goes back one step: from the narrowed list to the whole one, and from there
@@ -157,10 +175,14 @@ extension AppModel {
                 model.keywordRevision += 1
                 // The new name is there before the field with it goes away.
                 await model.readKeywordTree()
+                let isUnchanged = rename.before == rename.after
                 if model.keywordList.renamedID == keywordID {
-                    model.stopRenamingKeyword()
+                    model.endRenaming(highlighting: keywordID) {
+                        isUnchanged ? nil : KeywordText.renamed(rename, highlighted: $0)
+                    }
+                } else if !isUnchanged {
+                    model.announceKeywords(KeywordText.renamed(rename, highlighted: nil))
                 }
-                model.announceKeywords(KeywordText.renamed(rename))
                 await model.filterAfterChange(.keywords)
             } catch {
                 model.sayNotRenamed(error, keywordID)
@@ -170,8 +192,10 @@ extension AppModel {
 
     private func sayNotRenamed(_ error: any Error, _ keywordID: Int64) {
         if case CatalogError.keywordNotFound = error {
-            // Without the keyword, the field has no row.
-            keywordList.renamedID = nil
+            if keywordList.renamedID == keywordID {
+                // Without the keyword, the field has no row.
+                endRenaming(highlighting: nil) { _ in nil }
+            }
             keywordRevision += 1
             setKeywordError(.keywordNotFound)
             return
@@ -185,16 +209,29 @@ extension AppModel {
         announceKeywords(problem)
     }
 
-    /// The keyboard goes back to where it was: the field above the list, with the keyword
-    /// highlighted, or the photos.
+    /// What Escape does in the field with the name.
     func stopRenamingKeyword() {
-        let keywordID = keywordList.renamedID
+        endRenaming(highlighting: keywordList.renamedID) { $0 }
+    }
+
+    /// The keyboard goes back to where it was: the field above the list, with the keyword
+    /// highlighted, or the photos. If something else has it by now, it stays there.
+    ///
+    /// - Parameter message: What to say, with what is said about the highlighted keyword.
+    private func endRenaming(highlighting keywordID: Int64?, saying message: @escaping (String?) -> String?) {
+        let movesKeyboard = keywordList.nameField.canPassOnKeyboard
         keywordList.renamedID = nil
-        if keywordList.renamesFromField {
-            keywordList.field.takeKeyboard()
-            keywordList.highlighted = keywordList.rows.contains { $0.keywordID == keywordID } ? keywordID : nil
-        } else {
-            panels?.focusPhotos()
+        guard movesKeyboard, keywordList.renamesFromField else {
+            if movesKeyboard {
+                panels?.focusPhotos()
+            }
+            announceKeywords(message(nil))
+            return
+        }
+        // Far down the list, the field has no view until the panel has scrolled to it.
+        keywordList.fieldRequest += 1
+        keywordList.field.takeKeyboard { [self] in
+            announceKeywords(message(highlightKeyword(keywordID)))
         }
     }
 }

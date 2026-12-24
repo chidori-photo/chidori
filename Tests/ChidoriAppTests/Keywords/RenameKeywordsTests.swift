@@ -145,20 +145,6 @@ func aRefusedNameStaysInTheField(name: String, reason: String) async throws {
     #expect(model.spokenText?.number == (before?.number ?? 0) + 1)
 }
 
-/// The menu can still show what was highlighted before an arrow key.
-@MainActor
-@Test func theMenuRenamesTheKeywordThatIsHighlightedNow() async throws {
-    let model = try await makeModel()
-    _ = model.moveInKeywordList(forward: true)
-    let menu = NSHostingMenu(rootView: KeywordMenuItems(model: model))
-    menu.update()
-    let index = menu.indexOfItem(withTitle: "Rename “Family”…")
-    try #require(index >= 0)
-    _ = model.moveInKeywordList(forward: true)
-    menu.performActionForItem(at: index)
-    #expect(model.keywordList.renamedID == (try model.keywordID("Italy")))
-}
-
 extension HostedApp {
     var keywordNameField: NSTextField? { keywordFieldNamed("New Name of the Keyword") }
 
@@ -168,6 +154,21 @@ extension HostedApp {
 }
 
 extension WindowTests {
+    /// The menu can still show what was highlighted before an arrow key.
+    @Test func theMenuRenamesTheKeywordThatIsHighlightedNow() async throws {
+        // A menu sends its actions through the app, which this creates.
+        _ = NSApplication.shared
+        let model = try await makeModel()
+        _ = model.moveInKeywordList(forward: true)
+        let menu = NSHostingMenu(rootView: KeywordMenuItems(model: model))
+        menu.update()
+        let index = menu.indexOfItem(withTitle: "Rename “Family”…")
+        try #require(index >= 0)
+        _ = model.moveInKeywordList(forward: true)
+        menu.performActionForItem(at: index)
+        #expect(model.keywordList.renamedID == (try model.keywordID("Italy")))
+    }
+
     @Test func iRenameAKeywordWithoutTheMouse() async throws {
         let model = try await makeModel()
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
@@ -248,6 +249,15 @@ extension WindowTests {
         await waitUntil { app.isInKeywordName }
         await app.settle()
         #expect(model.keywordList.highlighted == nil)
+        await waitUntil { model.keywordList.marks != nil }
+        // The list keeps the view of the field for a while, but not once I scroll.
+        let list = try app.panelList()
+        for row in [0, list.numberOfRows - 1] {
+            list.scrollRowToVisible(row)
+            await app.settle()
+        }
+        try #require(app.isInKeywordName)
+        try #require(app.keywordListField == nil)
         let spoken = model.spokenText
         if let newName {
             for letter in "\(newName)\r" { try app.pressAnywhere(String(letter)) }
@@ -259,13 +269,12 @@ extension WindowTests {
         #expect(app.isInKeywordList)
         #expect(model.keywordList.highlighted == id)
         #expect(model.keywordList.renamedID == nil && app.keywordNameField == nil)
-        #expect(try app.panelElements().contains {
-            $0.value(forKey: "accessibilityLabel") as? String == newName ?? "K250"
-        }, "the keyword is in view")
+        // It is in view. SwiftUI can give it its new name for VoiceOver a moment later.
+        await waitUntil { (try? app.panelTexts().contains(newName ?? "K250")) == true }
         let place = try #require(model.keywordList.rows.firstIndex { $0.keywordID == id }) + 1
-        let row = "\(newName ?? "K250"), \(place) of 303"
+        let row = "\(newName ?? "K250"), Not added, \(place) of 303"
         switch newName {
-        case nil: #expect(model.spokenText?.text == row)
+        case nil: #expect(model.spokenText?.text == row && model.spokenText != spoken)
         case "K250": #expect(model.spokenText == spoken)
         case let name?: #expect(model.spokenText?.text == "Renamed “K250” to “\(name)”. \(row)")
         }
@@ -321,6 +330,24 @@ extension WindowTests {
         try #require(app.isInKeywordField)
         try app.pressAnywhere("a")
         #expect(app.keywordField?.stringValue == "bea")
+    }
+
+    /// The new name doesn't fit the text that narrows the list.
+    @Test func aRenamedKeywordThatLeavesTheListIsNotHighlighted() async throws {
+        let model = try await makeModel()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        model.goToKeywordList()
+        await waitUntil { app.isInKeywordList }
+        for letter in "rom" { try app.pressAnywhere(String(letter)) }
+        model.startRenamingKeyword(try model.keywordID("Italy > Rome"))
+        await waitUntil { app.isInKeywordName }
+        for letter in "Pisa\r" { try app.pressAnywhere(String(letter)) }
+        await model.newestChange?.value
+        await app.settle()
+        #expect(model.keywordList.rows.isEmpty)
+        #expect(app.isInKeywordList && model.keywordList.highlighted == nil)
+        #expect(model.spokenText?.text == "Renamed “Rome” to “Pisa”")
     }
 
     @Test func theKeyboardIsBackInTheListIfTheKeywordIsGone() async throws {

@@ -6,20 +6,31 @@ import SwiftUI
 @MainActor
 final class KeywordFieldFocus {
     weak var field: NSTextField?
-    private var isWaiting = false
+    /// The panel's list, which stays if the field goes away.
+    private weak var list: NSView?
+    /// Set while the field isn't in the window yet.
+    private var whenInWindow: (() -> Void)?
 
     var hasKeyboard: Bool { field?.currentEditor() != nil }
 
-    func takeKeyboard() {
+    /// Whether nothing else has taken the keyboard from the field. If its row goes away, the
+    /// list gets it, where no key does anything.
+    var canPassOnKeyboard: Bool {
+        hasKeyboard || list.map { $0.window?.firstResponder === $0 } ?? false
+    }
+
+    /// - Parameter action: What to do once the field has the keyboard.
+    func takeKeyboard(then action: @escaping () -> Void = {}) {
         guard let field, let window = field.window else {
-            isWaiting = true
+            whenInWindow = action
             return
         }
-        isWaiting = false
+        whenInWindow = nil
         // Not again while it is edited, because that would select the text.
         if field.currentEditor() == nil {
             window.makeFirstResponder(field)
         }
+        action()
     }
 
     /// Shows the text at once. SwiftUI does it a moment later, and a letter typed before
@@ -36,8 +47,16 @@ final class KeywordFieldFocus {
     }
 
     func fieldDidMoveToWindow() {
-        if isWaiting {
-            takeKeyboard()
+        list = field?.enclosingScrollView?.documentView
+        guard whenInWindow != nil else {
+            return
+        }
+        // A moment later, because a list that scrolls to the field can put another view in its
+        // place right away.
+        Task {
+            if let whenInWindow {
+                takeKeyboard(then: whenInWindow)
+            }
         }
     }
 }
