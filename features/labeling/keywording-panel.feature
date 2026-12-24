@@ -217,6 +217,7 @@ Feature: The Keywording panel
       When I go to a keyword of the selection with the arrow keys and press Delete
       Then the photos no longer have it
       And pressing Delete again removes nothing until I choose another one
+      And if other photos are selected meanwhile, Delete removes nothing either
       But if I press Return instead, all of the photos have it
 
     @ui
@@ -229,7 +230,16 @@ Feature: The Keywording panel
     Scenario: Removing from a photo that isn't the one I selected
       Given one of the selected photos was replaced by another photo since
       When I remove a keyword
-      Then every photo keeps its keywords, and I read why
+      Then every photo keeps its keywords, and I read which one wasn't removed and why
+
+    @ui
+    Scenario: Removing the keyword that I filter by
+      Given I filter by photos with Rome, and one of them is selected
+      When I remove Rome from it
+      Then the photo disappears, and the next one is selected
+      And pressing the key again before that removes nothing
+      When I undo it
+      Then the photo is there again
 
   Rule: A keyword only goes to the photos that I selected, as they were then
 

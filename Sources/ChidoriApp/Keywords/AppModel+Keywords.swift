@@ -98,12 +98,20 @@ enum KeywordText {
         }
     }
 
-    /// What VoiceOver says after adding keywords.
-    static func added(_ names: [String], change: KeywordChange, to count: Int) -> String {
-        guard !change.photos.isEmpty else {
-            return count == 1 ? "Already has \(list(names))" : "All of them already have \(list(names))"
+    /// What VoiceOver says after a change.
+    static func changed(_ names: [String], change: KeywordChange, of count: Int) -> String {
+        switch (change.kind, change.photos.count) {
+        case (.added, 0): count == 1 ? "Already has \(list(names))" : "All of them already have \(list(names))"
+        case (.added, let changed): "Added \(list(names)) to \(photos(changed))"
+        case (.removed, 0): "Nothing had \(list(names))"
+        case (.removed, let changed): "Removed \(list(names)) from \(photos(changed))"
         }
-        return "Added \(list(names)) to \(photos(change.photos.count))"
+    }
+
+    static func remove(_ entry: SelectionKeywords.Entry) -> String { "Remove \(entry.path)" }
+
+    static func complete(_ entry: SelectionKeywords.Entry, _ total: Int) -> String {
+        "Add \(entry.path) to All \(total.formatted())"
     }
 
     /// Beside a keyword, or nil for a single photo.

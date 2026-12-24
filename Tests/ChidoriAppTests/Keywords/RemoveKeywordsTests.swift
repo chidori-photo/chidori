@@ -40,6 +40,8 @@ private extension AppModel {
     await model.change(.remove(try model.entry("Italy > Rome").id))
     #expect(try model.savedKeywords(of: photos) == [[], [], []])
     #expect(try model.environment?.photoKeywords.all().suggestions(for: "Rome").count == 1, "the keyword still exists")
+    await model.takeBack(.undo).value
+    #expect(try model.savedKeywords(of: photos) == [["Italy > Rome"], [], []])
 }
 
 @MainActor
@@ -65,10 +67,58 @@ private extension AppModel {
     folder.fileSystem.setListing(
         [LargeFolder.file("a.jpg", modifiedAt: 9_000), LargeFolder.file("b.jpg")], at: LargeFolder.photosPath)
     _ = try await folder.environment.indexer.rescanFolder(folder.photos.id, policy: .folderOpen)
+    await model.readKeywords(of: model.itemsForKeywords)
     model.changeSelectedKeyword(.remove(keyword.id))
     await model.newestChange?.value
-    #expect(model.keywordError == .itemsMoved)
+    #expect(model.keywordError == .notRemoved(["Boats"], .itemsMoved))
+    #expect(model.keywordError?.userMessage.hasPrefix("“Boats” wasn't removed. Some of") == true)
     #expect(try folder.environment.photoKeywords.counts(ofSelection: Set(ids)) == [keyword.id: 1])
+}
+
+/// Neither message may hide the other, and none of them came from the field.
+@MainActor
+@Test func everythingThatWasRefusedIsNamed() async throws {
+    let folder = try await LargeFolder(names: ["a.jpg", "b.jpg"])
+    defer { folder.remove() }
+    let model = folder.model
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    model.selectItem(ids[1])
+    await model.addKeywords("Boats")
+    model.selectAllItems(activating: nil)
+    let keyword = try #require(try folder.environment.photoKeywords.all().keywords.first)
+    folder.fileSystem.setListing(
+        [LargeFolder.file("a.jpg", modifiedAt: 9_000), LargeFolder.file("b.jpg")], at: LargeFolder.photosPath)
+    _ = try await folder.environment.indexer.rescanFolder(folder.photos.id, policy: .folderOpen)
+    model.keywordEntry.text = "Sea"
+    model.takeKeywordText()
+    // The plus and the minus button.
+    model.changeSelectedKeyword(.add([.existing(keyword.id)]))
+    model.changeSelectedKeyword(.remove(keyword.id))
+    await model.newestChange?.value
+    #expect(model.keywordError == .notChanged(added: ["Sea", "Boats"], removed: ["Boats"], .itemsMoved))
+    #expect(model.keywordError?.userMessage.hasPrefix(
+        "“Sea” and “Boats” weren't added. “Boats” wasn't removed. Some of") == true)
+    #expect(model.keywordEntry.text == "Sea")
+}
+
+/// As for a keyword that I add.
+@MainActor
+@Test func removingFromManyPhotosEndsWhenOthersAreSelected() async throws {
+    let folder = try await LargeFolder(names: ["a.jpg", "b.jpg", "c.jpg"])
+    defer { folder.remove() }
+    let model = folder.model
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    model.selectItem(ids[0])
+    await model.addKeywords("Boats")
+    model.selectAllItems(activating: nil)
+    await model.readKeywords(of: model.itemsForKeywords)
+    let keyword = try #require(model.shownKeywords?.entries?.first)
+    model.changeSelectedKeyword(.remove(keyword.id))
+    model.selectItem(ids[0])
+    await model.newestChange?.value
+    #expect(model.keywordsToConfirm == nil)
+    #expect(model.keywordError == .notRemoved(["Boats"], .selectionChanged))
+    #expect(try model.savedKeywords(ofItem: ids[0]) == ["Boats"])
 }
 
 @MainActor
@@ -110,6 +160,35 @@ private extension AppModel {
     #expect(!model.removeHighlightedKeyword())
     await model.newestChange?.value
     #expect(try model.savedKeywords(of: photos) == [["Family"], ["Family"], []])
+}
+
+/// The field keeps the keyboard, for example when a refresh deselects a photo.
+@MainActor
+@Test func theChosenKeywordIsNotForOtherPhotos() async throws {
+    let model = try await makeSelection()
+    try #require(model.moveInKeywordOptions(forward: true))
+    // A refresh that finds nothing new isn't another selection.
+    model.updateSelection(from: model.folderContents?.snapshot.itemIDs ?? [])
+    #expect(model.highlightedKeyword?.path == "Family")
+    try model.select(["forest.jpg"])
+    await model.readKeywords(of: model.itemsForKeywords)
+    try #require(try model.entry("Family").count == 1)
+    #expect(model.highlightedKeyword == nil)
+    #expect(!model.removeHighlightedKeyword())
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: ["forest.jpg"]) == [["Family"]])
+}
+
+/// Otherwise Return would add a keyword of the selection instead of the text.
+@MainActor
+@Test func theArrowKeysLeaveTheKeywordsAloneWhileIType() async throws {
+    let model = try await makeSelection()
+    model.keywordEntry.text = "Boats"
+    try #require(model.keywordSuggestions?.options.isEmpty == true)
+    #expect(!model.moveInKeywordOptions(forward: true), "the key moves in the text")
+    model.takeKeywordText()
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: photos) == [["Boats", "Family", "Italy > Rome"], ["Boats", "Family"], ["Boats"]])
 }
 
 @MainActor

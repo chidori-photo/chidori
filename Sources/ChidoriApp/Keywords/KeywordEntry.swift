@@ -145,6 +145,7 @@ struct KeywordEntry: Sendable {
             showsSuggestions = !text.isEmpty
             highlighted = nil
             taken = nil
+            highlightedKeyword = nil
             problem = nil
             questions = nil
         }
@@ -155,6 +156,9 @@ struct KeywordEntry: Sendable {
     /// The option that the user took for the last part of the text. The text alone can mean
     /// another keyword, or a new one.
     private(set) var taken: KeywordOption?
+    /// The keyword of the selection that Return and the delete key are about, while there
+    /// is no text. It counts only for these photos.
+    var highlightedKeyword: (id: Int64, itemIDs: Set<Int64>)?
     /// Why the text can't be added.
     var problem: String?
     var questions: KeywordQuestions?

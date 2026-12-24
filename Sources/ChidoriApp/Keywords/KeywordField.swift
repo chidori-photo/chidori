@@ -18,7 +18,10 @@ struct KeywordField: View {
                     model.takeKeywordText()
                     model.keywordField.show(model.keywordEntry.text)
                 },
-                onEscape: { escape() }
+                onDelete: { model.removeHighlightedKeyword() },
+                onEscape: { escape() },
+                // The next time, other photos can be selected.
+                onLeave: { model.keywordEntry.highlightedKeyword = nil }
             )
             if let problem = model.keywordEntry.problem {
                 // Not a `Label`, whose symbol is too pale in the list of a sidebar.
@@ -113,14 +116,21 @@ struct KeywordOptionList: View {
                 Image(systemName: "return")
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .foregroundStyle(isHighlighted ? Color(nsColor: .alternateSelectedControlTextColor) : .primary)
-        .background(
-            isHighlighted ? Color(nsColor: .selectedContentBackgroundColor) : .clear,
-            in: .rect(cornerRadius: 4)
-        )
-        .contentShape(.rect)
+        .keywordRow(isHighlighted: isHighlighted)
+    }
+}
+
+extension View {
+    /// The look of a row that the arrow keys can choose.
+    func keywordRow(isHighlighted: Bool) -> some View {
+        padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .foregroundStyle(isHighlighted ? Color(nsColor: .alternateSelectedControlTextColor) : .primary)
+            .background(
+                isHighlighted ? Color(nsColor: .selectedContentBackgroundColor) : .clear,
+                in: .rect(cornerRadius: 4)
+            )
+            .contentShape(.rect)
     }
 }
 
@@ -208,11 +218,11 @@ extension View {
             ),
             presenting: model.keywordsToConfirm
         ) { keywords in
-            Button(keywords.names.count == 1 ? "Add Keyword" : "Add Keywords") {
+            Button(keywords.button) {
                 model.confirmKeywords(keywords)
             }
-        } message: { _ in
-            Text("They keep the keywords they have now.")
+        } message: { keywords in
+            Text(keywords.message)
         }
     }
 }

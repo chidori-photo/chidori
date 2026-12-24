@@ -87,20 +87,49 @@ private struct KeywordingRows: View {
 
     private func rows(_ entries: [SelectionKeywords.Entry], total: Int) -> some View {
         ForEach(entries) { entry in
-            HStack(alignment: .firstTextBaseline) {
-                KeywordPathView(names: entry.names)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let share = KeywordText.share(entry.count, of: total) {
-                    Text(share)
-                        .font(.callout)
-                        .monospacedDigit()
-                        // The path makes room, never the number.
-                        .fixedSize()
+            let isHighlighted = entry.id == model.highlightedKeyword?.id
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                HStack(alignment: .firstTextBaseline) {
+                    KeywordPathView(names: entry.names)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let share = KeywordText.share(entry.count, of: total) {
+                        Text(share)
+                            .font(.callout)
+                            .monospacedDigit()
+                            // The path makes room, never the number.
+                            .fixedSize()
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(KeywordText.spoken(entry, of: total))
+                .accessibilityAddTraits(isHighlighted ? .isSelected : [])
+                if entry.count < total {
+                    button("plus.circle", KeywordText.complete(entry, total), key: "Return") {
+                        model.changeSelectedKeyword(.add([.existing(entry.id)]))
+                    }
+                }
+                button("minus.circle", KeywordText.remove(entry), key: "Delete") {
+                    model.changeSelectedKeyword(.remove(entry.id))
                 }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(KeywordText.spoken(entry, of: total))
+            .keywordRow(isHighlighted: isHighlighted)
         }
+    }
+
+    /// - Parameter key: What does the same in the empty field, once the arrow keys chose
+    ///   the keyword.
+    private func button(
+        _ symbol: String, _ name: String, key: String, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .frame(minWidth: 20, minHeight: 20)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(!model.canChangePhotos)
+        .help("\(name) (\(key))")
+        .accessibilityLabel(name)
     }
 }
 

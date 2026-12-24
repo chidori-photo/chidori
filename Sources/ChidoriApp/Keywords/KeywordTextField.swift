@@ -54,7 +54,11 @@ struct KeywordTextField: NSViewRepresentable {
     /// Whether there was something to move in. Otherwise the key moves in the text.
     let onMove: (_ forward: Bool) -> Bool
     let onReturn: () -> Void
+    /// The delete key in the empty field. Returns whether it did anything.
+    let onDelete: () -> Bool
     let onEscape: () -> Void
+    /// Something else has the keyboard now.
+    let onLeave: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -105,11 +109,16 @@ struct KeywordTextField: NSViewRepresentable {
             }
         }
 
+        func controlTextDidEndEditing(_ notification: Notification) {
+            view.onLeave()
+        }
+
         /// AppKit names what a key means for a text. True means that it is done.
         func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
             switch command {
             case #selector(NSResponder.moveDown(_:)): return view.onMove(true)
             case #selector(NSResponder.moveUp(_:)): return view.onMove(false)
+            case #selector(NSResponder.deleteBackward(_:)) where textView.string.isEmpty: return view.onDelete()
             case #selector(NSResponder.insertNewline(_:)): view.onReturn()
             case #selector(NSResponder.cancelOperation(_:)): view.onEscape()
             default: return false
