@@ -1,3 +1,5 @@
+// Covers rows that change while the folder tree is shown, as in "The marks follow while
+// indexing runs" in features/browsing/folder-tree.feature.
 import AppKit
 import Testing
 import ChidoriDomain

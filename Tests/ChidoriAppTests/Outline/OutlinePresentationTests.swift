@@ -1,3 +1,5 @@
+// Scenarios: "Marks are explained in words", "Rows fit the sidebar" and "The tree says where
+// indexing is without moving" in features/browsing/folder-tree.feature.
 import AppKit
 import Foundation
 import Testing
