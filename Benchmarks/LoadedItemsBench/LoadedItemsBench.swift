@@ -118,8 +118,10 @@ final class MadeUpFolder: CatalogStore, ShuffleCatalog, @unchecked Sendable {
 /// The longest the main thread was busy without looking for new events, in ms of
 /// CPU time.
 ///
-/// The event loop tells an observer when it wakes up and when it goes to sleep
-/// again. Between the two, the app can't react to anything.
+/// The event loop tells observers when it wakes up and when it goes to sleep
+/// again. Between the two, the app can't react to anything. AppKit is itself such an
+/// observer: right before sleeping, it lays out and draws what changed. So the one here is
+/// the first when the loop wakes up and the last before it sleeps.
 @MainActor
 final class LongestBlock {
     private(set) var longest = 0.0
@@ -128,19 +130,27 @@ final class LongestBlock {
     func watch(_ work: () -> Void) {
         longest = 0
         start = Times.cpuMilliseconds()
-        let activities: CFRunLoopActivity = [.afterWaiting, .beforeWaiting]
-        let observer = CFRunLoopObserverCreateWithHandler(nil, activities.rawValue, true, 0) { _, activity in
+        let wakesUp = CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity.afterWaiting.rawValue, true, .min
+        ) { _, _ in
             // The main loop calls this on the main thread.
+            MainActor.assumeIsolated { self.start = Times.cpuMilliseconds() }
+        }
+        let fallsAsleep = CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity.beforeWaiting.rawValue, true, .max
+        ) { _, _ in
             MainActor.assumeIsolated {
-                if activity == .beforeWaiting {
-                    self.longest = max(self.longest, Times.cpuMilliseconds() - self.start)
-                }
+                self.longest = max(self.longest, Times.cpuMilliseconds() - self.start)
                 self.start = Times.cpuMilliseconds()
             }
         }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        for observer in [wakesUp, fallsAsleep] {
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        }
         work()
-        CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
+        for observer in [wakesUp, fallsAsleep] {
+            CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
+        }
     }
 }
 
@@ -571,17 +581,28 @@ struct Bench {
     }
 
     /// Scrolls to one screen of new photos after the other, and waits each time until all of
-    /// them have their thumbnails. Then says how much memory the pictures take.
+    /// them have drawn their thumbnails. Then says how much memory the pictures take.
     func measureNewThumbnails(screens: Int) throws {
         let (model, window) = try open(limit: 5_000)
         defer { window.close() }
-        guard let grid = collectionViews(in: window.contentView ?? NSView()).first,
-              let clip = grid.enclosingScrollView?.contentView else { fatalError("no grid") }
-        func hasAllThumbnails() -> Bool {
+        guard let grid = collectionViews(in: window.contentView ?? NSView()).first(where: {
+            ($0.dataSource as? ThumbnailGridView.Coordinator)?.layout == .grid
+        }), let clip = grid.enclosingScrollView?.contentView else { fatalError("no grid") }
+        // A view's picture is in layers below its own. Core Animation draws them and hands
+        // them to the window server in one go, so drawn ones are also committed.
+        func isDrawn(_ layer: CALayer) -> Bool {
+            !layer.needsDisplay() && (layer.sublayers ?? []).allSatisfy(isDrawn)
+        }
+        func hasDrawnAllThumbnails() -> Bool {
             let visible = grid.indexPathsForVisibleItems()
             return !visible.isEmpty && visible.allSatisfy { path in
-                let state = model.thumbnailStates[snapshot.itemIDs[path.item]]
-                return state != nil && state != .loading
+                guard let square = grid.item(at: path)?.view.subviews.lazy
+                    .compactMap({ $0 as? NSImageView }).first, let layer = square.layer else { return false }
+                return switch model.thumbnailStates[snapshot.itemIDs[path.item]] {
+                case .loaded(let thumbnail): square.image === thumbnail.image && isDrawn(layer)
+                case .unavailable: isDrawn(layer)
+                case .loading, nil: false
+                }
             }
         }
         let before = Self.memoryInUse()
@@ -600,11 +621,11 @@ struct Bench {
                         hasScrolled = true
                     }
                     let end = Date(timeIntervalSinceNow: 30)
-                    while !hasScrolled || !hasAllThumbnails() {
+                    while !hasScrolled || !hasDrawnAllThumbnails() {
                         guard end.timeIntervalSinceNow > 0 else { fatalError("thumbnails are missing") }
                         Self.runLoop(for: 0.01)
                     }
-                    // The cells draw the last ones now.
+                    // Whatever is left, such as thumbnails loaded ahead.
                     Self.runLoop(for: 0.05)
                 }
             }
@@ -735,7 +756,7 @@ struct LoadedItemsBench {
             }
         }
         func printNewThumbnails() throws {
-            print("\nA screen of new thumbnails: time the main thread is busy until all are there, in ms of CPU,")
+            print("\nA screen of new thumbnails: time the main thread is busy until all are drawn, in ms of CPU,")
             print("and the memory in MB after 100 screens.\n")
             print("| Photos | In view | Altogether, median | Longest | At once, median | Longest | Thumbnails kept | Their pictures | Whole process |")
             print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|")

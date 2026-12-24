@@ -81,6 +81,8 @@ Measured on 2026-12-24 with `CHIDORI_FILMSTRIP_ONLY=1 just bench-loaded-items` f
 
 Before [#140](https://github.com/chidori-photo/chidori/issues/140), decoding and drawing one thumbnail of 512 pixels took 0.9 ms on the main thread, or about 90 ms for a screen of 100 new ones. Now they are decoded on other threads, and the main thread only shows them.
 
-`CHIDORI_THUMBNAILS_ONLY=1 just bench-loaded-items` scrolls through 100 screens of new photos. For each it measures how long the main thread is busy until all thumbnails are there, altogether and at once. At the end it says how much memory the decoded pictures and the whole process take. The limit for the pictures is 512 MB (`AppModel.thumbnailMemoryByteLimit`).
+`CHIDORI_THUMBNAILS_ONLY=1 just bench-loaded-items` scrolls through 100 screens of new photos. For each it measures how long the main thread is busy until the cells have drawn all thumbnails and Core Animation has committed them, altogether and at once. At the end it says how much memory the decoded pictures and the whole process take. The limit for the pictures is 512 MB (`AppModel.thumbnailMemoryByteLimit`).
 
+- **Drawing doesn't scale:** in a window off the screen, the layer of a cell held the decoded picture itself, not a copy that AppKit drew. Scaling it is then up to the window server.
+- **At once:** since this section, these times include what AppKit draws right before the main thread sleeps. In the tables above they could miss that part, so don't compare them.
 - **Not measured yet:** the times after the change.
