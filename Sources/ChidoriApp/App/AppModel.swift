@@ -427,6 +427,9 @@ public final class AppModel {
     /// The order of the session that `folderContents` shows, or nil for a sorted folder
     /// on its own.
     @ObservationIgnored var shownOrder: OrderingUpdate?
+    /// The seed of the random order that was shown last. It is still there after its
+    /// session was closed for one of another folder.
+    @ObservationIgnored var shownSeed: ShuffleSeed?
     /// Only a result with a higher revision is shown.
     @ObservationIgnored var shownOrderRevision = 0
     /// The result with the highest revision so far. It may still have to wait.

@@ -13,6 +13,8 @@ extension AppModel {
         case folderNotFound
         /// The open folder couldn't be shown in this way.
         case notChanged(OrderProgress)
+        /// The same, but an order that the user chose before that appears after all.
+        case earlierChoiceShown(OrderProgress)
         /// A folder couldn't be opened, because its order couldn't be worked out.
         case notOpened(OrderProgress)
         /// The same for the first folder after launch, which is shown without its
@@ -31,6 +33,10 @@ extension AppModel {
                 return "Couldn't shuffle the photos, so the order didn't change. Try again, or choose other shuffle settings."
             case .notChanged(.sorting):
                 return "Couldn't sort the photos, so nothing changed. Try again."
+            case .earlierChoiceShown(.shuffling):
+                return "Couldn't shuffle the photos, so you see the order that you chose before. Try again, or choose other shuffle settings."
+            case .earlierChoiceShown(.sorting):
+                return "Couldn't sort the photos, so you see the order that you chose before. Try again."
             case .notOpened(.shuffling):
                 return "Couldn't shuffle that folder, so it wasn't opened. Try again, or choose another sort order first."
             case .notOpened(.sorting):

@@ -213,7 +213,11 @@ extension AppModel {
             // If the user asked for a new order, saying that there is one replaces this.
             say(progress.ended)
         }
-        use(choice(of: order.session), isReshuffled: hasNewSeed)
+        // It can start again after a reshuffle in another folder.
+        let hasOtherSeed = folderContents?.folder.id == page.folder.id && folderSortOrder == .random
+            && shownSeed != order.session.seed
+        use(choice(of: order.session), isReshuffled: hasNewSeed || hasOtherSeed)
+        shownSeed = order.session.seed
         shownOrder = order
         shownOrderRevision = order.revision
         selection.endRange()
@@ -277,7 +281,10 @@ extension AppModel {
         }
         if folderContents?.folder.id == folderID {
             if !isCanceled {
-                sortError = isFolderGone ? .folderNotFound : .notChanged(choice.progress)
+                let changes = shownOrder != nil && !isShownOrderCurrent
+                    && newestOrder?.session.population.folderID == folderID
+                sortError = isFolderGone ? .folderNotFound
+                    : changes ? .earlierChoiceShown(choice.progress) : .notChanged(choice.progress)
             }
             if await !returnToShownOrder() {
                 await loadLibrary(using: environment, refreshing: .contents)
@@ -353,15 +360,23 @@ extension AppModel {
     /// load doesn't know the order, because that comes from the session.
     func showFolderInSession(_ loaded: Folder, refreshing refresh: BrowserRefresh) async {
         let folder = withLabelSetDuringLoad(loaded)
-        guard shownOrder != nil, let contents = folderContents, contents.folder.id == folder.id else {
+        let isShown = folderContents?.folder.id == folder.id
+        // If the folder is shown without a session, its order couldn't start again. Polling
+        // doesn't try that once more, because it would fail several times per second.
+        guard let contents = folderContents, isShown,
+              shownOrder != nil || !refresh.contains(.contents) else {
             if pendingOrder?.folderID == folder.id {
                 if refresh.contains(.contents) {
                     await refreshOrderAfterChanges()?.value
                 }
             } else {
-                await showOrder(
+                let (seed, wasRandom) = (shownSeed, isShown && folderSortOrder == .random)
+                let isOrderShown = await showOrder(
                     of: folder.id, requestedChoice,
                     turnsOnSubfolders: pendingOrder?.turnsOnSubfolders == true)
+                if isOrderShown, wasRandom, shownSeed != seed {
+                    say(FolderSortText.changed(from: orderChoice, to: orderChoice, isReshuffled: true))
+                }
             }
             return
         }
@@ -468,8 +483,12 @@ extension AppModel {
         }
         if newestOrder.session.order != shownOrder?.session.order
             || newestOrder.session.population != contents.snapshot.population {
-            use(choice(of: newestOrder.session), isReshuffled: true)
+            let (before, new) = (orderChoice, choice(of: newestOrder.session))
+            use(new, isReshuffled: true)
+            say(FolderSortText.changed(
+                from: before, to: new, isReshuffled: newestOrder.session.seed != shownOrder?.session.seed))
         }
+        shownSeed = newestOrder.session.seed
         shownOrder = newestOrder
         shownOrderRevision = newestOrder.revision
         showFolderContents(FolderContents(
