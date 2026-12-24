@@ -196,12 +196,17 @@ extension AppModel {
     /// Whether the window still shows what the user goes back to, so that the pending
     /// order only has to be given up.
     private func isStillShown(_ choice: OrderChoice, in folderID: Int64, seed: SeedChoice) -> Bool {
-        guard let pendingOrder, seed == .kept, choice == orderChoice,
+        guard let pendingOrder, choice == orderChoice,
               folderContents?.folder.id == folderID, isShownOrderCurrent else {
             return false
         }
+        return switch seed {
         // The user asked for a new order before, and another shuffle takes that over.
-        return !(pendingOrder.hasNewSeed && choice.sortOrder == .random)
+        case .kept: !(pendingOrder.hasNewSeed && choice.sortOrder == .random)
+        case .new: false
+        // The shuffle settings were opened before the reshuffle began.
+        case let .given(seed): seed == shownOrder?.session.seed
+        }
     }
 
     /// - Returns: False if the order was complete just before, so that the sessions no
