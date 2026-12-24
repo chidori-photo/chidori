@@ -107,6 +107,7 @@ public actor OrderingSessions {
     private let saveSeed: @Sendable (ShuffleSeed) -> Void
     private let makeSeed: @Sendable () -> ShuffleSeed
     private let now: @Sendable () -> ContinuousClock.Instant
+    private let orderIsComplete: @Sendable () -> Void
     /// Replaced only by a newer `start`, and otherwise set to nil by the request
     /// itself, before its task ends.
     private var running: Running?
@@ -128,18 +129,23 @@ public actor OrderingSessions {
     ///   - makeSeed: Returns a random seed for `SeedChoice.new`.
     ///   - now: The time, by which sorting is measured. Not the time of day, because
     ///     that can be set back.
+    ///   - orderIsComplete: Called outside the actor when the order of a new session is
+    ///     complete, just before it counts. Only tests need it: they replace the request
+    ///     at that moment.
     public init(
         catalog: any ShuffleCatalog,
         seed: ShuffleSeed,
         saveSeed: @escaping @Sendable (ShuffleSeed) -> Void,
         makeSeed: @escaping @Sendable () -> ShuffleSeed,
-        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
+        orderIsComplete: @escaping @Sendable () -> Void = {}
     ) {
         self.catalog = catalog
         self.seed = seed
         self.saveSeed = saveSeed
         self.makeSeed = makeSeed
         self.now = now
+        self.orderIsComplete = orderIsComplete
     }
 
     /// Starts a new shuffled session, and returns it once its order is complete. Until
@@ -202,7 +208,8 @@ public actor OrderingSessions {
             // The error of the older request is for its own caller.
             _ = await previous?.result
             return try await finish(request) {
-                let result = try await Self.newSession(for: start, catalog: catalog, now: now)
+                let result = try await Self.newSession(
+                    for: start, catalog: catalog, now: now, orderIsComplete: orderIsComplete)
                 // Whoever replaces or closes this request cancels its task, also
                 // if the order was already complete.
                 try Task.checkCancellation()
@@ -346,19 +353,23 @@ public actor OrderingSessions {
     private static func newSession(
         for start: Start,
         catalog: any ShuffleCatalog,
-        now: @Sendable () -> ContinuousClock.Instant
+        now: @Sendable () -> ContinuousClock.Instant,
+        orderIsComplete: @Sendable () -> Void
     ) async throws -> Outcome {
         try Task.checkCancellation()
+        let outcome: Outcome
         switch start.order {
         case let .sorted(order):
             let (read, sorting) = try await sortedItemIDs(of: start.population, by: order, catalog, now)
-            return Outcome(
+            outcome = Outcome(
                 session: OrderingSession(of: start.population, read: read, sortedBy: order),
                 lastSorting: sorting)
         case let .shuffled(configuration, seed):
-            return Outcome(
+            outcome = Outcome(
                 session: try shuffledSession(start.population, configuration, seed, catalog))
         }
+        orderIsComplete()
+        return outcome
     }
 
     /// The session with the changes since it was last read, and whether its order

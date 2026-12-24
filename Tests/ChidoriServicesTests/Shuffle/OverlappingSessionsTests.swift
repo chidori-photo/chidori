@@ -332,6 +332,28 @@ struct OverlappingSessionsTests {
         #expect(shown.revision == 2)
     }
 
+    /// Nothing is left to stop then, but neither the order nor its seed may count anymore.
+    @Test func aReshuffleThatWasReplacedJustAfterItWasCompleteIsDropped() async throws {
+        let complete = StalledReads()
+        let library = try ShuffledLibrary(orderIsComplete: { try? complete.block() })
+        try library.add(20, to: library.trip)
+        let sessions = library.sessions
+        let reshuffled = Task {
+            try await sessions.start(library.own, configuration: .uniform, seed: .new)
+        }
+        try await complete.waitForRead(1)
+        // A sorted order doesn't take over the seed, so nothing else can save it.
+        let sorted = Task { try await sessions.start(library.own, sortedBy: .filename) }
+        try await library.waitForRequest(2)
+        complete.open()
+
+        await expectCanceled(reshuffled)
+        // The first order that was published.
+        #expect(try await sorted.value.revision == 1)
+        #expect(library.savedSeed.rawValue == 500)
+        #expect(await sessions.seed.rawValue == 500)
+    }
+
     /// The order and its seed count in one step. So nothing that comes later takes the
     /// seed back, even if the app hasn't shown the order yet.
     @Test(arguments: [true, false])

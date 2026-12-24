@@ -81,9 +81,10 @@ struct ShuffledLibrary {
     /// - Parameters:
     ///   - seed: The one that was saved before.
     ///   - isGated: Whether reads wait for `gated.gate`.
+    ///   - orderIsComplete: Called when an order is complete, just before it counts.
     init(
         _ catalog: CatalogDatabase? = nil, seed: ShuffleSeed = ShuffleSeed(rawValue: 500),
-        isGated: Bool = false
+        isGated: Bool = false, orderIsComplete: @escaping @Sendable () -> Void = {}
     ) throws {
         let catalog = try catalog ?? CatalogDatabase(path: ":memory:")
         self.catalog = catalog
@@ -103,11 +104,12 @@ struct ShuffledLibrary {
         savedSeeds.append(seed)
         sessions = OrderingSessions(
             catalog: isGated ? gated : catalog, seed: seed,
-            saveSeed: { [savedSeeds] in savedSeeds.append($0) }
-        ) {
-            seeds.append(())
-            return ShuffleSeed(rawValue: UInt64(999 + seeds.values.count))
-        }
+            saveSeed: { [savedSeeds] in savedSeeds.append($0) },
+            makeSeed: {
+                seeds.append(())
+                return ShuffleSeed(rawValue: UInt64(999 + seeds.values.count))
+            },
+            orderIsComplete: orderIsComplete)
     }
 
     /// The seed that a restart would find.
