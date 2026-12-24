@@ -1,6 +1,8 @@
+// Covers features/browsing/media-item-actions.feature.
 import Foundation
 import Testing
 import ChidoriFileSystem
+import ChidoriServices
 
 @Test func localMediaItemFileProbeReportsOnlyRegularFilesPresent() throws {
     let directory = FileManager.default.temporaryDirectory
@@ -22,13 +24,9 @@ import ChidoriFileSystem
     #expect(try !probe.isPresent(atPath: link.path))
     #expect(try !probe.isPresent(atPath: missing.path))
 
-    // Non-ENOENT failures (here ENOTDIR under /dev/null) are rethrown rather
-    // than reported as a missing file.
-    var threw = false
-    do {
-        _ = try probe.isPresent(atPath: "/dev/null/child")
-    } catch {
-        threw = true
+    // Other failures aren't reported as a missing file. They are typed, so that a
+    // disconnect can be told apart.
+    #expect(throws: FileSystemError.notDirectory) {
+        try probe.isPresent(atPath: "/dev/null/child")
     }
-    #expect(threw)
 }

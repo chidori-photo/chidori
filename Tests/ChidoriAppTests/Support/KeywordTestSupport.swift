@@ -13,6 +13,7 @@ final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
     private var fails = false
     private var treeFails = false
     private var gate: AppTestGate?
+    private var treeGate: AppTestGate?
     private var reads = 0
     private var treeReadsOnMainThread: [Bool] = []
 
@@ -25,12 +26,16 @@ final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
     /// Only reads of all keywords.
     func setTreeFails(_ fails: Bool) { lock.withLock { treeFails = fails } }
     func blockNextRead(with gate: AppTestGate) { lock.withLock { self.gate = gate } }
+    /// Only the next read of all keywords.
+    func blockNextTreeRead(with gate: AppTestGate) { lock.withLock { treeGate = gate } }
 
     func keywordTree() throws -> KeywordTree {
-        let fails = lock.withLock {
+        let (fails, gate) = lock.withLock {
+            defer { treeGate = nil }
             treeReadsOnMainThread.append(Thread.isMainThread)
-            return treeFails
+            return (treeFails, treeGate)
         }
+        gate?.blockUntilOpen()
         if fails { throw CatalogError.storageFailure }
         return try base.all()
     }
@@ -106,6 +111,21 @@ extension AppModel {
             .map { tree.path(of: $0).map(\.name.text).joined(separator: " > ") }.sorted()
     }
 
+    /// Creates keywords, and gives them to a photo that the tests don't look at.
+    func createKeywords(_ typed: String) throws {
+        let item = try #require(folderContents?.items.first { $0.displayName == "missing.jpg" })
+        let choices = try KeywordPath.list(in: typed).map { KeywordChoice.new($0, inside: nil) }
+        _ = try #require(environment).photoKeywords.add(choices, to: [item])
+    }
+
+    /// Finds a keyword by its path, such as `Italy > Rome`.
+    func keywordID(_ path: String) throws -> Int64 {
+        let tree = try #require(environment).photoKeywords.all()
+        return try #require(tree.keywords.first {
+            tree.path(of: $0.id).map(\.name.text).joined(separator: " > ") == path
+        }, "\(path)").id
+    }
+
     /// Types into the field and presses Return.
     func addKeywords(_ typed: String) async {
         keywordEntry.text = typed
@@ -144,6 +164,12 @@ extension HostedApp {
             NSHostingMenu(rootView: KeywordMenuItems(model: model)),
         ] {
             menu.update()
+            // For the same reason, macOS would take this event for ⌘K if it is ⇧⌘K. It doesn't
+            // with one from the keyboard.
+            for item in menu.items
+            where item.keyEquivalent == characters.lowercased() && item.keyEquivalentModifierMask != modifiers {
+                item.keyEquivalent = ""
+            }
             if menu.performKeyEquivalent(with: event) {
                 return
             }

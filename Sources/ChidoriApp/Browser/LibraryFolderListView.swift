@@ -44,6 +44,7 @@ struct LibraryFolderListView: View {
         } else {
             OutlineTreeView(
                 nodes: model.folderNodes,
+                replacedMarks: model.movingMarks,
                 selection: selection,
                 accessibilityLabel: "Folders",
                 onExpand: { await model.listSubfolders(of: $0) },

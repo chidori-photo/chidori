@@ -2,7 +2,7 @@ Feature: Explore folders before they are indexed
   The folder tree shows every folder of the library, not only the indexed ones.
   Expanding a folder looks for its subfolders on the NAS. That reads no photos
   and never waits for indexing. A mark before each name shows how much of
-  everything known inside the folder is indexed.
+  everything known inside the folder is indexed, and moves where indexing is now.
 
   @services
   Scenario: Expanding a folder finds its subfolders
@@ -146,8 +146,68 @@ Feature: Explore folders before they are indexed
       | the folder is indexed, but a folder deep inside is not    | a half circle       | Partly indexed   |
       | only a folder deep inside is indexed                      | a half circle       | Partly indexed   |
       | I paused or abandoned indexing halfway                    | a half circle       | Partly indexed   |
-      | a folder deep inside is being indexed                     | a moving indicator  | Indexing         |
+      | a folder deep inside is being read now                    | a moving indicator  | Indexing         |
       | the folder and everything known inside are indexed        | a filled circle     | Indexed          |
+
+  @domain
+  Scenario Outline: A folder that indexing hasn't reached yet waits
+    Given indexing is running or queued and will read everything that is left in a folder
+    But it isn't reading anything in that folder now
+    When <inside>
+    Then the folder has <mark> and is read out as <words>
+
+    Examples:
+      | inside                                         | mark            | words                               |
+      | nothing is indexed                             | an empty circle | Waiting to be indexed               |
+      | some of it is indexed                          | a half circle   | Partly indexed, the rest is waiting |
+      | all of it is indexed and is being indexed again | a filled circle | Indexed, waiting to be indexed again |
+
+  @domain
+  Scenario: A folder waits only if indexing will finish it
+    Given I chose one of two folders inside a folder that isn't indexed
+    When indexing is queued
+    Then the chosen folder is read out as Waiting to be indexed
+    And the folder above it as Not indexed
+
+  @domain
+  Scenario: A folder that I find in a waiting one waits too
+    Given indexing is running and hasn't reached a folder yet
+    When I expand that folder and see its subfolders for the first time
+    Then it and its subfolders are read out as Waiting to be indexed
+    But not a subfolder that this job leaves out
+
+  # The tree doesn't know whether a folder has photos. One that was half read when
+  # indexing was paused is Partly indexed until I resume, and then waits with an empty
+  # circle until it is read again.
+
+  @ui
+  Scenario: The marks follow while indexing runs
+    Given I opened some folders in the tree, selected one and scrolled
+    When indexing reads one folder after the other
+    Then only the marks of the folder being read and of those above it move
+    And a folder changes from waiting to Indexing to Indexed without a click
+    And those above it are Indexed as soon as everything in them is
+    And my selection, the folders I opened and the place I scrolled to stay
+    And a mark that goes on moving doesn't start again
+
+  @ui
+  Scenario: A folder that is done never looks as if it still waited
+    Given indexing is running in a large library, where the tree follows a few seconds later
+    When a folder is done and the next one is read
+    Then the mark of the first moves until the tree shows it as Indexed
+
+  @ui
+  Scenario: Nothing moves after a pause
+    Given indexing is reading a folder
+    When I pause it
+    Then no mark in the tree moves
+
+  @ui
+  Scenario: An open folder says whether it is being read or waits
+    Given indexing is running and I opened a folder that it hasn't reached
+    Then the window says that the folder is waiting to be indexed
+    When indexing reads it
+    Then the window says so right away
 
   @domain
   Scenario Outline: A folder that needs a look has a triangle

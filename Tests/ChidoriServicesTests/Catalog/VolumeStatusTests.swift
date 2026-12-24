@@ -274,7 +274,7 @@ func answerThatComesTooLateIsUsedByTheNextRefresh() async throws {
     #expect(try await second.value.availability == .available)
 }
 
-private final class WaitRecorder: @unchecked Sendable {
+final class WaitRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var waits: [DispatchTimeInterval] = []
 

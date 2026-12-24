@@ -111,6 +111,44 @@ enum KeywordText {
         }
     }
 
+    static let renameFieldName = "New Name of the Keyword"
+    static let renameHelp = "Return renames the keyword on all photos. Escape cancels."
+
+    /// Why a keyword can't have the name that was typed for it.
+    ///
+    /// - Parameter parent: The name of the keyword that it is in.
+    static func renameProblem(_ error: any Error, inside parent: String?) -> String {
+        switch error {
+        case KeywordTextError.emptyName: "A keyword needs a name."
+        case let error as KeywordTextError: problem(error)
+        case CatalogError.keywordNameTaken:
+            "Another keyword \(parent.map { "in “\($0)”" } ?? "at the top") has this name."
+        default: KeywordActionError.failed.userMessage
+        }
+    }
+
+    /// - Parameter highlighted: What is said about the keyword that is highlighted afterwards.
+    static func renamed(_ rename: KeywordRename, highlighted: String?) -> String {
+        said("Renamed “\(rename.before.text)” to “\(rename.after.text)”", highlighted)
+    }
+
+    /// A message, and what is said about the keyword that is highlighted now.
+    private static func said(_ message: String, _ highlighted: String?) -> String {
+        highlighted.map { "\(message). \($0)" } ?? message
+    }
+
+    /// - Parameter highlighted: What is said about the keyword that is highlighted afterwards.
+    static func deleted(_ change: KeywordChange, highlighted: String?) -> String {
+        // The first one is the one that the others were in.
+        let name = change.deletedKeywords.first?.name.text ?? ""
+        let message = switch change.deletedKeywords.count - 1 {
+        case ...0: "Deleted “\(name)”"
+        case 1: "Deleted “\(name)” with 1 keyword inside it"
+        case let count: "Deleted “\(name)” with \(count.formatted()) keywords inside it"
+        }
+        return said(message, highlighted)
+    }
+
     /// What VoiceOver says after a change.
     static func changed(_ names: [String], change: KeywordChange, of count: Int) -> String {
         switch (change.kind, change.photos.count) {

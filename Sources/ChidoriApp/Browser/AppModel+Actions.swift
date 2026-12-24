@@ -20,6 +20,8 @@ extension AppModel {
             return "This file isn't available at its cataloged location. Refresh the folder or check that the volume is mounted."
         case .playerUnavailable:
             return "No video player is available. Install a video player or choose a default app for this file, then try again."
+        case .timedOut:
+            return "The NAS doesn't answer. Try again later."
         case .actionFailed:
             return "Couldn't open this item. Try again."
         }
@@ -52,6 +54,9 @@ extension AppModel {
 
     /// Resolves the cataloged path off the main actor and invokes the system
     /// performer on the main actor. Failures use typed errors and plain copy.
+    ///
+    /// Finding the file can take long while the NAS is slow. If the user goes on to
+    /// another photo meanwhile, `mediaActionRevision` changes and this does nothing more.
     func performMediaItemAction(
         _ action: MediaItemBrowserAction,
         forItemID: Int64? = nil
@@ -63,13 +68,23 @@ extension AppModel {
             return
         }
         isPerformingMediaItemAction = true
-        defer { isPerformingMediaItemAction = false }
         let actionRevision = mediaActionRevision
+        defer {
+            // Otherwise a newer command may be running.
+            if actionRevision == mediaActionRevision {
+                isPerformingMediaItemAction = false
+            }
+        }
         do {
             let resolver = environment.resolveMediaItemAction
-            let target = try await Task.detached(priority: .userInitiated) {
-                try resolver.execute(itemID: itemID, action: action)
-            }.value
+            let lookup = Task.detached(priority: .userInitiated) {
+                try await resolver.execute(itemID: itemID, action: action)
+            }
+            mediaActionLookup = lookup
+            let target = try await lookup.value
+            guard actionRevision == mediaActionRevision else {
+                return
+            }
             try await environment.mediaItemActionPerformer.perform(target)
             guard actionRevision == mediaActionRevision else {
                 return

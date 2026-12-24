@@ -85,7 +85,7 @@ final class FolderList: Sendable {
         // In the same order as `GetLibraryFolders`.
         var new = listing.subfolders
             .filter { !shownIDs.contains($0.id) }
-            .sorted { $0.path.canonicalKey < $1.path.canonicalKey }[...]
+            .sorted { $0.path.isBeforeInTree($1.path) }[...]
 
         var changed = Array(rows[..<index])
         changed.reserveCapacity(rows.count + new.count)
@@ -99,7 +99,7 @@ final class FolderList: Sendable {
                 changed.append(row)
                 continue
             }
-            while let next = new.first, next.path.canonicalKey < row.folder.path.canonicalKey {
+            while let next = new.first, next.path.isBeforeInTree(row.folder.path) {
                 changed.append(LibraryFolderRow(folder: next, depth: depth + 1))
                 new.removeFirst()
             }

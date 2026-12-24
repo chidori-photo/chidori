@@ -435,6 +435,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     /// The nodes the user expanded since the main thread was last idle.
     private var justExpandedIDs = Set<ID>()
     private var lastNodes: [OutlineNodeSnapshot<ID>] = []
+    /// See `setReplacedMarks`.
+    private var replacedMarks: [ID: OutlineMark] = [:]
     /// How deep the rows reach that were shown since the last reload, for their
     /// width. Folders inside a collapsed one don't count until it is expanded.
     private var maxDepth = 0 {
@@ -576,6 +578,16 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
             hasAppliedInitialNodes = true
         }
         restoreBindingSelectionIfNeeded()
+    }
+
+    /// Shows other marks than those of the nodes, for the few that change more often than
+    /// the tree. Only looks at the rows in view, however many nodes there are.
+    func setReplacedMarks(_ marks: [ID: OutlineMark]) {
+        guard replacedMarks != marks else {
+            return
+        }
+        replacedMarks = marks
+        refreshVisibleCells()
     }
 
     /// Replaces all boxes, then expands and selects the same nodes as before.
@@ -746,7 +758,7 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
     private func configure(_ cell: OutlineRowCellView, for box: OutlineNodeBox<ID>) {
         cell.configure(
             title: box.title,
-            mark: box.mark,
+            mark: replacedMarks[box.id] ?? box.mark,
             detail: box.detail,
             isLoading: loadingTasks[box.id] != nil
         )
@@ -1085,6 +1097,8 @@ final class OutlineTreeController<ID: Hashable & Sendable>: NSObject, NSOutlineV
 @MainActor
 struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
     let nodes: [OutlineNodeSnapshot<ID>]
+    /// See `OutlineTreeController.setReplacedMarks`.
+    var replacedMarks: [ID: OutlineMark] = [:]
     /// The selected nodes from top to bottom.
     let selection: Binding<[ID]>
     let accessibilityLabel: String
@@ -1103,6 +1117,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         let controller = context.coordinator.controller
         wireCallbacks(controller)
         controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
+        controller.setReplacedMarks(replacedMarks)
         controller.syncSelectionFromBinding(selection.wrappedValue)
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)
         return controller.scrollView
@@ -1112,6 +1127,7 @@ struct OutlineTreeView<ID: Hashable & Sendable>: NSViewRepresentable {
         let controller = context.coordinator.controller
         wireCallbacks(controller)
         controller.setNodes(nodes, initiallyExpandsRoot: initiallyExpandsRoot)
+        controller.setReplacedMarks(replacedMarks)
         controller.syncSelectionFromBinding(selection.wrappedValue)
         controller.outlineView.setAccessibilityLabel(accessibilityLabel)
     }

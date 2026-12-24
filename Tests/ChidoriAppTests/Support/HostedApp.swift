@@ -297,12 +297,15 @@ final class HostedApp {
 
     /// Presses a key in the view that has the keyboard focus.
     func press(_ key: Key, _ modifiers: NSEvent.ModifierFlags = []) async throws {
-        let event = try #require(NSEvent.keyEvent(
+        try #require(window.firstResponder).keyDown(with: try keyEvent(key, modifiers))
+        await settle()
+    }
+
+    func keyEvent(_ key: Key, _ modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers.union(key.flags), timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: key.characters,
             charactersIgnoringModifiers: key.characters, isARepeat: false, keyCode: key.code))
-        try #require(window.firstResponder).keyDown(with: event)
-        await settle()
     }
 
     enum Key {
@@ -341,7 +344,7 @@ final class HostedApp {
         }
     }
 
-    /// The whole grid, including what scrolls under the toolbars.
+    /// The whole grid, including what scrolls under its own toolbar.
     func gridFrame() throws -> NSRect {
         let scrollView = try #require(try grid().enclosingScrollView)
         return scrollView.convert(scrollView.bounds, to: nil)

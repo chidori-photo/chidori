@@ -114,7 +114,8 @@ private final class RandomLibrary: @unchecked Sendable {
     // The share ignores case, so all paths here are lowercase. `spellings` has the
     // last part of each folder and file as the NAS spells it.
     private var files: [String: File] = [:]
-    private var folders = ["library/a", "library/b", "library/c"]
+    // One is a level deeper. An index job reads it before the two that were found earlier.
+    private var folders = ["library/a/x", "library/b", "library/c"]
     private var spellings: [String: String] = [:]
     // Smaller numbers would give a file the size of another one in the library.
     private var nextContent: Int64 = 17
@@ -203,6 +204,7 @@ private final class RandomLibrary: @unchecked Sendable {
         deletionRandom = SplitMix64(seed: seed &+ 3_000_000)
         moveRandom = SplitMix64(seed: seed &+ 4_000_000)
         library = try MoveLibrary()
+        library.nas.addFolders(spelled("library/a"))
         for folder in folders {
             library.nas.addFolders(spelled(folder))
         }
@@ -467,7 +469,10 @@ private final class RandomLibrary: @unchecked Sendable {
     private func renameFolder() {
         let index = Int.random(in: 0..<folders.count, using: &random)
         let old = folders[index]
-        let new = "library/f\(newTime())"
+        // A renamed folder is found last, but index jobs read every other one first and
+        // the rest last. So the new place of a photo is read before and after its old one.
+        let time = newTime()
+        let new = "library/\(time.isMultiple(of: 2) ? "0" : "f")\(time)"
         steps.append("rename \(old) to \(new)")
         folders[index] = new
         library.nas.addFolders(spelled(new))

@@ -105,6 +105,18 @@ public struct RelativePath: Hashable, Sendable {
         canonicalKey.utf8.starts(with: (folder.canonicalKey + "/").utf8)
     }
 
+    /// Whether this folder comes before `other` in the folder tree: siblings by name, and
+    /// each folder right before everything inside it. The window shows folders in this
+    /// order and index jobs read them in it, so both use this rule.
+    public func isBeforeInTree(_ other: RelativePath) -> Bool {
+        // A slash has to come before every other character. Otherwise "A b" would come
+        // between "A" and "A/c", because a space is smaller than a slash.
+        canonicalKey.utf8.lexicographicallyPrecedes(other.canonicalKey.utf8) { first, second in
+            let slash = UInt8(ascii: "/")
+            return first != second && second != slash && (first == slash || first < second)
+        }
+    }
+
     /// Returns true when both paths have code-point-identical display spelling.
     ///
     /// Swift's `String ==` uses Unicode canonical equivalence, so NFC and NFD

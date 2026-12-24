@@ -1,7 +1,7 @@
 Feature: The library window
   The window is laid out like Lightroom Classic's Library: folders on the left,
   photos in the middle with their toolbar below, and a filmstrip. The photos keep
-  most of it. Toolbars float above them and never hide one that I'm looking for.
+  most of it. No toolbar hides one that I'm looking for.
 
   Rule: The sidebar shows the folders
 
@@ -41,6 +41,36 @@ Feature: The library window
       But while something goes on in the library, I read that instead
 
     @ui
+    Scenario Outline: I can read the title and the status whatever photos there are
+      Given a folder with only <photos> photos
+      When I scroll through them in light or in dark mode
+      Then no photo is behind the window's title and the status below it
+      And both have a contrast of at least 4.5 to 1
+
+      Examples:
+        | photos |
+        | white  |
+        | gray   |
+        | black  |
+
+    @ui
+    Scenario Outline: The status stays readable when the toolbar comes back
+      When I <change>
+      Then the status below the title is as readable as before
+
+      Examples:
+        | change                          |
+        | hide the toolbar and show it    |
+        | enter full screen, and leave it |
+
+    @ui
+    Scenario: A long folder name
+      Given the open folder's name or the status is longer than there is room for
+      When I look at the window's toolbar
+      Then it is shortened, and no button moves or goes away
+      And its tooltip has the whole text
+
+    @ui
     Scenario: The details say everything
       When I open the details with their button or in the Library menu
       Then I read the whole index status and the folder counts
@@ -60,14 +90,14 @@ Feature: The library window
       When I ask for them again with the toolbar in view
       Then they open
 
-  Rule: Photos scroll under the toolbars
+  Rule: No toolbar hides a photo that I'm looking for
 
     @ui
     Scenario Outline: No photo is covered at rest
       Given a folder with more photos than fit
       When I scroll to its <end>
       Then I see the whole <photo> photo, with its name
-      And there are photos under the toolbars only while I'm in between
+      And photos go on under the toolbar below them only while I'm in between
 
       Examples:
         | end   | photo |

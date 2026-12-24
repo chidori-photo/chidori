@@ -275,9 +275,16 @@ private struct FolderNotices: View {
         snapshot.volumeStatus?.availability != .unavailable
     }
 
+    /// The job indexes the folder without being asked.
+    private var isToBeFound: Bool {
+        model.folderList.marks.isToBeFound(contents.folder)
+    }
+
     private var notice: String? {
         let folder = contents.folder
         return switch folder.indexState {
+        case .notIndexed where isToBeFound:
+            LibrarySummaryText.indexingText(isBeingRead: false)
         case .notIndexed:
             LibrarySummaryText.notIndexedText(
                 isRoot: folder.isRoot,
@@ -287,7 +294,7 @@ private struct FolderNotices: View {
         case .stale:
             LibrarySummaryText.staleText(wasFinished: folder.lastCheckedAt != nil, canIndex: canIndex)
         case .indexing:
-            "Indexing. Partial results are shown and update while indexing continues."
+            LibrarySummaryText.indexingText(isBeingRead: model.isReadingOpenFolder)
         case .indexed:
             nil
         }
@@ -295,7 +302,7 @@ private struct FolderNotices: View {
 
     /// Why the folder can't be indexed right now, if it needs to be.
     private var waitText: String? {
-        guard canIndex, let coverage = snapshot.coverage,
+        guard canIndex, !isToBeFound, let coverage = snapshot.coverage,
               contents.folder.failure != nil || [.notIndexed, .stale].contains(contents.folder.indexState),
               coverage.hasUserJob || (coverage.hasActiveJob && model.isIndexing) else {
             return nil

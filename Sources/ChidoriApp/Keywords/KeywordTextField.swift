@@ -6,18 +6,31 @@ import SwiftUI
 @MainActor
 final class KeywordFieldFocus {
     weak var field: NSTextField?
-    private var isWaiting = false
+    /// The panel's list, which stays if the field goes away.
+    private weak var list: NSView?
+    /// Set while the field isn't in the window yet.
+    private var whenInWindow: (() -> Void)?
 
-    func takeKeyboard() {
+    var hasKeyboard: Bool { field?.currentEditor() != nil }
+
+    /// Whether nothing else has taken the keyboard from the field. If its row goes away, the
+    /// list gets it, where no key does anything.
+    var canPassOnKeyboard: Bool {
+        hasKeyboard || list.map { $0.window?.firstResponder === $0 } ?? false
+    }
+
+    /// - Parameter action: What to do once the field has the keyboard.
+    func takeKeyboard(then action: @escaping () -> Void = {}) {
         guard let field, let window = field.window else {
-            isWaiting = true
+            whenInWindow = action
             return
         }
-        isWaiting = false
+        whenInWindow = nil
         // Not again while it is edited, because that would select the text.
         if field.currentEditor() == nil {
             window.makeFirstResponder(field)
         }
+        action()
     }
 
     /// Shows the text at once. SwiftUI does it a moment later, and a letter typed before
@@ -34,8 +47,16 @@ final class KeywordFieldFocus {
     }
 
     func fieldDidMoveToWindow() {
-        if isWaiting {
-            takeKeyboard()
+        list = field?.enclosingScrollView?.documentView
+        guard whenInWindow != nil else {
+            return
+        }
+        // A moment later, because a list that scrolls to the field can put another view in its
+        // place right away.
+        Task {
+            if let whenInWindow {
+                takeKeyboard(then: whenInWindow)
+            }
         }
     }
 }
@@ -59,6 +80,9 @@ struct KeywordTextField: NSViewRepresentable {
     var onOptionReturn: () -> Void = {}
     /// The delete key in the empty field. Returns whether it did anything.
     let onDelete: () -> Bool
+    /// ⌘⌫, and whether it did anything. Otherwise it deletes text. The menu bar has this key
+    /// too, but learns of a highlighted keyword a moment later than the field.
+    var onCommandDelete: () -> Bool = { false }
     let onEscape: () -> Void
     /// Something else has the keyboard now.
     let onLeave: () -> Void
@@ -126,6 +150,7 @@ struct KeywordTextField: NSViewRepresentable {
             case #selector(NSResponder.moveRight(_:)): return view.onStep(true)
             case #selector(NSResponder.moveLeft(_:)): return view.onStep(false)
             case #selector(NSResponder.deleteBackward(_:)) where textView.string.isEmpty: return view.onDelete()
+            case #selector(NSResponder.deleteToBeginningOfLine(_:)): return view.onCommandDelete()
             case #selector(NSResponder.insertNewline(_:)): view.onReturn()
             // What macOS calls Return together with Option.
             case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)): view.onOptionReturn()

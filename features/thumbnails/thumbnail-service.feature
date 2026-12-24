@@ -27,6 +27,13 @@ Feature: Thumbnail service
     And the number of active generations never exceeds two
 
   @services
+  Scenario: A photo I see loads before photos loaded ahead
+    Given thumbnails of photos I don't see yet are waiting to be loaded ahead
+    When a photo is requested ahead and comes into view at the same moment
+    Then its thumbnail is loaded before the ones loaded ahead
+    And it waits its turn behind the photos I already see
+
+  @services
   Scenario: Cancelling a waiting or active request cancels unused work
     Given a queued prefetch request and an active request
     When the cell cancels its request

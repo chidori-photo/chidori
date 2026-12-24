@@ -65,6 +65,26 @@ struct KeywordMarks: Equatable {
     }
 }
 
+/// A keyword to delete with all that are inside it, and what that affects.
+struct KeywordDeletion: Equatable {
+    let keywordID: Int64
+    /// The name after those of the keywords it is in, because others can have the same name.
+    let path: String
+    let size: KeywordDeletionSize
+
+    var title: String { "Delete “\(path)”?" }
+    var button: String { size.keywordCount == 1 ? "Delete Keyword" : "Delete \(size.keywordCount.formatted()) Keywords" }
+
+    var message: String {
+        let isOne = size.keywordCount == 1
+        let keywords = isOne ? "1 keyword" : "\(size.keywordCount.formatted()) keywords, this one and those inside it,"
+        let photos = size.photoCount == 0
+            ? "This deletes \(isOne ? keywords : String(keywords.dropLast())). No photo or video has \(isOne ? "it" : "them")."
+            : "This deletes \(keywords) and takes \(isOne ? "it" : "them") away from \(KeywordText.photos(size.photoCount))."
+        return "\(photos) You can undo it until you quit chidori."
+    }
+}
+
 /// The Keyword List: all keywords as a tree, and the text that narrows it.
 ///
 /// The rows are worked out only when the keywords, the text or what is open changes. The
@@ -98,6 +118,30 @@ final class KeywordListState {
     /// Goes up when the user asks for the field, so that the panel scrolls to it.
     var fieldRequest = 0
     @ObservationIgnored let field = KeywordFieldFocus()
+
+    /// The keyword that the user is asked about before it is deleted.
+    var deletion: KeywordDeletion?
+    /// How many of these questions wait for an earlier change.
+    @ObservationIgnored var waitingQuestionCount = 0
+    /// Whether the user has asked to delete a keyword and hasn't answered yet. Return is meant
+    /// for the question then, also before the dialog is there.
+    var isAsking: Bool { waitingQuestionCount > 0 || deletion != nil }
+    /// The keyword whose name is being edited in its row. It stays until the user presses
+    /// Return or Escape, also while something else has the keyboard.
+    var renamedID: Int64?
+    /// What the user typed as its name.
+    var newName = "" {
+        didSet {
+            if newName != oldValue {
+                renameProblem = nil
+            }
+        }
+    }
+    /// Why the keyword can't have that name.
+    var renameProblem: String?
+    @ObservationIgnored let nameField = KeywordFieldFocus()
+    /// Whether the keyboard goes back to the field above the list afterwards.
+    @ObservationIgnored var renamesFromField = false
 
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var openIDs: Set<Int64> = []
