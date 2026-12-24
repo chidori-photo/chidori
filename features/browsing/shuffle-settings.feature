@@ -86,6 +86,13 @@ Feature: Shuffle settings and presets
       Then its photos are shuffled with that seed
       And the shuffle settings show the same number there
 
+    @ui
+    Scenario: Opening the settings during a reshuffle
+      Given a large folder that chidori is still reshuffling
+      When I open the shuffle settings
+      Then I see the new seed, and applying the settings as they are goes on with it
+      But if I cancel the reshuffle first, they show the seed from before
+
   Rule: Nothing changes until I apply it
 
     @ui

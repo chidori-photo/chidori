@@ -176,6 +176,29 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
     #expect(await browser.model.makeShuffleSettingsDraft()?.seed == ShuffleSeed(rawValue: 1_000))
 }
 
+/// Applying the settings as they are goes on with the reshuffle, so they show its seed.
+@MainActor
+@Test func theSettingsFormShowsTheSeedOfAReshuffleThatIsNotCompleteYet() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let model = browser.model
+    let canceled = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    #expect(await model.makeShuffleSettingsDraft()?.seed == ShuffleSeed(rawValue: 1_000))
+    await model.cancelShuffle()
+    await canceled.value
+    #expect(await model.makeShuffleSettingsDraft()?.seed == ShuffleSeed(rawValue: 500))
+
+    let reshuffle = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    let draft = try #require(await model.makeShuffleSettingsDraft())
+    #expect(draft.seed == ShuffleSeed(rawValue: 1_001))
+    #expect(!draft.hasChanges)
+    await model.applyShuffleSettings(draft.change)
+    browser.catalog.release()
+    await reshuffle.value
+    #expect(browser.savedSeed == draft.seed)
+    #expect(try browser.shown == browser.freshOrder(of: browser.trip, .uniform))
+}
+
 @MainActor
 @Test func savedPresetsAreInTheMenuAtOnceAndAfterARelaunch() async throws {
     let browser = try await ShuffledBrowser()
