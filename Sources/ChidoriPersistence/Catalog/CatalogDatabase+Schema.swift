@@ -166,15 +166,21 @@ extension CatalogDatabase {
             // `StoredRule` reads and writes the rules. SQLite only knows that every key
             // "collection" in them names another smart collection, so a new kind of rule
             // needs no migration.
+            //
+            // It also drops the seed of each folder, which nothing uses since the whole app
+            // has one (decision 0019).
             try db.execute(sql: """
+                ALTER TABLE folders DROP COLUMN shuffle_seed;
+
                 CREATE TABLE smart_collections (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL CHECK (length(name) > 0),
                     rules TEXT NOT NULL CHECK (json_valid(rules))
                 ) STRICT;
 
-                -- Only the two triggers below write it. A collection takes its own rows along
-                -- when it is deleted, but can't be deleted while others use it.
+                -- Only the two triggers below write it, and no row that the rules name can be
+                -- deleted. A collection takes its own rows along when it is deleted, but can't
+                -- be deleted while others use it.
                 CREATE TABLE smart_collection_uses (
                     collection_id INTEGER NOT NULL REFERENCES smart_collections(id) ON DELETE CASCADE,
                     used_id INTEGER NOT NULL REFERENCES smart_collections(id) ON DELETE RESTRICT,
@@ -192,9 +198,14 @@ extension CatalogDatabase {
                 CREATE TRIGGER change_smart_collection_uses
                 AFTER UPDATE OF rules ON smart_collections
                 BEGIN
-                    DELETE FROM smart_collection_uses WHERE collection_id = NEW.id;
+                    DELETE FROM smart_collection_uses
+                    WHERE collection_id = NEW.id
+                        AND used_id NOT IN (SELECT atom FROM json_tree(NEW.rules) WHERE key = 'collection');
                     INSERT INTO smart_collection_uses (collection_id, used_id)
-                    SELECT DISTINCT NEW.id, atom FROM json_tree(NEW.rules) WHERE key = 'collection';
+                    SELECT DISTINCT NEW.id, atom FROM json_tree(NEW.rules)
+                    WHERE key = 'collection' AND NOT EXISTS (
+                        SELECT 1 FROM smart_collection_uses WHERE collection_id = NEW.id AND used_id = atom
+                    );
                 END;
 
                 -- Follows what the used collection uses itself. `UNION` leaves out what was
@@ -215,6 +226,17 @@ extension CatalogDatabase {
                 END;
                 CREATE TRIGGER prevent_smart_collection_uses_update
                 BEFORE UPDATE ON smart_collection_uses
+                BEGIN
+                    SELECT RAISE(ABORT, 'change the rules instead');
+                END;
+
+                -- A deleted collection has no rules anymore when its rows go.
+                CREATE TRIGGER prevent_smart_collection_uses_delete
+                BEFORE DELETE ON smart_collection_uses
+                WHEN EXISTS (
+                    SELECT 1 FROM smart_collections AS collections, json_tree(collections.rules) AS rules
+                    WHERE collections.id = OLD.collection_id AND rules.key = 'collection' AND rules.atom = OLD.used_id
+                )
                 BEGIN
                     SELECT RAISE(ABORT, 'change the rules instead');
                 END;
@@ -261,8 +283,8 @@ extension CatalogDatabase {
         // other_name: the second of two names that differ only by case or
         // Unicode form (#104).
         // is_chosen: whether the user wants it indexed (#170).
-        // shuffle_seed: the 64 bits of a `ShuffleSeed`, read as a signed number.
-        // NULL until the folder is reshuffled (decision 0019).
+        // shuffle_seed: the seed of this folder's random order, until migration 7
+        // drops it (decision 0019).
         try db.execute(sql: """
             CREATE TABLE folders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
