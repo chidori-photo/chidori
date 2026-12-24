@@ -8,6 +8,7 @@ public struct CollectionName: Hashable, Sendable {
 
     /// - Throws: `CatalogError.invalidCollectionName` if nothing visible is left.
     public init(_ typed: String) throws {
-        text = typed
+        text = KeywordName.cleaned(typed)
+        guard !text.isEmpty else { throw CatalogError.invalidCollectionName }
     }
 }

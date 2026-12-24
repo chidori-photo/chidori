@@ -15,6 +15,26 @@ public struct CollectionUses: Equatable, Sendable {
     /// It starts with `id`. Each collection uses the one after it, and the last one uses
     /// `id` again. It is a shortest one, so that the message to the user is short too.
     public func loop(from id: Int64, using newUsedIDs: Set<Int64>) -> [Int64]? {
-        nil
+        // Goes through the used collections level by level, each only once. So it ends,
+        // and two ways to the same collection are no loop.
+        var next = newUsedIDs.sorted()
+        var userOf: [Int64: Int64] = [:]
+        for used in next { userOf[used] = id }
+        var index = 0
+        while index < next.count, next[index] != id {
+            let user = next[index]
+            for used in (usedIDs[user] ?? []).sorted() where userOf[used] == nil {
+                userOf[used] = user
+                next.append(used)
+            }
+            index += 1
+        }
+        guard index < next.count, var user = userOf[id] else { return nil }
+        var way: [Int64] = []
+        while user != id {
+            way.append(user)
+            user = userOf[user] ?? id
+        }
+        return [id] + way.reversed()
     }
 }

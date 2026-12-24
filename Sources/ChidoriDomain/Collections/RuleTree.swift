@@ -50,6 +50,8 @@ public struct CaptureDateRange: Hashable, Sendable {
 
     /// Nil if the range has neither start nor end, or is empty.
     public init?(from: Int64?, before: Int64?) {
+        if let from, let before, from >= before { return nil }
+        guard from != nil || before != nil else { return nil }
         self.from = from
         self.before = before
     }
@@ -82,8 +84,22 @@ public struct RuleTree: Hashable, Sendable {
     /// - Throws: `CatalogError.invalidRuleTree`. An empty group is refused because
     ///   "all of nothing" finds everything, and "any of nothing" finds nothing.
     public init(_ root: CollectionRule) throws {
-        let ruleCount = 0
-        let targets: [RuleTarget] = []
+        var ruleCount = 0
+        var targets: [RuleTarget] = []
+        // Recursion is safe, because it ends at `maxDepth`.
+        func check(_ rule: CollectionRule, depth: Int) throws {
+            ruleCount += 1
+            guard depth <= Self.maxDepth, ruleCount <= Self.maxRuleCount else {
+                throw CatalogError.invalidRuleTree
+            }
+            switch rule {
+            case .all([]), .any([]): throw CatalogError.invalidRuleTree
+            default: break
+            }
+            if let target = rule.target, !targets.contains(target) { targets.append(target) }
+            for part in rule.parts { try check(part, depth: depth + 1) }
+        }
+        try check(root, depth: 1)
         self.root = root
         self.ruleCount = ruleCount
         self.targets = targets

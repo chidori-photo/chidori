@@ -1,7 +1,115 @@
+import Foundation
 import ChidoriDomain
 
-/// How the rules of a smart collection are stored.
-enum StoredRule {
-    static func text(of rules: RuleTree) throws -> String { throw CatalogError.storageFailure }
-    static func rules(in text: String) throws -> RuleTree { throw CatalogError.storageFailure }
+/// How a rule of a smart collection is stored: as JSON with one key that says what kind
+/// it is, such as `{"keyword":12,"nested":true}` (decision 0023).
+///
+/// Catalogs have these keys and values, so none of them ever changes its meaning. A new
+/// kind of rule, or a new option of one, gets a new key. A version that doesn't know a key
+/// refuses the rules instead of leaving a part of them out. The key "collection" always
+/// holds the ID of a smart collection, because a trigger looks for it.
+///
+/// `Codable` is Swift's protocol for reading and writing formats such as JSON. The
+/// compiler could write this code for an enum, but not in such a short form.
+struct StoredRule: Codable {
+    let rule: CollectionRule
+
+    init(_ rule: CollectionRule) {
+        self.rule = rule
+    }
+
+    /// Any key, also an unknown one. With an enum of the known keys, Swift would drop the
+    /// others without a word.
+    private struct Key: CodingKey, ExpressibleByStringLiteral {
+        let stringValue: String
+        var intValue: Int? { nil }
+
+        init(stringLiteral value: String) { stringValue = value }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    init(from decoder: any Decoder) throws {
+        // Rules inside each other are decoded inside each other. `RuleTree` checks the
+        // depth again, but this ends before a damaged catalog uses up the stack.
+        guard decoder.codingPath.count <= 2 * RuleTree.maxDepth else {
+            throw CatalogError.invalidRuleTree
+        }
+        let values = try decoder.container(keyedBy: Key.self)
+        func rules(_ key: Key) throws -> [CollectionRule] {
+            try values.decode([StoredRule].self, forKey: key).map(\.rule)
+        }
+        let keys = Set(values.allKeys.map(\.stringValue))
+        switch keys {
+        case ["all"]: rule = .all(try rules("all"))
+        case ["any"]: rule = .any(try rules("any"))
+        case ["not"]: rule = .not(try values.decode(StoredRule.self, forKey: "not").rule)
+        case ["label"]:
+            rule = .label(try values.decode(String?.self, forKey: "label").map { name in
+                guard let label = Label(rawValue: name) else { throw CatalogError.invalidRuleTree }
+                return label
+            })
+        case ["keyword"]:
+            guard try values.decodeNil(forKey: "keyword") else { throw CatalogError.invalidRuleTree }
+            rule = .noKeyword
+        case ["keyword", "nested"]:
+            rule = .keyword(
+                try values.decode(Int64.self, forKey: "keyword"),
+                includesNested: try values.decode(Bool.self, forKey: "nested"))
+        case ["capturedFrom"], ["capturedBefore"], ["capturedFrom", "capturedBefore"]:
+            guard let range = CaptureDateRange(
+                from: try values.decodeIfPresent(Int64.self, forKey: "capturedFrom"),
+                before: try values.decodeIfPresent(Int64.self, forKey: "capturedBefore")
+            ) else { throw CatalogError.invalidRuleTree }
+            rule = .captured(range)
+        case ["kind"]:
+            guard let kind = MediaKind(rawValue: try values.decode(String.self, forKey: "kind")) else {
+                throw CatalogError.invalidRuleTree
+            }
+            rule = .kind(kind)
+        case ["folder", "subfolders"]:
+            rule = .folder(
+                try values.decode(Int64.self, forKey: "folder"),
+                includesSubfolders: try values.decode(Bool.self, forKey: "subfolders"))
+        case ["collection"]: rule = .collection(try values.decode(Int64.self, forKey: "collection"))
+        default: throw CatalogError.invalidRuleTree
+        }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: Key.self)
+        switch rule {
+        case .all(let rules): try values.encode(rules.map(StoredRule.init), forKey: "all")
+        case .any(let rules): try values.encode(rules.map(StoredRule.init), forKey: "any")
+        case .not(let rule): try values.encode(StoredRule(rule), forKey: "not")
+        // `encode` writes nil as null, unlike `encodeIfPresent`.
+        case .label(let label): try values.encode(label?.rawValue, forKey: "label")
+        case .noKeyword: try values.encodeNil(forKey: "keyword")
+        case .keyword(let id, let includesNested):
+            try values.encode(id, forKey: "keyword")
+            try values.encode(includesNested, forKey: "nested")
+        case .captured(let range):
+            try values.encodeIfPresent(range.from, forKey: "capturedFrom")
+            try values.encodeIfPresent(range.before, forKey: "capturedBefore")
+        case .kind(let kind): try values.encode(kind.rawValue, forKey: "kind")
+        case .folder(let id, let includesSubfolders):
+            try values.encode(id, forKey: "folder")
+            try values.encode(includesSubfolders, forKey: "subfolders")
+        case .collection(let id): try values.encode(id, forKey: "collection")
+        }
+    }
+
+    /// The text for the catalog. The same rules always give the same text.
+    static func text(of rules: RuleTree) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return String(decoding: try encoder.encode(StoredRule(rules.root)), as: UTF8.self)
+    }
+
+    /// Reads what `text(of:)` wrote. Throws any error if it is something else.
+    static func rules(in text: String) throws -> RuleTree {
+        // The longest text of a valid tree is much shorter.
+        guard text.utf8.count <= 1_000 * RuleTree.maxRuleCount else { throw CatalogError.invalidRuleTree }
+        return try RuleTree(JSONDecoder().decode(StoredRule.self, from: Data(text.utf8)).rule)
+    }
 }

@@ -197,7 +197,7 @@ extension CatalogDatabase: KeywordCatalog {
         }
     }
 
-    private static func requireKeyword(_ db: Database, _ id: Int64) throws {
+    static func requireKeyword(_ db: Database, _ id: Int64) throws {
         guard try Bool.fetchOne(
             db, sql: "SELECT EXISTS(SELECT 1 FROM keywords WHERE id = ?)", arguments: [id]
         ) ?? false else {

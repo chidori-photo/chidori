@@ -160,6 +160,66 @@ extension CatalogDatabase {
                     ON media_item_keywords (keyword_id, item_id);
                 """)
         }
+        migrator.registerMigration("v7_smart_collections") { db in
+            // Smart collections and which of them use which others (decision 0023).
+            //
+            // `StoredRule` reads and writes the rules. SQLite only knows that every key
+            // "collection" in them names another smart collection, so a new kind of rule
+            // needs no migration.
+            try db.execute(sql: """
+                CREATE TABLE smart_collections (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL CHECK (length(name) > 0),
+                    rules TEXT NOT NULL CHECK (json_valid(rules))
+                ) STRICT;
+
+                -- Only the two triggers below write it. A collection takes its own rows along
+                -- when it is deleted, but can't be deleted while others use it.
+                CREATE TABLE smart_collection_uses (
+                    collection_id INTEGER NOT NULL REFERENCES smart_collections(id) ON DELETE CASCADE,
+                    used_id INTEGER NOT NULL REFERENCES smart_collections(id) ON DELETE RESTRICT,
+                    PRIMARY KEY (collection_id, used_id)
+                ) STRICT, WITHOUT ROWID;
+                CREATE INDEX idx_smart_collection_uses_used
+                    ON smart_collection_uses (used_id, collection_id);
+
+                CREATE TRIGGER add_smart_collection_uses
+                AFTER INSERT ON smart_collections
+                BEGIN
+                    INSERT INTO smart_collection_uses (collection_id, used_id)
+                    SELECT DISTINCT NEW.id, atom FROM json_tree(NEW.rules) WHERE key = 'collection';
+                END;
+                CREATE TRIGGER change_smart_collection_uses
+                AFTER UPDATE OF rules ON smart_collections
+                BEGIN
+                    DELETE FROM smart_collection_uses WHERE collection_id = NEW.id;
+                    INSERT INTO smart_collection_uses (collection_id, used_id)
+                    SELECT DISTINCT NEW.id, atom FROM json_tree(NEW.rules) WHERE key = 'collection';
+                END;
+
+                -- Follows what the used collection uses itself. `UNION` leaves out what was
+                -- found before, so this ends even if a loop is there already.
+                CREATE TRIGGER prevent_smart_collection_loop
+                BEFORE INSERT ON smart_collection_uses
+                BEGIN
+                    SELECT RAISE(ABORT, 'a smart collection cannot use itself')
+                    WHERE NEW.collection_id IN (
+                        WITH RECURSIVE used(id) AS (
+                            SELECT NEW.used_id
+                            UNION
+                            SELECT uses.used_id FROM used
+                            JOIN smart_collection_uses AS uses ON uses.collection_id = used.id
+                        )
+                        SELECT id FROM used
+                    );
+                END;
+                CREATE TRIGGER prevent_smart_collection_uses_update
+                BEFORE UPDATE ON smart_collection_uses
+                BEGIN
+                    SELECT RAISE(ABORT, 'change the rules instead');
+                END;
+                """)
+        }
         return migrator
     }
 

@@ -56,7 +56,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | Keyword tree and cycle checks | Nested keywords; prevent cycles when moving or merging | Keywords |
 | `UndoHistory` | Which changes to labels and keywords can be undone and redone, in memory only | Keywords |
 | `MatchHistory` | Which labels and keywords came to a photo through a match, so that undo leaves them | Keywords |
-| Smart-collection rule tree | Rule model and validation; persistence compiles it to SQL and tests it with golden files | v0.2 |
+| `RuleTree`, `CollectionUses` | The rules of a smart collection, checked, and which collections use which others without loops; persistence stores them (decision [0023](decisions/0023-smart-collections.md)) | v0.2 |
 | Move/rename planner | Pure plan for same-volume moves, renames, collisions, case-only and Unicode cases | v0.3 |
 | Journal state machine | Legal states and transitions for crash-safe execution and undo | v0.3 |
 | SplitMix64 | Random numbers from a seed, so that an order can be made again | M3 |
@@ -72,6 +72,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `CatalogStore` | Named catalog reads and writes; no SQL leaks to the core | GRDB + SQLite (WAL) |
 | `KeywordCatalog` | Reads all keywords as a tree, how many of the selected photos have each, and what deleting one affects. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
 | `FilterCatalog` | Finds the items of a population that match a filter | GRDB + SQLite (WAL) |
+| `SmartCollectionCatalog` | Reads smart collections. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
 | `ShuffleCatalog` | Reads a whole population for an ordering session, as numbers for a shuffle or as sorted IDs, and the seeds of folders | GRDB + SQLite (WAL) |
 | `ImageDecoder` | Technical image metadata and video metadata via ImageIO/ffprobe | ImageIO; ffprobe |
 | `ThumbnailGenerator` | Thumbnail JPEG bytes for stills and videos at the versioned spec | `ChidoriImageDecoder` with ImageIO stills and ffmpeg video poster frames |
@@ -89,7 +90,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 
 | Adapter | Implements |
 |---|---|
-| GRDB + SQLite (WAL) | `CatalogStore`, `KeywordCatalog`, `FilterCatalog`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
+| GRDB + SQLite (WAL) | `CatalogStore`, `KeywordCatalog`, `FilterCatalog`, `SmartCollectionCatalog`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
 | `FileManager` and `rename()` | `FileSystem` |
 | `SystemFolderLocationResolver` | `FolderLocationResolver` using mounted-volume identities |
 | ImageIO | `ImageDecoder` and `ThumbnailGenerator` for stills |
@@ -126,7 +127,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 
 | Target | Subfolders |
 |---|---|
-| `Sources/ChidoriDomain/` | `Shared/` (cross-context helpers), `Paths/`, `Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Shuffle/`, `Annotations/`, `Backups/`, `Editing/`, `Thumbnails/`; `CatalogError.swift` sits at the target root |
+| `Sources/ChidoriDomain/` | `Shared/` (cross-context helpers), `Paths/`, `Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Shuffle/`, `Annotations/`, `Collections/`, `Backups/`, `Editing/`, `Thumbnails/`; `CatalogError.swift` sits at the target root |
 | `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, `NASReads/` for `NASReader`, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer` and rescans), `Backups/`, `LargePhotos/`, `Shuffle/` and `Thumbnails/` |
 | `Sources/ChidoriPersistence/` | `Catalog/` for `CatalogDatabase.swift` and its `CatalogDatabase+*.swift` aggregate extensions; `ThumbnailCache/` for the disposable cache database |
 | `Sources/ChidoriFileSystem/` | `Backups/`, `Files/`, `Hashing/`, `Resolvers/`, `Thumbnails/` |
@@ -184,7 +185,7 @@ The bounded contexts and aggregates that own the domain invariants. Components f
 | Labeling | `Label`, `Rating`, `Keyword`, `KeywordTree`, `UndoHistory`, labels of items and folders, keyword links of items | M3, Keywords, Ratings |
 | Browsing order | `FolderSortOrder`, `StoredSortOrder`, `Population`, `MediaFilter`, `ShuffleConfiguration`, `ShuffleSeed`, `OrderingSession` | M1/M3 |
 | File operations | `OperationPlan`, `PlannedMove`, `JournalEntry`, journal state machine | v0.3 |
-| Collections | `Collection`, `SmartCollection`, `RuleTree` | v0.2 |
+| Collections | `Collection`, `SmartCollection`, `RuleTree`, `CollectionUses` | v0.2 |
 | Editing | `Edit`, `EditVersion`, `AutomaticFixSwitches`, `AutomaticFixValues`, `PhotoSample` | v0.4 |
 
 Invariants live on the aggregate or domain service that owns them, are enforced in `ChidoriDomain`, and are never left to views, persistence or filesystem adapters. Adapters enforce storage and transport constraints; the pure core rejects states that break a domain invariant. Persistence adds constraints that match the domain rules but never owns a rule the domain does not state.
@@ -209,7 +210,7 @@ Each invariant names its owner and how it is proven. When a value domain is stil
 | D12 | The random order of a population follows from its item IDs, groups, configuration, seed and algorithm version alone, so the same ones give the same order across restarts. Only reshuffling or entering a seed gives a folder another seed; no order is stored per item. | `Shuffle`, `OrderingSession` | Golden orders and generated cases in the shuffle tests; decision [0019](decisions/0019-shuffle-strategies.md), which replaced [0008](decisions/0008-random-order.md). |
 | D13 | Every move or rename is described by one operation plan on one volume and preflights collisions; undo is planning the inverse. | Move/rename planner | Pure planner and property tests; the filesystem adapter rejects cross-volume operations. |
 | D14 | No disk move or rename executes without a journal entry, and journal entries only follow legal state transitions; crash recovery leaves catalog and disk in a consistent, explained state. | Journal state machine / `FileOperations` | State machine plus crash-injection property tests on the fake filesystem (v0.3). |
-| D15 | A smart collection holds a valid rule tree over defined criteria; membership is computed, never edited directly; SQL compilation is deterministic. | Smart-collection rule tree / persistence | Rule validator and golden-file SQL tests (v0.2). |
+| D15 | A smart collection holds a valid rule tree over defined criteria: no empty group, at most 10 levels and 200 rules. It never uses itself, neither directly nor through others, and one that others use can't be deleted. Rules that can't be read are an error and never left out. Membership is computed, never edited directly. | `RuleTree`, `CollectionUses` / catalog | `RuleTree` can't hold an invalid tree; the transaction that saves the rules and a trigger refuse loops; foreign keys; contract tests, and a test with the stored text of every rule (decision [0023](decisions/0023-smart-collections.md)). |
 | D16 | An edit belongs to one media item, is non-destructive, increments its edit version on every change or reset, and reset yields the identity edit; originals never change. | `Edit` / `EditVersion` | Edit value type and version handling; before/after tests (v0.4). |
 | D17 | Duplicates are distinct media items; a content fingerprint is nullable and non-unique, preserved on missing items and cleared when the file of a present item changes size or modification time (to the second). It is saved only if the file had the listed size and time before and after it was read. Rename/move auto-matching happens only for an unambiguous one-to-one fingerprint match; otherwise duplicate-content items stay missing and new paths become new items. Every newly created item, and every one that took over another file, is provisional until it has a fingerprint and was compared across the whole library. Index jobs and folder-open rescans hash only the files that may have replaced a photo with a label or keywords. A photo without a fingerprint gets one in the background right after it got a label or keywords. Scheduled rescans backfill the others, such photos first, and then match in one transaction per move (the missing item takes over the path, keeps its ID, label, keywords and date added, gets the keywords of the provisional item too, and that one is removed). Two different labels are never merged, and then neither are the items. Labels and keywords stay with the content they were given to: an item with any takes over a changed file only if the fingerprint is the same, and otherwise goes missing with them. Only the catalog decides about them, from its own rows and in the transaction that changes them. It changes them only on items that still have the place, size and time that the window shows, and refuses the change for all if one doesn't ([decision 0021](decisions/0021-keywords-in-the-catalog.md)). | `ContentFingerprint` / indexer matcher | Matching, label and keyword tests, one of them with random changes; adoption/restore/rescan/atomic reconciliation contract tests; decisions [0009](decisions/0009-quick-content-hash.md), [0017](decisions/0017-folder-states-and-missing-files.md) and [0021](decisions/0021-keywords-in-the-catalog.md). |
 | D18 | A thumbnail cache entry is immutable and keyed by spec version, format, max pixel size, quality, volume ID, normalized path, file size, mtime and edit version. A miss or corrupt file is regenerated, never served; the cache is disposable and never in the catalog or its backups. | `ThumbnailKey` / `Thumbnails` | Cache-key tests, atomic-write and corruption-recovery tests; decisions [0010](decisions/0010-thumbnail-storage.md)–[0012](decisions/0012-thumbnail-cache-invalidation.md). |
@@ -279,7 +280,11 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Undo history | The changes to labels and keywords of photos that can be taken back until chidori quits. One change to a whole selection is one step. |
 | Left out | Said of a photo that an undo or redo doesn't change, because its file is another one by now, its item is gone, or a match brought it the same or another label or keyword since. |
 | Collection | (v0.2) A saved set of items. |
-| Smart collection | (v0.2) A saved rule tree, validated in the domain and compiled to SQL in persistence. |
+| Smart collection | (v0.2) A saved rule tree with a name. Which items are in it is worked out when it is opened (decision [0023](decisions/0023-smart-collections.md)). |
+| Rule | (v0.2) One condition of a smart collection, such as a keyword or a color label, or a group of rules: all of them, any of them, or not. For each item it is either true or false. |
+| Rule tree | (v0.2) All rules of a smart collection, inside each other. |
+| Use | (v0.2) Said of a smart collection whose rules name another one, as "is in" or "is not in". |
+| Loop | (v0.2) Smart collections of which each uses the next, and the last one the first. chidori refuses it. |
 | Loupe view | Shows one photo large in the center of the window, in place of the grid. The folder tree and the filmstrip stay. |
 | Right panel | Beside the photos on the right, in the grid and in Loupe view. Its sections are about the selection, or in Loupe view about the photo shown. Keywording is the first one, the Keyword List the second. |
 | Keyword List | All keywords as a tree in the right panel, each with a mark that says whether all, some or none of the photos have it. Implied keywords don't count. |
