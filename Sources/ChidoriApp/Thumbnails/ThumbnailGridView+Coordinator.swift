@@ -147,9 +147,11 @@ extension ThumbnailGridView {
                     keep(anchors)
                 }
                 // Scrolling to the active item is only right after the user did
-                // something: a refresh must not undo their scrolling.
+                // something: a refresh must not undo their scrolling. In Loupe view, the
+                // place to keep in the filmstrip is the photo that is shown there.
+                let showsActiveItem = !keepsPlace || isHorizontal && model.loupe != nil
                 if !hasPendingRestore, selectedIndexPath != nil,
-                   folderChanged || activeItemChanged && !keepsPlace || hasNewOrder {
+                   folderChanged || activeItemChanged && showsActiveItem || hasNewOrder {
                     // After `reloadData` the layout knows no items until it is used.
                     collectionView.layoutSubtreeIfNeeded()
                     revealSelection(in: collectionView)
