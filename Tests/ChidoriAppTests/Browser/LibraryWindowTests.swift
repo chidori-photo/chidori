@@ -65,8 +65,8 @@ extension WindowTests {
             defer { app.close() }
             try await app.showPhotos(200)
             #expect(try app.showsWholeCell(ofItem: 0), "opens with the first photo in \(size)")
-            // The grid itself goes on under both toolbars.
-            #expect(try app.gridFrame().maxY == app.window.frame.height)
+            // The grid itself ends at the window's toolbar and goes on under its own.
+            #expect(try app.gridFrame().maxY == app.window.contentLayoutRect.maxY)
             #expect(try app.gridFrame().minY < app.uncoveredGridFrame().minY)
 
             try await app.scrollGrid(toEnd: true)
