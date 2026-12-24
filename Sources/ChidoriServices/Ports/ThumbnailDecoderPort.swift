@@ -6,6 +6,6 @@ public protocol ThumbnailDecoder: Sendable {
     /// The result is never larger than a thumbnail can be, whatever the file says.
     ///
     /// This uses a processor core for about a millisecond, so never call it on the main
-    /// thread. It throws if the file is damaged.
+    /// thread. It throws if the file is damaged, or `noMemory`.
     func decodeThumbnail(_ jpeg: Data) throws(LargePhotoError) -> LargePhoto
 }

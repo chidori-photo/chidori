@@ -204,7 +204,7 @@ public struct ImageIOLargePhotoLoader: LargePhotoLoader, Sendable {
         ) else {
             // Does nothing for nil.
             free(memory)
-            throw .damaged
+            throw .noMemory
         }
         context.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
         // Also takes over the memory if there is no photo in the end.

@@ -43,8 +43,8 @@ enum LoupeText {
     /// Whether the same file could load the next time.
     static func canTryAgain(after error: LargePhotoError) -> Bool {
         switch error {
-        case .disconnected, .tooSlow, .unreadable: true
-        case .missing, .damaged, .unsupported, .tooLarge, .noMemory, .showThumbnail: false
+        case .disconnected, .tooSlow, .unreadable, .noMemory: true
+        case .missing, .damaged, .unsupported, .tooLarge, .showThumbnail: false
         }
     }
 }

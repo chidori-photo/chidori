@@ -98,7 +98,7 @@ extension AppModel {
                     return
                 }
                 guard let thumbnail = DecodedThumbnail(photo) else {
-                    throw LargePhotoError.damaged
+                    throw LargePhotoError.noMemory
                 }
                 self.storeLoadedThumbnail(thumbnail, for: itemID)
                 self.finishThumbnailRequest(itemID: itemID)

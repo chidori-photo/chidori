@@ -49,7 +49,8 @@ public actor ThumbnailDecoding {
     /// Decodes a thumbnail that `service` just returned for `request`.
     ///
     /// If a file from the cache is damaged, it is made again, but only once: another damaged
-    /// one would only cost more reads from the NAS. No damaged file stays in the cache.
+    /// one would only cost more reads from the NAS. No damaged file stays in the cache. A
+    /// file that couldn't be decoded for lack of memory isn't damaged, so it does stay.
     ///
     /// - Throws: `LargePhotoError` if there is no good thumbnail, `CancellationError` if the
     ///   calling task was canceled before its turn came, or what `service` throws.
@@ -61,7 +62,7 @@ public actor ThumbnailDecoding {
     ) async throws -> LargePhoto {
         do {
             return try await decode(result.data, priority)
-        } catch let error as LargePhotoError {
+        } catch let error as LargePhotoError where error != .noMemory {
             await service.discardDamagedThumbnail(result)
             guard result.cacheHit else {
                 throw error
@@ -70,7 +71,7 @@ public actor ThumbnailDecoding {
         let new = try await service.requestThumbnail(for: request, priority: priority.value)
         do {
             return try await decode(new.data, priority)
-        } catch let error as LargePhotoError {
+        } catch let error as LargePhotoError where error != .noMemory {
             await service.discardDamagedThumbnail(new)
             throw error
         }
