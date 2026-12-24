@@ -110,7 +110,10 @@ struct AppEnvironment: Sendable {
     var getFolderContentsPage: GetFolderContentsPage
     var getMediaItems: GetMediaItems
     let setFolderColorLabel: SetFolderColorLabel
-    var setMediaItemColorLabels: SetMediaItemColorLabels
+    /// Every change to the labels and keywords of photos goes through this one, which
+    /// lasts as long as the app (`AppModel.changePhotos`).
+    var undoableChanges: UndoableChanges
+    /// For reading. `undoableChanges` changes them.
     var photoKeywords: PhotoKeywords
     /// This and the other `var`s can be replaced in a copy, for tests.
     var shuffle: ShuffleServices
@@ -260,7 +263,7 @@ struct AppEnvironment: Sendable {
             getFolderContentsPage: GetFolderContentsPage(store: database, pageSize: folderPageSize),
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
-            setMediaItemColorLabels: SetMediaItemColorLabels(store: database, writer: database),
+            undoableChanges: UndoableChanges(store: database, keywords: database, writer: database),
             photoKeywords: PhotoKeywords(catalog: database, writer: database),
             shuffle: ShuffleServices(catalog: database, writer: database),
             resolveMediaItemAction: ResolveMediaItemAction(
