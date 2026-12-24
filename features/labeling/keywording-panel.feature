@@ -1,7 +1,7 @@
 Feature: The Keywording panel
-  A panel on the right shows the keywords of what I selected, and I add some there, as
-  in Lightroom Classic. In the grid it is about the whole selection, in Loupe view only
-  about the photo I see.
+  A panel on the right shows the keywords of what I selected, and I add and remove
+  them there, as in Lightroom Classic. In the grid it is about the whole selection, in
+  Loupe view only about the photo I see.
 
   Rule: The panel shows the keywords of the selection
 
@@ -194,6 +194,52 @@ Feature: The Keywording panel
       Then those that got it lose it, those that had it before keep it, and the panel shows that
       But if I press Command-Z right after a keyword that is refused or that I am asked about
       Then the change before it stays
+
+  Rule: I remove keywords from the selection
+
+    @ui
+    Scenario: Removing a keyword from the selection
+      Given three selected photos, two of them with Family
+      When I press the minus button of Family
+      Then none of them has Family, and VoiceOver says from how many it was removed
+      And the keyword itself still exists
+
+    @ui
+    Scenario: Giving a keyword to those that lack it
+      Given three selected photos, one of them with Rome
+      When I press the plus button of Rome
+      Then all three have Rome
+      And the button is gone, because no photo lacks it
+
+    @ui
+    Scenario: Removing a keyword without the mouse
+      Given the empty field for adding keywords has the keyboard
+      When I go to a keyword of the selection with the arrow keys and press Delete
+      Then the photos no longer have it
+      And pressing Delete again removes nothing until I choose another one
+      And if other photos are selected meanwhile, Delete removes nothing either
+      But if I press Return instead, all of the photos have it
+
+    @ui
+    Scenario: Removing from many photos
+      Given I selected 100 photos or more, or some that I never scrolled to
+      When I remove a keyword
+      Then I am asked first, with the number of photos
+
+    @ui
+    Scenario: Removing from a photo that isn't the one I selected
+      Given one of the selected photos was replaced by another photo since
+      When I remove a keyword
+      Then every photo keeps its keywords, and I read which one wasn't removed and why
+
+    @ui
+    Scenario: Removing the keyword that I filter by
+      Given I filter by photos with Rome, and one of them is selected
+      When I remove Rome from it
+      Then the photo disappears, and the next one is selected
+      And pressing the key again before that removes nothing, and I read why
+      When I undo it
+      Then the photo is there again
 
   Rule: A keyword only goes to the photos that I selected, as they were then
 

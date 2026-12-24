@@ -297,7 +297,7 @@ final class HostedApp {
     }
 
     enum Key {
-        case left, right, down, up, escape, returnKey, space
+        case left, right, down, up, escape, returnKey, space, delete
 
         var code: UInt16 {
             switch self {
@@ -308,6 +308,7 @@ final class HostedApp {
             case .escape: 53
             case .returnKey: 36
             case .space: 49
+            case .delete: 51
             }
         }
 
@@ -320,6 +321,7 @@ final class HostedApp {
             case .escape: 0x1b
             case .returnKey: 0x0d
             case .space: 0x20
+            case .delete: 0x7f
             }
             return UnicodeScalar(scalar).map { String(Character($0)) } ?? ""
         }

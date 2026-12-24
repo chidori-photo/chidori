@@ -50,6 +50,16 @@ final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
     }
 }
 
+extension KeywordActionError {
+    static func notAdded(_ texts: [String], _ reason: Self) -> Self {
+        .notChanged(added: texts, removed: [], reason)
+    }
+
+    static func notRemoved(_ names: [String], _ reason: Self) -> Self {
+        .notChanged(added: [], removed: names, reason)
+    }
+}
+
 @MainActor
 func makeKeywordModel() throws -> (AppModel, KeywordCatalogProbe) {
     let model = PreviewFixtures.makeModel()

@@ -67,12 +67,86 @@ func filterByRome(_ positions: [Int], in browser: ShuffledBrowser) async throws 
     model.pickKeyword(question.options[0], for: question.id)
     #expect(model.keywordQuestions?.current?.id == question.id, "I can pick it again")
     let confirmed = KeywordsToConfirm(
-        choices: [question.options[0].choice], names: ["Food"], photos: model.photosToKeyword,
+        edit: .add([question.options[0].choice]), names: ["Food"], photos: model.photosToKeyword,
         text: KeywordEntry.Typed(text: "Food"))
     model.confirmKeywords(confirmed)
     #expect(model.keywordError == .notAdded(["Food"], .stillChanging))
     gate.open()
     await other.value
+}
+
+/// The next photo becomes the active one, but I don't see that before the filter has
+/// answered.
+@MainActor
+@Test(arguments: ["button", "Delete key"])
+func aPhotoThatLosesTheKeywordOfTheFilterMakesRoomForTheNextOne(with: String) async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let (rome, photos) = try await filterByRome([3, 6, 9], in: browser)
+    func remove() async throws {
+        if with == "button" {
+            model.changeSelectedKeyword(.remove(rome))
+        } else {
+            // What Delete does once the arrow keys chose Rome.
+            await model.readKeywords(of: model.itemsForKeywords)
+            model.keywordEntry.highlightedKeyword = (rome, model.itemsForKeywords)
+            _ = model.removeHighlightedKeyword()
+        }
+    }
+    let probe = try #require(model.probeFilter())
+    let gate = AppTestGate()
+    defer { gate.open() }
+    probe.holdNextSearch(with: gate)
+    try await remove()
+    await waitUntil { probe.searches.count == 1 }
+    #expect(browser.shown == photos)
+    // Once more, too fast.
+    try await remove()
+    #expect(model.runningChangeCount == 1, "it isn't even queued")
+    // The panel has read by now that Rome is gone, so Delete has nothing to remove.
+    #expect(model.keywordError == (with == "button" ? .stillChanging : nil))
+    let last = model.newestChange
+    gate.open()
+    await last?.value
+    #expect(browser.shown == Array(photos.dropFirst()))
+    #expect(model.selection == MediaSelection(photos[1]))
+    #expect(try photos.map { try model.savedKeywords(ofItem: $0) } == [[], ["Rome"], ["Rome"]])
+
+    await model.takeBack(.undo).value
+    #expect(browser.shown == photos)
+    try #require(try photos.map { try model.savedKeywords(ofItem: $0) } == [["Rome"], ["Rome"], ["Rome"]])
+    // Then it is for the photo that I see.
+    model.selectItem(photos[1])
+    try await remove()
+    await model.newestChange?.value
+    #expect(browser.shown == [photos[0], photos[2]])
+    #expect(model.selection == MediaSelection(photos[2]))
+    #expect(model.keywordError == nil, "the next change ends the message")
+}
+
+/// Delete does nothing then, and I can press it again.
+@MainActor
+@Test func withAFilterTheChosenKeywordStaysChosenUntilItsAnswer() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let (_, photos) = try await filterByRome([3, 6], in: browser)
+    await model.addKeywords("Boats")
+    await model.readKeywords(of: model.itemsForKeywords)
+    try #require(model.moveInKeywordOptions(forward: true))
+    try #require(model.highlightedKeyword?.path == "Boats")
+    let gate = AppTestGate()
+    defer { gate.open() }
+    let running = model.afterEarlierChanges { _ in await Task.detached { gate.blockUntilOpen() }.value }
+    #expect(!model.removeHighlightedKeyword())
+    #expect(model.keywordError == .stillChanging)
+    gate.open()
+    await running.value
+    #expect(try model.savedKeywords(ofItem: photos[0]) == ["Boats", "Rome"])
+    #expect(model.removeHighlightedKeyword())
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(ofItem: photos[0]) == ["Rome"])
 }
 
 /// After a refusal, the folder is read again, and the photos in view are looked for again.
