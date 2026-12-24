@@ -195,7 +195,7 @@ extension CatalogDatabase {
                 )
                 if let present = sameName.first(where: { !$0.isMissing }), present != owner {
                     if present.isAnnotated {
-                        try markMediaItemMissing(db, id: present.itemID)
+                        try markMediaItemsMissing(db, ids: [present.itemID])
                     } else {
                         try db.execute(sql: "DELETE FROM media_items WHERE id = ?", arguments: [present.itemID])
                     }

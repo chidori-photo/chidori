@@ -126,23 +126,28 @@ private final class RandomLibrary: @unchecked Sendable {
     /// Files that are still being copied, and what they will be.
     private var copying: [String: File] = [:]
 
+    /// Whether the test expects something else than at the last look. Setting any of the
+    /// properties below that says what it expects sets this too, so none can be forgotten.
+    private var expectsChange = true
+    /// How many rows had been written to the catalog at the last look.
+    private var writesSeen = 0
     /// The items at the last look.
-    private var known: [Int64: MediaItem] = [:]
+    private var known: [Int64: MediaItem] = [:] { didSet { expectsChange = true } }
     /// The IDs of each item's keywords at the last look.
-    private var knownKeywords: [Int64: Set<Int64>] = [:]
+    private var knownKeywords: [Int64: Set<Int64>] = [:] { didSet { expectsChange = true } }
     /// The keywords that there must be, by ID, and the newest ID.
-    private var keywords: [Int64: Keyword] = [:]
+    private var keywords: [Int64: Keyword] = [:] { didSet { expectsChange = true } }
     private var newestKeywordID: Int64 = 0
     /// The items as the window shows them, which may be out of date.
     private var window: [Int64: MediaItem] = [:]
     /// What the user wants, and how many items may have it: one for each time the
     /// user set it, fewer once two items turned out to be the same photo.
-    private var wishes: [Wish: Int] = [:]
+    private var wishes: [Wish: Int] = [:] { didSet { expectsChange = true } }
 
     /// What the app remembers for undo, and what it has to remember. All steps are kept,
     /// because the limit has a test of its own.
     private var history = UndoHistory(maxSteps: .max, maxPhotos: .max)
-    private var events: [Int64: [Event]] = [:]
+    private var events: [Int64: [Event]] = [:] { didSet { expectsChange = true } }
     private var stepCount = 0
     private var undoSteps: [Step] = []
     private var redoSteps: [Step] = []
@@ -963,15 +968,19 @@ private final class RandomLibrary: @unchecked Sendable {
 
     // MARK: - Comparing
 
-    /// Compares the catalog with what the user wants.
+    /// Compares the catalog with what the user wants, unless both are as they were at the
+    /// last look: that finds nothing new, and is so in two of three calls. SQLite counts
+    /// every row that is written, in all tables and also in writes that are taken back.
     private func look() {
         lock.withLock {
             guard problem == nil else { return }
             do {
+                let writes = try library.catalog.database.dbQueue.unsafeRead { $0.totalChangesCount }
+                guard expectsChange || writes != writesSeen else { return }
                 let before = known
                 let keywordsBefore = knownKeywords
                 // The photo in Other is only there for connection checks.
-                known = Dictionary(uniqueKeysWithValues: try library.allItems()
+                known = Dictionary(uniqueKeysWithValues: try readItems()
                     .filter { !place($0).hasPrefix("library/other/") }.map { ($0.id, $0) })
                 try readKeywords()
                 followMatches(from: before)
@@ -1024,6 +1033,8 @@ private final class RandomLibrary: @unchecked Sendable {
                     problem = "photo \(wish.content) lost \(wish.mark)"
                 }
                 wishes = found
+                writesSeen = writes
+                expectsChange = false
             } catch {
                 problem = "\(error)"
             }
@@ -1044,6 +1055,15 @@ private final class RandomLibrary: @unchecked Sendable {
                 return
             }
             events[item.id, default: []].append(Event(kind: .match(marks)))
+        }
+    }
+
+    /// Reads all items at once. Reading them folder by folder took most of the test's time.
+    private func readItems() throws -> [MediaItem] {
+        try library.catalog.database.read { db in
+            var folders = Dictionary(uniqueKeysWithValues: try CatalogDatabase.fetchFolders(db).map { ($0.id, $0) })
+            return try Row.fetchAll(db, sql: "SELECT \(CatalogDatabase.mediaItemColumns) FROM media_items")
+                .map { try CatalogDatabase.decodeMediaItem($0, db, folders: &folders) }
         }
     }
 

@@ -55,8 +55,6 @@ public struct IndexCoverage: Equatable, Sendable {
         guard !overflow1, !overflow2, !overflow3 else {
             throw CatalogError.invalidIndexCoverage
         }
-        // Not compared with the counts above: those are read a moment earlier,
-        // and a running job may index a folder in between.
         var chosenTotal = 0
         for count in chosenFolderCounts.values {
             let (sum, overflow) = chosenTotal.addingReportingOverflow(count)
@@ -80,8 +78,32 @@ public struct IndexCoverage: Equatable, Sendable {
         chosenFolderCount = chosenTotal
         chosenIndexedFolderCount = chosenFolderCounts[.indexed] ?? 0
         let failedCount = failedFolders.count { $0.isChosen && $0.indexState == .stale }
-        // Never below 0, although the two are read one after the other.
         chosenStaleFolderCount = max(0, (chosenFolderCounts[.stale] ?? 0) - failedCount)
+    }
+
+    /// The same with the counts as a catalog groups them, where a state without
+    /// folders is left out.
+    public init(
+        rootID: Int64,
+        folderCounts: [IndexState: Int],
+        activeJob: IndexJob?,
+        failedFolders: [Folder],
+        nameConflicts: [NameConflict],
+        hasMissingFolders: Bool,
+        chosenFolderCounts: [IndexState: Int]
+    ) throws {
+        try self.init(
+            rootID: rootID,
+            indexedFolderCount: folderCounts[.indexed] ?? 0,
+            indexingFolderCount: folderCounts[.indexing] ?? 0,
+            staleFolderCount: folderCounts[.stale] ?? 0,
+            notIndexedFolderCount: folderCounts[.notIndexed] ?? 0,
+            activeJob: activeJob,
+            failedFolders: failedFolders,
+            nameConflicts: nameConflicts,
+            hasMissingFolders: hasMissingFolders,
+            chosenFolderCounts: chosenFolderCounts
+        )
     }
 
     /// Total known folders across all index states.
