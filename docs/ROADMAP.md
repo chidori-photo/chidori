@@ -83,7 +83,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 
 ## v0.2: Find and organize
 **Goal:** find and group what you've labeled.
-- Collections and smart collections ([decision 0023](decisions/0023-smart-collections.md)). The catalog can save smart collections; finding their photos and the window are missing.
+- Collections and smart collections ([decision 0023](decisions/0023-smart-collections.md)). The catalog can save smart collections and find their photos; the window is missing.
 - Filter bar (label, rating, keyword, capture date, text) for the whole library, reusing the smart-collection compiler.
 - Text search with FTS5.
 - Move keywords by dragging, and merge two of them.

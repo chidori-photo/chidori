@@ -58,3 +58,13 @@ import ChidoriDomain
     }
     #expect((300...1_700).contains(loops))
 }
+
+@Test func collectionsComeAfterThoseTheyUse() {
+    let uses = CollectionUses([1: [5, 2], 2: [3, 4], 4: [3], 6: [1], 7: [8], 8: [7]])
+    #expect(uses.needed(for: 1) == [1, 2, 3, 4, 5])
+    #expect(uses.order(of: uses.needed(for: 1)) == [3, 5, 4, 2, 1])
+    #expect(uses.order(of: uses.needed(for: 3)) == [3])
+    // A loop ends the search, and has no order.
+    #expect(uses.needed(for: 7) == [7, 8])
+    #expect(uses.order(of: [7, 8]) == nil)
+}

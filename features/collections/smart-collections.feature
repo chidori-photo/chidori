@@ -78,3 +78,45 @@ Feature: Smart collections
       When I delete Rome
       Then the keyword is deleted, and the rule still names it
       And undoing the deletion makes the smart collection work as before
+
+  Rule: A smart collection has the photos that its rules describe
+
+    @services
+    Scenario: Each rule and its opposite
+      Given photos, videos and other files with and without labels, keywords and capture dates
+      When I open a smart collection with one rule, and one with "not" around the same rule
+      Then every item is in exactly one of them
+      And photos whose file is missing are in them like all others
+
+    @services
+    Scenario: A smart collection that leaves out another one
+      Given "Italy" has photos with the keyword Italy that aren't in "Already printed"
+      When a photo of Italy comes into "Already printed"
+      Then it is no longer in "Italy"
+
+    @services @persistence
+    Scenario: Something that a rule names is gone
+      Given a smart collection for photos without the keyword Rome
+      When I delete Rome and open the smart collection
+      Then I read that its rules name a deleted keyword, and see no wrong photos
+      And the same if I open another one that uses it
+
+    @persistence
+    Scenario: The order of my rules
+      Given a smart collection with a slow rule before a fast one
+      When I open it
+      Then the fast rule is tested first
+      And my rules stay in the order in which I put them
+
+    @persistence
+    Scenario: Many smart collections use the same one
+      Given many smart collections that use each other in several ways, without a loop
+      When I open the last one
+      Then each of them is worked out only once
+
+    @persistence
+    Scenario: Too many smart collections in a row
+      Given 12 smart collections, each using the one before twice
+      When I open the last one
+      Then I read that it uses too many others, and don't wait for minutes
+      And all of them stay saved

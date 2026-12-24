@@ -1,5 +1,6 @@
 import ChidoriDomain
 import ChidoriServices
+@testable import ChidoriPersistence
 
 extension FakeCatalog: SmartCollectionCatalog {
     func smartCollections() throws -> [CollectionReference] {
@@ -40,6 +41,91 @@ extension FakeCatalog: SmartCollectionCatalog {
             throw CatalogError.smartCollectionInUse(by: users.map(\.reference).sorted { $0.id < $1.id })
         }
         storedSmartCollections[id] = nil
+    }
+
+    func itemIDs(inSmartCollection id: Int64) async throws -> [Int64] {
+        let collection = try smartCollection(id: id)
+        let uses = CollectionUses(storedSmartCollections.mapValues(\.rules.usedCollectionIDs))
+        let needed = uses.needed(for: id)
+        // Used ones first, as the real catalog reports what is gone.
+        let ordered = try (uses.order(of: needed) ?? []).map { try smartCollection(id: $0) }
+        guard needed.count <= CatalogDatabase.maxNeededCollections,
+              ordered.reduce(0, { $0 + $1.rules.ruleCount }) <= CatalogDatabase.maxNeededRules
+        else { throw CatalogError.smartCollectionTooLarge(collection.reference) }
+        for used in ordered {
+            let deleted = used.rules.targets.filter { target in
+                switch target {
+                case .keyword(let id): storedKeywords[id] == nil
+                case .folder(let id): storedFolders[id] == nil
+                case .collection: false
+                }
+            }
+            guard deleted.isEmpty else { throw CatalogError.deletedTargets(deleted, of: used.reference) }
+        }
+        guard layerCount(of: ordered) <= CatalogDatabase.maxLayers else {
+            throw CatalogError.smartCollectionTooLarge(collection.reference)
+        }
+        return storedMediaItems.values.filter { holds(collection.rules.root, for: $0) }.map(\.id)
+    }
+
+    /// How many shared collections are in a row, each used by the next one: directly, or
+    /// through others that are used only once. The real catalog also makes a layer where
+    /// rules are too deep inside each other for SQLite. That takes dozens of collections in
+    /// a row, and is left out here.
+    ///
+    /// - Parameter ordered: Each one after those that it uses.
+    private func layerCount(of ordered: [SmartCollection]) -> Int {
+        let uses = ordered.map { ($0.id, namedCollections($0.rules.root)) }
+        let useCounts = Dictionary(uses.flatMap(\.1).map { ($0, 1) }, uniquingKeysWith: +)
+        var layers: [Int64: Int] = [:]
+        for (id, used) in uses {
+            layers[id] = (used.compactMap { layers[$0] }.max() ?? 0) + (useCounts[id, default: 0] > 1 ? 1 : 0)
+        }
+        return layers.values.max() ?? 0
+    }
+
+    /// The collections that a rule names, each as often as it does.
+    private func namedCollections(_ rule: CollectionRule) -> [Int64] {
+        switch rule {
+        case .all(let rules), .any(let rules): rules.flatMap(namedCollections)
+        case .not(let rule): namedCollections(rule)
+        case .collection(let id): [id]
+        case .label, .keyword, .noKeyword, .captured, .kind, .folder: []
+        }
+    }
+
+    /// Slow and simple: asks every rule about one item, as decision 0023 describes them.
+    private func holds(_ rule: CollectionRule, for item: MediaItem) -> Bool {
+        let keywordIDs = itemKeywords[item.id] ?? []
+        switch rule {
+        case .all(let rules): return !rules.contains { !holds($0, for: item) }
+        case .any(let rules): return rules.contains { holds($0, for: item) }
+        case .not(let rule): return !holds(rule, for: item)
+        case .label(let label): return item.colorLabel == label
+        case .noKeyword: return keywordIDs.isEmpty
+        case .keyword(let id, includesNested: false): return keywordIDs.contains(id)
+        case .keyword(let id, includesNested: true):
+            return keywordIDs.contains { isInside($0, id) { storedKeywords[$0]?.parentID } }
+        case .captured(let range):
+            guard let date = item.captureDate else { return false }
+            return date >= range.from ?? .min && (range.before.map { date < $0 } ?? true)
+        case .kind(let kind): return item.kind == kind
+        case .folder(let id, includesSubfolders: false): return item.folderID == id
+        case .folder(let id, includesSubfolders: true):
+            return isInside(item.folderID, id) { storedFolders[$0]?.parentID }
+        case .collection(let id):
+            return storedSmartCollections[id].map { holds($0.rules.root, for: item) } ?? false
+        }
+    }
+
+    /// Whether `id` is `other` or somewhere inside it.
+    private func isInside(_ id: Int64, _ other: Int64, parent: (Int64) -> Int64?) -> Bool {
+        var next: Int64? = id
+        while let id = next {
+            if id == other { return true }
+            next = parent(id)
+        }
+        return false
     }
 
     private func requireTargets(of rules: RuleTree) throws {

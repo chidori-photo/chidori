@@ -6,7 +6,7 @@
 
 ## Context
 
-A smart collection is a saved set of rules, such as "Italy, but not in Already printed". The maintainer built smart albums for LightCraft. Its lessons carry over, but not its code: it tests each photo in memory, and chidori asks SQLite.
+A smart collection is a saved set of rules, such as "Italy, but not in Already printed". The maintainer built smart albums for LightCraft. Its lessons carry over, but not its code: it tests each photo in memory, and chidori asks SQLite. [Section 6](#6-finding-the-items) and [the notes for the editor](#for-the-editor) say what comes from there.
 
 ## Decision
 
@@ -74,9 +74,41 @@ Not part of this. It fits the history in memory ([decision 0021](0021-keywords-i
 - **For a deleted collection:** its ID, name and rules. It comes back with its ID.
 - **For a new keyword:** undoing it deletes the keyword if no photo has it. A rule can name it by then, and redo brings it back with its ID, as in section 4.
 
+### 6. Finding the items
+
+**One query for the collection and all that it uses** (`SmartCollectionQuery`). SQLite goes through all items by ID and tests each one. What the user chose becomes arguments and is never put into the SQL.
+
+- **The cheapest rules are tested first,** whatever order the user put them in: columns of the item, then folders, then keywords. SQLite stops at the first rule that decides. The saved rules keep the user's order. This comes from LightCraft ([#2423](https://github.com/storytold/lightcraft/pull/2423)), which needed an exception for loops. Here there are none, and every rule is true or false, so the order can't change the result.
+- **The keywords of an "any of" group are looked up together.** One search for each would take that many times as long, and people often choose many keywords.
+- **A collection that is used once is put in its place,** as if its rules were written there. So it takes part in the order too, and is skipped for items that a cheaper rule has already decided.
+- **One that is used more often is worked out once for each item** and passed on as a column (LightCraft [#2422](https://github.com/storytold/lightcraft/pull/2422)). Putting it in each place would double the work with every level. If it uses another shared one, it needs a layer of its own in the query. Each layer passes on only the columns that are read after it.
+- **Items are read by ID, not through an index.** The index for shuffling is smaller and has every column that the rules need, but it is in the order of the folders. In a first try with Python, looking up keywords in that order took several times as long.
+- **Missing items are included,** as with the filter ([decision 0021](0021-keywords-in-the-catalog.md#9-filtering-the-open-view)).
+- **A deleted keyword or folder is an error** that names the collection and what is gone, also if another collection uses it.
+- **At most 100 collections and 1,000 rules in one query.** More is an error of its own. A loop, which only a damaged catalog can have, is one too.
+- **At most 10 layers of shared collections,** with the same error as for too many. The time grows faster than their number: in a review with 200,000 narrow rows, 10 layers took up to 0.3 seconds and 100 up to 20. The number 10 is a first guess, and the benchmark confirms or changes it. It is checked when the photos are searched for, not when rules are saved: new rules of one collection can add a layer to all that use it, so saving would have to look at each of those.
+- **Canceling interrupts SQLite,** as with the filter.
+
+**The time isn't measured yet.** `just bench-smart-collections` does it, and [smart-collections.md](../benchmarks/smart-collections.md) will have the results. The migration adds no index for this. If something takes longer than 2 seconds, a later migration can add one.
+
+**Tested** with random rules in 250 random catalogs: the real one must find what a simple evaluation finds that asks every rule about every item. Loops, deleted keywords and collections in use are among them.
+
+**Counts beside each collection** aren't part of this. Counting all of them again after every change would add up. LightCraft asks only the photos that changed ([#1662](https://github.com/storytold/lightcraft/pull/1662)), which is worth trying first.
+
+## For the editor
+
+Nothing of this is built. The stored form already allows it.
+
+- **Rules and groups can be moved by dragging and with the arrow keys,** as the maintainer built for LightCraft ([#2424](https://github.com/storytold/lightcraft/pull/2424), [#2828](https://github.com/storytold/lightcraft/pull/2828)). Rules are saved in the order shown, so a move is only a change to the tree, saved with the others by OK.
+- **The move itself belongs in the domain,** as a function from one tree to another with tests of its own. A group can't go into itself or deeper than allowed. A group that a move empties goes away, because `RuleTree` refuses empty ones.
+- **Each row needs a handle that VoiceOver can name and the keyboard can reach,** and the focus stays on the moved row.
+- **Only collections that wouldn't make a loop are offered** (`CollectionUses.loop`).
+
 ## Rejected
 
 - **A table with one row for each rule.** Every read would have to put the tree together again, and SQLite would have to be told about each new kind of rule.
+- **One list of items for each used collection,** as [#300](https://github.com/chidori-photo/chidori/issues/300) proposed. SQLite copies such a list's SQL for each use, and gave up with "too many CTEs" at 20 collections that each use the one before twice.
+- **Storing which items are in a collection.** Every change to a photo, keyword or folder would have to update it.
 - **Dropping rules about a deleted keyword.** "Rome and red" would become "red".
 - **Making the triggers the only check.** SQLite's error can't name the collections.
 
