@@ -112,11 +112,12 @@ func aTypedNameFindsTheKeywordWhereverItIs(kind: CatalogKind) throws {
     // One name that is new and two to pick, all at once.
     let before = try test.state()
     let choices = [try #require(try test.keywords.all().keywords.first { $0 != new && $0.name == new.name }).id, new.id]
-    let matches = try test.keywords.matches(typed: "Family, food > Pizza, FOOD")
+    let read = try test.keywords.all().read(KeywordPath.list(in: "Family, food > Pizza, FOOD"))
     let several = choices.map(KeywordChoice.existing)
     let family = KeywordChoice.new(KeywordPath(try KeywordName("Family")), inside: nil)
     let pizza = [try KeywordName("Pizza")]
-    #expect(matches == [.one(family), .several(several, rest: pizza), .several(several, rest: [])])
+    #expect(read.parts == [family, nil, nil])
+    #expect(read.questions.map(\.answers) == Array(repeating: several.map(KeywordAnswer.use), count: 2))
     #expect(try test.state() == before)
     let change = try test.keywords.add([family, several[0].followed(by: pizza), several[1]], to: test.items(4))
     #expect(change.newKeywords.map(\.name.text) == ["Family", "Pizza"])

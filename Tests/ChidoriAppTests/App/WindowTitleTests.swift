@@ -283,8 +283,7 @@ extension WindowTests {
         let model = PreviewFixtures.makeIndexingModel()
         for showsPanel in [false, true] {
             model.showsRightPanel = showsPanel
-            let size = showsPanel ? NSSize(width: RightPanel.smallestWindowWidth, height: 500) : HostedApp.smallest
-            let app = await HostedApp(model, size: size)
+            let app = await HostedApp(model)
             defer { app.close() }
             for sidebar in [260.0, 0] {
                 if sidebar == 0 {

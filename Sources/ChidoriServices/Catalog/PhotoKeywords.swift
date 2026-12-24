@@ -25,16 +25,6 @@ public struct PhotoKeywords: Sendable {
         try catalog.keywordCounts(ofItems: itemIDs)
     }
 
-    /// What the user typed, such as `Italy > Rome, Family`: one match for each part, in
-    /// the same order. So the panel can ask about all names that exist in several
-    /// places at once, and then add the choices.
-    ///
-    /// Throws a `KeywordTextError` if any part of the text isn't valid.
-    public func matches(typed: String) throws -> [KeywordTree.Match] {
-        let paths = try KeywordPath.list(in: typed)
-        return try catalog.keywordTree().matches(paths)
-    }
-
     /// Gives the photos keywords: all of them to all photos, or nothing at all. Before that,
     /// it moves keywords that exist to where the user wants them. They keep their photos.
     ///
@@ -59,7 +49,7 @@ public struct PhotoKeywords: Sendable {
         try writer.renameKeyword(keywordID, to: KeywordName(typed))
     }
 
-    /// What `delete` would delete, for asking the user first.
+    /// What `delete` would delete, and what a move takes along, for asking the user first.
     public func deletionSize(of keywordID: Int64) throws -> KeywordDeletionSize {
         try catalog.keywordDeletionSize(of: keywordID)
     }

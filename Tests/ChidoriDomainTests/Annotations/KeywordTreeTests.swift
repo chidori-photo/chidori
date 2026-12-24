@@ -20,7 +20,7 @@ private func path(_ typed: String) throws -> KeywordPath {
     try #require(try KeywordPath.list(in: typed).first)
 }
 
-private func matches(_ typed: String) throws -> [KeywordTree.Match] {
+private func matches(_ typed: String) throws -> [KeywordMatch] {
     try makeTree().matches(KeywordPath.list(in: typed))
 }
 
@@ -52,8 +52,6 @@ func aNameThatExistsInOnePlaceMeansThatKeyword(typed: String, id: Int64) throws 
 @Test func onlyTheMissingPartOfAPathIsNew() throws {
     #expect(try matches("Spain > Madrid") == [.one(.new(path("Spain > Madrid"), inside: nil))])
     #expect(try matches("Rome > Market > Fish") == [.one(.new(path("Market > Fish"), inside: 1))])
-    // Forum exists, but not directly inside Italy.
-    #expect(try matches("Italy > Forum") == [.one(.new(path("Forum"), inside: 2))])
     // An accent makes another name.
     #expect(try matches("Cafe") == [.one(.new(path("Cafe"), inside: nil))])
 }
@@ -87,17 +85,19 @@ func aNameThatExistsInOnePlaceMeansThatKeyword(typed: String, id: Int64) throws 
         .one(.new(path("Pisa"), inside: 2)), .one(.new(path("Pisa > Tower"), inside: 2)),
     ])
     #expect(try matches("France > Rome, Rome > Pantheon") == [
-        .one(.new(path("Rome"), inside: 5)),
-        .several([.existing(1), .new(path("Rome"), inside: 5)], rest: [KeywordName("Pantheon")]),
+        .elsewhere([1], [.move(KeywordMove(1, into: .existing(5))), .create(.new(path("Rome"), inside: 5))]),
+        .waiting,
     ])
 }
 
-/// Nobody knows yet which of the two gets it, but a third one would be wrong.
-@Test func aNameThatAnAmbiguousPartCreatesHasToBePickedToo() throws {
+/// Nobody knows yet which of the two gets it. Once that is picked, there is nothing left to ask.
+@Test func aNameThatAnAmbiguousPartCreatesWaitsForThatPart() throws {
     #expect(try matches("Food > Pizza, Pizza") == [
-        .several([.existing(4), .existing(6)], rest: [KeywordName("Pizza")]),
-        .several([.new(path("Pizza"), inside: 4), .new(path("Pizza"), inside: 6)], rest: []),
+        .several([.existing(4), .existing(6)], rest: [KeywordName("Pizza")]), .waiting,
     ])
+    let picked = try makeTree().read(
+        KeywordPath.list(in: "Food > Pizza, Pizza"), answers: [.init(part: 0, name: 0): .use(.existing(6))])
+    #expect(try picked.choices == Array(repeating: .new(path("Pizza"), inside: 6), count: 2))
 }
 
 @Test(arguments: [

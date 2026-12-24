@@ -41,8 +41,9 @@ func waitUntilMainThreadIsIdle() async {
 /// and AppKit really lay out in it.
 @MainActor
 final class HostedApp {
-    /// The smallest size the app's window can get, without its toolbar.
-    static let smallest = NSSize(width: 720, height: 500)
+    /// The smallest size the app's window can get, without its toolbar. The photos have the
+    /// least room in it while the right panel is shown.
+    static let smallest = NSSize(width: 960, height: 500)
 
     /// A window whose rows of photos are as wide as in a window of this size without a
     /// permanent scroll bar. GitHub's Mac always shows scroll bars, and in the same window
@@ -198,6 +199,14 @@ final class HostedApp {
 
     func folderPaneWidth() throws -> CGFloat {
         try #require(try splitView().arrangedSubviews.first).frame.width
+    }
+
+    /// Where the photos' column starts and ends in the window: what the sidebar and the right
+    /// panel leave, with the line before the panel. Not where the grid does, because it gets wider with its toolbar and then
+    /// goes on under both.
+    func photoColumn() throws -> (start: CGFloat, end: CGFloat) {
+        let panel = model.showsRightPanel ? try #require(try panelList().enclosingScrollView).frame.width : 0
+        return (try folderPaneWidth(), try #require(window.contentView).frame.width - panel)
     }
 
     func folderTree() throws -> NSOutlineView {
@@ -435,30 +444,38 @@ final class HostedApp {
 
     /// The controls beside the sidebar as VoiceOver finds them: name and frame on
     /// the screen.
+    ///
+    /// - Parameter group: The name of an element. Only it and what is in it count then.
     func controls(
-        _ roles: Set<String>, in views: [NSView]? = nil,
+        _ roles: Set<String>, in views: [NSView]? = nil, inside group: String? = nil,
         onlyFocused: Bool = false, named name: @MainActor (NSObject) -> String = HostedApp.name
     ) throws -> [String: NSRect] {
         var found: [String: NSRect] = [:]
         // SwiftUI's accessibility elements only answer Objective-C messages, so
         // they are asked by name.
-        func collect(_ element: NSObject) {
+        func collect(_ element: NSObject, isInside: Bool) {
             // The scroll bars of AppKit have parts that don't answer.
             guard element.responds(to: Selector(("accessibilityRole"))),
                   let role = element.value(forKey: "accessibilityRole") as? String,
                   !["AXList", "AXScrollBar", "AXOutline"].contains(role) else {
                 return
             }
-            if roles.contains(role),
+            let isInside = isInside || Self.name(of: element) == group
+            if isInside, roles.contains(role),
                !onlyFocused || element.value(forKey: "accessibilityFocused") as? Bool == true,
                let frame = element.value(forKey: "accessibilityFrame") as? NSRect {
                 found[name(element)] = frame
             }
             let children = element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []
-            children.forEach(collect)
+            children.forEach { collect($0, isInside: isInside) }
         }
-        (try views ?? [#require(window.contentView)] + toolbarViews).forEach(collect)
+        try (views ?? [#require(window.contentView)] + toolbarViews).forEach { collect($0, isInside: group == nil) }
         return found
+    }
+
+    /// The controls of the toolbar below the photos: name and frame in the window.
+    func photoToolbar() throws -> [String: NSRect] {
+        try controls(Self.buttonRoles.union(["AXSlider"]), inside: "Photo toolbar").mapValues(window.convertFromScreen)
     }
 
     private var toolbarViews: [NSView] {
