@@ -34,8 +34,13 @@ extension AppModel {
             return
         }
         loupe = nil
-        // The grid is a new view now, which knows nothing about the old one.
-        if let anchor = browserScrollAnchors[.grid] {
+        // The grid is a new view now, which knows nothing about the old one. If the old one
+        // never scrolled, it noted no place and showed the start.
+        let start = openContents?.snapshot.itemIDs.first.map {
+            BrowserScrollAnchor(
+                itemID: $0, itemCanonicalKey: nil, offsetX: 0, offsetY: ThumbnailGridMetrics.gridInset)
+        }
+        if let anchor = browserScrollAnchors[.grid] ?? start {
             scrollRestoreToken += 1
             gridScrollRestore = BrowserScrollRestore(
                 anchor: anchor, token: scrollRestoreToken, showsActiveItem: true

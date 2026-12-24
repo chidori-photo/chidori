@@ -115,8 +115,9 @@ struct FolderContentsView: View {
             LoupeView(model: model, contents: contents)
         } else {
             grid(contents)
-                // Photos scroll under the window's toolbar and the grid's own.
-                .ignoresSafeArea(edges: .vertical)
+                // Photos scroll under the grid's own toolbar, but not under the window's:
+                // its title has no background and would be hard to read over them.
+                .ignoresSafeArea(edges: .bottom)
         }
     }
 

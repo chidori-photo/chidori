@@ -351,8 +351,8 @@ extension ThumbnailGridView {
 
         /// The part of the content that is in view and not under a toolbar.
         ///
-        /// The grid also scrolls under the toolbars. macOS says how much they
-        /// cover in `contentInsets`, and lets the content scroll that much further.
+        /// The grid scrolls under its own toolbar, not under the window's. macOS says how
+        /// much is covered in `contentInsets`, and lets the content scroll that much further.
         static func uncoveredRect(of scrollView: NSScrollView) -> NSRect {
             let bounds = scrollView.contentView.bounds
             let insets = scrollView.contentInsets
@@ -495,7 +495,7 @@ extension ThumbnailGridView {
         }
 
         /// The nearest origin that shows no space beyond the content, except
-        /// under the toolbars.
+        /// under a toolbar.
         private static func clampedScrollOrigin(
             _ origin: CGPoint, clipSize: CGSize, documentSize: CGSize, insets: NSEdgeInsets
         ) -> CGPoint {
