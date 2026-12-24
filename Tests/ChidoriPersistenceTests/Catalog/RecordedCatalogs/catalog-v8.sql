@@ -136,9 +136,6 @@ CREATE TABLE index_job_folders (
 CREATE INDEX idx_index_job_folders_folder
 ON index_job_folders (folder_id);
 
-CREATE INDEX idx_media_items_provisional
-    ON media_items (file_size) WHERE is_provisional = 1;
-
 CREATE TABLE keywords (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     parent_id INTEGER REFERENCES keywords(id) ON DELETE RESTRICT,

@@ -257,8 +257,10 @@ extension CatalogDatabase {
         migrator.registerMigration("v8_items_to_match") { db in
             // The new photos that have a fingerprint and wait to be compared with missing
             // ones (#455). After a first index almost every photo is provisional, but only
-            // these few are in this index, so matching never reads the others.
+            // these few are in this index, so matching never reads the others. Nothing needs
+            // the index of all provisional items anymore, which each new photo was added to.
             try db.execute(sql: """
+                DROP INDEX idx_media_items_provisional;
                 CREATE INDEX idx_media_items_to_match
                     ON media_items (file_size, quick_hash)
                     WHERE is_provisional = 1 AND is_missing = 0 AND quick_hash IS NOT NULL;

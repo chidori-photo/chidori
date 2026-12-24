@@ -162,7 +162,7 @@ While the window is open, chidori looks 30 seconds after launch and then every 5
 | `media_items` | the name is unique per folder only among items that aren't missing | #108, #109 |
 | `media_items` | index on `file_size`, to find matches | #109, #128 |
 | `media_items` | `replaced_size`, `replaced_hash`, `replaced_modified_at` and `replaced_capture_date`, all or none, with an index: the earlier photo of a replaced one. Removed again by section 8 | #109 |
-| `media_items` | index on `file_size` and `quick_hash` of present provisional items with a fingerprint, in migration `v8_items_to_match` | #455 |
+| `media_items` | index on `file_size` and `quick_hash` of present provisional items with a fingerprint, in migration `v8_items_to_match`. It replaces the index of all provisional items, which would have an entry for nearly every photo after a first index | #455 |
 | `volumes` | `last_rescan_at` | #111, #112 |
 
 Except for the index of #455, these are part of the catalog's first migration. #103 added them as migration v8, on top of seven that were never released. [#177](https://github.com/chidori-photo/chidori/issues/177) replaced all eight with a single one. Since then an item stores only its name, and takes its path and volume from its folder, so a new spelling of a folder changes no item.
@@ -171,7 +171,7 @@ Except for the index of #455, these are part of the catalog's first migration. #
 
 Tested on synthetic catalogs: SQLite accepts the changes and refuses the forbidden combinations. With 1 million items, finding 20,000 moved files among 50,000 provisional ones took 0.9 s. That was before #455, and with few provisional items; `just bench-move-matching` measures 3,500,000 of them.
 
-#109 added the replaced-fingerprint columns and the indexes for replaced fingerprints and provisional items in migration `v4_move_matching`. #170 added its own columns with an index on chosen folders, and renamed the migration to `v1_chosen_folders`. Version 0.0.1 was released with it, so it stays as it is, and later changes are migrations of their own ([decision 0018](0018-versions-and-releases.md)).
+#109 added the replaced-fingerprint columns and the indexes for replaced fingerprints and provisional items in migration `v4_move_matching`. Both indexes are gone again, since `v5_one_photo_per_item` and `v8_items_to_match`. #170 added its own columns with an index on chosen folders, and renamed the migration to `v1_chosen_folders`. Version 0.0.1 was released with it, so it stays as it is, and later changes are migrations of their own ([decision 0018](0018-versions-and-releases.md)).
 
 ### 8. An item stands for one photo
 
