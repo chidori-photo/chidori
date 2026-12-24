@@ -60,12 +60,17 @@ extension AppModel {
     ///
     /// Working out the order of the first folder can take long, and the window opens
     /// meanwhile. If the user then chooses another order, the first request ends without
-    /// photos. That isn't an error: the choice shows the folder, and calls this again.
+    /// photos. That isn't an error: the choice shows the folder, and calls this again. So
+    /// does a library load that starts the order of the folder.
     func finishLaunch(using environment: AppEnvironment) async {
         guard let launch = unfinishedLaunch else {
             return
         }
         var openedAnotherFolder = selectionGeneration != launch.selectionGeneration
+        if case .found(let folderID) = launch.savedFolder, let selectedFolderID, selectedFolderID != folderID {
+            // The saved folder is gone by now, so a library load opened the root folder.
+            openedAnotherFolder = true
+        }
         if !openedAnotherFolder, folderContents == nil, pendingOrder != nil || isUpdatingSort {
             return
         }
