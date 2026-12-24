@@ -181,6 +181,7 @@ private struct HeldIndexing {
         getMediaItems: base.getMediaItems,
         setFolderColorLabel: base.setFolderColorLabel,
         setMediaItemColorLabels: base.setMediaItemColorLabels,
+        photoKeywords: base.photoKeywords,
         shuffle: base.shuffle,
         resolveMediaItemAction: base.resolveMediaItemAction,
         mediaItemActionPerformer: base.mediaItemActionPerformer,

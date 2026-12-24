@@ -340,6 +340,7 @@ private func withThumbnailService(
         getMediaItems: environment.getMediaItems,
         setFolderColorLabel: environment.setFolderColorLabel,
         setMediaItemColorLabels: environment.setMediaItemColorLabels,
+        photoKeywords: environment.photoKeywords,
         shuffle: environment.shuffle,
         resolveMediaItemAction: environment.resolveMediaItemAction,
         mediaItemActionPerformer: environment.mediaItemActionPerformer,
