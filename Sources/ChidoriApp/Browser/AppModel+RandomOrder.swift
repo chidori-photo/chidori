@@ -67,7 +67,9 @@ extension AppModel {
             sortError = nil
             return
         }
-        await showRandomOrder(of: openFolderID, settings: change.settings, seed: change.seed)
+        if await showRandomOrder(of: openFolderID, settings: change.settings, seed: change.seed) {
+            say(FolderSortText.changed(to: .random))
+        }
     }
 
     /// Gives the open folder a new seed and shows it in random order.
@@ -75,7 +77,9 @@ extension AppModel {
         guard !isUpdatingSort, let openFolderID else {
             return
         }
-        await showRandomOrder(of: openFolderID, settings: requestedShuffleSettings, seed: .new)
+        if await showRandomOrder(of: openFolderID, settings: requestedShuffleSettings, seed: .new) {
+            say(FolderSortText.changed(to: .random))
+        }
     }
 
     /// Gives up the random order that is being worked out. What was shown before
@@ -186,7 +190,11 @@ extension AppModel {
             guard pendingOrder?.request == request else {
                 return false
             }
-            endPendingOrder()
+            let hadProgress = endPendingOrder()
+            // Another error has its own message.
+            if hadProgress, error is CancellationError {
+                say(ShuffleText.progressEnded)
+            }
             await goBack(from: folderID, after: error, using: environment)
             return false
         }
@@ -210,9 +218,14 @@ extension AppModel {
     }
 
     /// Forgets the pending order, so that a result still on its way is dropped.
-    func endPendingOrder() {
+    ///
+    /// - Returns: Whether its progress was shown. VoiceOver said so then, and the caller
+    ///   lets it say how that ended.
+    func endPendingOrder() -> Bool {
         pendingOrder = nil
-        showsShuffleProgress = false
+        // `defer` runs after the value to return was read.
+        defer { showsShuffleProgress = false }
+        return showsShuffleProgress
     }
 
     private func showNewOrder(_ update: OrderingUpdate, page: FolderContents) {
@@ -220,7 +233,10 @@ extension AppModel {
         let order = newestOrder?.session.population == update.session.population
             ? newestOrder ?? update : update
         let isOutdated = pendingOrder?.isOutdated == true
-        endPendingOrder()
+        if endPendingOrder() {
+            // If the user asked for a new order, saying that there is one replaces this.
+            say(ShuffleText.progressEnded)
+        }
         useRandomOrder(with: ShuffleSettings(
             configuration: order.session.configuration,
             includesSubfolders: order.session.population.includesSubfolders))

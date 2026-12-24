@@ -54,6 +54,21 @@ private struct Setup {
     }
 }
 
+/// Requests the same thumbnail ahead and for a visible cell at the same moment.
+///
+/// `isolated` runs this on the service's actor, and both tasks inherit that. So
+/// neither starts before this returns, and both are waiting for the actor before
+/// the first one adds its job to that line. The visible request thus joins the
+/// job before it gets into the queue.
+private func requestAheadAndVisible(
+    _ item: ThumbnailRequest, from service: isolated ThumbnailService
+) -> [Task<ThumbnailResult, any Error>] {
+    [
+        Task { try await service.requestThumbnail(for: item, priority: .prefetch) },
+        Task { try await service.requestThumbnail(for: item, priority: .visible) },
+    ]
+}
+
 private func expectCancellation(of task: Task<ThumbnailResult, any Error>) async {
     await #expect(throws: CancellationError.self) { try await task.value }
 }
@@ -145,6 +160,48 @@ private func expectCancellation(of task: Task<ThumbnailResult, any Error>) async
         "/Volumes/library/blocker.jpg", "/Volumes/library/shared.jpg",
         "/Volumes/library/prefetch-first.jpg",
     ])
+}
+
+@Test func visibleRequestArrivingTogetherWithAPrefetchGoesBeforeQueuedPrefetches() async throws {
+    let tries = 50
+    var orders: [[String]] = []
+    for _ in 1...tries {
+        let blockerGate = TestGate()
+        let setup = try Setup(maxConcurrentGenerations: 1) { path, _ in
+            if path.hasSuffix("blocker.jpg") {
+                blockerGate.wait()
+            }
+            return jpeg(tag: 15)
+        }
+        var tasks = [
+            try await setup.start(request(itemID: 1, path: "blocker.jpg")),
+            try await setup.queue(request(itemID: 2, path: "prefetch-first.jpg"), .prefetch),
+            try await setup.queue(request(itemID: 3, path: "prefetch-second.jpg"), .prefetch),
+            try await setup.queue(request(itemID: 4, path: "visible-first.jpg"), .visible),
+        ]
+        tasks += await requestAheadAndVisible(
+            try request(itemID: 5, path: "shared.jpg"), from: setup.service
+        )
+        // Both requests share one job, and it is in the queue.
+        try await waitUntil {
+            let requests = await setup.service.waitingRequestCount
+            let queued = await setup.service.queuedJobCount
+            return requests == 6 && queued == 4
+        }
+        blockerGate.open()
+        for task in tasks {
+            _ = try await task.value
+        }
+        orders.append(setup.generator.calls())
+    }
+
+    let expected = [
+        "/Volumes/library/blocker.jpg", "/Volumes/library/visible-first.jpg",
+        "/Volumes/library/shared.jpg", "/Volumes/library/prefetch-first.jpg",
+        "/Volumes/library/prefetch-second.jpg",
+    ]
+    let wrong = orders.filter { $0 != expected }
+    #expect(wrong.isEmpty, "wrong order in \(wrong.count) of \(tries) tries")
 }
 
 @Test func boundedConcurrencyActiveCountNeverExceedsLimit() async throws {

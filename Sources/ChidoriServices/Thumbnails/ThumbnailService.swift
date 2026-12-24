@@ -168,8 +168,7 @@ public actor ThumbnailService {
                     jobID: jobID,
                     key: key,
                     request: request,
-                    spec: spec,
-                    priority: priority
+                    spec: spec
                 )
             }
             jobs[jobID] = job
@@ -277,10 +276,7 @@ public actor ThumbnailService {
         pendingAccessSet.removeAll(keepingCapacity: true)
     }
 
-    private func acquireSlot(
-        jobID: Int,
-        priority: ThumbnailPriority
-    ) async throws {
+    private func acquireSlot(jobID: Int) async throws {
         try Task.checkCancellation()
         if activeGenerations < maxConcurrentGenerations {
             activeGenerations += 1
@@ -293,7 +289,9 @@ public actor ThumbnailService {
             }
             job.slotContinuation = continuation
             jobs[jobID] = job
-            insertWaiting(jobID, priority: priority)
+            // Not the priority the job started with: a visible request may have
+            // joined it since.
+            insertWaiting(jobID, priority: job.priority)
         }
     }
 
@@ -326,8 +324,7 @@ public actor ThumbnailService {
         jobID: Int,
         key: ThumbnailKey,
         request: ThumbnailRequest,
-        spec: ThumbnailSpec,
-        priority: ThumbnailPriority
+        spec: ThumbnailSpec
     ) async throws -> ThumbnailResult {
         var acquiredSlot = false
         defer {
@@ -344,7 +341,7 @@ public actor ThumbnailService {
             }
         }
 
-        try await acquireSlot(jobID: jobID, priority: priority)
+        try await acquireSlot(jobID: jobID)
         acquiredSlot = true
         try Task.checkCancellation()
 

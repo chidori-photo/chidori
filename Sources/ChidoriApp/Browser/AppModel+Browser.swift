@@ -7,7 +7,9 @@ import ChidoriServices
 extension AppModel {
     /// Reloads the snapshot and browser, for example after the user remounts
     /// a volume. Preserves the selected folder when it still exists.
-    func refreshLibrary() async {
+    /// - Parameter isVolumeCheck: Whether the user asks if the volume is there, so that
+    ///   VoiceOver answers even if nothing has changed.
+    func refreshLibrary(isVolumeCheck: Bool = false) async {
         guard let environment else {
             return
         }
@@ -22,8 +24,29 @@ extension AppModel {
         await loadLibrary(
             using: environment,
             refreshing: .everything,
-            clearBrowserError: true
+            clearBrowserError: true,
+            isVolumeCheck: isVolumeCheck
         )
+    }
+
+    /// Looks whether the volume is there again.
+    func checkVolume() async {
+        await refreshLibrary(isVolumeCheck: true)
+    }
+
+    /// Remembers whether the volume is there, and lets VoiceOver say it if that is news
+    /// or the answer to a check.
+    private func noteVolume(_ availability: VolumeAvailability?, isAnswer: Bool) {
+        guard let availability else {
+            return
+        }
+        // When chidori opens, a volume that is there isn't news.
+        let isNews = availability != volumeAvailability
+            && !(volumeAvailability == nil && availability == .available)
+        volumeAvailability = availability
+        if isNews || isAnswer {
+            volumeNewsSequence += 1
+        }
     }
 
     /// - Parameter folderID: The folder that couldn't be opened or loaded.
@@ -165,7 +188,8 @@ extension AppModel {
         refreshing refresh: BrowserRefresh = [],
         clearBrowserError: Bool = false,
         restoring savedState: PersistedBrowserState? = nil,
-        isProgressPoll: Bool = false
+        isProgressPoll: Bool = false,
+        isVolumeCheck: Bool = false
     ) async -> LibraryWorkspaceLoader.SavedFolderMatch {
         loadGeneration += 1
         let generation = loadGeneration
@@ -216,7 +240,8 @@ extension AppModel {
                     refreshing: refresh,
                     clearBrowserError: clearBrowserError,
                     restoring: savedState,
-                    isProgressPoll: isProgressPoll
+                    isProgressPoll: isProgressPoll,
+                    isVolumeCheck: isVolumeCheck
                 )
             }
             if workspace.snapshot.volumeStatus?.availability == .available {
@@ -230,6 +255,7 @@ extension AppModel {
                     rescanError = nil
                 }
             }
+            noteVolume(workspace.snapshot.volumeStatus?.availability, isAnswer: isVolumeCheck)
             pendingRefresh = []
             currentSnapshot = workspace.snapshot
             libraryState = workspace.snapshot.rootFolder == nil

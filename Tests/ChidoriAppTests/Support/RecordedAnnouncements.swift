@@ -20,6 +20,11 @@ final class RecordedAnnouncements {
     /// What was said since the last call, once the window has come to rest.
     func said(in app: HostedApp) async -> [String] {
         await app.settle()
+        return said()
+    }
+
+    /// The same for what another window has said by now.
+    func said() -> [String] {
         Announcement.flush()
         defer { texts = [] }
         return texts

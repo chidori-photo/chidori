@@ -30,3 +30,10 @@ Feature: Folder sort orders
     Then the folder snapshot and paged items use the chosen order
     And the selected item stays selected
     And the next app model loads the persisted sort order
+
+  @ui
+  Scenario: VoiceOver says the new order
+    Given an open folder
+    When I choose another sort order, or shuffle the photos again
+    Then VoiceOver says how they are sorted now
+    But not when I open a folder in the order that I chose before
