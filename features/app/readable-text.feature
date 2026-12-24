@@ -15,5 +15,6 @@ Feature: Readable text
       | the window before I add a root folder                                      |
       | a folder without photos, or one that couldn't be loaded                    |
       | the filter's list of keywords, when there are none                         |
+      | the right panel, with its headings, hints, questions and new keywords      |
       | Loupe view without a photo                                                 |
       | the message that chidori can't open its catalog                            |
