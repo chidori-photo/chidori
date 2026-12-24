@@ -25,8 +25,10 @@ public struct AppShellView: View {
             }
         }
         // Room for a full row of thumbnails, also in a folder that says why it
-        // couldn't be read while another message is shown.
-        .frame(minWidth: 720, minHeight: 500)
+        // couldn't be read while another message is shown. The panel on the right makes
+        // the window wider: next to the widest sidebar, SwiftUI would let the panel end
+        // outside of it.
+        .frame(minWidth: model.showsRightPanel && model.hasLibrary ? RightPanel.smallestWindowWidth : 720, minHeight: 500)
         .task { await model.start() }
         .task { await model.runScheduledRescans() }
         .task { await model.runScheduledCatalogBackups() }
@@ -508,11 +510,20 @@ private struct LibraryWorkspaceView: View {
             LibraryFolderListView(model: model)
                 .navigationSplitViewColumnWidth(min: 210, ideal: 260, max: 300)
         } detail: {
-            FolderContentsView(model: model, snapshot: snapshot)
-                // Together with the widest sidebar, this and what the grid's toolbar
-                // needs have to be less than the smallest window has. Otherwise the
-                // photos would end outside of it.
-                .frame(minWidth: 410, maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 0) {
+                FolderContentsView(model: model, snapshot: snapshot)
+                    // Together with the widest sidebar, this and what the grid's toolbar
+                    // needs have to be less than the smallest window has. Otherwise the
+                    // photos would end outside of it.
+                    .frame(minWidth: 410, maxWidth: .infinity, maxHeight: .infinity)
+                // Not `.inspector`. That slides, and F8 pressed meanwhile has no effect.
+                // It also reads the keywords while it is hidden.
+                if model.showsRightPanel {
+                    Divider()
+                    RightPanel(model: model)
+                        .frame(width: RightPanel.width)
+                }
+            }
                 // macOS shows both in the toolbar.
                 .navigationTitle(AppBuild.current.windowTitle(folder: model.openFolder?.displayName))
                 .navigationSubtitle(model.librarySubtitle)

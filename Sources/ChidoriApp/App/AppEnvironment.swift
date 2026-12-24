@@ -111,6 +111,7 @@ struct AppEnvironment: Sendable {
     var getMediaItems: GetMediaItems
     let setFolderColorLabel: SetFolderColorLabel
     var setMediaItemColorLabels: SetMediaItemColorLabels
+    var photoKeywords: PhotoKeywords
     /// This and the other `var`s can be replaced in a copy, for tests.
     var shuffle: ShuffleServices
     let resolveMediaItemAction: ResolveMediaItemAction
@@ -260,6 +261,7 @@ struct AppEnvironment: Sendable {
             getMediaItems: GetMediaItems(store: database),
             setFolderColorLabel: SetFolderColorLabel(writer: database),
             setMediaItemColorLabels: SetMediaItemColorLabels(store: database, writer: database),
+            photoKeywords: PhotoKeywords(catalog: database, writer: database),
             shuffle: ShuffleServices(catalog: database, writer: database),
             resolveMediaItemAction: ResolveMediaItemAction(
                 store: database,

@@ -23,6 +23,7 @@ struct GridMenuItems: View {
     /// AppKit has a character for each function key (`NSF6FunctionKey`).
     private static let f6 = KeyEquivalent("\u{F709}")
     private static let f7 = KeyEquivalent("\u{F70A}")
+    private static let f8 = KeyEquivalent("\u{F70B}")
 
     var body: some View {
         Divider()
@@ -36,6 +37,11 @@ struct GridMenuItems: View {
             SelectionMenuItems.unlessTyping(in: model.panels?.window) { model.toggleFilmstrip() }
         }
         .keyboardShortcut(Self.f6, modifiers: [])
+        Button(model.rightPanelTitle) {
+            SelectionMenuItems.unlessTyping(in: model.panels?.window) { model.toggleRightPanel() }
+        }
+        .keyboardShortcut(Self.f8, modifiers: [])
+        .disabled(!model.hasLibrary)
         Divider()
         // Never disabled, as those in the Edit menu that have a key without ⌘.
         Button("Grid") {
