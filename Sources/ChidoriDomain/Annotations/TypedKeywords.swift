@@ -29,6 +29,13 @@ public struct KeywordQuestion: Identifiable, Equatable, Sendable {
     public let answers: [KeywordAnswer]
     /// What the user has answered, or nil.
     public let answer: KeywordAnswer?
+    /// What is moved before this. The names of places are those after it
+    /// (`KeywordTree.names(of:after:)`).
+    public let movesBefore: [KeywordMove]
+    /// The keywords that exist and that other ones are moved into or out of before this, or
+    /// created in, at any depth. What was counted for them isn't true anymore. Those that are
+    /// moved are here too, but nothing asks about moving them again.
+    public let changedBefore: Set<Int64>
 }
 
 /// What typed text such as `Travel > Japan, Family` stands for, as far as the user has
@@ -63,15 +70,17 @@ extension KeywordTree {
     ///
     /// - Parameters:
     ///   - chosen: A last part that the user chose from a list. It means just that.
+    ///   - asksAboutChosen: True to ask about it like about a path, and also about its first
+    ///     name, if it would create a keyword whose name exists elsewhere.
     ///   - answers: An answer that doesn't fit its question anymore counts as none.
     ///   - offersMoves: False to only offer the keywords that exist where they are.
     public func read(
-        _ paths: [KeywordPath], chosen: KeywordChoice? = nil,
+        _ paths: [KeywordPath], chosen: KeywordChoice? = nil, asksAboutChosen: Bool = false,
         answers: [KeywordQuestion.ID: KeywordAnswer] = [:], offersMoves: Bool = true
     ) -> TypedKeywords {
         var reader = TypedKeywordReader(tree: self, answers: answers, offersMoves: offersMoves)
         for path in paths { reader.read(path) }
-        if let chosen { reader.take(chosen) }
+        if let chosen { reader.take(chosen, asks: asksAboutChosen) }
         return reader.result
     }
 }
@@ -99,6 +108,8 @@ private struct TypedKeywordReader {
     private var parents: [Int64: KeywordChoice] = [:]
     /// Names that an open question may still create or move.
     private var undecided: Set<String> = []
+    /// See `KeywordQuestion.changedBefore`.
+    private var changedInside: Set<Int64> = []
 
     init(tree: KeywordTree, answers: [KeywordQuestion.ID: KeywordAnswer], offersMoves: Bool) {
         self.tree = tree
@@ -130,14 +141,20 @@ private struct TypedKeywordReader {
         result.parts.append(place)
     }
 
-    /// What the user chose from a list raises no question.
-    mutating func take(_ choice: KeywordChoice) {
+    /// What the user chose from a list raises no question, unless it was long ago.
+    mutating func take(_ choice: KeywordChoice, asks: Bool) {
         guard case .new(let path, let parentID) = choice else {
             result.parts.append(choice)
             return
         }
         var place = parentID.map(KeywordChoice.existing)
-        for name in path.names { place = child(name, of: place) ?? create(name, inside: place) }
+        let part = result.parts.count
+        for (index, name) in path.names.enumerated() {
+            place = asks
+                ? find(name, inside: place, .init(part: part, name: index))
+                : child(name, of: place) ?? create(name, inside: place)
+            guard place != nil else { break }
+        }
         result.parts.append(place)
     }
 
@@ -155,17 +172,42 @@ private struct TypedKeywordReader {
     /// The keyword with this name directly inside `parent`, or nil if the user has to say first
     /// what becomes of the one elsewhere.
     private mutating func find(
-        _ name: KeywordName, inside parent: KeywordChoice, _ id: KeywordQuestion.ID
+        _ name: KeywordName, inside parent: KeywordChoice?, _ id: KeywordQuestion.ID
     ) -> KeywordChoice? {
         if let known = child(name, of: parent) { return known }
-        return create(name, inside: parent)
+        let namesakes = tree.keywords(named: name)
+        guard !namesakes.isEmpty else { return create(name, inside: parent) }
+        let existing: [KeywordAnswer]
+        if offersMoves, let parent {
+            let around = existingKeywords(around: parent)
+            // Not a second time, nor into itself or something inside it.
+            existing = namesakes.filter { parents[$0.id] == nil && !around.contains($0.id) }
+                .map { .move(KeywordMove($0.id, into: parent)) }
+        } else {
+            existing = namesakes.map { .use(.existing($0.id)) }
+        }
+        switch ask(id, namesakes, existing + [.create(new(name, inside: parent))]) {
+        case .use(let choice): return choice
+        case .create: return create(name, inside: parent)
+        case .move(let move):
+            // Where it was, and where it is now.
+            changedInside.formUnion(existingKeywords(around: .existing(move.keywordID)))
+            changedInside.formUnion(existingKeywords(around: move.target))
+            result.moves.append(move)
+            changed[Place(parent: parent, name: name.canonicalText)] = .existing(move.keywordID)
+            parents[move.keywordID] = move.target
+            return .existing(move.keywordID)
+        case nil: return nil
+        }
     }
 
     private mutating func ask(
         _ id: KeywordQuestion.ID, _ namesakes: [Keyword], _ possible: [KeywordAnswer]
     ) -> KeywordAnswer? {
         let answer = answers[id].flatMap { possible.contains($0) ? $0 : nil }
-        result.questions.append(KeywordQuestion(id: id, namesakes: namesakes, answers: possible, answer: answer))
+        result.questions.append(KeywordQuestion(
+            id: id, namesakes: namesakes, answers: possible, answer: answer, movesBefore: result.moves,
+            changedBefore: changedInside))
         return answer
     }
 
@@ -181,23 +223,31 @@ private struct TypedKeywordReader {
         return tree.keywords(named: name).first { $0.parentID == parentID }.map { .existing($0.id) }
     }
 
+    private func new(_ name: KeywordName, inside parent: KeywordChoice?) -> KeywordChoice {
+        parent?.followed(by: [name]) ?? .new(KeywordPath(name), inside: nil)
+    }
+
     private mutating func create(_ name: KeywordName, inside parent: KeywordChoice?) -> KeywordChoice {
-        let new = parent?.followed(by: [name]) ?? .new(KeywordPath(name), inside: nil)
+        let new = new(name, inside: parent)
+        if let parent { changedInside.formUnion(existingKeywords(around: parent)) }
         changed[Place(parent: parent, name: name.canonicalText)] = new
         created[name.canonicalText, default: []].append(new)
         return new
     }
 
-    /// Whether a place is this keyword or inside it, after the moves so far.
-    private func isInside(_ place: KeywordChoice, _ keywordID: Int64) -> Bool {
+    /// The keywords that exist and that a place is or is inside of, after the moves so far.
+    private func existingKeywords(around place: KeywordChoice) -> Set<Int64> {
+        var found: Set<Int64> = []
         var next: KeywordChoice? = place
         while let place = next {
             switch place {
-            case .existing(keywordID): return true
-            case .existing(let id): next = parents[id] ?? tree.keyword(id: id)?.parentID.map(KeywordChoice.existing)
-            case .new(_, let parentID): next = parentID.map(KeywordChoice.existing)
+            case .existing(let id):
+                found.insert(id)
+                next = parents[id] ?? tree.keyword(id: id)?.parentID.map(KeywordChoice.existing)
+            case .new(_, let parentID):
+                next = parentID.map(KeywordChoice.existing)
             }
         }
-        return false
+        return found
     }
 }

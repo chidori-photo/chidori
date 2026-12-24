@@ -203,7 +203,7 @@ Feature: The Keywording panel
       When I type "Travel > Rome" and press Return
       Then I read that Rome already exists in Italy
       And I can move it into the new keyword Travel, or create a second one
-      And I read how many keywords and photos would come along
+      And I read how many keywords inside it and how many photos would go with it
       And nothing changes until I pick one, not even if I press Return again
       When I pick moving it
       Then the selected photos have Rome, and it is inside Travel with Forum and its other photos
@@ -237,10 +237,30 @@ Feature: The Keywording panel
       And all of it is one step to undo
 
     @ui
+    Scenario Outline: One answer changes what the next question is about
+      Given Rome in Italy
+      When I type "<text>", press Return and pick moving the first one
+      Then the next question names <place>
+      And it only says how many photos go with a keyword if the first answer didn't change that
+
+      Examples:
+        | text                          | place                         |
+        | Travel > Rome, Travel > Italy | Italy, without a number       |
+        | Life > Italy, Boats > Rome    | Rome in its new place in Life |
+
+    @ui
+    Scenario: The name exists in very many places
+      Given thirteen keywords called Day, one of them at the top
+      When I type "Travel > Day" and press Return
+      Then I am offered eight of them, also the one at the top
+      And I read that there are 5 more, and that I can type the full path of one
+      And only for those eight are photos counted
+
+    @ui
     Scenario: Answering without the mouse
       Given I am asked whether to move Rome into Travel
       Then the arrow keys go through the answers, VoiceOver reads each, and Return picks it
-      But if I press Escape, the question is gone and the text is still in the field
+      But if I press Escape, the question and any message about it are gone, and the text is still in the field
       And if I select other photos, the question is gone and nothing has changed
 
     @ui
@@ -249,6 +269,7 @@ Feature: The Keywording panel
       When <change>
       And I pick an answer
       Then nothing changes, and I am asked again
+      But if I already type something else, I only read that the keywords changed
 
       Examples:
         | change                                     |
@@ -268,7 +289,7 @@ Feature: The Keywording panel
     @ui
     Scenario: Many photos
       Given I selected many photos, and picked moving Rome into Travel
-      Then the question before many photos also says that Rome is moved
+      Then the question before many photos also says that Rome is moved, and with how many photos
       And if a keyword with a name that I typed comes back before I confirm, I am asked about that first
 
     @ui
@@ -396,6 +417,15 @@ Feature: The Keywording panel
       Then it exists, and the selected photos have it
       When I undo that
       Then it is gone, but still chosen, and Shift-K creates it again
+
+    @ui
+    Scenario: The name of the new keyword exists somewhere else by now
+      Given I chose the new "Travel > Boats" for Shift-K, and there is a Boats at the top since then
+      When I press Shift-K
+      Then no photo and no keyword changes, and I read why
+      And I am asked whether I mean the one at the top or a new one
+      And Shift-K uses my answer from then on, without asking again
+      And that is also so if it comes while I am asked about many photos
 
     @ui
     Scenario: No keyword is chosen

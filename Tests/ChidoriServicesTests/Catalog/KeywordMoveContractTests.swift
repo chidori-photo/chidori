@@ -511,6 +511,23 @@ func randomMovesNeverChangeWhichKeywordsAPhotoHas(kind: CatalogKind, isDisturbed
 
 // MARK: - Random texts
 
+private extension KeywordTree {
+    /// The keywords inside another one, at any depth, after some moves.
+    func inside(_ id: Int64, after moves: [KeywordMove] = []) -> Set<Int64> {
+        Set(keywords.map(\.id).filter { inner in
+            var next = Optional(inner)
+            while let current = next, current != id || inner == id {
+                switch moves.first(where: { $0.keywordID == current })?.target {
+                case .existing(let target): next = target
+                case .new(_, let parentID): next = parentID
+                case nil: next = keyword(id: current)?.parentID
+                }
+            }
+            return next != nil
+        })
+    }
+}
+
 /// Types random texts, answers whatever is asked, and compares the catalog with what the
 /// questions said.
 @Test(arguments: CatalogKind.allCases)
@@ -564,6 +581,18 @@ func typedTextsDoWhatTheirQuestionsSaid(kind: CatalogKind) async throws {
                 let now = try #require(after.keyword(id: keyword.id))
                 #expect(now.name == keyword.name)
                 #expect(now.parentID == (targets[keyword.id].map { after.id(of: $0) } ?? keyword.parentID), "\(text)")
+            }
+            // The places that the questions named are those where everything is afterwards.
+            for keyword in before.keywords {
+                let named = before.names(of: .existing(keyword.id), after: read.moves).map(\.canonicalText)
+                #expect(named == after.path(of: keyword.id).map(\.name.canonicalText), "seed \(seed): \(text)")
+            }
+            // What a question counted for a keyword is what the moves before it leave inside.
+            for question in read.questions {
+                for keyword in question.namesakes where !question.changedBefore.contains(keyword.id) {
+                    #expect(before.inside(keyword.id) == before.inside(keyword.id, after: question.movesBefore),
+                            "seed \(seed): \(text)")
+                }
             }
             // Another keyword with a name that was there needs an answer that says so.
             let wanted = Set(answers.values.compactMap { answer in

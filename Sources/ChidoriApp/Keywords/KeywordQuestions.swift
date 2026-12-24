@@ -10,6 +10,13 @@ struct TypedKeywordText: Sendable {
     let entry: KeywordEntry.Typed
     /// Nil while a keyword is chosen for ⇧K, which isn't about photos.
     let photos: PhotosToKeyword?
+    /// Whether `chosen` can create a keyword whose name exists elsewhere by now.
+    var asksAboutChosen = false
+
+    /// The part of the text with this number.
+    func part(_ index: Int) -> String {
+        paths.indices.contains(index) ? paths[index].names.map(\.text).joined(separator: " > ") : chosen?.path ?? ""
+    }
 }
 
 /// The names in a typed text for which the user has to say what they mean, because they exist
@@ -22,7 +29,7 @@ struct KeywordQuestions: Sendable {
         let keyword: KeywordOption
         /// What it would be moved into.
         let target: KeywordOption?
-        /// What comes along with it.
+        /// What comes along with it. Nil if it isn't moved, or if an answer before changes it.
         let size: KeywordDeletionSize?
         /// Whether the name would exist more than once.
         let isAnother: Bool
@@ -38,7 +45,12 @@ struct KeywordQuestions: Sendable {
         /// What the user reads.
         let text: String
         let options: [Option]
+        /// How many other keywords have the name.
+        let hiddenCount: Int
         let picked: Option?
+
+        /// What VoiceOver reads.
+        var spoken: String { hiddenCount == 0 ? text : "\(text) \(KeywordText.notOffered(hiddenCount))" }
     }
 
     let text: TypedKeywordText
@@ -64,8 +76,12 @@ struct KeywordQuestions: Sendable {
         read = Self.read(text, in: tree, answers: answers)
         var sizes: [Int64: KeywordDeletionSize] = [:]
         if !read.questions.isEmpty, text.photos != nil {
-            for keyword in text.paths.flatMap(\.rest).flatMap(tree.keywords(named:)) where sizes[keyword.id] == nil {
-                sizes[keyword.id] = try keywords.deletionSize(of: keyword.id)
+            for name in text.paths.flatMap(\.rest) {
+                // A name can be in thousands of places.
+                for case .existing(let id) in Self.offered(tree.keywords(named: name).map { .existing($0.id) }, in: tree)
+                where sizes[id] == nil {
+                    sizes[id] = try keywords.deletionSize(of: id)
+                }
             }
         }
         self.sizes = sizes
@@ -90,6 +106,9 @@ struct KeywordQuestions: Sendable {
         highlighted = nil
     }
 
+    /// The answers that move a keyword, in the order in which that happens.
+    var moves: [Option] { questions.compactMap(\.picked).filter { $0.target != nil } }
+
     /// What to do, or nil while something is still to be picked.
     var edit: KeywordEdit? {
         read.choices.map { .add($0, moving: read.moves) }
@@ -100,45 +119,84 @@ struct KeywordQuestions: Sendable {
     /// - Parameter keywords: The catalog as it is now. Asked in the actor that then makes the
     ///   change, so that nothing comes in between.
     func isStillTrue(in keywords: PhotoKeywords) throws -> Bool {
-        true
+        let now = try KeywordQuestions(text, from: keywords, answers: answers)
+        return now.questions == questions && now.edit == edit
+    }
+
+    /// At most as many as there are suggestions. Those at the top come first: their path is just
+    /// the name, so typing more can't tell them from the others. So do those that the text creates.
+    private static func offered(_ choices: [KeywordChoice], in tree: KeywordTree) -> [KeywordChoice] {
+        guard choices.count > KeywordSuggestions.limit else {
+            return choices
+        }
+        let isFirst = choices.map { choice in
+            if case .existing(let id) = choice { tree.keyword(id: id)?.parentID == nil } else { true }
+        }
+        let ranked = choices.indices.filter { isFirst[$0] } + choices.indices.filter { !isFirst[$0] }
+        return ranked.prefix(KeywordSuggestions.limit).sorted().map { choices[$0] }
     }
 
     private static func read(
         _ text: TypedKeywordText, in tree: KeywordTree, answers: [KeywordQuestion.ID: KeywordAnswer]
     ) -> TypedKeywords {
         // Choosing a keyword for ⇧K changes nothing, so it doesn't move one either.
-        tree.read(text.paths, chosen: text.chosen?.choice, answers: answers, offersMoves: text.photos != nil)
+        tree.read(
+            text.paths, chosen: text.chosen?.choice, asksAboutChosen: text.asksAboutChosen, answers: answers,
+            offersMoves: text.photos != nil)
     }
 
     private static func questions(
         _ read: TypedKeywords, _ text: TypedKeywordText, _ tree: KeywordTree, _ sizes: [Int64: KeywordDeletionSize]
     ) -> [Question] {
         read.questions.map { question in
-            let options = question.answers.map { answer in
+            let existing = question.answers.compactMap(\.existing)
+            // Only what comes along with these has been counted. If an answer before rules one
+            // out, no other takes its place.
+            let counted = question.answers.filter { answer in
+                if case .move(let move) = answer { sizes[move.keywordID] != nil } else { true }
+            }
+            let offered = Set(offered(counted.compactMap(\.existing), in: tree))
+            // As the answers before leave it.
+            func option(_ choice: KeywordChoice) -> KeywordOption {
+                KeywordOption(choice, in: tree, after: question.movesBefore)
+            }
+            let options = question.answers.filter { $0.existing.map(offered.contains) ?? true }.map { answer in
                 switch answer {
                 case .use(let choice), .create(let choice):
                     Option(
-                        answer: answer, keyword: KeywordOption(choice, in: tree), target: nil, size: nil,
+                        answer: answer, keyword: option(choice), target: nil, size: nil,
                         isAnother: question.namesakes.count > 1)
                 case .move(let move):
                     Option(
-                        answer: answer, keyword: KeywordOption(.existing(move.keywordID), in: tree),
-                        target: KeywordOption(move.target, in: tree), size: sizes[move.keywordID],
+                        answer: answer, keyword: option(.existing(move.keywordID)), target: option(move.target),
+                        size: question.changedBefore.contains(move.keywordID) ? nil : sizes[move.keywordID],
                         isAnother: question.namesakes.count > 1)
                 }
             }
-            let typed = text.paths[question.id.part].names.map(\.text).joined(separator: " > ")
+            let typed = text.part(question.id.part)
             return Question(
                 id: question.id, typed: typed,
                 text: question.namesakes.isEmpty
                     ? KeywordText.question(typed)
                     : KeywordText.existsElsewhere(
-                        question.namesakes.map { tree.path(of: $0.id).map(\.name.text) },
+                        question.namesakes.map { option(.existing($0.id)).names },
                         moving: text.photos == nil ? nil : options.contains { $0.target != nil },
-                        isMovedAlready: read.moves.contains { move in
+                        isMovedAlready: question.movesBefore.contains { move in
                             question.namesakes.contains { $0.id == move.keywordID }
                         }),
-                options: options, picked: options.first { $0.answer == question.answer })
+                options: options, hiddenCount: existing.count - offered.count,
+                picked: options.first { $0.answer == question.answer })
+        }
+    }
+}
+
+private extension KeywordAnswer {
+    /// The keyword that it is about, or nil if it creates another one.
+    var existing: KeywordChoice? {
+        switch self {
+        case .use(let choice): choice
+        case .move(let move): .existing(move.keywordID)
+        case .create: nil
         }
     }
 }

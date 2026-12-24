@@ -70,7 +70,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `FileSystem` | Directory walking, stat, hashing, rename/move; fakeable for crash tests | `FileManager` and `rename()` |
 | `FolderLocationResolver` | Maps a selected folder path to a volume identity and volume-relative path | `SystemFolderLocationResolver` |
 | `CatalogStore` | Named catalog reads and writes; no SQL leaks to the core | GRDB + SQLite (WAL) |
-| `KeywordCatalog` | Reads all keywords as a tree, how many of the selected photos have each, and what deleting one affects. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
+| `KeywordCatalog` | Reads all keywords as a tree, how many of the selected photos have each, and how many keywords and photos deleting or moving one affects. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
 | `FilterCatalog` | Finds the items of a population that match a filter | GRDB + SQLite (WAL) |
 | `ShuffleCatalog` | Reads a whole population for an ordering session, as numbers for a shuffle or as sorted IDs, and the seeds of folders | GRDB + SQLite (WAL) |
 | `ImageDecoder` | Technical image metadata and video metadata via ImageIO/ffprobe | ImageIO; ffprobe |
@@ -273,7 +273,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Label | One of the five named color labels (red, yellow, green, blue, purple), shared by folders and media items; each is always shown with its name and never by color alone. |
 | Rating | The user's rating: an integer from 0 to 5 stars, where 0 means unrated. |
 | Keyword | A word the user gives to photos and videos, such as "Rome", which can be nested in another, such as "Italy". Identified by ID; names are unique under the same parent and compared in NFC and without case (decision [0021](decisions/0021-keywords-in-the-catalog.md)). |
-| Keyword tree | All keywords, nested in each other without cycles. It answers what a typed name means, and which keywords to suggest. |
+| Keyword tree | All keywords, nested in each other without cycles. It answers what a typed text means, what has to be asked about it, and which keywords to suggest. |
 | Implied keyword | A parent of a keyword that a photo has. It isn't stored with the photo, but a search for it finds the photo. |
 | Annotated | Has something that the user added: a color label or keywords, and later a rating. An annotated item stands for one photo for good. It goes missing when another photo takes its place, and its fingerprint is read before those of others (decision [0017](decisions/0017-folder-states-and-missing-files.md#8-an-item-stands-for-one-photo)). |
 | Undo history | The changes to labels and keywords of photos that can be taken back until chidori quits. One change to a whole selection is one step. |

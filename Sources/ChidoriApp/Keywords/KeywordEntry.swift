@@ -6,14 +6,10 @@ struct KeywordOption: Identifiable, Equatable, Sendable {
     /// Its name after those of the keywords it is in, from the top.
     let names: [String]
 
-    init(_ choice: KeywordChoice, in tree: KeywordTree) {
+    /// - Parameter moves: What is moved before. The names are those after that.
+    init(_ choice: KeywordChoice, in tree: KeywordTree, after moves: [KeywordMove] = []) {
         self.choice = choice
-        names = switch choice {
-        case .existing(let id):
-            tree.path(of: id).map(\.name.text)
-        case .new(let path, let parentID):
-            (parentID.map(tree.path) ?? []).map(\.name.text) + path.names.map(\.text)
-        }
+        names = tree.names(of: choice, after: moves).map(\.text)
     }
 
     var id: KeywordChoice { choice }

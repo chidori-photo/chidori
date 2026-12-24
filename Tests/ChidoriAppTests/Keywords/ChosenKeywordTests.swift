@@ -261,6 +261,137 @@ private extension AppModel {
     #expect(await open().chosenKeyword == nil)
 }
 
+// MARK: - A new one whose name exists by now
+
+private func boatsExist(notAdded name: String = "Boats") -> String {
+    "“\(name)” wasn't added. A keyword called “Boats” exists somewhere else by now. Choose again what Shift-K adds."
+}
+
+@MainActor
+@Test(arguments: [
+    // The keyword I chose, the one that comes, the answer, and what Shift-K adds then.
+    ("Travel > Boats", "Boats", 0, "Boats"), ("Travel > Boats", "Boats", 1, "Travel > Boats"),
+    ("Boats", "Travel > Boats", 0, "Travel > Boats"), ("Boats", "Travel > Boats", 1, "Boats"),
+    ("Boats > Ferry", "Travel > Boats", 1, "Boats > Ferry"),
+    ("Italy > Boats", "Boats", 1, "Italy > Boats"),
+])
+func theKeyNeverCreatesASecondKeywordSilently(chosen: String, other: String, answer: Int, given: String) async throws {
+    let model = try await makeModel(choosing: chosen)
+    try model.createKeywords(other)
+    let before = try #require(model.environment).photoKeywords.all()
+    try model.select(["harbor.jpg"])
+    model.keywordEntry.text = "Fam"
+    await model.toggle()
+    #expect(try model.environment?.photoKeywords.all() == before)
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [[]])
+    let message = boatsExist(notAdded: chosen == "Boats > Ferry" ? "Ferry" : "Boats")
+    #expect(model.keywordError?.userMessage == message)
+    #expect(model.failedChangeCount == 1, "a ⌘Z right after it would undo nothing")
+    // The usual question, in the field that chooses the keyword.
+    #expect(model.keywordEntry.isChoosing && model.showsKeywording && model.keywordEntry.text == chosen)
+    let question = try #require(model.keywordQuestions?.current)
+    let place = other == "Boats" ? "at the top" : "in “Travel”"
+    #expect(question.text == "“Boats” already exists \(place). Choose it, or a new one?")
+    #expect(model.spokenText?.text == "\(message) \(question.text)")
+    #expect(question.options.count == 2)
+
+    model.pickKeyword(question.options[answer], for: question.id)
+    #expect(model.keywordError == nil && model.keywordQuestions == nil)
+    #expect(model.keywordEntry.text == "Fam", "what I typed before is still there")
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [[]])
+    // It has my answer, also after undoing.
+    for _ in 1...2 {
+        await model.toggle()
+        #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [[given]])
+        await model.takeBack(.undo).value
+    }
+}
+
+/// I chose it after I was told about the other one.
+@MainActor
+@Test func aSecondKeywordThatIChoseIsNotAskedAboutAgain() async throws {
+    let model = try await makeModel(choosing: "Travel > Rome")
+    let question = try #require(model.keywordQuestions?.current)
+    model.pickKeyword(question.options[1], for: question.id)
+    try model.select(["harbor.jpg"])
+    await model.toggle()
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Travel > Rome"]])
+    // A third one is news.
+    await model.takeBack(.undo).value
+    try model.createKeywords("Rome")
+    await model.toggle()
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [[]])
+    #expect(model.keywordQuestions?.current?.options.count == 3)
+}
+
+/// Return without an answer reads the text as usual.
+@MainActor
+@Test func cancelingTheQuestionOfTheKeyChoosesNothing() async throws {
+    let model = try await makeModel(choosing: "Travel > Boats")
+    try model.createKeywords("Boats")
+    try model.select(["harbor.jpg"])
+    await model.toggle()
+    try #require(model.keywordQuestions != nil)
+    model.keywordEntry.questions = nil
+    model.takeKeywordText()
+    await model.newestChange?.value
+    #expect(model.keywordQuestions != nil && model.keywordEntry.isChoosing)
+    model.goToKeywordField()
+    #expect(model.chosenKeyword?.isNew == true)
+    await model.toggle()
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [[]])
+}
+
+/// Then the field has no room for the question, but I still read why nothing happened.
+@MainActor
+@Test func theKeyLeavesWhatIAmChoosing() async throws {
+    let model = try await makeModel(choosing: "Travel > Boats")
+    try model.createKeywords("Boats")
+    try model.select(["harbor.jpg"])
+    model.startChoosingKeyword()
+    model.keywordEntry.text = "Fam"
+    await model.toggle()
+    #expect(model.keywordEntry.text == "Fam" && model.keywordQuestions == nil)
+    #expect(model.keywordError?.userMessage == boatsExist())
+    #expect(model.spokenText?.text == boatsExist())
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [[]])
+}
+
+/// The other keyword can be gone again before chidori asks. That answers nothing.
+@MainActor
+@Test func withoutAQuestionTheKeyChoosesNothingEither() async throws {
+    let model = try await makeModel(choosing: "Travel > Boats")
+    let chosen = try #require(model.chosenKeywordSetting)
+    model.startChoosingKeyword()
+    model.keywordEntry.text = "Fam"
+    await model.askAboutChosenKeyword(chosen)
+    #expect(model.keywordEntry.isChoosing && model.keywordEntry.text == "Fam")
+    #expect(model.keywordQuestions == nil)
+    #expect(model.chosenKeyword?.path == "Travel > Boats")
+    #expect(model.keywordError?.userMessage == KeywordActionError.keywordsChanged.userMessage)
+}
+
+/// The question before many photos stays open for long.
+@MainActor
+@Test func aKeywordThatComesBeforeIConfirmIsAskedAboutToo() async throws {
+    let folder = try await LargeFolder(names: ["a.jpg", "b.jpg", "c.jpg", "d.jpg"])
+    defer { folder.remove() }
+    let model = folder.model
+    await model.choose("Travel > Boats")
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    model.selectAllItems(activating: nil)
+    await model.toggle()
+    let question = try #require(model.keywordsToConfirm)
+    model.keywordsToConfirm = nil
+    let item = try #require(try folder.environment.catalogStore.mediaItems(ids: [ids[0]]).first)
+    _ = try folder.environment.photoKeywords.add([.new(KeywordPath(KeywordName("Boats")), inside: nil)], to: [item])
+    model.confirmKeywords(question)
+    await model.newestChange?.value
+    #expect(try ids.map(model.savedKeywords(ofItem:)) == [["Boats"], [], [], []])
+    #expect(model.keywordError?.userMessage == boatsExist())
+    #expect(model.keywordQuestions?.current?.options.count == 2)
+}
+
 extension WindowTests {
     @Test func iChooseAKeywordAndUseItWithTheKeyboard() async throws {
         let (model, _) = try makeKeywordModel()

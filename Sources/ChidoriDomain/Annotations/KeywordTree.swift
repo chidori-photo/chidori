@@ -104,6 +104,26 @@ public struct KeywordTree: Equatable, Sendable {
         return path.reversed()
     }
 
+    /// The names from the top down to a keyword, as they are after `moves`. Empty if there is
+    /// none with this ID.
+    public func names(of choice: KeywordChoice, after moves: [KeywordMove] = []) -> [KeywordName] {
+        // From the inside out.
+        var names: [KeywordName] = []
+        var next: KeywordChoice? = choice
+        while let place = next {
+            switch place {
+            case .existing(let id):
+                guard let keyword = keywordsByID[id] else { return [] }
+                names.append(keyword.name)
+                next = moves.first { $0.keywordID == id }?.target ?? keyword.parentID.map(KeywordChoice.existing)
+            case .new(let path, let parentID):
+                names += path.names.reversed()
+                next = parentID.map(KeywordChoice.existing)
+            }
+        }
+        return names.reversed()
+    }
+
     /// The keyword that a choice stands for, or nil if it doesn't exist.
     public func id(of choice: KeywordChoice) -> Int64? {
         switch choice {
@@ -129,7 +149,12 @@ public struct KeywordTree: Equatable, Sendable {
     /// The tree after a change that added keywords to photos. If it doesn't fit this tree, this
     /// one stays, until it is read from the catalog again.
     public func changed(by change: KeywordChange) -> KeywordTree {
-        (try? KeywordTree(keywords + change.newKeywords)) ?? self
+        // The last move of each counts.
+        let places = Dictionary(change.moves.map { ($0.keywordID, $0.after) }) { $1 }
+        let keywords = (keywords + change.newKeywords).map { keyword in
+            places[keyword.id].map { Keyword(id: keyword.id, parentID: $0, name: keyword.name) } ?? keyword
+        }
+        return (try? KeywordTree(keywords)) ?? self
     }
 
     private func isNested(_ keyword: Keyword, directlyInside names: [String]) -> Bool {

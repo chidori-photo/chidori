@@ -41,7 +41,7 @@ struct KeywordField: View {
                         model.keywordField.takeKeyboard()
                     }
                 } onCancel: {
-                    model.keywordEntry.questions = nil
+                    model.cancelKeywordQuestions()
                     model.keywordField.takeKeyboard()
                 }
             } else if let suggestions = model.keywordSuggestions {
@@ -63,12 +63,14 @@ struct KeywordField: View {
             }
         }
         .lineLimit(nil)
+        // Otherwise the list can make a long question too low, and cut off the end of a place.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// Goes back one step: from the question to the text, and from there to the photos.
     private func escape() {
         if model.keywordQuestions != nil {
-            model.keywordEntry.questions = nil
+            model.cancelKeywordQuestions()
         } else {
             model.keywordEntry.showsSuggestions = false
             model.keywordEntry.stopChoosing()
@@ -243,6 +245,12 @@ private struct KeywordQuestionList: View {
                 .accessibilityLabel(KeywordText.spoken(option))
                 .accessibilityAddTraits(isHighlighted ? .isSelected : [])
             }
+            if question.hiddenCount > 0 {
+                Text(KeywordText.notOffered(question.hiddenCount))
+                    .font(.callout)
+                    .monospacedDigit()
+                    .padding(.top, 3)
+            }
         }
     }
 }
@@ -255,11 +263,9 @@ private struct KeywordAnswerView: View {
         if let target = option.target {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Move \(path(option.keyword)) into \(KeywordText.newKeyword(target))\(path(target))")
-                if let size = option.size {
-                    Text(KeywordText.comesAlong(size))
-                        .font(.callout)
-                        .monospacedDigit()
-                }
+                Text(KeywordText.comesAlong(option.size))
+                    .font(.callout)
+                    .monospacedDigit()
             }
             // Wraps, so that long names can be read.
             .lineLimit(nil)

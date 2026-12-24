@@ -62,7 +62,7 @@ private let photos = ["harbor.jpg", "beach.jpg"]
     #expect(model.spokenText?.text == model.keywordQuestions?.current?.text)
     // Forum is on a missing photo, which counts too.
     #expect(model.answers == [
-        "Move Italy > Rome into the new keyword Travel. With 1 keyword inside it and 2 photos and videos",
+        "Move Italy > Rome into the new keyword Travel. 1 keyword inside it and 2 photos and videos go with it",
         "Create a second one: Travel > rome",
     ])
     #expect(model.keywordEntry.text == "Travel > rome")
@@ -110,8 +110,8 @@ private let photos = ["harbor.jpg", "beach.jpg"]
     #expect(model.keywordQuestions?.current?.text
         == "“Rome” already exists in several places. Move one of them, or create another one?")
     #expect(model.answers == [
-        "Move Italy > Rome into the new keyword Italy > Lazio. With 1 photo or video",
-        "Move Rome into the new keyword Italy > Lazio. With 1 photo or video",
+        "Move Italy > Rome into the new keyword Italy > Lazio. Its 1 photo or video goes with it",
+        "Move Rome into the new keyword Italy > Lazio. Its 1 photo or video goes with it",
         "Create another one: Italy > Lazio > Rome",
     ])
     try await model.answer(1)
@@ -136,7 +136,7 @@ private let photos = ["harbor.jpg", "beach.jpg"]
     await model.addKeywords("Travel > Rome, Family > Rome")
     try await model.answer(0)
     #expect(model.keywordQuestions?.current?.text
-        == "“Rome” already exists in “Italy”. The same text already moves it. Create a second one?")
+        == "“Rome” already exists in “Travel”. The same text already moves it there. Create a second one?")
     #expect(model.answers == ["Create a second one: Family > Rome"])
     try await model.answer(0)
     #expect(try model.savedKeywords(of: photos)
@@ -171,10 +171,120 @@ private let photos = ["harbor.jpg", "beach.jpg"]
     let (model, _) = try await makeModel(adding: "Boats > Ferry")
     await model.addKeywords("Travel > Boats")
     #expect(model.answers.first
-        == "Move Boats into the new keyword Travel. With 1 keyword inside it and 1 photo or video")
+        == "Move Boats into the new keyword Travel. 1 keyword inside it and 1 photo or video go with it")
     try model.change { _ = try $0.delete(model.keywordID("Boats > Ferry")) }
     try await model.answer(0)
-    #expect(model.answers.first == "Move Boats into the new keyword Travel. With no photos or videos")
+    #expect(model.answers.first == "Move Boats into the new keyword Travel. It has no photos or videos")
+}
+
+/// The first answer decides what Italy still has.
+@MainActor
+@Test(arguments: [
+    // Moved out of it, or not.
+    ("Travel > Rome, Travel > Italy", 0, "All its photos and videos go with it"),
+    ("Travel > Rome, Travel > Italy", 1, "1 keyword inside it and 1 photo or video go with it"),
+    // Moved into it, or a new one inside it.
+    ("Italy > Family, Travel > Italy", 0, "All its photos and videos go with it"),
+    ("Italy > Family, Travel > Italy", 1, "All its photos and videos go with it"),
+    ("Italy > Boats, Travel > Italy", nil, "All its photos and videos go with it"),
+] as [(String, Int?, String)])
+func whatAMoveBringsFollowsFromTheAnswersBefore(typed: String, first: Int?, brings: String) async throws {
+    let (model, _) = try await makeModel()
+    await model.addKeywords(typed)
+    if let first { try await model.answer(first) }
+    #expect(model.answers.first == "Move Italy into the new keyword Travel. \(brings)")
+}
+
+/// The first question is about the keywords as they are, also if I answer another one first.
+@MainActor
+@Test func aLaterAnswerDoesNotChangeAQuestion() async throws {
+    let (model, _) = try await makeModel()
+    await model.addKeywords("Travel > Rome, Travel > Italy")
+    let answers = model.answers
+    let later = try #require(model.keywordQuestions?.questions.last)
+    model.pickKeyword(later.options[0], for: later.id)
+    #expect(model.answers == answers)
+    #expect(answers.first == "Move Italy > Rome into the new keyword Travel. Its 1 photo or video goes with it")
+}
+
+@MainActor
+@Test func aPlaceIsShownAsTheAnswersBeforeLeaveIt() async throws {
+    let (model, _) = try await makeModel(adding: "Japan, Asia > Kyoto")
+    await model.addKeywords("Travel > Japan > Kyoto")
+    try await model.answer(0)
+    #expect(model.answers == [
+        "Move Asia > Kyoto into Travel > Japan. Its 1 photo or video goes with it",
+        "Create a second one: Travel > Japan > Kyoto",
+    ])
+    try await model.answer(0)
+    #expect(model.spokenText?.text == """
+        Moved “Japan” into “Travel” and “Kyoto” into “Travel > Japan”. Added “Kyoto” to 1 photo or video
+        """)
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Travel > Japan > Kyoto"]])
+
+    // Rome is untouched inside Italy, which isn't at the top anymore.
+    await model.addKeywords("Life > Italy, Boats > Rome")
+    try await model.answer(0)
+    #expect(model.keywordQuestions?.current?.text
+        == "“Rome” already exists in “Life > Italy”. Move it, or create a second one?")
+    #expect(model.answers.first
+        == "Move Life > Italy > Rome into the new keyword Boats. Its 1 photo or video goes with it")
+}
+
+private let manyDays = (1...12).map { "Trip \($0) > Day" }.joined(separator: ", ") + ", Day"
+
+/// The one at the top has no longer path that I could type.
+@MainActor
+@Test func aQuestionOffersAtMostEightPlaces() async throws {
+    let (model, probe) = try await makeModel(adding: manyDays)
+    await model.addKeywords("Travel > Day")
+    let offered = ["Trip 1 > Day", "Trip 2 > Day", "Trip 3 > Day", "Trip 4 > Day", "Trip 5 > Day", "Trip 6 > Day",
+                   "Trip 7 > Day", "Day"]
+    #expect(model.answers == offered.map { "Move \($0) into the new keyword Travel. Its 1 photo or video goes with it" }
+        + ["Create another one: Travel > Day"])
+    #expect(model.spokenText?.text == """
+        “Day” already exists in several places. Move one of them, or create another one? \
+        5 more. To use one of them where it is, type its full path.
+        """)
+    let ids = try offered.map(model.keywordID)
+    #expect(probe.sizeReads.sorted() == ids.sorted())
+
+    // Nobody asked me about this one.
+    let last = try model.keywordID("Trip 12 > Day")
+    let item = try #require(model.folderContents?.items.first { $0.displayName == "missing.jpg" })
+    try model.change {
+        _ = try $0.add([.existing(last)], moving: [KeywordMove(last, into: .new(KeywordPath(KeywordName("Old")), inside: nil))], to: [item])
+    }
+    try await model.answer(7)
+    #expect(try model.savedKeywords(of: ["harbor.jpg", "missing.jpg"])[0] == ["Travel > Day"])
+    #expect(try !model.paths.contains("Day"))
+    #expect(probe.sizeReads.sorted() == (ids + ids).sorted())
+}
+
+/// After the first answer, one of the eight can't be moved anymore. No other takes its place,
+/// because nobody has counted the photos of that one.
+@MainActor
+@Test func eachPlaceThatIsOfferedSaysWhatComesAlong() async throws {
+    let (model, probe) = try await makeModel(adding: manyDays)
+    await model.addKeywords("Travel > Day, Asia > Day")
+    try await model.answer(0)
+    let moves = model.answers.filter { $0.hasPrefix("Move ") }
+    #expect(moves.count == 7)
+    #expect(moves.allSatisfy { $0.hasSuffix("Its 1 photo or video goes with it") }, "\(moves)")
+    #expect(model.spokenText?.text.contains("5 more.") == true)
+    #expect(probe.sizeReads.count == 8)
+}
+
+@MainActor
+@Test func aNameInManyPlacesOffersEightToo() async throws {
+    let (model, _) = try await makeModel(adding: manyDays)
+    await model.addKeywords("Travel > Day, Day")
+    try await model.answer(8)
+    #expect(model.answers == (1...6).map { "Trip \($0) > Day" } + ["Day", "New keyword Travel > Day"])
+    try await model.answer(7)
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Travel > Day"]])
+    await model.addKeywords("Trip 12 > Day")
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [["Travel > Day", "Trip 12 > Day"]])
 }
 
 // MARK: - Something else changes meanwhile
@@ -216,6 +326,21 @@ func ifTheKeywordsChangeIAmAskedAgain(case: String) async throws {
     #expect(model.keywordTree?.path(of: given).map(\.name.text) == ["Travel", "Rome"])
 }
 
+/// I answered, so the message mustn't say that I didn't.
+@MainActor
+@Test func ifIAlreadyTypeSomethingElseIReadThatTheKeywordsChanged() async throws {
+    let (model, _) = try await makeModel()
+    await model.addKeywords("Travel > Rome")
+    try model.createKeywords("Rome")
+    let question = try #require(model.keywordQuestions?.current)
+    model.pickKeyword(question.options[0], for: question.id)
+    model.keywordEntry.text = "Boats"
+    await model.newestChange?.value
+    #expect(model.keywordError == .notAdded(["Travel > Rome"], .keywordsChanged))
+    #expect(model.keywordEntry.text == "Boats" && model.keywordQuestions == nil)
+    #expect(try model.savedKeywords(of: ["harbor.jpg"]) == [[]])
+}
+
 /// There is no Rome to move anymore. A new one isn't what I answered.
 @MainActor
 @Test func ifThereIsNothingLeftToAskNothingIsAdded() async throws {
@@ -255,7 +380,10 @@ func ifTheKeywordsChangeIAmAskedAgain(case: String) async throws {
     try await model.answer(0)
     #expect(model.keywordsToConfirm?.title == "Add “Rome” to 4 photos and videos?")
     #expect(model.keywordsToConfirm?.message
-        == "This also moves “Rome” into “Travel”. They keep the keywords they have now.")
+        == """
+        This also moves “Rome” into “Travel”. Its 1 photo or video goes with it. \
+        The selected ones keep the keywords they have now.
+        """)
     #expect(try model.paths == ["Rome"])
     let again = try #require(model.keywordsToConfirm)
     model.keywordsToConfirm = nil
@@ -314,7 +442,7 @@ func ifTheKeywordsChangeIAmAskedAgain(case: String) async throws {
     await model.takeBack(.undo).value
     #expect(try model.savedKeywords(of: photos) == [[], ["Family", "Travel > Rome"]])
     #expect(model.undoReport == UndoReport(text: """
-        Undid “Move Keyword” for 1 photo or video. “Rome” stays where it is, because its former place is taken or gone.
+        Undid “Move Keyword” for 1 photo or video. “Rome” stays where it is, because its former place is taken, gone or inside it now.
         """, isShown: true, isProblem: true))
 }
 
@@ -436,7 +564,7 @@ extension WindowTests {
         await model.newestChange?.value
         try await app.press(.down)
         #expect(model.spokenText?.text
-            == "Move Italy > Rome into the new keyword Travel. With 1 photo or video, 1 of 2")
+            == "Move Italy > Rome into the new keyword Travel. Its 1 photo or video goes with it, 1 of 2")
         try await app.press(.down)
         #expect(model.spokenText?.text == "Create a second one: Travel > Rome, 2 of 2")
         try await app.press(.up)
@@ -448,12 +576,60 @@ extension WindowTests {
         await waitUntil { (try? app.panelTexts().contains("Travel > Rome")) == true }
     }
 
+    /// "Answer again" makes no sense without the question.
+    @Test(arguments: [true, false])
+    func cancelingTheQuestionAlsoTakesItsMessageAway(withEscape: Bool) async throws {
+        let (model, _) = try await makeModel()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        model.goToKeywordField()
+        await waitUntil { app.isInKeywordField }
+        await model.addKeywords("Travel > Rome")
+        try model.createKeywords("Rome")
+        try await model.answer(0)
+        await waitUntil { (try? app.panelTexts().contains(KeywordText.askedAgain)) == true }
+        try #require(model.keywordEntry.problem == KeywordText.askedAgain)
+        if withEscape { try await app.press(.escape) } else { try app.pressPanelButton("Cancel Picking Keywords") }
+        #expect(model.keywordQuestions == nil && model.keywordEntry.problem == nil)
+        #expect(model.keywordEntry.text == "Travel > Rome")
+        await waitUntil { (try? app.panelTexts().contains(KeywordText.askedAgain)) == false }
+    }
+
+    @Test func aMovedKeywordIsShownAtItsNewPlaceInTheList() async throws {
+        let (model, _) = try await makeModel(adding: "Travel > Boats")
+        for path in ["Italy", "Travel"] { model.keywordList.setOpen(true, try model.keywordID(path)) }
+        (model.showsRightPanel, model.expandsKeywordList) = (true, true)
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        await waitUntil { (try? app.panelTexts().contains("Filter by Italy > Rome")) == true }
+        await model.addKeywords("Travel > Rome")
+        try await model.answer(0)
+        await waitUntil { model.keywordList.rows.map(\.path) == ["Family", "Italy", "Travel", "Travel > Boats", "Travel > Rome"] }
+        await app.settle()
+        #expect(model.keywordList.rows.last?.path == "Travel > Rome")
+        #expect(try app.panelTexts().contains("Filter by Travel > Rome"))
+    }
+
+    @Test func iSeeHowManyPlacesAreNotOffered() async throws {
+        let (model, _) = try await makeModel(adding: manyDays)
+        model.showsRightPanel = true
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        await model.addKeywords("Travel > Day")
+        let hidden = "5 more. To use one of them where it is, type its full path."
+        await waitUntil { (try? app.panelTexts().contains(hidden)) == true }
+        #expect(try app.panelTexts().contains(hidden))
+        try await model.answer(8)
+        await waitUntil { (try? app.panelTexts().contains(hidden)) == false }
+        #expect(try !app.panelTexts().contains(hidden))
+    }
+
     @Test func iMoveAKeywordWithTheMouseOrVoiceOver() async throws {
         let (model, _) = try await makeModel()
         model.showsRightPanel = true
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
         defer { app.close() }
-        let move = "Move Italy > Rome into the new keyword Travel. With 1 photo or video"
+        let move = "Move Italy > Rome into the new keyword Travel. Its 1 photo or video goes with it"
         let question = "“Rome” already exists in “Italy”. Move it, or create a second one?"
         func shows(_ texts: Set<String>) async throws {
             await waitUntil { (try? app.panelTexts().isSuperset(of: texts)) == true }
