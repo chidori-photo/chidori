@@ -355,8 +355,8 @@ public final class AppModel {
     @ObservationIgnored let browserStateWriter: BrowserStateWriter
     @ObservationIgnored let browserStateSaveDelay: Duration
     @ObservationIgnored var savedBrowserState: PersistedBrowserState?
-    @ObservationIgnored var hasRestoredBrowserState = false
-    @ObservationIgnored var isRestoringBrowserState = false
+    /// Set until the place from the last session is restored, or can't be anymore.
+    @ObservationIgnored var unfinishedLaunch: UnfinishedLaunch?
     @ObservationIgnored var isBrowserStateReady = false
     @ObservationIgnored var browserStateSaveTask: Task<Void, Never>?
     @ObservationIgnored var browserStateSaveGeneration = 0

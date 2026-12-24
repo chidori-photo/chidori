@@ -3,8 +3,20 @@ import Observation
 import ChidoriDomain
 import ChidoriServices
 
+/// What is left to do of the launch while the order of the first folder is worked out.
+struct UnfinishedLaunch {
+    /// Nil if there was none that can be used.
+    let savedState: PersistedBrowserState?
+    let savedFolder: LibraryWorkspaceLoader.SavedFolderMatch
+    /// Another one by now means that the user opened another folder.
+    let selectionGeneration: Int
+}
+
 /// Persisted browser folder, selection and scroll state.
 extension AppModel {
+    /// Whether the place from the last session is still to be restored.
+    var isRestoringBrowserState: Bool { unfinishedLaunch != nil }
+
     /// Records the visible scroll anchor reported by a grid or filmstrip.
     ///
     /// The item's canonical key is filled from loaded metadata when available
@@ -159,8 +171,7 @@ extension AppModel {
 
     /// Schedules a debounced save of the current folder, selection and anchors.
     func recordBrowserStateChange() {
-        guard isBrowserStateReady,
-              !isRestoringBrowserState else {
+        guard isBrowserStateReady else {
             return
         }
         fetchBrowserStateItemKeys(for: savedSelectionIDs.filter {
