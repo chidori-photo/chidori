@@ -145,6 +145,31 @@ func aRefusedNameStaysInTheField(name: String, reason: String) async throws {
     #expect(rowIDs()[0] != italy && rowIDs()[1] != rome)
 }
 
+@MainActor
+@Test func aKeywordInAnotherPlaceGetsANewRow() throws {
+    func tree(romeInside parentID: Int64) throws -> KeywordTree {
+        try KeywordTree([
+            Keyword(id: 1, parentID: nil, name: KeywordName("Italy")),
+            Keyword(id: 2, parentID: nil, name: KeywordName("Travel")),
+            Keyword(id: 3, parentID: parentID, name: KeywordName("Rome")),
+        ])
+    }
+    let list = KeywordListState()
+    list.setOpen(true, 1)
+    list.setOpen(true, 2)
+    var seen: Set<KeywordListRow.ID> = []
+    for (parentID, paths) in [
+        (Int64(1), ["Italy", "Italy > Rome", "Travel"]),
+        (2, ["Italy", "Travel", "Travel > Rome"]),
+        (1, ["Italy", "Italy > Rome", "Travel"]),
+    ] {
+        list.show(try tree(romeInside: parentID))
+        #expect(list.rows.map(\.path) == paths)
+        #expect(seen.insert(try #require(list.rows.first { $0.keywordID == 3 }).id).inserted)
+    }
+    #expect(Set(list.rows.filter { $0.keywordID != 3 }.map(\.id.generation)) == [0])
+}
+
 /// Return in an unchanged name only ends renaming, also pressed twice after a change.
 @MainActor
 @Test func anUnchangedNameIsNotAnnounced() async throws {
@@ -340,6 +365,7 @@ extension WindowTests {
         for letter in "A250\r" { try app.pressAnywhere(String(letter)) }
         await waitUntil { model.keywordList.rows.first?.name == "A250" }
         await app.settle()
+        #expect(model.keywordList.renamedID == id)
         gate.open()
         await model.newestChange?.value
         await app.settle()
@@ -347,7 +373,9 @@ extension WindowTests {
         #expect(model.spokenText?.text == "Renamed “K250” to “A250”. A250, Not added, 1 of 302")
     }
 
-    @Test func iKeepTypingANameWhileTheKeywordAroundItGetsAnother() async throws {
+    /// With `Alps`, it also moves up in the list.
+    @Test(arguments: ["Italia", "Alps"])
+    func iKeepTypingANameWhileTheKeywordAroundItGetsAnother(newName: String) async throws {
         let model = try await makeModel()
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
         defer { app.close() }
@@ -358,12 +386,12 @@ extension WindowTests {
         await waitUntil { app.isInKeywordName }
         try app.pressAnywhere("R")
         let environment = try #require(model.environment)
-        _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(italy, to: "Italia") }
+        _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(italy, to: newName) }
         await model.readKeywordTree()
         await app.settle()
         for letter in "oma\r" { try app.pressAnywhere(String(letter)) }
         await model.newestChange?.value
-        #expect(try model.allPaths == ["Family", "Italia", "Italia > Roma"])
+        #expect(try model.allPaths.sorted() == ["Family", newName, "\(newName) > Roma"].sorted())
     }
 
     /// The Keyword List with 300 more keywords, and the keyboard in the name of `K250`. I have

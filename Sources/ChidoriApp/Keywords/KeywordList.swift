@@ -110,6 +110,7 @@ final class KeywordListState {
                     // as long as to replace them all. The panel scrolls to the field anyway.
                     generation += 1
                     oldestGeneration = generation
+                    keptRow = nil
                     updateRows()
                 }
             }
@@ -150,6 +151,8 @@ final class KeywordListState {
     @ObservationIgnored private var oldestGeneration = 0
     /// Of the keywords that moved. Those inside them moved too, and have at least the same.
     @ObservationIgnored private var generations: [Int64: Int] = [:]
+    /// The row whose name was being typed when a keyword around it moved. It stays the same.
+    @ObservationIgnored private var keptRow: KeywordListRow.ID?
     @ObservationIgnored private var openIDs: Set<Int64> = []
     /// Nil until the keywords have been read.
     private(set) var tree: KeywordTree?
@@ -185,7 +188,8 @@ final class KeywordListState {
     /// AppKit takes the view of a row that moved while it was out of view away a moment later.
     /// If the panel has scrolled to its new place by then, an empty row stays.
     ///
-    /// The other rows stay the same, because a new one loses the keyboard.
+    /// The other rows stay the same, because a new one loses the keyboard. That includes the one
+    /// in which a name is being typed, unless its own keyword moved.
     private func replaceMovedRows(
         from old: KeywordTree, _ oldChildren: [Int64?: [Keyword]], to new: KeywordTree
     ) {
@@ -206,6 +210,7 @@ final class KeywordListState {
         guard !moved.isEmpty else {
             return
         }
+        keptRow = moved.contains { $0.id == renamedID } ? nil : rows.first { $0.keywordID == renamedID }?.id
         generation += 1
         for keyword in moved {
             generations[keyword.id] = generation
@@ -235,8 +240,10 @@ final class KeywordListState {
                 let path = depth == 0 ? name : "\(path) > \(name)"
                 let isOpen = openIDs.contains(keyword.id)
                 let generation = max(generation, generations[keyword.id] ?? 0)
+                let id = keptRow.flatMap { $0.keywordID == keyword.id ? $0 : nil }
+                    ?? .init(keywordID: keyword.id, generation: generation)
                 rows.append(KeywordListRow(
-                    id: .init(keywordID: keyword.id, generation: generation), name: name, path: path, depth: depth,
+                    id: id, name: name, path: path, depth: depth,
                     isOpen: shown != nil || children[keyword.id] == nil ? nil : isOpen
                 ))
                 if shown != nil || isOpen {
