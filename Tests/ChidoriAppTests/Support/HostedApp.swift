@@ -522,24 +522,34 @@ final class HostedApp {
         return nil
     }
 
-    /// The first element with this role and label in the window's content, or nil.
-    func element(_ role: String, _ label: String) throws -> NSObject? {
-        try element(role) { $0 == label }
+    /// The only element with this role and label in the window's content, or nil. A second
+    /// one fails the test.
+    func element(
+        _ role: String, _ label: String, sourceLocation: SourceLocation = #_sourceLocation
+    ) throws -> NSObject? {
+        try element(role, sourceLocation) { $0 == label }
     }
 
-    func element(_ role: String, hasPrefix prefix: String) throws -> NSObject? {
-        try element(role) { $0.hasPrefix(prefix) }
+    func element(
+        _ role: String, hasPrefix prefix: String, sourceLocation: SourceLocation = #_sourceLocation
+    ) throws -> NSObject? {
+        try element(role, sourceLocation) { $0.hasPrefix(prefix) }
     }
 
-    private func element(_ role: String, where matches: @escaping (String) -> Bool) throws -> NSObject? {
-        func search(_ element: NSObject) -> NSObject? {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return nil }
+    private func element(
+        _ role: String, _ sourceLocation: SourceLocation, where matches: (String) -> Bool
+    ) throws -> NSObject? {
+        var found: [NSObject] = []
+        func search(_ element: NSObject) {
+            guard element.responds(to: Selector(("accessibilityRole"))) else { return }
             if element.value(forKey: "accessibilityRole") as? String == role, matches(Self.name(of: element)) {
-                return element
+                found.append(element)
             }
-            return (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).lazy.compactMap(search).first
+            (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).forEach(search)
         }
-        return search(try #require(window.contentView))
+        search(try #require(window.contentView))
+        #expect(found.count <= 1, "\(found.map(Self.name)) with the role \(role)", sourceLocation: sourceLocation)
+        return found.first
     }
 
     private var toolbarViews: [NSView] {

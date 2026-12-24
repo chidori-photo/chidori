@@ -10,8 +10,8 @@ final class PretendApplication: LibraryApplication {
     /// While a sheet has the keys, this is the window behind it. macOS looks there next.
     override var mainWindow: NSWindow? { windows.first { $0.isMainWindow && !$0.isKeyWindow } ?? keyWindow }
 
-    /// Whether the app pretends to be the one in front. AppKit draws the frame of the
-    /// keyboard focus only then.
+    /// Whether the app pretends to be the one in front. Only then, AppKit draws the frame of
+    /// the keyboard focus, and SwiftUI's buttons react to the space bar.
     static var isInFront = false
     override var isActive: Bool { Self.isInFront || super.isActive }
 

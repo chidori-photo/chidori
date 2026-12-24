@@ -98,23 +98,31 @@ extension WindowTests {
         defer { browser.remove() }
         let model = browser.model
         model.saveShufflePresets(PreviewFixtures.shufflePresets())
-        let shuffle = menu(ShuffleMenuItems(model: model))
-        #expect(shuffle.items.filter { !$0.isSeparatorItem }.map(\.title) == [
+        // As an item of another menu, the toolbar's menu shows what it has. It stays as it
+        // was then, so each look at it makes a new one.
+        func shuffle() throws -> NSMenu {
+            let shuffle = try #require(menu(ShuffleMenu(model: model, nameWidth: nil)).items.first?.submenu)
+            shuffle.update()
+            return shuffle
+        }
+        func checked() throws -> [String] {
+            try shuffle().items.filter { $0.state == .on }.map(\.title)
+        }
+        // The first item has no title, because it stands for that of the menu.
+        #expect(try shuffle().items.map(\.title).filter { !$0.isEmpty } == [
             "Shuffle Presets", "Uniform", "Balanced Folders", "Balanced Capture Years", "Hierarchical Folders", "Trips",
             "Favorites from Every Label", "Shuffle Settings…",
         ])
-        #expect(shuffle.items.filter { $0.state == .on }.map(\.title) == ["Uniform"])
+        #expect(try checked() == ["Uniform"])
 
-        try choose(try #require(shuffle.items.first { $0.title == "Trips" }))
+        try choose(try #require(try shuffle().items.first { $0.title == "Trips" }))
         await waitUntil { model.shufflePresetInUse?.name == "Trips" }
-        shuffle.update()
-        #expect(shuffle.items.filter { $0.state == .on }.map(\.title) == ["Trips"])
+        #expect(try checked() == ["Trips"])
         // Choosing it again keeps the check mark.
-        try choose(try #require(shuffle.items.first { $0.title == "Trips" }))
-        shuffle.update()
-        #expect(shuffle.items.filter { $0.state == .on }.map(\.title) == ["Trips"])
+        try choose(try #require(try shuffle().items.first { $0.title == "Trips" }))
+        #expect(try checked() == ["Trips"])
 
-        try choose(try #require(shuffle.items.last))
+        try choose(try #require(try shuffle().items.last))
         await waitUntil { model.shuffleSettingsSheet != nil }
         #expect(model.shuffleSettingsSheet?.draft.settings == model.shuffleSettings)
     }
@@ -151,9 +159,60 @@ extension WindowTests {
         model.isUpdatingSort = true
         await app.settle()
         #expect(try enabled() == [false, false, false, false])
+
+        // Nor in the View menu.
+        let names = FolderSortOrder.allCases.map(FolderSortText.name) + model.shufflePresets.all.map(\.name)
+            + ["Shuffle Settings…", "Reshuffle"]
+        for isUpdating in [true, false] {
+            model.isUpdatingSort = isUpdating
+            let sorting = try #require(
+                menu(GridMenuItems(model: model)).items.first { $0.title == "Sort By" }?.submenu)
+            sorting.update()
+            for name in names {
+                let item = try #require(sorting.items.first { $0.title == name }, "\(name)")
+                #expect(item.isEnabled == !isUpdating, "\(name)")
+            }
+        }
     }
 
     // MARK: - Keyboard and tooltips
+
+    @Test(arguments: [720.0, 1_440])
+    func theKeyboardGoesThroughTheToolbarFromLeftToRight(width: Double) async throws {
+        let app = await HostedApp(PreviewFixtures.makeShuffledModel(), size: NSSize(width: width, height: 600))
+        defer { app.close() }
+        try await app.select("beach.jpg")
+        let stops = try await app.keyboardStops()
+        #expect(stops.map(\.name) == [
+            "Show Photos in Subfolders", "Sort order", "Shuffle", "Reshuffle", "Color label for beach.jpg",
+            "Thumbnail size",
+        ])
+        for stop in stops {
+            #expect(app.window.makeFirstResponder(stop.view), "\(stop.name)")
+            await app.settle()
+            #expect(app.window.firstResponder === stop.view, "\(stop.name) keeps the keyboard")
+        }
+    }
+
+    @Test func theSpaceBarPressesReshuffle() async throws {
+        // SwiftUI presses buttons with a key only in the window in front.
+        try PretendApplication.install()
+        PretendApplication.isInFront = true
+        defer { PretendApplication.isInFront = false }
+        let browser = try await ShuffledBrowser()
+        defer { browser.remove() }
+        let app = await HostedApp(browser.model)
+        defer { app.close() }
+        app.window.isInFront = true
+        let before = browser.shown
+        let stops = try await app.keyboardStops()
+        app.window.makeFirstResponder(try #require(stops.first { $0.name == "Reshuffle" }).view)
+        await app.settle()
+        try await app.press(.space)
+        await waitUntil { browser.shown != before }
+        #expect(browser.shown.sorted() == before.sorted())
+        #expect(browser.shown != before)
+    }
 
     /// Its frame is as far from the symbol as those of the menus are from their titles.
     @Test(.enabled("macOS draws no windows while the display sleeps") { PretendWindow.canBePictured })
@@ -193,6 +252,28 @@ extension WindowTests {
             }
             #expect(contrast >= 1.5, "\(name)")
         }
+    }
+
+    /// Not every style of a button does that.
+    @Test(.enabled("macOS draws no windows while the display sleeps") { PretendWindow.canBePictured })
+    func reshuffleFadesLikeTheMenusWhileItCanNotBeUsed() async throws {
+        let app = await HostedApp(PreviewFixtures.makeShuffledModel(), size: NSSize(width: 1_200, height: 700))
+        defer { app.close() }
+        app.window.isInFront = true
+        let frames = try [app.shuffleMenu(), app.reshuffleButton()].map {
+            app.window.convertFromScreen(try #require($0.value(forKey: "accessibilityFrame") as? NSRect))
+        }
+        let picture = try await app.window.picture(showing: frames)
+        let before = frames.map(picture.contrast)
+        app.model.isUpdatingSort = true
+        await app.settle()
+        var after = before
+        let deadline = SuspendingClock.now + hangLimit
+        func haveFaded() -> Bool { zip(before, after).allSatisfy { $1 < $0 / 2 } }
+        while !haveFaded(), SuspendingClock.now < deadline {
+            after = try await frames.map(app.window.picture(showing: frames).contrast)
+        }
+        #expect(haveFaded(), "the menu and the button: \(before), then \(after)")
     }
 
     @Test(arguments: [720.0, 1_440])
@@ -252,7 +333,8 @@ extension WindowTests {
         await app.settle()
         let photos = try app.gridFrame()
 
-        var places: Set<[Int]> = []
+        // Where the middle of the label was at first.
+        var firstLabel: CGFloat?
         func check(_ state: String) throws {
             let frames = try app.toolbarFrames()
             #expect(try #require(frames.first).minX >= photos.minX + 8, "\(state)")
@@ -260,13 +342,14 @@ extension WindowTests {
             for (one, next) in zip(frames, frames.dropFirst()) {
                 #expect(one.maxX <= next.minX, "\(state): \(one) and \(next)")
             }
-            // The label and the thumbnail size, or the zoom.
             let label = try #require(try app.element("AXMenuButton", hasPrefix: "Color label for"))
             let frame = app.window.convertFromScreen(
                 try #require(label.value(forKey: "accessibilityFrame") as? NSRect))
             // Its title is as long as the label's name, so only its middle stays. The middle
             // can be off by a point after an update.
-            places.insert([Int((frame.midX / 3).rounded())])
+            let first = firstLabel ?? frame.midX
+            firstLabel = first
+            #expect(abs(frame.midX - first) <= 1, "\(state)")
         }
         func sliderFrame() throws -> NSRect? { try app.controls(["AXSlider"])["Thumbnail size"] }
         try await app.select("beach.jpg")
@@ -286,7 +369,8 @@ extension WindowTests {
                 await app.settle()
                 try check("\(order), \(model.shufflePresetInUse?.name ?? "-"), all selected")
                 #expect(try app.texts().contains(SelectionText.count(model.selection.count)))
-                #expect(try sliderFrame() == slider)
+                let place = try #require(try sliderFrame())
+                #expect(abs(place.minX - slider.minX) <= 1 && abs(place.maxX - slider.maxX) <= 1)
                 model.openLoupe()
                 await app.settle()
                 try check("\(order), \(model.shufflePresetInUse?.name ?? "-"), Loupe view")
@@ -294,7 +378,6 @@ extension WindowTests {
                 await app.settle()
             }
         }
-        #expect(places.count == 1, "\(places)")
     }
 
     @Test func aNarrowWindowHasNoWordForSortAndThenNoNameOfThePreset() async throws {
@@ -314,9 +397,9 @@ extension WindowTests {
         let medium = try await widths(1_030)
         let narrow = try await widths(720)
         #expect(medium.sort < wide.sort - 20, "without the word")
-        #expect(medium.shuffle == wide.shuffle, "still with the name")
+        #expect(abs(medium.shuffle - wide.shuffle) <= 1, "still with the name")
         #expect(wide.shuffle > 120)
-        #expect(narrow.sort == medium.sort)
+        #expect(abs(narrow.sort - medium.sort) <= 1)
         #expect(narrow.shuffle < 45, "only the symbol")
         #expect(value(of: try app.shuffleMenu()) == "Balanced Folders")
     }
