@@ -181,13 +181,13 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
     let browser = try await ShuffledBrowser()
     defer { browser.remove() }
     let model = browser.model
-    let canceled = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    let canceled = try await browser.startHeld { await $0.reshuffleCurrentFolder() }
     #expect(await model.makeShuffleSettingsDraft()?.seed == ShuffleSeed(rawValue: 1_000))
-    await model.cancelShuffle()
+    await model.cancelOrder()
     await canceled.value
     #expect(await model.makeShuffleSettingsDraft()?.seed == ShuffleSeed(rawValue: 500))
 
-    let reshuffle = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    let reshuffle = try await browser.startHeld { await $0.reshuffleCurrentFolder() }
     let draft = try #require(await model.makeShuffleSettingsDraft())
     #expect(draft.seed == ShuffleSeed(rawValue: 1_001))
     #expect(!draft.hasChanges)
@@ -209,7 +209,7 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
     defer { browser.remove() }
     let model = browser.model
     var draft = try #require(await model.makeShuffleSettingsDraft())
-    let reshuffle = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    let reshuffle = try await browser.startHeld { await $0.reshuffleCurrentFolder() }
     draft.strategy = .stratified
     let change = draft.change
     let applying = Task { await model.applyShuffleSettings(change) }
@@ -228,12 +228,12 @@ func theSettingsFormAppliesTheSeedOfAReshuffleThatFailedMeanwhile(strategy: Shuf
     let browser = try await ShuffledBrowser()
     defer { browser.remove() }
     let model = browser.model
-    let reshuffle = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+    let reshuffle = try await browser.startHeld { await $0.reshuffleCurrentFolder() }
     var draft = try #require(await model.makeShuffleSettingsDraft())
     browser.catalog.setOrderFailure(CatalogError.storageFailure)
     browser.catalog.release()
     await reshuffle.value
-    #expect(model.sortError == .notShuffled)
+    #expect(model.sortError == .notChanged(.shuffling))
     #expect(browser.savedSeed == ShuffleSeed(rawValue: 500))
     browser.catalog.setOrderFailure(nil)
 
