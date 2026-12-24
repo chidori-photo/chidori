@@ -45,3 +45,9 @@ Feature: Index coverage reporting
     Given a catalog with a queued or interrupted index job
     When I query index coverage
     Then coverage includes the active job and is not complete until the job finishes
+
+  @persistence
+  Scenario: The numbers belong together while indexing goes on
+    Given an index job is about to finish
+    When it finishes while I look at how much is indexed
+    Then I see everything as it was before, or everything as it is now, and never some of both

@@ -37,7 +37,7 @@ extension CatalogIndexer {
     /// file that changed since it was listed needs none, because the NAS has just
     /// answered. The next check lists it as it is then.
     static func read(
-        _ listed: ListedEntry,
+        _ listed: ListedFile,
         atPath absolutePath: String,
         in folder: Folder,
         readsMedia: Bool,
@@ -49,7 +49,7 @@ extension CatalogIndexer {
         var reading = FileReading()
         if readsMedia {
             do {
-                switch EntryClassifier.mediaKind(forFileName: listed.entry.name) {
+                switch EntryClassifier.mediaKind(forFileName: listed.path.lastComponent) {
                 case .photo:
                     reading.media = ResolvedMedia(kind: .photo, metadata: .photo(try await reader.read {
                         try decoder.photoMetadata(atPath: absolutePath)
@@ -89,7 +89,7 @@ extension CatalogIndexer {
 
     /// The same for one file of a rescan, with the connection check.
     func read(
-        _ listed: ListedEntry,
+        _ listed: ListedFile,
         in folder: Folder,
         connection: RunConnection,
         readsMedia: Bool,
@@ -117,7 +117,7 @@ extension CatalogIndexer {
     /// Every new item is provisional until matching has compared it, and so is one
     /// that takes over another file. One that keeps its photo keeps its mark.
     func draft(
-        for listed: ListedEntry,
+        for listed: ListedFile,
         as reading: FileReading,
         owner: MediaItem?,
         in folder: Folder
@@ -152,12 +152,21 @@ extension CatalogIndexer {
         // Both are sorted by name, so results don't depend on the order in
         // which the filesystem adapter lists them.
         let listedFolders: [ListedEntry]
-        let listedFiles: [ListedEntry]
+        let listedFiles: [ListedFile]
+        /// Files that are listed without their size or modification time. They are
+        /// there, so their items stay as they are, and new ones wait for a listing
+        /// that says both. The caller checks the connection, as after any failed read.
+        let unreadableFiles: [RelativePath]
+
+        /// The canonical paths of all files in the listing.
+        var fileKeys: Set<String> {
+            Set((listedFiles.map(\.path) + unreadableFiles).map(\.canonicalKey))
+        }
 
         /// The item that a listed file belongs to, or nil if it needs a new one. A
         /// labeled item takes over a changed file only if `fingerprint` says that it
         /// is the same photo.
-        func item(for listed: ListedEntry, fingerprint: ContentFingerprint? = nil) -> MediaItem? {
+        func item(for listed: ListedFile, fingerprint: ContentFingerprint? = nil) -> MediaItem? {
             let sameName = itemsByPath[listed.path.canonicalKey] ?? []
             let owner = KnownFile.owner(
                 ofFileWithSize: listed.fileSize,
@@ -169,20 +178,20 @@ extension CatalogIndexer {
         }
 
         /// The present item with the name of a listed file, whether or not it is its.
-        func presentItem(named listed: ListedEntry) -> MediaItem? {
+        func presentItem(named listed: ListedFile) -> MediaItem? {
             itemsByPath[listed.path.canonicalKey]?.first { !$0.isMissing }
         }
 
         /// Whether only a fingerprint can tell if a labeled photo is still there.
         /// Without one of its own, nothing is known about it (decision 0017).
-        func needsFingerprint(_ listed: ListedEntry) -> Bool {
+        func needsFingerprint(_ listed: ListedFile) -> Bool {
             item(for: listed) == nil && presentItem(named: listed)?.contentFingerprint != nil
         }
 
         /// What the catalog has as present, but the listing doesn't show.
         var absence: Absence {
             let folderKeys = Set(listedFolders.map(\.path.canonicalKey))
-            let fileKeys = Set(listedFiles.map(\.path.canonicalKey))
+            let fileKeys = fileKeys
             var absence = Absence()
             absence.folders = subfolders.values
                 .filter { !$0.isMissing && !folderKeys.contains($0.path.canonicalKey) }
@@ -211,6 +220,20 @@ extension CatalogIndexer {
                 throw CatalogError.invalidStoredData
             }
         }
+        var listedFiles: [ListedFile] = []
+        var unreadableFiles: [RelativePath] = []
+        let files = Self.listedEntries(entries, of: .regularFile, in: folder) { key in
+            let sameName = itemsByPath[key] ?? []
+            return (sameName.first { !$0.isMissing } ?? sameName.last)?.path
+        }
+        listedFiles.reserveCapacity(files.count)
+        for file in files {
+            if let known = ListedFile(file.entry, path: file.path, otherName: file.otherName) {
+                listedFiles.append(known)
+            } else {
+                unreadableFiles.append(file.path)
+            }
+        }
         return Comparison(
             items: items,
             itemsByPath: itemsByPath,
@@ -218,10 +241,8 @@ extension CatalogIndexer {
             listedFolders: Self.listedEntries(entries, of: .directory, in: folder) {
                 subfolders[$0]?.path
             },
-            listedFiles: Self.listedEntries(entries, of: .regularFile, in: folder) { key in
-                let sameName = itemsByPath[key] ?? []
-                return (sameName.first { !$0.isMissing } ?? sameName.last)?.path
-            }
+            listedFiles: listedFiles,
+            unreadableFiles: unreadableFiles
         )
     }
 
@@ -263,7 +284,7 @@ extension CatalogIndexer {
             return 0
         }
         let folderKeys = Set(comparison.listedFolders.map(\.path.canonicalKey))
-        let fileKeys = Set(comparison.listedFiles.map(\.path.canonicalKey))
+        let fileKeys = comparison.fileKeys
         var changedFolders = 0
         for (key, folder) in pairedFolders where !folderKeys.contains(key) {
             // `.notIndexed` never changes the state of a known folder.

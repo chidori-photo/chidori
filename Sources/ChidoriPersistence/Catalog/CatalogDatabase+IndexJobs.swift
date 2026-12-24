@@ -25,7 +25,7 @@ extension CatalogDatabase {
 
     /// Reads the active job inside an existing transaction. A write that changes
     /// the job also checks the folder tree.
-    private static func fetchActiveIndexJob(
+    static func fetchActiveIndexJob(
         _ db: Database,
         isChanging: Bool = false
     ) throws -> IndexJob? {
