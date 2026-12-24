@@ -125,6 +125,8 @@ struct FixedClock: CatalogClock {
     }
 }
 
+/// Folders with the entries a test gives them. One that only its parent's listing
+/// shows is empty.
 final class TestFileSystem: FileSystem, @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [String: [FileEntry]] = [:]
@@ -173,14 +175,31 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
         lock.lock()
         listed.append(path)
         let failure = failures[path]
-        let result = entries[path] ?? []
+        let known = entries[path]
+        let listedKind = listedEntry(atPath: path)?.kind
         let hook = failure == nil ? nil : beforeFailure
         lock.unlock()
         if let failure {
             hook?(path)
             throw failure
         }
-        return result.sorted { $0.name < $1.name }
+        if let known {
+            return known.sorted { $0.name < $1.name }
+        }
+        switch listedKind {
+        case .directory: return []
+        case nil: throw FileSystemError.notFound
+        default: throw FileSystemError.notDirectory
+        }
+    }
+
+    /// What the parent's listing shows. Only for use while the lock is held.
+    private func listedEntry(atPath path: String) -> FileEntry? {
+        entries[Self.parent(of: path)]?.first { path.hasSuffix("/" + $0.name) }
+    }
+
+    private static func parent(of path: String) -> String {
+        String(path[..<(path.lastIndex(of: "/") ?? path.startIndex)])
     }
 
     /// Finds what the parent's listing shows, unless listing the path itself
@@ -191,7 +210,7 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
 
     func entry(atPath path: String) throws -> FileEntry? {
         lock.withLock { beforeEntry }?(path)
-        return lock.withLock {
+        return try lock.withLock {
             switch failures[path] {
             case .notFound: return nil
             case .notDirectory:
@@ -199,9 +218,11 @@ final class TestFileSystem: FileSystem, @unchecked Sendable {
                 return FileEntry(name: name, kind: .regularFile)
             default: break
             }
-            let slash = path.lastIndex(of: "/") ?? path.startIndex
-            let name = path[path.index(after: slash)...]
-            return entries[String(path[..<slash])]?.first { $0.name == name }
+            let parent = Self.parent(of: path)
+            if entries[parent] == nil, let kind = listedEntry(atPath: parent)?.kind, kind != .directory {
+                throw FileSystemError.notDirectory
+            }
+            return listedEntry(atPath: path)
         }
     }
 

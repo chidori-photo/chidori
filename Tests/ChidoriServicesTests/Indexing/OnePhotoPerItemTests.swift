@@ -215,25 +215,38 @@ func labeledPhotoWithoutAFingerprintGoesMissingIfOnlyItsTimeChanges(check: Repla
     #expect(try library.present(inbox).colorLabel == nil)
 }
 
+/// The ways chidori notices an outage while it reads a file.
+enum OutageSign: CaseIterable, Sendable {
+    /// The hasher says that the volume is gone.
+    case volumeError
+    /// The hasher fails, and the connection check then finds nothing.
+    case failedConnectionCheck
+}
+
 /// While the volume is gone, nobody knows what is there.
-@Test(arguments: ReplacementCheck.allCases)
+@Test(arguments: ReplacementCheck.allCases, OutageSign.allCases)
 func labeledPhotoIsLeftAloneIfTheVolumeDisconnectsWhileItsReplacementIsRead(
-    check: ReplacementCheck
+    check: ReplacementCheck, sign: OutageSign
 ) async throws {
     let library = try await makeLabeledInbox()
     let before = try library.item(inbox)
     library.nas.addPhoto(inbox, "b")
-    library.nas.setBeforeHash { if $0 == inbox { throw ContentHashingError.unavailable } }
-    _ = try? await library.run(check)
-    #expect(try library.item(inbox) == before)
-
-    // The hasher fails, and the connection check then finds nothing.
-    library.nas.setBeforeHash { [nas = library.nas] path in
-        guard path == inbox else { return }
-        nas.setConnected(false)
-        throw ContentHashingError.ioFailure(5)
+    try await confirmation("the replacement is read") { wasRead in
+        library.nas.setBeforeHash { [nas = library.nas] path in
+            guard path == inbox else { return }
+            wasRead()
+            switch sign {
+            case .volumeError:
+                throw ContentHashingError.unavailable
+            case .failedConnectionCheck:
+                nas.setConnected(false)
+                throw ContentHashingError.ioFailure(5)
+            }
+        }
+        await #expect(throws: IndexingError.volumeDisconnected(folderID: before.folderID)) {
+            try await library.run(check)
+        }
     }
-    _ = try? await library.run(check)
     #expect(try library.item(inbox) == before)
 }
 

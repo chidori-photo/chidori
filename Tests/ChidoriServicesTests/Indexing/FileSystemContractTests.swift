@@ -65,69 +65,38 @@ private struct LocalFixture: FileSystemContractFixture {
     }
 }
 
-private final class InMemoryFileSystem: FileSystem, @unchecked Sendable {
-    private let entries: [String: [FileEntry]]
-    private let nonDirectoryPaths: Set<String>
-
-    init(entries: [String: [FileEntry]], nonDirectoryPaths: Set<String>) {
-        self.entries = entries
-        self.nonDirectoryPaths = nonDirectoryPaths
-    }
-
-    func listDirectory(atPath path: String) throws -> [FileEntry] {
-        if let list = entries[path] {
-            return list.sorted { $0.name < $1.name }
-        }
-        if nonDirectoryPaths.contains(path) {
-            throw FileSystemError.notDirectory
-        }
-        throw FileSystemError.notFound
-    }
-
-    func entry(atPath path: String) throws -> FileEntry? {
-        let slash = path.lastIndex(of: "/") ?? path.startIndex
-        let parent = String(path[..<slash])
-        guard !nonDirectoryPaths.contains(parent) else {
-            throw FileSystemError.notDirectory
-        }
-        let name = path[path.index(after: slash)...]
-        return entries[parent]?.first { $0.name == name }
-    }
-
-    func entryKind(atPath path: String) throws -> FileEntryKind? {
-        try entry(atPath: path)?.kind
-    }
-}
-
+/// The fakes that the tests of this target use, with the same files.
 private struct FakeFixture: FileSystemContractFixture {
     let fileSystem: any FileSystem
-    let rootPath = "/fake-root"
+    let rootPath: String
 
-    init() {
+    static func testFileSystem() -> FakeFixture {
+        let root = "/fake-root"
+        let fake = TestFileSystem()
         // Deliberately unsorted; the contract verifies adapters sort by name.
-        let entries: [String: [FileEntry]] = [
-            "/fake-root": [
-                FileEntry(name: "photo.JPG", kind: .regularFile, fileSize: 5, modifiedAt: photoModifiedAt),
-                FileEntry(name: "linkdir", kind: .symlink),
-                FileEntry(name: "Album", kind: .directory),
-                FileEntry(name: "pipe", kind: .other),
-                FileEntry(name: "link.jpg", kind: .symlink),
-                FileEntry(name: "Empty", kind: .directory),
-            ],
-            "/fake-root/Album": [
-                FileEntry(name: "nested.txt", kind: .regularFile, fileSize: 0, modifiedAt: nestedModifiedAt),
-            ],
-            "/fake-root/Empty": [],
-        ]
-        fileSystem = InMemoryFileSystem(
-            entries: entries,
-            nonDirectoryPaths: [
-                "/fake-root/photo.JPG",
-                "/fake-root/Album/nested.txt",
-                "/fake-root/link.jpg",
-                "/fake-root/linkdir",
-            ]
-        )
+        fake.set(root, [
+            FileEntry(name: "photo.JPG", kind: .regularFile, fileSize: 5, modifiedAt: photoModifiedAt),
+            FileEntry(name: "linkdir", kind: .symlink),
+            FileEntry(name: "Album", kind: .directory),
+            FileEntry(name: "pipe", kind: .other),
+            FileEntry(name: "link.jpg", kind: .symlink),
+            FileEntry(name: "Empty", kind: .directory),
+        ])
+        fake.set(root + "/Album", [
+            FileEntry(name: "nested.txt", kind: .regularFile, fileSize: 0, modifiedAt: nestedModifiedAt),
+        ])
+        return FakeFixture(fileSystem: fake, rootPath: root)
+    }
+
+    static func nas() -> FakeFixture {
+        let fake = FakeNAS()
+        fake.addFolders("Library/Album", "Library/Empty")
+        fake.addFile("Library/photo.JPG", size: 5, modified: photoModifiedAt)
+        fake.addFile("Library/Album/nested.txt", size: 0, modified: nestedModifiedAt)
+        fake.addEntry("Library/link.jpg", .symlink)
+        fake.addEntry("Library/linkdir", .symlink)
+        fake.addEntry("Library/pipe", .other)
+        return FakeFixture(fileSystem: fake, rootPath: testMountPath + "/Library")
     }
 
     func tearDown() throws {}
@@ -204,6 +173,10 @@ private func assertFileSystemContract(_ fixture: any FileSystemContractFixture) 
     try assertFileSystemContract(fixture)
 }
 
-@Test func inMemoryFileSystemSatisfiesContract() throws {
-    try assertFileSystemContract(FakeFixture())
+@Test func testFileSystemSatisfiesContract() throws {
+    try assertFileSystemContract(FakeFixture.testFileSystem())
+}
+
+@Test func fakeNASSatisfiesContract() throws {
+    try assertFileSystemContract(FakeFixture.nas())
 }
