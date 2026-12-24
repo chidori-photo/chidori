@@ -87,7 +87,8 @@ public final class AppModel {
     /// follows `folderList` and not `indexProgress`: a folder that is done would
     /// otherwise look as if it still waited, until the list is read again.
     var readingFolderIDs: [Int64] = []
-    /// The open folder, whose items the grid shows.
+    /// The folder that the user chose last. It is the open one once its photos are there
+    /// (`folderContents`, `openContents`).
     var selectedFolderID: Int64? {
         didSet {
             if let selectedFolderID, selectedFolderIDs.contains(selectedFolderID) {
@@ -102,6 +103,7 @@ public final class AppModel {
     /// Why the folder expanded last couldn't be listed. It stays until the user
     /// dismisses it or expands another one.
     var folderListingError: FolderListingError?
+    /// The folder whose photos are there. While another one opens, still the one from before.
     var folderContents: OpenFolderContents? {
         didSet {
             folderContentsVersion += 1
@@ -201,6 +203,8 @@ public final class AppModel {
     }
     /// As `indexingErrorSequence`.
     private(set) var sortErrorSequence = 0
+    /// While the user has chosen to sort a folder on its own and it is being read. That is
+    /// quick, so nothing else can be chosen meanwhile.
     var isUpdatingSort = false
     /// Whether every folder also shows the photos of the folders below it. Changes once
     /// they are shown.
@@ -211,7 +215,8 @@ public final class AppModel {
     /// Set while the shuffle settings are open. The grid's toolbar and the View
     /// menu open them.
     var shuffleSettingsSheet: ShuffleSettingsSheet?
-    /// Set while an order has been worked out for longer than a moment.
+    /// Set while a folder has been opening, or an order been worked out, for longer than a
+    /// moment.
     var orderProgress: OrderProgress?
     var mediaActionError: MediaItemActionError?
     /// The name of the photo or video that `mediaActionError` is about. Another

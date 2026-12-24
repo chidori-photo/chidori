@@ -65,11 +65,11 @@ extension AppModel {
         }
     }
 
-    /// Selects one known folder and loads its current cataloged items.
+    /// Opens a folder. The folder tree shows it as selected at once, and the window goes on
+    /// showing the photos from before until those of this one are there (`showOrder`).
     ///
-    /// The selection is published immediately so a concurrent poll captures
-    /// the new folder; a failed selection restores the previous folder and
-    /// reports the typed error.
+    /// The newest call counts. If it fails or is canceled, the folder from before is
+    /// selected again.
     /// - Parameter selection: All folders that are selected in the tree then, or nil
     ///   for only this one.
     func selectFolder(_ folderID: Int64, among selection: [Int64]? = nil) async {
@@ -77,7 +77,6 @@ extension AppModel {
             return
         }
         selectionGeneration += 1
-        let generation = selectionGeneration
         labelError = nil
         keywordError = nil
         keywordNotice = nil
@@ -85,62 +84,11 @@ extension AppModel {
         sortError = nil
         mediaActionRevision += 1
         mediaActionError = nil
-        // Restore the folder and contents that are actually displayed, not an
-        // earlier optimistic highlight whose load may still be in flight.
-        let previousSelection = folderContents?.folder.id ?? selectedFolderID
-        let previousContents = folderContents
-        let choice = requestedChoice
-        let sortRevisionAtStart = sortRevision
         selectedFolderIDs = selection ?? [folderID]
         selectedFolderID = folderID
-        guard let order = choice.plainOrder else {
-            // If this fails, it goes back to the folder from before by itself.
-            let turnsOnSubfolders = pendingOrder?.turnsOnSubfolders == true
-            if await showOrder(of: folderID, choice, turnsOnSubfolders: turnsOnSubfolders) {
-                await finishOpening(using: environment)
-            }
-            return
-        }
-        do {
-            var contents: FolderContents
-            var versionAtStart: Int
-            // `repeat ... while` runs the body before checking the condition.
-            // When the folder was already open, a rescan or a new color label
-            // may change what it shows while this read is running. Read again
-            // then, because the rescan below finds nothing new and wouldn't
-            // replace the older contents.
-            repeat {
-                versionAtStart = folderContentsVersion
-                contents = try await Task.detached(priority: .userInitiated) {
-                    try environment.getFolderContentsPage.execute(
-                        folderID: folderID,
-                        sortOrder: order
-                    )
-                }.value
-                guard generation == selectionGeneration,
-                      sortRevision == sortRevisionAtStart else {
-                    return
-                }
-            } while folderContentsVersion != versionAtStart
-                && folderContents?.folder.id == folderID
-            // Undo can change photos of this folder while another one is still shown.
-            showFolderContents(withLabelsSetDuringLoad(contents))
+        let turnsOnSubfolders = pendingOrder?.turnsOnSubfolders == true
+        if await showOrder(of: folderID, requestedChoice, turnsOnSubfolders: turnsOnSubfolders) {
             await finishOpening(using: environment)
-        } catch {
-            guard generation == selectionGeneration else {
-                return
-            }
-            selectedFolderID = previousSelection
-            // These contents were captured before the failed read, so all of
-            // their items may be out of date by now.
-            previousContents?.loadedItems.markAllOutdated()
-            setFolderContents(previousContents)
-            if let catalogError = error as? CatalogError,
-               case .folderNotFound = catalogError {
-                setBrowserError(.folderNotFound, folderID: folderID)
-            } else {
-                setBrowserError(.loadFailed, folderID: folderID)
-            }
         }
     }
 
@@ -215,6 +163,8 @@ extension AppModel {
         let previousContents = folderContents
         // While a folder opens whose order takes a while, what is shown is another folder.
         let choice = folderContents?.folder.id == selectedFolderID ? orderChoice : requestedChoice
+        // Its own request reads its photos, and again if they change (`showFolderInSession`).
+        let plainOrder = pendingOrder?.opensFolder == true ? nil : choice.plainOrder
         let sortRevisionAtStart = sortRevision
         do {
             let workspace = try await Task.detached(priority: .userInitiated) {
@@ -225,7 +175,7 @@ extension AppModel {
                     folderListSnapshot: listSnapshot,
                     postponingFolderList: postponesList,
                     previousContents: previousContents,
-                    plainOrder: choice.plainOrder,
+                    plainOrder: plainOrder,
                     refreshing: refresh,
                     restoring: savedState
                 )

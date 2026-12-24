@@ -30,7 +30,7 @@ extension AppModel {
     /// Goes back to the grid. It scrolls to where it was, and from there to the active
     /// photo if that isn't in view.
     func closeLoupe() {
-        guard loupe != nil else {
+        guard loupe != nil, !isLeavingFolder else {
             return
         }
         loupe = nil
@@ -64,7 +64,7 @@ extension AppModel {
     }
 
     func toggleLoupeZoom() {
-        if canZoomLoupe {
+        if canZoomLoupe, !isLeavingFolder {
             loupe?.isZoomed.toggle()
             say(LoupeText.zoom(isLoupeZoomed))
         }

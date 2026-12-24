@@ -121,19 +121,35 @@ extension AppModel {
         folder.id == path.first ? folder.indexState == .indexing : path.contains(folder.id)
     }
 
-    /// The contents of the open folder, or nil while another one is opening.
+    // While a folder opens, `selectedFolderID` is that one already, and `folderContents`
+    // still has the photos of the one from before.
+
+    /// The contents of the open folder, or nil while another one is opening. Whatever the
+    /// user does with photos is about these, so meanwhile it does nothing: the photos in
+    /// view are about to go.
     var openContents: OpenFolderContents? {
         folderContents.flatMap { $0.folder.id == selectedFolderID ? $0 : nil }
     }
 
-    /// The open folder, also while its contents are on their way.
-    var openFolder: Folder? {
-        openContents?.folder ?? selectedFolderID.flatMap { folderList.known([$0]).first }
+    /// Whether the photos in view are about to give way to those of another folder.
+    var isLeavingFolder: Bool {
+        selectedFolderID != nil && folderContents != nil && openContents == nil
     }
 
-    /// The selected photo or video, if its details are loaded.
+    /// What the window shows: the photos from before stay until the others are there, or
+    /// until that takes longer than a moment. Only for showing something, see `openContents`.
+    var shownContents: OpenFolderContents? {
+        selectedFolderID == nil || isLeavingFolder && orderProgress != nil ? nil : folderContents
+    }
+
+    /// The folder to name: the one whose photos are in view, or else the one that opens.
+    var openFolder: Folder? {
+        shownContents?.folder ?? selectedFolderID.flatMap { folderList.known([$0]).first }
+    }
+
+    /// The details of the active photo or video in view, if they are loaded.
     var selectedItem: MediaItem? {
-        selectedItemID.flatMap { openContents?.loadedItems[$0] }
+        selectedItemID.flatMap { shownContents?.loadedItems[$0] }
     }
 
     /// Removes the message about a folder that couldn't be listed.

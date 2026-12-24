@@ -16,7 +16,7 @@ extension AppModel {
     /// Whether the grid is there. In every width that the window allows, there are at
     /// least two sizes.
     var canChooseThumbnailSize: Bool {
-        guard gridWidth > 0, loupe == nil, let contents = openContents, !contents.snapshot.isEmpty else {
+        guard gridWidth > 0, loupe == nil, let contents = shownContents, !contents.snapshot.isEmpty else {
             return false
         }
         return FolderContentsView.showsItems(of: contents)
@@ -37,7 +37,7 @@ extension AppModel {
     /// The same number of columns changes nothing, also not what the user chose before
     /// the window was resized.
     func chooseColumns(_ columns: Int) {
-        if columns != gridRow.columns {
+        if columns != gridRow.columns, !isLeavingFolder {
             thumbnailSize = ThumbnailGridMetrics.requestedSide(width: gridWidth, columns: columns)
         }
     }

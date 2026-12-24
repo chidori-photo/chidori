@@ -113,7 +113,7 @@ struct FilterBar: View {
             keywords
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .disabled(model.openContents == nil)
+        .disabled(model.shownContents == nil)
     }
 
     /// The chosen keywords, or only their number where there is no room for them.
@@ -155,7 +155,7 @@ struct FilterBar: View {
 
     @ViewBuilder
     private func count(_ room: Room) -> some View {
-        if let contents = model.openContents {
+        if let contents = model.shownContents {
             let total = contents.allItems.count
             let found = contents.snapshot.count
             Group {
@@ -290,8 +290,8 @@ struct NothingFoundView: View {
 extension View {
     /// VoiceOver says how many photos another filter shows. A refresh isn't news.
     func announcesFilter(model: AppModel) -> some View {
-        onChange(of: AnnouncedFilter(model.openContents)) { old, new in
-            if old.folderID == new.folderID, let contents = model.openContents {
+        onChange(of: AnnouncedFilter(model.shownContents)) { old, new in
+            if old.folderID == new.folderID, let contents = model.shownContents {
                 Announcement.post(FilterText.announcement(contents))
             }
         }

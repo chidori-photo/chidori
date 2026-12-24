@@ -6,8 +6,7 @@ import ChidoriServices
 /// What the user can choose about the order of the photos: how they are sorted or
 /// shuffled, and whether those in subfolders are shown.
 ///
-/// Every choice goes through `change(to:)`. Orders that an ordering session works out
-/// are in `AppModel+Ordering.swift`.
+/// Every choice goes through `change(to:)`. `AppModel+Ordering.swift` shows it.
 extension AppModel {
     enum SortActionError: Error, Equatable, Sendable {
         case folderNotFound
@@ -26,24 +25,25 @@ extension AppModel {
         case plainFolderInAnotherOrder
 
         var userMessage: String {
+            // Without a value in parentheses, a case stands for all that are left: sorting.
             switch self {
             case .folderNotFound:
                 return "This folder is no longer in the catalog. Refresh the library."
             case .notChanged(.shuffling):
                 return "Couldn't shuffle the photos, so the order didn't change. Try again, or choose other shuffle settings."
-            case .notChanged(.sorting):
+            case .notChanged:
                 return "Couldn't sort the photos, so nothing changed. Try again."
             case .earlierChoiceShown(.shuffling):
                 return "Couldn't shuffle the photos, so you see the order that you chose before. Try again, or choose other shuffle settings."
-            case .earlierChoiceShown(.sorting):
+            case .earlierChoiceShown:
                 return "Couldn't sort the photos, so you see the order that you chose before. Try again."
             case .notOpened(.shuffling):
                 return "Couldn't shuffle that folder, so it wasn't opened. Try again, or choose another sort order first."
-            case .notOpened(.sorting):
+            case .notOpened:
                 return "Couldn't sort the photos of that folder and its subfolders, so it wasn't opened. Try again, or turn off Show Photos in Subfolders first."
             case .shownAlone(.shuffling):
                 return "Couldn't shuffle this folder, so you see only its own photos, by filename. Try again, or choose other shuffle settings."
-            case .shownAlone(.sorting):
+            case .shownAlone:
                 return "Couldn't sort the photos of this folder and its subfolders, so you see only its own. Try again."
             case .plainFolderNotOpened:
                 return "Couldn't sort the photos of that folder, so it wasn't opened. Try again."
@@ -190,11 +190,8 @@ extension AppModel {
         }
         let before = orderChoice
         let isOpening = folderContents?.folder.id != folderID
-        let isShown = if let order = choice.plainOrder {
-            await showPlainFolder(folderID, order, choice, using: environment)
-        } else {
-            await showOrder(of: folderID, choice, seed: seed, turnsOnSubfolders: turnsOnSubfolders)
-        }
+        let isShown = await showOrder(
+            of: folderID, choice, seed: seed, turnsOnSubfolders: turnsOnSubfolders)
         guard isShown else {
             return
         }
@@ -243,52 +240,11 @@ extension AppModel {
     /// Cancels the request of a pending order that was ended here. The order can be
     /// complete already without the app knowing it, so this notes which one counts now, or
     /// ends the session if nothing shows one.
-    private func cancelRequest(using environment: AppEnvironment) async {
+    func cancelRequest(using environment: AppEnvironment) async {
         if shownOrder == nil {
             await closeOrder()
         } else if let current = await environment.shuffle.sessions.cancel() {
             noteOrder(current)
-        }
-    }
-
-    /// Shows a folder without its subfolders, sorted. The catalog has an index for that,
-    /// so there is nothing to wait for or to cancel.
-    ///
-    /// - Returns: Whether it is shown now.
-    private func showPlainFolder(
-        _ folderID: Int64, _ order: StoredSortOrder, _ choice: OrderChoice, using environment: AppEnvironment
-    ) async -> Bool {
-        isUpdatingSort = true
-        defer { isUpdatingSort = false }
-        sortRevision += 1
-        if pendingOrder != nil {
-            // Only the latest choice counts.
-            _ = endPendingOrder()
-            await cancelRequest(using: environment)
-        }
-        let generation = selectionGeneration
-        let revision = sortRevision
-        // Labels set from here on may be missing in what is read.
-        runningPageReads += 1
-        defer { runningPageReads -= 1 }
-        do {
-            let contents = try await Task.detached(priority: .userInitiated) {
-                try environment.getFolderContentsPage.execute(folderID: folderID, sortOrder: order)
-            }.value
-            guard generation == selectionGeneration, revision == sortRevision, openFolderID == folderID else {
-                return false
-            }
-            use(choice)
-            selection.endRange()
-            showFolderContents(withLabelsSetDuringLoad(contents))
-            sortError = nil
-            await closeOrder()
-            return true
-        } catch {
-            if generation == selectionGeneration {
-                await goBack(from: folderID, choice, after: error, using: environment)
-            }
-            return false
         }
     }
 }

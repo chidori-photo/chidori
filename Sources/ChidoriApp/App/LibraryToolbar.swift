@@ -163,7 +163,7 @@ struct LibraryDetails: View {
                     Text(LibrarySummaryText.volumeText(volume.availability))
                 }
             }
-            if let contents = model.openContents {
+            if let contents = model.shownContents {
                 section("Open Folder") {
                     Text(contents.folder.path.displayPath)
                         .textSelection(.enabled)

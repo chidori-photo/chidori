@@ -24,7 +24,8 @@ struct OrderChoice: Equatable {
     }
 }
 
-/// An order that is being worked out and isn't shown yet.
+/// Photos that the user asked for and that aren't shown yet: those of another folder, or
+/// the same ones in another order.
 struct PendingOrder {
     /// Tells it apart from requests that came before and after it.
     let request: Int
@@ -35,25 +36,31 @@ struct PendingOrder {
     /// Whether the shuffle turned the switch for subfolders on, and not the user. If
     /// the shuffle is given up for something else, the switch isn't turned on either.
     var turnsOnSubfolders: Bool
+    /// Whether this opens a folder. Until then, the window shows another one or none.
+    let opensFolder: Bool
     /// Whether photos may have changed in the catalog since the request began, so
     /// that the details it reads are too old.
     var isOutdated = false
 
     var population: Population { choice.population(of: folderID) }
+
+    var progress: OrderProgress {
+        opensFolder && choice.plainOrder != nil ? .opening : choice.progress
+    }
 }
 
-/// Showing the open folder in an order that an ordering session works out: shuffled
-/// (decision 0019), or sorted together with the photos of its subfolders (decision 0022).
+/// Opening a folder, and showing the open one in another order: shuffled (decision 0019),
+/// sorted together with the photos of its subfolders (decision 0022), or sorted on its own.
 ///
-/// `OrderingSessions` works the orders out and decides which request counts. The
-/// model asks for them and shows the newest result. Until that is there, the
-/// screen, the sort order, the settings and the switch stay as they were, so there is
-/// nothing to undo if the user cancels or something fails.
+/// `OrderingSessions` works the first two out. A folder on its own only has to be read. For
+/// all of them, `showOrder` is the one way to show it, and the newest request counts. Until
+/// its photos are there, the screen, the sort order, the settings and the switch stay as
+/// they were, so there is nothing to undo if the user cancels or something fails. Only the
+/// folder tree shows the requested folder at once (`selectedFolderID`).
 ///
-/// A sorted folder on its own needs no session. `AppModel+Sorting.swift` has that, and
-/// what the user can choose.
+/// `AppModel+Sorting.swift` has what the user can choose.
 extension AppModel {
-    /// The folder that is open or about to open.
+    /// The folder that is open or about to open. A sort order chosen now is for it.
     var openFolderID: Int64? {
         selectedFolderID ?? folderContents?.folder.id
     }
@@ -75,19 +82,28 @@ extension AppModel {
             || folderContents?.snapshot.population.includesSubfolders == true
     }
 
-    /// Gives up the order that is being worked out. What was shown before stays, also
-    /// the seed.
+    /// Gives up the folder that is opening or the order that is being worked out. What was
+    /// shown before stays, also the seed.
     ///
-    /// The request then ends with an error in `showOrder`, which cleans up.
+    /// The request of a session then ends with an error in `showOrder`, which cleans up.
     /// If its order was complete just before, it is shown after all.
     func cancelOrder() async {
-        await environment?.shuffle.sessions.cancel()
+        guard let environment else {
+            return
+        }
+        if let pendingOrder, pendingOrder.choice.plainOrder != nil {
+            // Nothing can interrupt this read, but nobody has to wait for it. What it
+            // returns is dropped, because its request doesn't count anymore.
+            await end(pendingOrder, after: CancellationError(), using: environment)
+        } else {
+            await environment.shuffle.sessions.cancel()
+        }
     }
 
     // MARK: - A new order
 
-    /// Starts an ordering session for a folder and shows it once its order is
-    /// complete. A newer call replaces an older one, which then does nothing more.
+    /// Reads a folder, or starts an ordering session for it, and shows it once its photos
+    /// are there. A newer call replaces an older one, which then does nothing more.
     ///
     /// - Parameter turnsOnSubfolders: See `PendingOrder`.
     /// - Returns: Whether the order is shown now.
@@ -103,22 +119,33 @@ extension AppModel {
         }
         lastOrderRequest += 1
         let request = lastOrderRequest
+        let replaced = pendingOrder
         let pending = PendingOrder(
             request: request, folderID: folderID, choice: choice,
             // As in `OrderingSessions`: a sorted order gives a reshuffle up.
             hasNewSeed: seed != .kept || choice.sortOrder == .random && pendingOrder?.hasNewSeed == true,
-            turnsOnSubfolders: turnsOnSubfolders)
+            turnsOnSubfolders: turnsOnSubfolders,
+            opensFolder: folderContents?.folder.id != folderID)
         pendingOrder = pending
+        isUpdatingSort = choice.plainOrder != nil && choice != orderChoice
         sortError = nil
         if orderProgress != nil {
-            // That of the request before is still shown, and may say something else.
-            orderProgress = choice.progress
+            // That of the request before is still shown, and may say something else. While
+            // a folder opens it stays, or the photos from before would come back for a
+            // moment. Sorting the open folder on its own is usually done at once.
+            orderProgress = pending.opensFolder || choice.plainOrder == nil ? pending.progress : nil
         }
         let progress = Task { await showProgress(of: request) }
         // `defer` runs when the function ends, whichever way that is.
         defer { progress.cancel() }
 
         do {
+            if let order = choice.plainOrder {
+                if replaced.map({ $0.choice.plainOrder == nil }) == true {
+                    await cancelRequest(using: environment)
+                }
+                return try await showPlainFolder(pending, order, using: environment)
+            }
             // A task of its own isn't canceled together with the caller, such as the
             // polling of progress when a job ends. Only the user cancels an order.
             let update = try await Task {
@@ -165,13 +192,69 @@ extension AppModel {
             guard pendingOrder?.request == request else {
                 return false
             }
-            let shownProgress = endPendingOrder()
-            // Another error has its own message.
-            if let shownProgress, error is CancellationError {
-                say(shownProgress.ended)
-            }
-            await goBack(from: folderID, choice, after: error, using: environment)
+            await end(pending, after: error, using: environment)
             return false
+        }
+    }
+
+    /// The part of `showOrder` for a sorted folder without its subfolders. The catalog has
+    /// an index for that, so it needs no session.
+    private func showPlainFolder(
+        _ pending: PendingOrder, _ order: StoredSortOrder, using environment: AppEnvironment
+    ) async throws -> Bool {
+        // Labels set from here on may be missing in what is read.
+        runningPageReads += 1
+        defer { runningPageReads -= 1 }
+        let page = environment.getFolderContentsPage
+        var contents: FolderContents
+        var versionAtStart: Int
+        // `repeat ... while` runs the body before checking the condition.
+        // A rescan may find something while this read is running, and if the
+        // folder was already open, a new color label may change what it shows.
+        // Read again then, because the rescan afterwards finds nothing new
+        // and wouldn't replace the older contents.
+        repeat {
+            versionAtStart = folderContentsVersion
+            pendingOrder?.isOutdated = false
+            contents = try await Task.detached(priority: .userInitiated) {
+                try page.execute(folderID: pending.folderID, sortOrder: order)
+            }.value
+            guard pendingOrder?.request == pending.request else {
+                return false
+            }
+        } while pendingOrder?.isOutdated == true
+            || folderContentsVersion != versionAtStart && folderContents?.folder.id == pending.folderID
+        sayDone(endPendingOrder(), pending, contents.folder)
+        let isAnotherChoice = pending.choice != orderChoice
+        if isAnotherChoice {
+            use(pending.choice)
+            selection.endRange()
+        }
+        // Undo can change photos of this folder while another one is still shown.
+        showFolderContents(withLabelsSetDuringLoad(contents))
+        if isAnotherChoice {
+            await closeOrder()
+        }
+        return true
+    }
+
+    /// Ends the pending request, because it failed or was canceled.
+    private func end(
+        _ pending: PendingOrder, after error: any Error, using environment: AppEnvironment
+    ) async {
+        let shownProgress = endPendingOrder()
+        // Another error has its own message.
+        if let shownProgress, error is CancellationError {
+            say(shownProgress.ended)
+        }
+        await goBack(from: pending.folderID, pending.choice, after: error, using: environment)
+    }
+
+    /// Lets VoiceOver say that the wait is over, if it said that there is one. If the user
+    /// asked for a new order, saying that there is one replaces this.
+    private func sayDone(_ progress: OrderProgress?, _ pending: PendingOrder, _ folder: Folder) {
+        if let progress {
+            say(pending.opensFolder ? "\(folder.displayName) is open." : progress.ended)
         }
     }
 
@@ -186,7 +269,7 @@ extension AppModel {
         guard let pendingOrder, pendingOrder.request == request else {
             return
         }
-        orderProgress = pendingOrder.choice.progress
+        orderProgress = pendingOrder.progress
         if case .opening = phase, let environment {
             phase = .ready(environment)
         }
@@ -198,6 +281,7 @@ extension AppModel {
     ///   caller lets it say how that ended.
     func endPendingOrder() -> OrderProgress? {
         pendingOrder = nil
+        isUpdatingSort = false
         // `defer` runs after the value to return was read.
         defer { orderProgress = nil }
         return orderProgress
@@ -209,9 +293,8 @@ extension AppModel {
             ? newestOrder ?? update : update
         let isOutdated = pendingOrder?.isOutdated == true
         let hasNewSeed = pendingOrder?.hasNewSeed == true
-        if let progress = endPendingOrder() {
-            // If the user asked for a new order, saying that there is one replaces this.
-            say(progress.ended)
+        if let pendingOrder {
+            sayDone(endPendingOrder(), pendingOrder, page.folder)
         }
         // It can start again after a reshuffle in another folder.
         let hasOtherSeed = folderContents?.folder.id == page.folder.id && folderSortOrder == .random
@@ -279,8 +362,14 @@ extension AppModel {
         if case CatalogError.folderNotFound = error {
             isFolderGone = true
         }
+        let isPlain = choice.plainOrder != nil
+        // Then only the folder couldn't be read, and no message about its order is needed.
+        let isSameChoice = isPlain && choice == orderChoice
         if folderContents?.folder.id == folderID {
-            if !isCanceled {
+            if isSameChoice, !isCanceled {
+                folderContents?.loadedItems.markAllOutdated()
+                setBrowserError(isFolderGone ? .folderNotFound : .loadFailed, folderID: folderID)
+            } else if !isCanceled {
                 let changes = shownOrder != nil && !isShownOrderCurrent
                     && newestOrder?.session.population.folderID == folderID
                 sortError = isFolderGone ? .folderNotFound
@@ -293,10 +382,9 @@ extension AppModel {
         }
 
         // The folder was about to open.
-        let isPlain = choice.plainOrder != nil
         if let previous = folderContents {
             selectedFolderID = previous.folder.id
-            if !isCanceled, !isFolderGone {
+            if !isCanceled, !isFolderGone, !isSameChoice {
                 sortError = isPlain ? .plainFolderNotOpened : .notOpened(choice.progress)
             }
         } else {
@@ -317,8 +405,21 @@ extension AppModel {
             setBrowserError(.folderNotFound, folderID: folderID)
         }
         _ = await returnToShownOrder()
+        let shownFolderID = folderContents?.folder.id
+        let errors = browserErrorSequence
         // Whatever changed in the meantime wasn't shown.
         await loadLibrary(using: environment, refreshing: .contents)
+        guard isSameChoice, !isCanceled, !isFolderGone, let shownFolderID,
+              pendingOrder == nil, selectedFolderID == shownFolderID else {
+            return
+        }
+        if browserErrorSequence == errors {
+            setBrowserError(.loadFailed, folderID: folderID)
+        } else {
+            // The folder from before couldn't be read either, and the message is there
+            // already. Trying again is for the one that the user asked for.
+            failedFolderID = folderID
+        }
     }
 
     /// Whether the sessions still have the order that is shown, or the window shows a
@@ -399,6 +500,14 @@ extension AppModel {
         }
     }
 
+    /// The view that the ordering sessions keep up to date, or will.
+    private var populationInSession: Population? {
+        if let pendingOrder, pendingOrder.choice.plainOrder == nil {
+            return pendingOrder.population
+        }
+        return shownOrder?.session.population
+    }
+
     /// Finds what a rescan or anything else changed in the open view.
     @discardableResult
     func refreshOrderAfterChanges() -> Task<Void, Never>? {
@@ -417,7 +526,7 @@ extension AppModel {
     /// wait for the returned task.
     @discardableResult
     func refreshOrder(_ reason: OrderingRefresh) -> Task<Void, Never>? {
-        guard pendingOrder != nil || shownOrder != nil else {
+        guard populationInSession != nil else {
             return nil
         }
         // Progress is polled several times per second, so many of the same kind
@@ -440,17 +549,14 @@ extension AppModel {
 
     private func runOrderRefresh(_ reason: OrderingRefresh) async {
         guard let environment,
-              let population = pendingOrder?.population ?? shownOrder?.session.population else {
+              let population = populationInSession else {
             return
         }
         do {
             // Nil if another view has replaced this one in the meantime.
             if let update = try await environment.shuffle.sessions.refresh(reason, of: population) {
                 noteOrder(update)
-                // A folder on its own is being read, because the user chose that.
-                if !isUpdatingSort {
-                    showNewestOrder()
-                }
+                showNewestOrder()
             }
         } catch {
             // Only the shown view has a place for the message.

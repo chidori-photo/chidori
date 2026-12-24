@@ -213,10 +213,10 @@ extension AppModel {
     private func currentBrowserState() -> PersistedBrowserState? {
         guard let root = currentSnapshot?.rootFolder,
               let status = currentSnapshot?.volumeStatus,
-              let folderID = selectedFolderID,
-              let folder = folderContents?.folder.id == folderID
-                  ? folderContents?.folder
-                  : folderRows.first(where: { $0.folder.id == folderID })?.folder else {
+              // While another folder opens, the selection and the scroll positions are
+              // still about this one.
+              let folder = folderContents?.folder
+                  ?? folderRows.first(where: { $0.folder.id == selectedFolderID })?.folder else {
             return nil
         }
         func canonicalKey(of id: Int64) -> String? {
@@ -231,7 +231,7 @@ extension AppModel {
         return PersistedBrowserState(
             volumeIdentityKey: status.identity.canonicalKey,
             rootCanonicalKey: root.path.canonicalKey,
-            folderID: folderID,
+            folderID: folder.id,
             folderCanonicalKey: folder.path.canonicalKey,
             selectedItemID: selectedItemID,
             selectedItemCanonicalKey: selectedItemID.flatMap(canonicalKey),
