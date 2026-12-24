@@ -148,9 +148,44 @@ func aNameThatCannotBeReadHidesNoOtherCollection(name: String) throws {
         try setRules(db, 4, #"{"all":[{"collection":2},{"not":{"any":[{"collection":1},{"collection":2}]}}]}"#)
     }
     #expect(try catalog.read(uses) == [[2, 1], [3, 2], [4, 1], [4, 2]])
+    // One that they still name stays.
+    try catalog.write { try setRules($0, 4, #"{"any":[{"collection":3},{"collection":2}]}"#) }
+    #expect(try catalog.read(uses) == [[2, 1], [3, 2], [4, 2], [4, 3]])
     try catalog.write { try setRules($0, 4, red) }
     try catalog.write { try $0.execute(sql: "DELETE FROM smart_collections WHERE id = 3") }
     #expect(try catalog.read(uses) == [[2, 1]])
+}
+
+/// Without its row, SQLite would neither refuse a loop nor deleting the one that is used.
+@Test func sqliteKeepsTheUsesThatTheRulesName() throws {
+    let catalog = try makeChain()
+    let before = try catalog.read(uses)
+    for condition in ["TRUE", "collection_id = 2"] {
+        let error = #expect(throws: DatabaseError.self) {
+            try catalog.write { try $0.execute(sql: "DELETE FROM smart_collection_uses WHERE \(condition)") }
+        }
+        #expect(error?.message == "change the rules instead")
+    }
+    #expect(try catalog.read(uses) == before)
+}
+
+/// Replacing a row deletes it first. SQLite runs the triggers for that only if
+/// `recursive_triggers` is on.
+@Test(arguments: [false, true])
+func aCollectionThatUsesOthersCanBeReplacedAndDeleted(recursiveTriggers: Bool) throws {
+    let catalog = try makeChain()
+    try catalog.write { try $0.execute(sql: "PRAGMA recursive_triggers = \(recursiveTriggers)") }
+    try catalog.write { db in
+        try db.execute(sql: """
+            REPLACE INTO smart_collections (id, name, rules)
+            VALUES (4, 'New', '{"any":[{"collection":3},{"collection":1}]}')
+            """)
+    }
+    #expect(try catalog.read(uses) == [[2, 1], [3, 2], [4, 1], [4, 3]])
+    try catalog.write { try setRules($0, 4, #"{"not":{"collection":3}}"#) }
+    #expect(try catalog.read(uses) == [[2, 1], [3, 2], [4, 3]])
+    try catalog.deleteSmartCollection(4)
+    #expect(try catalog.read(uses) == [[2, 1], [3, 2]])
 }
 
 @Test func sqliteRefusesLoops() throws {
@@ -190,10 +225,15 @@ func aNameThatCannotBeReadHidesNoOtherCollection(name: String) throws {
     #expect(try catalog.smartCollections().count == 4)
 }
 
-/// Only a program that writes the table itself can do this.
+/// Only a program that also changes the triggers can do this.
 @Test func rulesThatDoNotFitTheTableAreAnError() throws {
     let catalog = try makeChain()
-    try catalog.write { try $0.execute(sql: "DELETE FROM smart_collection_uses WHERE collection_id = 2") }
+    try catalog.write { db in
+        try db.execute(sql: """
+            DROP TRIGGER prevent_smart_collection_uses_delete;
+            DELETE FROM smart_collection_uses WHERE collection_id = 2;
+            """)
+    }
     #expect(throws: CatalogError.invalidStoredData) { try catalog.smartCollection(id: 2) }
     #expect(try catalog.smartCollection(id: 3).rules.usedCollectionIDs == [2])
 }

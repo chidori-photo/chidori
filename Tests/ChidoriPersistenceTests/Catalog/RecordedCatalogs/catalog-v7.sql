@@ -36,7 +36,6 @@ CREATE TABLE folders (
     ),
     subfolders_known INTEGER NOT NULL DEFAULT 0 CHECK (subfolders_known IN (0, 1)),
     is_chosen INTEGER NOT NULL DEFAULT 0 CHECK (is_chosen IN (0, 1)),
-    shuffle_seed INTEGER,
     color_label TEXT CHECK (
     color_label IS NULL
     OR color_label IN ('red', 'yellow', 'green', 'blue', 'purple')
@@ -204,9 +203,14 @@ END;
 CREATE TRIGGER change_smart_collection_uses
 AFTER UPDATE OF rules ON smart_collections
 BEGIN
-    DELETE FROM smart_collection_uses WHERE collection_id = NEW.id;
+    DELETE FROM smart_collection_uses
+    WHERE collection_id = NEW.id
+        AND used_id NOT IN (SELECT atom FROM json_tree(NEW.rules) WHERE key = 'collection');
     INSERT INTO smart_collection_uses (collection_id, used_id)
-    SELECT DISTINCT NEW.id, atom FROM json_tree(NEW.rules) WHERE key = 'collection';
+    SELECT DISTINCT NEW.id, atom FROM json_tree(NEW.rules)
+    WHERE key = 'collection' AND NOT EXISTS (
+        SELECT 1 FROM smart_collection_uses WHERE collection_id = NEW.id AND used_id = atom
+    );
 END;
 
 CREATE TRIGGER prevent_smart_collection_loop
@@ -226,6 +230,16 @@ END;
 
 CREATE TRIGGER prevent_smart_collection_uses_update
 BEFORE UPDATE ON smart_collection_uses
+BEGIN
+    SELECT RAISE(ABORT, 'change the rules instead');
+END;
+
+CREATE TRIGGER prevent_smart_collection_uses_delete
+BEFORE DELETE ON smart_collection_uses
+WHEN EXISTS (
+    SELECT 1 FROM smart_collections AS collections, json_tree(collections.rules) AS rules
+    WHERE collections.id = OLD.collection_id AND rules.key = 'collection' AND rules.atom = OLD.used_id
+)
 BEGIN
     SELECT RAISE(ABORT, 'change the rules instead');
 END;
