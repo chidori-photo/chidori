@@ -79,8 +79,9 @@ struct ShuffleSettingsDraft: Equatable, Sendable {
     /// What to apply. Also counts without changes, because photos may be shown in
     /// another sort order. In random order, the app does nothing with it then.
     var change: ShuffleSettingsChange {
-        ShuffleSettingsChange(
-            settings: settings, seed: seed == seedInUse ? .kept : .given(seed))
+        // Not `.kept`: a reshuffle can begin or fail while the settings are open, and then
+        // that would be another seed than the one shown.
+        ShuffleSettingsChange(settings: settings, seed: .given(seed))
     }
 
     /// Whether something differs from what is in use.

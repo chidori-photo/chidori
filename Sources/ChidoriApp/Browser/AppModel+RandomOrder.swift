@@ -51,6 +51,9 @@ extension AppModel {
     /// Shuffles the open folder with these settings and keeps them for all folders, and
     /// so a new seed.
     func applyShuffleSettings(_ change: ShuffleSettingsChange) async {
+        let requestedSeed = await environment?.shuffle.sessions.requestedSeed
+        let keepsSeed = change.seed == .kept || change.seed == requestedSeed.map(SeedChoice.given)
+        // After the `await`, because the user may do something else during it.
         guard !isUpdatingSort else {
             return
         }
@@ -65,7 +68,7 @@ extension AppModel {
         }
         guard requestedSortOrder != .random
                 || requestedShuffleSettings != change.settings
-                || change.seed != .kept else {
+                || !keepsSeed else {
             sortError = nil
             return
         }
