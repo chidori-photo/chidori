@@ -85,9 +85,9 @@ Feature: Media item browser actions
       | a filter hides another selected photo                      |
 
   @ui
-  Scenario: A command ends when its photo leaves the selection
+  Scenario: A command ends when its photo isn't the active one anymore
     Given Reveal in Finder waits for the NAS
-    When its photo is gone after a check for changes, or a filter hides it
+    When its photo is gone after a check for changes, or a filter hides it, or another selected photo becomes the active one
     Then the file isn't shown later
 
   @ui

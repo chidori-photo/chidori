@@ -680,7 +680,7 @@ private func commandGoesOnWhileItsPhotoIsActive(change: SelectionChange) async t
 
 @MainActor
 @Test(.timeLimit(.minutes(4)), arguments: SelectionChange.allCases)
-private func commandEndsWhenItsPhotoLeavesTheSelection(change: SelectionChange) async throws {
+private func commandEndsWhenItsPhotoIsNotActiveAnymore(change: SelectionChange) async throws {
     let performer = FakeMediaItemActionPerformer()
     let library = try await makeActionLibrary(performer: performer)
     defer { try? FileManager.default.removeItem(at: library.directory) }
