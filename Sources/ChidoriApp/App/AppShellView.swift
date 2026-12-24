@@ -343,6 +343,13 @@ enum LibrarySummaryText {
             : " Index the folder again to see the rest.")
     }
 
+    /// Shown in a folder of the running or queued job.
+    static func indexingText(isBeingRead: Bool) -> String {
+        isBeingRead
+            ? "Indexing. Partial results are shown and update while indexing continues."
+            : "Waiting to be indexed. New photos appear as soon as this folder is read."
+    }
+
     /// Shown instead of the contents of a folder that isn't indexed.
     static func notIndexedText(isRoot: Bool, showsSubfolders: Bool = false, canIndex: Bool = true) -> String {
         if showsSubfolders {

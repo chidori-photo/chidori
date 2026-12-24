@@ -230,6 +230,11 @@ extension WindowTests {
         await model.selectFolder(parts[1])
         #expect(model.openFolderMark == .waiting(.nothing))
         #expect(!model.isReadingOpenFolder)
+        func says(_ start: String) -> Bool {
+            ((try? app.controls(["AXStaticText"], named: { $0.value(forKey: "accessibilityValue") as? String ?? "" })) ?? [:])
+                .keys.contains { $0.hasPrefix(start) }
+        }
+        await waitUntil { says("Waiting to be indexed.") }
         library.release("20/New")
         await waitUntil { model.currentSnapshot?.coverage?.indexedFolderCount == 1 }
         // The next poll knows of the next folder.
@@ -239,6 +244,7 @@ extension WindowTests {
         library.release("20/New/Deep")
         await waitUntil { model.isReadingOpenFolder }
         #expect(model.openFolderMark == .indexing)
+        await waitUntil { says("Indexing. Partial results") }
         library.release("20/Other")
         await job.value
         #expect(model.readingFolderIDs.isEmpty)

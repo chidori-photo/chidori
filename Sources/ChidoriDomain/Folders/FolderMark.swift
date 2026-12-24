@@ -21,7 +21,7 @@ public enum FolderMark: Hashable, Sendable {
     case notIndexed
     /// Some of it is indexed.
     case partlyIndexed
-    /// At least one folder is being indexed.
+    /// The folder, or one inside it, is being read right now.
     case indexing
     /// An index job still has to read everything that isn't indexed yet.
     case waiting(Coverage)
@@ -43,9 +43,12 @@ public struct FolderTreeMarks: Sendable {
 
         static let notIndexed = Contents(rawValue: 1 << 0)
         static let indexed = Contents(rawValue: 1 << 1)
-        static let indexing = Contents(rawValue: 1 << 2)
+        /// Waits for an index job and was never completely indexed.
+        static let waiting = Contents(rawValue: 1 << 2)
         /// Doesn't change any mark; see `hasUnfinished`.
         static let unfinished = Contents(rawValue: 1 << 3)
+        /// Waits for an index job, but was completely indexed before.
+        static let waitingAgain = Contents(rawValue: 1 << 4)
 
         init(rawValue: UInt8) {
             self.rawValue = rawValue
@@ -59,7 +62,9 @@ public struct FolderTreeMarks: Sendable {
             case .notIndexed:
                 self = [.notIndexed, .unfinished]
             case .indexing:
-                self = [.indexing, .unfinished]
+                // All folders of a job have this state from the start, long before
+                // the job reads them.
+                self = [folder.lastCheckedAt == nil ? .waiting : .waitingAgain, .unfinished]
             case .indexed:
                 self = .indexed
             case .stale:
@@ -115,6 +120,9 @@ public struct FolderTreeMarks: Sendable {
 
     /// The mark of one folder. It may have been read later than the tree: then its
     /// own newer state is combined with what the tree knows to be inside it.
+    ///
+    /// - Parameter isBeingRead: Whether an index job is reading the folder or one inside
+    ///   it right now. Only the indexer knows that; the catalog doesn't.
     public func mark(for folder: Folder, isBeingRead: Bool = false) -> FolderMark {
         if folder.isMissing {
             return .needsALook(.missing)
@@ -126,13 +134,21 @@ public struct FolderTreeMarks: Sendable {
         if folder.indexState == .stale, folder.lastCheckedAt != nil {
             return .needsALook(.mayHaveChanged)
         }
-        let contents = contents(of: folder)
-        if contents.contains(.indexing) {
+        if isBeingRead {
             return .indexing
         }
-        if !contents.contains(.notIndexed) {
+        let contents = contents(of: folder)
+        let hasIndexed = !contents.isDisjoint(with: [.indexed, .waitingAgain])
+        // If the job leaves something out, the folder won't be done after it.
+        if !contents.contains(.notIndexed), !contents.isDisjoint(with: [.waiting, .waitingAgain]) {
+            guard contents.contains(.waiting) else {
+                return .waiting(.everything)
+            }
+            return .waiting(hasIndexed ? .some : .nothing)
+        }
+        if contents.isDisjoint(with: [.notIndexed, .waiting]) {
             return .indexed
         }
-        return contents.contains(.indexed) ? .partlyIndexed : .notIndexed
+        return hasIndexed ? .partlyIndexed : .notIndexed
     }
 }

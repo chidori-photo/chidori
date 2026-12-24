@@ -287,7 +287,7 @@ private struct FolderNotices: View {
         case .stale:
             LibrarySummaryText.staleText(wasFinished: folder.lastCheckedAt != nil, canIndex: canIndex)
         case .indexing:
-            "Indexing. Partial results are shown and update while indexing continues."
+            LibrarySummaryText.indexingText(isBeingRead: model.isReadingOpenFolder)
         case .indexed:
             nil
         }

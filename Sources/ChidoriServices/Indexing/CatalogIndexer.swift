@@ -229,8 +229,11 @@ public actor CatalogIndexer {
         _ = try currentWriter(for: run)
     }
 
-    /// Reports the folders `run` is done with and those it has found.
-    private func reportFolders(finished: Int, found: Int, isResumed: Bool, run: RunToken) {
+    /// Reports the folders `run` is done with, those it has found and the one it reads
+    /// next, with those above it.
+    private func reportFolders(
+        finished: Int, found: Int, reading: [Int64], isResumed: Bool, run: RunToken
+    ) {
         guard currentRun == run else {
             return
         }
@@ -238,21 +241,18 @@ public actor CatalogIndexer {
             finishedFolderCount: finished,
             foundFolderCount: found,
             mediaCount: progress?.mediaCount ?? 0,
-            isResumed: isResumed
+            isResumed: isResumed,
+            readingFolderIDs: reading
         )
     }
 
     /// Adds the photos and videos among `drafts`, which `run` just stored.
     func reportStored(_ drafts: [MediaItemDraft], run: RunToken) {
-        guard currentRun == run, let progress else {
+        guard currentRun == run, var progress else {
             return
         }
-        progressStore.value = IndexProgress(
-            finishedFolderCount: progress.finishedFolderCount,
-            foundFolderCount: progress.foundFolderCount,
-            mediaCount: progress.mediaCount + drafts.count { $0.kind != .unsupported },
-            isResumed: progress.isResumed
-        )
+        progress.mediaCount += drafts.count { $0.kind != .unsupported }
+        progressStore.value = progress
     }
 
     /// The catalog writer, for the current run only.
@@ -397,6 +397,12 @@ public actor CatalogIndexer {
                 .filter { covered.contains($0.id) && $0.indexState == .indexing }
                 .sorted { $0.id < $1.id }
             seenFolderIDs = Set(worklist.map(\.id))
+            // The folder that each one is in. The root folder is in none.
+            var parentIDs: [Int64: Int64] = [:]
+            parentIDs.reserveCapacity(folders.count)
+            for folder in folders {
+                parentIDs[folder.id] = folder.parentID
+            }
 
             var nextFolderIndex = 0
             while nextFolderIndex < worklist.count {
@@ -404,6 +410,8 @@ public actor CatalogIndexer {
                 reportFolders(
                     finished: nextFolderIndex,
                     found: worklist.count,
+                    // Goes up from the folder until there is none above.
+                    reading: Array(sequence(first: worklist[nextFolderIndex].id) { parentIDs[$0] }),
                     isResumed: isResumed,
                     run: run
                 )
@@ -467,6 +475,7 @@ public actor CatalogIndexer {
                 mediaCount += contents.mediaCount
                 for discovered in contents.discoveredFolders where discovered.indexState == .indexing {
                     if seenFolderIDs.insert(discovered.id).inserted {
+                        parentIDs[discovered.id] = discovered.parentID
                         worklist.append(discovered)
                     }
                 }

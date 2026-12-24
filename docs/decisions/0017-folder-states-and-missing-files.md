@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and the catalog schema
 
-- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4).
+- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1).
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
@@ -22,6 +22,8 @@ It builds on [decision 0016](0016-nas-connection-checks.md) for telling an outag
 | Failure | Why the folder couldn't be read: no permission, unreadable, or too slow. Empty when the last attempt worked |
 | Missing | The folder is gone from the NAS |
 | Chosen | The user wants this folder indexed, because they chose it or a folder above it (section 6) |
+
+`indexing` covers every folder of a job from the moment it is queued, so it also means "waits to be read". Which folder is being read now is only known in memory (`IndexProgress.readingFolderIDs`), and only that one and those above it are shown as being indexed ([#400](https://github.com/chidori-photo/chidori/issues/400)). It isn't stored, because that would take another write for each folder and be wrong after a crash.
 
 Two transitions are new:
 
