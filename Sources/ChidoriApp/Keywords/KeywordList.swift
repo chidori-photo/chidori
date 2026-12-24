@@ -34,20 +34,49 @@ enum KeywordMark: Equatable {
         switch self {
         case .onAll: "checkmark.square"
         case .onSome: "minus.square"
-        case .onlyInside, .onNone: "square"
+        case .onlyInside: "dot.square"
+        case .onNone: "square"
         }
     }
 }
 
 /// Which of the photos that the panel is about have each keyword.
 struct KeywordMarks: Equatable {
+    /// On how many of the photos the keywords inside another one are.
+    private struct Inside: Equatable {
+        /// Of the one that most photos have. At least so many have any.
+        var largest = 0
+        /// Of all of them together. No more photos have any, but a photo can have several.
+        var sum = 0
+    }
+
     let photoCount: Int
     /// By keyword ID. Keywords that no photo has are left out.
     let counts: [Int64: Int]
+    /// By the ID of the keyword around them. Those without any on the photos are left out.
+    private let inside: [Int64: Inside]
+
+    /// Goes up from each keyword that the photos have. They have few, but there can be
+    /// thousands in the tree.
+    init(photoCount: Int, counts: [Int64: Int], tree: KeywordTree?) {
+        self.photoCount = photoCount
+        self.counts = counts
+        var inside: [Int64: Inside] = [:]
+        for (id, count) in counts {
+            var next = tree?.keyword(id: id)?.parentID
+            while let parentID = next {
+                // `default` stands in for what isn't there yet, so this adds it or changes it.
+                inside[parentID, default: Inside()].largest = max(inside[parentID]?.largest ?? 0, count)
+                inside[parentID, default: Inside()].sum += count
+                next = tree?.keyword(id: parentID)?.parentID
+            }
+        }
+        self.inside = inside
+    }
 
     func mark(of keywordID: Int64) -> KeywordMark {
         switch counts[keywordID] ?? 0 {
-        case 0: .onNone
+        case 0: inside[keywordID] == nil ? .onNone : .onlyInside
         case photoCount: .onAll
         default: .onSome
         }
@@ -56,14 +85,46 @@ struct KeywordMarks: Equatable {
     /// What VoiceOver reads for the mark.
     func text(of keywordID: Int64) -> String {
         let count = counts[keywordID] ?? 0
+        let mark = mark(of: keywordID)
         guard photoCount > 1 else {
-            return count == 0 ? "Not added" : "Added"
+            return switch mark {
+            case .onAll, .onSome: "Added"
+            case .onlyInside: "Not added, but a keyword inside it is"
+            case .onNone: "Not added"
+            }
         }
-        return switch mark(of: keywordID) {
+        return switch mark {
         case .onAll: "On all \(photoCount.formatted()) photos and videos"
         case .onSome: "On \(count.formatted()) of \(photoCount.formatted()) photos and videos"
-        case .onlyInside, .onNone: "On none of \(photoCount.formatted()) photos and videos"
+        case .onlyInside: "On none of \(photoCount.formatted()) photos and videos, but \(textOfInside(keywordID))"
+        case .onNone: "On none of \(photoCount.formatted()) photos and videos"
         }
+    }
+
+    /// Says how many photos have a keyword inside this one only if the counts leave no doubt.
+    /// Otherwise the catalog would have to be asked.
+    private func textOfInside(_ keywordID: Int64) -> String {
+        guard let inside = inside[keywordID], inside.largest == min(inside.sum, photoCount) else {
+            return "keywords inside it are"
+        }
+        return switch inside.largest {
+        case photoCount: "all of them have a keyword inside it"
+        case 1: "1 of them has a keyword inside it"
+        case let count: "\(count.formatted()) of them have a keyword inside it"
+        }
+    }
+
+    /// The tooltip of the mark: what a click does, and before that what the mark for the
+    /// keywords inside means, because no other app has taught it.
+    func help(for row: KeywordListRow) -> String {
+        mark(of: row.keywordID) == .onlyInside
+            ? "\(text(of: row.keywordID)). Add \(row.path) (Return)"
+            : Self.help(for: row)
+    }
+
+    /// The same without that, also while it isn't known what the photos have.
+    static func help(for row: KeywordListRow) -> String {
+        "Add \(row.path), or remove it if all have it (Return)"
     }
 }
 

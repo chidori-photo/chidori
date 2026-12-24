@@ -280,6 +280,8 @@ public final class AppModel {
     var keywordTree: KeywordTree? {
         didSet {
             keywordList.show(keywordTree)
+            // Which keywords are inside which can have changed.
+            updateKeywordMarks()
         }
     }
     /// The `keywordRevision` from which `keywordTree` was read, or nil before that.
