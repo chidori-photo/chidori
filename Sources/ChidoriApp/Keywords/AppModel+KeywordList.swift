@@ -234,4 +234,8 @@ extension AppModel {
             announceKeywords(message(highlightKeyword(keywordID)))
         }
     }
+
+    func askToDeleteKeyword(_ keywordID: Int64) {}
+
+    func deleteKeyword(_ deletion: KeywordDeletion) {}
 }
