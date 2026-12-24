@@ -1,7 +1,8 @@
 import ChidoriDomain
 
 /// How the folder tree and the toolbar show a `FolderMark`. Each mark has
-/// a shape of its own, so none depends on color.
+/// a shape of its own, so none depends on color. What waits for an index job looks
+/// like what is known of it, and only the words say that it waits.
 extension FolderMark {
     /// The words for the tooltip, VoiceOver and the toolbar's subtitle.
     var text: String {
@@ -10,6 +11,9 @@ extension FolderMark {
         case .partlyIndexed: return "Partly indexed"
         case .indexing: return "Indexing"
         case .indexed: return "Indexed"
+        case .waiting(.nothing): return "Waiting to be indexed"
+        case .waiting(.some): return "Partly indexed, the rest is waiting"
+        case .waiting(.everything): return "Indexed, waiting to be indexed again"
         case .needsALook(.missing): return "Missing"
         case .needsALook(.unreadable): return "Couldn't be read"
         case .needsALook(.mayHaveChanged): return "May have changed"
@@ -22,7 +26,8 @@ extension FolderMark {
 
     /// One shared object for each mark; see `OutlineMark`.
     private static let outlineMarks: [FolderMark: OutlineMark] = {
-        let all = [notIndexed, partlyIndexed, indexing, indexed] + Reason.allCases.map { needsALook($0) }
+        let all = [notIndexed, partlyIndexed, indexing, indexed]
+            + Coverage.allCases.map { waiting($0) } + Reason.allCases.map { needsALook($0) }
         return Dictionary(uniqueKeysWithValues: all.map {
             ($0, OutlineMark(shape: $0.shape, text: $0.text))
         })
@@ -30,10 +35,10 @@ extension FolderMark {
 
     private var shape: OutlineMark.Shape {
         switch self {
-        case .notIndexed: return .symbol("circle")
-        case .partlyIndexed: return .symbol("circle.lefthalf.filled")
+        case .notIndexed, .waiting(.nothing): return .symbol("circle")
+        case .partlyIndexed, .waiting(.some): return .symbol("circle.lefthalf.filled")
         case .indexing: return .progress
-        case .indexed: return .symbol("circle.fill")
+        case .indexed, .waiting(.everything): return .symbol("circle.fill")
         case .needsALook: return .symbol("exclamationmark.triangle")
         }
     }

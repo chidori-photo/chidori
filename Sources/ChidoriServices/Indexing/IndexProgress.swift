@@ -26,19 +26,25 @@ public struct IndexProgress: Equatable, Sendable {
     /// Folders the run has to read, as far as it knows.
     public let foundFolderCount: Int
     /// Photos and videos stored so far. Unsupported files aren't counted.
-    public let mediaCount: Int
+    public internal(set) var mediaCount: Int
     /// Whether an earlier run did part of the job. The numbers leave that out.
     public let isResumed: Bool
+    /// The folder that the run is reading now, then the one it is in, and so on up to
+    /// the root folder. In the catalog, all folders of a job look the same until they
+    /// are finished.
+    public let readingFolderIDs: [Int64]
 
     public init(
         finishedFolderCount: Int,
         foundFolderCount: Int,
         mediaCount: Int,
-        isResumed: Bool = false
+        isResumed: Bool = false,
+        readingFolderIDs: [Int64] = []
     ) {
         self.finishedFolderCount = finishedFolderCount
         self.foundFolderCount = foundFolderCount
         self.mediaCount = mediaCount
         self.isResumed = isResumed
+        self.readingFolderIDs = readingFolderIDs
     }
 }

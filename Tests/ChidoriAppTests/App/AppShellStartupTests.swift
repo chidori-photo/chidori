@@ -290,6 +290,7 @@ import ChidoriServices
     )
     #expect(LibrarySummaryText.coverageDetails(coverage).contains("Indexed 5"))
     #expect(LibrarySummaryText.coverageDetails(coverage).contains("Not indexed 900"))
+    #expect(LibrarySummaryText.coverageDetails(coverage).contains("Indexing or waiting "))
 }
 
 @Test func volumeAndRootFolderTextSaysWhatToDo() {

@@ -100,7 +100,7 @@ extension AppModel {
             }
             await showChange(change, of: itemIDs, using: environment)
             let hasLeftOut = result.undone.leftOutCount > 0 || result.undone.takenName != nil
-                || !result.undone.newNames.isEmpty
+                || !result.undone.newNames.isEmpty || !result.undone.notMoved.isEmpty
             report(UndoReport(
                 text: UndoText.report(result, direction),
                 isShown: hasLeftOut || visibleItemIDs.isDisjoint(with: itemIDs),

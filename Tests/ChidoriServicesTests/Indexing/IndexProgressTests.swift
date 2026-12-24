@@ -31,12 +31,13 @@ struct IndexProgressTests {
         let run = Task { try await indexer.runNextJob() }
         try await stall.waitForBlocked(1)
         try await untilProgress(of: indexer, is: IndexProgress(
-            finishedFolderCount: 0, foundFolderCount: 1, mediaCount: 2
+            finishedFolderCount: 0, foundFolderCount: 1, mediaCount: 2, readingFolderIDs: [catalog.root.id]
         ))
         stall.release(1)
         try await stall.waitForRead(2)
+        let trip = try #require(try catalog.database.folders().last)
         try await untilProgress(of: indexer, is: IndexProgress(
-            finishedFolderCount: 1, foundFolderCount: 2, mediaCount: 3
+            finishedFolderCount: 1, foundFolderCount: 2, mediaCount: 3, readingFolderIDs: [trip.id, catalog.root.id]
         ))
         stall.open()
         let report = try #require(try await run.value)
@@ -58,8 +59,10 @@ struct IndexProgressTests {
 
         let run = Task { try await indexer.runNextJob() }
         try await stall.waitForBlocked(1)
+        let good = try #require(try catalog.database.folders().last)
         #expect(indexer.progress == IndexProgress(
-            finishedFolderCount: 2, foundFolderCount: 3, mediaCount: 0
+            finishedFolderCount: 2, foundFolderCount: 3, mediaCount: 0,
+            readingFolderIDs: [good.id, catalog.root.id]
         ))
         stall.open()
         #expect(try await run.value?.processedFolderCount == 2)

@@ -31,10 +31,9 @@ import ChidoriServices
     #expect(large.width == 328)
     #expect(large.height == 358)
 
-    #expect(ThumbnailGridMetrics.thumbnailSide(layout: .filmstrip, requested: 160) == 72)
-    let filmstrip = ThumbnailGridMetrics.cellSize(layout: .filmstrip, requested: 300)
-    #expect(filmstrip.width == 80)
-    #expect(filmstrip.height == 96)
+    // One line of text at any size, also where the grid has two.
+    #expect(ThumbnailGridMetrics.cellSize(layout: .filmstrip, requested: 72) == CGSize(width: 80, height: 96))
+    #expect(ThumbnailGridMetrics.cellSize(layout: .filmstrip, requested: 120) == CGSize(width: 128, height: 144))
 }
 
 // features/browsing/smallest-window.feature. The window itself is tested in
@@ -42,13 +41,16 @@ import ChidoriServices
 @MainActor
 @Test func filmstripHasRoomForAPermanentScrollBar() {
     // `#expect` calls a `Double` and an equal `CGFloat` different, so all are `Double`.
-    let cell = Double(ThumbnailGridMetrics.cellSize(layout: .filmstrip, requested: 160).height)
+    let cell = Double(ThumbnailGridMetrics.cellSize(layout: .filmstrip, requested: 90).height)
     let bar = Double(NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy))
-    #expect(ThumbnailGridMetrics.filmstripHeight(scrollerStyle: .overlay) == cell + 8)
-    #expect(ThumbnailGridMetrics.filmstripHeight(scrollerStyle: .legacy) == cell + 8 + bar)
+    #expect(ThumbnailGridMetrics.filmstripHeight(side: 90, scrollerStyle: .overlay) == cell + 8)
+    #expect(ThumbnailGridMetrics.filmstripHeight(side: 90, scrollerStyle: .legacy) == cell + 8 + bar)
     // Never shown at the cost of the row of photos above it.
-    let enough = ThumbnailGridMetrics.fitsFilmstrip
-    let least = (0...2_000).map(Double.init).first { enough($0, .overlay) } ?? 0
-    #expect(enough(least + bar, .legacy))
-    #expect(!enough(least + bar - 1, .legacy))
+    let largest = ThumbnailGridMetrics.largestFilmstripSide
+    let least = (0...2_000).map(Double.init).first { largest($0, .overlay) != nil } ?? 0
+    #expect(largest(least, .overlay) == ThumbnailGridMetrics.minimumFilmstripSide)
+    #expect(largest(least + 10.5, .overlay) == ThumbnailGridMetrics.minimumFilmstripSide + 10)
+    #expect(largest(least + bar, .legacy) == ThumbnailGridMetrics.minimumFilmstripSide)
+    #expect(largest(least + bar - 1, .legacy) == nil)
+    #expect(largest(2_000, .overlay) == ThumbnailGridMetrics.maximumFilmstripSide)
 }

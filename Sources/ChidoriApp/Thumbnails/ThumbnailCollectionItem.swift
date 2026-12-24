@@ -51,7 +51,8 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     private let stateLabel = NSTextField(labelWithString: "")
     private var configuredItem: MediaItem?
     private var configuredState: ThumbnailState?
-    private var configuredSide: Double?
+    /// Where the cell is. A new one has the lines of the grid.
+    private var configuredLayout = ThumbnailGridViewLayout.grid
     private var nameHeightConstraint: NSLayoutConstraint?
     private var captionHeightConstraint: NSLayoutConstraint?
     /// What the line below the photo says.
@@ -175,17 +176,15 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         "\(item.id)|\(item.modifiedAt)|\(item.fileSize)|\(item.path.canonicalKey)|\(data.count)|\(data.hashValue)" as NSString
     }
 
-    private var showsName: Bool {
-        ThumbnailGridMetrics.showsName(side: configuredSide ?? ThumbnailGridMetrics.filmstripSide)
-    }
+    /// The filmstrip has no names at any size.
+    private var showsName: Bool { configuredLayout == .grid }
 
-    /// Remembers the size, which comes from the cell's width. In the filmstrip's
-    /// size, the line with label and state takes the place of the name.
-    private func use(side: Double) {
-        guard configuredSide != side else {
+    /// In the filmstrip, the line with label and state takes the place of the name.
+    private func use(_ layout: ThumbnailGridViewLayout) {
+        guard configuredLayout != layout else {
             return
         }
-        configuredSide = side
+        configuredLayout = layout
         nameLabel.isHidden = !showsName
         nameHeightConstraint?.constant = showsName ? ThumbnailGridMetrics.nameHeight : 0
         captionHeightConstraint?.constant = showsName
@@ -197,18 +196,18 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     /// metadata page arrives, while still tracking its ID for cancellation.
     func configurePlaceholder(
         itemID: Int64,
-        thumbnailSide: Double = ThumbnailGridMetrics.defaultSide
+        layout: ThumbnailGridViewLayout = .grid
     ) {
         if configuredPlaceholderID == itemID,
            configuredItem == nil,
-           configuredSide == thumbnailSide {
+           configuredLayout == layout {
             return
         }
         configuredPlaceholderID = itemID
         configuredUnavailableID = nil
         configuredItem = nil
         configuredState = nil
-        use(side: thumbnailSide)
+        use(layout)
         representedItemID = itemID
         show(PlaceholderSymbol.photo)
         nameLabel.stringValue = "Loading…"
@@ -223,18 +222,18 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
     /// snapshot ID (catalog read failure or a vanished row).
     func configureUnavailable(
         itemID: Int64,
-        thumbnailSide: Double = ThumbnailGridMetrics.defaultSide
+        layout: ThumbnailGridViewLayout = .grid
     ) {
         if configuredUnavailableID == itemID,
            configuredItem == nil,
-           configuredSide == thumbnailSide {
+           configuredLayout == layout {
             return
         }
         configuredUnavailableID = itemID
         configuredPlaceholderID = nil
         configuredItem = nil
         configuredState = nil
-        use(side: thumbnailSide)
+        use(layout)
         representedItemID = itemID
         show(PlaceholderSymbol.warning)
         nameLabel.stringValue = "Unavailable"
@@ -249,20 +248,20 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         item: MediaItem,
         state: ThumbnailState?,
         imageCache: NSCache<NSString, NSImage>? = nil,
-        thumbnailSide: Double = ThumbnailGridMetrics.defaultSide
+        layout: ThumbnailGridViewLayout = .grid
     ) {
         if configuredItem == item,
            configuredState == state,
            configuredPlaceholderID == nil,
            configuredUnavailableID == nil,
-           configuredSide == thumbnailSide {
+           configuredLayout == layout {
             return
         }
         configuredItem = item
         configuredState = state
         configuredPlaceholderID = nil
         configuredUnavailableID = nil
-        use(side: thumbnailSide)
+        use(layout)
         representedItemID = item.id
         nameLabel.stringValue = item.displayName
         let kindText: String

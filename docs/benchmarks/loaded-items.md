@@ -61,3 +61,18 @@ A color label for all photos of a folder in a real, temporary catalog on the SSD
 
 - **Browsing isn't blocked,** because reads don't wait for a write. Other writes do, such as those of an index job.
 - **Not measured:** other writes at the same time.
+
+## Dragging the filmstrip's edge
+
+Measured on 2026-12-24 with `CHIDORI_FILMSTRIP_ONLY=1 just bench-loaded-items` for [#396](https://github.com/chidori-photo/chidori/issues/396): release build, synthetic photos, a window of 1440 by 900 points off the screen. The edge moved between 72 and 144 points and back by 3 points at a time, 240 steps in each run. The times are how long the main thread was busy for one step, with the window's update, as median / 95% / longest in ms of CPU. The second run went from the larger folder to the smaller one.
+
+| Above the filmstrip | Photos | First run | Second run |
+|---|---:|---:|---:|
+| Grid | 10,000 | 9.4 / 12.0 / 13.1 | 6.2 / 9.1 / 10.5 |
+| Loupe view | 10,000 | 8.4 / 11.2 / 14.9 | 6.0 / 8.8 / 9.4 |
+| Grid | 1,000,000 | 4.4 / 5.0 / 5.6 | 6.7 / 9.1 / 13.0 |
+| Loupe view | 1,000,000 | 3.9 / 4.5 / 5.1 | 6.2 / 8.9 / 10.1 |
+
+- **The number of photos makes no difference:** the runs differ more from each other than the folders do, because `FilmstripLayout` works out each place from its number.
+- **At 60 pictures a second there are 16.7 ms for each,** so no step was too long. At 120 there are 8.3, which some steps exceed.
+- **Not measured:** what the window server and the display need.

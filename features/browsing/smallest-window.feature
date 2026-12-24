@@ -14,7 +14,7 @@ Feature: Browse photos in a small window
   @ui
   Scenario: The filmstrip makes room for the photos in a short window
     Given a photo is selected
-    When a message or a short window leaves no room for a row of photos and the filmstrip
+    When a message or a short window leaves no room for a row of photos and the lowest filmstrip
     Then the filmstrip is hidden and the photos take its place
     When I make the window tall enough again
     Then the filmstrip is back and shows the selected photo

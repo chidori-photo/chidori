@@ -428,17 +428,27 @@ public protocol CatalogWriter: Sendable {
     func setMediaItemColorLabels(
         _ shown: [MediaItem], label: Label?
     ) throws -> (items: [MediaItem], change: ColorLabelChange)
-    /// Gives keywords to media items as the user sees them, creating new ones.
+    /// Gives keywords to media items as the user sees them, creating new ones. Before that,
+    /// it puts the keywords of `moves` into their new places, one after the other.
     ///
     /// It compares the items as `setMediaItemColorLabels` does, and does everything in
-    /// one transaction: if one item has moved or has another file, nothing is written
-    /// and no new keyword is left over. A keyword to create that exists there by now is
+    /// one transaction: if one item has moved or has another file, nothing is written, and no
+    /// keyword is moved or left over. A keyword to create that exists there by now is
     /// used as it is. Throws `CatalogError.keywordNotFound` for a deleted one. Without
-    /// items or keywords, it does nothing.
+    /// items or keywords, it does nothing, but refuses to move any
+    /// (`CatalogError.invalidKeywordMoves`).
+    ///
+    /// A keyword can't be moved to where another one has its name
+    /// (`CatalogError.keywordNameTaken`), nor into itself or something inside it
+    /// (`invalidKeywordTree`, also if something in there has its name). Nor can a new keyword
+    /// take the place that a moved one has just left. `moves` can't name a keyword twice
+    /// (`invalidKeywordMoves`), because undo couldn't tell where it was before.
     ///
     /// The items it returns need a fingerprint now, so pass their IDs to
     /// `CatalogIndexer.readFingerprints(ofItems:)`.
-    func addKeywords(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange
+    func addKeywords(
+        _ choices: [KeywordChoice], moving moves: [KeywordMove], to shown: [MediaItem]
+    ) throws -> KeywordChange
     /// Takes a keyword away from media items, compared in the same way.
     func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange
     /// Gives a keyword another name. If another keyword under the same parent has that
@@ -456,6 +466,7 @@ public protocol CatalogWriter: Sendable {
     /// brought it along since (`MatchHistory`). Its other keywords are still taken away.
     /// Keywords that were created for the change are deleted again, unless a photo or
     /// another keyword still uses them, and deleted ones come back with their old IDs.
+    /// Moved keywords go back to where they were, or stay if they can't (`notMoved`).
     ///
     /// If another keyword in the same place has the name of a deleted one by now, that one
     /// comes back with a number, such as "Rome 2" (`newNames`). If another one has the old
@@ -480,6 +491,10 @@ public protocol CatalogWriter: Sendable {
 }
 
 public extension CatalogWriter {
+    func addKeywords(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange {
+        try addKeywords(choices, moving: [], to: shown)
+    }
+
     /// Registers a folder that has only one name in its parent's listing.
     /// Protocol requirements can't have default arguments, so this overload
     /// stands in for `otherName: nil`.

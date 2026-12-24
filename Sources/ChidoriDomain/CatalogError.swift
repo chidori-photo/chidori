@@ -56,6 +56,9 @@ public enum CatalogError: Error, Equatable, Sendable {
     case keywordNameTaken(by: Int64)
     /// Keywords contain each other, or share an ID or a name under one parent.
     case invalidKeywordTree
+    /// The moves of one step name a keyword twice, or come without a keyword or photos to
+    /// give it to.
+    case invalidKeywordMoves
     /// A thumbnail render spec has an invalid version, pixel size or quality.
     case invalidThumbnailSpec
     /// A thumbnail cache key is malformed or its identity inputs are invalid.

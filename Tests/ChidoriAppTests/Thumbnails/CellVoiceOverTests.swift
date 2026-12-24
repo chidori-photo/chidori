@@ -26,13 +26,13 @@ extension WindowTests {
         let screen = CellOnScreen(place)
         defer { screen.close() }
         func read() -> [String] { ExposedElement(screen.cell.view).all.map(\.text) }
-        screen.cell.configurePlaceholder(itemID: 1, thumbnailSide: place.side)
+        screen.cell.configurePlaceholder(itemID: 1, layout: place.layout)
         #expect(read() == ["Loading media item"])
         screen.show(try cellItem())
         #expect(read() == ["beach.jpg, Photo"])
-        screen.cell.configureUnavailable(itemID: 2, thumbnailSide: place.side)
+        screen.cell.configureUnavailable(itemID: 2, layout: place.layout)
         #expect(read() == ["Unavailable media item"])
-        screen.cell.configurePlaceholder(itemID: 3, thumbnailSide: place.side)
+        screen.cell.configurePlaceholder(itemID: 3, layout: place.layout)
         #expect(read() == ["Loading media item"])
     }
 }

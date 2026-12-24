@@ -7,6 +7,7 @@
 //
 // Set CHIDORI_LOADED_ITEMS_COUNTS to other numbers of photos in the folder,
 // separated by commas, and CHIDORI_RANDOM_ORDER_ONLY to 1 to measure only that.
+// CHIDORI_FILMSTRIP_ONLY set to 1 measures only dragging the filmstrip's edge.
 // CHIDORI_NO_THUMBNAILS set to 1 leaves out decoding them, which is #140.
 //
 // `@testable import` reaches the app's internal types. A release build only
@@ -318,6 +319,7 @@ struct Bench {
                         snapshotRevision: model.folderSnapshotRevision,
                         loadedItems: loadedItems,
                         selection: model.selection,
+                        thumbnailSize: coordinator.layout == .grid ? model.thumbnailSize : model.filmstripSize.drawn,
                         accessibilityLabel: "Items"
                     )
                 }
@@ -466,6 +468,44 @@ struct Bench {
             print("| \(count) | \(step.0) | "
                 + String(format: "%.1f | %.1f |", times.sorted()[2], times.max() ?? 0))
         }
+    }
+
+    /// Drags the filmstrip's edge up and down by 3 points at a time, as the mouse reports
+    /// it. Each step is over when the window has drawn the strip in its new size.
+    func measureFilmstripDrag(isLoupe: Bool) throws {
+        let (model, window) = try open(limit: 5_000)
+        defer { window.close() }
+        model.selectItem(snapshot.itemIDs[count / 2])
+        if isLoupe { model.openLoupe() }
+        Self.runLoop(for: 1)
+        func edge(in view: NSView) -> FilmstripEdgeView? {
+            view as? FilmstripEdgeView ?? view.subviews.lazy.compactMap(edge(in:)).first
+        }
+        guard let edge = window.contentView.flatMap(edge(in:)) else { fatalError("no edge") }
+        func event(_ type: NSEvent.EventType, _ height: Double) -> NSEvent {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: 700, y: 104 + height), modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ) else { fatalError("no event") }
+            return event
+        }
+        let block = LongestBlock()
+        var steps: [Double] = []
+        edge.mouseDown(with: event(.leftMouseDown, 0))
+        let up = Array(stride(from: 3.0, through: 72, by: 3))
+        for height in Array(repeating: up + up.dropLast().reversed() + [0], count: 5).joined() {
+            block.watch {
+                Task { edge.mouseDragged(with: event(.leftMouseDragged, height)) }
+                Self.runLoop(for: 0.03)
+            }
+            steps.append(block.longest)
+            guard model.filmstripSize.drawn == 72 + height else { fatalError("the strip didn't follow") }
+        }
+        edge.mouseUp(with: event(.leftMouseUp, 0))
+        let sorted = steps.sorted()
+        print("| \(count) | \(isLoupe ? "Loupe view" : "Grid") | \(steps.count) | "
+            + String(format: "%.1f | %.1f | %.1f |",
+                     sorted[sorted.count / 2], sorted[sorted.count * 95 / 100], sorted[sorted.count - 1]))
     }
 
     /// Labels all photos of a folder in a real catalog, of which only the first page
@@ -624,6 +664,21 @@ struct LoadedItemsBench {
                 try Bench.measureLabels(count: count, in: folder, base, librarySnapshot)
             }
         }
+        func printFilmstripDrag() throws {
+            print("\nDragging the filmstrip's edge: time the main thread is busy for each step, in ms of CPU.\n")
+            print("| Photos | Above it | Steps | Median | 95% | Longest |")
+            print("|---:|---|---:|---:|---:|---:|")
+            for count in [10_000, 1_000_000] {
+                let bench = try Bench(count: count, environment: environment, librarySnapshot: librarySnapshot)
+                for isLoupe in [false, true] {
+                    try bench.measureFilmstripDrag(isLoupe: isLoupe)
+                }
+            }
+        }
+        if ProcessInfo.processInfo.environment["CHIDORI_FILMSTRIP_ONLY"] != nil {
+            try printFilmstripDrag()
+            return
+        }
         if ProcessInfo.processInfo.environment["CHIDORI_SELECTION_ONLY"] != nil {
             try printSelection()
             return
@@ -655,6 +710,7 @@ struct LoadedItemsBench {
         }
         guard !onlyRandomOrder else { return }
         try printSelection()
+        try printFilmstripDrag()
         print("\nScrolling a screen at a time, CPU in ms per screen (median, longest):\n")
         print("| Photos | Scrolled to | 1st fifth | | 2nd | | 3rd | | 4th | | 5th | | Items kept | Thumbnails kept |")
         print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")

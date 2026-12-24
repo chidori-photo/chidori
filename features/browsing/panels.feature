@@ -44,6 +44,7 @@ Feature: Hide the panels around the photos
       When I hide the filmstrip and show it again
       Then the same photos are selected
       And the grid and the filmstrip show the same photos in the same place
+      And the filmstrip is as tall as before
 
     @ui
     Scenario: Another photo while the filmstrip is hidden

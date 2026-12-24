@@ -27,7 +27,7 @@ extension ThumbnailGridView {
         private let cells = NSHashTable<ThumbnailCollectionItem>.weakObjects()
         private var requestedItemIDs: Set<Int64> = []
         private var prefetchedItemIDs: [Int: Int64] = [:]
-        private var thumbnailSide: Double = ThumbnailGridMetrics.filmstripSide
+        private var thumbnailSide: Double = ThumbnailGridMetrics.defaultFilmstripSide
         private var snapshotRevision = 0
         /// The sort change that the displayed order includes.
         private var sortRevision = 0
@@ -99,6 +99,8 @@ extension ThumbnailGridView {
                 requested: thumbnailSize
             )
             let sideChanged = thumbnailSide != newSide
+            // Noted before the photos and their size change.
+            let places = sideChanged ? filmstripPlaces() : []
             thumbnailSide = newSide
             self.folderID = folderID
             self.itemIDs = snapshot.itemIDs
@@ -111,6 +113,7 @@ extension ThumbnailGridView {
             }
             if sideChanged {
                 (collectionView.collectionViewLayout as? ThumbnailGridLayout)?.requestedSide = newSide
+                (collectionView.collectionViewLayout as? FilmstripLayout)?.side = newSide
             }
             collectionView.setAccessibilityLabel(accessibilityLabel)
             if let scrollRestore {
@@ -132,6 +135,7 @@ extension ThumbnailGridView {
                 self.selection = selection
                 collectionView.reloadData()
                 resolveSelectionIndex()
+                keep(places)
                 // Scrolling to the active item is only right after the user did
                 // something: a refresh must not undo their scrolling.
                 if !hasPendingRestore, selectedIndexPath != nil,
@@ -147,6 +151,7 @@ extension ThumbnailGridView {
             }
             if sideChanged {
                 scrollToNotedPhoto()
+                keep(places)
             }
             show(selection)
             if activeItemChanged, !hasPendingRestore, selectedIndexPath != nil {
@@ -166,7 +171,7 @@ extension ThumbnailGridView {
                         item: item,
                         state: state,
                         imageCache: imageCache,
-                        thumbnailSide: thumbnailSide
+                        layout: layout
                     )
                     if state == nil {
                         requestThumbnail(for: itemID, priority: .visible)
@@ -174,9 +179,9 @@ extension ThumbnailGridView {
                         cancelThumbnail(for: item.id, priority: .visible)
                     }
                 } else if unavailableItemIDs.contains(itemID) {
-                    cell.configureUnavailable(itemID: itemID, thumbnailSide: thumbnailSide)
+                    cell.configureUnavailable(itemID: itemID, layout: layout)
                 } else {
-                    cell.configurePlaceholder(itemID: itemID, thumbnailSide: thumbnailSide)
+                    cell.configurePlaceholder(itemID: itemID, layout: layout)
                     missingIDs.append(itemID)
                 }
             }
@@ -295,6 +300,65 @@ extension ThumbnailGridView {
                 offsetX: anchor.offsetX, offsetY: max(anchor.offsetY, -(half ?? 0)))
             _ = scroll(to: place, ofItem: index, in: collectionView, scrollView)
             isApplyingScrollRestore = false
+        }
+
+        /// A photo in the filmstrip, and how far its middle is from the left edge of the view.
+        private struct FilmstripPlace {
+            let itemID: Int64
+            let index: Int
+            let distance: CGFloat
+        }
+
+        /// The photos in view in the filmstrip, beginning with the one to keep in place when
+        /// their size changes: the active one, or else the nearest to the middle. The others
+        /// stand in for it, because a refresh can remove it at the same time.
+        private func filmstripPlaces() -> [FilmstripPlace] {
+            guard let filmstrip = collectionView?.collectionViewLayout as? FilmstripLayout,
+                  let bounds = scrollView?.contentView.bounds else {
+                return []
+            }
+            let places = filmstrip.layoutAttributesForElements(in: bounds).compactMap { cell in
+                cell.indexPath.flatMap { path in
+                    path.item < itemIDs.count ? FilmstripPlace(
+                        itemID: itemIDs[path.item], index: path.item,
+                        distance: cell.frame.midX - bounds.minX) : nil
+                }
+            }
+            func rank(_ place: FilmstripPlace) -> CGFloat {
+                place.index == selectedIndexPath?.item ? -1 : abs(place.distance - bounds.width / 2)
+            }
+            return places.sorted { rank($0) < rank($1) }
+        }
+
+        /// Scrolls the filmstrip so that the first of these photos that is still there keeps
+        /// its place, unless it would be cut off there.
+        private func keep(_ places: [FilmstripPlace]) {
+            guard !places.isEmpty, let collectionView, let scrollView,
+                  let filmstrip = collectionView.collectionViewLayout as? FilmstripLayout else {
+                return
+            }
+            // After `reloadData` the layout knows no items until it is used.
+            collectionView.layoutSubtreeIfNeeded()
+            for place in places {
+                // Looks through all photos only if a refresh moved this one.
+                let isSameIndex = place.index < itemIDs.count && itemIDs[place.index] == place.itemID
+                guard let index = isSameIndex ? place.index : itemIDs.firstIndex(of: place.itemID),
+                      let cell = filmstrip.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else {
+                    continue
+                }
+                let clip = scrollView.contentView
+                Self.growToContent(collectionView, in: clip)
+                clip.scroll(to: Self.clampedScrollOrigin(
+                    NSPoint(
+                        x: max(min(cell.midX - place.distance, cell.minX), cell.maxX - clip.bounds.width),
+                        y: clip.bounds.minY),
+                    clipSize: clip.bounds.size,
+                    documentSize: filmstrip.collectionViewContentSize,
+                    insets: NSEdgeInsets()
+                ))
+                scrollView.reflectScrolledClipView(clip)
+                return
+            }
         }
 
         /// Tells the model how wide the rows are, which decides about the sizes to
@@ -776,7 +840,7 @@ extension ThumbnailGridView {
                     item: item,
                     state: state,
                     imageCache: imageCache,
-                    thumbnailSide: thumbnailSide
+                    layout: layout
                 )
                 if state == nil {
                     requestThumbnail(for: itemID, priority: .visible)
@@ -785,9 +849,9 @@ extension ThumbnailGridView {
                     requestItems(for: [itemID])
                 }
             } else if unavailableItemIDs.contains(itemID) {
-                cell.configureUnavailable(itemID: itemID, thumbnailSide: thumbnailSide)
+                cell.configureUnavailable(itemID: itemID, layout: layout)
             } else {
-                cell.configurePlaceholder(itemID: itemID, thumbnailSide: thumbnailSide)
+                cell.configurePlaceholder(itemID: itemID, layout: layout)
                 requestItems(for: [itemID])
             }
             return cell

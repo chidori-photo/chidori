@@ -81,15 +81,7 @@ struct ThumbnailGridView: NSViewRepresentable {
             }
             collectionLayout = gridLayout
         case .filmstrip:
-            let flowLayout = NSCollectionViewFlowLayout()
-            flowLayout.itemSize = ThumbnailGridMetrics.cellSize(
-                layout: layout, requested: thumbnailSize)
-            flowLayout.minimumInteritemSpacing = ThumbnailGridMetrics.gap
-            flowLayout.minimumLineSpacing = ThumbnailGridMetrics.gap
-            flowLayout.scrollDirection = .horizontal
-            // `filmstripHeight` counts with these 4 points above and below.
-            flowLayout.sectionInset = NSEdgeInsets(top: 4, left: 16, bottom: 4, right: 16)
-            collectionLayout = flowLayout
+            collectionLayout = FilmstripLayout(side: ThumbnailGridMetrics.clampedFilmstripSide(thumbnailSize))
         }
 
         let collectionView = ThumbnailCollectionView()
