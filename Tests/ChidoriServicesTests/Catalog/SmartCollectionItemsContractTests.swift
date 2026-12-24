@@ -1,0 +1,320 @@
+// Covers which photos are found in features/collections/smart-collections.feature.
+import GRDB
+import Testing
+import ChidoriDomain
+import ChidoriServices
+@testable import ChidoriPersistence
+
+private typealias Catalog = CatalogStore & CatalogWriter & FolderTestSeeding & KeywordCatalog & SmartCollectionCatalog
+
+/// Items are named by letters, so that a test can say which of them it expects:
+///
+/// - Library: `r`, red, taken at 100
+/// - Trip: `a` with Rome at 200, `b` with Italy at 300, `c` with Rome and Family and red,
+///   the video `v`, blue, at 200, and `u`, which is neither a photo nor a video
+/// - Trip/Day: `f` with Rome, whose file is missing
+/// - Trip/Gone, a missing folder: `g`
+///
+/// Rome is nested in Italy. Whatever isn't mentioned has no label, keyword or date.
+private struct Library {
+    let catalog: any Catalog
+    let trip: Int64
+    let names: [Int64: String]
+    let keywords: [String: Int64]
+
+    init(_ kind: CatalogKind) throws {
+        // Closures can't use `self.catalog` before all properties have a value.
+        let catalog = try #require(try kind.make() as? any Catalog)
+        self.catalog = catalog
+        let root = try catalog.addRootFolder(AddRootFolderCommand(
+            volumeIdentity: try #require(VolumeIdentity(networkServer: "nas.local", share: "photos")),
+            rootPath: try RelativePath("Library")
+        )).id
+        trip = try catalog.seedFolder(parentID: root, path: "Library/Trip", indexState: .indexed).id
+        let day = try catalog.seedFolder(parentID: trip, path: "Library/Trip/Day", indexState: .indexed).id
+        let gone = try catalog.seedFolder(parentID: trip, path: "Library/Trip/Gone", indexState: .indexed).id
+        let dates: [Character: Int64] = ["r": 100, "a": 200, "b": 300, "v": 200]
+        for (folder, path, letters) in [
+            (root, "Library", "r"), (trip, "Library/Trip", "abcvu"), (day, "Library/Trip/Day", "f"),
+            (gone, "Library/Trip/Gone", "g"),
+        ] {
+            try catalog.upsertMediaItems(letters.map { name in
+                let metadata: TechnicalMetadata = switch name {
+                case "u": .unsupported
+                case "v": .video(try VideoMetadata(captureDate: dates[name]))
+                default: .photo(try PhotoMetadata(captureDate: dates[name]))
+                }
+                return try MediaItemDraft(
+                    volumeID: 1, folderID: folder, kind: metadata.kind, path: RelativePath("\(path)/\(name)"),
+                    metadata: metadata, fileSize: 1, modifiedAt: 1, dateAdded: 1)
+            })
+        }
+        let items = try [root, trip, day, gone].flatMap { try catalog.mediaItems(inFolder: $0) }
+        names = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.displayName) })
+        let photoKeywords = PhotoKeywords(catalog: catalog, writer: catalog)
+        for (typed, given) in [("Italy > Rome", "acf"), ("Italy", "b"), ("Family", "c")] {
+            _ = try photoKeywords.add(typed: typed, to: items.filter { given.contains($0.displayName) })
+        }
+        keywords = Dictionary(uniqueKeysWithValues: try catalog.keywordTree().keywords.map { ($0.name.text, $0.id) })
+        for (label, given) in [(Label.red, "rc"), (.blue, "v")] {
+            _ = try catalog.setMediaItemColorLabels(
+                ids: items.filter { given.contains($0.displayName) }.map(\.id), label: label)
+        }
+        try catalog.markMediaItemsMissing(ids: items.filter { $0.displayName == "f" }.map(\.id))
+        _ = try catalog.markFolderMissing(folderID: gone)
+    }
+
+    func keyword(_ name: String, nested: Bool = true) throws -> CollectionRule {
+        .keyword(try #require(keywords[name]), includesNested: nested)
+    }
+
+    func create(_ rule: CollectionRule, _ name: String = "Some") throws -> SmartCollection {
+        try catalog.createSmartCollection(named: CollectionName(name), rules: RuleTree(rule))
+    }
+
+    /// The names of the items in alphabetical order.
+    func items(_ collection: SmartCollection) async throws -> String {
+        let ids = try await catalog.itemIDs(inSmartCollection: collection.id)
+        return ids.compactMap { names[$0] }.sorted().joined()
+    }
+}
+
+private func captured(_ from: Int64?, _ before: Int64?) throws -> CollectionRule {
+    .captured(try #require(CaptureDateRange(from: from, before: before)))
+}
+
+@Test(arguments: CatalogKind.allCases)
+func everyRuleFindsItsItemsAndNotFindsAllOthers(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    let printed = try library.create(.label(.red))
+    let cases: [(CollectionRule, String)] = [
+        (.label(.red), "cr"), (.label(nil), "abfgu"), (.label(.green), ""),
+        // Nested keywords count only if the rule says so, and never the other way around.
+        (try library.keyword("Italy"), "abcf"), (try library.keyword("Italy", nested: false), "b"),
+        (try library.keyword("Rome"), "acf"), (.noKeyword, "gruv"),
+        // The start belongs to the range, and the end doesn't.
+        (try captured(200, 300), "av"), (try captured(200, nil), "abv"), (try captured(nil, 200), "r"),
+        (.kind(.photo), "abcfgr"), (.kind(.video), "v"), (.kind(.unsupported), "u"),
+        // Missing photos and those in missing folders are in it, as with a filter.
+        (.folder(library.trip, includesSubfolders: true), "abcfguv"),
+        (.folder(library.trip, includesSubfolders: false), "abcuv"),
+        (.collection(printed.id), "cr"),
+        (.all([.label(.red), try library.keyword("Rome")]), "c"),
+        (.any([.label(.red), try library.keyword("Rome")]), "acfr"),
+        (.all([try library.keyword("Italy"), .not(.collection(printed.id))]), "abf"),
+    ]
+    for (rule, expected) in cases {
+        #expect(try await library.items(library.create(rule)) == expected, "\(rule)")
+        let others = "abcfgruv".filter { !expected.contains($0) }
+        #expect(try await library.items(library.create(.not(rule))) == others, "not \(rule)")
+    }
+}
+
+@Test(arguments: CatalogKind.allCases)
+func aSmartCollectionFollowsTheCollectionsThatItUses(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    let base = try library.create(.label(.red))
+    let left = try library.create(.any([.collection(base.id), .kind(.video)]))
+    let right = try library.create(.not(.collection(base.id)))
+    let both = try library.create(.all([.collection(left.id), .collection(right.id)]))
+    let never = try library.create(.all([.collection(base.id), .not(.collection(base.id))]))
+    #expect(try await library.items(both) == "v")
+    #expect(try await library.items(never) == "")
+
+    try library.catalog.setRules(RuleTree(try captured(nil, 250)), ofSmartCollection: base.id)
+    #expect(try await library.items(left) == "arv")
+    #expect(try await library.items(right) == "bcfgu")
+    #expect(try await library.items(both) == "")
+}
+
+/// "Not Rome" would suddenly find everything if a deleted keyword just had no photos.
+@Test(arguments: CatalogKind.allCases)
+func aSmartCollectionSaysWhichKeywordIsGone(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    let rome = try #require(library.keywords["Rome"])
+    let notRome = try library.create(.not(try library.keyword("Rome")), "Not Rome")
+    let user = try library.create(.all([.kind(.photo), .collection(notRome.id)]), "Photos")
+    let italy = try library.create(try library.keyword("Italy"), "Italy")
+    #expect(try await library.items(user) == "bgr")
+
+    let deletion = try library.catalog.deleteKeyword(rome)
+    for collection in [notRome, user] {
+        await #expect(throws: CatalogError.deletedTargets([.keyword(rome)], of: notRome.reference)) {
+            _ = try await library.items(collection)
+        }
+    }
+    // Nothing is wrong with a rule about the keyword that Rome was in.
+    #expect(try await library.items(italy) == "b")
+
+    _ = try library.catalog.undo(.keywords(deletion))
+    #expect(try await library.items(user) == "bgr")
+}
+
+@Test(arguments: CatalogKind.allCases)
+func aSmartCollectionThatIsGoneHasNoItems(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    await #expect(throws: CatalogError.smartCollectionNotFound(9)) {
+        _ = try await library.catalog.itemIDs(inSmartCollection: 9)
+    }
+}
+
+// MARK: - Random rules
+
+/// The same random library in the fake and in the real catalog. The fake asks every rule
+/// about every item, so both only agree if the query means the same as the rules.
+private struct TwinLibraries {
+    let fake = FakeCatalog()
+    let real: CatalogDatabase
+    var random: SplitMix64
+    let folderIDs: [Int64]
+    var keywordIDs: [Int64] = []
+    var collectionIDs: [Int64] = []
+
+    /// Runs a command on both, which have to return the same or throw the same error.
+    @discardableResult
+    func both<Value: Equatable>(_ body: (any Catalog) throws -> Value) throws -> Value? {
+        let results = [fake as any Catalog, real].map { catalog in Result { try body(catalog) } }
+        switch (results[0], results[1]) {
+        case (.success(let value), .success(let other)):
+            #expect(value == other)
+            return value
+        case (.failure(let error as CatalogError), .failure(let other as CatalogError)):
+            #expect(error == other)
+            return nil
+        default:
+            Issue.record("Only one of them failed: \(results)")
+            return nil
+        }
+    }
+
+    init(seed: UInt64) throws {
+        real = try CatalogDatabase(path: ":memory:")
+        random = SplitMix64(seed: seed)
+        let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
+        let catalogs: [any Catalog] = [fake, real]
+        var folders: [(id: Int64, path: String)] = [(1, "Library")]
+        for catalog in catalogs {
+            _ = try catalog.addRootFolder(
+                AddRootFolderCommand(volumeIdentity: identity, rootPath: RelativePath("Library")))
+        }
+        for number in 1...4 {
+            let parent = folders.randomElement(using: &random) ?? folders[0]
+            let path = "\(parent.path)/\(number)"
+            for catalog in catalogs {
+                _ = try catalog.seedFolder(parentID: parent.id, path: path, indexState: .indexed)
+            }
+            folders.append((Int64(number + 1), path))
+        }
+        folderIDs = folders.map(\.id)
+
+        for number in 1...25 {
+            let folder = folders.randomElement(using: &random) ?? folders[0]
+            let date = Int.random(in: 0..<3, using: &random) == 0 ? nil : Int64.random(in: 0..<10, using: &random)
+            let metadata: TechnicalMetadata = switch Int.random(in: 0..<6, using: &random) {
+            case 0: .unsupported
+            case 1, 2: .video(try VideoMetadata(captureDate: date))
+            default: .photo(try PhotoMetadata(captureDate: date))
+            }
+            let draft = try MediaItemDraft(
+                volumeID: 1, folderID: folder.id, kind: metadata.kind, path: RelativePath("\(folder.path)/i\(number)"),
+                metadata: metadata, fileSize: 1, modifiedAt: 1, dateAdded: 1)
+            for catalog in catalogs { try catalog.upsertMediaItems([draft]) }
+            let id = Int64(number)
+            if Bool.random(using: &random) {
+                let label = Label.allCases.prefix(3).randomElement(using: &random)
+                for catalog in catalogs { _ = try catalog.setMediaItemColorLabels(ids: [id], label: label) }
+            }
+            for _ in 0..<Int.random(in: 0...2, using: &random) {
+                // Names nest three deep: "1", "1 > 2", "1 > 2 > 3".
+                let typed = try (0...Int.random(in: 0...2, using: &random))
+                    .map { _ in try KeywordName("\(Int.random(in: 1...3, using: &random))") }
+                let path = KeywordPath(typed[0], Array(typed.dropFirst()))
+                for catalog in catalogs {
+                    _ = try catalog.addKeywords([.new(path, inside: nil)], to: catalog.mediaItems(ids: [id]))
+                }
+            }
+        }
+        for catalog in catalogs { try catalog.markMediaItemsMissing(ids: [3, 7]) }
+        keywordIDs = try #require(try both { try $0.keywordTree().keywords.map(\.id).sorted() })
+    }
+
+    mutating func rule(depth: Int = 1) throws -> CollectionRule {
+        func some(_ ids: [Int64]) -> Int64? { ids.randomElement(using: &random) }
+        switch Int.random(in: 0..<(depth < 5 ? 13 : 8), using: &random) {
+        case 0: return .label(Bool.random(using: &random) ? nil : Label.allCases.prefix(3).randomElement(using: &random))
+        case 1: return .kind(MediaKind.allCases.randomElement(using: &random) ?? .photo)
+        case 2:
+            let ends = [nil, Int64.random(in: 0..<10, using: &random), Int64.random(in: 0..<10, using: &random)]
+            guard let range = CaptureDateRange(
+                from: ends.randomElement(using: &random) ?? nil, before: ends.randomElement(using: &random) ?? nil
+            ) else { return .noKeyword }
+            return .captured(range)
+        case 3: return .folder(some(folderIDs) ?? 1, includesSubfolders: .random(using: &random))
+        case 4, 5:
+            guard let id = some(keywordIDs) else { return .noKeyword }
+            return .keyword(id, includesNested: .random(using: &random))
+        case 6, 7: return some(collectionIDs).map { .collection($0) } ?? .noKeyword
+        case 8, 9: return .not(try rule(depth: depth + 1))
+        case let choice:
+            var rules: [CollectionRule] = []
+            for _ in 0..<Int.random(in: 1...4, using: &random) { rules.append(try rule(depth: depth + 1)) }
+            return choice == 10 ? .all(rules) : .any(rules)
+        }
+    }
+
+    /// What is in each collection, or why nobody can tell. Both catalogs must agree.
+    func compareItems() async throws -> [Result<Set<Int64>, CatalogError>] {
+        var results: [Result<Set<Int64>, CatalogError>] = []
+        for id in collectionIDs {
+            var pair: [Result<Set<Int64>, CatalogError>] = []
+            for catalog in [fake as any Catalog, real] {
+                do {
+                    let ids = try await catalog.itemIDs(inSmartCollection: id)
+                    #expect(Set(ids).count == ids.count)
+                    pair.append(.success(Set(ids)))
+                } catch let error as CatalogError {
+                    pair.append(.failure(error))
+                }
+            }
+            let rules = try fake.smartCollection(id: id).rules.root
+            #expect(pair[0] == pair[1], "\(rules)")
+            results.append(pair[1])
+        }
+        return results
+    }
+}
+
+@Test func randomRulesFindTheSameItemsAsAskingEachRuleAboutEachItem() async throws {
+    var some = 0, loops = 0, gone = 0, inUse = 0
+    for seed in 0..<250 as Range<UInt64> {
+        var twins = try TwinLibraries(seed: seed)
+        for number in 1...7 {
+            let rules = try RuleTree(twins.rule())
+            let created = try twins.both {
+                try $0.createSmartCollection(named: CollectionName("\(number)"), rules: rules)
+            }
+            twins.collectionIDs.append(try #require(created).id)
+        }
+        // Now an older one can also use a newer one, which can make a loop.
+        for _ in 0..<5 {
+            let id = try #require(twins.collectionIDs.randomElement(using: &twins.random))
+            let rules = try RuleTree(twins.rule())
+            if try twins.both({ try $0.setRules(rules, ofSmartCollection: id); return true }) == nil { loops += 1 }
+        }
+        for case .success(let ids) in try await twins.compareItems() where !ids.isEmpty && ids.count < 25 { some += 1 }
+
+        let deleted = try #require(twins.collectionIDs.randomElement(using: &twins.random))
+        if try twins.both({ try $0.deleteSmartCollection(deleted); return true }) == nil {
+            inUse += 1
+        } else {
+            twins.collectionIDs.removeAll { $0 == deleted }
+        }
+        if let keyword = twins.keywordIDs.randomElement(using: &twins.random) {
+            try twins.both { try $0.deleteKeyword(keyword).deletedKeywords.count }
+        }
+        for case .failure in try await twins.compareItems() { gone += 1 }
+        #expect(try twins.real.read { try Row.fetchAll($0, sql: "PRAGMA foreign_key_check").isEmpty })
+    }
+    // Otherwise it would compare hardly anything.
+    #expect(some > 500 && loops > 50 && gone > 50 && inUse > 30, "\(some), \(loops), \(gone), \(inUse)")
+}

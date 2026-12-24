@@ -37,4 +37,17 @@ public struct CollectionUses: Equatable, Sendable {
         }
         return [id] + way.reversed()
     }
+
+    /// This collection and all that it uses, directly or through others.
+    public func needed(for id: Int64) -> Set<Int64> {
+        [id]
+    }
+
+    /// Sorts collections so that each comes after those that it uses, or returns nil if
+    /// there is a loop. For a few collections, because it goes through them repeatedly.
+    ///
+    /// - Parameter ids: All that they use has to be among them, as from `needed(for:)`.
+    public func order(of ids: Set<Int64>) -> [Int64]? {
+        nil
+    }
 }

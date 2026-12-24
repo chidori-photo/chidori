@@ -1,4 +1,5 @@
 // Covers features/collections/smart-collections.feature.
+import Foundation
 import GRDB
 import SQLite3
 import Testing
@@ -299,4 +300,145 @@ func sqliteRefusesACollectionThatIsNotNamedByANumber(id: String) throws {
     }
     #expect(throws: CatalogError.invalidStoredData) { try catalog.smartCollection(id: 2) }
     #expect(try catalog.smartCollection(id: 3).rules.usedCollectionIDs == [2])
+}
+
+// MARK: - Finding the items
+
+private func makeLibrary(_ rules: [CollectionRule]) throws -> CatalogDatabase {
+    let catalog = try makeDatabase()
+    try catalog.write { db in
+        try insertVolume(db)
+        try insertRootFolder(db)
+        for name in 1...3 { try insertMediaItem(db, displayName: "\(name)", canonicalName: "\(name)") }
+        try db.execute(sql: """
+            UPDATE media_items SET color_label = 'red' WHERE id = 2;
+            INSERT INTO keywords (id, name, canonical_name) VALUES (1, 'a', 'a'), (2, 'b', 'b');
+            INSERT INTO media_item_keywords VALUES (1, 1), (2, 1), (2, 2);
+            """)
+    }
+    for (number, rule) in rules.enumerated() {
+        _ = try catalog.createSmartCollection(named: CollectionName("\(number + 1)"), rules: RuleTree(rule))
+    }
+    return catalog
+}
+
+private func query(_ catalog: CatalogDatabase, _ ids: ClosedRange<Int64>) throws -> (sql: String, plan: [String]) {
+    let query = SmartCollectionQuery(try ids.map { try catalog.smartCollection(id: $0) }).statement
+    return (query.sql, try catalog.read { try queryPlan($0, query.sql, arguments: query.arguments) })
+}
+
+/// Each uses the one before twice. Copying it both times would look up the keyword a
+/// thousand times for ten of them, and never end for thirty.
+@Test func aCollectionThatIsUsedOftenIsWorkedOutOnce() async throws {
+    let ladder = (1...30).map { id in
+        CollectionRule.any([.all([.collection(id), .label(.red)]), .all([.collection(id), .noKeyword])])
+    }
+    let catalog = try makeLibrary([.keyword(1, includesNested: false)] + ladder)
+    let (_, plan) = try query(catalog, 1...11)
+    // `require` ends the test here, or the search below would take forever.
+    try #require(plan.filter { $0.contains("CO-ROUTINE layer") }.count == 10, "\(plan)")
+    #expect(plan.filter { $0.contains("(keyword_id=?)") }.count == 1, "\(plan)")
+    #expect(plan.filter { $0.hasPrefix("SCAN items") || $0.hasPrefix("SCAN media_items") }.count <= 11, "\(plan)")
+    #expect(try await catalog.itemIDs(inSmartCollection: 31) == [2])
+}
+
+/// Each search takes time for itself, and people often choose many keywords.
+@Test func anyOfManyKeywordsIsOneSearch() async throws {
+    let catalog = try makeLibrary([.any([
+        .keyword(1, includesNested: false), .keyword(2, includesNested: true), .label(.blue),
+        .keyword(2, includesNested: false), .keyword(1, includesNested: true),
+    ])])
+    let (_, plan) = try query(catalog, 1...1)
+    #expect(plan.filter { $0.contains("(keyword_id=?)") }.count == 1, "\(plan)")
+    #expect(try await catalog.itemIDs(inSmartCollection: 1) == [1, 2])
+}
+
+/// The items come in the order of the keywords' index. With another index, looking up
+/// keywords took several times as long.
+@Test func theItemsAreReadByID() throws {
+    let catalog = try makeLibrary([
+        .all([.label(nil), .not(.keyword(1, includesNested: true)), .noKeyword, .folder(1, includesSubfolders: true)]),
+    ])
+    let (_, plan) = try query(catalog, 1...1)
+    #expect(plan.contains("SCAN items"), "\(plan)")
+    #expect(plan.contains { $0.contains("links USING COVERING INDEX idx_media_item_keywords_keyword (keyword_id=?)") })
+    #expect(plan.contains { $0.contains("links") && $0.contains("USING PRIMARY KEY (item_id=?)") }, "\(plan)")
+}
+
+/// The user can add the rules in any order. Whatever compares a column of the item comes
+/// before what looks up keywords, also in groups and in a collection that is used.
+@Test func theCheapestRulesAreTestedFirstAndTheSavedOrderStays() async throws {
+    let keyword = CollectionRule.keyword(1, includesNested: false)
+    let base = CollectionRule.any([.noKeyword, keyword])
+    let rule = CollectionRule.all([.collection(1), .not(keyword), .not(.any([keyword, .kind(.video)])), .label(nil)])
+    let catalog = try makeLibrary([base, rule])
+    let (sql, _) = try query(catalog, 1...2)
+    func place(_ text: String, last: Bool = false) throws -> String.Index {
+        try #require(sql.range(of: text, options: last ? .backwards : [])).lowerBound
+    }
+    #expect(try place("color_label") < place("keyword_id"))
+    #expect(try place("items.kind =") < place("keyword_id", last: true))
+    #expect(try place("keyword_id", last: true) < place("NOT EXISTS"))
+    #expect(try catalog.smartCollection(id: 2).rules.root == rule)
+    #expect(try await catalog.itemIDs(inSmartCollection: 2) == [3])
+}
+
+/// The most that is allowed still works, and one more is an error of its own.
+@Test func aCollectionCanUseManyOthersUpToALimit() async throws {
+    let limit = Int64(CatalogDatabase.maxNeededCollections)
+    // Nine levels in each of a hundred collections, all put into one another.
+    let chain = (1...limit).map { id in (1...8).reduce(CollectionRule.collection(id)) { rule, _ in .not(rule) } }
+    let catalog = try makeLibrary([.label(.red)] + chain)
+    #expect(try await catalog.itemIDs(inSmartCollection: limit) == [2])
+    let tooMany = try catalog.smartCollection(id: limit + 1).reference
+    await #expect(throws: CatalogError.smartCollectionTooLarge(tooMany)) {
+        _ = try await catalog.itemIDs(inSmartCollection: limit + 1)
+    }
+}
+
+@Test func moreRulesThanSQLiteCanDoAreAnErrorOfTheirOwn() async throws {
+    let widest = CollectionRule.any(Array(repeating: .keyword(1, includesNested: true), count: RuleTree.maxRuleCount - 1))
+    let catalog = try makeLibrary(
+        Array(repeating: widest, count: 5) + [.any((1...4).map { .collection($0) }), .any((1...5).map { .collection($0) })])
+    #expect(try await catalog.itemIDs(inSmartCollection: 6) == [1, 2])
+    let tooMany = try catalog.smartCollection(id: 7).reference
+    await #expect(throws: CatalogError.smartCollectionTooLarge(tooMany)) {
+        _ = try await catalog.itemIDs(inSmartCollection: 7)
+    }
+}
+
+/// Without its triggers, a catalog can have a loop. chidori never makes one.
+@Test func aLoopInADamagedCatalogIsAnError() async throws {
+    let catalog = try makeLibrary([.label(.red), .collection(1), .not(.collection(2)), .collection(2)])
+    try await catalog.dbQueue.write { db in
+        try db.execute(sql: "DROP TRIGGER prevent_smart_collection_loop")
+        try setRules(db, 1, #"{"collection":3}"#)
+    }
+    for id in 1...4 as ClosedRange<Int64> {
+        await #expect(throws: CatalogError.invalidStoredData) { _ = try await catalog.itemIDs(inSmartCollection: id) }
+    }
+}
+
+/// A used collection is as important as the one that is opened.
+@Test func aUsedCollectionWithUnknownRulesIsNamed() async throws {
+    let catalog = try makeLibrary([.label(.red), .not(.collection(1)), .label(.red)])
+    try await catalog.dbQueue.write { try setRules($0, 1, #"{"rating":3}"#) }
+    let reference = CollectionReference(id: 1, name: try CollectionName("1"))
+    await #expect(throws: CatalogError.unreadableSmartCollection(reference)) {
+        _ = try await catalog.itemIDs(inSmartCollection: 2)
+    }
+    #expect(try await catalog.itemIDs(inSmartCollection: 3) == [2])
+}
+
+@Test func aCanceledSmartCollectionStopsInTheMiddleOfTheSearch() async throws {
+    let catalog = try makeLibrary([.label(.red)])
+    try await catalog.dbQueue.write { db in
+        // As in `aCanceledFilterStopsInTheMiddleOfTheSearch`.
+        db.trace { event in
+            guard "\(event)".contains("media_items") else { return }
+            withUnsafeCurrentTask { $0?.cancel() }
+        }
+    }
+    let read = Task { try await catalog.itemIDs(inSmartCollection: 1) }
+    await #expect(throws: CancellationError.self) { _ = try await read.value }
 }

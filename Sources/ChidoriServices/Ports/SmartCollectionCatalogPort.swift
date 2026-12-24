@@ -16,4 +16,14 @@ public protocol SmartCollectionCatalog: Sendable {
     ///   uses for it than its rules name, so that it could be part of a loop; and
     ///   `storageFailure`.
     func smartCollection(id: Int64) throws -> SmartCollection
+    /// The IDs of all items in a smart collection, in no particular order. Missing items
+    /// are in it like all others, as with a filter.
+    ///
+    /// Canceling the task stops the read, which then throws any error.
+    ///
+    /// - Throws: Whatever `smartCollection(id:)` throws, also for the collections that it
+    ///   uses. `CatalogError.deletedTargets` names the one whose rules name something that
+    ///   is gone, because no answer would be right: "not Rome" would find everything.
+    ///   `smartCollectionTooLarge` for more than SQLite can do in one query.
+    func itemIDs(inSmartCollection id: Int64) async throws -> [Int64]
 }
