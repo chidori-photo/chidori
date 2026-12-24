@@ -23,6 +23,15 @@ public struct FilterMediaItems: Sendable {
     ///   never replaces a newer one. Otherwise a `CatalogError`.
     @concurrent
     public func execute(_ filter: MediaFilter, in snapshot: MediaIDSnapshot) async throws -> MediaIDSnapshot {
-        throw CatalogError.storageFailure
+        guard !filter.isEmpty else { return snapshot }
+        do {
+            let result = snapshot.keeping(
+                try await catalog.itemIDs(matching: filter, in: snapshot.population))
+            try Task.checkCancellation()
+            return result
+        } catch {
+            // Nobody needs to know why a filter failed that no longer counts.
+            throw Task.isCancelled ? CancellationError() : error
+        }
     }
 }

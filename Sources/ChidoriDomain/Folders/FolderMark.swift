@@ -98,7 +98,9 @@ public struct FolderTreeMarks: Sendable {
     /// - Parameter folder: The folder of the population. As in `mark(for:)`, it may have
     ///   been read later than the tree.
     public func isPartial(_ population: Population, openFolder folder: Folder) -> Bool {
-        folder.isMissing
+        population.includesSubfolders
+            ? hasUnfinished(in: folder)
+            : Contents(folder).contains(.unfinished)
     }
 
     /// The mark of one folder. It may have been read later than the tree: then its

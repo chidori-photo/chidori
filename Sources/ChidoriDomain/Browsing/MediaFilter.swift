@@ -18,6 +18,6 @@ public struct MediaFilter: Hashable, Sendable {
 
     /// Whether the filter hides nothing.
     public var isEmpty: Bool {
-        false
+        keywordIDs.isEmpty && labels.isEmpty
     }
 }

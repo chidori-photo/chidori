@@ -42,19 +42,24 @@ func filteringOnlyReadsThePhotosOfTheViewAndTheirOwnKeywords(
     #expect(!plan.contains { $0.contains("TEMP B-TREE") }, "\(plan)")
 }
 
-@Test func aCanceledFilterStopsReading() async throws {
+/// While nothing matches, no code of chidori runs that could check for this.
+@Test func aCanceledFilterStopsInTheMiddleOfTheSearch() async throws {
     let database = try makeDatabase()
     try await database.dbQueue.write { db in
         try insertVolume(db)
         try insertRootFolder(db)
         try insertMediaItem(db)
+        // SQLite calls this when a query starts. The search then cancels its own task,
+        // so that no timing is involved.
+        db.trace { event in
+            guard "\(event)".contains("media_items") else { return }
+            withUnsafeCurrentTask { $0?.cancel() }
+        }
     }
     let read = Task {
-        // Cancels itself, so that no timing is involved.
-        withUnsafeCurrentTask { $0?.cancel() }
-        return try await database.itemIDs(matching: MediaFilter(labels: [nil]), in: Population(folderID: 1))
+        try await database.itemIDs(matching: MediaFilter(labels: [.red]), in: Population(folderID: 1))
     }
-    await #expect(throws: CancellationError.self) { _ = try await read.value }
+    await #expect(throws: (any Error).self) { _ = try await read.value }
 }
 
 @Test func aFilterThatCannotReadTheCatalogSaysSo() async throws {

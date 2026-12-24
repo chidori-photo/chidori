@@ -58,7 +58,7 @@ public struct MediaIDSnapshot: Hashable, Sendable {
     /// This snapshot with only the given items, in the same order. IDs that it doesn't
     /// have are ignored.
     public func keeping(_ kept: Set<Int64>) -> MediaIDSnapshot {
-        self
+        MediaIDSnapshot(population: population, checkedItemIDs: itemIDs.filter(kept.contains))
     }
 
     public var count: Int { itemIDs.count }
