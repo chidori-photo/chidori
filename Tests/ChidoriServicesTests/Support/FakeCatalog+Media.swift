@@ -128,6 +128,10 @@ extension FakeCatalog {
     ) throws -> [MediaItem] {
         var updatedItems = storedMediaItems
         var updatedKeywords = itemKeywords
+        let matchesBefore = matches
+        // What fails leaves nothing behind, also not in `matches`.
+        var isSaved = false
+        defer { if !isSaved { matches = matchesBefore } }
         for id in markingMissingIDs {
             guard let existing = updatedItems[id] else {
                 throw CatalogError.mediaItemNotFound(id)
@@ -147,6 +151,7 @@ extension FakeCatalog {
         }
         storedMediaItems = updatedItems
         itemKeywords = updatedKeywords
+        isSaved = true
         return results
     }
 

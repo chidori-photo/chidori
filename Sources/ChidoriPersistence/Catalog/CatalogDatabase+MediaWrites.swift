@@ -179,7 +179,10 @@ extension CatalogDatabase {
                 return nil
             }
             let keywordIDs = try Self.handOverKeywords(db, from: provisional.id, to: item.id)
-            matches.withLock { $0.add(toItem: item.id, label: provisional.colorLabel, keywordIDs: keywordIDs) }
+            // Only once it is saved, and still before the next transaction can begin.
+            db.afterNextTransaction { _ in
+                self.matches.withLock { $0.add(toItem: item.id, label: provisional.colorLabel, keywordIDs: keywordIDs) }
+            }
             try db.execute(
                 sql: "DELETE FROM media_items WHERE id = ?",
                 arguments: [provisional.id]

@@ -317,6 +317,37 @@ func whatAMatchBroughtStays(kind: CatalogKind) async throws {
     #expect(try Array(test.state().prefix(2)) == ["red, Rome", "none"])
 }
 
+/// The match of photo 1 is saved together with another one, which fails.
+@Test(arguments: CatalogKind.allCases)
+func aMatchThatWasNotSavedBroughtNothing(kind: CatalogKind) async throws {
+    let test = try UndoTest(kind)
+    try test.catalog.upsertMediaItems([MediaItemDraft(
+        volumeID: test.root.volumeID, folderID: test.root.id, kind: .photo, path: RelativePath("Library/new.jpg"),
+        metadata: .photo(PhotoMetadata(width: 10, height: 20)), fileSize: 100, modifiedAt: 1_000, dateAdded: 1,
+        isProvisional: true
+    )])
+    let before = try test.state()
+    try await test.add("Rome", to: 5)
+    try await test.add("Rome", to: 1)
+    try test.catalog.markMediaItemsMissing(ids: [1])
+    let old = try #require(try test.items(1).first)
+    let moved = try MediaItem(
+        id: 1, volumeID: old.volumeID, folderID: old.folderID, kind: old.kind, path: RelativePath("Library/new.jpg"),
+        metadata: old.metadata, fileSize: old.fileSize, modifiedAt: old.modifiedAt, dateAdded: old.dateAdded,
+        contentFingerprint: nil)
+    let unknown = try MediaItem(
+        id: 99, volumeID: old.volumeID, folderID: old.folderID, kind: old.kind, path: RelativePath("Library/z.jpg"),
+        metadata: old.metadata, fileSize: 1, modifiedAt: 1, dateAdded: 1, contentFingerprint: nil)
+    #expect(throws: CatalogError.mediaItemNotFound(99)) {
+        try test.catalog.applyRenameMoveAdoptions(markingMissingIDs: [], adoptions: [
+            RenameMoveAdoption(item: moved, removeProvisionalID: 5), RenameMoveAdoption(item: unknown),
+        ])
+    }
+    #expect(try await test.changes.undo()?.undone.leftOutCount == 0)
+    #expect(try await test.changes.undo()?.undone.leftOutCount == 0)
+    #expect(try test.state() == before)
+}
+
 /// Something else than `UndoableChanges` gave the photo this label.
 @Test(arguments: CatalogKind.allCases)
 func aLabelThatTheStepDidNotSetStays(kind: CatalogKind) async throws {

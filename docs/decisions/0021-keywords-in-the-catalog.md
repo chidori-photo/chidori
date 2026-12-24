@@ -143,7 +143,7 @@ Built for color labels and keywords of photos on 2026-12-23 ([#249](https://gith
 - if its label isn't the one that the step set, or a match has brought it a label since;
 - for each keyword that a match has brought since, also if the photo had it already. The step's other keywords are still taken away, and the photo counts as left out once.
 
-The catalog remembers in memory what matches brought (`MatchHistory`), and numbers them. Each change keeps the number of the last match before it, so undo and redo can tell what came later. A change after the match is undone as usual, also if it takes away and gives back the same keyword. It needs no table, because it is only of use to steps that are in memory too. The match writes it down before it is saved. If that fails, undo leaves out a photo too many, which does no harm.
+The catalog remembers in memory what matches brought (`MatchHistory`), and numbers them. Each change keeps the number of the last match before it, so undo and redo can tell what came later. A change after the match is undone as usual, also if it takes away and gives back the same keyword. It needs no table, because it is only of use to steps that are in memory too. It is written down when the match has been saved, before anything else can be written. A match that fails counts for nothing.
 
 **A deleted keyword comes back with its old ID.** SQLite never gives an ID out again (`AUTOINCREMENT`), so it is free, and earlier steps that name it still work. If its name is taken by now under the same parent, its links go to the keyword that has the name, and from then on the history uses that one. The same goes for each keyword nested in it.
 

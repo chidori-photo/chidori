@@ -16,8 +16,8 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     let dbQueue: any DatabaseWriter
     /// Only read and changed inside write transactions, which happen one at a time. So a
     /// change and a match always see each other in the order in which they were written.
-    /// `Mutex` tells the compiler that this is safe. What a match adds here stays if its
-    /// transaction fails: undo then only leaves out a photo too many.
+    /// `Mutex` tells the compiler that this is safe. A match whose transaction fails adds
+    /// nothing.
     let matches = Mutex(MatchHistory())
 
     /// Opens the catalog at `path` and applies pending migrations.
