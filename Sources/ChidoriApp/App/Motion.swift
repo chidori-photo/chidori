@@ -1,12 +1,26 @@
-import AppKit
+import QuartzCore
 import SwiftUI
 
-/// How things move in chidori. Nothing does yet.
+/// How things move in chidori: how long, how they slow down, and whether they move at all.
+/// The rules are in DESIGN.md, under "Motion grammar".
+///
+/// AppKit takes `timingFunction`, SwiftUI `.timingCurve(Motion.easing, duration:)`. Whoever
+/// moves something asks `isReduced` first.
 @MainActor
 enum Motion {
     /// Between the whole photo and 100% in Loupe view, in seconds.
-    static let zoom: TimeInterval = 0
-    static let easing = UnitCurve.linear
+    static let zoom: TimeInterval = 0.18
+
+    /// Fast at first and slower toward the end. Both points of the curve are at most 1 high,
+    /// so nothing goes too far and bounces back.
+    static let easing = UnitCurve.bezier(startControlPoint: start, endControlPoint: end)
+    /// The same curve for Core Animation.
+    static let timingFunction = CAMediaTimingFunction(
+        controlPoints: Float(start.x), Float(start.y), Float(end.x), Float(end.y)
+    )
+    private static let start = UnitPoint(x: 0.33, y: 1)
+    private static let end = UnitPoint(x: 0.68, y: 1)
+
     /// Whether the user turned on Reduce Motion. A function, so that a test can turn it on
     /// or off.
     static var isReduced: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }

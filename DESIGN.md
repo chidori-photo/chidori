@@ -15,7 +15,7 @@ chidori's visual world is the category standard chosen through the standing exit
 
 **Imagery stance.** Photographs are shown as plain rectangles on a neutral matte, never tinted, never covered with chrome, never cropped decoratively. The grid exists to show many photos at once and to get out of their way; subfolder tiles sit before media items, and every unindexed, stale or missing item is labeled in plain words and quiet state marks rather than pretending to be empty.
 
-**Motion grammar.** Native macOS behavior only: immediate selection and scrolling, instant optimistic feedback on ratings, labels and keywords, quick panel resize and collapse, and quiet loading placeholders in fixed cells. No ambient animation, no scroll effects, no bouncy easing; Reduce Motion, Increase Contrast, light/dark appearance and text size are respected throughout.
+**Motion grammar.** Motion shows where something came from or what just changed, and nothing else. Selection, scrolling, labels, sorting and panels are instant. No ambient animation, no scroll effects, no bouncy easing.
 
 **Key Characteristics:**
 - Category-standard Lightroom Classic-style Library layout in a single macOS workspace
@@ -23,6 +23,11 @@ chidori's visual world is the category standard chosen through the standing exit
 - Dense fixed-footprint thumbnail cells, ID-snapshot-backed and recycled for 3.5M items
 - Native controls, system type, tabular numerals, hairline depth, small rectangular shapes
 - Keyboard-first labeling with visible focus and honest NAS and coverage status
+
+### Named Rules
+**The Short Motion Rule.** Motion takes at most 200 ms and slows toward its end; only a fading highlight may take longer. Leaving is faster than arriving. It never delays input: the next key or click ends it.
+
+**The Reduced Motion Rule.** With Reduce Motion, nothing slides, grows or turns. A short fade may take its place, and no information is lost. Until [#423](https://github.com/chidori-photo/chidori/issues/423) is done, the spinner in the window's toolbar is an exception: it turns all the same.
 
 ## Colors
 Neutral graphite chrome with a single system-blue live state; photographs, the five named label colors and semantic state colors are the only color. Exact values, ramps and appearances are **[to be resolved during implementation]**.
@@ -175,7 +180,7 @@ Standard macOS control geometry: toolbar buttons and groups take the system's ca
 - **Don't** invent a decorative visual world, brand metaphor, illustration set, texture, gradient, decorative glass or display face; no irony and no smuggled quirk.
 - **Don't** use a bare developer-tool look of monochrome raw tables and controls with no photo-first hierarchy.
 - **Don't** use color alone to carry a label, rating, selection or state, and never tint, overlay or draw chrome over a photo.
-- **Don't** add ambient motion, scroll effects, bouncy easing or decorative transitions beyond native macOS behavior.
+- **Don't** add ambient motion, scroll effects, bouncy easing or any motion that doesn't show where something came from or what just changed.
 - **Don't** use modals for inline labeling tasks that need no interruption or protected focus.
 - **Don't** introduce Lightroom's Develop module, an editing workspace or any advanced editing UI; crop stays a mode.
 - **Don't** let chrome outshine the photos or use chrome colors that compete with the five label hues.
