@@ -32,7 +32,6 @@ struct ThumbnailCacheSettingsView: View {
             }
             Text("Thumbnails are cached locally. Older files are removed when the cache exceeds this limit.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
             if let error = model.thumbnailCacheSettingsError {
                 Text(error.userMessage)
                     .font(.caption)

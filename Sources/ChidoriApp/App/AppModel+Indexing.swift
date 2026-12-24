@@ -304,9 +304,14 @@ extension AppModel {
             // Without a volume the job didn't resume, so the message about the
             // earlier disconnect still applies. `.volumeUnavailable` would
             // disappear as soon as the volume is back.
-            indexingError = wasDisconnected && mapped == .volumeUnavailable
-                ? .volumeDisconnected
+            let shown = wasDisconnected && mapped == .volumeUnavailable
+                ? IndexingActionError.volumeDisconnected
                 : mapped
+            // chidori tries again by itself after every check. The same message is
+            // still there then, so it isn't news. A job of the user's removed it above.
+            if indexingError != shown {
+                indexingError = shown
+            }
             await loadLibrary(using: environment)
             return false
         }

@@ -139,9 +139,9 @@ struct LoupeView: View {
                             .font(.callout)
                     } else if picture.image == nil, let symbol = PlaceholderSymbol.photo.image {
                         Image(nsImage: symbol)
+                            .foregroundStyle(.secondary)
                     }
                 }
-                .foregroundStyle(.secondary)
                 // The large photo says it to VoiceOver.
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)

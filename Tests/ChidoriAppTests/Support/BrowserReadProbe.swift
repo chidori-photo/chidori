@@ -38,6 +38,7 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
     private var itemsHook: Hook?
     private var itemReadsFail = false
     private var orderReadsFail = false
+    private var folderListReadsFail = false
     private var dueReads: [Bool] = []
     private var dueReadsFail = false
     private var unhashedReads = 0
@@ -99,7 +100,15 @@ final class BrowserReadProbe: CatalogStore, @unchecked Sendable {
         lock.withLock { itemsHook = hook }
     }
 
+    /// Then the library can't be loaded.
+    func setFolderListReadsFail(_ fail: Bool) {
+        lock.withLock { folderListReadsFail = fail }
+    }
+
     func folders() throws -> [Folder] {
+        if lock.withLock({ folderListReadsFail }) {
+            throw CatalogError.storageFailure
+        }
         let result = try base.folders()
         let hook = lock.withLock {
             listReads += 1

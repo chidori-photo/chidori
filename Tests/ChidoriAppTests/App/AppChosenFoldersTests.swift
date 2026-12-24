@@ -1,5 +1,7 @@
-// Covers features/indexing/chosen-folders.feature.
+// Covers features/indexing/chosen-folders.feature, and a scenario in
+// features/app/voiceover.feature.
 import Foundation
+import SQLite3
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -120,6 +122,19 @@ private struct OpenedLibrary {
         await waitUntil { !model.isIndexing }
         #expect(job?.status == .interrupted)
         decoder.setOpen(true)
+    }
+
+    /// Makes every later index job fail before it starts.
+    func refuseIndexJobs() throws {
+        var database: OpaquePointer?
+        let path = directoryURL.appendingPathComponent("Chidori/catalog.sqlite").path
+        try #require(sqlite3_open(path, &database) == SQLITE_OK)
+        defer { sqlite3_close(database) }
+        sqlite3_busy_timeout(database, 60_000)
+        try #require(sqlite3_exec(
+            database,
+            "CREATE TRIGGER test_failure BEFORE INSERT ON index_jobs BEGIN SELECT RAISE(ABORT, 'test'); END",
+            nil, nil, nil) == SQLITE_OK)
     }
 }
 
@@ -283,4 +298,40 @@ func usersFolderIsIndexedBeforeTheAutomaticOnes(afterCrash: Bool) async throws {
     #expect(library.model.indexingError == .notUnderRoot)
     // Both messages close with Escape, so only one is shown.
     #expect(library.model.finishedIndexing == nil)
+}
+
+extension WindowTests {
+    /// Scenario: The same error without my doing anything in features/app/voiceover.feature.
+    @Test func voiceOverSaysOnlyOnceWhyIndexingByItselfFails() async throws {
+        let library = try await OpenedLibrary()
+        defer { library.remove() }
+        let model = library.model
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        let app = await HostedApp(model)
+        defer { app.close() }
+        let error = AppModel.IndexingActionError.failed.userMessage
+        func saysWhy() async -> Bool {
+            await announcements.said(in: app).joined().contains(error)
+        }
+        try library.refuseIndexJobs()
+
+        // Chidori notices the new folder.
+        try await library.openPhotos()
+        await waitUntil { model.indexingError != nil && !model.isIndexing }
+        #expect(model.indexingError == .failed)
+        #expect(await saysWhy())
+
+        // As after the next check. It only starts the job, which reads the library
+        // again once it has failed.
+        await model.indexNewChosenFolders(using: library.environment)
+        let loads = model.loadGeneration
+        await waitUntil { model.loadGeneration > loads && !model.isIndexing }
+        #expect(model.indexingError == .failed)
+        #expect(await !saysWhy())
+
+        await model.indexFolders([try library.folder("Library/Photos/New").id])
+        #expect(model.indexingError == .failed)
+        #expect(await saysWhy())
+    }
 }

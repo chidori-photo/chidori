@@ -39,8 +39,16 @@ public struct AppShellView: View {
         .onChange(of: model.rootFolderError) { _, error in
             announce(error?.userMessage)
         }
-        .onChange(of: model.indexingError) { _, error in
-            announce(error?.userMessage)
+        .onChange(of: model.volumeNewsSequence) { _, _ in
+            announceVolume(model.volumeAvailability.map(LibrarySummaryText.volumeText))
+        }
+        .onChange(of: model.indexingErrorSequence) { _, _ in
+            let error = model.indexingError
+            if error == .volumeUnavailable {
+                announceVolume(error?.userMessage)
+            } else {
+                announce(error?.userMessage)
+            }
         }
         .onChange(of: model.isIndexing) { _, isIndexing in
             announce(LibrarySummaryText.indexingAnnouncement(
@@ -61,7 +69,11 @@ public struct AppShellView: View {
             }
         }
         .onChange(of: model.rescanError) { _, error in
-            announce(error?.userMessage)
+            if error == .volumeUnavailable {
+                announceVolume(error?.userMessage)
+            } else {
+                announce(error?.userMessage)
+            }
         }
         .onChange(of: model.backupFolderError) { _, error in
             announce(error?.userMessage)
@@ -75,8 +87,8 @@ public struct AppShellView: View {
         .onChange(of: model.browserErrorSequence) { _, _ in
             announce(model.browserError?.userMessage)
         }
-        .onChange(of: model.sortError) { _, error in
-            announce(error?.userMessage)
+        .onChange(of: model.sortErrorSequence) { _, _ in
+            announce(model.sortError?.userMessage)
         }
         .onChange(of: model.showsShuffleProgress) { _, isShuffling in
             // An error has its own announcement.
@@ -143,6 +155,12 @@ public struct AppShellView: View {
         if let message {
             Announcement.post(message, isLast: isLast, line: line)
         }
+    }
+
+    /// Says everything about whether the volume is there. All of it comes from this one
+    /// line, so the newest replaces what still waits to be said.
+    private func announceVolume(_ message: String?) {
+        announce(message)
     }
 
     @ViewBuilder
@@ -464,7 +482,6 @@ private struct StartupErrorView: View {
                 .font(.title2.weight(.semibold))
             Text(error.userMessage)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: 420)
         .padding(32)
@@ -482,7 +499,6 @@ private struct AddRootFolderView: View {
                 .font(.title2.weight(.semibold))
             Text("Choose the folder that holds your photo library. chidori indexes it in place and never changes your originals.")
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
                 .frame(maxWidth: 420)
             Button("Choose Folder…") {
                 Task { await model.addRootFolder() }
