@@ -8,8 +8,50 @@ struct RightPanel: View {
     /// between them.
     static let smallestWindowWidth: CGFloat = 960
 
-    private static let fieldID = "keywordField"
+    fileprivate static let fieldID = "keywordField"
 
+    let model: AppModel
+
+    var body: some View {
+        // `@Bindable` makes bindings to the properties of an observable object.
+        @Bindable var model = model
+        // This reads nothing that changes with each selected photo or typed letter. SwiftUI
+        // would go through all rows of the list again, and there can be thousands.
+        return ScrollViewReader { scrolling in
+            List {
+                Section("Keywording", isExpanded: $model.expandsKeywording) {
+                    Group {
+                        KeywordField(model: model)
+                            .id(Self.fieldID)
+                        KeywordingRows(model: model)
+                        RecentKeywordRows(model: model)
+                            .lineLimit(nil)
+                        ChosenKeywordRow(model: model)
+                            .lineLimit(nil)
+                    }
+                    .font(.body)
+                }
+                Section("Keyword List", isExpanded: $model.expandsKeywordList) {
+                    KeywordListSection(model: model)
+                        .font(.body)
+                }
+            }
+            .modifier(PanelScrolling(model: model, scrolling: scrolling))
+        }
+        // Gives the sections a triangle to collapse them.
+        .listStyle(.sidebar)
+        // Rows as high as those of the folder tree, with the usual size of text.
+        .environment(\.sidebarRowSize, .small)
+        .accessibilityLabel("Keywords")
+        .modifier(KeywordReading(model: model))
+    }
+}
+
+/// Reads the keywords of the selection.
+///
+/// A modifier is a view around another one. What only its own `body` reads doesn't update
+/// that one.
+private struct KeywordReading: ViewModifier {
     let model: AppModel
 
     /// What the keywords are read again for.
@@ -22,38 +64,43 @@ struct RightPanel: View {
         let retries: Int
     }
 
-    var body: some View {
+    func body(content: Content) -> some View {
         let request = Request(
             itemIDs: model.itemsForKeywords,
             revision: model.folderSnapshotRevision,
             keywordRevision: model.keywordRevision,
             retries: model.keywordRetries
         )
-        // `@Bindable` makes bindings to the properties of an observable object.
-        @Bindable var model = model
-        return ScrollViewReader { scrolling in
-            List {
-                Section("Keywording", isExpanded: $model.expandsKeywording) {
-                    KeywordField(model: model)
-                        .id(Self.fieldID)
-                    KeywordingRows(model: model)
-                    RecentKeywordRows(model: model)
-                        .lineLimit(nil)
-                    ChosenKeywordRow(model: model)
-                        .lineLimit(nil)
-                }
-            }
-            .onChange(of: model.keywordFieldRequest) {
-                scrolling.scrollTo(Self.fieldID)
-            }
-        }
-        // Gives the sections a triangle to collapse them.
-        .listStyle(.sidebar)
-        .accessibilityLabel("Keywords of the selection")
         // Another request cancels the one before.
-        .task(id: request) {
+        content.task(id: request) {
             await model.readKeywords(of: request.itemIDs)
         }
+    }
+}
+
+/// Scrolls to what the keyboard is about.
+private struct PanelScrolling: ViewModifier {
+    let model: AppModel
+    let scrolling: ScrollViewProxy
+
+    func body(content: Content) -> some View {
+        let list = model.keywordList
+        content
+            .onChange(of: model.keywordFieldRequest) {
+                scrolling.scrollTo(RightPanel.fieldID)
+            }
+            .onChange(of: list.fieldRequest) {
+                scrolling.scrollTo(KeywordListSection.fieldID)
+            }
+            .onChange(of: list.text) {
+                // The arrow keys can have gone far down from it.
+                scrolling.scrollTo(KeywordListSection.fieldID)
+            }
+            .onChange(of: list.highlighted) {
+                if let row = list.highlightedRow {
+                    scrolling.scrollTo(row.id)
+                }
+            }
     }
 }
 

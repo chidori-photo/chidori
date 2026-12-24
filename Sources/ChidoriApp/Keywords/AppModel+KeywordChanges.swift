@@ -8,6 +8,8 @@ import ChidoriServices
 /// general, only about its own.
 enum KeywordActionError: Error, Equatable, Sendable {
     case nothingSelected
+    /// The Keyword List has no marks yet.
+    case marksNotRead
     case itemMoved
     /// The same for one or more of several photos.
     case itemsMoved
@@ -35,6 +37,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
         switch self {
         case .nothingSelected:
             KeywordText.selectFirst
+        case .marksNotRead:
+            "chidori was still reading the keywords of the selected photos. Try again."
         case .itemMoved:
             "That photo or video has moved or changed. Check it and try again."
         case .itemsMoved:

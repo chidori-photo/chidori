@@ -133,6 +133,11 @@ extension WindowTests {
         try await check(details, width: 560, height: 700, expecting: "chidori uses the first name")
 
         try await check(AppShellView(model: PreviewFixtures.makeNoRootModel()), expecting: "Choose the folder")
+        let noKeywords = PreviewFixtures.makeNoRootModel()
+        // Without a catalog that is read when the list appears.
+        noKeywords.environment = nil
+        noKeywords.filtering.keywords = try KeywordTree([])
+        try await check(FilterKeywordList(model: noKeywords), width: 300, height: 200, expecting: "There are no keywords")
         // On its own, because glass is beside it in the window, and only the window server
         // can draw what is with glass.
         let empty = PreviewFixtures.makeModel(selection: .emptyFolder)

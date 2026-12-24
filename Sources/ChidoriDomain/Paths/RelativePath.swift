@@ -27,7 +27,7 @@ public struct RelativePath: Hashable, Sendable {
 
     /// The final path component, preserving its display spelling.
     public var lastComponent: String {
-        Self.scalarComponents(displayPath).last ?? displayPath
+        Self.components(of: displayPath).last ?? displayPath
     }
 
     /// The name part of `canonicalKey`. Two files have the same name, apart from
@@ -65,7 +65,7 @@ public struct RelativePath: Hashable, Sendable {
             throw PathError.containsNUL
         }
 
-        let components = Self.scalarComponents(raw)
+        let components = Self.components(of: raw)
         guard !components.isEmpty else {
             throw PathError.empty
         }
@@ -84,16 +84,16 @@ public struct RelativePath: Hashable, Sendable {
     /// hide a separator and a case-only or normalization-only parent spelling
     /// mismatch is rejected rather than silently accepted.
     public func isDirectChild(of parent: RelativePath) -> Bool {
-        let childDisplay = Self.scalarComponents(displayPath)
-        let parentDisplay = Self.scalarComponents(parent.displayPath)
+        let childDisplay = Self.components(of: displayPath)
+        let parentDisplay = Self.components(of: parent.displayPath)
         guard childDisplay.count == parentDisplay.count + 1,
               zip(childDisplay.dropLast(), parentDisplay)
                   .allSatisfy({ Self.scalarEqual($0, $1) }),
               let childName = childDisplay.last else {
             return false
         }
-        let childCanonical = Self.scalarComponents(canonicalKey)
-        let parentCanonical = Self.scalarComponents(parent.canonicalKey)
+        let childCanonical = Self.components(of: canonicalKey)
+        let parentCanonical = Self.components(of: parent.canonicalKey)
         return childCanonical.count == parentCanonical.count + 1
             && Array(childCanonical.dropLast()) == parentCanonical
             && childCanonical.last == Self.canonicalComponent(childName)
@@ -126,11 +126,12 @@ public struct RelativePath: Hashable, Sendable {
         lhs.unicodeScalars.elementsEqual(rhs.unicodeScalars)
     }
 
-    /// Splits on the `/` scalar itself. Building each component from scalars
-    /// preserves every code point (including NFD sequences), while repeated
-    /// and trailing separators produce no empty component. Using `Character`
-    /// splitting here would miss a slash followed by a combining mark.
-    private static func scalarComponents(_ raw: String) -> [String] {
+    /// Splits any path, also an absolute one, on the `/` scalar itself, without
+    /// checking it. Building each component from scalars preserves every code
+    /// point (including NFD sequences), while repeated and trailing separators
+    /// produce no empty component. Using `Character` splitting here would miss
+    /// a slash followed by a combining mark.
+    public static func components(of raw: String) -> [String] {
         var components: [String] = []
         var current = ""
         for scalar in raw.unicodeScalars {
