@@ -18,10 +18,10 @@ private final class ZoomingApp {
 
     /// - Parameters:
     ///   - gate: Holds back the sharp photos until it is open.
-    ///   - scrollBars: Otherwise as in the system settings.
+    ///   - scrollBars: The same on every Mac, whatever its system settings say.
     init(
         photoSize: PixelSize = NumberedPhotoLoader.fullSize, reducesMotion: Bool = false,
-        gate: AppTestGate? = nil, scrollBars: NSScroller.Style? = nil
+        gate: AppTestGate? = nil, scrollBars: NSScroller.Style = .overlay
     ) async throws {
         loader = NumberedPhotoLoader(photoSize: photoSize)
         gate.map(loader.block)
@@ -36,7 +36,7 @@ private final class ZoomingApp {
         }
     }
 
-    private func open(isGated: Bool, scrollBars: NSScroller.Style?) async throws {
+    private func open(isGated: Bool, scrollBars: NSScroller.Style) async throws {
         app.window.isInFront = true
         try await app.showNumberedPhotos(20, size: loader.photoSize)
         for number in 1...3 {
@@ -49,9 +49,7 @@ private final class ZoomingApp {
         if !isGated {
             await waitUntil { self.app.sharpNumber == 1 }
         }
-        if let scrollBars {
-            scrollView.scrollerStyle = scrollBars
-        }
+        scrollView.scrollerStyle = scrollBars
         await app.settle()
         layer.speed = 0
         now = 0
@@ -235,6 +233,22 @@ extension WindowTests {
             try #require(zooming.scrollView.contentView.frame.size != area, "bars came or went")
             try zooming.expectZoom(from: start, to: try zooming.app.largePhotoFrame())
         }
+    }
+
+    /// macOS changes them when a mouse is connected, for example.
+    @Test(arguments: [landscape, portrait, panorama])
+    func otherScrollBarsDuringTheZoomChangeOnlyItsEnd(size: PixelSize) async throws {
+        let zooming = try await ZoomingApp(photoSize: size)
+        defer { zooming.close() }
+        let start = try zooming.app.largePhotoFrame()
+        try await zooming.zoomWithKey()
+        zooming.now = 0.05
+        let area = zooming.scrollView.contentView.frame.size
+        zooming.scrollView.scrollerStyle = .legacy
+        await zooming.app.settle()
+        try #require(zooming.scrollView.contentView.frame.size != area, "the bars take room")
+        #expect(zooming.isMoving)
+        try zooming.expectZoom(from: start, to: try zooming.app.largePhotoFrame())
     }
 
     /// This one takes its real time.
