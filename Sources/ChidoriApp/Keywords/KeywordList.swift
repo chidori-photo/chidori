@@ -90,11 +90,22 @@ final class KeywordListState {
     var fieldRequest = 0
     @ObservationIgnored let field = KeywordFieldFocus()
 
-    /// The keyword whose name is being edited in its row.
+    /// The keyword whose name is being edited in its row. It stays until the user presses
+    /// Return or Escape, also while something else has the keyboard.
     var renamedID: Int64?
-    var newName = ""
+    /// What the user typed as its name.
+    var newName = "" {
+        didSet {
+            if newName != oldValue {
+                renameProblem = nil
+            }
+        }
+    }
     /// Why the keyword can't have that name.
     var renameProblem: String?
+    @ObservationIgnored let nameField = KeywordFieldFocus()
+    /// Whether the keyboard goes back to the field above the list afterwards.
+    @ObservationIgnored var renamesFromField = false
 
     @ObservationIgnored private var openIDs: Set<Int64> = []
     /// Nil until the keywords have been read.

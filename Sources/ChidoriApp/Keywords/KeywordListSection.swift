@@ -1,4 +1,5 @@
 import SwiftUI
+import ChidoriDomain
 
 /// The section of the right panel with all keywords.
 struct KeywordListSection: View {
@@ -85,17 +86,24 @@ private struct KeywordListRowView: View {
             triangle
                 .frame(width: 14)
             KeywordMarkButton(model: model, row: row)
-            Text(row.name)
-                .lineLimit(nil)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // The mark says it.
-                .accessibilityHidden(true)
-                .help(row.path)
+            if model.keywordList.renamedID == row.keywordID {
+                KeywordNameField(model: model)
+            } else {
+                Text(row.name)
+                    .lineLimit(nil)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // The mark says it.
+                    .accessibilityHidden(true)
+                    .help(row.path)
+            }
             KeywordFilterButton(model: model, row: row)
         }
         .padding(.leading, CGFloat(row.depth) * OutlinePresentationMetrics.indentationPerLevel)
         .keywordRow(isHighlighted: isHighlighted, verticalPadding: 0)
         .listRowInsets(EdgeInsets())
+        .contextMenu {
+            KeywordRowMenuItems(model: model, keywordID: row.keywordID)
+        }
     }
 
     @ViewBuilder
@@ -119,7 +127,34 @@ struct KeywordRowMenuItems: View {
     let keywordID: Int64
 
     var body: some View {
-        EmptyView()
+        Button("Rename Keyword…") { model.startRenamingKeyword(keywordID) }
+    }
+}
+
+/// The name of a keyword while it is edited, and below it why the keyword can't have it.
+private struct KeywordNameField: View {
+    let model: AppModel
+
+    var body: some View {
+        let list = model.keywordList
+        VStack(alignment: .leading, spacing: 3) {
+            KeywordTextField(
+                text: list.newName,
+                label: KeywordText.renameFieldName,
+                help: KeywordText.renameHelp,
+                focus: list.nameField,
+                onChange: { list.newName = $0 },
+                onMove: { _ in false },
+                onReturn: { model.renameKeyword() },
+                onDelete: { false },
+                onEscape: { model.stopRenamingKeyword() },
+                onLeave: {}
+            )
+            if let problem = list.renameProblem {
+                KeywordProblem(text: problem)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -176,6 +211,17 @@ private struct KeywordRowButton: View {
     let model = PreviewFixtures.makeModel()
     model.expandsKeywording = false
     model.selectAllItems(activating: nil)
+    return RightPanel(model: model)
+        .frame(width: 240, height: 400)
+}
+
+#Preview("Renaming a keyword") {
+    let model = PreviewFixtures.makeModel()
+    model.expandsKeywording = false
+    model.keywordTree = try? model.environment?.photoKeywords.all()
+    model.startRenamingKeyword(1)
+    model.keywordList.newName = "Family"
+    model.keywordList.renameProblem = KeywordText.renameProblem(CatalogError.keywordNameTaken(by: 3), inside: nil)
     return RightPanel(model: model)
         .frame(width: 240, height: 400)
 }

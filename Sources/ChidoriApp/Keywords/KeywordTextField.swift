@@ -8,6 +8,8 @@ final class KeywordFieldFocus {
     weak var field: NSTextField?
     private var isWaiting = false
 
+    var hasKeyboard: Bool { field?.currentEditor() != nil }
+
     func takeKeyboard() {
         guard let field, let window = field.window else {
             isWaiting = true

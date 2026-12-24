@@ -1,4 +1,5 @@
 import ChidoriDomain
+import ChidoriServices
 
 /// What the user does in the Keyword List. The keyboard stays in its field, as in the
 /// field for adding keywords.
@@ -115,7 +116,73 @@ extension AppModel {
         keywordList.field.takeKeyboard()
     }
 
-    func startRenamingKeyword(_ keywordID: Int64) {}
+    // MARK: - Renaming
 
-    func renameKeyword() {}
+    /// Puts a field with its name in place of a keyword in the list.
+    func startRenamingKeyword(_ keywordID: Int64) {
+        guard let keyword = keywordTree?.keyword(id: keywordID) else {
+            return
+        }
+        keywordList.renamesFromField = keywordList.field.hasKeyboard
+        keywordList.newName = keyword.name.text
+        keywordList.renameProblem = nil
+        keywordList.renamedID = keywordID
+        keywordList.nameField.takeKeyboard()
+    }
+
+    /// Gives the keyword the name that the user typed. If it can't have that name, the text
+    /// stays, and the reason stands below it.
+    func renameKeyword() {
+        guard let keywordID = keywordList.renamedID, let environment else {
+            return
+        }
+        let typed = keywordList.newName
+        afterEarlierChanges { model in
+            do {
+                let rename = try await model.changePhotos(using: environment) {
+                    try $0.renameKeyword(keywordID, to: typed)
+                }
+                model.keywordRevision += 1
+                // The new name is there before the field with it goes away.
+                await model.readKeywordTree()
+                if model.keywordList.renamedID == keywordID {
+                    model.stopRenamingKeyword()
+                }
+                model.announceKeywords(KeywordText.renamed(rename))
+                await model.filterAfterChange(.keywords)
+            } catch {
+                model.sayNotRenamed(error, keywordID)
+            }
+        }
+    }
+
+    private func sayNotRenamed(_ error: any Error, _ keywordID: Int64) {
+        if case CatalogError.keywordNotFound = error {
+            // Without the keyword, the field has no row.
+            keywordList.renamedID = nil
+            keywordRevision += 1
+            setKeywordError(.keywordNotFound)
+            return
+        }
+        let parent = keywordTree?.path(of: keywordID).dropLast().last?.name.text
+        let problem = KeywordText.renameProblem(error, inside: parent)
+        // Only below the text that it is about.
+        if keywordList.renamedID == keywordID {
+            keywordList.renameProblem = problem
+        }
+        announceKeywords(problem)
+    }
+
+    /// The keyboard goes back to where it was: the field above the list, with the keyword
+    /// highlighted, or the photos.
+    func stopRenamingKeyword() {
+        let keywordID = keywordList.renamedID
+        keywordList.renamedID = nil
+        if keywordList.renamesFromField {
+            keywordList.field.takeKeyboard()
+            keywordList.highlighted = keywordList.rows.contains { $0.keywordID == keywordID } ? keywordID : nil
+        } else {
+            panels?.focusPhotos()
+        }
+    }
 }
