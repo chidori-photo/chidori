@@ -11,6 +11,19 @@ public struct KeywordRename: Equatable, Sendable {
     }
 }
 
+/// A keyword that exists, to put into another one. It keeps its ID, so its photos and what
+/// is nested in it stay with it.
+public struct KeywordMove: Hashable, Sendable {
+    public let keywordID: Int64
+    /// The keyword to put it into, which is created if it is missing.
+    public let target: KeywordChoice
+
+    public init(_ keywordID: Int64, into target: KeywordChoice) {
+        self.keywordID = keywordID
+        self.target = target
+    }
+}
+
 /// How much deleting a keyword would delete.
 public struct KeywordDeletionSize: Equatable, Sendable {
     /// The keyword and all that are nested in it.
@@ -24,7 +37,7 @@ public struct KeywordDeletionSize: Equatable, Sendable {
     }
 }
 
-/// What adding, removing or deleting keywords really changed, with everything that undoing it
+/// What adding, removing, moving or deleting keywords really changed, with everything that undoing it
 /// needs (decision 0021, section 4).
 public struct KeywordChange: Equatable, Sendable {
     public enum Kind: Sendable {
@@ -52,6 +65,20 @@ public struct KeywordChange: Equatable, Sendable {
         }
     }
 
+    /// A keyword that is in another place now.
+    public struct Move: Equatable, Sendable {
+        public let keywordID: Int64
+        /// The keyword it was in, or nil if it was at the top.
+        public let before: Int64?
+        public let after: Int64?
+
+        public init(keywordID: Int64, before: Int64?, after: Int64?) {
+            self.keywordID = keywordID
+            self.before = before
+            self.after = after
+        }
+    }
+
     public let kind: Kind
     /// Photos on which the change did nothing aren't here.
     public let photos: [Photo]
@@ -59,17 +86,20 @@ public struct KeywordChange: Equatable, Sendable {
     public let newKeywords: [Keyword]
     /// The keywords that were deleted with the change, each after its parent.
     public let deletedKeywords: [Keyword]
+    /// In the order in which they were moved, because one can depend on the one before.
+    public let moves: [Move]
     /// `MatchHistory.count` when it was made.
     public let matchCount: Int
 
     public init(
         _ kind: Kind, photos: [Photo] = [], newKeywords: [Keyword] = [], deletedKeywords: [Keyword] = [],
-        matchCount: Int = 0
+        moves: [Move] = [], matchCount: Int = 0
     ) {
         self.kind = kind
         self.photos = photos
         self.newKeywords = newKeywords
         self.deletedKeywords = deletedKeywords
+        self.moves = moves
         self.matchCount = matchCount
     }
 }

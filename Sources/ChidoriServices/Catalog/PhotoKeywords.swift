@@ -35,13 +35,16 @@ public struct PhotoKeywords: Sendable {
         return try catalog.keywordTree().matches(paths)
     }
 
-    /// Gives the photos keywords: all of them to all photos, or nothing at all.
+    /// Gives the photos keywords: all of them to all photos, or nothing at all. Before that,
+    /// it moves keywords that exist to where the user wants them. They keep their photos.
     ///
     /// Afterwards, pass the IDs of `KeywordChange.photos` to
     /// `CatalogIndexer.readFingerprints(ofItems:)`, so that a photo keeps its keywords
     /// if it is moved soon.
-    public func add(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange {
-        try writer.addKeywords(choices, to: shown)
+    public func add(
+        _ choices: [KeywordChoice], moving moves: [KeywordMove] = [], to shown: [MediaItem]
+    ) throws -> KeywordChange {
+        try writer.addKeywords(choices, moving: moves, to: shown)
     }
 
     public func remove(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {

@@ -33,6 +33,8 @@ enum UndoText {
             "Remove Label" + (namesPhotos ? " from Photos" : "")
         case .addKeywords(let count):
             count == 1 ? "Add Keyword" : "Add Keywords"
+        case .moveKeywords(let count):
+            count == 1 ? "Move Keyword" : "Move Keywords"
         case .removeKeyword:
             "Remove Keyword"
         case .renameKeyword:
@@ -50,7 +52,7 @@ enum UndoText {
             return "Couldn't \(verb(direction)) “\(name)”, because another keyword is called “\(taken.text)” by now."
         }
         let done: String
-        if leftOut > 0, result.undone.change.isEmpty {
+        if leftOut > 0 || !result.undone.notMoved.isEmpty, result.undone.change.isEmpty {
             done = "Couldn't \(verb(direction)) “\(name)”."
         } else {
             let target = count > 0 ? " for \(photos(count))" : ""
@@ -58,6 +60,8 @@ enum UndoText {
         }
         let renamed = result.undone.newNames.map {
             " “\($0.before.text)” is called “\($0.after.text)” now, because another keyword has its name."
+        }.joined() + result.undone.notMoved.map {
+            " “\($0.text)” stays where it is, because its former place is taken, gone or inside it now."
         }.joined()
         return switch leftOut {
         case 0: done + renamed

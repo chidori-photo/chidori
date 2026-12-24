@@ -36,11 +36,15 @@ public actor UndoableChanges {
         return items
     }
 
-    /// Adds keywords like `PhotoKeywords.add`.
-    public func addKeywords(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange {
-        let change = try keywords.add(choices, to: shown)
+    /// Adds keywords like `PhotoKeywords.add`. What it moves for that is part of the same step.
+    public func addKeywords(
+        _ choices: [KeywordChoice], moving moves: [KeywordMove] = [], to shown: [MediaItem]
+    ) throws -> KeywordChange {
+        let change = try keywords.add(choices, moving: moves, to: shown)
         let count = Set(change.photos.lazy.flatMap(\.keywordIDs)).count
-        history.record(.addKeywords(count: count), .keywords(change))
+        history.record(
+            change.moves.isEmpty ? .addKeywords(count: count) : .moveKeywords(count: change.moves.count),
+            .keywords(change))
         return change
     }
 

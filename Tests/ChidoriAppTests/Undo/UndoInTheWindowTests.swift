@@ -51,10 +51,29 @@ private extension ShuffledBrowser {
 @Test(arguments: [
     (UndoHistory.Action.setLabel(.red), "Set Red Label"), (.removeLabel, "Remove Label"),
     (.addKeywords(count: 1), "Add Keyword"), (.addKeywords(count: 3), "Add Keywords"),
+    (.moveKeywords(count: 1), "Move Keyword"), (.moveKeywords(count: 2), "Move Keywords"),
     (.removeKeyword, "Remove Keyword"), (.renameKeyword, "Rename Keyword"), (.deleteKeyword, "Delete Keyword"),
 ])
 func theMenuNamesEachChange(action: UndoHistory.Action, name: String) {
     #expect(UndoText.name(action) == name)
+}
+
+@Test(arguments: [
+    (0, "Couldn't undo “Move Keyword”."), (2, "Undid “Move Keyword” for 2 photos and videos."),
+])
+func aKeywordThatCannotGoBackIsNamed(photoCount: Int64, start: String) throws {
+    let photos = (0..<photoCount).map {
+        KeywordChange.Photo(itemID: $0, fileSize: 1, modifiedAt: 1, keywordIDs: [1])
+    }
+    var history = UndoHistory()
+    history.record(.moveKeywords(count: 1), .keywords(KeywordChange(
+        .added, moves: [.init(keywordID: 1, before: nil, after: 2)])))
+    let japan = try KeywordName("Japan")
+    let result = try #require(history.undo { _ in
+        UndoneChange(change: .keywords(KeywordChange(.removed, photos: photos)), leftOutCount: 0, notMoved: [japan])
+    })
+    #expect(UndoText.report(result, .undo)
+        == "\(start) “Japan” stays where it is, because its former place is taken, gone or inside it now.")
 }
 
 @MainActor
