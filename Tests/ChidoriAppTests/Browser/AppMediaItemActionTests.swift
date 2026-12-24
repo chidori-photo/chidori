@@ -46,25 +46,31 @@ private final class RecordingActionFileProbe: MediaItemFileProbing, @unchecked S
     }
 }
 
-/// The first call blocks until the test opens the gate, like a lookup on a NAS
-/// that doesn't answer. Later ones succeed at once.
+/// One call, by default the first, blocks until the test opens the gate, like a
+/// lookup on a NAS that doesn't answer. All others succeed at once.
 private final class StallingLookup: MediaItemFileProbing, VolumeMountResolver, @unchecked Sendable {
     private let lock = NSLock()
     private let gate = AppTestGate()
+    private let blockedCall: Int
     private var calls = 0
 
-    var hasStarted: Bool { lock.withLock { calls > 0 } }
+    init(blockedCall: Int = 1) {
+        self.blockedCall = blockedCall
+    }
+
+    /// Whether the call that blocks has begun.
+    var hasStarted: Bool { lock.withLock { calls >= blockedCall } }
 
     func end() {
         gate.open()
     }
 
     private func lookUp() {
-        let isFirst = lock.withLock {
+        let blocks = lock.withLock {
             calls += 1
-            return calls == 1
+            return calls == blockedCall
         }
-        if isFirst {
+        if blocks {
             gate.blockUntilOpen()
         }
     }
@@ -472,4 +478,116 @@ func commandsWorkAgainAfterAFileLookupThatNeverEnds(action: MediaItemBrowserActi
     await model.performMediaItemAction(action)
     #expect(model.mediaActionError == nil)
     #expect(performer.performed.map(\.action) == [action])
+}
+
+/// Commands without a time limit, so that only what the user does can end one.
+@MainActor
+private func makeModelWithoutTimeLimit(
+    in library: ActionLibrary,
+    volumes: any VolumeMountResolver = FakeMountResolver(path: "/Volumes/Test"),
+    files: any MediaItemFileProbing = AlwaysPresentMediaFileProbe()
+) async -> AppModel {
+    await makeModel(in: library, resolver: ResolveMediaItemAction(
+        store: library.environment.catalogStore,
+        mountResolver: volumes,
+        fileProbe: files,
+        reader: NASReader(maxReads: 1, maxThreads: 4, timeLimit: .never),
+        lookup: MountPathLookup(after: { _, _ in })
+    ))
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(4)), arguments: MediaItemBrowserAction.allCases)
+func lateAnswerDoesNothingForAPhotoTheUserHasLeft(action: MediaItemBrowserAction) async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let volumes = StallingLookup()
+    defer { volumes.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, volumes: volumes)
+
+    let command = Task { await model.performMediaItemAction(action) }
+    await waitUntil { volumes.hasStarted }
+    model.selectItem(library.photo.id)
+    volumes.end()
+    await command.value
+    #expect(performer.performed.isEmpty)
+    #expect(model.mediaActionError == nil)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(4)))
+func waitingCommandDoesNotBlockTheNextPhoto() async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup()
+    defer { files.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, files: files)
+
+    let old = Task { await model.performMediaItemAction(.openVideoExternally) }
+    await waitUntil { files.hasStarted }
+    #expect(!model.canPerformMediaItemAction(.revealInFinder))
+    model.selectItem(library.photo.id)
+    try #require(model.canPerformMediaItemAction(.revealInFinder))
+
+    // The old lookup is still blocked, and only one runs at a time. So this one
+    // runs only because the old one was given up.
+    await model.performMediaItemAction(.revealInFinder)
+    #expect(performer.performed.map(\.item.id) == [library.photo.id])
+    #expect(model.mediaActionError == nil)
+    await old.value
+    #expect(performer.performed.count == 1)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(4)))
+func endOfAnOldCommandLeavesTheNewOneRunning() async throws {
+    let performer = SuspendingActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup(blockedCall: 2)
+    defer { files.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, files: files)
+
+    // The old command has found its file and is opening it.
+    let old = Task { await model.performMediaItemAction(.openVideoExternally) }
+    await waitUntil { performer.startedCount == 1 }
+    model.selectItem(library.photo.id)
+    let new = Task { await model.performMediaItemAction(.revealInFinder) }
+    if model.canPerformMediaItemAction(.revealInFinder) {
+        await waitUntil { files.hasStarted }
+        performer.resume()
+        await old.value
+        #expect(!model.canPerformMediaItemAction(.revealInFinder))
+
+        files.end()
+        await waitUntil { performer.startedCount == 2 }
+    } else {
+        Issue.record("The old command blocks the new one")
+    }
+    performer.resume()
+    await old.value
+    await new.value
+    #expect(performer.completedCount == 2)
+    #expect(model.canPerformMediaItemAction(.revealInFinder))
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(4)))
+func clickOnTheSamePhotoDoesNotEndItsCommand() async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup()
+    defer { files.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, files: files)
+
+    let command = Task { await model.performMediaItemAction(.revealInFinder) }
+    await waitUntil { files.hasStarted }
+    model.selectItem(library.video.id)
+    #expect(!model.canPerformMediaItemAction(.revealInFinder))
+    files.end()
+    await command.value
+    #expect(performer.performed.map(\.item.id) == [library.video.id])
 }

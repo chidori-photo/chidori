@@ -58,6 +58,21 @@ Feature: Media item browser actions
     Then the file is shown or opened once the NAS answers, instead of an error
 
   @ui
+  Scenario: A command ends when I go on to another photo
+    Given Reveal in Finder or Open in External Player waits for the NAS
+    When I select another photo or video
+    Then I can choose both commands for it at once
+    And the first photo or video isn't shown or opened later
+    And I see no error about it
+
+  @ui
+  Scenario: A command goes on when I click the same photo again
+    Given Reveal in Finder waits for the NAS
+    When I click the photo that is selected
+    And the NAS answers
+    Then Finder shows the file
+
+  @ui
   Scenario: The window doesn't wait for another look at the file
     Given chidori has found the file of my photo or video
     When the NAS stops answering before the file is shown or opened
