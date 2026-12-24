@@ -60,3 +60,27 @@ Feature: Volume status
     When the volume is back and chidori notices it
     Then VoiceOver says so once
     And it says nothing while the volume stays as it is
+
+  @ui
+  Scenario Outline: VoiceOver says once why something failed without the NAS
+    Given chidori hasn't noticed yet that the volume is gone
+    When I <try>
+    Then VoiceOver says only once that the volume is missing, and what I can do
+
+    Examples:
+      | try                    |
+      | index everything       |
+      | open an indexed folder |
+
+  @ui
+  Scenario: The NAS is gone or back only for a moment
+    When the volume changes again before VoiceOver has said how it is
+    Then VoiceOver says only how it is now
+
+  @ui
+  Scenario: VoiceOver doesn't repeat how the NAS is
+    Given VoiceOver said that the volume is gone
+    When chidori can't read its catalog, and the next time it can
+    Then VoiceOver says nothing about the volume, unless it is back
+    When I choose Check Volume Again, and chidori reads the library anew before that check ends
+    Then VoiceOver says nothing about the check
