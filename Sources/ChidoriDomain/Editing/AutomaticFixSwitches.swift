@@ -6,7 +6,8 @@
 public struct AutomaticFixSwitches: Hashable, Sendable {
     /// The two ways of stretching a photo to the range from black to white.
     public enum Stretch: Hashable, Sendable, CaseIterable {
-        /// Red, green and blue each on their own, which also reduces a color cast.
+        /// Red, green and blue each on their own, which also reduces a color cast. With
+        /// white balance on, that is done already, and this does the same as `contrast`.
         case levels
         /// All three in the same way, so that the colors keep their balance.
         case contrast

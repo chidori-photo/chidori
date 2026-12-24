@@ -84,6 +84,9 @@ public struct WhiteBalance: Hashable, Sendable {
 
     /// Returns nil unless all factors are from 0.1 to 10. NaN isn't in any range.
     public init?(red: Double, green: Double, blue: Double) {
+        guard [red, green, blue].allSatisfy(Self.valid.contains) else {
+            return nil
+        }
         self.init(unchecked: red, green, blue)
     }
 
@@ -101,7 +104,7 @@ public struct WhiteBalance: Hashable, Sendable {
     /// ones, and leaves black and white alone. The price is that light grays keep some
     /// of their cast.
     static func balanced(_ value: Double, by factor: Double) -> Double {
-        value
+        factor * value / (1 + (factor - 1) * value)
     }
 
     /// The factor with which `balanced` turns `value` into `target`. Both must be
@@ -130,6 +133,9 @@ public struct ToneRange: Hashable, Sendable {
 
     /// Returns nil unless both are from 0 to 1, with white at least 0.1 above black.
     public init?(black: Double, white: Double) {
+        guard black >= 0, white <= 1, white - black >= Self.smallestWidth else {
+            return nil
+        }
         self.init(unchecked: black, white)
     }
 
@@ -140,7 +146,7 @@ public struct ToneRange: Hashable, Sendable {
     }
 
     func stretched(_ value: Double) -> Double {
-        value
+        min(max((value - black) / (white - black), 0), 1)
     }
 }
 
@@ -155,6 +161,9 @@ public struct ColorBoost: Hashable, Sendable {
 
     /// Returns nil unless the amount is from 0 to 1.
     public init?(amount: Double) {
+        guard (0...1).contains(amount) else {
+            return nil
+        }
         self.init(unchecked: amount)
     }
 
@@ -170,7 +179,10 @@ public struct ColorBoost: Hashable, Sendable {
     /// is in another module. Without it, that would be a call for every pixel.
     @inlinable
     public static func boosted(_ color: SIMD3<Float>, by amount: Float) -> SIMD3<Float> {
-        color
+        let gray = brightness(of: color)
+        let strength = color.max() - color.min()
+        let factor = 1 + amount * (1 - strength)
+        return (gray + (color - gray) * factor).clamped(lowerBound: .zero, upperBound: .one)
     }
 
     /// How bright a color in Display P3 looks. Green counts most, because the eye is

@@ -22,7 +22,8 @@ public enum AutomaticFixLimits {
     public static let smallestRange = 0.05
 
     /// Auto White Balance looks at midtones only: dark parts are noisy, and in bright
-    /// ones a color may already be cut off at white.
+    /// ones a color may already be cut off at white. Never include 0 or 1: black and
+    /// white have no tint to calculate with.
     public static let midtones = 0.2...0.8
     /// The most color a pixel may have to count as gray under colored light: the
     /// difference between its strongest and weakest color, as a share of the
