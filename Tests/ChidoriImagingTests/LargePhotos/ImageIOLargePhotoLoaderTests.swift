@@ -302,6 +302,14 @@ struct LargePhotoDecodingTests {
         }
     }
 
+    /// The file is good, so nothing may treat it as a damaged one.
+    @Test func withoutMemoryForThePixelsTheFileIsntDamaged() throws {
+        let file = try encode(makeQuarters(), as: .jpeg)
+        let loader = ImageIOLargePhotoLoader(allocate: { _, _ in nil })
+        #expect(throws: LargePhotoError.noMemory) { try loader.decode(file, at: .full) }
+        #expect(throws: LargePhotoError.noMemory) { try loader.decodeThumbnail(file) }
+    }
+
     /// The file is complete, but the decoder rejects the picture in it. ImageIO
     /// then returns an image anyway, and drawing it draws nothing.
     @Test(arguments: [LargePhotoSize.full, .fit(PixelSize(width: 100, height: 100)!)])

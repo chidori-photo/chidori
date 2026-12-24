@@ -473,7 +473,7 @@ extension WindowTests {
         #expect(await photos.cachedBytes == 0)
     }
 
-    @Test(arguments: [LargePhotoError.missing, .damaged, .disconnected, .tooSlow])
+    @Test(arguments: [LargePhotoError.missing, .damaged, .disconnected, .tooSlow, .noMemory])
     func aPhotoThatCannotBeShownKeepsItsThumbnailAndSaysWhy(error: LargePhotoError) async throws {
         let loader = NumberedPhotoLoader()
         loader.fail("photo-2.jpg", with: error)
@@ -494,9 +494,10 @@ extension WindowTests {
         #expect(try !app.texts().contains(message))
     }
 
-    @Test func tryingAgainLoadsThePhoto() async throws {
+    @Test(arguments: [LargePhotoError.tooSlow, .noMemory])
+    func tryingAgainLoadsThePhoto(after error: LargePhotoError) async throws {
         let loader = NumberedPhotoLoader()
-        loader.fail("photo-2.jpg", with: .tooSlow)
+        loader.fail("photo-2.jpg", with: error)
         let app = try await openApp(loader)
         defer { app.close() }
         try await app.openLoupe(at: 2)

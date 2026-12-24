@@ -114,6 +114,34 @@ struct DecodedThumbnailTests {
         #expect(decoded == [ids[0], ids[2], ids[1]].map { folder.thumbnail(of: $0) })
     }
 
+    @Test func aPhotoThatComesIntoViewWhileItWaitsIsDecodedNextAndOnlyOnce() async throws {
+        let gate = AppTestGate()
+        defer { gate.open() }
+        let (folder, decoder) = try await holdDecoding(gate, [.visible, .prefetch, .prefetch])
+        defer { folder.remove() }
+        let ids = folder.items.map(\.id)
+        folder.model.requestThumbnail(for: folder.items[2], priority: .visible)
+        gate.open()
+        await waitUntil { folder.showsDetailsAndThumbnails(of: ids) }
+        let decoded = decoder.files.map(FakeThumbnailDecoder.pixels)
+        #expect(decoded == [ids[0], ids[2], ids[1]].map { folder.thumbnail(of: $0) })
+    }
+
+    @Test func aPhotoThatIsOnlyLoadedAheadByNowIsDecodedLast() async throws {
+        let gate = AppTestGate()
+        defer { gate.open() }
+        let (folder, decoder) = try await holdDecoding(gate, [.visible, .visible, .visible])
+        defer { folder.remove() }
+        let ids = folder.items.map(\.id)
+        // It scrolls out of the grid, but the filmstrip still loads it ahead.
+        folder.model.requestThumbnail(for: folder.items[1], priority: .prefetch, owner: UUID())
+        folder.model.cancelThumbnailRequest(for: ids[1])
+        gate.open()
+        await waitUntil { folder.showsDetailsAndThumbnails(of: ids) }
+        let decoded = decoder.files.map(FakeThumbnailDecoder.pixels)
+        #expect(decoded == [ids[0], ids[2], ids[1]].map { folder.thumbnail(of: $0) })
+    }
+
     @Test func aPhotoScrolledAwayIsNotDecodedAndAChangedOneNotShown() async throws {
         let gate = AppTestGate()
         defer { gate.open() }
@@ -173,6 +201,53 @@ struct DecodedThumbnailTests {
             return folder.showsDetailsAndThumbnails(of: grid.shownItemIDs)
         }
         _ = try pictures(in: grid)
+    }
+
+    /// AppKit keeps cells that are out of view to use them again. Their pictures would take
+    /// memory that `AppModel` doesn't know about and can't free.
+    @Test func onlyCellsInViewHoldPictures() async throws {
+        let folder = try await LargeFolder(names: names)
+        defer { folder.remove() }
+        let grid = SmallGrid(model: folder.model)
+        defer { grid.coordinator.tearDown() }
+        try await folder.scrollThroughFolder()
+
+        /// Looks right after the layout. Whatever is missing now would flash on the screen.
+        func check(_ step: String) throws {
+            grid.collectionView.layoutSubtreeIfNeeded()
+            let inView = try grid.collectionView.indexPathsForVisibleItems().map { path in
+                try #require(grid.collectionView.item(at: path)?.view)
+            }
+            try #require(!inView.isEmpty)
+            let expected = grid.shownItemIDs.map { id in
+                if case .loaded(let thumbnail)? = folder.model.thumbnailStates[id] { thumbnail.image } else { nil as NSImage? }
+            }
+            #expect(zip(inView, expected).allSatisfy { $1 != nil && picture(in: $0) === $1 }, "\(step)")
+            let waiting = grid.collectionView.subviews.filter { cell in !inView.contains { $0 === cell } }
+            #expect(waiting.allSatisfy { picture(in: $0) == nil }, "\(step)")
+            cellsThatWaited += waiting.count
+        }
+        var cellsThatWaited = 0
+        grid.update()
+        try check("at first")
+        for round in 1...2 {
+            grid.scrollToEnd()
+            try check("at the end, \(round)")
+            grid.scrollToStart()
+            try check("at the start, \(round)")
+        }
+        for width in [360.0, 200, 340, 700, 520, 400] {
+            grid.window.setContentSize(NSSize(width: width, height: 300))
+            try check("\(width) points wide")
+        }
+        // Some cells get the photo again that they had.
+        grid.collectionView.reloadData()
+        try check("after a refresh")
+        #expect(cellsThatWaited > 0)
+    }
+
+    private func picture(in cell: NSView) -> NSImage? {
+        cell.subviews.compactMap { $0 as? NSImageView }.first?.image
     }
 
     /// Puts a damaged file in the place of a cached thumbnail and asks for it.

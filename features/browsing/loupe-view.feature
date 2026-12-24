@@ -153,10 +153,11 @@ Feature: Loupe view
         | is damaged                         |
         | is on a NAS that doesn't answer    |
         | takes too long                     |
+        | needs more memory than there is    |
 
     @ui
     Scenario: Trying again
-      Given a photo took too long
+      Given a photo took too long, or there wasn't enough memory for it
       When I choose Try Again
       Then I see it sharp
 

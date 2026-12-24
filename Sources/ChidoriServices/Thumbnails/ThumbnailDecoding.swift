@@ -1,5 +1,25 @@
 import Foundation
 import ChidoriDomain
+import Synchronization
+
+/// How urgent a thumbnail is at the moment. That changes while it waits to be decoded, when
+/// its photo scrolls into view or out of it.
+///
+/// The views change it on the main thread, and `ThumbnailDecoding` reads it when it chooses
+/// the next one. `Mutex` is a lock around a value. It lets both do so at once, without an
+/// `await` that would leave time for the value to change again.
+public final class CurrentThumbnailPriority: Sendable {
+    private let stored: Mutex<ThumbnailPriority>
+
+    public init(_ priority: ThumbnailPriority) {
+        stored = Mutex(priority)
+    }
+
+    public var value: ThumbnailPriority {
+        get { stored.withLock { $0 } }
+        set { stored.withLock { $0 = newValue } }
+    }
+}
 
 /// Decodes thumbnails away from the main thread, a few at a time.
 ///
@@ -36,7 +56,7 @@ public actor ThumbnailDecoding {
     public func photo(
         of result: ThumbnailResult,
         for request: ThumbnailRequest,
-        priority: ThumbnailPriority,
+        priority: CurrentThumbnailPriority,
         from service: ThumbnailService
     ) async throws -> LargePhoto {
         do {
@@ -47,7 +67,7 @@ public actor ThumbnailDecoding {
                 throw error
             }
         }
-        let new = try await service.requestThumbnail(for: request, priority: priority)
+        let new = try await service.requestThumbnail(for: request, priority: priority.value)
         do {
             return try await decode(new.data, priority)
         } catch let error as LargePhotoError {
@@ -56,12 +76,12 @@ public actor ThumbnailDecoding {
         }
     }
 
-    private func decode(_ jpeg: Data, _ priority: ThumbnailPriority) async throws -> LargePhoto {
+    private func decode(_ jpeg: Data, _ priority: CurrentThumbnailPriority) async throws -> LargePhoto {
         if running < maxDecodes {
             running += 1
         } else {
             // The one that ends hands its place over, so `running` stays the same.
-            await withCheckedContinuation { waiting.append(Waiting(priority: priority, turn: $0)) }
+            await withCheckedContinuation { waiting.append(Waiting(priority: priority.value, turn: $0)) }
         }
         defer { endTurn() }
         // A canceled one keeps its place in the queue, because its turn ends right here.

@@ -16,15 +16,21 @@ public struct ImageIOLargePhotoLoader: LargePhotoLoader, Sendable {
     /// (docs/benchmarks/large-photos.md).
     static let partSize = 4 << 20
 
+    /// `calloc` or a stand-in for it: gets a number of rows and the bytes in each, and returns
+    /// memory full of zeros, or nil if there is none.
+    typealias Allocator = @Sendable (Int, Int) -> UnsafeMutableRawPointer?
+
     private let maxPixels: Int
+    private let allocate: Allocator
 
     public init() {
         self.init(maxPixels: Self.defaultMaxPixels)
     }
 
-    /// For tests, which can't make a file with that many pixels quickly.
-    init(maxPixels: Int) {
+    /// For tests, which can't make a file with that many pixels quickly, or use up all memory.
+    init(maxPixels: Int = defaultMaxPixels, allocate: @escaping Allocator = { calloc($0, $1) }) {
         self.maxPixels = maxPixels
+        self.allocate = allocate
     }
 
     // MARK: - Reading
@@ -144,7 +150,7 @@ public struct ImageIOLargePhotoLoader: LargePhotoLoader, Sendable {
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else {
             throw .damaged
         }
-        return try Self.draw(image, fullSize: fullSize)
+        return try draw(image, fullSize: fullSize)
     }
 
     /// Checks the size that the file claims before anything is decoded.
@@ -175,17 +181,16 @@ public struct ImageIOLargePhotoLoader: LargePhotoLoader, Sendable {
 
     /// Draws the photo into memory of our own, which converts its colors to Display
     /// P3 and brings HDR photos into standard range.
-    private static func draw(
+    private func draw(
         _ image: CGImage,
         fullSize: PixelSize
     ) throws(LargePhotoError) -> LargePhoto {
         let bytesPerRow = image.width * LargePhoto.bytesPerPixel
-        guard let size = PixelSize(width: image.width, height: image.height),
-              let colorSpace = CGColorSpace(name: CGColorSpace.displayP3),
-              let memory = calloc(size.height, bytesPerRow) else {
+        guard let size = PixelSize(width: image.width, height: image.height) else {
             throw .damaged
         }
-        guard let context = CGContext(
+        let memory = allocate(size.height, bytesPerRow)
+        guard let memory, let colorSpace = CGColorSpace(name: CGColorSpace.displayP3), let context = CGContext(
             data: memory,
             width: size.width,
             height: size.height,
@@ -197,12 +202,13 @@ public struct ImageIOLargePhotoLoader: LargePhotoLoader, Sendable {
             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
                 | CGBitmapInfo.byteOrder32Little.rawValue
         ) else {
+            // Does nothing for nil.
             free(memory)
             throw .damaged
         }
         context.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
         // Also takes over the memory if there is no photo in the end.
-        let pixels = data(owning: memory, count: size.height * bytesPerRow)
+        let pixels = Self.data(owning: memory, count: size.height * bytesPerRow)
         // If the decoder rejects a HEIC, ImageIO returns an image anyway, and drawing
         // it silently draws nothing. An opaque photo makes every pixel opaque, also a
         // black one, so a transparent pixel means that nothing was drawn.

@@ -91,7 +91,7 @@ extension AppModel {
                 let photo = try await decoding.photo(
                     of: result,
                     for: request,
-                    priority: self.effectivePriorityForItem(itemID) ?? effective,
+                    priority: CurrentThumbnailPriority(self.effectivePriorityForItem(itemID) ?? effective),
                     from: service
                 )
                 guard self.thumbnailGenerations[itemID] == generation else {

@@ -111,12 +111,20 @@ Feature: Thumbnail service
     When chidori prepares their pictures
     Then it prepares only a few at a time, and those in view first
     And it leaves out photos that I have scrolled away from
+    And what counts is what I see when the next one is chosen, not when it was loaded
+    And no thumbnail is prepared twice because its photo came into view
 
   @services
   Scenario: A thumbnail keeps its colors and its orientation
     Given a photo with colors beyond sRGB, taken upright
     When I look at its thumbnail
     Then it is upright and has the photo's colors
+
+  @services
+  Scenario: Short memory doesn't cost a good thumbnail
+    Given the Mac has no memory left to prepare a thumbnail
+    When its photo comes into view
+    Then its file stays in the cache and isn't made again from the photo on the NAS
 
   @services @ui
   Scenario Outline: A damaged thumbnail is made again

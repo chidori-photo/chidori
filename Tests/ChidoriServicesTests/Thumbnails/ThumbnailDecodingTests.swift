@@ -4,9 +4,11 @@ import Testing
 import ChidoriDomain
 @testable import ChidoriServices
 
-/// Notes what it decodes, by the tag of `jpeg(tag:)`. The tag 9 stands for a damaged file.
+/// Notes what it decodes, by the tag of `jpeg(tag:)`. The tag 9 stands for a damaged file, and
+/// for 8 there isn't enough memory.
 private final class RecordingDecoder: ThumbnailDecoder, @unchecked Sendable {
     static let damaged: UInt8 = 9
+    static let tooMuch: UInt8 = 8
 
     private let lock = NSLock()
     private let beforeDecode: @Sendable () -> Void
@@ -31,6 +33,9 @@ private final class RecordingDecoder: ThumbnailDecoder, @unchecked Sendable {
         }
         defer { lock.withLock { active -= 1 } }
         beforeDecode()
+        guard tag != Self.tooMuch else {
+            throw .noMemory
+        }
         guard tag != Self.damaged, let size = PixelSize(width: 1, height: 1),
               let photo = LargePhoto(size: size, fullSize: size, pixels: Data([tag, tag, tag, 255])) else {
             throw .damaged
@@ -58,7 +63,9 @@ private struct Thumbnails {
     }
 
     /// Starts decoding a thumbnail that was just loaded.
-    func decode(_ tag: UInt8, _ priority: ThumbnailPriority = .visible) throws -> Task<LargePhoto, any Error> {
+    func decode(
+        _ tag: UInt8, _ priority: CurrentThumbnailPriority = CurrentThumbnailPriority(.visible)
+    ) throws -> Task<LargePhoto, any Error> {
         let item = try request(itemID: Int64(tag), path: "\(tag).jpg")
         let loaded = ThumbnailResult(data: jpeg(tag: tag), key: try key(for: item), cacheHit: true)
         return Task { try await decoding.photo(of: loaded, for: item, priority: priority, from: service) }
@@ -67,7 +74,7 @@ private struct Thumbnails {
     /// Loads a thumbnail as the app does, and decodes what came.
     func load(_ item: ThumbnailRequest) async throws -> LargePhoto {
         let loaded = try await service.requestThumbnail(for: item)
-        return try await decoding.photo(of: loaded, for: item, priority: .visible, from: service)
+        return try await decoding.photo(of: loaded, for: item, priority: CurrentThumbnailPriority(.visible), from: service)
     }
 }
 
@@ -96,7 +103,7 @@ struct ThumbnailDecodingTests {
         var tasks: [Task<LargePhoto, any Error>] = []
         for (tag, priority) in [(1, .prefetch), (2, .prefetch), (3, .visible), (4, .visible)]
             as [(UInt8, ThumbnailPriority)] {
-            tasks.append(try thumbnails.decode(tag, priority))
+            tasks.append(try thumbnails.decode(tag, CurrentThumbnailPriority(priority)))
             try await waitUntil {
                 await thumbnails.decoding.waitingCount == Int(tag) - 1 && !thumbnails.decoder.tags.isEmpty
             }
@@ -106,6 +113,28 @@ struct ThumbnailDecodingTests {
             _ = try await task.value
         }
         #expect(thumbnails.decoder.tags == [1, 3, 4, 2])
+    }
+
+    @Test func whatIsInViewWhenItsTurnComesCounts() async throws {
+        let gate = TestGate()
+        defer { gate.open() }
+        let thumbnails = try Thumbnails(decoder: RecordingDecoder { gate.wait() }, maxDecodes: 1)
+        let priorities = [.visible, .visible, .prefetch, .prefetch].map(CurrentThumbnailPriority.init)
+        var tasks: [Task<LargePhoto, any Error>] = []
+        for (index, priority) in priorities.enumerated() {
+            tasks.append(try thumbnails.decode(UInt8(index + 1), priority))
+            try await waitUntil {
+                await thumbnails.decoding.waitingCount == index && !thumbnails.decoder.tags.isEmpty
+            }
+        }
+        // While they wait, the second photo scrolls out of view and the fourth into it.
+        priorities[1].value = .prefetch
+        priorities[3].value = .visible
+        gate.open()
+        for task in tasks {
+            _ = try await task.value
+        }
+        #expect(thumbnails.decoder.tags == [1, 4, 2, 3])
     }
 
     @Test func aThumbnailNobodyWaitsForIsNotDecoded() async throws {
@@ -135,7 +164,7 @@ struct ThumbnailDecodingTests {
         try #require(found.cacheHit)
         for _ in 1...2 {
             let photo = try await thumbnails.decoding.photo(
-                of: found, for: item, priority: .visible, from: thumbnails.service)
+                of: found, for: item, priority: CurrentThumbnailPriority(.visible), from: thumbnails.service)
             #expect(photo.pixels.first == 1)
         }
         #expect(thumbnails.generator.calls().count == 1)
@@ -158,5 +187,20 @@ struct ThumbnailDecodingTests {
         await #expect(throws: LargePhotoError.damaged) { try await thumbnails.load(item) }
         #expect(thumbnails.generator.calls().count == 2)
         #expect(!thumbnails.files.contains(itemKey))
+    }
+
+    /// - Parameter cached: The tag of the file in the cache, if there is one.
+    @Test(arguments: [nil, RecordingDecoder.tooMuch, RecordingDecoder.damaged])
+    func withoutMemoryToDecodeItAGoodFileStays(cached: UInt8?) async throws {
+        let thumbnails = try Thumbnails(made: RecordingDecoder.tooMuch)
+        let item = try request(itemID: 1, path: "a.jpg")
+        let itemKey = try key(for: item)
+        if let cached {
+            try thumbnails.files.writeThumbnail(jpeg(tag: cached), for: itemKey)
+        }
+        await #expect(throws: LargePhotoError.noMemory) { try await thumbnails.load(item) }
+        #expect(thumbnails.generator.calls().count == (cached == RecordingDecoder.tooMuch ? 0 : 1))
+        #expect(try thumbnails.files.readThumbnail(for: itemKey) == jpeg(tag: RecordingDecoder.tooMuch))
+        #expect(thumbnails.index.contains(itemKey))
     }
 }

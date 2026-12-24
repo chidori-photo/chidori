@@ -35,6 +35,7 @@ enum LoupeText {
         case .damaged: "The file is damaged."
         case .unsupported: "chidori can't show this kind of file."
         case .tooLarge: "The photo is too large to show."
+        case .noMemory: "There isn't enough memory to show the photo."
         case .showThumbnail: nil
         }
     }
@@ -43,7 +44,7 @@ enum LoupeText {
     static func canTryAgain(after error: LargePhotoError) -> Bool {
         switch error {
         case .disconnected, .tooSlow, .unreadable: true
-        case .missing, .damaged, .unsupported, .tooLarge, .showThumbnail: false
+        case .missing, .damaged, .unsupported, .tooLarge, .noMemory, .showThumbnail: false
         }
     }
 }
