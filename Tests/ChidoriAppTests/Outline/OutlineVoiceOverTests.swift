@@ -8,9 +8,9 @@ extension WindowTests {
     @Test func voiceOverReadsNameStateAndLabelOfEachFolderAtOnce() async throws {
         let app = await HostedApp(PreviewFixtures.makeModel())
         defer { app.close() }
-        // The row itself has no text.
+        // By role and not by text, because VoiceOver also reads an image without a name.
         let read = ExposedElement.rows(of: try app.folderTree()).map { row in
-            row.all.filter { !$0.text.isEmpty && $0.role != "AXDisclosureTriangle" }
+            row.all.filter { !["AXRow", "AXDisclosureTriangle"].contains($0.role) }
         }
         #expect(read.map { $0.map(\.text) } == [
             ["Library, Partly indexed"],
