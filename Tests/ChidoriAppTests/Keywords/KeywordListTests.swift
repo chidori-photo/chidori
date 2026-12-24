@@ -80,8 +80,11 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     #expect(model.paths == ["Café"])
     model.keywordList.text = "latina"
     #expect(model.paths == ["Italy", "Italy > Lazio", "Italy > Lazio > Latina"])
-    model.keywordList.text = "xyz"
-    #expect(model.paths == [])
+    // The whole text counts. The signs that separate keywords in the other field don't here.
+    for text in ["xyz", "a, Ital", "Italy,", "x > rom"] {
+        model.keywordList.text = text
+        #expect(model.paths == [], "\(text)")
+    }
     model.keywordList.text = " "
     #expect(model.keywordList.rows == before)
     model.keywordList.text = ""
@@ -93,10 +96,12 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     let (model, _) = try await makeModel()
     try model.select(["harbor.jpg"])
     await model.addKeywords("Boats")
-    await model.readKeywordTree()
+    // What the panel does when the keywords have changed.
+    await model.readMarks()
     #expect(model.paths == ["Boats", "Family", "Italy"])
+    #expect(try model.marks(["Boats"]) == [.onAll])
     await model.takeBack(.undo).value
-    await model.readKeywordTree()
+    await model.readMarks()
     #expect(model.paths == ["Family", "Italy"])
 }
 
@@ -188,41 +193,99 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     #expect(try model.savedKeywords(of: threePhotos) == [["Family", "Italy > Rome"], ["Family"], ["Family"]])
 }
 
+/// The marks can be out of date until the panel has read the keywords again. A click never
+/// does the opposite of what the mark that I clicked on says.
+@MainActor
+@Test func aSecondClickOnAnOutdatedMarkChangesNothing() async throws {
+    let (model, _) = try await makeModel()
+    try model.select(threePhotos)
+    await model.readMarks()
+    let rome = try model.id("Italy > Rome")
+    try #require(try model.marks(["Italy > Rome"]) == [.onSome])
+    // The first change is still running.
+    model.toggleKeyword(rome)
+    try await model.clickMark("Italy > Rome")
+    #expect(try model.savedKeywords(of: threePhotos) == Array(repeating: ["Family", "Italy > Rome"], count: 3))
+    #expect(try model.marks(["Italy > Rome"]) == [.onSome], "it wasn't read again")
+    // It is done, but the mark is the old one.
+    try await model.clickMark("Italy > Rome")
+    #expect(try model.savedKeywords(of: threePhotos) == Array(repeating: ["Family", "Italy > Rome"], count: 3))
+}
+
+@MainActor
+@Test func aClickRightAfterUndoRemovesNothing() async throws {
+    let (model, _) = try await makeModel()
+    try model.select(threePhotos)
+    await model.readMarks()
+    try await model.clickMark("Family")
+    await model.readMarks()
+    try #require(try model.marks(["Family"]) == [.onNone])
+    model.takeBack(.undo)
+    try await model.clickMark("Family")
+    #expect(try model.savedKeywords(of: threePhotos) == [["Family", "Italy > Rome"], ["Family"], ["Family"]])
+}
+
 /// The question, the refusal and the locked photos are those of the field.
 @MainActor
 @Test func aMarkFollowsTheRulesForAllChanges() async throws {
     let folder = try await LargeFolder(names: ["a.jpg", "b.jpg", "c.jpg"])
     defer { folder.remove() }
     let model = folder.model
-    model.selectItem(try #require(model.folderContents?.snapshot.itemIDs.first))
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    model.selectItem(ids[0])
     await model.addKeywords("Boats")
     // Those that nobody scrolled to are asked about.
     model.selectAllItems(activating: nil)
+    await model.readMarks()
     try await model.clickMark("Boats")
     #expect(model.keywordsToConfirm?.title == "Add “Boats” to 3 photos and videos?")
     model.keywordsToConfirm = nil
 
-    model.selectItem(try #require(model.folderContents?.snapshot.itemIDs.first))
+    // Another photo takes the place of one without a keyword, which the window has loaded.
+    model.selectItem(ids[1])
+    await model.readMarks()
     folder.fileSystem.setListing(
-        [LargeFolder.file("a.jpg", modifiedAt: 9_000), LargeFolder.file("b.jpg"), LargeFolder.file("c.jpg")],
+        [LargeFolder.file("a.jpg"), LargeFolder.file("b.jpg", modifiedAt: 9_000), LargeFolder.file("c.jpg")],
         at: LargeFolder.photosPath)
     _ = try await folder.environment.indexer.rescanFolder(folder.photos.id, policy: .folderOpen)
     try await model.clickMark("Boats")
-    #expect(model.keywordError == .notRemoved(["Boats"], .itemMoved))
+    #expect(model.keywordError == .notAdded(["Boats"], .itemMoved))
 }
 
+/// Return does nothing that a click couldn't do, and says why.
 @MainActor
-@Test func aKeyWithoutASelectionSaysWhatToDo() async throws {
-    let (model, _) = try await makeModel()
+@Test func withoutAMarkNothingChanges() async throws {
+    let (model, probe) = try await makeModel()
     model.showsRightPanel = true
     model.selectItem(nil)
     try await model.clickMark("Family")
     #expect(model.keywordError == .nothingSelected)
-    // One that is gone by now.
+
+    try model.select(["beach.jpg"])
+    try await model.clickMark("Family")
+    #expect(model.keywordError == .marksNotRead)
+    probe.setFails(true)
+    await model.readMarks()
+    try await model.clickMark("Family")
+    #expect(model.keywordError == .failed)
+    model.selection = MediaSelection(Set(1...Int64(AppModel.labelLimit + 1)), activeID: 1)
+    try await model.clickMark("Family")
+    #expect(model.keywordError == .tooManyItems(AppModel.labelLimit + 1))
+    probe.setFails(false)
+    #expect(try model.savedKeywords(of: ["beach.jpg"]) == [["Family", "Italy > Rome"]])
+}
+
+@MainActor
+@Test func aKeywordThatIsGoneByNowIsNamed() async throws {
+    let (model, _) = try await makeModel()
     try model.select(["harbor.jpg"])
-    model.toggleKeyword(9_999)
+    await model.addKeywords("Boats")
+    await model.readMarks()
+    let boats = try model.id("Boats")
+    model.takeBack(.undo)
+    model.toggleKeyword(boats)
     await model.newestChange?.value
-    #expect(model.keywordError == .keywordNotFound)
+    #expect(model.keywordError == .notRemoved(["Boats"], .keywordNotFound))
 }
 
 /// The next photo becomes the active one, as after any other change.
@@ -233,6 +296,7 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     await model.waitForFilter()
     let photos = try #require(model.folderContents?.snapshot.itemIDs)
     model.selectItem(photos[0])
+    await model.readMarks()
     try await model.clickMark("Family")
     #expect(model.folderContents?.snapshot.itemIDs == Array(photos.dropFirst()))
     #expect(model.selectedItemID == photos[1])
@@ -359,6 +423,9 @@ extension WindowTests {
         await model.waitForFilter()
         #expect(model.folderContents?.items.map(\.displayName).sorted() == ["beach.jpg", "harbor.jpg"])
         #expect(app.isInKeywordList)
+        // Holding it down doesn't end the filter again.
+        try app.pressAnywhere("\r", .option, isRepeat: true)
+        #expect(model.filtering.chosen.keywordIDs == [try model.id("Italy > Rome")])
 
         try await app.press(.escape)
         #expect(model.keywordList.text == "" && app.keywordListField?.stringValue == "")
@@ -393,8 +460,10 @@ extension WindowTests {
         try #require(app.keywordListField != nil)
         try model.select(threePhotos)
         await waitUntil { (try? app.markValue("Family")) == "On all 3 photos and videos" }
+        #expect(try app.markValue("Italy") == "On none of 3 photos and videos, closed")
         try app.pressPanelButton("Show Keywords in Italy")
         await waitUntil { (try? app.markValue("Italy > Rome")) == "On 1 of 3 photos and videos" }
+        #expect(try app.markValue("Italy") == "On none of 3 photos and videos, open")
         try app.pressPanelButton("Italy > Rome")
         await model.newestChange?.value
         await waitUntil { (try? app.markValue("Italy > Rome")) == "On all 3 photos and videos" }
@@ -408,6 +477,45 @@ extension WindowTests {
         model.keywordList.text = "xyz"
         await app.settle()
         #expect(try app.panelTexts().contains("No keyword has this in its name."))
+    }
+
+    /// Both while the photo's keywords are read, and while a filter looks for the photos that
+    /// fit after a change.
+    @Test func aMarkCannotBeClickedBeforeItIsKnown() async throws {
+        let (model, probe) = try await makeModel()
+        model.showsRightPanel = true
+        model.expandsKeywording = false
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        func isEnabled() throws -> Bool {
+            let mark = try #require(app.panelElements().first {
+                $0.value(forKey: "accessibilityLabel") as? String == "Family"
+            })
+            return try #require(mark.value(forKey: "accessibilityEnabled") as? Bool)
+        }
+        try await app.select("beach.jpg")
+        await waitUntil { (try? isEnabled()) == true }
+        let gate = AppTestGate()
+        defer { gate.open() }
+        probe.blockNextRead(with: gate)
+        try await app.select("sunset.jpg")
+        #expect(try !isEnabled())
+        gate.open()
+        await waitUntil { (try? isEnabled()) == true }
+
+        await model.filter(keywords: [try model.id("Family")])
+        await waitUntil { (try? isEnabled()) == true }
+        let filter = try #require(model.probeFilter())
+        let search = AppTestGate()
+        defer { search.open() }
+        filter.holdNextSearch(with: search)
+        try app.pressPanelButton("Family")
+        await waitUntil { filter.searches.count == 1 }
+        await app.settle()
+        #expect(try !isEnabled())
+        search.open()
+        await model.newestChange?.value
+        await waitUntil { (try? isEnabled()) == true }
     }
 
     @Test func keywordsThatCannotBeReadAreNotCalledNone() async throws {
