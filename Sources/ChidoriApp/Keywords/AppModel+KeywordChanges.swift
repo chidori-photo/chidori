@@ -409,3 +409,21 @@ extension AppModel {
         }
     }
 }
+
+/// What the user can do to the keywords of photos.
+enum KeywordEdit: Equatable, Sendable {
+    case add([KeywordChoice])
+    case remove(Int64)
+}
+
+extension KeywordsToConfirm {
+    var button: String { "" }
+}
+
+/// The keywords of the selection can't be changed yet.
+extension AppModel {
+    var highlightedKeyword: SelectionKeywords.Entry? { nil }
+
+    func changeSelectedKeyword(_ edit: KeywordEdit) {}
+    func removeHighlightedKeyword() -> Bool { false }
+}
