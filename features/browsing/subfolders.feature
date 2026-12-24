@@ -151,6 +151,20 @@ Feature: Photos in subfolders
       Then I see only what I chose last
 
     @ui
+    Scenario Outline: What I see stays up to date
+      Given I chose another order or turned the switch, and its photos are about to appear
+      When <I do something else>
+      Then the sort order, the switch and the photos that I see fit together
+      And a photo that arrives in the folder appears
+
+      Examples:
+        | I do something else                                        |
+        | I open another folder and cancel that                      |
+        | I open another folder and it can't be shuffled or sorted   |
+        | I open another folder, go back at once and cancel that too |
+        | I choose the order again that I still see                  |
+
+    @ui
     Scenario: Giving up a preset that needs subfolders
       Given the switch is off, and I chose a preset that turns it on
       When I choose to sort by capture date before the photos are shuffled
