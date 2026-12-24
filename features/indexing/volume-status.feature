@@ -49,3 +49,14 @@ Feature: Volume status
     When the library refreshes several times
     Then all refreshes wait for the same lookup
     And the volume is shown as available
+
+  @ui
+  Scenario: VoiceOver says that the NAS is gone or back
+    Given the library is open
+    When chidori notices that the volume is gone
+    Then VoiceOver says so once, and what I can do
+    When I choose Check Volume Again and it is still gone
+    Then VoiceOver says that once more
+    When the volume is back and chidori notices it
+    Then VoiceOver says so once
+    And it says nothing while the volume stays as it is
