@@ -198,6 +198,9 @@ public final class AppModel {
     /// As `indexingErrorSequence`.
     private(set) var sortErrorSequence = 0
     var isUpdatingSort = false
+    /// Whether every folder also shows the photos of the folders below it. Changes once
+    /// they are shown.
+    var showsSubfolders = false
     /// How photos are shuffled. Changes once an order with new settings is shown.
     var shuffleSettings: ShuffleSettings
     var shufflePresets: ShufflePresets
@@ -540,6 +543,7 @@ public final class AppModel {
         self.savedBrowserState = resolvedBrowserStateStore.load()
         self.thumbnailCacheSettings = thumbnailCacheSettingsStore.load()
         self.folderSortOrder = sortPreferenceStore.load()
+        self.showsSubfolders = sortPreferenceStore.showsSubfolders { false }
         self.thumbnailMemoryByteLimit = thumbnailMemoryByteLimit
         self.thumbnailMemoryCountLimit = thumbnailMemoryCountLimit
         self.loadedItemLimit = loadedItemLimit

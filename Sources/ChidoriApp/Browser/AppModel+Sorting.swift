@@ -31,6 +31,9 @@ extension AppModel {
         }
     }
 
+    /// Shows the photos of the folders below each folder, or no longer.
+    func setShowsSubfolders(_ shows: Bool) async {}
+
     /// Changes the folder sort order, reloads the selected folder's snapshot
     /// off the main actor and persists the choice.
     ///

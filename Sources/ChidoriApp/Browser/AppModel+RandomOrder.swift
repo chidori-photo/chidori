@@ -17,6 +17,11 @@ struct PendingOrder {
     }
 }
 
+/// What is said about an order that takes longer than a moment.
+enum OrderProgress: Equatable {
+    case shuffling, sorting
+}
+
 /// Showing the open folder in random order (decision 0019).
 ///
 /// `OrderingSessions` works the orders out and decides which request counts. The
@@ -86,6 +91,15 @@ extension AppModel {
         if await showRandomOrder(of: openFolderID, settings: requestedShuffleSettings, seed: .new) {
             say(FolderSortText.changed(to: .random))
         }
+    }
+
+    /// Set while an order has been worked out for longer than a moment.
+    var orderProgress: OrderProgress? {
+        showsShuffleProgress ? .shuffling : nil
+    }
+
+    func cancelOrder() async {
+        await cancelShuffle()
     }
 
     /// Gives up the random order that is being worked out. What was shown before

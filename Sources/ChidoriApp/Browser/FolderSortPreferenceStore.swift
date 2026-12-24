@@ -40,7 +40,7 @@ struct FolderSortPreferenceStore: @unchecked Sendable {
     }
 
     /// A volatile in-memory store that never reads or writes `UserDefaults`.
-    static func ephemeral(initial: FolderSortOrder = .filename) -> Self {
+    static func ephemeral(initial: FolderSortOrder = .filename, showsSubfolders: Bool? = nil) -> Self {
         final class Box: @unchecked Sendable {
             private let lock = NSLock()
             private var value: FolderSortOrder
@@ -67,6 +67,14 @@ struct FolderSortPreferenceStore: @unchecked Sendable {
             save: { box.set($0) }
         )
     }
+
+    /// Whether the photos of subfolders are shown. The first time, `initial` decides, and
+    /// its answer is saved.
+    func showsSubfolders(orSaving initial: () -> Bool) -> Bool {
+        false
+    }
+
+    func save(showsSubfolders: Bool) {}
 
     func load() -> FolderSortOrder {
         loadValue()

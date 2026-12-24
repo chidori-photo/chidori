@@ -8,10 +8,13 @@ import ChidoriDomain
 struct ShuffleSettings: Hashable, Codable, Sendable {
     var configuration: ShuffleConfiguration
     /// Whether the photos of all folders below the open one are shuffled in.
-    var includesSubfolders: Bool
+    var includesSubfolders = false
 
     /// The settings of an app that was never told anything else.
     static let uniform = ShuffleSettings(configuration: .uniform, includesSubfolders: false)
+
+    /// Whether the settings only make sense with the photos of subfolders.
+    var needsSubfolders: Bool { false }
 
     /// Whether the settings balance folders, but only the open folder is shown.
     ///

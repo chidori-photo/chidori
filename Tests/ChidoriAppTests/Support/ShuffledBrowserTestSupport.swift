@@ -100,7 +100,23 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
     func sortedItemIDs(
         of population: Population, by order: StoredSortOrder
     ) async throws -> PopulationItemIDs {
-        try await base.sortedItemIDs(of: population, by: order)
+        if let failure = nextFailure() { throw failure }
+        let read = try await base.sortedItemIDs(of: population, by: order)
+        lock.withLock { orders += 1; held += 1 }
+        defer { lock.withLock { held -= 1 } }
+        // As in `wait`, but this read is asynchronous.
+        let deadline = SuspendingClock.now + hangLimit
+        while lock.withLock({ holdsOrders }) {
+            guard SuspendingClock.now < deadline else {
+                Issue.record("Gave up waiting for a test to release the sorted order")
+                release()
+                throw UnexpectedFailure()
+            }
+            // Ends at once when the request is canceled.
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        if let failure = nextFailure() { throw failure }
+        return read
     }
 }
 
@@ -152,7 +168,7 @@ final class ShuffledBrowser {
         configuration: .stratified(by: .folder), includesSubfolders: true)
 
     init(
-        order: FolderSortOrder = .random, settings: ShuffleSettings = .uniform,
+        order: FolderSortOrder = .random, settings: ShuffleSettings = .uniform, showsSubfolders: Bool = false,
         progressDelay: Duration = .seconds(3_600), pollInterval: Duration = .milliseconds(5)
     ) async throws {
         directory = try makeTemporaryDirectory()
@@ -163,7 +179,7 @@ final class ShuffledBrowser {
             "\(library)/Trip/Day": Self.photos("d", 5),
             "\(library)/Other": Self.photos("o", 6),
         ])
-        sortStore = .ephemeral(initial: order)
+        sortStore = .ephemeral(initial: order, showsSubfolders: showsSubfolders)
         settingsStore = .ephemeral(settings: settings, seed: ShuffleSeed(rawValue: 500))
         let opened = try Self.open(directory, fileSystem, lateGate, mount, settingsStore, seeds)
         try addLibraryRoot(to: opened.environment)
@@ -272,6 +288,29 @@ final class ShuffledBrowser {
         return try OrderingSession(
             of: population, read: read, configuration: settings.configuration,
             seed: savedSeed).snapshot.itemIDs
+    }
+
+    /// The order that the catalog has now for the photos of a folder.
+    func sortedOrder(
+        of folder: Folder, _ order: StoredSortOrder, includesSubfolders: Bool = true
+    ) async throws -> [Int64] {
+        try await catalog.base.sortedItemIDs(
+            of: Population(folderID: folder.id, includesSubfolders: includesSubfolders), by: order).itemIDs
+    }
+
+    /// Starts something that needs a new order, and returns once that is being worked
+    /// out. It goes on when the test releases the catalog.
+    func startHeld(_ action: @escaping @MainActor (AppModel) async -> Void) async throws -> Task<Void, Never> {
+        catalog.hold(orders: true)
+        var hasEnded = false
+        let model = model
+        let task = Task {
+            await action(model)
+            hasEnded = true
+        }
+        await waitUntil { self.catalog.isHolding || hasEnded }
+        try #require(catalog.isHolding, "an order is worked out")
+        return task
     }
 
     // MARK: Changes

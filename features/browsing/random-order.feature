@@ -1,7 +1,8 @@
 Feature: Browsing in random order
-  Random order shows the open folder, or everything below it, shuffled the way I
-  chose in the shuffle settings. The settings and the seed count for every
-  folder. An order only changes when I ask for another one.
+  Random order shows the photos of the open folder shuffled the way I chose in the
+  shuffle settings, with those in subfolders if subfolders.feature says so. The
+  settings and the seed count for every folder. An order only changes when I ask for
+  another one.
 
   Rule: Random order uses my shuffle settings
 
@@ -44,31 +45,25 @@ Feature: Browsing in random order
       When I quit chidori and open it again
       Then I see the same photos in the same order
 
-    @ui
-    Scenario: Other sort orders are as before
-      Given a folder in random order that includes its subfolders
-      When I sort it by filename, capture date or date added
-      Then I see only the folder's own photos, in that order
-
   Rule: Photos of subfolders can be browsed like the others
 
     @ui
     Scenario: Seeing the photos of all subfolders
       Given a folder with photos of its own and in subfolders
-      When I choose shuffle settings that include subfolders
+      When I turn on Show Photos in Subfolders
       Then I see all of them, and I read that subfolders are included
       And I can select them, label them and open them as usual
 
     @ui
     Scenario: Telling where a photo comes from
-      Given a random order that includes subfolders
+      Given the photos of subfolders are shown, in any sort order
       When I select a photo from a subfolder
       Then I read which subfolder it is in
 
     @ui
     Scenario: Only the subfolders are indexed
       Given a folder that isn't indexed but has indexed subfolders
-      When I open it in a random order that includes subfolders
+      When I open it while photos of subfolders are shown
       Then I see the photos of the subfolders
       And I read that the folder isn't indexed itself
 
@@ -96,7 +91,7 @@ Feature: Browsing in random order
     @ui
     Scenario: Photos appear while they are indexed
       Given a folder in random order
-      When chidori indexes the folder, or one below it that is included
+      When chidori indexes the folder, or one below it whose photos are shown
       Then new photos follow at the end
       And once indexing ends or is paused, all photos are balanced again
 
