@@ -38,6 +38,22 @@ Feature: Persisted resumable index jobs
     Then the job completes and no job is active
 
   @services
+  Scenario: One folder is finished before the next begins
+    Given folders with several levels of folders inside them
+    And some of them are known already, others not yet
+    When I index everything, or some of them
+    Then each folder is indexed with everything inside it before the one below it in the folder tree
+    And folders next to each other are indexed in the order of the tree
+
+  @services
+  Scenario: The order stays the same after a pause
+    Given indexing is paused
+    When I resume it
+    Then it goes on in the folder it was paused in
+    And then with the next ones in the same order
+    And no folder that is already indexed is read again
+
+  @services
   Scenario: Bad folders don't keep the others from being indexed
     Given one folder I have no permission for, one damaged folder and one that was just deleted
     And no photo has been indexed yet

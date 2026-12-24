@@ -42,6 +42,20 @@ final class GatedShuffleCatalog: ShuffleCatalog {
         return read
     }
 
+    func sortedItemIDs(
+        of population: Population, by order: StoredSortOrder
+    ) async throws -> PopulationItemIDs {
+        noteThread()
+        let read = try await base.sortedItemIDs(of: population, by: order)
+        try gate.block()
+        return read
+    }
+
+    /// Not `async`, because Swift doesn't let such a function ask for its thread.
+    private func noteThread() {
+        threads.append(Thread.isMainThread)
+    }
+
     func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? {
         try base.shuffleSeed(ofFolder: folderID)
     }
@@ -107,6 +121,22 @@ struct ShuffledLibrary {
         return try catalog.mediaItems(inFolder: folder.id).map(\.id).filter { !present.contains($0) }
     }
 
+    /// Adds a photo, or gives the one with this name in the folder another date, as an
+    /// index job or rescan does. Returns its ID.
+    @discardableResult
+    func put(
+        _ name: String, in folder: Folder, captureDate: Int64? = nil, dateAdded: Int64 = 1
+    ) throws -> Int64 {
+        let path = try RelativePath("\(folder.path.displayPath)/\(name)")
+        try catalog.upsertMediaItems([
+            try MediaItemDraft(
+                volumeID: folder.volumeID, folderID: folder.id, kind: .photo, path: path,
+                metadata: .photo(try PhotoMetadata(captureDate: captureDate)),
+                fileSize: 1, modifiedAt: 1, dateAdded: dateAdded),
+        ])
+        return try #require(try catalog.mediaItems(inFolder: folder.id).first { $0.path == path }).id
+    }
+
     /// Moves a photo as a rescan does that finds a renamed file: it keeps its ID.
     func move(_ id: Int64, to folder: Folder) throws {
         let item = try #require(try catalog.mediaItems(ids: [id]).first)
@@ -127,6 +157,14 @@ struct ShuffledLibrary {
             guard ContinuousClock.now < deadline else { throw WaitTimedOut() }
             try await Task.sleep(for: .milliseconds(1))
         }
+    }
+
+    /// The IDs in the order that the domain gives them.
+    func sorted(_ population: Population, by order: StoredSortOrder) throws -> [Int64] {
+        // Day is the only folder below Trip.
+        let folders = [population.folderID]
+            + (population == whole ? [day.id] : [])
+        return FolderSort.sorted(try folders.flatMap(catalog.mediaItems(inFolder:)), by: order).map(\.id)
     }
 
     /// The order that a new view of the catalog would show now.

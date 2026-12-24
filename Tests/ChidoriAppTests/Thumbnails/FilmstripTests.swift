@@ -31,8 +31,9 @@ private func isCutOff(_ text: NSTextField) -> Bool {
 }
 
 @MainActor
-@Test func theFilmstripHasNoNamesButVoiceOverReadsThem() throws {
-    let shown = CellOnScreen(.filmstrip)
+@Test(arguments: CellPlace.filmstrips)
+func theFilmstripHasNoNamesButVoiceOverReadsThem(place: CellPlace) throws {
+    let shown = CellOnScreen(place)
     defer { shown.close() }
     let photo = ThumbnailState.loaded(try thumbnailData(.square))
     shown.show(try cellItem(), photo)
@@ -55,16 +56,16 @@ private func isCutOff(_ text: NSTextField) -> Bool {
 }
 
 @MainActor
-@Test func theFilmstripSaysWhatHasNoThumbnail() throws {
-    let shown = CellOnScreen(.filmstrip)
+@Test(arguments: CellPlace.filmstrips)
+func theFilmstripSaysWhatHasNoThumbnail(place: CellPlace) throws {
+    let shown = CellOnScreen(place)
     defer { shown.close() }
-    let side = CellPlace.filmstrip.side
     let cases: [(String, () throws -> Void)] = [
         ("Missing", { shown.show(try cellItem(isMissing: true)) }),
         ("Unsupported", { shown.show(try cellItem(kind: .unsupported)) }),
         ("Unavailable", { shown.show(try cellItem(), .unavailable) }),
-        ("Loading", { shown.cell.configurePlaceholder(itemID: 2, thumbnailSide: side) }),
-        ("Unavailable", { shown.cell.configureUnavailable(itemID: 3, thumbnailSide: side) }),
+        ("Loading", { shown.cell.configurePlaceholder(itemID: 2, layout: .filmstrip) }),
+        ("Unavailable", { shown.cell.configureUnavailable(itemID: 3, layout: .filmstrip) }),
     ]
     for (state, show) in cases {
         try show()
@@ -76,9 +77,9 @@ private func isCutOff(_ text: NSTextField) -> Bool {
 
 /// Without a name, its ending can't tell that it is a video.
 @MainActor
-@Test(arguments: appearances)
-func aVideoHasAMarkInTheFilmstrip(appearance: NSAppearance.Name) throws {
-    let shown = CellOnScreen(.filmstrip, appearance: appearance)
+@Test(arguments: appearances, CellPlace.filmstrips)
+func aVideoHasAMarkInTheFilmstrip(appearance: NSAppearance.Name, place: CellPlace) throws {
+    let shown = CellOnScreen(place, appearance: appearance)
     defer { shown.close() }
     let state = ThumbnailState.loaded(try thumbnailData(.square))
     for selection in [ThumbnailCollectionItem.SelectionState.none, .active] {

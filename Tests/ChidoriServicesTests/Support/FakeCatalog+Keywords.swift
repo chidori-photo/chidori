@@ -12,43 +12,74 @@ extension FakeCatalog: KeywordCatalog {
         }
     }
 
-    func addKeywords(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange {
-        guard !choices.isEmpty, !shown.isEmpty else { return KeywordChange(.added) }
-        var known = storedKeywords
-        var nextID = nextKeywordID
-        var new: [Keyword] = []
-        var chosen: [Int64] = []
-        for choice in choices {
-            var id: Int64?
-            switch choice {
-            case .existing(let existing):
-                guard known[existing] != nil else { throw CatalogError.keywordNotFound(existing) }
-                id = existing
-            case .new(let path, let parentID):
-                if let parentID, known[parentID] == nil { throw CatalogError.keywordNotFound(parentID) }
-                id = parentID
-                for name in path.names {
-                    let same = known.values.first {
-                        $0.parentID == id && $0.name.canonicalText == name.canonicalText
-                    }
-                    if let same {
-                        id = same.id
-                    } else {
-                        let keyword = Keyword(id: nextID, parentID: id, name: name)
-                        nextID += 1
-                        known[keyword.id] = keyword
-                        new.append(keyword)
-                        id = keyword.id
-                    }
-                }
-            }
-            if let id, !chosen.contains(id) { chosen.append(id) }
+    func addKeywords(
+        _ choices: [KeywordChoice], moving moves: [KeywordMove], to shown: [MediaItem]
+    ) throws -> KeywordChange {
+        guard !choices.isEmpty, !shown.isEmpty else {
+            guard moves.isEmpty else { throw CatalogError.invalidKeywordMoves }
+            return KeywordChange(.added)
         }
-        try requireInPlace(shown)
-        storedKeywords = known
-        let photos = try change(shown) { has in chosen.filter { has.insert($0).inserted } }
-        nextKeywordID = nextID
-        return KeywordChange(.added, photos: photos, newKeywords: new, matchCount: matches.count)
+        guard Set(moves.map(\.keywordID)).count == moves.count else { throw CatalogError.invalidKeywordMoves }
+        let (before, nextID) = (storedKeywords, nextKeywordID)
+        do {
+            var new: [Keyword] = []
+            var moved: [KeywordChange.Move] = []
+            var leftPlaces: [Keyword] = []
+            for move in moves {
+                let parentID = try findOrCreate(move.target, &new)
+                guard let keyword = storedKeywords[move.keywordID] else {
+                    throw CatalogError.keywordNotFound(move.keywordID)
+                }
+                guard keyword.parentID != parentID else { continue }
+                try self.move(keyword, into: parentID)
+                moved.append(.init(keywordID: keyword.id, before: keyword.parentID, after: parentID))
+                leftPlaces.append(keyword)
+            }
+            var chosen: [Int64] = []
+            for choice in choices {
+                let id = try findOrCreate(choice, &new)
+                if !chosen.contains(id) { chosen.append(id) }
+            }
+            guard !leftPlaces.contains(where: { left in new.contains { $0.hasSamePlace(as: left) } }) else {
+                throw CatalogError.invalidKeywordTree
+            }
+            try requireInPlace(shown)
+            let photos = try change(shown) { has in chosen.filter { has.insert($0).inserted } }
+            return KeywordChange(.added, photos: photos, newKeywords: new, moves: moved, matchCount: matches.count)
+        } catch {
+            (storedKeywords, nextKeywordID) = (before, nextID)
+            throw error
+        }
+    }
+
+    private func findOrCreate(_ choice: KeywordChoice, _ new: inout [Keyword]) throws -> Int64 {
+        switch choice {
+        case .existing(let id):
+            guard storedKeywords[id] != nil else { throw CatalogError.keywordNotFound(id) }
+            return id
+        case .new(let path, let parentID):
+            if let parentID, storedKeywords[parentID] == nil { throw CatalogError.keywordNotFound(parentID) }
+            func inside(_ parentID: Int64?, _ name: KeywordName) -> Int64 {
+                if let known = keywordID(named: name, inside: parentID) { return known }
+                let keyword = Keyword(id: nextKeywordID, parentID: parentID, name: name)
+                nextKeywordID += 1
+                storedKeywords[keyword.id] = keyword
+                new.append(keyword)
+                return keyword.id
+            }
+            return path.rest.reduce(inside(parentID, path.first), inside)
+        }
+    }
+
+    /// Puts a keyword into another one, or at the top, as the catalog does.
+    func move(_ keyword: Keyword, into parentID: Int64?) throws {
+        guard try !branch(keyword.id).contains(where: { $0.id == parentID }) else {
+            throw CatalogError.invalidKeywordTree
+        }
+        if let other = keywordID(named: keyword.name, inside: parentID), other != keyword.id {
+            throw CatalogError.keywordNameTaken(by: other)
+        }
+        storedKeywords[keyword.id] = Keyword(id: keyword.id, parentID: parentID, name: keyword.name)
     }
 
     func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {

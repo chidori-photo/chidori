@@ -38,7 +38,8 @@ extension PreviewFixtures {
     @MainActor
     static func makeModel(
         using environment: AppEnvironment,
-        selection: FolderChoice = .photos
+        selection: FolderChoice = .photos,
+        loupeDefaults: UserDefaults? = nil
     ) throws -> AppModel {
         let snapshot = try snapshot(of: environment)
         let rows = try environment.getLibraryFolders.execute()
@@ -50,7 +51,8 @@ extension PreviewFixtures {
             openEnvironment: { environment },
             scheduledRescansEnabled: false,
             thumbnailCacheSettingsStore: .ephemeral(),
-            sortPreferenceStore: .ephemeral()
+            sortPreferenceStore: .ephemeral(),
+            loupeDefaults: loupeDefaults
         )
         model.hasStarted = true
         model.environment = environment

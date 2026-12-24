@@ -62,6 +62,20 @@ extension FakeCatalog {
                 try setKeywords(keywords, of: item)
                 return .init(itemID: item.id, fileSize: item.fileSize, modifiedAt: item.modifiedAt, keywordIDs: changed)
             }
+            var moves: [KeywordChange.Move] = []
+            var notMoved: [KeywordName] = []
+            for move in change.moves.reversed() {
+                guard let keyword = storedKeywords[move.keywordID], keyword.parentID != move.before else { continue }
+                do {
+                    guard move.before.map({ storedKeywords[$0] != nil }) ?? true else {
+                        throw CatalogError.keywordNotFound(0)
+                    }
+                    try self.move(keyword, into: move.before)
+                    moves.append(.init(keywordID: keyword.id, before: keyword.parentID, after: move.before))
+                } catch {
+                    notMoved.append(keyword.name)
+                }
+            }
             var deleted: [Keyword] = []
             for keyword in change.newKeywords.reversed()
             where !itemKeywords.values.contains(where: { $0.contains(keyword.id) })
@@ -72,12 +86,13 @@ extension FakeCatalog {
             return UndoneChange(
                 change: .keywords(KeywordChange(
                     change.kind == .added ? .removed : .added, photos: restored,
-                    newKeywords: back, deletedKeywords: deleted, matchCount: matches.count
+                    newKeywords: back, deletedKeywords: deleted, moves: moves, matchCount: matches.count
                 )),
                 leftOutCount: change.photos.count - photos.count + foreign,
                 newNames: zip(change.deletedKeywords, back).filter { $0.name != $1.name }.map {
                     KeywordRename(keywordID: $0.id, before: $0.name, after: $1.name)
-                }
+                },
+                notMoved: notMoved
             )
         }
     }

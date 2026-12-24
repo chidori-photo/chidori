@@ -37,6 +37,7 @@ struct GridMenuItems: View {
             SelectionMenuItems.unlessTyping(in: model.panels?.window) { model.toggleFilmstrip() }
         }
         .keyboardShortcut(Self.f6, modifiers: [])
+        FilmstripSizeMenuItems(size: model.filmstripSize)
         Button(model.rightPanelTitle) {
             SelectionMenuItems.unlessTyping(in: model.panels?.window) { model.toggleRightPanel() }
         }
@@ -67,6 +68,23 @@ struct GridMenuItems: View {
         .disabled(model.openContents == nil)
         ThumbnailSizeMenuItems(model: model)
         Divider()
+    }
+}
+
+/// A view of its own, because these two follow the strip's edge while it is dragged.
+/// They have no key, because Lightroom Classic has none for this.
+private struct FilmstripSizeMenuItems: View {
+    let size: FilmstripSize
+
+    var body: some View {
+        Button("Taller Filmstrip") {
+            size.step(1)
+        }
+        .disabled(!size.canStep(1))
+        Button("Shorter Filmstrip") {
+            size.step(-1)
+        }
+        .disabled(!size.canStep(-1))
     }
 }
 

@@ -86,7 +86,39 @@ extension AppModel {
     /// tree while a job runs, so what the window says about it never lags
     /// behind.
     var openFolderMark: FolderMark? {
-        folderContents.map { folderList.marks.mark(for: $0.folder) }
+        folderContents.map { contents in
+            let folder = contents.folder
+            return folderList.marks.mark(
+                for: folder,
+                isBeingRead: Self.isBeingRead(folder, readingFolderIDs)
+                    || Self.isBeingRead(folder, indexProgress?.readingFolderIDs ?? [])
+            )
+        }
+    }
+
+    /// Whether the open folder itself is being read, and not only one inside it. The
+    /// progress tells first that it began, and the tree that it ended.
+    var isReadingOpenFolder: Bool {
+        guard let folder = folderContents?.folder, folder.indexState == .indexing else {
+            return false
+        }
+        return [readingFolderIDs.first, indexProgress?.readingFolderIDs.first].contains(folder.id)
+    }
+
+    /// The marks in the tree that move, by folder. They aren't part of `folderNodes`, so
+    /// that the tree isn't built again whenever the next folder is read.
+    var movingMarks: [Int64: OutlineMark] {
+        var marks: [Int64: OutlineMark] = [:]
+        for folder in folderList.known(readingFolderIDs) where Self.isBeingRead(folder, readingFolderIDs) {
+            marks[folder.id] = folderList.marks.mark(for: folder, isBeingRead: true).outlineMark
+        }
+        return marks
+    }
+
+    /// - Parameter path: The folder being read, and then those above it. That one may be
+    ///   done already in what was read of `folder` since.
+    private static func isBeingRead(_ folder: Folder, _ path: [Int64]) -> Bool {
+        folder.id == path.first ? folder.indexState == .indexing : path.contains(folder.id)
     }
 
     /// The contents of the open folder, or nil while another one is opening.

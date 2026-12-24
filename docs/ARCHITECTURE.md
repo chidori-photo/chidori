@@ -40,7 +40,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `CatalogWriter` | The single SQL writer; serializes catalog mutations | M1 |
 | `FileOperations` | Plan, journal, execute, commit moves and renames; undo is planning the inverse | v0.3 |
 | `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
-| `OrderingSessions` | The random order of the open view: starting, reshuffling, refreshing and canceling (decision [0019](decisions/0019-shuffle-strategies.md)). | M3 |
+| `OrderingSessions` | The order of the open view if it is shuffled (decision [0019](decisions/0019-shuffle-strategies.md)) or sorted together with subfolders (decision [0022](decisions/0022-photos-in-subfolders.md)): starting, reshuffling, refreshing and canceling. The app uses it for shuffles only so far | M3 |
 | `UndoableChanges` | Changes the labels and keywords of photos, and undoes and redoes that (decision [0021](decisions/0021-keywords-in-the-catalog.md#4-undo)) | Keywords |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
 | `LargePhotos` | The photo Loupe view shows, decoded as large as the view or with every pixel, and its neighbors ahead. Keeps the last few decoded photos within a memory limit | Keywords |
@@ -72,7 +72,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `CatalogStore` | Named catalog reads and writes; no SQL leaks to the core | GRDB + SQLite (WAL) |
 | `KeywordCatalog` | Reads all keywords as a tree, how many of the selected photos have each, and what deleting one affects. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
 | `FilterCatalog` | Finds the items of a population that match a filter | GRDB + SQLite (WAL) |
-| `ShuffleCatalog` | Reads a whole population as numbers for a shuffle, and the seeds of folders | GRDB + SQLite (WAL) |
+| `ShuffleCatalog` | Reads a whole population for an ordering session, as numbers for a shuffle or as sorted IDs, and the seeds of folders | GRDB + SQLite (WAL) |
 | `ImageDecoder` | Technical image metadata and video metadata via ImageIO/ffprobe | ImageIO; ffprobe |
 | `ThumbnailGenerator` | Thumbnail JPEG bytes for stills and videos at the versioned spec | `ChidoriImageDecoder` with ImageIO stills and ffmpeg video poster frames |
 | `LargePhotoLoader` | Reads a photo file completely, then decodes it upright, in Display P3 and standard range | `ImageIOLargePhotoLoader` |
@@ -245,7 +245,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Chosen folder | A folder the user wants indexed, because it was in a queued index scope or was found inside a chosen folder later. chidori indexes new chosen folders by itself until they were completely indexed once. |
 | Automatic job | An index job that chidori queued for new folders inside chosen ones, after a rescan or a job of the user's. It can be paused and abandoned like any other, and the user's own jobs replace it. |
 | Index state | A folder's coverage state: `notIndexed`, `indexing`, `indexed` or `stale`. Distinct from a volume's availability. |
-| Folder mark | The symbol before a folder's name in the tree. It covers the folder and everything known inside it: not indexed, partly indexed, being indexed or indexed. A folder that is missing, couldn't be read or may have changed has a triangle instead. The folders above it don't show that: one that couldn't be read or may have changed still counts there as what it was, and a missing one doesn't count. |
+| Folder mark | The symbol before a folder's name in the tree. It covers the folder and everything known inside it: not indexed, partly indexed, being indexed or indexed. It moves only while an index job reads the folder or one inside it, which the indexer reports in `IndexProgress`; a folder that waits for its turn keeps its symbol, and the words say that it waits. A folder that is missing, couldn't be read or may have changed has a triangle instead. The folders above it don't show that: one that couldn't be read or may have changed still counts there as what it was, and a missing one doesn't count. |
 | Index job | A persisted, resumable record of an explicit index scope (`everything` or selected folders). Its status is `queued`, `running`, `interrupted` or `completed`; at most one job is active at a time, completed jobs stay as history and an abandoned job is deleted. |
 | Partial coverage | The honest catalog state before the whole root is indexed: counts, search, filters and smart collections that span several folders cover indexed folders only and must indicate that the rest is not indexed. |
 | Complete coverage | Everything the user chose is indexed and no index job is active. Folders the user never chose don't count, so coverage can be complete and partial at once. |
@@ -299,7 +299,8 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Shuffle settings | What the user chose for the whole app: a shuffle configuration, and whether photos of subfolders are included. |
 | Shuffle preset | Shuffle settings with a name: one that comes with chidori, or one the user saved. The seed isn't part of it. |
 | Shuffle seed | The number that makes a shuffle repeatable. Each folder has its own: a stored one after a reshuffle, or else one derived from its ID. |
-| Ordering session | One established random order with its population, configuration and seed. It lasts until the user or a listed event replaces it. |
+| Ordering session | One established order of a population: shuffled, with a configuration and seed, or sorted by filename or a date (decision [0022](decisions/0022-photos-in-subfolders.md)). It lasts until the user or a listed event replaces it. |
+| Stored sort order | Filename, capture date or date added: an order that follows from what the catalog knows about each item, unlike random order. Across folders, photos that are otherwise equal are ordered by the path of their folder. |
 | Thumbnail | An on-demand JPEG preview (512 px longest side) cached as a sharded local file within the user-set size cap, keyed by an immutable versioned cache key. Disposable; never in the catalog or backups. |
 | Thumbnail spec | The versioned format definition for a thumbnail: baseline JPEG, maximum pixel size, JPEG quality and renderer version. A spec change produces new cache keys. |
 | Thumbnail cache key | The immutable SHA-256 key derived from the thumbnail spec, volume ID, canonical path, file size, modification time and edit version; its hex characters determine the sharded cache path. |

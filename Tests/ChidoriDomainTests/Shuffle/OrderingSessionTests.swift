@@ -1,4 +1,5 @@
-// Covers how an open shuffle changes in features/browsing/shuffle.feature.
+// Covers how an open shuffle changes in features/browsing/shuffle.feature, and an
+// open sorted view in features/browsing/sort-order.feature.
 import Testing
 @testable import ChidoriDomain
 
@@ -128,6 +129,45 @@ private func makeSession(lastItemID: Int64 = 110) throws -> OrderingSession {
             PopulationItemIDs(itemIDs: [1], lastItemID: 201), afterIndexing: true,
             checkCancellation: cancel)
     }
+}
+
+@Test func aSortedSessionTakesOverTheOrderThatWasRead() throws {
+    var session = OrderingSession(
+        of: population, read: PopulationItemIDs(itemIDs: [3, 1, 2], lastItemID: 7), sortedBy: .captureDate)
+    #expect(session.snapshot.population == population)
+    #expect(session.snapshot.itemIDs == [3, 1, 2])
+    #expect(session.lastItemID == 7)
+    #expect(session.order == .sorted(.captureDate))
+    #expect(session.seed == nil)
+
+    // The same items in the same order.
+    #expect(try !session.match(
+        PopulationItemIDs(itemIDs: [3, 1, 2], lastItemID: 9), afterIndexing: true))
+    #expect(session.lastItemID == 9)
+    // The same items in another order.
+    #expect(try session.match(
+        PopulationItemIDs(itemIDs: [1, 3, 2], lastItemID: 9), afterIndexing: true))
+    #expect(session.snapshot.itemIDs == [1, 3, 2])
+    // Others, in the middle too.
+    #expect(try session.match(
+        PopulationItemIDs(itemIDs: [1, 10, 2], lastItemID: 10), afterIndexing: true))
+    #expect(session.snapshot.itemIDs == [1, 10, 2])
+    #expect(session.lastItemID == 10)
+    #expect(!session.needsBalancing)
+}
+
+/// Otherwise items that a refresh found but didn't sort in would never be found
+/// again.
+@Test func newItemsStayNewUntilASortedSessionTakesThemIn() throws {
+    var session = OrderingSession(
+        of: population, read: PopulationItemIDs(itemIDs: [2, 1], lastItemID: 7), sortedBy: .filename)
+
+    #expect(try !session.append(PopulationItemIDs(itemIDs: [8], lastItemID: 9)))
+    #expect(session.snapshot.itemIDs == [2, 1])
+    #expect(session.lastItemID == 7)
+
+    #expect(try !session.append(PopulationItemIDs(itemIDs: [], lastItemID: 9)))
+    #expect(session.lastItemID == 9)
 }
 
 /// These numbers are fixed: another rule would change the order of every folder

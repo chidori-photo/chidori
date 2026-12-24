@@ -246,7 +246,8 @@ final class SmallGrid {
         self.model = model
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: layout == .grid
-                ? 300 : ThumbnailGridMetrics.filmstripHeight(scrollerStyle: .overlay)),
+                ? 300 : ThumbnailGridMetrics.filmstripHeight(
+                    side: ThumbnailGridMetrics.defaultFilmstripSide, scrollerStyle: .overlay)),
             styleMask: .borderless,
             backing: .buffered,
             defer: true
@@ -254,12 +255,8 @@ final class SmallGrid {
         coordinator = ThumbnailGridView.Coordinator(model: model, layout: layout)
         let flowLayout = NSCollectionViewFlowLayout()
         flowLayout.itemSize = NSSize(width: 168, height: 198)
-        if layout == .filmstrip {
-            flowLayout.itemSize = ThumbnailGridMetrics.cellSize(
-                layout: .filmstrip, requested: ThumbnailGridMetrics.filmstripSide)
-            flowLayout.scrollDirection = .horizontal
-        }
-        collectionView.collectionViewLayout = flowLayout
+        collectionView.collectionViewLayout = layout == .filmstrip
+            ? FilmstripLayout(side: ThumbnailGridMetrics.defaultFilmstripSide) : flowLayout
         collectionView.register(
             ThumbnailCollectionItem.self,
             forItemWithIdentifier: ThumbnailCollectionItem.identifier
@@ -283,6 +280,7 @@ final class SmallGrid {
             loadedItems: contents.loadedItems,
             unavailableItemIDs: model.unavailableItemIDs,
             selection: model.selection,
+            thumbnailSize: coordinator.layout == .grid ? model.thumbnailSize : model.filmstripSize.drawn,
             accessibilityLabel: "Items"
         )
         if layingOut {

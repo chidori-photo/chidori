@@ -58,8 +58,10 @@ extension PreviewFixtures {
             model.indexProgress = IndexProgress(
                 finishedFolderCount: 2,
                 foundFolderCount: 5,
-                mediaCount: 8_200
+                mediaCount: 8_200,
+                readingFolderIDs: [indexingFolder.id, root.id]
             )
+            model.readingFolderIDs = [indexingFolder.id, root.id]
             return model
         } catch {
             return makeFailureModel()
@@ -174,6 +176,7 @@ extension PreviewFixtures {
                 in parentID: Int64? = 1,
                 _ state: IndexState,
                 label: ChidoriDomain.Label? = nil,
+                wasIndexed: Bool = false,
                 failure: FolderFailure? = nil,
                 isMissing: Bool = false
             ) throws -> LibraryFolderRow {
@@ -185,7 +188,7 @@ extension PreviewFixtures {
                         path: try RelativePath(path),
                         indexState: state,
                         colorLabel: label,
-                        lastCheckedAt: state == .indexed || state == .stale ? 1_700_000_000_000 : nil,
+                        lastCheckedAt: wasIndexed || state == .indexed || state == .stale ? 1_700_000_000_000 : nil,
                         failure: failure,
                         isMissing: isMissing,
                         subfoldersKnown: state != .notIndexed
@@ -203,7 +206,12 @@ extension PreviewFixtures {
                 try row(7, "Library/Trips", .indexing),
                 try row(8, "Library/Work", .indexed),
                 try row(9, "Library/Work/New", in: 8, .notIndexed),
+                try row(10, "Library/Zoo", .indexing),
+                try row(11, "Library/Zoo again", .indexing, wasIndexed: true),
+                try row(12, "Library/Zoo and more", .indexed),
+                try row(13, "Library/Zoo and more/New", in: 12, .indexing),
             ])
+            model.readingFolderIDs = [7, 1]
         } catch {
             return makeFailureModel()
         }

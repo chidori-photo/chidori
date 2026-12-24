@@ -229,8 +229,11 @@ public actor CatalogIndexer {
         _ = try currentWriter(for: run)
     }
 
-    /// Reports the folders `run` is done with and those it has found.
-    private func reportFolders(finished: Int, found: Int, isResumed: Bool, run: RunToken) {
+    /// Reports the folders `run` is done with, those it has found and the one it reads
+    /// next, with those above it.
+    private func reportFolders(
+        finished: Int, found: Int, reading: [Int64], isResumed: Bool, run: RunToken
+    ) {
         guard currentRun == run else {
             return
         }
@@ -238,21 +241,18 @@ public actor CatalogIndexer {
             finishedFolderCount: finished,
             foundFolderCount: found,
             mediaCount: progress?.mediaCount ?? 0,
-            isResumed: isResumed
+            isResumed: isResumed,
+            readingFolderIDs: reading
         )
     }
 
     /// Adds the photos and videos among `drafts`, which `run` just stored.
     func reportStored(_ drafts: [MediaItemDraft], run: RunToken) {
-        guard currentRun == run, let progress else {
+        guard currentRun == run, var progress else {
             return
         }
-        progressStore.value = IndexProgress(
-            finishedFolderCount: progress.finishedFolderCount,
-            foundFolderCount: progress.foundFolderCount,
-            mediaCount: progress.mediaCount + drafts.count { $0.kind != .unsupported },
-            isResumed: progress.isResumed
-        )
+        progress.mediaCount += drafts.count { $0.kind != .unsupported }
+        progressStore.value = progress
     }
 
     /// The catalog writer, for the current run only.
@@ -381,34 +381,44 @@ public actor CatalogIndexer {
 
         // Only a job that never ran is still queued.
         let isResumed = active.status != .queued
+        // The next folder is the last one, because removing that moves no others.
         var worklist: [Folder] = []
+        var finishedFolders = 0
         var seenFolderIDs: Set<Int64> = []
         var skippedFolderIDs: Set<Int64> = []
         var failuresInARow = 0
         var processedFolders = 0
         var mediaCount = 0
         do {
-            // Load and validate the folder tree once, not once per folder:
-            // newly discovered children get increasing IDs and are appended
-            // to the worklist as their parent is processed.
+            // Load, validate and sort the folder tree once, not once per folder. Each
+            // folder is finished with everything inside it before the next one begins,
+            // so that the first ones can be used while the job goes on.
             let folders = try store.folders()
             let covered = try job.coveredFolderIDs(in: folders)
             worklist = folders
                 .filter { covered.contains($0.id) && $0.indexState == .indexing }
-                .sorted { $0.id < $1.id }
+                .sorted { $1.path.isBeforeInTree($0.path) }
             seenFolderIDs = Set(worklist.map(\.id))
+            // The folder that each one is in. The root folder is in none.
+            var parentIDs: [Int64: Int64] = [:]
+            parentIDs.reserveCapacity(folders.count)
+            for folder in folders {
+                parentIDs[folder.id] = folder.parentID
+            }
 
-            var nextFolderIndex = 0
-            while nextFolderIndex < worklist.count {
+            while let next = worklist.last {
                 try Task.checkCancellation()
                 reportFolders(
-                    finished: nextFolderIndex,
-                    found: worklist.count,
+                    finished: finishedFolders,
+                    found: finishedFolders + worklist.count,
+                    // Goes up from the folder until there is none above.
+                    reading: Array(sequence(first: next.id) { parentIDs[$0] }),
                     isResumed: isResumed,
                     run: run
                 )
-                let folderID = worklist[nextFolderIndex].id
-                nextFolderIndex += 1
+                let folderID = next.id
+                worklist.removeLast()
+                finishedFolders += 1
                 guard !skippedFolderIDs.contains(folderID) else {
                     continue
                 }
@@ -465,10 +475,20 @@ public actor CatalogIndexer {
                 connection.readFile = contents.readFile ?? connection.readFile
                 processedFolders += 1
                 mediaCount += contents.mediaCount
+                var found: [Folder] = []
                 for discovered in contents.discoveredFolders where discovered.indexState == .indexing {
                     if seenFolderIDs.insert(discovered.id).inserted {
-                        worklist.append(discovered)
+                        parentIDs[discovered.id] = discovered.parentID
+                        found.append(discovered)
                     }
+                }
+                if !found.isEmpty {
+                    // What was known inside this folder comes next, so it is at the end.
+                    while let known = worklist.last, known.path.isInside(folder.path) {
+                        found.append(known)
+                        worklist.removeLast()
+                    }
+                    worklist += found.sorted { $1.path.isBeforeInTree($0.path) }
                 }
             }
             try Task.checkCancellation()

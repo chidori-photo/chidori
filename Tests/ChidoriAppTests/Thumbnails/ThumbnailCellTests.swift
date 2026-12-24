@@ -158,9 +158,9 @@ func cellsKeepTheirSizeAndTheirTextsInPlace(place: CellPlace) throws {
         shown.show(try cellItem(kind: .unsupported, label: label))
         try check("\(text), unsupported")
     }
-    shown.cell.configurePlaceholder(itemID: 2, thumbnailSide: place.side)
+    shown.cell.configurePlaceholder(itemID: 2, layout: place.layout)
     try check("details not read yet")
-    shown.cell.configureUnavailable(itemID: 3, thumbnailSide: place.side)
+    shown.cell.configureUnavailable(itemID: 3, layout: place.layout)
     try check("details unavailable")
     shown.cell.selectionState = .selected
     try check("selected")
@@ -177,8 +177,8 @@ func symbolsAreSmallAndReadable(place: CellPlace, appearance: NSAppearance.Name)
         ("unsupported", { shown.show(try cellItem(kind: .unsupported)) }),
         ("loading", { shown.show(try cellItem(), .loading) }),
         ("unavailable", { shown.show(try cellItem(), .unavailable) }),
-        ("details not read yet", { shown.cell.configurePlaceholder(itemID: 2, thumbnailSide: side) }),
-        ("details unavailable", { shown.cell.configureUnavailable(itemID: 3, thumbnailSide: side) }),
+        ("details not read yet", { shown.cell.configurePlaceholder(itemID: 2, layout: place.layout) }),
+        ("details unavailable", { shown.cell.configureUnavailable(itemID: 3, layout: place.layout) }),
         // A cell that showed a photo before draws the symbol no larger.
         ("missing after a photo", {
             shown.show(try cellItem(), .loaded(try thumbnailData(.square)))

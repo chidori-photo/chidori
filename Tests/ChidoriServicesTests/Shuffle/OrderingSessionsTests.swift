@@ -67,18 +67,18 @@ private let byFolder = ShuffleConfiguration.stratified(by: .folder)
     #expect(try stored() == nil)
 
     let new = try await start(.new, library.own)
-    #expect(new.session.seed.rawValue == 1_000)
+    #expect(new.session.seed?.rawValue == 1_000)
     #expect(try stored() == 1_000)
     #expect(new.itemIDs != first.itemIDs)
 
     let given = try await start(.given(ShuffleSeed(rawValue: .max)), library.own)
-    #expect(given.session.seed.rawValue == .max)
+    #expect(given.session.seed?.rawValue == .max)
     #expect(try stored() == .max)
 
     // Showing the subfolders or shuffling in another way keeps the seed.
-    #expect(try await start(.kept, library.whole).session.seed.rawValue == .max)
+    #expect(try await start(.kept, library.whole).session.seed?.rawValue == .max)
     #expect(try await library.sessions.start(library.own, configuration: byFolder)
-        .session.seed.rawValue == .max)
+        .session.seed?.rawValue == .max)
     #expect([first, new, given].map(\.revision) == [1, 2, 3])
 }
 

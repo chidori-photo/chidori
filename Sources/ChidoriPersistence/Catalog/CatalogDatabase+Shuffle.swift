@@ -2,7 +2,7 @@ import GRDB
 import ChidoriDomain
 import ChidoriServices
 
-/// Reading populations for the shuffle, and the seeds of reshuffled folders.
+/// Reading populations for ordering sessions, and the seeds of reshuffled folders.
 extension CatalogDatabase: ShuffleCatalog {
     public func shuffleInput(
         of population: Population,
@@ -117,6 +117,29 @@ extension CatalogDatabase: ShuffleCatalog {
         }
     }
 
+    public func sortedItemIDs(
+        of population: Population, by order: StoredSortOrder
+    ) async throws -> PopulationItemIDs {
+        do {
+            // The asynchronous `read` interrupts SQLite when the task is canceled,
+            // also while it still sorts and hasn't returned a row.
+            return try await dbQueue.read { db in
+                try Self.requireFolder(db, population.folderID)
+                let query = Self.sortedItemIDs(of: population, by: order)
+                let ids = try Int64.fetchCursor(db, sql: query.sql, arguments: query.arguments)
+                var itemIDs: [Int64] = []
+                while let id = try ids.next() {
+                    guard id > 0 else { throw CatalogError.invalidStoredData }
+                    itemIDs.append(id)
+                }
+                // In the same `read` as the items, as in `shuffleInput`.
+                return PopulationItemIDs(itemIDs: itemIDs, lastItemID: try Self.lastItemID(db))
+            }
+        } catch is DatabaseError {
+            throw CatalogError.storageFailure
+        }
+    }
+
     public func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? {
         try readForShuffle { db in
             guard let row = try Row.fetchOne(
@@ -188,6 +211,35 @@ extension CatalogDatabase: ShuffleCatalog {
         SELECT items.id
         FROM inside CROSS JOIN media_items AS items ON items.folder_id = inside.folder_id
         """
+
+    /// Finds the item IDs of a population in the order of `FolderSort`.
+    ///
+    /// The index of a single folder already has its items in that order. Across
+    /// folders, SQLite reads the same index of each folder and sorts all items. An
+    /// index for that would be large, and slower for all but the largest folders
+    /// (decision 0022).
+    static func sortedItemIDs(
+        of population: Population, by order: StoredSortOrder
+    ) -> (sql: String, arguments: StatementArguments) {
+        guard population.includesSubfolders else {
+            return (mediaItemIDsSQL(sortedBy: order), [population.folderID])
+        }
+        // SQLite puts NULL below every number, so last if the highest is first.
+        let date = switch order {
+        case .filename: ""
+        case .captureDate: "items.capture_date DESC, "
+        case .dateAdded: "items.date_added DESC, "
+        }
+        let sql = """
+            \(insideSQL)
+            SELECT items.id
+            FROM inside
+            CROSS JOIN folders ON folders.id = inside.folder_id
+            CROSS JOIN media_items AS items ON items.folder_id = inside.folder_id
+            ORDER BY \(date)items.canonical_name, folders.canonical_key, items.id
+            """
+        return (sql, [population.folderID, true])
+    }
 
     /// Only looks at the items above the ID `?3`. The `+` keeps SQLite from using
     /// an index on the folder, because it would then go through every item of all

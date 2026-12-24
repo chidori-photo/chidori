@@ -57,6 +57,7 @@ public enum AnnotationChange: Equatable, Sendable {
         case .colorLabels(let change): change.photos.isEmpty
         case .keywords(let change):
             change.photos.isEmpty && change.newKeywords.isEmpty && change.deletedKeywords.isEmpty
+                && change.moves.isEmpty
         case .rename(let rename): rename.before == rename.after
         }
     }
@@ -103,13 +104,18 @@ public struct UndoneChange: Equatable, Sendable {
     /// Deleted keywords that came back under another name, because another keyword in the
     /// same place has theirs by now.
     public let newNames: [KeywordRename]
+    /// Moved keywords that stay where they are. By now another keyword has their name in the
+    /// place they came from, or that place is gone or inside them.
+    public let notMoved: [KeywordName]
 
     public init(
-        change: AnnotationChange, leftOutCount: Int, takenName: KeywordName? = nil, newNames: [KeywordRename] = []
+        change: AnnotationChange, leftOutCount: Int, takenName: KeywordName? = nil, newNames: [KeywordRename] = [],
+        notMoved: [KeywordName] = []
     ) {
         self.change = change
         self.leftOutCount = leftOutCount
         self.takenName = takenName
         self.newNames = newNames
+        self.notMoved = notMoved
     }
 }
