@@ -49,69 +49,12 @@ struct ImageIOPhotoMetadataReader: Sendable {
     /// Parses EXIF `yyyy:MM:dd HH:mm:ss`, rejecting impossible calendar dates.
     ///
     /// The camera's clock time is stored in milliseconds as if that clock showed
-    /// UTC. `FFprobeVideoMetadataReader` does the same for videos, so both sort
-    /// together.
+    /// UTC.
     static func parseEXIFDate(_ value: String) -> Int64? {
         let scalars = Array(value.unicodeScalars)
-        guard scalars.count == 19,
-              scalars[4].value == 58, scalars[7].value == 58, scalars[10].value == 32,
-              scalars[13].value == 58, scalars[16].value == 58 else {
+        guard scalars.count == ClockTime.length else {
             return nil
         }
-        func number(start: Int, length: Int) -> Int? {
-            var result = 0
-            for index in start..<(start + length) {
-                let digit = scalars[index].value
-                guard digit >= 48, digit <= 57 else {
-                    return nil
-                }
-                result = result * 10 + Int(digit - 48)
-            }
-            return result
-        }
-        guard let year = number(start: 0, length: 4),
-              let month = number(start: 5, length: 2),
-              let day = number(start: 8, length: 2),
-              let hour = number(start: 11, length: 2),
-              let minute = number(start: 14, length: 2),
-              let second = number(start: 17, length: 2),
-              (1...12).contains(month),
-              (1...31).contains(day),
-              (0...23).contains(hour),
-              (0...59).contains(minute),
-              (0...59).contains(second),
-              let timeZone = TimeZone(secondsFromGMT: 0) else {
-            return nil
-        }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        let components = DateComponents(
-            year: year,
-            month: month,
-            day: day,
-            hour: hour,
-            minute: minute,
-            second: second
-        )
-        guard let date = calendar.date(from: components) else {
-            return nil
-        }
-        let roundTrip = calendar.dateComponents(
-            [.year, .month, .day, .hour, .minute, .second],
-            from: date
-        )
-        guard roundTrip.year == year,
-              roundTrip.month == month,
-              roundTrip.day == day,
-              roundTrip.hour == hour,
-              roundTrip.minute == minute,
-              roundTrip.second == second else {
-            return nil
-        }
-        let milliseconds = date.timeIntervalSince1970 * 1000
-        guard milliseconds.isFinite else {
-            return nil
-        }
-        return Int64(exactly: milliseconds.rounded())
+        return ClockTime(scalars, dateSeparator: ":", timeSeparator: " ")?.milliseconds
     }
 }
