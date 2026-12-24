@@ -1,4 +1,4 @@
-// Scenarios: features/labeling/keywording-panel.feature
+// Scenarios: features/labeling/keywording-panel.feature, features/browsing/smallest-window.feature
 #if DEBUG
 import AppKit
 import SwiftUI

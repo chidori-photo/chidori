@@ -71,7 +71,7 @@ One macOS window, one Library workspace. Structure follows Lightroom Classic's L
 
 Whatever acts on something without a place in the toolbars is in its context menu and the menu bar: a folder's label and Index Folder, a photo's Reveal in Finder and Open in External Player. The menu bar has everything that the toolbars have.
 
-The smallest window has 960 by 500 points below its toolbar, whichever panels are shown. One that was narrower when it closed opens with that width, inside the screen. Exact spacing rhythm is **[to be resolved during implementation]**.
+The smallest window has 960 by 500 points below its toolbar, whichever panels are shown. One that was narrower when it closed opens 960 points wide, inside the screen. Exact spacing rhythm is **[to be resolved during implementation]**.
 
 The window has two layers:
 
