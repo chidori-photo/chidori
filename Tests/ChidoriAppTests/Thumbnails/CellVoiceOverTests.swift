@@ -19,5 +19,21 @@ extension WindowTests {
             #expect(!ExposedElement(photos).all.contains { $0.role == NSAccessibility.Role.image.rawValue })
         }
     }
+
+    /// The same cell, as the collection view uses it again for other photos.
+    @Test(arguments: CellPlace.allCases)
+    func voiceOverReadsAPhotoWithoutDetailsOnce(place: CellPlace) throws {
+        let screen = CellOnScreen(place)
+        defer { screen.close() }
+        func read() -> [String] { ExposedElement(screen.cell.view).all.map(\.text) }
+        screen.cell.configurePlaceholder(itemID: 1, thumbnailSide: place.side)
+        #expect(read() == ["Loading media item"])
+        screen.show(try cellItem())
+        #expect(read() == ["beach.jpg, Photo"])
+        screen.cell.configureUnavailable(itemID: 2, thumbnailSide: place.side)
+        #expect(read() == ["Unavailable media item"])
+        screen.cell.configurePlaceholder(itemID: 3, thumbnailSide: place.side)
+        #expect(read() == ["Loading media item"])
+    }
 }
 #endif

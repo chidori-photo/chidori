@@ -60,3 +60,4 @@ Feature: Thumbnail cells
     When I go through them with VoiceOver
     Then I hear each once, with its name, kind, state and color label
     And I don't hear the thumbnail or the texts below it again
+    And the same goes for a photo whose details are still loading or can't be read

@@ -81,6 +81,8 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
             of: population, for: configuration, checkCancellation: checkCancellation)
         lock.withLock { orders += 1 }
         try wait(while: { lock.withLock { holdsOrders } }, checkCancellation: checkCancellation)
+        // Set while this one was held.
+        if let failure = nextFailure() { throw failure }
         return read
     }
 
