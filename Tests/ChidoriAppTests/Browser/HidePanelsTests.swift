@@ -53,7 +53,10 @@ private extension HostedApp {
     func toggleSidebarWithKey(photosStartAt start: CGFloat) async throws {
         try await pressMenuKey(f7)
         // The large photo has a frame around it.
-        await waitUntil { (try? self.photosFrame().minX).map { (start...start + 4).contains($0) } == true }
+        await waitUntil {
+            try? self.finishSliding()
+            return (try? self.photosFrame().minX).map { (start...start + 4).contains($0) } == true
+        }
         await settle()
     }
 
