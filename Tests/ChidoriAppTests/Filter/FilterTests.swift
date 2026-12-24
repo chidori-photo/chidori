@@ -750,14 +750,18 @@ func aLabelCountsWhileAnotherFilterIsOnItsWay(fails: Bool) async throws {
     #expect(probe.searches.count == 1)
 }
 
-/// The same while the window goes back to all photos.
+/// The same for a photo that comes while the window goes back to all of them.
 @MainActor
 @Test func aPhotoThatArrivesWhileTheFilterIsClearedStays() async throws {
     let browser = try await ShuffledBrowser(order: .filename)
     defer { browser.remove() }
     let model = browser.model
-    try await browser.label([2, 5])
-    await model.filter(labels: [.red])
+    let probe = try #require(model.probeFilter())
+    let gate = AppTestGate()
+    defer { gate.open() }
+    probe.holdNextSearch(with: gate)
+    model.setFilter(MediaFilter(labels: [.red]))
+    await waitUntil { probe.searches.count == 1 }
     try browser.save(1, as: "z1.jpg", in: browser.trip)
     let refreshed = try browser.environment.getFolderContentsPage.execute(
         folderID: browser.trip.id, sortOrder: .filename)
