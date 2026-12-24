@@ -119,7 +119,7 @@ private final class ZoomingApp {
     }
 
     /// Changes what the catalog knows about photo 1, as a rescan does.
-    func rescan(size: PixelSize = NumberedPhotoLoader.fullSize, isMissing: Bool = false) async throws {
+    func rescan(size: PixelSize) async throws {
         let contents = try #require(app.model.folderContents)
         let items = try contents.items.map { item in
             guard item.id == 10_001 else { return item }
@@ -128,7 +128,7 @@ private final class ZoomingApp {
                 metadata: .photo(PhotoMetadata(
                     captureDate: nil, width: size.width, height: size.height, orientation: .up)),
                 fileSize: item.fileSize, modifiedAt: item.modifiedAt, dateAdded: item.dateAdded,
-                contentFingerprint: nil, isMissing: isMissing)
+                contentFingerprint: nil)
         }
         app.model.folderContents = OpenFolderContents(
             folder: contents.folder, snapshot: contents.snapshot, loadedItems: LoadedMediaItems(items))
@@ -354,12 +354,16 @@ extension WindowTests {
     func closingEndsTheZoom(what: String) async throws {
         let zooming = try await ZoomingApp()
         defer { zooming.close() }
+        // While it shrinks. Without Loupe view there is no 100%, and that ends the other way.
+        try await zooming.zoomWithKey()
         try await zooming.zoomWithKey()
         try #require(zooming.isMoving)
         weak let monitor = zooming.inputMonitor
         try #require(monitor != nil)
         // Kept, so it isn't its release that ends the zoom.
         let scrollView = zooming.scrollView
+        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: NSWindow())
+        #expect(zooming.isMoving, "another window")
         if what == "window" {
             zooming.app.window.close()
         } else {
@@ -502,17 +506,31 @@ extension WindowTests {
         #expect(!zooming.isMoving)
     }
 
-    /// The same photo, unlike above.
+    /// The same photo, unlike above, for example because a rescan found that it is missing.
+    /// The view gets that directly here. In the app a message comes right after it, whose
+    /// room is taken from the view, and that would end the zoom too.
     @Test func aPhotoThatCanNoLongerBeZoomedIsShownWholeWithoutMotion() async throws {
         let zooming = try await ZoomingApp()
         defer { zooming.close() }
         let fitting = try zooming.app.largePhotoFrame()
         try await zooming.zoomWithKey()
         try #require(zooming.isMoving)
-        try await zooming.rescan(isMissing: true)
-        await waitUntil { zooming.photo.cursor == .arrow }
+        zooming.scrollView.show(LoupePicture(
+            itemID: 10_001, image: nil, size: fitting.size, isZoomed: false, description: ""))
         #expect(!zooming.isMoving)
-        #expect(try zooming.app.largePhotoFrame().width <= fitting.width + 1)
+        #expect(try zooming.app.largePhotoFrame() == fitting)
+    }
+
+    /// The view shows nothing while the catalog's entry is read again.
+    @Test func aPhotoThatIsGoneEndsTheZoom() async throws {
+        let zooming = try await ZoomingApp()
+        defer { zooming.close() }
+        try await zooming.zoomWithKey()
+        try await zooming.zoomWithKey()
+        try #require(zooming.isMoving)
+        zooming.scrollView.show(LoupePicture(
+            itemID: 10_001, image: nil, size: .zero, isZoomed: false, description: ""))
+        #expect(!zooming.isMoving)
     }
 
     // MARK: - Meanwhile
