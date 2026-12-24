@@ -70,9 +70,9 @@ public enum CatalogError: Error, Equatable, Sendable {
     case smartCollectionLoop([CollectionReference])
     /// The rules of these smart collections name the one to delete.
     case smartCollectionInUse(by: [CollectionReference])
-    /// This version can't read the rules of a smart collection: a newer one saved them, or
-    /// they are damaged.
-    case unreadableRules(of: CollectionReference)
+    /// This version can't read the rules or the name of a smart collection: a newer one
+    /// saved them, or they are damaged.
+    case unreadableSmartCollection(CollectionReference)
     /// A thumbnail render spec has an invalid version, pixel size or quality.
     case invalidThumbnailSpec
     /// A thumbnail cache key is malformed or its identity inputs are invalid.

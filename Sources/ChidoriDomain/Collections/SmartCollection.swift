@@ -18,9 +18,10 @@ public struct SmartCollection: Hashable, Sendable {
 /// can have the same name, so the ID tells which one is meant.
 public struct CollectionReference: Hashable, Sendable {
     public let id: Int64
-    public let name: CollectionName
+    /// Nil if the stored name can't be read. The collection can still get a new one.
+    public let name: CollectionName?
 
-    public init(id: Int64, name: CollectionName) {
+    public init(id: Int64, name: CollectionName?) {
         self.id = id
         self.name = name
     }

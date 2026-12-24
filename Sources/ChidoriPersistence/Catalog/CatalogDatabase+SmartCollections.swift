@@ -69,14 +69,14 @@ extension CatalogDatabase: SmartCollectionCatalog {
             db, sql: "SELECT id, name, rules FROM smart_collections WHERE id = ?", arguments: [id]
         ) else { throw CatalogError.smartCollectionNotFound(id) }
         let reference = try decodeReference(row)
-        guard let rules = try? StoredRule.rules(in: row[2]) else {
-            throw CatalogError.unreadableRules(of: reference)
+        guard let name = reference.name, let rules = try? StoredRule.rules(in: row[2]) else {
+            throw CatalogError.unreadableSmartCollection(reference)
         }
         // Triggers keep both the same. If they aren't, something else wrote the catalog.
         let used = try Set(Int64.fetchAll(
             db, sql: "SELECT used_id FROM smart_collection_uses WHERE collection_id = ?", arguments: [id]))
         guard used == rules.usedCollectionIDs else { throw CatalogError.invalidStoredData }
-        return SmartCollection(id: id, name: reference.name, rules: rules)
+        return SmartCollection(id: id, name: name, rules: rules)
     }
 
     static func fetchReference(_ db: Database, id: Int64) throws -> CollectionReference {

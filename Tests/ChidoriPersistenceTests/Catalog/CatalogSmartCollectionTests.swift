@@ -84,10 +84,12 @@ private func group(_ count: Int) -> String {
     return #"{"any":[\#(rules)]}"#
 }
 
-/// Just more than allowed, and enough to use up the stack or the memory.
+/// Just more than allowed, and enough to use up the stack or the memory. Without a limit
+/// while reading, 500 levels end the app: a test's thread has as little stack as those
+/// that read the catalog.
 private let tooLargeRules: [String] = [
     nested(RuleTree.maxDepth, start: #"{"not":"#, end: "}"), nested(200, start: #"{"all":["#, end: "]}"),
-    group(RuleTree.maxRuleCount), group(100_000),
+    nested(500, start: #"{"not":"#, end: "}"), group(RuleTree.maxRuleCount), group(100_000),
 ]
 
 /// Leaving out what this version doesn't know would find other photos than the user
@@ -98,10 +100,43 @@ func rulesThatThisVersionDoesNotKnowAreRefused(rules: String) throws {
     try catalog.write { try insert($0, "New", rules) }
     let reference = CollectionReference(id: 1, name: try CollectionName("New"))
     #expect(try catalog.smartCollections() == [reference])
-    #expect(throws: CatalogError.unreadableRules(of: reference)) { try catalog.smartCollection(id: 1) }
+    #expect(throws: CatalogError.unreadableSmartCollection(reference)) { try catalog.smartCollection(id: 1) }
     try catalog.renameSmartCollection(1, to: CollectionName("Old"))
     try catalog.deleteSmartCollection(1)
     #expect(try catalog.smartCollections().isEmpty)
+}
+
+/// A newer version may save a kind of rule beside the one that names another collection.
+/// That one is protected all the same.
+@Test func aCollectionWithAnUnknownRuleStillProtectsTheOneItUses() throws {
+    let catalog = try makeDatabase()
+    try catalog.write { db in
+        try insert(db, "Used", red)
+        try insert(db, "New", #"{"all":[{"rating":3},{"near":{"collection":1}}]}"#)
+    }
+    let used = CollectionReference(id: 1, name: try CollectionName("Used"))
+    let new = CollectionReference(id: 2, name: try CollectionName("New"))
+    #expect(throws: CatalogError.unreadableSmartCollection(new)) { try catalog.smartCollection(id: 2) }
+    #expect(throws: CatalogError.smartCollectionInUse(by: [new])) { try catalog.deleteSmartCollection(1) }
+    #expect(throws: CatalogError.smartCollectionLoop([used, new])) {
+        try catalog.setRules(RuleTree(.collection(2)), ofSmartCollection: 1)
+    }
+    #expect(try catalog.smartCollections() == [used, new])
+}
+
+/// Something else wrote these names, or another version of Unicode cleans them differently.
+@Test(arguments: ["Rome ", "\u{200B}"])
+func aNameThatCannotBeReadHidesNoOtherCollection(name: String) throws {
+    let catalog = try makeChain()
+    try catalog.write { try $0.execute(sql: "UPDATE smart_collections SET name = ? WHERE id = 2", arguments: [name]) }
+    let unreadable = CollectionReference(id: 2, name: nil)
+    #expect(try catalog.smartCollections().map(\.name?.text) == ["1", nil, "3", "4"])
+    #expect(throws: CatalogError.unreadableSmartCollection(unreadable)) { try catalog.smartCollection(id: 2) }
+    #expect(throws: CatalogError.smartCollectionInUse(by: [unreadable])) { try catalog.deleteSmartCollection(1) }
+    #expect(try catalog.smartCollection(id: 3).rules.usedCollectionIDs == [2])
+    // A new name is all it needs.
+    try catalog.renameSmartCollection(2, to: CollectionName("Rome"))
+    #expect(try catalog.smartCollection(id: 2).rules.usedCollectionIDs == [1])
 }
 
 /// Whoever writes the rules, the table follows, so foreign keys and the check for loops
