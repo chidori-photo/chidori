@@ -60,7 +60,7 @@ public struct VolumeStatus: Equatable, Sendable {
 }
 
 /// Looks up the mount path of the catalog's root volume for the app's status
-/// display, which must stay usable while the NAS is stalled.
+/// display and for thumbnails, which must stay usable while the NAS is stalled.
 ///
 /// The library is refreshed several times a second while indexing, and pausing
 /// or opening folders waits for such a refresh. So a refresh doesn't wait long

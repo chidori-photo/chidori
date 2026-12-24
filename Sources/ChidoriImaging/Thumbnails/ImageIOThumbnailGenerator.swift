@@ -7,21 +7,7 @@ import ChidoriServices
 
 /// Generates still-image thumbnails with ImageIO (decision 0011).
 struct ImageIOThumbnailGenerator: Sendable {
-    let render: @Sendable (String, ThumbnailSpec) throws -> Data
-
-    init() {
-        self.render = { try Self.renderJPEG(atPath: $0, spec: $1) }
-    }
-
-    init(render: @escaping @Sendable (String, ThumbnailSpec) throws -> Data) {
-        self.render = render
-    }
-
     func thumbnailJPEG(atPath path: String, spec: ThumbnailSpec) throws -> Data {
-        try render(path, spec)
-    }
-
-    private static func renderJPEG(atPath path: String, spec: ThumbnailSpec) throws -> Data {
         let url = URL(fileURLWithPath: path)
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else {

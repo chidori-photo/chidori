@@ -154,6 +154,7 @@ struct AppEnvironment: Sendable {
         folderLocationResolver: any FolderLocationResolver = SystemFolderLocationResolver(),
         randomSeed: UInt64 = UInt64.random(in: UInt64.min...UInt64.max),
         thumbnailGenerator: any ThumbnailGenerator = ChidoriImageDecoder(),
+        thumbnailReader: NASReader = ThumbnailService.makeReader(),
         thumbnailCacheDirectoryURL cacheDirectory: URL,
         thumbnailBudget: ThumbnailCacheBudget? = nil,
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
@@ -230,6 +231,7 @@ struct AppEnvironment: Sendable {
             clock: clock,
             budget: budget,
             spec: thumbnailSpec,
+            reader: thumbnailReader,
             maxConcurrentGenerations: thumbnailMaxConcurrentGenerations,
             accessBatchSize: thumbnailAccessBatchSize
         )

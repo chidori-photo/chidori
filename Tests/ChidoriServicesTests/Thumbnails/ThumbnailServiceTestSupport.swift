@@ -69,7 +69,8 @@ final class TestClock: CatalogClock, @unchecked Sendable {
 }
 
 final class TestGenerator: ThumbnailGenerator, @unchecked Sendable {
-    typealias Operation = @Sendable (String, MediaKind, ThumbnailSpec) async throws -> Data
+    /// Gets the path. May block its thread, as reads from the NAS do.
+    typealias Operation = @Sendable (String, ReadCancellation) throws -> Data
 
     private let lock = NSLock()
     private let operation: Operation
@@ -79,7 +80,7 @@ final class TestGenerator: ThumbnailGenerator, @unchecked Sendable {
     private var startWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
 
     init(
-        operation: @escaping Operation = { _, _, _ in jpeg(tag: 1) }
+        operation: @escaping Operation = { _, _ in jpeg(tag: 1) }
     ) {
         self.operation = operation
     }
@@ -102,14 +103,15 @@ final class TestGenerator: ThumbnailGenerator, @unchecked Sendable {
     func thumbnailJPEG(
         atPath path: String,
         kind: MediaKind,
-        spec: ThumbnailSpec
-    ) async throws -> Data {
+        spec: ThumbnailSpec,
+        cancellation: ReadCancellation
+    ) throws -> Data {
         let waiters = beginCall(path: path)
         for waiter in waiters {
             waiter.resume()
         }
         defer { endCall() }
-        return try await operation(path, kind, spec)
+        return try operation(path, cancellation)
     }
 
     func calls() -> [String] {
@@ -135,42 +137,38 @@ final class TestGenerator: ThumbnailGenerator, @unchecked Sendable {
     }
 }
 
-/// Stands for work that goes on until its task is canceled, and ignores even that:
-/// it returns then instead of throwing.
-func waitUntilCanceled() async {
-    // Canceling ends the sleep at once. The time only ends a test that already fails.
-    try? await Task.sleep(for: .seconds(20))
-    if !Task.isCancelled {
-        Issue.record("the task was never canceled")
+/// Stands for a read that goes on until it is canceled, and ignores even that: it
+/// returns then instead of throwing.
+func waitUntilCanceled(_ cancellation: ReadCancellation) {
+    let canceled = DispatchSemaphore(value: 0)
+    cancellation.onCancel { canceled.signal() }
+    // The time only ends a test that already fails.
+    if canceled.wait(timeout: .now() + 20) == .timedOut {
+        Issue.record("the read was never canceled")
     }
 }
 
+/// Blocks reads until the test opens it.
 final class TestGate: @unchecked Sendable {
-    private let lock = NSLock()
+    /// A lock that can also wait until another thread calls `broadcast`.
+    private let condition = NSCondition()
     private var isOpen = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    func wait() async {
-        await withCheckedContinuation { continuation in
-            lock.lock()
-            if isOpen {
-                lock.unlock()
-                continuation.resume()
-            } else {
-                waiters.append(continuation)
-                lock.unlock()
-            }
+    func wait() {
+        let end = Date(timeIntervalSinceNow: 20)
+        let opened = condition.withLock {
+            while !isOpen, condition.wait(until: end) {}
+            return isOpen
+        }
+        if !opened {
+            Issue.record("a gate was never opened")
         }
     }
 
     func open() {
-        lock.lock()
-        isOpen = true
-        let pending = waiters
-        waiters.removeAll()
-        lock.unlock()
-        for waiter in pending {
-            waiter.resume()
+        condition.withLock {
+            isOpen = true
+            condition.broadcast()
         }
     }
 }

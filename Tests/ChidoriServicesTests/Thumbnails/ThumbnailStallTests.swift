@@ -10,8 +10,8 @@ private struct StalledGenerator: ThumbnailGenerator {
     let stall: StalledReads
 
     func thumbnailJPEG(
-        atPath path: String, kind: MediaKind, spec: ThumbnailSpec
-    ) async throws -> Data {
+        atPath path: String, kind: MediaKind, spec: ThumbnailSpec, cancellation: ReadCancellation
+    ) throws -> Data {
         try stall.block()
         return jpeg(tag: 1)
     }
@@ -20,14 +20,18 @@ private struct StalledGenerator: ThumbnailGenerator {
 @Suite(.timeLimit(.minutes(1)))
 struct ThumbnailStallTests {
     private let stall = StalledReads()
+    private let store = TestFileStore()
 
-    private func makeService() throws -> ThumbnailService {
+    private func makeService(
+        reader: NASReader = ThumbnailService.makeReader()
+    ) throws -> ThumbnailService {
         ThumbnailService(
             generator: StalledGenerator(stall: stall),
-            fileStore: TestFileStore(),
+            fileStore: store,
             cacheIndex: TestCacheIndex(),
             clock: TestClock(10),
-            budget: try budget(high: 1_000_000, low: 500_000)
+            budget: try budget(high: 1_000_000, low: 500_000),
+            reader: reader
         )
     }
 
@@ -58,6 +62,49 @@ struct ThumbnailStallTests {
         for task in old {
             await #expect(throws: CancellationError.self) { try await task.value }
         }
+    }
+
+    @Test func scrollingDuringAStallLeavesALimitedNumberOfReadsBehind() async throws {
+        defer { stall.open() }
+        let reader = ThumbnailService.makeReader()
+        let service = try makeService(reader: reader)
+        for screen: Int64 in 0..<4 {
+            let requests = try start(screen * 8 + 1...screen * 8 + 8, on: service)
+            // The threads of two screens are all there are. The rest has to wait.
+            try await stall.waitForBlocked(screen == 0 ? 8 : 16)
+            try await waitUntil { reader.waitingCount == (screen < 2 ? 0 : 8) }
+            for request in requests {
+                request.cancel()
+                await #expect(throws: CancellationError.self) { try await request.value }
+            }
+        }
+        #expect(stall.startedCount == 16)
+
+        stall.open()
+        let new = try request(itemID: 100, path: "new.jpg")
+        #expect(try await service.requestThumbnail(for: new).data == jpeg(tag: 1))
+    }
+
+    @Test func thumbnailThatTakesTooLongFailsAndMakesRoom() async throws {
+        defer { stall.open() }
+        let timeLimit = ManualTimeLimit()
+        let service = try makeService(
+            reader: NASReader(maxReads: 8, maxThreads: 16) { timeLimit.schedule($0) }
+        )
+        let slow = try start(1...8, on: service)
+        try await stall.waitForBlocked(8)
+        timeLimit.pass()
+        for task in slow {
+            await #expect(throws: NASReadError.timedOut) { try await task.value }
+        }
+
+        stall.letNewReadsPass()
+        let new = try request(itemID: 9, path: "new.jpg")
+        #expect(try await service.requestThumbnail(for: new).data == jpeg(tag: 1))
+        // What arrives after the time limit is dropped.
+        stall.open()
+        try await waitUntil { stall.allEnded }
+        #expect(store.keys() == [try key(for: new)])
     }
 
     @Test func requestsDontWaitForASlowLookupOfTheVolume() async throws {

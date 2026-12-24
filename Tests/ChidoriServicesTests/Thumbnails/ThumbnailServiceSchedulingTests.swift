@@ -59,8 +59,8 @@ private func expectCancellation(of task: Task<ThumbnailResult, any Error>) async
 }
 
 @Test func cancelledActiveJobDoesNotCacheEvenIfGeneratorIgnoresCancellation() async throws {
-    let setup = try Setup { _, _, _ in
-        await waitUntilCanceled()
+    let setup = try Setup { _, cancellation in
+        waitUntilCanceled(cancellation)
         return jpeg(tag: 13)
     }
     let item = try request(itemID: 1, path: "ignored-cancel.jpg")
@@ -74,8 +74,8 @@ private func expectCancellation(of task: Task<ThumbnailResult, any Error>) async
 
 @Test func identicalConcurrentRequestsShareOneGeneration() async throws {
     let gate = TestGate()
-    let setup = try Setup { _, _, _ in
-        await gate.wait()
+    let setup = try Setup { _, _ in
+        gate.wait()
         return jpeg(tag: 4)
     }
     let item = try request(itemID: 1, path: "shared.jpg")
@@ -97,9 +97,9 @@ private func expectCancellation(of task: Task<ThumbnailResult, any Error>) async
 
 @Test func boundedConcurrencyAndVisiblePriorityOrdering() async throws {
     let blockerGate = TestGate()
-    let setup = try Setup(maxConcurrentGenerations: 1) { path, _, _ in
+    let setup = try Setup(maxConcurrentGenerations: 1) { path, _ in
         if path.hasSuffix("blocker.jpg") {
-            await blockerGate.wait()
+            blockerGate.wait()
         }
         return jpeg(tag: 5)
     }
@@ -123,9 +123,9 @@ private func expectCancellation(of task: Task<ThumbnailResult, any Error>) async
 
 @Test func visibleRequestPromotesAQueuedPrefetchJobItJoins() async throws {
     let blockerGate = TestGate()
-    let setup = try Setup(maxConcurrentGenerations: 1) { path, _, _ in
+    let setup = try Setup(maxConcurrentGenerations: 1) { path, _ in
         if path.hasSuffix("blocker.jpg") {
-            await blockerGate.wait()
+            blockerGate.wait()
         }
         return jpeg(tag: 14)
     }
@@ -149,8 +149,8 @@ private func expectCancellation(of task: Task<ThumbnailResult, any Error>) async
 
 @Test func boundedConcurrencyActiveCountNeverExceedsLimit() async throws {
     let gate = TestGate()
-    let setup = try Setup(maxConcurrentGenerations: 2) { _, _, _ in
-        await gate.wait()
+    let setup = try Setup(maxConcurrentGenerations: 2) { _, _ in
+        gate.wait()
         return jpeg(tag: 1)
     }
     // Any two of them may get the two places.
@@ -172,9 +172,9 @@ private func expectCancellation(of task: Task<ThumbnailResult, any Error>) async
 
 @Test func cancellingQueuedRequestNeverGenerates() async throws {
     let blockerGate = TestGate()
-    let setup = try Setup(maxConcurrentGenerations: 1) { path, _, _ in
+    let setup = try Setup(maxConcurrentGenerations: 1) { path, _ in
         if path.hasSuffix("blocker.jpg") {
-            await blockerGate.wait()
+            blockerGate.wait()
         }
         return jpeg(tag: 2)
     }
@@ -193,10 +193,9 @@ private func expectCancellation(of task: Task<ThumbnailResult, any Error>) async
 @Test func cancellingActiveSoleWaiterCancelsJob() async throws {
     // Ends only when the service cancels the job, which happens a moment after
     // the request was cancelled.
-    let setup = try Setup { _, _, _ in
-        await waitUntilCanceled()
-        try Task.checkCancellation()
-        return jpeg(tag: 6)
+    let setup = try Setup { _, cancellation in
+        waitUntilCanceled(cancellation)
+        throw CancellationError()
     }
     let item = try request(itemID: 1, path: "active.jpg")
     let task = try await setup.start(item)
@@ -208,8 +207,8 @@ private func expectCancellation(of task: Task<ThumbnailResult, any Error>) async
 
 @Test func cancellingOneWaiterKeepsSharedGenerationForTheOther() async throws {
     let gate = TestGate()
-    let setup = try Setup { _, _, _ in
-        await gate.wait()
+    let setup = try Setup { _, _ in
+        gate.wait()
         return jpeg(tag: 7)
     }
     let item = try request(itemID: 1, path: "shared-cancel.jpg")
