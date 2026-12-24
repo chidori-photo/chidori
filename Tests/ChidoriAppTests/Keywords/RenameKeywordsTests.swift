@@ -417,6 +417,11 @@ extension WindowTests {
         await app.settle()
         #expect(model.keywordList.rows.map(\.path) == ["Alps", "Alps > Rome", "Family"])
         #expect(app.keywordNameField?.stringValue == "Ro")
+
+        // The name isn't finished, but I'm not typing it, so the next change shows at once.
+        _ = try await model.changePhotos(using: environment) { try $0.renameKeyword(italy, to: "Italy") }
+        await model.readKeywordTree()
+        #expect(model.keywordList.rows.map(\.path) == ["Family", "Italy", "Italy > Rome"])
     }
 
     /// The window reads the keywords after each change too, and can be faster.
