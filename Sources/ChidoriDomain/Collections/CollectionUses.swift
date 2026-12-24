@@ -40,7 +40,14 @@ public struct CollectionUses: Equatable, Sendable {
 
     /// This collection and all that it uses, directly or through others.
     public func needed(for id: Int64) -> Set<Int64> {
-        [id]
+        var found: Set<Int64> = [id]
+        var next = [id]
+        while let user = next.popLast() {
+            for used in usedIDs[user] ?? [] where found.insert(used).inserted {
+                next.append(used)
+            }
+        }
+        return found
     }
 
     /// Sorts collections so that each comes after those that it uses, or returns nil if
@@ -48,6 +55,14 @@ public struct CollectionUses: Equatable, Sendable {
     ///
     /// - Parameter ids: All that they use has to be among them, as from `needed(for:)`.
     public func order(of ids: Set<Int64>) -> [Int64]? {
-        nil
+        var order: [Int64] = []
+        var left = ids
+        while !left.isEmpty {
+            let ready = left.filter { (usedIDs[$0] ?? []).isDisjoint(with: left) }
+            guard !ready.isEmpty else { return nil }
+            order += ready.sorted()
+            left.subtract(ready)
+        }
+        return order
     }
 }

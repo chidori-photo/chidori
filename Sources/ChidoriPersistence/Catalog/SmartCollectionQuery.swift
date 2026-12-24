@@ -1,9 +1,252 @@
 import GRDB
 import ChidoriDomain
 
-/// Turns the rules of smart collections into one query for their items.
+/// Turns the rules of a smart collection, and of all that it uses, into one query for its
+/// items (decision 0023, section 6).
+///
+/// SQLite goes through the items by ID and tests each one. What the user chose becomes
+/// arguments; only the number and the kinds of the rules change the SQL.
 struct SmartCollectionQuery {
-    let statement: (sql: String, arguments: StatementArguments) = ("SELECT 0", [])
+    /// SQL that is 1 or 0 for an item, never NULL. Otherwise "not" would lose items.
+    private struct Condition {
+        let sql: String
+        /// How much work it is for one item. See `cost` in `condition(_:)`.
+        var cost = 0
+        /// How many layers must come before it.
+        var layer = 0
+        /// How many operators are inside each other, at most.
+        var depth = 1
+        /// The columns of the items that it reads, apart from the ID.
+        var columns: Set<String> = []
+    }
 
-    init(_ ordered: [SmartCollection]) {}
+    /// Whether an item is in a collection, worked out by a layer.
+    private struct Column {
+        let name: String
+        let condition: Condition
+    }
+
+    /// SQLite refuses more than 1000. The rules of one collection add at most
+    /// `RuleTree.maxRuleCount` to this.
+    private static let maxInlinedDepth = 400
+
+    private var arguments: [(any DatabaseValueConvertible)?] = []
+    /// Lists of nested keywords and subfolders, each worked out once.
+    private var lists: [String] = []
+    /// Each layer adds the answers of some collections as columns to the items.
+    private var layers: [[Column]] = []
+    private var collections: [Int64: Condition] = [:]
+    private let result: Condition
+
+    /// - Parameter ordered: The collection whose items are wanted comes last, and each one
+    ///   after those that it uses. It is a programming error if one of them is missing.
+    init(_ ordered: [SmartCollection]) {
+        guard let opened = ordered.last else { preconditionFailure("There is always one to open") }
+        // An initializer can't call methods before all properties have values, so the work
+        // happens on a second one.
+        var builder = SmartCollectionQuery()
+        var useCounts: [Int64: Int] = [:]
+        for collection in ordered { Self.countUses(collection.rules.root, in: &useCounts) }
+        for collection in ordered.dropLast() {
+            let condition = builder.condition(collection.rules.root)
+            // One that is used once is simply put in its place, so that SQLite can skip it
+            // like any other rule. Copying one that is used more often would double the
+            // work with each level.
+            let isShared = useCounts[collection.id, default: 0] > 1
+            builder.collections[collection.id] = isShared || condition.depth > Self.maxInlinedDepth
+                ? builder.column(condition) : condition
+        }
+        // Nothing else uses the opened one, so it needs no column.
+        let result = builder.condition(opened.rules.root)
+        self = SmartCollectionQuery(
+            arguments: builder.arguments, lists: builder.lists, layers: builder.layers, result: result)
+    }
+
+    private init(
+        arguments: [(any DatabaseValueConvertible)?] = [], lists: [String] = [], layers: [[Column]] = [],
+        result: Condition = Condition(sql: "0")
+    ) {
+        self.arguments = arguments
+        self.lists = lists
+        self.layers = layers
+        self.result = result
+    }
+
+    var layerCount: Int { layers.count }
+
+    var statement: (sql: String, arguments: StatementArguments) {
+        // Each layer passes on only what those after it still read. From the last one back,
+        // because that is where it is known.
+        var passedOn: [[String]] = []
+        var needed = result.columns
+        for layer in layers.reversed() {
+            needed.subtract(layer.map(\.name))
+            // Sorted, because a set has no order of its own, and the same rules should
+            // always give the same SQL.
+            passedOn.insert(["id"] + needed.sorted(), at: 0)
+            for column in layer { needed.formUnion(column.condition.columns) }
+        }
+        var lists = lists
+        // By ID, which is the order of the table and of the keywords' primary key. The
+        // smaller index for shuffling has all these columns too, but is in the order of the
+        // folders, where looking up keywords took several times as long.
+        var source = "media_items AS items NOT INDEXED"
+        for (number, layer) in layers.enumerated() {
+            // `iif` stops at the first rule that decides, as `WHERE` does. For an AND that is
+            // only a value, SQLite 3.54 skips subqueries, but works out all other parts.
+            let columns = passedOn[number].map { "items.\($0)" }
+                + layer.map { "iif(\($0.condition.sql), 1, 0) AS \($0.name)" }
+            // The limit changes nothing about the result. But without it, SQLite would copy
+            // each column's SQL to wherever the column is used.
+            lists.append("""
+                layer\(number) AS (SELECT \(columns.joined(separator: ", ")) FROM \(source) LIMIT -1)
+                """)
+            source = "layer\(number) AS items"
+        }
+        let sql = """
+            \(lists.isEmpty ? "" : "WITH RECURSIVE \(lists.joined(separator: ",\n"))")
+            SELECT items.id FROM \(source) WHERE \(result.sql)
+            """
+        return (sql, StatementArguments(arguments))
+    }
+
+    private static func countUses(_ rule: CollectionRule, in counts: inout [Int64: Int]) {
+        switch rule {
+        case .all(let rules), .any(let rules): for rule in rules { countUses(rule, in: &counts) }
+        case .not(let rule): countUses(rule, in: &counts)
+        case .collection(let id): counts[id, default: 0] += 1
+        case .label, .keyword, .noKeyword, .captured, .kind, .folder: break
+        }
+    }
+
+    /// Adds an argument and returns its name in the SQL.
+    private mutating func argument(_ value: (any DatabaseValueConvertible)?) -> String {
+        arguments.append(value)
+        return "?\(arguments.count)"
+    }
+
+    /// Adds a list of IDs that starts with `ids` and goes on with what `step` finds. Returns
+    /// its name. `UNION` leaves out what is there already, so it always ends.
+    private mutating func list(from ids: [Int64], step: (_ list: String) -> String) -> String {
+        let name = "list\(lists.count)"
+        let selects = ids.map { "SELECT \(argument($0))" } + [step(name)]
+        lists.append("\(name)(id) AS (\(selects.joined(separator: " UNION ")))")
+        return name
+    }
+
+    /// Lets a layer work out `condition` once for each item, and returns the column.
+    private mutating func column(_ condition: Condition) -> Condition {
+        while layers.count <= condition.layer { layers.append([]) }
+        let name = "in\(collections.count)"
+        layers[condition.layer].append(Column(name: name, condition: condition))
+        return Condition(sql: "items.\(name)", layer: condition.layer + 1, columns: [name])
+    }
+
+    /// Joins the conditions of a group, the cheapest first: SQLite stops at the first one
+    /// that decides. So it doesn't matter for the speed in which order the user added the
+    /// rules, and the saved rules keep that order. Every rule is only true or false and
+    /// there are no loops, so the order can't change the result.
+    private mutating func group(_ rules: [CollectionRule], _ separator: String) -> Condition {
+        let parts = rules.map { condition($0) }.enumerated()
+            // Swift doesn't promise to keep equal elements in their order.
+            .sorted { ($0.element.cost, $0.offset) < ($1.element.cost, $1.offset) }
+            .map(\.element)
+        return Condition(
+            sql: "(\(parts.map(\.sql).joined(separator: separator)))",
+            cost: parts.map(\.cost).max() ?? 0, layer: parts.map(\.layer).max() ?? 0,
+            depth: (parts.map(\.depth).max() ?? 0) + parts.count,
+            columns: parts.reduce(into: []) { $0.formUnion($1.columns) })
+    }
+
+    /// Looks for all keywords of the group at once. One search for each of them would take
+    /// as long as all of them together, and people often choose many.
+    private mutating func any(_ rules: [CollectionRule]) -> Condition {
+        var nested: [Int64] = [], single: [Int64] = [], others: [CollectionRule] = []
+        for rule in rules {
+            switch rule {
+            case .keyword(let id, includesNested: true): nested.append(id)
+            case .keyword(let id, includesNested: false): single.append(id)
+            default: others.append(rule)
+            }
+        }
+        guard nested.count + single.count > 1 else { return group(rules, " OR ") }
+        let found = keywords(nested: nested, single: single)
+        guard !others.isEmpty else { return found }
+        let rest = group(others, " OR ")
+        let parts = rest.cost <= found.cost ? [rest, found] : [found, rest]
+        return Condition(
+            sql: "(\(parts[0].sql) OR \(parts[1].sql))", cost: parts[1].cost, layer: rest.layer, depth: rest.depth + 1,
+            columns: rest.columns)
+    }
+
+    /// Items with any of these keywords: `nested` with those inside them, `single` without.
+    private mutating func keywords(nested: [Int64], single: [Int64]) -> Condition {
+        if nested.isEmpty, single.count == 1 {
+            return Condition(sql: """
+                (items.id IN (SELECT item_id FROM media_item_keywords WHERE keyword_id = \(argument(single[0]))))
+                """, cost: 2)
+        }
+        // The single ones come into a list of their own, where nothing nested is added to them.
+        var all = nested.isEmpty ? "" : list(from: nested) { list in
+            "SELECT keywords.id FROM \(list) CROSS JOIN keywords ON keywords.parent_id = \(list).id"
+        }
+        if !single.isEmpty {
+            let selects = (all.isEmpty ? [] : ["SELECT id FROM \(all)"]) + single.map { "SELECT \(argument($0))" }
+            all = "list\(lists.count)"
+            lists.append("\(all)(id) AS (\(selects.joined(separator: " UNION ")))")
+        }
+        // `GROUP BY` sorts the items, and SQLite builds a sorted list much faster.
+        return Condition(sql: """
+            (items.id IN (
+                SELECT links.item_id
+                FROM \(all) CROSS JOIN media_item_keywords AS links ON links.keyword_id = \(all).id
+                GROUP BY links.item_id
+            ))
+            """, cost: 2)
+    }
+
+    /// The costs: 0 compares a column of the item, 1 looks into a list that is mostly
+    /// short, 2 into one with maybe millions of items, and 3 into the keywords' table for
+    /// every item. A group costs as much as its dearest rule.
+    private mutating func condition(_ rule: CollectionRule) -> Condition {
+        switch rule {
+        case .all(let rules): return group(rules, " AND ")
+        case .any(let rules): return any(rules)
+        case .not(let rule):
+            let inner = condition(rule)
+            return Condition(
+                sql: "NOT \(inner.sql)", cost: inner.cost, layer: inner.layer, depth: inner.depth + 1,
+                columns: inner.columns)
+        case .label(let label):
+            // `IS` also compares with NULL, which stands for no label.
+            return Condition(sql: "(items.color_label IS \(argument(label?.rawValue)))", columns: ["color_label"])
+        case .kind(let kind):
+            return Condition(sql: "(items.kind = \(argument(kind.rawValue)))", columns: ["kind"])
+        case .captured(let range):
+            // Without the first test, an item without a date would give NULL.
+            var parts = ["items.capture_date IS NOT NULL"]
+            if let from = range.from { parts.append("items.capture_date >= \(argument(from))") }
+            if let before = range.before { parts.append("items.capture_date < \(argument(before))") }
+            return Condition(sql: "(\(parts.joined(separator: " AND ")))", depth: 3, columns: ["capture_date"])
+        case .folder(let id, includesSubfolders: false):
+            return Condition(sql: "(items.folder_id = \(argument(id)))", columns: ["folder_id"])
+        case .folder(let id, includesSubfolders: true):
+            let folders = list(from: [id]) { list in
+                "SELECT folders.id FROM \(list) CROSS JOIN folders ON folders.parent_id = \(list).id"
+            }
+            return Condition(sql: "(items.folder_id IN (SELECT id FROM \(folders)))", cost: 1, columns: ["folder_id"])
+        case .keyword(let id, let includesNested):
+            return includesNested ? keywords(nested: [id], single: []) : keywords(nested: [], single: [id])
+        case .noKeyword:
+            return Condition(sql: """
+                (NOT EXISTS (SELECT 1 FROM media_item_keywords AS links WHERE links.item_id = items.id))
+                """, cost: 3)
+        case .collection(let id):
+            // "Not in" a missing one would find everything, so ending the app is better.
+            guard let used = collections[id] else {
+                preconditionFailure("Each collection comes after those that it uses")
+            }
+            return used
+        }
+    }
 }

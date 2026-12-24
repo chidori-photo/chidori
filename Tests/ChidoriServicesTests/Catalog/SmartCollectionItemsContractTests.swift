@@ -158,6 +158,58 @@ func aSmartCollectionThatIsGoneHasNoItems(kind: CatalogKind) async throws {
     }
 }
 
+// MARK: - Limits
+
+/// The most that is allowed finds its photos, and one more is refused.
+private func expectLimit(_ library: Library, _ most: SmartCollection, _ tooMany: SmartCollection) async throws {
+    #expect(try await library.items(most) == "cr")
+    await #expect(throws: CatalogError.smartCollectionTooLarge(tooMany.reference)) {
+        _ = try await library.items(tooMany)
+    }
+}
+
+@Test(arguments: CatalogKind.allCases)
+func aSmartCollectionNeedsOnlySoManyCollections(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    var most = try library.create(.label(.red))
+    // Each is used only once, so the limit of layers doesn't count here.
+    for _ in 2...CatalogDatabase.maxNeededCollections { most = try library.create(.collection(most.id)) }
+    try await expectLimit(library, most, library.create(.collection(most.id), "Too many"))
+}
+
+@Test(arguments: CatalogKind.allCases)
+func aSmartCollectionNeedsOnlySoManyRules(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    /// A group with this many rules. The group itself is one of them.
+    func used(_ ruleCount: Int) throws -> CollectionRule {
+        .collection(try library.create(.any(Array(repeating: .label(.red), count: ruleCount - 1))).id)
+    }
+    let count = CatalogDatabase.maxNeededRules / RuleTree.maxRuleCount
+    // The last one leaves room for the rules that name them all, and the group of those.
+    let all = try (1..<count).map { _ in try used(RuleTree.maxRuleCount) } + [used(RuleTree.maxRuleCount - count - 1)]
+    let most = try library.create(.any(all))
+    #expect(most.rules.ruleCount == count + 1)
+    try await expectLimit(library, most, library.create(.any(all + [.label(.red)]), "Too many"))
+}
+
+@Test(arguments: CatalogKind.allCases)
+func aSmartCollectionNeedsOnlySoManySharedCollectionsInARow(kind: CatalogKind) async throws {
+    let library = try Library(kind)
+    func usingTwice(_ used: SmartCollection, _ name: String = "Some") throws -> SmartCollection {
+        try library.create(
+            .any([.all([.collection(used.id), .kind(.photo)]), .all([.collection(used.id), .noKeyword])]), name)
+    }
+    var most = try library.create(.label(.red))
+    for _ in 1...CatalogDatabase.maxLayers { most = try usingTwice(most) }
+    try await expectLimit(library, most, usingTwice(most, "Too many"))
+
+    // Beside each other, there can be more of them.
+    let beside = try (0...CatalogDatabase.maxLayers).map { _ in
+        CollectionRule.collection(try library.create(.label(.red)).id)
+    }
+    #expect(try await library.items(library.create(.any(beside + beside))) == "cr")
+}
+
 // MARK: - Random rules
 
 /// The same random library in the fake and in the real catalog. The fake asks every rule

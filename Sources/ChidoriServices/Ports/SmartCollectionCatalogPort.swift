@@ -24,6 +24,6 @@ public protocol SmartCollectionCatalog: Sendable {
     /// - Throws: Whatever `smartCollection(id:)` throws, also for the collections that it
     ///   uses. `CatalogError.deletedTargets` names the one whose rules name something that
     ///   is gone, because no answer would be right: "not Rome" would find everything.
-    ///   `smartCollectionTooLarge` for more than SQLite can do in one query.
+    ///   `smartCollectionTooLarge` for more than SQLite can do in one query, or in a short time.
     func itemIDs(inSmartCollection id: Int64) async throws -> [Int64]
 }

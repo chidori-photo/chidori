@@ -113,3 +113,10 @@ Feature: Smart collections
       Given many smart collections that use each other in several ways, without a loop
       When I open the last one
       Then each of them is worked out only once
+
+    @persistence
+    Scenario: Too many smart collections in a row
+      Given 12 smart collections, each using the one before twice
+      When I open the last one
+      Then I read that it uses too many others, and don't wait for minutes
+      And all of them stay saved

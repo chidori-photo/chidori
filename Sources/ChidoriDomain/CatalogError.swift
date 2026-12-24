@@ -75,7 +75,8 @@ public enum CatalogError: Error, Equatable, Sendable {
     case unreadableSmartCollection(CollectionReference)
     /// The rules of this smart collection name keywords or folders that were deleted since.
     case deletedTargets([RuleTarget], of: CollectionReference)
-    /// This smart collection uses too many others, or all their rules together are too many.
+    /// This smart collection uses too many others, too many shared ones use each other, or
+    /// all their rules together are too many.
     case smartCollectionTooLarge(CollectionReference)
     /// A thumbnail render spec has an invalid version, pixel size or quality.
     case invalidThumbnailSpec
