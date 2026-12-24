@@ -168,6 +168,7 @@ Feature: Undoing and redoing labels and keywords
     Then the Edit menu says that Undo is about photos
     When I undo
     Then the folder keeps its label
+    And the Edit menu still says that Redo is about photos
 
   @ui
   Scenario: The window shows the result at once
@@ -204,6 +205,7 @@ Feature: Undoing and redoing labels and keywords
     Given a change to many photos that isn't done yet
     When I press ⌘Z
     Then that change is undone once it is done
+    But if it fails, nothing is undone, and a message says so
     When I label a photo while an undo is running
     Then it gets the label after that, even if I selected another one meanwhile
 

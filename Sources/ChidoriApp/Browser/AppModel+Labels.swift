@@ -99,7 +99,10 @@ extension AppModel {
         isUpdatingLabel = true
         defer { isUpdatingLabel = false }
         guard let contents = folderContents else {
-            await afterEarlierChanges { await $0.refuseLabel(of: selected.count, using: environment) }.value
+            await afterEarlierChanges {
+                $0.failedChangeCount += 1
+                await $0.refuseLabel(of: selected.count, using: environment)
+            }.value
             return
         }
         // A label is for the photos that the window shows, so their details go to the

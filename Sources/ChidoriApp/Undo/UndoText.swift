@@ -60,6 +60,11 @@ enum UndoText {
         "Couldn't \(verb(direction)) \(action.map { "“\(name($0))”" } ?? "the last change"). Try again."
     }
 
+    /// When the change before it failed.
+    static func nothingDone(_ direction: UndoDirection) -> String {
+        "Nothing was \(direction == .undo ? "undone" : "redone"), because the change before failed."
+    }
+
     private static func verb(_ direction: UndoDirection) -> String {
         direction == .undo ? "undo" : "redo"
     }

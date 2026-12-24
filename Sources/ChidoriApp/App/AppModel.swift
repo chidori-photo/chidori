@@ -149,6 +149,8 @@ public final class AppModel {
     var undoState = UndoHistory.State()
     /// How many changes to the labels and keywords of photos run or wait.
     var runningChangeCount = 0
+    /// How many of them failed or were refused since chidori was opened.
+    @ObservationIgnored var failedChangeCount = 0
     /// The last of them. The next one waits for it.
     @ObservationIgnored var newestChange: Task<Void, Never>?
     /// Whether a folder got its label after the change that Undo would take back.

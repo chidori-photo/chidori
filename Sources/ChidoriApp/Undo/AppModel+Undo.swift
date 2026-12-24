@@ -27,15 +27,26 @@ extension AppModel {
     ///
     /// `isolated` runs the closure in the actor: away from the main thread, and nothing
     /// else changes the photos meanwhile.
+    ///
+    /// - Parameter isNew: False for undo and redo.
     func changePhotos<Result: Sendable>(
         using environment: AppEnvironment,
+        isNew: Bool = true,
         _ change: @Sendable (isolated UndoableChanges) throws -> Result
     ) async throws -> Result {
-        let result = try await change(environment.undoableChanges)
-        undoState = await environment.undoableChanges.state
-        labeledFolderLast = false
+        // Before the change, or it would stand beside the message that this one failed.
         undoReport = nil
-        return result
+        do {
+            let result = try await change(environment.undoableChanges)
+            undoState = await environment.undoableChanges.state
+            if isNew {
+                labeledFolderLast = false
+            }
+            return result
+        } catch {
+            failedChangeCount += 1
+            throw error
+        }
     }
 
     var undoMenu: UndoMenu {
@@ -50,9 +61,19 @@ extension AppModel {
     }
 
     /// Undoes the newest change to photos, or does the one again that was undone last.
+    ///
+    /// While a change is running, the user means that one. If it fails, there is nothing
+    /// to undo of it, and an older change that the user didn't mean stays.
     @discardableResult
     func takeBack(_ direction: UndoDirection) -> Task<Void, Never> {
-        afterEarlierChanges { await $0.takeBackNow(direction) }
+        let failures = failedChangeCount
+        return afterEarlierChanges {
+            if $0.failedChangeCount == failures {
+                await $0.takeBackNow(direction)
+            } else {
+                $0.report(UndoReport(text: UndoText.nothingDone(direction), isShown: true, isProblem: true))
+            }
+        }
     }
 
     private func takeBackNow(_ direction: UndoDirection) async {
@@ -60,7 +81,7 @@ extension AppModel {
             return
         }
         do {
-            let result = try await changePhotos(using: environment) { changes in
+            let result = try await changePhotos(using: environment, isNew: false) { changes in
                 switch direction {
                 case .undo: try changes.undo()
                 case .redo: try changes.redo()

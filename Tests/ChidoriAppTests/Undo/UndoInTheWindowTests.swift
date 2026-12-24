@@ -34,8 +34,8 @@ private extension ShuffledBrowser {
         ids.map { model.folderContents?.loadedItems[$0]?.colorLabel }
     }
 
-    /// Makes every later change of a label fail, or work again.
-    func setLabelsFail(_ fail: Bool) throws {
+    /// Makes every later change of a label fail, or only that of one photo, or work again.
+    func setLabelsFail(_ fail: Bool, of itemID: Int64? = nil) throws {
         var database: OpaquePointer?
         let path = directory.appendingPathComponent("Chidori/catalog.sqlite").path
         try #require(sqlite3_open(path, &database) == SQLITE_OK)
@@ -43,7 +43,7 @@ private extension ShuffledBrowser {
         // A fingerprint may be written at the same time.
         sqlite3_busy_timeout(database, 60_000)
         try #require(sqlite3_exec(database, fail
-            ? "CREATE TRIGGER test_failure BEFORE UPDATE OF color_label ON media_items BEGIN SELECT RAISE(ABORT, 'test'); END"
+            ? "CREATE TRIGGER test_failure BEFORE UPDATE OF color_label ON media_items WHEN \(itemID.map { "OLD.id = \($0)" } ?? "1") BEGIN SELECT RAISE(ABORT, 'test'); END"
             : "DROP TRIGGER test_failure", nil, nil, nil) == SQLITE_OK)
     }
 }
@@ -97,7 +97,50 @@ func theMenuNamesEachChange(action: UndoHistory.Action, name: String) {
     await model.takeBack(.undo).value
     #expect(try browser.savedLabels([browser.shown[0]]) == [nil])
     #expect(model.folderList.known([browser.other.id]).map(\.colorLabel) == [.red])
-    #expect(model.undoMenu.redo == "Set Red Label")
+    #expect(model.undoMenu.redo == "Set Red Label on Photos", "the folder's label is still newer")
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.undoMenu.undo == "Set Blue Label")
+}
+
+/// I press ⌘Z for the blue label, which is still being written and then fails.
+@MainActor
+@Test func undoingAChangeThatFailsLeavesTheOneBefore() async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    let ids = Array(browser.shown.prefix(2))
+    model.selectItem(ids[0])
+    await model.setSelectedItemLabel(.red)
+    try browser.setLabelsFail(true, of: ids[1])
+    model.selectItem(ids[1])
+    let labeling = Task.immediate { await model.setSelectedItemLabel(.blue) }
+    let undos = [model.takeBack(.undo), model.takeBack(.undo)]
+    await labeling.value
+    for undo in undos { await undo.value }
+    #expect(try browser.savedLabels(ids) == [.red, nil])
+    #expect(model.labelError == .failed)
+    #expect(model.undoReport?.text == "Nothing was undone, because the change before failed.")
+    #expect(model.undoReport?.isShown == true)
+    // From now on it is about the red label again.
+    await model.takeBack(.undo).value
+    #expect(try browser.savedLabels(ids) == [nil, nil])
+}
+
+/// A new change takes the message away, whether it works or not.
+@MainActor
+@Test(arguments: [false, true])
+func theNextChangeEndsTheMessageAboutAnUndo(fails: Bool) async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    model.selectItem(browser.shown[0])
+    await model.setSelectedItemLabel(.red)
+    await model.takeBack(.undo).value
+    #expect(model.undoReport != nil)
+    if fails { try browser.setLabelsFail(true) }
+    await model.setSelectedItemLabel(.blue)
+    #expect(model.undoReport == nil)
+    #expect(model.labelError == (fails ? .failed : nil))
 }
 
 @MainActor
