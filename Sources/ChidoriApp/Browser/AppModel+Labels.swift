@@ -137,13 +137,14 @@ extension AppModel {
             // what is shown here.
             showReadItems(updated.filter { isLoadedOrLoading($0.id) })
             labelError = nil
-            say(ColorLabelText.changed(label, KeywordText.photos(count)))
             if label != nil {
                 // Only with a fingerprint does a label follow a photo that moves. A
                 // task of its own, so that the next label doesn't wait for the indexer.
                 Task { await environment.indexer.readFingerprints(ofItems: updated.map(\.id)) }
             }
             await filterAfterChange(.labels)
+            // Only now, so that it is said together with what the filter selects.
+            say(ColorLabelText.changed(label, KeywordText.photos(count)))
         } catch let error as CatalogError {
             switch error {
             case .mediaItemMoved, .mediaItemNotFound:

@@ -53,7 +53,11 @@ extension WindowTests {
         defer { announcements.stop() }
         _ = await announcements.said(in: app)
 
+        // Finding the photos can take longer than an announcement waits for others.
+        var saidBefore: SpokenText?
+        model.filtering.whilePlacing = { saidBefore = model.spokenText }
         await model.chooseSelectedItemLabel(.green)
+        #expect(saidBefore == nil)
         await waitUntil { model.selectedItem?.displayName == "clip.mkv" }
         let next = isLoupe ? try #require(model.selectedItem.map(LoupeText.description)) : "clip.mkv selected"
         #expect(await announcements.said(in: app) == ["Green label set for 1 photo or video. \(next)."])

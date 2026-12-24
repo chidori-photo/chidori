@@ -210,12 +210,19 @@ extension AppModel {
     /// Labels all folders of a menu. Stops at the first one that fails, so that its
     /// message stays.
     func setFolderLabel(_ label: ChidoriDomain.Label?, for menu: FolderLabelMenu) async {
+        var labeled = 0
         for id in menu.folderIDs {
             guard await setFolderLabel(label, for: id) else {
-                return
+                break
             }
+            labeled += 1
         }
-        say(ColorLabelText.changed(label, "\(menu.folderIDs.count) \(menu.folderIDs.count == 1 ? "folder" : "folders")"))
+        let all = LibrarySummaryText.foldersText(menu.folderIDs.count)
+        if labeled == menu.folderIDs.count {
+            say(ColorLabelText.changed(label, all))
+        } else if labeled > 0 {
+            say(ColorLabelText.changed(label, "\(labeled.formatted()) of \(all)"))
+        }
     }
 }
 
