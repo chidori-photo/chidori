@@ -13,7 +13,7 @@ case "$title" in
     ;;
 esac
 
-if ! printf '%s\n' "$title" | grep -Eq "$pattern"; then
+if ! grep -Eq "$pattern" <<< "$title"; then
   printf '%s\n' \
     'Pull request title must be a Conventional Commit, for example:' \
     '  feat: add Add root folder use case' \

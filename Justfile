@@ -42,6 +42,11 @@ lint-workflows:
     actionlint
     zizmor --no-progress .github/workflows
 
+# Notes are left out: most of them flag what these scripts do on purpose.
+# Look for mistakes in the shell scripts with ShellCheck.
+lint-scripts:
+    shellcheck --severity=warning scripts/*.sh scripts/tests/*.sh
+
 # Test the scripts in scripts/.
 test-scripts:
     @bash scripts/tests/red-first.test.sh
