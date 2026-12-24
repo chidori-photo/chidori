@@ -174,6 +174,73 @@ Feature: Loupe view
       Then I see its still image
       And a button opens it in the external player
 
+  Rule: Zooming shows which part of the photo I go to
+
+    @ui
+    Scenario: The photo grows and shrinks
+      Given a photo is shown as large as the view
+      When I press Space or Z, or click the photo
+      Then it grows to 100% within 180 ms, fast at first and slower toward the end
+      And it ends on whole pixels, where it would be without the motion
+      When I do it again
+      Then it shrinks to the whole photo in the same way
+
+    @ui
+    Scenario: The spot I click stays under the pointer
+      Given a photo is shown as large as the view
+      When I click a spot in it
+      Then the spot stays under the pointer while the photo grows
+      But near the photo's edge it goes straight to where the edge lets it be
+      When I use a key instead
+      Then the middle of the photo stays in the middle
+
+    @ui
+    Scenario Outline: I don't have to wait for it
+      Given the photo is still growing
+      When I <action>
+      Then it is at 100% at once
+      And <result>
+
+      Examples:
+        | action                       | result                                |
+        | press the right arrow key    | I see the next photo                  |
+        | click                        | it shrinks from there                 |
+        | drag                         | it follows the pointer                |
+        | scroll                       | it scrolls                            |
+        | resize the window            | it has its place in the new size      |
+
+    @ui
+    Scenario: Another photo is there at once
+      Given the photo is still growing
+      When I go to another photo in any way
+      Then that one is at 100% without any motion
+
+    @ui
+    Scenario: Only my own zooming moves the photo
+      Given I look at photos at 100%
+      When I go to a photo that can't be loaded and is therefore shown whole
+      Then it is there without any motion
+      And also when I choose Try Again and see it at 100%
+
+    @ui
+    Scenario: The sharp photo arrives while it grows
+      Given the NAS takes a while
+      When I zoom to 100% and the sharp photo arrives before the end
+      Then I see it sharp at once, and it grows on without a jump
+      And it was loaded as often and as soon as without the motion
+
+    @ui
+    Scenario: Everything else is there at once
+      When I zoom
+      Then the pointer, the button and VoiceOver say how the photo is shown before it has stopped growing
+
+    @ui
+    Scenario: Reduce Motion
+      Given Reduce Motion is on in the system settings
+      When I zoom
+      Then the photo is at 100% at once
+      And when I turn Reduce Motion on while it grows, it stops growing and is at 100%
+
   Rule: The large photo has the context menu of the grid
 
     @ui
