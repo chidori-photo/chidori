@@ -70,6 +70,29 @@ private struct CacheFixture {
         }
         return shown
     }
+
+    /// Runs `action` once the cleanup that lowering the limit started is in the middle of
+    /// its first batch, and returns the result as the only element.
+    ///
+    /// The first batch of all is removed by `updateBudget` itself.
+    func duringCleanup<Result: Sendable>(
+        _ action: @escaping @Sendable (isolated ThumbnailService) async -> Result
+    ) -> AsyncStream<Result> {
+        let (results, report) = AsyncStream<Result>.makeStream()
+        store.onRemoval { [service] removals in
+            guard removals == batchSize + 1 else { return }
+            // This runs on the service actor. A task created there with the actor's
+            // isolation joins its queue at once, so the action, which runs there too, is
+            // certainly waiting before this batch ends.
+            service.assumeIsolated { service in
+                _ = Task(priority: .userInitiated) {
+                    report.yield(await action(service))
+                    report.finish()
+                }
+            }
+        }
+        return results
+    }
 }
 
 extension ThumbnailService {
@@ -119,20 +142,9 @@ extension ThumbnailService {
     let newest = try #require(fixture.cached.last)
     let service = fixture.service
     let store = fixture.store
-    let (shown, report) = AsyncStream<(cacheHit: Bool, removals: Int)>.makeStream()
-    store.onRemoval { removals in
-        // The first removal of the first background batch.
-        guard removals == batchSize + 1 else { return }
-        // This runs on the service actor. A task created there with the actor's
-        // isolation joins its queue at once, so the request is certainly
-        // waiting before this batch ends.
-        service.assumeIsolated { service in
-            _ = Task(priority: .userInitiated) {
-                let result = try? await service.requestThumbnail(for: newest)
-                report.yield((result?.cacheHit == true, store.removals))
-                report.finish()
-            }
-        }
+    let shown = fixture.duringCleanup { service in
+        let result = try? await service.requestThumbnail(for: newest)
+        return (cacheHit: result?.cacheHit == true, removals: store.removals)
     }
 
     try await service.updateBudget(lower)
@@ -230,19 +242,19 @@ func newThumbnailLeavesRemovalsToTheRunningCleanup(limitChanges: Int) async thro
     let fixture = try CacheFixture(cached: count, budget: original)
     let lower = try budget(high: 100 * thumbnailBytes, low: 80 * thumbnailBytes)
 
-    let gate = fixture.store.holdNextRemoval()
-    let update = Task { try await fixture.service.updateBudget(lower) }
-    try await waitUntil { fixture.store.isHoldingRemoval }
-    let raise = Task {
-        gate.signal()
-        try await fixture.service.updateBudget(original)
-        return fixture.store.removals
+    let store = fixture.store
+    // Without an `await` in here, nothing is removed between the two lines.
+    let raised = fixture.duringCleanup { service in
+        // If this fails, the limit is wrong below.
+        try? service.updateBudget(original)
+        return store.removals
     }
-    let removedWhenRaised = try await raise.value
-    try await update.value
-    #expect(removedWhenRaised < count - 80)
+    try await fixture.service.updateBudget(lower)
+    let removedWhenRaised = try #require(await raised.first { _ in true })
+    // Only the batch that was already running came first.
+    #expect(removedWhenRaised == 2 * batchSize)
     #expect(await fixture.shownThumbnails([try fixture.newItem(0)]) == 1)
-    #expect(fixture.store.removals == removedWhenRaised)
+    #expect(store.removals == removedWhenRaised)
     #expect(await fixture.service.currentBudget == original)
 }
 

@@ -15,20 +15,7 @@ extension CatalogDatabase {
             return
         }
         do {
-            try dbQueue.write { db in
-                for id in ids {
-                    guard try Bool.fetchOne(
-                        db,
-                        sql: "SELECT EXISTS(SELECT 1 FROM media_items WHERE id = ?)",
-                        arguments: [id]
-                    ) ?? false else {
-                        throw CatalogError.mediaItemNotFound(id)
-                    }
-                }
-                for id in ids {
-                    try Self.markMediaItemMissing(db, id: id)
-                }
-            }
+            try dbQueue.write { try Self.markMediaItemsMissing($0, ids: ids) }
         } catch let error as CatalogError {
             throw error
         } catch {
@@ -72,18 +59,7 @@ extension CatalogDatabase {
     ) throws -> [MediaItem] {
         do {
             return try dbQueue.write { db in
-                for id in markingMissingIDs {
-                    guard try Bool.fetchOne(
-                        db,
-                        sql: "SELECT EXISTS(SELECT 1 FROM media_items WHERE id = ?)",
-                        arguments: [id]
-                    ) ?? false else {
-                        throw CatalogError.mediaItemNotFound(id)
-                    }
-                }
-                for id in markingMissingIDs {
-                    try Self.markMediaItemMissing(db, id: id)
-                }
+                try Self.markMediaItemsMissing(db, ids: markingMissingIDs)
                 var results: [MediaItem] = []
                 results.reserveCapacity(adoptions.count)
                 for adoption in adoptions {
@@ -264,12 +240,22 @@ extension CatalogDatabase {
         }
     }
 
-    /// Marks one item missing. It keeps everything it says about its file.
-    static func markMediaItemMissing(_ db: Database, id: Int64) throws {
-        try db.execute(
-            sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE id = ?",
-            arguments: [id]
+    /// Marks items missing. They keep everything they say about their files.
+    ///
+    /// Throws `CatalogError.mediaItemNotFound` for an unknown ID, which has to roll back
+    /// the transaction of the caller.
+    static func markMediaItemsMissing(_ db: Database, ids: [Int64]) throws {
+        // SQLite reads the SQL only once for all of them.
+        let update = try db.makeStatement(
+            sql: "UPDATE media_items SET is_missing = 1, other_name = NULL WHERE id = ?"
         )
+        for id in ids {
+            try update.execute(arguments: [id])
+            // Counts the row also if the item was already missing.
+            guard db.changesCount == 1 else {
+                throw CatalogError.mediaItemNotFound(id)
+            }
+        }
     }
 
     /// The same for all items in a folder that are still present.

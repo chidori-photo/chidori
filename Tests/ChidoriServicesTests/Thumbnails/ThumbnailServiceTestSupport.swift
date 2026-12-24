@@ -77,7 +77,6 @@ final class TestGenerator: ThumbnailGenerator, @unchecked Sendable {
     private var recordedCalls: [String] = []
     private var activeCount = 0
     private var highestActive = 0
-    private var startWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
 
     init(
         operation: @escaping Operation = { _, _ in jpeg(tag: 1) }
@@ -85,13 +84,12 @@ final class TestGenerator: ThumbnailGenerator, @unchecked Sendable {
         self.operation = operation
     }
 
-    private func beginCall(path: String) -> [CheckedContinuation<Void, Never>] {
+    private func beginCall(path: String) {
         lock.lock()
         defer { lock.unlock() }
         recordedCalls.append(path)
         activeCount += 1
         highestActive = max(highestActive, activeCount)
-        return startWaiters.removeValue(forKey: path) ?? []
     }
 
     private func endCall() {
@@ -106,10 +104,7 @@ final class TestGenerator: ThumbnailGenerator, @unchecked Sendable {
         spec: ThumbnailSpec,
         cancellation: ReadCancellation
     ) throws -> Data {
-        let waiters = beginCall(path: path)
-        for waiter in waiters {
-            waiter.resume()
-        }
+        beginCall(path: path)
         defer { endCall() }
         return try operation(path, cancellation)
     }
@@ -178,8 +173,6 @@ final class TestFileStore: ThumbnailFileStore, @unchecked Sendable {
     private var files: [String: Data] = [:]
     private var undeletableKeys: Set<ThumbnailKey> = []
     private var removedCount = 0
-    private var firstRemovalGate: DispatchSemaphore?
-    private var isHoldingFirstRemoval = false
     private var removalObserver: (@Sendable (Int) -> Void)?
 
     func readThumbnail(for key: ThumbnailKey) throws -> Data? {
@@ -203,13 +196,6 @@ final class TestFileStore: ThumbnailFileStore, @unchecked Sendable {
     }
 
     func removeThumbnail(for key: ThumbnailKey) throws {
-        lock.lock()
-        let gate = firstRemovalGate
-        firstRemovalGate = nil
-        isHoldingFirstRemoval = gate != nil
-        lock.unlock()
-        gate?.wait()
-
         let observe = try {
             lock.lock()
             defer { lock.unlock() }
@@ -235,22 +221,6 @@ final class TestFileStore: ThumbnailFileStore, @unchecked Sendable {
         lock.lock()
         undeletableKeys.insert(key)
         lock.unlock()
-    }
-
-    /// Blocks the next removal until the returned semaphore is signaled, so a
-    /// test can act while a cleanup is known to be running.
-    func holdNextRemoval() -> DispatchSemaphore {
-        let gate = DispatchSemaphore(value: 0)
-        lock.lock()
-        firstRemovalGate = gate
-        lock.unlock()
-        return gate
-    }
-
-    var isHoldingRemoval: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return isHoldingFirstRemoval
     }
 
     var removals: Int {
