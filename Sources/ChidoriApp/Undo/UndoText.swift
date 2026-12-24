@@ -35,6 +35,10 @@ enum UndoText {
             count == 1 ? "Add Keyword" : "Add Keywords"
         case .removeKeyword:
             "Remove Keyword"
+        case .renameKeyword:
+            "Rename Keyword"
+        case .deleteKeyword:
+            "Delete Keyword"
         }
     }
 

@@ -21,37 +21,63 @@ extension FakeCatalog {
             }
             return UndoneChange(change: .colorLabels(ColorLabelChange(photos: restored, matchCount: matches.count)),
                                 leftOutCount: change.photos.count - photos.count + foreign)
+        case .rename(let rename):
+            guard let keyword = storedKeywords[rename.keywordID] else {
+                return UndoneChange(change: .rename(KeywordRename(
+                    keywordID: rename.keywordID, before: rename.before, after: rename.before)), leftOutCount: 0)
+            }
+            let isTaken: Bool
+            do {
+                _ = try renameKeyword(keyword.id, to: rename.before)
+                isTaken = false
+            } catch CatalogError.keywordNameTaken {
+                isTaken = true
+            }
+            return UndoneChange(
+                change: .rename(KeywordRename(
+                    keywordID: keyword.id, before: keyword.name, after: isTaken ? keyword.name : rename.before)),
+                leftOutCount: 0, takenName: isTaken ? rename.before : nil
+            )
         case .keywords(let change):
             let photos = change.photos.filter(hasSameFile)
-            for keyword in change.deletedKeywords { storedKeywords[keyword.id] = keyword }
+            let back = try change.deletedKeywords.map { deleted in
+                let parentID = deleted.parentID.flatMap { storedKeywords[$0]?.id }
+                let name = try deleted.name.firstFree { keywordID(named: $0, inside: parentID) != nil }
+                let keyword = Keyword(id: deleted.id, parentID: parentID, name: name)
+                storedKeywords[keyword.id] = keyword
+                return keyword
+            }
             let restored = try photos.compactMap { photo -> KeywordChange.Photo? in
                 guard let item = storedMediaItems[photo.itemID] else { return nil }
                 var keywords = itemKeywords[item.id] ?? []
-                let own = photo.keywordIDs.filter {
-                    change.kind == .removed || !matches.broughtKeyword($0, toItem: item.id, after: change.matchCount)
+                let own = photo.keywordIDs.filter { id in
+                    change.kind == .removed ? storedKeywords[id] != nil
+                        : !matches.broughtKeyword(id, toItem: item.id, after: change.matchCount)
                 }
                 if own.count < photo.keywordIDs.count { foreign += 1 }
                 let changed = own.filter { id in
                     change.kind == .added ? keywords.remove(id) != nil : keywords.insert(id).inserted
                 }
                 guard !changed.isEmpty else { return nil }
-                itemKeywords[item.id] = keywords.isEmpty ? nil : keywords
-                storedMediaItems[item.id] = try item.copy(path: item.path, hasKeywords: !keywords.isEmpty)
+                try setKeywords(keywords, of: item)
                 return .init(itemID: item.id, fileSize: item.fileSize, modifiedAt: item.modifiedAt, keywordIDs: changed)
             }
             var deleted: [Keyword] = []
             for keyword in change.newKeywords.reversed()
             where !itemKeywords.values.contains(where: { $0.contains(keyword.id) })
                 && !storedKeywords.values.contains(where: { $0.parentID == keyword.id }) {
-                storedKeywords[keyword.id] = nil
-                deleted.insert(keyword, at: 0)
+                guard let now = storedKeywords.removeValue(forKey: keyword.id) else { continue }
+                deleted.insert(now, at: 0)
             }
             return UndoneChange(
                 change: .keywords(KeywordChange(
                     change.kind == .added ? .removed : .added, photos: restored,
-                    newKeywords: change.deletedKeywords, deletedKeywords: deleted, matchCount: matches.count
+                    newKeywords: back, deletedKeywords: deleted, matchCount: matches.count
                 )),
-                leftOutCount: change.photos.count - photos.count + foreign
+                leftOutCount: change.photos.count - photos.count + foreign,
+                newNames: zip(change.deletedKeywords, back).filter { $0.name != $1.name }.map {
+                    KeywordRename(keywordID: $0.id, before: $0.name, after: $1.name)
+                }
             )
         }
     }

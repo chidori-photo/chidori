@@ -118,7 +118,7 @@ extension AppModel {
         _ change: AnnotationChange, of itemIDs: [Int64], using environment: AppEnvironment
     ) async {
         switch change {
-        case .keywords:
+        case .keywords, .rename:
             // The panel reads them again.
             keywordRetries += 1
         case .colorLabels(let labels):

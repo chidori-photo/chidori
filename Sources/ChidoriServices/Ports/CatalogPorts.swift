@@ -421,6 +421,13 @@ public protocol CatalogWriter: Sendable {
     func addKeywords(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange
     /// Takes a keyword away from media items, compared in the same way.
     func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange
+    /// Gives a keyword another name. If another keyword under the same parent has that
+    /// name, nothing changes, and this throws `CatalogError.keywordNameTaken`. Another
+    /// spelling of the keyword's own name is fine.
+    func renameKeyword(_ keywordID: Int64, to name: KeywordName) throws -> KeywordRename
+    /// Deletes a keyword, all that are nested in it, and all their links, in one
+    /// transaction. Returns every photo that had any of them, also missing ones.
+    func deleteKeyword(_ keywordID: Int64) throws -> KeywordChange
     /// Gives photos back what they had before a change, in one transaction.
     ///
     /// A photo whose item is gone, or has a file with another size or modification time
@@ -429,6 +436,14 @@ public protocol CatalogWriter: Sendable {
     /// brought it along since (`MatchHistory`). Its other keywords are still taken away.
     /// Keywords that were created for the change are deleted again, unless a photo or
     /// another keyword still uses them, and deleted ones come back with their old IDs.
+    ///
+    /// If another keyword in the same place has the name of a deleted one by now, that one
+    /// comes back with a number, such as "Rome 2" (`newNames`). If another one has the old
+    /// name of a renamed keyword, nothing changes (`takenName`).
+    ///
+    /// Only `CatalogError.storageFailure` and `invalidStoredData` are thrown. What can't be
+    /// done because of what is in the catalog by now is left out, such as giving back a
+    /// keyword that is gone. Otherwise the step would stay in the way of all before it.
     ///
     /// The change that it returns has only what it really did. Undoing that one is redo.
     func undo(_ change: AnnotationChange) throws -> UndoneChange

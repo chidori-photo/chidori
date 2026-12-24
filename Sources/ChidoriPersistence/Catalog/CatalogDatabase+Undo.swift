@@ -10,6 +10,7 @@ extension CatalogDatabase {
                 switch change {
                 case .colorLabels(let change): try undo(db, change)
                 case .keywords(let change): try undo(db, change)
+                case .rename: throw CatalogError.storageFailure
                 }
             }
         } catch let error as CatalogError {
