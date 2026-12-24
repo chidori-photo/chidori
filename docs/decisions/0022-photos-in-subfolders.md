@@ -1,6 +1,6 @@
 # 0022: Photos in subfolders, in every sort order
 
-- **Status:** Accepted — 2026-12-24. The domain, the catalog and the ordering sessions can do it. The switch in the app follows in the next pull request; until then, the app behaves as before.
+- **Status:** Accepted — 2026-12-24. Built.
 - **Date:** 2026-12-24
 - **Decides:** how photos of several folders are sorted together, where that order comes from, and how it stays up to date. Replaces section 8 of [decision 0019](0019-shuffle-strategies.md#8-subfolders-belong-to-the-shuffle-settings).
 
@@ -16,7 +16,14 @@
 
 "Show Photos in Subfolders" counts for every folder and every sort order, and is remembered. When it is on, the photos of the folder and of everything below it are mixed in one order, never folder by folder.
 
-It is stored apart from the shuffle settings, which lose their own choice. A shuffle that needs subfolders, because it balances folders or follows the folder tree, turns the switch on.
+It is stored apart from the shuffle settings, which lose their own choice.
+
+- **A shuffle that balances folders or follows the folder tree turns the switch on** when it is chosen, by preset or in the shuffle settings, which say so before. That follows from its configuration alone. It never turns the switch off, and other shuffles leave it alone, also Balanced Capture Years.
+- **The switch can be turned off while such a shuffle is shown.** All photos are in one group then, and the result is like a uniform shuffle. Choosing the preset again turns it on again; choosing random order doesn't.
+- **A preset that is given up before its order is there** doesn't leave the switch on. If the user turned it on, it counts for whatever is chosen next.
+- **The first start** with the version that has the switch takes over the old choice if the photos were in random order, and otherwise starts with the switch off. The answer is saved at once, so that another sort order can't change it later. Old settings and presets are read without that choice.
+- **The place stays.** Turning the switch on or off changes which photos are shown, not where the user is. So the active photo stays at its height if it is in view, or else the topmost one. Another sort order goes to the active photo, as before.
+- **If the first order after launch is canceled or fails,** there is no view to go back to. The folder then shows only its own photos until the app quits, and what is saved stays.
 
 ### 2. The order
 
@@ -71,6 +78,10 @@ Starting a sorted session gives up a reshuffle that isn't complete, because the 
 ### 5. A folder on its own stays as it is
 
 With the switch off, a sorted folder is still read by `GetFolderContentsPage` and not by an ordering session. Sessions can do it too, but moving that path is a separate change.
+
+### 6. The app shows both kinds of order in one way
+
+What the app had for random orders works for sorted ones too: progress with Cancel, and nothing changes until the order is there. A choice is one value (`OrderChoice`): the sort order, the shuffle settings and the switch. It counts, and is saved, together with its photos, so no view ever has one without the others.
 
 ## What this gives up
 

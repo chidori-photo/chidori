@@ -247,7 +247,13 @@ extension WindowTests {
         #expect(narrow.count >= 5)
         #expect(narrowest.count == narrow.count)
         for (label, frame) in narrow {
-            let full = try #require(wide[label], "\(label) is missing in a wide window")
+            var full = try #require(wide[label], "\(label) is missing in a wide window")
+            if label == "Sort order" {
+                // Only the word goes, which the symbol says too. The order stays whole.
+                let word = NSAttributedString(
+                    string: "Sort: ", attributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)])
+                full.size.width -= word.size().width.rounded(.up)
+            }
             let smallest = try #require(narrowest[label])
             #expect(frame.width >= full.width, "\(label)")
             #expect(smallest.width >= full.width, "\(label) next to the widest sidebar")

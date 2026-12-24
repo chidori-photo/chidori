@@ -29,8 +29,9 @@ extension ThumbnailGridView {
         private var prefetchedItemIDs: [Int: Int64] = [:]
         private var thumbnailSide: Double = ThumbnailGridMetrics.defaultFilmstripSide
         private var snapshotRevision = 0
-        /// The sort change that the displayed order includes.
+        /// The changes that the displayed order includes: any, and those to another order.
         private var sortRevision = 0
+        private var newOrderRevision = 0
         private var unavailableItemIDs: Set<Int64> = []
         private var accessibilityLabel = ""
         private var isApplyingScrollRestore = false
@@ -99,8 +100,14 @@ extension ThumbnailGridView {
                 requested: thumbnailSize
             )
             let sideChanged = thumbnailSide != newSide
+            let sortChanged = reloads && sortRevision != model.sortRevision
+            let hasNewOrder = sortChanged && newOrderRevision != model.newOrderRevision
+            // The photos of subfolders come or go.
+            let keepsPlace = sortChanged && !hasNewOrder && !folderChanged
             // Noted before the photos and their size change.
-            let places = sideChanged ? filmstripPlaces() : []
+            let places = sideChanged || keepsPlace ? filmstripPlaces() : []
+            let anchors = keepsPlace ? gridAnchors(keepingPlaceIn: snapshot.itemIDs) : []
+            let nearest = keepsPlace ? nearestItemID(to: places.map(\.itemID), in: snapshot.itemIDs) : nil
             thumbnailSide = newSide
             self.folderID = folderID
             self.itemIDs = snapshot.itemIDs
@@ -130,16 +137,19 @@ extension ThumbnailGridView {
                     prefetchedItemIDs.removeAll()
                     requestedItemIDs.removeAll()
                 }
-                let sortChanged = sortRevision != model.sortRevision
                 sortRevision = model.sortRevision
+                newOrderRevision = model.newOrderRevision
                 self.selection = selection
                 collectionView.reloadData()
                 resolveSelectionIndex()
-                keep(places)
+                keep(places, orShow: nearest)
+                if !hasPendingRestore {
+                    keep(anchors)
+                }
                 // Scrolling to the active item is only right after the user did
                 // something: a refresh must not undo their scrolling.
                 if !hasPendingRestore, selectedIndexPath != nil,
-                   folderChanged || activeItemChanged || sortChanged {
+                   folderChanged || activeItemChanged && !keepsPlace || hasNewOrder {
                     // After `reloadData` the layout knows no items until it is used.
                     collectionView.layoutSubtreeIfNeeded()
                     revealSelection(in: collectionView)
@@ -330,9 +340,68 @@ extension ThumbnailGridView {
             return places.sorted { rank($0) < rank($1) }
         }
 
+        /// The photos in view in the grid with their places, beginning with the active one.
+        /// The others stand in for it if it isn't among `newItemIDs`, and if none of them is,
+        /// the nearest photo that is gets the first place.
+        private func gridAnchors(keepingPlaceIn newItemIDs: [Int64]) -> [BrowserScrollAnchor] {
+            guard layout == .grid, let scrollView, let collectionView else {
+                return []
+            }
+            let uncovered = Self.uncoveredRect(of: scrollView)
+            let cells = (collectionView.collectionViewLayout?.layoutAttributesForElements(in: uncovered) ?? [])
+                .compactMap { cell in cell.indexPath.map { (index: $0.item, frame: cell.frame) } }
+                // At least half of it is in view.
+                .filter { $0.index < itemIDs.count && uncovered.contains(NSPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+                .sorted { $0.index < $1.index }
+            func anchor(_ itemID: Int64, at frame: NSRect) -> BrowserScrollAnchor {
+                BrowserScrollAnchor(
+                    itemID: itemID, offsetX: Double(frame.minX - uncovered.minX),
+                    offsetY: Double(frame.minY - uncovered.minY))
+            }
+            var anchors = cells.map { anchor(itemIDs[$0.index], at: $0.frame) }
+            if let active = cells.firstIndex(where: { $0.index == selectedIndexPath?.item }) {
+                anchors.insert(anchors[active], at: 0)
+            }
+            if let first = cells.first, let nearest = nearestItemID(to: anchors.map(\.itemID), in: newItemIDs) {
+                anchors.append(anchor(nearest, at: first.frame))
+            }
+            return anchors
+        }
+
+        /// The photo among `newItemIDs` that follows the first of these, or else the last one
+        /// before it. Nil if one of these is still there, which is the usual case and found
+        /// without a set of all photos.
+        private func nearestItemID(to shown: [Int64], in newItemIDs: [Int64]) -> Int64? {
+            guard !newItemIDs.isEmpty, !shown.contains(where: newItemIDs.contains),
+                  let first = shown.compactMap({ itemIDs.firstIndex(of: $0) }).min() else {
+                return nil
+            }
+            // Photos only go when those of subfolders do. Then these are of one folder.
+            let new = Set(newItemIDs)
+            return itemIDs[first...].first(where: new.contains) ?? itemIDs[..<first].last(where: new.contains)
+        }
+
+        /// Scrolls the grid so that the first of these photos that is still there is as high
+        /// as before.
+        private func keep(_ anchors: [BrowserScrollAnchor]) {
+            guard !anchors.isEmpty, let scrollView, let collectionView else {
+                return
+            }
+            for anchor in anchors {
+                if let index = itemIDs.firstIndex(of: anchor.itemID) {
+                    _ = scroll(to: anchor, ofItem: index, in: collectionView, scrollView)
+                    return
+                }
+            }
+        }
+
         /// Scrolls the filmstrip so that the first of these photos that is still there keeps
-        /// its place, unless it would be cut off there.
-        private func keep(_ places: [FilmstripPlace]) {
+        /// its place, unless it would be cut off there. If none is, `nearest` gets the
+        /// place of the first.
+        private func keep(_ places: [FilmstripPlace], orShow nearest: Int64? = nil) {
+            let places = places + (nearest.flatMap { id in
+                places.first.map { FilmstripPlace(itemID: id, index: $0.index, distance: $0.distance) }
+            }.map { [$0] } ?? [])
             guard !places.isEmpty, let collectionView, let scrollView,
                   let filmstrip = collectionView.collectionViewLayout as? FilmstripLayout else {
                 return

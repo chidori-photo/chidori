@@ -2,133 +2,88 @@ import Foundation
 import ChidoriDomain
 import ChidoriServices
 
-/// A random order that is being worked out and isn't shown yet.
+/// How the user wants to see the photos of every folder.
+struct OrderChoice: Equatable {
+    var sortOrder: FolderSortOrder
+    /// Also there while photos are sorted, for the next shuffle.
+    var shuffleSettings: ShuffleSettings
+    var showsSubfolders: Bool
+
+    /// The order of a folder on its own, which the catalog reads quickly
+    /// (`GetFolderContentsPage`). Nil if an ordering session has to work the order out.
+    var plainOrder: StoredSortOrder? {
+        showsSubfolders ? nil : sortOrder.stored
+    }
+
+    var progress: OrderProgress {
+        sortOrder == .random ? .shuffling : .sorting
+    }
+
+    func population(of folderID: Int64) -> Population {
+        Population(folderID: folderID, includesSubfolders: showsSubfolders)
+    }
+}
+
+/// An order that is being worked out and isn't shown yet.
 struct PendingOrder {
     /// Tells it apart from requests that came before and after it.
     let request: Int
     let folderID: Int64
-    let settings: ShuffleSettings
+    let choice: OrderChoice
+    /// Whether it began with a new seed, or took one over from a reshuffle.
+    let hasNewSeed: Bool
+    /// Whether the shuffle turned the switch for subfolders on, and not the user. If
+    /// the shuffle is given up for something else, the switch isn't turned on either.
+    var turnsOnSubfolders: Bool
+    /// Whether the order is there and only its first page is still being read.
+    var isComplete = false
     /// Whether photos may have changed in the catalog since the request began, so
     /// that the details it reads are too old.
     var isOutdated = false
 
-    var population: Population {
-        Population(folderID: folderID, includesSubfolders: settings.includesSubfolders)
-    }
+    var population: Population { choice.population(of: folderID) }
 }
 
-/// What is said about an order that takes longer than a moment.
-enum OrderProgress: Equatable {
-    case shuffling, sorting
-}
-
-/// Showing the open folder in random order (decision 0019).
+/// Showing the open folder in an order that an ordering session works out: shuffled
+/// (decision 0019), or sorted together with the photos of its subfolders (decision 0022).
 ///
 /// `OrderingSessions` works the orders out and decides which request counts. The
 /// model asks for them and shows the newest result. Until that is there, the
-/// screen, the sort order and the settings stay as they were, so there is nothing
-/// to undo if the user cancels or something fails.
+/// screen, the sort order, the settings and the switch stay as they were, so there is
+/// nothing to undo if the user cancels or something fails.
+///
+/// A sorted folder on its own needs no session. `AppModel+Sorting.swift` has that, and
+/// what the user can choose.
 extension AppModel {
     /// The folder that is open or about to open.
     var openFolderID: Int64? {
         selectedFolderID ?? folderContents?.folder.id
     }
 
-    /// The shuffle settings that the user chose last, even if their order isn't
-    /// there yet.
-    var requestedShuffleSettings: ShuffleSettings {
-        pendingOrder?.settings ?? shuffleSettings
+    /// What is shown now.
+    var orderChoice: OrderChoice {
+        OrderChoice(
+            sortOrder: folderSortOrder, shuffleSettings: shuffleSettings, showsSubfolders: showsSubfolders)
     }
 
-    /// The sort order that the user chose last, even if it isn't shown yet.
-    var requestedSortOrder: FolderSortOrder {
-        pendingOrder == nil ? folderSortOrder : .random
+    /// What the user chose last, even if it isn't shown yet.
+    var requestedChoice: OrderChoice {
+        pendingOrder?.choice ?? orderChoice
     }
 
     /// Whether the open view shows photos of subfolders, or is about to.
     var includesSubfolders: Bool {
-        pendingOrder?.settings.includesSubfolders == true
+        pendingOrder?.population.includesSubfolders == true
             || folderContents?.snapshot.population.includesSubfolders == true
     }
 
-    // MARK: - What the user does
-
-    /// Shuffles the open folder with these settings and keeps them for all folders, and
-    /// so a new seed.
-    func applyShuffleSettings(_ change: ShuffleSettingsChange) async {
-        let requestedSeed = await environment?.shuffle.sessions.requestedSeed
-        let keepsSeed = change.seed == .kept || change.seed == requestedSeed.map(SeedChoice.given)
-        // After the `await`, because the user may do something else during it.
-        guard !isUpdatingSort else {
-            return
-        }
-        guard let environment, let openFolderID else {
-            // There is no order that has to be complete first.
-            if case let .given(seed) = change.seed {
-                await environment?.shuffle.sessions.use(seed)
-            }
-            useRandomOrder(with: change.settings)
-            sortError = nil
-            return
-        }
-        guard requestedSortOrder != .random
-                || requestedShuffleSettings != change.settings
-                || !keepsSeed else {
-            sortError = nil
-            return
-        }
-        if await showRandomOrder(of: openFolderID, settings: change.settings, seed: change.seed) {
-            say(FolderSortText.changed(to: .random))
-        }
-    }
-
-    /// Gives the app a new seed and shows the open folder in random order. The others
-    /// follow when they are opened.
-    func reshuffleCurrentFolder() async {
-        guard !isUpdatingSort, let openFolderID else {
-            return
-        }
-        if await showRandomOrder(of: openFolderID, settings: requestedShuffleSettings, seed: .new) {
-            say(FolderSortText.changed(to: .random))
-        }
-    }
-
-    /// Set while an order has been worked out for longer than a moment.
-    var orderProgress: OrderProgress? {
-        showsShuffleProgress ? .shuffling : nil
-    }
-
-    func cancelOrder() async {
-        await cancelShuffle()
-    }
-
-    /// Gives up the random order that is being worked out. What was shown before
-    /// stays, with its seed.
+    /// Gives up the order that is being worked out. What was shown before stays, also
+    /// the seed.
     ///
-    /// The request then ends with an error in `showRandomOrder`, which cleans up.
+    /// The request then ends with an error in `showOrder`, which cleans up.
     /// If its order was complete just before, it is shown after all.
-    func cancelShuffle() async {
+    func cancelOrder() async {
         await environment?.shuffle.sessions.cancel()
-    }
-
-    /// A random seed for the shuffle settings. It counts once it is applied.
-    func makeShuffleSeed() -> ShuffleSeed {
-        environment?.shuffle.makeSeed() ?? ShuffleSeed(rawValue: .random(in: 0 ... .max))
-    }
-
-    func saveShufflePresets(_ presets: ShufflePresets) {
-        shufflePresets = presets
-        shuffleSettingsStore.save(presets)
-    }
-
-    /// What the shuffle settings start with: the settings and the seed chosen last, even if
-    /// their order isn't there yet. Nil if no folder is open.
-    func makeShuffleSettingsDraft() async -> ShuffleSettingsDraft? {
-        guard let environment, openFolderID != nil else {
-            return nil
-        }
-        let seed = await environment.shuffle.sessions.requestedSeed
-        return ShuffleSettingsDraft(settings: requestedShuffleSettings, seed: seed)
     }
 
     // MARK: - A new order
@@ -136,22 +91,32 @@ extension AppModel {
     /// Starts an ordering session for a folder and shows it once its order is
     /// complete. A newer call replaces an older one, which then does nothing more.
     ///
+    /// - Parameter turnsOnSubfolders: See `PendingOrder`.
     /// - Returns: Whether the order is shown now.
     @discardableResult
-    func showRandomOrder(
+    func showOrder(
         of folderID: Int64,
-        settings: ShuffleSettings,
-        seed: SeedChoice = .kept
+        _ choice: OrderChoice,
+        seed: SeedChoice = .kept,
+        turnsOnSubfolders: Bool = false
     ) async -> Bool {
         guard let environment else {
             return false
         }
         lastOrderRequest += 1
         let request = lastOrderRequest
-        let pending = PendingOrder(request: request, folderID: folderID, settings: settings)
+        let pending = PendingOrder(
+            request: request, folderID: folderID, choice: choice,
+            // As in `OrderingSessions`: a sorted order gives a reshuffle up.
+            hasNewSeed: seed != .kept || choice.sortOrder == .random && pendingOrder?.hasNewSeed == true,
+            turnsOnSubfolders: turnsOnSubfolders)
         pendingOrder = pending
         sortError = nil
-        let progress = Task { await showShuffleProgress(of: request) }
+        if orderProgress != nil {
+            // That of the request before is still shown, and may say something else.
+            orderProgress = choice.progress
+        }
+        let progress = Task { await showProgress(of: request) }
         // `defer` runs when the function ends, whichever way that is.
         defer { progress.cancel() }
 
@@ -159,13 +124,19 @@ extension AppModel {
             // A task of its own isn't canceled together with the caller, such as the
             // polling of progress when a job ends. Only the user cancels an order.
             let update = try await Task {
-                try await environment.shuffle.sessions.start(
-                    pending.population, configuration: settings.configuration, seed: seed)
+                let sessions = environment.shuffle.sessions
+                return if let order = choice.sortOrder.stored {
+                    try await sessions.start(pending.population, sortedBy: order)
+                } else {
+                    try await sessions.start(
+                        pending.population, configuration: choice.shuffleSettings.configuration, seed: seed)
+                }
             }.value
             noteOrder(update)
             guard pendingOrder?.request == request else {
                 return false
             }
+            pendingOrder?.isComplete = true
             // Labels set from here on may be missing in the page.
             runningPageReads += 1
             defer { runningPageReads -= 1 }
@@ -185,7 +156,7 @@ extension AppModel {
                 guard let folder = folderRows.first(where: { $0.folder.id == folderID })?.folder else {
                     // Nothing shows this session, and it may hold millions of IDs. A
                     // view that was open starts a new one.
-                    await closeRandomOrder()
+                    await closeOrder()
                     throw error
                 }
                 showNewOrder(update, page: FolderContents(
@@ -197,28 +168,28 @@ extension AppModel {
             guard pendingOrder?.request == request else {
                 return false
             }
-            let hadProgress = endPendingOrder()
+            let shownProgress = endPendingOrder()
             // Another error has its own message.
-            if hadProgress, error is CancellationError {
-                say(ShuffleText.progressEnded)
+            if let shownProgress, error is CancellationError {
+                say(shownProgress.ended)
             }
-            await goBack(from: folderID, after: error, using: environment)
+            await goBack(from: folderID, choice, after: error, using: environment)
             return false
         }
     }
 
     /// Shows the progress if the order takes longer than a moment. At launch, the
     /// window waits for the first folder, so it also has to open then.
-    private func showShuffleProgress(of request: Int) async {
+    private func showProgress(of request: Int) async {
         do {
-            try await Task.sleep(for: shuffleProgressDelay)
+            try await Task.sleep(for: orderProgressDelay)
         } catch {
             return
         }
-        guard pendingOrder?.request == request else {
+        guard let pendingOrder, pendingOrder.request == request else {
             return
         }
-        showsShuffleProgress = true
+        orderProgress = pendingOrder.choice.progress
         if case .opening = phase, let environment {
             phase = .ready(environment)
         }
@@ -226,13 +197,13 @@ extension AppModel {
 
     /// Forgets the pending order, so that a result still on its way is dropped.
     ///
-    /// - Returns: Whether its progress was shown. VoiceOver said so then, and the caller
-    ///   lets it say how that ended.
-    func endPendingOrder() -> Bool {
+    /// - Returns: The progress that was shown, if any. VoiceOver said so then, and the
+    ///   caller lets it say how that ended.
+    func endPendingOrder() -> OrderProgress? {
         pendingOrder = nil
         // `defer` runs after the value to return was read.
-        defer { showsShuffleProgress = false }
-        return showsShuffleProgress
+        defer { orderProgress = nil }
+        return orderProgress
     }
 
     private func showNewOrder(_ update: OrderingUpdate, page: FolderContents) {
@@ -240,18 +211,12 @@ extension AppModel {
         let order = newestOrder?.session.population == update.session.population
             ? newestOrder ?? update : update
         let isOutdated = pendingOrder?.isOutdated == true
-        if endPendingOrder() {
+        let hasNewSeed = pendingOrder?.hasNewSeed == true
+        if let progress = endPendingOrder() {
             // If the user asked for a new order, saying that there is one replaces this.
-            say(ShuffleText.progressEnded)
+            say(progress.ended)
         }
-        if case let .shuffled(configuration, _) = order.session.order {
-            useRandomOrder(with: ShuffleSettings(
-                configuration: configuration,
-                includesSubfolders: order.session.population.includesSubfolders))
-        }
-        // Tells the grid to scroll to the selection, and library loads that are
-        // running that they read the order from before.
-        sortRevision += 1
+        use(choice(of: order.session), isReshuffled: hasNewSeed)
         shownOrder = order
         shownOrderRevision = order.revision
         selection.endRange()
@@ -262,21 +227,49 @@ extension AppModel {
         }
     }
 
-    /// Makes random order with these settings the choice for all folders.
-    private func useRandomOrder(with settings: ShuffleSettings) {
-        if folderSortOrder != .random {
-            folderSortOrder = .random
-            sortPreferenceStore.save(.random)
+    /// What a session shows. The settings for shuffling stay if it is sorted.
+    private func choice(of session: OrderingSession) -> OrderChoice {
+        var choice = orderChoice
+        switch session.order {
+        case let .shuffled(configuration, _):
+            choice.sortOrder = .random
+            choice.shuffleSettings = ShuffleSettings(configuration: configuration)
+        case let .sorted(order):
+            choice.sortOrder = FolderSortOrder(order)
         }
-        if shuffleSettings != settings {
-            shuffleSettings = settings
-            shuffleSettingsStore.save(settings)
+        choice.showsSubfolders = session.population.includesSubfolders
+        return choice
+    }
+
+    /// Makes this the choice for all folders, together with the order that is shown now.
+    func use(_ choice: OrderChoice, isReshuffled: Bool = false) {
+        // Tells library loads that are running that they read the order from before.
+        sortRevision += 1
+        var onlySwitched = orderChoice
+        onlySwitched.showsSubfolders = choice.showsSubfolders
+        if isReshuffled || choice != onlySwitched {
+            // Sends the grid to the active photo. If photos of subfolders only come or
+            // go, it keeps its place instead.
+            newOrderRevision += 1
+        }
+        if folderSortOrder != choice.sortOrder {
+            folderSortOrder = choice.sortOrder
+            sortPreferenceStore.save(choice.sortOrder)
+        }
+        if shuffleSettings != choice.shuffleSettings {
+            shuffleSettings = choice.shuffleSettings
+            shuffleSettingsStore.save(choice.shuffleSettings)
+        }
+        if showsSubfolders != choice.showsSubfolders {
+            showsSubfolders = choice.showsSubfolders
+            sortPreferenceStore.save(showsSubfolders: choice.showsSubfolders)
         }
     }
 
     /// Returns to what was shown before, because an order was canceled or failed.
-    private func goBack(
+    func goBack(
         from folderID: Int64,
+        _ choice: OrderChoice,
         after error: any Error,
         using environment: AppEnvironment
     ) async {
@@ -287,7 +280,7 @@ extension AppModel {
         }
         if folderContents?.folder.id == folderID {
             if !isCanceled {
-                sortError = isFolderGone ? .folderNotFound : .notShuffled
+                sortError = isFolderGone ? .folderNotFound : .notChanged(choice.progress)
             }
             // A refresh may have ended while the order was pending.
             showNewestOrder()
@@ -298,14 +291,22 @@ extension AppModel {
         if isFolderGone {
             setBrowserError(.folderNotFound, folderID: folderID)
         } else if !isCanceled {
-            sortError = folderContents == nil ? .shownByFilename : .folderNotShuffled
+            sortError = folderContents == nil ? .shownAlone(choice.progress) : .notOpened(choice.progress)
         }
         if let previous = folderContents {
             selectedFolderID = previous.folder.id
+            if let newestOrder, newestOrder.session.population.folderID != previous.folder.id {
+                // An order for the other folder was complete before this one began, so
+                // there is no session for this view anymore. The load below starts one.
+                shownOrder = nil
+            }
         } else {
             // There is nothing to go back to, and an empty window would have no menu
             // to choose another order. The saved choice stays, for the next launch.
-            folderSortOrder = .filename
+            if folderSortOrder == .random {
+                folderSortOrder = .filename
+            }
+            showsSubfolders = false
             sortRevision += 1
         }
         // Whatever changed in the meantime wasn't shown.
@@ -316,7 +317,7 @@ extension AppModel {
 
     /// Shows a folder whose photos a library load found to be new or changed. The
     /// load doesn't know the order, because that comes from the session.
-    func showShuffledFolder(_ loaded: Folder, refreshing refresh: BrowserRefresh) async {
+    func showFolderInSession(_ loaded: Folder, refreshing refresh: BrowserRefresh) async {
         let folder = withLabelSetDuringLoad(loaded)
         guard shownOrder != nil, let contents = folderContents, contents.folder.id == folder.id else {
             if pendingOrder?.folderID == folder.id {
@@ -324,7 +325,9 @@ extension AppModel {
                     await refreshOrderAfterChanges()?.value
                 }
             } else {
-                await showRandomOrder(of: folder.id, settings: requestedShuffleSettings)
+                await showOrder(
+                    of: folder.id, requestedChoice,
+                    turnsOnSubfolders: pendingOrder?.turnsOnSubfolders == true)
             }
             return
         }
@@ -357,8 +360,8 @@ extension AppModel {
         return refreshOrder(isIndexing ? .whileIndexing : needsBalancing ? .indexingEnded : .afterChanges)
     }
 
-    /// Brings the random order up to date, one refresh after the other. Does nothing
-    /// for other sort orders.
+    /// Brings the order of the session up to date, one refresh after the other. Does
+    /// nothing for a sorted folder on its own.
     ///
     /// It doesn't wait, because a refresh waits for an order that is still being
     /// worked out. Progress has to go on meanwhile. Callers that need the result can
@@ -413,14 +416,22 @@ extension AppModel {
         }
     }
 
-    /// Shows the newest result of a refresh, unless a new order is about to come or
+    /// Shows the newest result of the session, unless a new order is about to come or
     /// it has been overtaken.
+    ///
+    /// It can be another order than the one shown: one that was complete, but gave way to
+    /// a request that the user then canceled. The session has replaced the one before, so
+    /// only this one is still kept up to date.
     func showNewestOrder() {
         guard pendingOrder == nil, shownOrder != nil,
               let newestOrder, newestOrder.revision > shownOrderRevision,
               let contents = folderContents,
-              contents.snapshot.population == newestOrder.session.population else {
+              contents.folder.id == newestOrder.session.population.folderID else {
             return
+        }
+        if newestOrder.session.order != shownOrder?.session.order
+            || newestOrder.session.population != contents.snapshot.population {
+            use(choice(of: newestOrder.session), isReshuffled: true)
         }
         shownOrder = newestOrder
         shownOrderRevision = newestOrder.revision
@@ -429,12 +440,22 @@ extension AppModel {
     }
 
     /// Ends the session, because nothing shows its order.
-    func closeRandomOrder() async {
+    func closeOrder() async {
         shownOrder = nil
         newestOrder = nil
         // Results that are still on their way have a lower revision than this one.
         if let revision = await environment?.shuffle.sessions.close() {
             shownOrderRevision = revision
+        }
+    }
+}
+
+private extension FolderSortOrder {
+    init(_ stored: StoredSortOrder) {
+        self = switch stored {
+        case .filename: .filename
+        case .captureDate: .captureDate
+        case .dateAdded: .dateAdded
         }
     }
 }

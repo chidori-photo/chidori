@@ -76,7 +76,7 @@ extension WindowTests {
             #expect(try app.showsWholeCell(ofItem: 0), "the start in \(size)")
 
             // Also while a message takes some of the space.
-            app.model.sortError = .failed
+            app.model.sortError = .notChanged(.sorting)
             await app.settle()
             #expect(try app.gridFrame().maxY < app.window.contentLayoutRect.maxY)
             #expect(try app.showsWholeCell(ofItem: 0), "below a message in \(size)")
@@ -138,7 +138,7 @@ extension WindowTests {
 
         for hasMessage in [false, true] {
             let model = PreviewFixtures.makeModel()
-            model.sortError = hasMessage ? .failed : nil
+            model.sortError = hasMessage ? .notChanged(.sorting) : nil
             model.folderContents = app.model.folderContents
             model.selection = MediaSelection()
             model.gridScrollRestore = BrowserScrollRestore(anchor: anchor, token: 1)

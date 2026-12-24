@@ -283,7 +283,7 @@ extension AppModel {
             // `loadLibrary` drops its result once a newer one has started.
             let result = await task.result
             poller.cancel()
-            // Also after a pause or an error. Balances a random order.
+            // Also after a pause or an error. Balances a random order and completes a sorted one.
             refreshOrder(.indexingEnded)
             let report = try result.get()
             await loadLibrary(using: environment)

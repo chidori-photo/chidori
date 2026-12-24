@@ -163,9 +163,7 @@ final class ShuffledBrowser {
     let day: Folder
     let other: Folder
 
-    nonisolated static let withSubfolders = ShuffleSettings(configuration: .uniform, includesSubfolders: true)
-    nonisolated static let balanced = ShuffleSettings(
-        configuration: .stratified(by: .folder), includesSubfolders: true)
+    nonisolated static let balanced = ShuffleSettings(configuration: .stratified(by: .folder))
 
     init(
         order: FolderSortOrder = .random, settings: ShuffleSettings = .uniform, showsSubfolders: Bool = false,
@@ -246,7 +244,7 @@ final class ShuffledBrowser {
             // Some tests show the window, which would start a check after a while.
             scheduledRescansEnabled: false,
             sortPreferenceStore: sortStore, shuffleSettingsStore: settingsStore,
-            shuffleProgressDelay: progressDelay, browserStateStore: stateStore,
+            orderProgressDelay: progressDelay, browserStateStore: stateStore,
             browserStateSaveDelay: .zero)
     }
 
@@ -279,10 +277,11 @@ final class ShuffledBrowser {
     /// The seed that the next launch would find, or 0 if none is saved.
     var savedSeed: ShuffleSeed { settingsStore.seed { ShuffleSeed(rawValue: 0) } }
 
-    /// The order that the catalog as it is now gives for a folder with the saved seed.
+    /// The random order that the catalog as it is now gives for a folder with the saved
+    /// seed, with subfolders if the switch is on.
     func freshOrder(of folder: Folder, _ settings: ShuffleSettings) throws -> [Int64] {
         let population = Population(
-            folderID: folder.id, includesSubfolders: settings.includesSubfolders)
+            folderID: folder.id, includesSubfolders: model.showsSubfolders)
         let read = try catalog.base.shuffleInput(
             of: population, for: settings.configuration, checkCancellation: {})
         return try OrderingSession(

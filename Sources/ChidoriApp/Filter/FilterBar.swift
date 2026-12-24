@@ -231,7 +231,6 @@ private struct FilterLabelButton: View {
     let action: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 5)
         Button(action: action) {
             HStack(spacing: 4) {
                 mark
@@ -241,9 +240,7 @@ private struct FilterLabelButton: View {
             }
             .padding(.horizontal, showsName ? 5 : 3)
             .frame(height: 22)
-            .background(isChosen ? AnyShapeStyle(.primary.opacity(0.12)) : AnyShapeStyle(.clear), in: shape)
-            .overlay { shape.strokeBorder(.primary.opacity(isChosen ? 0.75 : 0), lineWidth: 1.5) }
-            .contentShape(shape)
+            .chosenFrame(isChosen)
         }
         .buttonStyle(.plain)
         .help("Show photos with \(spokenName.lowercased())")

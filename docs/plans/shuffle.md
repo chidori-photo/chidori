@@ -72,7 +72,7 @@ In this order, because each step needs the ones before it:
 - [x] Keep loaded items in a store by ID with a limit, shared by the model and both views, in place of `itemPositionCache` and the sorting in `showReadItems` (#137). It must never drop the selected or a visible photo
 - [x] Show the order of `OrderingSessions`: `start` for every new view, `refresh(.whileIndexing, of:)` for polls, `refresh(.indexingEnded, of:)` once when a run ends or is paused, `refresh(.afterChanges, of:)` after a rescan, and `close` when another sort order is shown. For another strategy, another folder or a reshuffle, call `start`; the seed of an unfinished reshuffle is taken over. The Cancel button calls `cancel()`, because canceling only the task keeps that seed for the next `start`. Show an update only if its revision is higher than the one shown. `close` returns a revision that counts as shown from then on, so this one rule drops every late result
 - [x] Let `flushQueuedItemLoads` accept what `Population.includes` accepts
-- [x] Shuffle the photos of all subfolders, as a shuffle setting. The header says so, and the selected photo says which subfolder it is in
+- [x] Shuffle the photos of all subfolders. Since [decision 0022](../decisions/0022-photos-in-subfolders.md), a switch for all sort orders decides that and no longer a shuffle setting. The window says so, and the selected photo says which subfolder it is in
 - [x] Progress and errors, with a way to cancel
 - [x] Shuffle settings: only those that apply to the chosen strategy
 - [x] Reshuffle, and entering a seed
@@ -80,7 +80,7 @@ In this order, because each step needs the ones before it:
 - [x] Keyboard, VoiceOver, previews
 - [x] Other sort orders unchanged
 
-How it works in the app is in `AppModel+RandomOrder.swift`. What it settles beyond the decision:
+How it works in the app is in `AppModel+Ordering.swift`. What it settles beyond the decision:
 
 - **With subfolders, only the end of a job balances the order.** A folder on its own is balanced once it is done, even if the job goes on elsewhere.
 - **A folder that takes long to shuffle** shows the progress in place of its photos. Canceling returns to the folder from before. After launch there is none, so the folder is then sorted by filename until the next launch or choice.

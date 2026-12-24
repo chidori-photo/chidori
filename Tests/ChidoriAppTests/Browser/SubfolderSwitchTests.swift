@@ -145,6 +145,7 @@ func theSwitchKeepsTheSelectionAndTheActivePhoto(order: FolderSortOrder, isLoupe
     #expect(model.selectedItemID == photos[5])
     let inDay = try #require(browser.ids(in: browser.day).first)
     model.toggleItem(inDay)
+    model.chooseItem(inDay)
     try #require(model.selectedItemID == inDay)
 
     try await turn(false, browser)
@@ -240,7 +241,7 @@ func sortedPhotosOfSubfoldersAppearWhileTheyAreIndexed(isPaused: Bool) async thr
     let new = try #require(browser.ids(in: browser.day).max())
     #expect(!browser.shown.contains(gone))
     #expect(browser.shown == (try await browser.sortedOrder(of: browser.trip, .filename)))
-    #expect(try browser.shown.firstIndex(of: new).map { try browser.item(browser.shown[$0 - 1]).displayName } == "t05.jpg")
+    #expect(try browser.shown.firstIndex(of: new).map { try browser.item(browser.shown[$0 - 1]).displayName } == "t04.jpg")
 }
 
 /// The refresh of the view with subfolders still reads when they are hidden.
@@ -392,13 +393,16 @@ func sortedPhotosOfSubfoldersAppearWhileTheyAreIndexed(isPaused: Bool) async thr
     #expect(model.folderSortOrder == .dateAdded)
 
     // The folder on its own, before it is open.
+    browser.fileSystem.setListing(
+        [ShuffledBrowser.folder("Day")] + ShuffledBrowser.photos("t", 13), at: "\(ShuffledBrowser.library)/Trip")
     let slowOpening = try await browser.startHeld { await $0.selectFolder(browser.trip.id) }
     await model.setShowsSubfolders(false)
     await slowOpening.value
     browser.catalog.release()
     #expect(model.folderContents?.folder.id == browser.trip.id)
     #expect(!model.showsSubfolders)
-    #expect(Set(browser.shown) == Set(own))
+    #expect(Set(browser.shown).isSuperset(of: own))
+    #expect(browser.shown.count == 13, "opening it also looked for new photos")
 }
 
 /// The preset turned the switch on, so it goes with the preset.
@@ -487,6 +491,7 @@ func onlyAPresetThatBalancesFoldersTurnsTheSwitchOn(preset: BuiltInShufflePreset
     #expect(model.showsSubfolders == isOn)
     #expect(browser.shown.count == (isOn ? 17 : 12))
     #expect(model.shufflePresetInUse?.id == .builtIn(preset))
+    #expect(browser.sortStore.showsSubfolders { !isOn } == isOn, "it is remembered")
 
     // The other presets leave it alone, and so do the other sort orders.
     try await turn(true, browser)

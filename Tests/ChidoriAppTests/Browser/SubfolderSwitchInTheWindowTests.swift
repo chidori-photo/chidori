@@ -113,29 +113,46 @@ extension WindowTests {
         }
     }
 
-    /// A frame around it says that it is on, without any color.
+    /// A filled symbol and a frame say that it is on, also over white and black photos.
     @Test(
         .enabled("macOS draws no windows while the display sleeps") { PretendWindow.canBePictured },
-        arguments: [NSAppearance.Name.aqua, .darkAqua]
+        arguments: [NSAppearance.Name.aqua, .darkAqua], [Color.white, .black]
     )
-    func theSwitchShowsItsStateWithoutColor(appearance: NSAppearance.Name) async throws {
-        let model = PreviewFixtures.makeModel()
-        let app = await HostedApp(model)
-        defer { app.close() }
-        app.window.appearance = NSAppearance(named: appearance)
+    func theSwitchShowsItsStateWithoutColor(appearance: NSAppearance.Name, photos: Color) async throws {
         var edges: [Bool: Double] = [:]
+        var isFilled: [Bool: Bool] = [:]
         for isOn in [false, true] {
+            let model = PreviewFixtures.makeModel()
             model.showsSubfolders = isOn
-            await app.settle()
-            let frame = try app.switchFrame()
-            let picture = try await app.window.picture(showing: [frame])
+            let size = NSSize(width: 60, height: 60)
+            let window = PretendWindow(
+                contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered,
+                defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.appearance = NSAppearance(named: appearance)
+            // As in the toolbar, whose other controls have colors.
+            window.contentView = NSHostingView(rootView: photos.overlay {
+                SubfolderSwitch(model: model)
+                    .padding(8)
+                    .gridToolbarGlass()
+            }.frame(width: size.width, height: size.height))
+            // macOS draws paler glass in a window behind others.
+            window.isInFront = true
+            let frame = NSRect(x: 17, y: 19, width: 26, height: 22)
+            let picture = try await window.picture(showing: [frame])
             #expect(picture.contrast(in: frame) >= 4.5, "the symbol")
             // The left edge, where the symbol isn't.
-            edges[isOn] = picture.contrast(in: NSRect(x: frame.minX - 2, y: frame.midY - 4, width: 6, height: 8))
-            #expect(picture.mostColorful(in: frame, height: app.window.frame.height) < 0.1, "no accent color")
+            edges[isOn] = picture.contrast(in: NSRect(x: frame.minX - 1, y: frame.midY - 4, width: 5, height: 8))
+            // The middle of the uppermost layer, compared with the space beside the symbol.
+            let layer = try #require(picture.brightness(at: NSPoint(x: 30, y: 33), height: size.height))
+            let space = try #require(picture.brightness(at: NSPoint(x: 21, y: 30), height: size.height))
+            isFilled[isOn] = abs(layer - space) > 0.3
+            #expect(picture.mostColorful(in: frame, height: size.height) < 0.1, "no accent color")
         }
         #expect(try #require(edges[true]) >= 3)
         #expect(try #require(edges[false]) < 1.5)
+        #expect(isFilled == [false: false, true: true])
     }
 
     @Test func voiceOverSaysWhetherPhotosOfSubfoldersAreShown() async throws {
@@ -162,8 +179,14 @@ extension WindowTests {
         #expect(await announcements.said(in: app) == ["Showing photos in subfolders"])
         await model.setShowsSubfolders(false)
         #expect(await announcements.said(in: app) == ["No longer showing photos in subfolders"])
-        await model.applyShuffleSettings(ShuffleSettingsChange(
-            settings: ShuffleSettings(configuration: .hierarchical()), seed: .kept))
+        let shuffling = try await browser.startHeld {
+            await $0.applyShuffleSettings(ShuffleSettingsChange(
+                settings: ShuffleSettings(configuration: .hierarchical()), seed: .kept))
+        }
+        await waitUntil { model.orderProgress != nil }
+        #expect(await announcements.said(in: app) == ["Shuffling photos…"])
+        browser.catalog.release()
+        await shuffling.value
         #expect(await announcements.said(in: app) == ["New random order, with photos in subfolders"])
     }
 
@@ -289,6 +312,14 @@ extension WindowTests {
 }
 
 private extension WindowPicture {
+    /// From 0 to 1.
+    func brightness(at point: NSPoint, height: Double) -> Double? {
+        let scale = Double(image.height) / height
+        let color = NSBitmapImageRep(cgImage: image)
+            .colorAt(x: Int(point.x * scale), y: Int((height - point.y) * scale))?.usingColorSpace(.sRGB)
+        return color.map { ($0.redComponent + $0.greenComponent + $0.blueComponent) / 3 }
+    }
+
     /// How far the most colorful pixel is from gray, from 0 to 1.
     ///
     /// - Parameter height: That of the whole window, because pictures begin at the top.

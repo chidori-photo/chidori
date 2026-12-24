@@ -391,8 +391,7 @@ struct Bench {
                 print("| \(count) | \(showsWindow ? "yes" : "no") | \(name) | "
                     + String(format: "%.1f | %.1f | %.0f |", blocks.sorted()[2], blocks.max() ?? 0, waits.sorted()[2]))
             }
-            let balanced = ShuffleSettings(
-                configuration: .stratified(by: .folder), includesSubfolders: true)
+            let balanced = ShuffleSettings(configuration: .stratified(by: .folder))
             model.selectedFolderID = 1
             for order in [FolderSortOrder.random, .filename] {
                 measure("sort order: \(FolderSortText.name(for: order))", before: {
@@ -410,7 +409,7 @@ struct Bench {
                 measure("other settings: \(step)") {
                     await $0.applyShuffleSettings(ShuffleSettingsChange(
                         settings: step == "balanced" ? balanced
-                            : ShuffleSettings(configuration: .uniform, includesSubfolders: true),
+                            : .uniform,
                         // A seed of its own, or the same settings again would do nothing.
                         seed: .new))
                 }
@@ -426,7 +425,7 @@ struct Bench {
                 await $0.refreshOrder(.indexingEnded)?.value
             }
             measure("after a rescan, 200 new", before: { photos.add(200) }) {
-                await $0.showShuffledFolder(folder, refreshing: .contents)
+                await $0.showFolderInSession(folder, refreshing: .contents)
             }
         }
     }

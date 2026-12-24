@@ -89,6 +89,7 @@ Grouped by release. Everything not in the MVP builds on it.
 - Videos with grid thumbnails that open in an external player (e.g. IINA); unsupported non-junk files shown as generic tiles
 - Grid showing photos and videos, thumbnail size slider, filmstrip
 - Sort by capture date, filename, date added, and stable random order with reshuffle
+- Show Photos in Subfolders: one switch for every folder and sort order that mixes in the photos of all folders below the open one
 - Loupe view: one photo large, with zoom, the filmstrip and the keywords panel, one key away from the grid
 - Reveal in Finder, remember last folder, selection and scroll position
 - Nested keywords with autocomplete; folder, photo and video color labels

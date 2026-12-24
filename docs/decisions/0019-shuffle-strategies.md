@@ -91,7 +91,7 @@ A session is one established order with its population, configuration and seed. 
 | Scrolling, loading details, thumbnails | None |
 | Reshuffle, or another seed entered in the settings | New seed for the whole app, new session. Every other folder gets another order the next time it is opened |
 | Other strategy, criterion, strength or run limit | New session, same seed |
-| Subfolders shown or hidden | New session, same seed |
+| Subfolders shown or hidden ([decision 0022](0022-photos-in-subfolders.md)) | New session, same seed |
 | Items added while the view is open | They follow at the end, shuffled uniformly among themselves |
 | Items that leave the population while the view is open | They disappear; the others stay in order. One that comes back follows at the end |
 | An item's date, label, missing state or folder changes within the population | None |
@@ -127,9 +127,9 @@ Uniform shuffle replaces the stored key of each item (`random_key`), so a reshuf
 
 ### 8. Subfolders belong to the shuffle settings
 
-**Replaced on 2026-12-24 by [decision 0022](0022-photos-in-subfolders.md):** every sort order can include subfolders, and one switch for the whole app says so. Until the app has that switch, what follows still describes it. Section 6 stays as it is for shuffled sessions; sorted ones are in decision 0022.
+**Replaced on 2026-12-24 by [decision 0022](0022-photos-in-subfolders.md):** every sort order can include subfolders, and one switch for the whole app says so. Section 6 stays as it is for shuffled sessions; sorted ones are in decision 0022.
 
-Showing the photos of all subfolders is offered with random order only. Filename and date order across folders would need their own rules and indexes, and nobody has asked for them.
+What was decided first: showing the photos of all subfolders is offered with random order only. Filename and date order across folders would need their own rules and indexes, and nobody has asked for them.
 
 A preset saves this choice too, because balancing folders only makes sense with subfolders. If they are off, all photos are in one group and the result is like a uniform shuffle. The settings say so, but neither forbid it nor turn subfolders on by themselves.
 

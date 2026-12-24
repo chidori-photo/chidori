@@ -20,23 +20,25 @@ struct ShuffleSettingsChange: Hashable, Sendable {
 struct ShuffleSettingsDraft: Equatable, Sendable {
     private let settingsInUse: ShuffleSettings
     private let seedInUse: ShuffleSeed
+    /// Whether the photos of subfolders are shown already.
+    private let showsSubfolders: Bool
 
     var strategy = ShuffleStrategy.uniform
     /// Balancing by year makes sense in any folder, unlike balancing folders, which
-    /// needs subfolders. So it is what a user sees first.
+    /// needs those in subfolders. So it is what a user sees first.
     var grouping = ShuffleGrouping.captureYear
     // `!` crashes on nil. Here it can't be nil, because both numbers are in range.
     private var strength = ShuffleStrength(0.5)!
     var limitsRuns = false
     private var limit = ShuffleRunLimit(2)!
-    var includesSubfolders = false
     var seed: ShuffleSeed
     /// The preset chosen last. Tells apart presets with the same settings.
     private var chosenPreset: ShufflePreset.ID?
 
-    init(settings: ShuffleSettings, seed: ShuffleSeed) {
+    init(settings: ShuffleSettings, seed: ShuffleSeed, showsSubfolders: Bool) {
         settingsInUse = settings
         seedInUse = seed
+        self.showsSubfolders = showsSubfolders
         self.seed = seed
         use(settings)
     }
@@ -72,8 +74,12 @@ struct ShuffleSettingsDraft: Equatable, Sendable {
         case .distributed: .distributed(by: grouping, runLimit: limit)
         case .hierarchical: .hierarchical(runLimit: limit)
         }
-        return ShuffleSettings(
-            configuration: configuration, includesSubfolders: includesSubfolders)
+        return ShuffleSettings(configuration: configuration)
+    }
+
+    /// Whether applying the draft also turns on Show Photos in Subfolders.
+    var turnsOnSubfolders: Bool {
+        settings.needsSubfolders && !showsSubfolders
     }
 
     /// What to apply. Also counts without changes, because photos may be shown in
@@ -113,12 +119,11 @@ struct ShuffleSettingsDraft: Equatable, Sendable {
 
     /// Goes back to the settings and the seed that are in use.
     mutating func reset() {
-        self = ShuffleSettingsDraft(settings: settingsInUse, seed: seedInUse)
+        self = ShuffleSettingsDraft(settings: settingsInUse, seed: seedInUse, showsSubfolders: showsSubfolders)
     }
 
     /// Options that `settings` doesn't have stay as they are.
     private mutating func use(_ settings: ShuffleSettings) {
-        includesSubfolders = settings.includesSubfolders
         strategy = ShuffleStrategy(settings.configuration)
         switch settings.configuration {
         case .uniform:
