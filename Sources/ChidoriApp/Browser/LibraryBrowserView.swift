@@ -42,7 +42,6 @@ struct FolderContentsView: View {
                     Text(error.userMessage)
                         .font(.callout)
                         .multilineTextAlignment(.center)
-                        .foregroundStyle(.secondary)
                     if error == .loadFailed {
                         LoadFolderAgainButton(model: model)
                     }
@@ -163,7 +162,6 @@ struct EmptyFolderText: View {
     var body: some View {
         Text(text)
             .font(.callout)
-            .foregroundStyle(.secondary)
             .padding(16)
     }
 
