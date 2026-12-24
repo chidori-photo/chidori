@@ -8,7 +8,13 @@ enum Announcement {
     static var onPost: ((String) -> Void)?
     #endif
 
-    static func post(_ message: String) {
+    /// How long an announcement waits for others.
+    static var delay = Duration.zero
+
+    /// Says what is waiting now.
+    static func flush() {}
+
+    static func post(_ message: String, isLast: Bool = false) {
         #if DEBUG
         onPost?(message)
         #endif

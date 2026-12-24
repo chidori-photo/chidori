@@ -148,7 +148,7 @@ Feature: Folder and media item color labels
     When I remove it
     Then VoiceOver says once that it was removed, and from how many
     When a label can't be set
-    Then VoiceOver only says why
+    Then VoiceOver says why, and for how many of several folders it was set before that
 
     Examples:
       | what                        |

@@ -141,7 +141,7 @@ public struct AppShellView: View {
     }
 
     private func announce(_ message: String?) {
-        message.map(Announcement.post)
+        message.map { Announcement.post($0) }
     }
 
     @ViewBuilder

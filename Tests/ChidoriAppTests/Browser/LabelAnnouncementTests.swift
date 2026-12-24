@@ -36,6 +36,29 @@ extension WindowTests {
         #expect(await announcements.said(in: app) == [])
     }
 
+    /// The label hides the photo, so another one is selected.
+    @Test(arguments: [false, true])
+    func voiceOverSaysTheLabelAndTheNextPhotoAtOnce(isLoupe: Bool) async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel())
+        defer { app.close() }
+        let model = app.model
+        model.toggleFilterLabel(.red)
+        model.toggleFilterLabel(.purple)
+        await model.waitForFilter()
+        try await app.select("beach.jpg")
+        if isLoupe {
+            model.openLoupe()
+        }
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        _ = await announcements.said(in: app)
+
+        await model.chooseSelectedItemLabel(.green)
+        await waitUntil { model.selectedItem?.displayName == "clip.mkv" }
+        let next = isLoupe ? try #require(model.selectedItem.map(LoupeText.description)) : "clip.mkv selected"
+        #expect(await announcements.said(in: app) == ["Green label set for 1 photo or video. \(next)."])
+    }
+
     @Test func voiceOverSaysHowManyFoldersGotALabel() async throws {
         let app = await HostedApp(PreviewFixtures.makeModel())
         defer { app.close() }
@@ -71,6 +94,10 @@ extension WindowTests {
         model.isUpdatingLabel = false
 
         await model.setFolderLabel(.red, for: FolderLabelMenu(folders: [folder, gone]))
+        #expect(await announcements.said(in: app) == [
+            "Red label set for 1 of 2 folders. \(AppModel.LabelActionError.folderNotFound.userMessage)",
+        ])
+        await model.setFolderLabel(.red, for: FolderLabelMenu(folders: [gone, folder]))
         #expect(await announcements.said(in: app) == [AppModel.LabelActionError.folderNotFound.userMessage])
 
         let tooMany = AppModel.labelLimit + 1
