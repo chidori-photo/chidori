@@ -66,6 +66,18 @@ private extension HostedApp {
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
     }
 
+    /// A mouse wheel that turns in both directions. It counts lines, because macOS ends the
+    /// test process for one that counts points, as a trackpad does, and has no window.
+    func scroll(at point: NSPoint) throws -> NSEvent {
+        let event = try #require(CGEvent(
+            scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: -5, wheel2: -5, wheel3: 0))
+        // Without a window, AppKit gives the place on the screen, counted from below.
+        event.location = .zero
+        let top = try #require(NSEvent(cgEvent: event)).locationInWindow.y
+        event.location = CGPoint(x: point.x, y: top - point.y)
+        return try #require(NSEvent(cgEvent: event))
+    }
+
     /// Presses the mouse button on the edge. As in a window in front, the view under the
     /// mouse gets that event and all until the button is released.
     func pressEdge() throws -> FilmstripEdgeView {
@@ -480,6 +492,31 @@ extension WindowTests {
         view.mouseDragged(with: try app.mouse(.leftMouseDragged, NSPoint(x: start.x, y: start.y + 40)))
         await app.settle()
         #expect(try app.stripSide() == 92, "it stays as it was then")
+    }
+
+    @Test func scrollingOnTheEdgeMovesWhatIsUnderIt() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let edge = try app.edge()
+        let strip = try #require(try app.strip().enclosingScrollView)
+        let grid = try #require(try app.grid().enclosingScrollView)
+        for (y, area, other) in [(-3.0, strip, grid), (3, grid, strip)] {
+            let point = NSPoint(x: edge.x, y: edge.y + y)
+            let before = (area.contentView.bounds.origin, other.contentView.bounds.origin)
+            let view = try #require(try app.view(at: point) as? FilmstripEdgeView)
+            view.scrollWheel(with: try app.scroll(at: point))
+            await app.settle()
+            #expect(area.contentView.bounds.origin != before.0, "\(y)")
+            #expect(other.contentView.bounds.origin == before.1, "\(y)")
+            #expect(try app.isEdge(at: point), "it still takes clicks")
+        }
+        // SwiftUI's view around the large photo must not send it back.
+        app.model.selectItem(10_003)
+        app.model.openLoupe()
+        await app.settle()
+        let above = NSPoint(x: edge.x, y: edge.y + 3)
+        try #require(try app.view(at: above) as? FilmstripEdgeView).scrollWheel(with: try app.scroll(at: above))
+        #expect(app.model.loupe != nil)
     }
 }
 

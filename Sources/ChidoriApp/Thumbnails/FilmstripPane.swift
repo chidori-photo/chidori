@@ -67,6 +67,8 @@ final class FilmstripEdgeView: NSView {
     private let size: FilmstripSize
     /// Where in the window the mouse button was pressed.
     private var dragStart: CGFloat?
+    /// While it looks for the view under it, it isn't in its own way.
+    private var isScrollingOther = false
 
     init(size: FilmstripSize) {
         self.size = size
@@ -116,6 +118,21 @@ final class FilmstripEdgeView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         endDrag()
+    }
+
+    /// Scrolls the photos under it, as if it weren't there.
+    override func scrollWheel(with event: NSEvent) {
+        isScrollingOther = true
+        // `hitTest` takes a place in the view around the one it is called on.
+        let content = window?.contentView
+        let point = event.locationInWindow
+        let other = content?.hitTest(content?.superview?.convert(point, from: nil) ?? point)
+        isScrollingOther = false
+        other?.scrollWheel(with: event)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        isScrollingOther ? nil : super.hitTest(point)
     }
 
     /// The strip can also go away during a drag, such as with F6. And if another window or

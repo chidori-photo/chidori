@@ -54,6 +54,7 @@ Feature: Filmstrip
       When I point at the line above the filmstrip, or a few points beside it
       Then the pointer shows that I can drag it, and in which directions
       But a click on a photo or in the toolbar still goes there
+      And scrolling there moves the photos under the pointer
 
     @ui
     Scenario: Another window interrupts dragging
