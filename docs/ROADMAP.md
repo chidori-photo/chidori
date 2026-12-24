@@ -101,7 +101,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 ## v0.4: Quick Develop
 **Goal:** photos look right in chidori, without changing any file.
 - A Quick Develop section in the right-hand panel, for the whole selection in the grid and the photo shown in Loupe view.
-- Four one-click fixes, as in Affinity Photo: Auto Levels, Auto Contrast, Auto Colors and Auto White Balance ([#270](https://github.com/chidori-photo/chidori/issues/270)). No sliders.
+- Four one-click fixes, as in Affinity Photo: Auto Levels, Auto Contrast, Auto Colors and Auto White Balance ([#270](https://github.com/chidori-photo/chidori/issues/270)). No sliders. The calculation exists already; the switches, saving and the final limits are missing.
 - Rotate and flip; crop as a mode in Loupe view; reset. Photos only, not videos.
 - Thumbnails rendered with edits; cache keys include the edit version.
 - Reveal in Finder and other apps still show the original.
