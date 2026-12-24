@@ -191,9 +191,9 @@ final class LoupeScrollView: NSScrollView {
         }
     }
 
-    /// Lets a running zoom go on to where the view is now, if the photo's size changed
-    /// meanwhile: the whole photo arrived, whose size in whole pixels differs a little from
-    /// the one worked out before, or a rescan found another size.
+    /// Lets a running zoom go on to where the view is now, if that changed meanwhile: the
+    /// whole photo arrived, whose size in whole pixels differs a little from the one worked
+    /// out before, a rescan found another size, or macOS changed the scroll bars.
     ///
     /// The old animation says where the photo is compared to its end, so with another end
     /// it would draw the photo beside its way.
@@ -299,6 +299,7 @@ final class LoupeScrollView: NSScrollView {
         // `documentView` is still nil while the view is being made.
         if documentView != nil {
             scroll(to: contentView.bounds.origin)
+            changeEndOfZoom()
         }
     }
 
