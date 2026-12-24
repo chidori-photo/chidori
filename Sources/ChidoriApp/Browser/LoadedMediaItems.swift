@@ -20,7 +20,14 @@ final class LoadedMediaItems {
     }
 
     @ObservationIgnored private var entries: [Int64: Entry] = [:]
+    /// The items that `release` looks through. Every loaded one is here or in `setAside`,
+    /// or in both if it was used after it was set aside.
     @ObservationIgnored private var recency = RecencyList()
+    /// Selected items that `release` came across. They stay out of its way until the
+    /// selection changes, or it would pass up to 100,000 of them for each page.
+    @ObservationIgnored private var setAside = RecencyList()
+    /// The selection that `setAside` belongs to.
+    @ObservationIgnored private var selectionRevision = 0
     @ObservationIgnored private var refresh = 0
     /// Goes up with every change to what the items show.
     private(set) var changeCount = 0
@@ -60,6 +67,7 @@ final class LoadedMediaItems {
 
     func remove(_ id: Int64) {
         recency.remove(id)
+        setAside.remove(id)
         if entries.removeValue(forKey: id) != nil {
             changeCount += 1
         }
@@ -79,10 +87,30 @@ final class LoadedMediaItems {
     }
 
     /// Releases the items that weren't used for the longest time until at most
-    /// `limit` are left, but none of `kept`. Returns the released IDs.
-    func release(downTo limit: Int, keeping kept: Set<Int64>) -> [Int64] {
+    /// `limit` are left, but none of `kept` and no selected one. Returns the released IDs.
+    ///
+    /// - Parameters:
+    ///   - kept: A few items that stay. They can be others each time.
+    ///   - selectionRevision: Another number whenever `isSelected` may answer differently.
+    func release(
+        downTo limit: Int, keeping kept: Set<Int64>, selectionRevision: Int, isSelected: (Int64) -> Bool
+    ) -> [Int64] {
+        if self.selectionRevision != selectionRevision {
+            self.selectionRevision = selectionRevision
+            // The items set aside come first again, before those just read. Moving the
+            // others behind them is quicker, because they are few.
+            while let id = recency.removeOldest(keeping: []) {
+                setAside.use(id)
+            }
+            // Exchanges the two lists without copying them.
+            swap(&recency, &setAside)
+        }
         var released: [Int64] = []
         while entries.count > limit, let id = recency.removeOldest(keeping: kept) {
+            if isSelected(id) {
+                setAside.use(id)
+                continue
+            }
             entries.removeValue(forKey: id)
             released.append(id)
         }
