@@ -174,7 +174,7 @@ Standard macOS control geometry: toolbar buttons and groups take the system's ca
 - **Do** make selection and the primary action a single flat system-blue state, and give destructive actions deliberate empty space and an outlined resting state.
 - **Do** hold density for 3.5M items: fixed cells, recycled views, visible thumbnails first, optimistic instant labeling feedback.
 - **Do** meet the Lightroom Classic and Apple Photos craft bar for alignment, spacing rhythm, native controls, focus rings, empty and error states, and accessibility.
-- **Do** give explanations the color of all text and set them back by size and weight. The system's secondary gray has a contrast of only 3.9:1 in light mode.
+- **Do** give explanations the color of all text and set them back by size and weight. The system's secondary gray has a contrast of only 3.9:1 in light mode, and its headings in a sidebar's list, as in the right panel, only 1.9:1. Headings are set off by their weight and place.
 - **Do** wrap text, keep readable contrast in light and dark appearance, and respect Reduce Motion, Increase Contrast and text size settings.
 - **Do** show NAS status and partial index coverage honestly in plain words without freezing the interface.
 - **Do** label Not indexed, stale, missing and unindexed folders in plain language rather than showing them as empty.
