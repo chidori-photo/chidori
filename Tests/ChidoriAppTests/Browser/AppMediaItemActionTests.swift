@@ -1,5 +1,6 @@
 // Covers features/browsing/media-item-actions.feature.
 import Foundation
+import Synchronization
 import Testing
 import ChidoriDomain
 @testable import ChidoriServices
@@ -19,7 +20,6 @@ private final class RecordingActionFileProbe: MediaItemFileProbing, @unchecked S
     private let lock = NSLock()
     private let present: Bool
     private var calls = 0
-    private var onMainThread = false
 
     init(present: Bool) {
         self.present = present
@@ -31,16 +31,9 @@ private final class RecordingActionFileProbe: MediaItemFileProbing, @unchecked S
         return calls
     }
 
-    var ranOnMainThread: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return onMainThread
-    }
-
     func isPresent(atPath path: String) throws -> Bool {
         lock.lock()
         calls += 1
-        onMainThread = onMainThread || Thread.isMainThread
         lock.unlock()
         return present
     }
@@ -234,9 +227,20 @@ private func copyEnvironment(
 @Test func appModelPerformsActionsWithResolvedTargetsOffTheMainActor() async throws {
     let probe = RecordingActionFileProbe(present: true)
     let performer = FakeMediaItemActionPerformer()
-    let library = try await makeActionLibrary(fileProbe: probe, performer: performer)
+    let library = try await makeActionLibrary(performer: performer)
     defer { try? FileManager.default.removeItem(at: library.directory) }
-    let model = library.model
+    let store = BrowserReadProbe(base: library.environment.catalogStore)
+    let model = await makeModel(in: library, resolver: ResolveMediaItemAction(
+        store: store,
+        mountResolver: FakeMountResolver(path: "/Volumes/Test"),
+        fileProbe: probe
+    ))
+    // The lookups on the NAS have threads of their own. The catalog is read by
+    // whoever runs the rest.
+    let readsOnMainThread = Mutex<[Bool]>([])
+    store.afterNextItemsRead {
+        readsOnMainThread.withLock { $0.append(Thread.isMainThread) }
+    }
 
     model.selectItem(library.photo.id)
     #expect(model.canPerformMediaItemAction(.revealInFinder))
@@ -258,7 +262,7 @@ private func copyEnvironment(
     #expect(target.action == .revealInFinder)
     #expect(target.item.id == library.photo.id)
     #expect(target.absolutePath == "/Volumes/Test/Library/a.jpg")
-    #expect(!probe.ranOnMainThread)
+    #expect(readsOnMainThread.withLock { $0 } == [false])
     #expect(probe.callCount == 1)
 
     model.selectItem(library.video.id)

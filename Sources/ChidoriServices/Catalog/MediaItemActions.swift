@@ -42,8 +42,10 @@ public struct ResolveMediaItemAction: Sendable {
     ///
     /// The user runs one command at a time. The spare threads let the next one work
     /// while earlier lookups are still stuck.
-    static func makeReader() -> NASReader {
-        NASReader(maxReads: 1, maxThreads: 4)
+    static func makeReader(
+        after: @escaping MountPathLookup.Timer = MountPathLookup.dispatchTimer
+    ) -> NASReader {
+        NASReader(maxReads: 1, maxThreads: 4) { after(.seconds(60), $0) }
     }
 
     /// While no mount path is known, a command waits as long as for any other read

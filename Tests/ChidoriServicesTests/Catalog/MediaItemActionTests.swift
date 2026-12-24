@@ -337,4 +337,18 @@ struct MediaItemActionStallTests {
         stall.open()
         #expect(try await command.value.absolutePath == "/Volumes/Share/Library/clip.mkv")
     }
+
+    /// The other tests decide themselves when the time is up.
+    @Test func eachLookupGetsSixtySeconds() async throws {
+        let waits = WaitRecorder()
+        let resolver = ResolveMediaItemAction(
+            store: database,
+            mountResolver: ActionMountResolver(path: "/Volumes/Test"),
+            fileProbe: ActionFileProbe(present: ["/Volumes/Test/Library/clip.mkv"]),
+            reader: ResolveMediaItemAction.makeReader { limit, _ in waits.append(limit) },
+            lookup: ResolveMediaItemAction.makeLookup { limit, _ in waits.append(limit) }
+        )
+        _ = try await resolver.execute(itemID: video.id, action: .revealInFinder)
+        #expect(waits.all == [.seconds(60), .seconds(60)])
+    }
 }
