@@ -6,16 +6,21 @@ import ChidoriDomain
 import ChidoriServices
 @testable import ChidoriApp
 
-/// Photos in memory with 1,600 by 1,200 pixels. All bytes of one are the number in its
+/// Photos in memory, with 1,600 by 1,200 pixels unless a test asks for others. All bytes of one are the number in its
 /// name, so a test can tell which photo is drawn. Reads can fail, or wait for a gate.
 final class NumberedPhotoLoader: LargePhotoLoader, @unchecked Sendable {
     static let fullSize = PixelSize(width: 1_600, height: 1_200)!
 
+    let photoSize: PixelSize
     private let lock = NSLock()
     private var readNames: [String] = []
     private var sizes: [LargePhotoSize] = []
     private var errors: [String: LargePhotoError] = [:]
     private var gate: AppTestGate?
+
+    init(photoSize: PixelSize = NumberedPhotoLoader.fullSize) {
+        self.photoSize = photoSize
+    }
 
     var reads: [String] { lock.withLock { readNames } }
     var decodedSizes: [LargePhotoSize] { lock.withLock { sizes } }
@@ -43,7 +48,7 @@ final class NumberedPhotoLoader: LargePhotoLoader, @unchecked Sendable {
 
     func decode(_ file: Data, at size: LargePhotoSize) throws(LargePhotoError) -> LargePhoto {
         lock.withLock { sizes.append(size) }
-        let full = Self.fullSize
+        let full = photoSize
         var decoded = full
         if case .fit(let box) = size {
             let scale = min(1, Double(box.width) / Double(full.width), Double(box.height) / Double(full.height))
@@ -109,8 +114,7 @@ extension HostedApp {
     }
 
     /// Fills the folder with photos that have thumbnails and the size of `NumberedPhotoLoader`.
-    func showNumberedPhotos(_ count: Int) async throws {
-        let size = NumberedPhotoLoader.fullSize
+    func showNumberedPhotos(_ count: Int, size: PixelSize = NumberedPhotoLoader.fullSize) async throws {
         try await showPhotos(count, metadata: .photo(PhotoMetadata(
             captureDate: 1_700_000_000_000, width: size.width, height: size.height, orientation: .up)))
     }
