@@ -72,14 +72,14 @@ extension CatalogDatabase {
     ///
     /// - Returns: Nil if it is there now, or why it can't be. Then nothing has changed.
     static func move(_ db: Database, _ keyword: Keyword, into parentID: Int64?) throws -> CatalogError? {
-        if let other = try keywordID(db, named: keyword.name, inside: parentID), other != keyword.id {
-            return .keywordNameTaken(by: other)
-        }
         // The trigger `prevent_keyword_cycle` refuses it too, but undo has to go on without it.
         let isInside = try Bool.fetchOne(
             db, sql: "\(branchSQL) SELECT EXISTS(SELECT 1 FROM branch WHERE id = ?)", arguments: [keyword.id, parentID]
         ) ?? false
         guard !isInside else { return .invalidKeywordTree }
+        if let other = try keywordID(db, named: keyword.name, inside: parentID), other != keyword.id {
+            return .keywordNameTaken(by: other)
+        }
         try db.execute(sql: "UPDATE keywords SET parent_id = ? WHERE id = ?", arguments: [parentID, keyword.id])
         return nil
     }

@@ -61,7 +61,7 @@ enum UndoText {
         let renamed = result.undone.newNames.map {
             " “\($0.before.text)” is called “\($0.after.text)” now, because another keyword has its name."
         }.joined() + result.undone.notMoved.map {
-            " “\($0.text)” stays where it is, because its former place is taken or gone."
+            " “\($0.text)” stays where it is, because its former place is taken, gone or inside it now."
         }.joined()
         return switch leftOut {
         case 0: done + renamed

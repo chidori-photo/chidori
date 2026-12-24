@@ -90,8 +90,10 @@ extension CatalogDatabase: KeywordCatalog {
         _ choices: [KeywordChoice], moving moves: [KeywordMove], to shown: [MediaItem]
     ) throws -> KeywordChange {
         guard !choices.isEmpty, !shown.isEmpty else {
+            guard moves.isEmpty else { throw CatalogError.invalidKeywordMoves }
             return KeywordChange(.added)
         }
+        guard Set(moves.map(\.keywordID)).count == moves.count else { throw CatalogError.invalidKeywordMoves }
         return try writeKeywords { db in
             let items = try Self.fetchItemsStillInPlace(db, shown)
             var newKeywords: [Keyword] = []

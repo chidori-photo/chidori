@@ -435,12 +435,14 @@ public protocol CatalogWriter: Sendable {
     /// one transaction: if one item has moved or has another file, nothing is written, and no
     /// keyword is moved or left over. A keyword to create that exists there by now is
     /// used as it is. Throws `CatalogError.keywordNotFound` for a deleted one. Without
-    /// items or keywords, it does nothing.
+    /// items or keywords, it does nothing, but refuses to move any
+    /// (`CatalogError.invalidKeywordMoves`).
     ///
     /// A keyword can't be moved to where another one has its name
     /// (`CatalogError.keywordNameTaken`), nor into itself or something inside it
-    /// (`invalidKeywordTree`). Nor can a new keyword take the place that a moved one has just
-    /// left.
+    /// (`invalidKeywordTree`, also if something in there has its name). Nor can a new keyword
+    /// take the place that a moved one has just left. `moves` can't name a keyword twice
+    /// (`invalidKeywordMoves`), because undo couldn't tell where it was before.
     ///
     /// The items it returns need a fingerprint now, so pass their IDs to
     /// `CatalogIndexer.readFingerprints(ofItems:)`.

@@ -33,7 +33,7 @@ The statements are in section 8.
 
 - **A parent column, not a closure table.** Finding the nested keywords takes 0.08 ms instead of 0.02 ms, which nobody notices, and there is no second table that could contradict the first.
 - **Applying a nested keyword stores only that keyword.** "Rome" in "Italy" isn't also stored as "Italy". A search for Italy looks for Italy and everything nested in it. So moving a keyword changes no photo. If the user gives a photo Italy as well, both are stored, and removing Rome leaves Italy.
-- **Moving a keyword** changes its `parent_id` and nothing else. It is part of the transaction that gives keywords to photos. The catalog refuses to put it into itself or something inside it, or next to another keyword with its name. A new keyword can't take the place that it has just left either, because undo couldn't put both back.
+- **Moving a keyword** changes its `parent_id` and nothing else. It is part of the transaction that gives keywords to photos. The catalog refuses to put it into itself or something inside it, or next to another keyword with its name. A new keyword can't take the place that it has just left either, because undo couldn't put both back. One step moves a keyword only once, and refuses to move any without a keyword and photos to give it to.
 - **SQLite refuses to delete an item or a keyword that is still linked** (`RESTRICT`). A match that removes an item has to move its keywords first, or it fails as a whole. No cascade can drop them silently.
 - **Which photos in a folder have it,** with or without its subfolders: look at each photo's own keywords.
 

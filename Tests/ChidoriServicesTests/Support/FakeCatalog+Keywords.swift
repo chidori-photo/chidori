@@ -15,7 +15,11 @@ extension FakeCatalog: KeywordCatalog {
     func addKeywords(
         _ choices: [KeywordChoice], moving moves: [KeywordMove], to shown: [MediaItem]
     ) throws -> KeywordChange {
-        guard !choices.isEmpty, !shown.isEmpty else { return KeywordChange(.added) }
+        guard !choices.isEmpty, !shown.isEmpty else {
+            guard moves.isEmpty else { throw CatalogError.invalidKeywordMoves }
+            return KeywordChange(.added)
+        }
+        guard Set(moves.map(\.keywordID)).count == moves.count else { throw CatalogError.invalidKeywordMoves }
         let (before, nextID) = (storedKeywords, nextKeywordID)
         do {
             var new: [Keyword] = []
@@ -69,11 +73,11 @@ extension FakeCatalog: KeywordCatalog {
 
     /// Puts a keyword into another one, or at the top, as the catalog does.
     func move(_ keyword: Keyword, into parentID: Int64?) throws {
-        if let other = keywordID(named: keyword.name, inside: parentID), other != keyword.id {
-            throw CatalogError.keywordNameTaken(by: other)
-        }
         guard try !branch(keyword.id).contains(where: { $0.id == parentID }) else {
             throw CatalogError.invalidKeywordTree
+        }
+        if let other = keywordID(named: keyword.name, inside: parentID), other != keyword.id {
+            throw CatalogError.keywordNameTaken(by: other)
         }
         storedKeywords[keyword.id] = Keyword(id: keyword.id, parentID: parentID, name: keyword.name)
     }
