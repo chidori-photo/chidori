@@ -117,7 +117,7 @@ extension AppModel {
                 isConfirmingAbandon = true
             }
         case .checkVolume:
-            Task { await refreshLibrary() }
+            Task { await checkVolume() }
         case .retryFailed:
             Task { await retryFailedFolders() }
         case .start(let action) where action.needsConfirmation && !isConfirmed:

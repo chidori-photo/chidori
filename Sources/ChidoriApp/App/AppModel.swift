@@ -55,6 +55,11 @@ public final class AppModel {
     /// again fails too.
     private(set) var indexingErrorSequence = 0
     var rescanError: RescanActionError?
+    /// Whether the volume was there when that was last known, or nil before that. Unlike
+    /// `currentSnapshot`, it outlasts a failed read, so the next one repeats nothing.
+    @ObservationIgnored var volumeAvailability: VolumeAvailability?
+    /// Goes up whenever VoiceOver should say `volumeAvailability`.
+    var volumeNewsSequence = 0
     /// An action that waits for the user's confirmation, because it may read the
     /// whole library.
     var actionToConfirm: LibraryIndexAction?
@@ -144,7 +149,15 @@ public final class AppModel {
     var unavailableItemIDs: Set<Int64> = []
     var folderSnapshotRevision: Int = 0
     var thumbnailCacheSettings: ThumbnailCacheSettings
-    var thumbnailCacheSettingsError: ThumbnailCacheSettingsError?
+    var thumbnailCacheSettingsError: ThumbnailCacheSettingsError? {
+        didSet {
+            if thumbnailCacheSettingsError != nil {
+                thumbnailCacheSettingsErrorSequence += 1
+            }
+        }
+    }
+    /// Goes up with every error, so that the same one is announced again.
+    private(set) var thumbnailCacheSettingsErrorSequence = 0
     /// Nil until it is known, and always in a development build.
     var catalogBackupStatus: CatalogBackupStatus?
     var isBackingUpCatalog = false

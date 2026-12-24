@@ -117,6 +117,21 @@ Feature: Browsing in random order
       And I can use the order from before until the new one is there
 
     @ui
+    Scenario Outline: VoiceOver says how a slow shuffle ended
+      Given VoiceOver said that the photos are being shuffled
+      When <it ends>
+      Then VoiceOver says only "<message>"
+
+      Examples:
+        | it ends                                     | message                |
+        | the new order is there                      | New random order       |
+        | I cancel it                                 | Shuffling has ended.   |
+        | it fails                                    | why, in plain words    |
+        | I choose the order that I still see         | Shuffling has ended.   |
+        | I choose to sort by capture date instead    | Sorted by capture date |
+        | the photos of a folder that I opened appear | Shuffling has ended.   |
+
+    @ui
     Scenario: Canceling
       Given a folder that is being reshuffled
       When I cancel that

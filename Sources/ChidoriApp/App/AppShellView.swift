@@ -39,8 +39,16 @@ public struct AppShellView: View {
         .onChange(of: model.rootFolderError) { _, error in
             announce(error?.userMessage)
         }
+        .onChange(of: model.volumeNewsSequence) { _, _ in
+            announceVolume(model.volumeAvailability.map(LibrarySummaryText.volumeText))
+        }
         .onChange(of: model.indexingErrorSequence) { _, _ in
-            announce(model.indexingError?.userMessage)
+            let error = model.indexingError
+            if error == .volumeUnavailable {
+                announceVolume(error?.userMessage)
+            } else {
+                announce(error?.userMessage)
+            }
         }
         .onChange(of: model.isIndexing) { _, isIndexing in
             announce(LibrarySummaryText.indexingAnnouncement(
@@ -61,7 +69,11 @@ public struct AppShellView: View {
             }
         }
         .onChange(of: model.rescanError) { _, error in
-            announce(error?.userMessage)
+            if error == .volumeUnavailable {
+                announceVolume(error?.userMessage)
+            } else {
+                announce(error?.userMessage)
+            }
         }
         .onChange(of: model.backupFolderError) { _, error in
             announce(error?.userMessage)
@@ -79,9 +91,9 @@ public struct AppShellView: View {
             announce(model.sortError?.userMessage)
         }
         .onChange(of: model.showsShuffleProgress) { _, isShuffling in
-            // An error has its own announcement.
-            if isShuffling || model.sortError == nil {
-                announce(isShuffling ? ShuffleText.progress : ShuffleText.progressEnded)
+            // `AppModel` says how it ended.
+            if isShuffling {
+                announce(ShuffleText.progress)
             }
         }
         .onChange(of: model.labelErrorSequence) { _, _ in
@@ -143,6 +155,12 @@ public struct AppShellView: View {
         if let message {
             Announcement.post(message, isLast: isLast, line: line)
         }
+    }
+
+    /// Says everything about whether the volume is there. All of it comes from this one
+    /// line, so the newest replaces what still waits to be said.
+    private func announceVolume(_ message: String?) {
+        announce(message)
     }
 
     @ViewBuilder

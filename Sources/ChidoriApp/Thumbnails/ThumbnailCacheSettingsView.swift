@@ -25,6 +25,11 @@ struct ThumbnailCacheSettingsView: View {
             .accessibilityValue(
                 Self.label(for: model.thumbnailCacheSettings.capBytes)
             )
+            .onChange(of: model.thumbnailCacheSettingsErrorSequence) {
+                if let error = model.thumbnailCacheSettingsError {
+                    Announcement.post(error.userMessage)
+                }
+            }
             Text("Thumbnails are cached locally. Older files are removed when the cache exceeds this limit.")
                 .font(.caption)
             if let error = model.thumbnailCacheSettingsError {

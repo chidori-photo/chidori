@@ -247,6 +247,7 @@ final class LoupePhotoView: NSView, PhotoKeyView {
             needsDisplay = true
         }
         setAccessibilityLabel(picture.description)
+        setAccessibilityValue(picture.canZoom ? LoupeText.zoom(picture.isZoomed) : nil)
         if isZoomed != picture.isZoomed || isEnlarged != picture.isEnlarged || canZoom != picture.canZoom {
             canZoom = picture.canZoom
             isZoomed = picture.isZoomed
