@@ -197,7 +197,8 @@ CREATE TRIGGER add_smart_collection_uses
 AFTER INSERT ON smart_collections
 BEGIN
     INSERT INTO smart_collection_uses (collection_id, used_id)
-    SELECT DISTINCT NEW.id, atom FROM json_tree(NEW.rules) WHERE key = 'collection';
+    SELECT DISTINCT NEW.id, iif(type = 'integer', atom, NULL)
+    FROM json_tree(NEW.rules) WHERE key = 'collection';
 END;
 
 CREATE TRIGGER change_smart_collection_uses
@@ -207,9 +208,11 @@ BEGIN
     WHERE collection_id = NEW.id
         AND used_id NOT IN (SELECT atom FROM json_tree(NEW.rules) WHERE key = 'collection');
     INSERT INTO smart_collection_uses (collection_id, used_id)
-    SELECT DISTINCT NEW.id, atom FROM json_tree(NEW.rules)
+    SELECT DISTINCT NEW.id, iif(type = 'integer', atom, NULL)
+    FROM json_tree(NEW.rules)
     WHERE key = 'collection' AND NOT EXISTS (
-        SELECT 1 FROM smart_collection_uses WHERE collection_id = NEW.id AND used_id = atom
+        SELECT 1 FROM smart_collection_uses
+        WHERE collection_id = NEW.id AND used_id = iif(type = 'integer', atom, NULL)
     );
 END;
 
