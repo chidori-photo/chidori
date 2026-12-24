@@ -3,6 +3,8 @@ import SwiftUI
 
 /// What the large view draws: a picture, stretched to a size in points.
 struct LoupePicture {
+    /// The photo it belongs to. Only the zoom of one and the same photo is animated.
+    let itemID: Int64?
     let image: CGImage?
     let size: CGSize
     let isZoomed: Bool
@@ -57,13 +59,23 @@ final class LoupeFocusFrame: KeyboardFrame {
     }
 }
 
-/// Scrolls the large photo. Nothing here moves by itself, so there is no motion that
-/// Reduce Motion would have to stop.
+/// Scrolls and zooms the large photo.
+///
+/// Only the zoom moves by itself, and never with Reduce Motion. It is an animation of the
+/// photo's layer alone: the view has its new size and place from the start, and Core
+/// Animation draws the layer somewhere between the old and the new place for a moment. So
+/// keys, clicks, the pointer and VoiceOver always deal with the end state, nothing waits,
+/// and ending the zoom early means no more than removing the animation.
 final class LoupeScrollView: NSScrollView {
     let photo: LoupePhotoView
     var onLiveResize: ((Bool) -> Void)?
     /// The place of the last click, until the photo has its new size.
     private var clicked: Place?
+    /// Where the photo was in the view when the running zoom began. Nil without one.
+    private var zoomStart: CGRect?
+    /// Sees the next key, click or scroll during a zoom, before anything else in the app
+    /// does. Only there while the photo moves. Tests read it.
+    private(set) var inputMonitor: Any?
 
     /// A place in the photo, from 0 to 1 each way, and where in the view it is.
     private struct Place {
@@ -85,6 +97,28 @@ final class LoupeScrollView: NSScrollView {
         photo.onClick = { [weak self] point in
             self?.click(at: point)
         }
+        // Observers added this way need no removal; they end with the view.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(displayOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
+        )
+        // The input monitor doesn't see the rest of a scroll gesture that began before.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(endZoom),
+            name: NSScrollView.didLiveScrollNotification, object: self
+        )
+        // The view stays in a closed window, and a menu can close it without an event that
+        // the input monitor sees.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(windowWillClose),
+            name: NSWindow.willCloseNotification, object: nil
+        )
+    }
+
+    /// AppKit would keep the monitor for as long as the app runs. `isolated` lets this run
+    /// on the main actor, where the monitor belongs.
+    isolated deinit {
+        inputMonitor.map(NSEvent.removeMonitor)
     }
 
     @available(*, unavailable)
@@ -93,6 +127,13 @@ final class LoupeScrollView: NSScrollView {
     }
 
     func show(_ picture: LoupePicture) {
+        let isSamePhoto = picture.itemID == photo.itemID
+        // Not if the photo is shown whole because it couldn't be loaded.
+        let isZooming = isSamePhoto && picture.canZoom && photo.canZoom && picture.isZoomed != photo.isZoomed
+        if !isSamePhoto || picture.isZoomed != photo.isZoomed {
+            endZoom()
+        }
+        let start = frameInView
         photo.show(picture)
         let oldSize = photo.frame.size
         if oldSize != picture.size {
@@ -105,9 +146,120 @@ final class LoupeScrollView: NSScrollView {
                 x: kept.inPhoto.x * picture.size.width - kept.inView.x,
                 y: kept.inPhoto.y * picture.size.height - kept.inView.y
             ))
+            if isZooming {
+                animateZoom(from: start)
+            } else {
+                changeEndOfZoom()
+            }
         }
         clicked = nil
     }
+
+    // MARK: - Animating the zoom
+
+    private static let zoomKey = "zoom"
+
+    /// The photo's place in the view, however far that is scrolled.
+    private var frameInView: CGRect {
+        photo.frame.offsetBy(dx: -contentView.bounds.minX, dy: -contentView.bounds.minY)
+    }
+
+    /// Lets the layer go from where the photo was to where the view is now.
+    ///
+    /// Size and place are in one matrix, so they can't get out of step. In between, each
+    /// point of the photo is on a straight line between its two places. One whose places
+    /// are the same, as the clicked one, doesn't move at all.
+    private func animateZoom(from start: CGRect) {
+        guard !Motion.isReduced(), !start.isEmpty, !frameInView.isEmpty else {
+            return
+        }
+        let animation = CABasicAnimation(keyPath: "transform")
+        animation.toValue = CATransform3DIdentity
+        animation.duration = Motion.zoom
+        animation.timingFunction = Motion.timingFunction
+        zoomStart = start
+        add(animation, from: start)
+        inputMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseDragged, .scrollWheel]
+        ) { [weak self] event in
+            // A finger that only rests on the trackpad sends events that scroll by nothing.
+            if event.type != .scrollWheel || event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 {
+                self?.endZoom()
+            }
+            // Handed on, so nothing is lost.
+            return event
+        }
+    }
+
+    /// Lets a running zoom go on to where the view is now, if that changed meanwhile: the
+    /// whole photo arrived, whose size in whole pixels differs a little from the one worked
+    /// out before, a rescan found another size, or macOS changed the scroll bars.
+    ///
+    /// The old animation says where the photo is compared to its end, so with another end
+    /// it would draw the photo beside its way.
+    private func changeEndOfZoom() {
+        // An animation can't be changed once a layer has it. The copy also has the time at
+        // which the first one began, so it goes on and doesn't begin again.
+        guard let zoomStart,
+              let animation = photo.layer?.animation(forKey: Self.zoomKey)?.copy() as? CABasicAnimation else {
+            return
+        }
+        guard !frameInView.isEmpty else {
+            endZoom()
+            return
+        }
+        add(animation, from: zoomStart)
+    }
+
+    /// Gives the animation to the photo's layer, in place of the one before.
+    private func add(_ animation: CABasicAnimation, from start: CGRect) {
+        let end = frameInView
+        // AppKit's layers are scaled around their origin.
+        animation.fromValue = CATransform3DScale(
+            CATransform3DMakeTranslation(start.minX - end.minX, start.minY - end.minY, 0),
+            start.width / end.width, start.height / end.height, 1
+        )
+        // The block is called once the animations added before `commit` are gone: at their
+        // end, or because the photo left the window when Loupe view closed.
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            // Not if another one took its place.
+            if let self, photo.layer?.animation(forKey: Self.zoomKey) == nil {
+                endZoom()
+            }
+        }
+        photo.layer?.add(animation, forKey: Self.zoomKey)
+        CATransaction.commit()
+    }
+
+    /// Shows the end state at once.
+    @objc private func endZoom() {
+        inputMonitor.map(NSEvent.removeMonitor)
+        inputMonitor = nil
+        zoomStart = nil
+        photo.layer?.removeAnimation(forKey: Self.zoomKey)
+    }
+
+    @objc private func displayOptionsChanged() {
+        if Motion.isReduced() {
+            endZoom()
+        }
+    }
+
+    @objc private func windowWillClose(_ notification: Notification) {
+        if notification.object as? NSWindow === window {
+            endZoom()
+        }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        if newSize != frame.size {
+            endZoom()
+        }
+        super.setFrameSize(newSize)
+    }
+
+    // MARK: - Places
 
     private func click(at point: CGPoint) {
         clicked = place(of: point, inPhotoOf: photo.frame.size)
@@ -126,6 +278,11 @@ final class LoupeScrollView: NSScrollView {
     }
 
     private func scroll(to origin: CGPoint) {
+        // On whole pixels, or the photo would be blurred.
+        let scale = window?.backingScaleFactor ?? 1
+        let origin = CGPoint(
+            x: (origin.x * scale).rounded() / scale, y: (origin.y * scale).rounded() / scale
+        )
         let bounds = contentView.constrainBoundsRect(NSRect(origin: origin, size: contentView.bounds.size))
         contentView.scroll(to: bounds.origin)
         reflectScrolledClipView(contentView)
@@ -142,6 +299,7 @@ final class LoupeScrollView: NSScrollView {
         // `documentView` is still nil while the view is being made.
         if documentView != nil {
             scroll(to: contentView.bounds.origin)
+            changeEndOfZoom()
         }
     }
 
@@ -187,10 +345,11 @@ final class LoupePhotoView: NSView, PhotoKeyView {
     private(set) var isFocused = false {
         didSet { onFocusChange?() }
     }
+    private(set) var itemID: Int64?
+    private(set) var isZoomed = false
+    private(set) var canZoom = false
     private var image: CGImage?
-    private var isZoomed = false
     private var isEnlarged = false
-    private var canZoom = false
     private var dragStart: CGPoint?
     private var hasDragged = false
 
@@ -242,6 +401,7 @@ final class LoupePhotoView: NSView, PhotoKeyView {
     }
 
     func show(_ picture: LoupePicture) {
+        itemID = picture.itemID
         if image !== picture.image {
             image = picture.image
             needsDisplay = true

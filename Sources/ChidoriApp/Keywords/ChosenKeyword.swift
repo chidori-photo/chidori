@@ -8,9 +8,16 @@ struct ChosenKeyword {
     let choice: KeywordChoice
     /// Its ID, once it exists.
     var id: Int64?
+    /// The keywords that had one of its names when it was chosen, so the user knows of them.
+    private let known: Set<Int64>
 
-    init(_ choice: KeywordChoice) {
+    init(_ choice: KeywordChoice, in tree: KeywordTree? = nil) {
         self.choice = choice
+        known = if case .new(let path, _) = choice, let tree {
+            Set(path.names.flatMap(tree.keywords(named:)).map(\.id))
+        } else {
+            []
+        }
         if case .existing(let id) = choice {
             self.id = id
         }
@@ -27,6 +34,21 @@ struct ChosenKeyword {
         // It can exist again, with another ID.
         return KeywordOption(tree.id(of: choice).map(KeywordChoice.existing) ?? choice, in: tree)
     }
+
+    /// The first name that it would create although another keyword has it since it was chosen,
+    /// or nil.
+    func nameElsewhere(in tree: KeywordTree) -> KeywordName? {
+        guard case .new(let path, var parentID)? = option(in: tree)?.choice else {
+            return nil
+        }
+        // Those that exist by now are used as they are.
+        var names = path.names[...]
+        while let name = names.first, let next = tree.keywords(named: name).first(where: { $0.parentID == parentID }) {
+            parentID = next.id
+            names.removeFirst()
+        }
+        return names.first { tree.keywords(named: $0).contains { !known.contains($0.id) } }
+    }
 }
 
 /// One keyword that a key adds or removes, as Lightroom Classic's keyword shortcut does.
@@ -38,7 +60,7 @@ extension AppModel {
     /// Asks for the keyword in the field that adds keywords otherwise.
     func startChoosingKeyword() {
         if let questions = keywordEntry.questions, questions.photos != nil {
-            sayNotChanged(added: questions.text.text, .notPicked(questions.names))
+            sayNotChanged(added: questions.text.entry.text, .notPicked(questions.names))
         }
         keywordEntry.startChoosing()
         showKeywordField()
@@ -47,21 +69,26 @@ extension AppModel {
     /// Ends the question for the keyword. The keyboard goes back to the photos, because
     /// that is where the key works.
     ///
-    /// - Parameter text: What goes back into the field if that doesn't work.
-    func chooseKeyword(_ choices: [KeywordChoice], text: KeywordEntry.Typed? = nil) {
+    /// What was asked about it doesn't have to be compared again, because this changes nothing in
+    /// the catalog, and the panel shows which one it is.
+    func chooseKeyword(_ questions: KeywordQuestions) {
         // Canceled while the text was looked up.
-        guard keywordEntry.isChoosing else {
+        guard keywordEntry.isChoosing, case .add(let choices, _) = questions.edit else {
             return
         }
         guard choices.count == 1, let choice = choices.first else {
-            if let text {
-                _ = keywordEntry.putBack(text, isForChoosing: true)
-            }
+            // It isn't there anymore, unless there was a question.
+            _ = keywordEntry.putBack(questions.text.entry, isForChoosing: true)
             keywordEntry.problem = KeywordText.chooseOne
             announceKeywords(KeywordText.chooseOne)
             return
         }
-        chosenKeywordSetting = ChosenKeyword(choice)
+        chooseKeyword(choice, in: questions.tree)
+    }
+
+    /// - Parameter tree: The keywords that the user knew of.
+    func chooseKeyword(_ choice: KeywordChoice, in tree: KeywordTree? = nil) {
+        chosenKeywordSetting = ChosenKeyword(choice, in: tree)
         keywordError = nil
         keywordEntry.stopChoosing()
         panels?.focusPhotos()
@@ -98,12 +125,35 @@ extension AppModel {
                 model.setKeywordError(.noChosenKeyword)
                 return
             }
+            guard chosen.nameElsewhere(in: read.tree) == nil else {
+                await model.askAboutChosenKeyword(chosen)
+                return
+            }
             if case .existing(let id) = option.choice, read.counts[id] == photos.count {
                 await model.confirmOrChange(.remove(id), of: photos)
             } else {
-                await model.confirmOrChange(.add([option.choice]), of: photos)
+                await model.confirmOrChange(.add([option.choice]), of: photos, chosen: option.isNew ? chosen : nil)
             }
         }
+    }
+
+    /// Says that ⇧K would create a second keyword with a name, and asks what the user means, in
+    /// the field that chooses it. No photo gets one before ⇧K is pressed again.
+    func askAboutChosenKeyword(_ chosen: ChosenKeyword) async {
+        noteThatNothingChanged()
+        await readKeywordTree()
+        guard let tree = keywordTree else {
+            return
+        }
+        let option = KeywordOption(chosen.choice, in: tree)
+        let name = option.names.last ?? ""
+        let error = KeywordActionError.chosenExistsElsewhere(chosen.nameElsewhere(in: tree)?.text ?? name)
+        startChoosingKeyword()
+        sayNotChanged(added: name, error)
+        // Something else that the user is typing there stays, and nothing is asked.
+        await findAndAdd(TypedKeywordText(
+            paths: [], chosen: option, entry: .init(text: option.path), photos: nil, asksAboutChosen: true
+        ), after: keywordError?.userMessage)
     }
 }
 

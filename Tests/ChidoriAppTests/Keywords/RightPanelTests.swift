@@ -1,4 +1,4 @@
-// Scenarios: features/labeling/keywording-panel.feature
+// Scenarios: features/labeling/keywording-panel.feature, features/browsing/smallest-window.feature
 #if DEBUG
 import AppKit
 import SwiftUI
@@ -145,7 +145,7 @@ extension WindowTests {
 
     /// Pressed again before SwiftUI has shown the first change. On the screen, because
     /// macOS sizes a window there that it leaves alone while it is hidden.
-    @Test(arguments: [720.0, 960, 1_100, 1_400, 9_000])
+    @Test(arguments: [960.0, 1_100, 1_400, 9_000])
     func pressingTheKeyOftenKeepsTheWindowAndThePanelRight(openedAt: CGFloat) async throws {
         let (model, _) = try makeKeywordModel()
         let app = await openApp(model, size: NSSize(width: openedAt, height: 600))
@@ -153,13 +153,12 @@ extension WindowTests {
         app.window.orderFrontRegardless()
         await app.settle()
         // macOS makes a window that is wider than the screen fit. GitHub's Mac has a small one.
-        let width = app.window.frame.width
-        try #require(width <= openedAt)
+        let frame = app.window.frame
+        try #require(frame.width <= openedAt)
         for presses in [1, 2, 3] {
             for _ in 1...presses { model.toggleRightPanel() }
-            let expected = model.showsRightPanel ? max(width, 960) : width
-            try await photosEnd(app, at: model.showsRightPanel ? expected - 241 : expected)
-            #expect(app.window.frame.width == expected)
+            try await photosEnd(app, at: model.showsRightPanel ? frame.width - 241 : frame.width)
+            #expect(app.window.frame == frame)
         }
         #expect(!model.showsRightPanel)
     }
@@ -178,16 +177,13 @@ extension WindowTests {
         #expect(!second.expandsKeywording)
     }
 
-    @Test func thePanelMakesTheSmallestWindowWider() async throws {
+    @Test func theSmallestWindowHasRoomForThePanel() async throws {
         let (model, _) = try makeKeywordModel()
         let app = await openApp(model, size: HostedApp.smallest)
         defer { app.close() }
-        #expect(try #require(app.window.contentView).frame.width == HostedApp.smallest.width)
         try await pressF8(app)
-        #expect(app.window.contentView?.frame.width == 960)
-        // The user can't make it narrower either.
-        #expect(app.window.contentMinSize.width == 960)
-        let smallest = NSSize(width: 960, height: HostedApp.smallest.height)
+        let smallest = HostedApp.smallest
+        #expect(app.window.contentView?.frame.width == smallest.width)
         // As wide as the sidebar gets.
         try app.splitView().setPosition(1_000, ofDividerAt: 0)
         await app.settle()
@@ -205,31 +201,49 @@ extension WindowTests {
         #expect(hidden.map(\.itemIdentifier.rawValue) == [])
     }
 
-    @Test func theWindowAtTheEdgeOfTheScreenStaysOnIt() async throws {
-        let (model, _) = try makeKeywordModel()
-        let app = await openApp(model, size: HostedApp.smallest)
-        defer { app.close() }
+    /// On the screen, as above, as small as the user can make it and at the edge.
+    private func openAtTheEdge(_ model: AppModel) async throws -> HostedApp {
+        let app = await openApp(model)
         app.window.orderFrontRegardless()
+        app.window.setContentSize(app.window.contentMinSize)
         let screen = try #require(app.window.screen).visibleFrame
-        app.window.setFrameOrigin(NSPoint(x: screen.maxX - 720, y: screen.minY))
+        app.window.setFrameOrigin(NSPoint(x: screen.maxX - app.window.frame.width, y: screen.minY))
         await app.settle()
-        let before = app.window.frame
-        try await pressF8(app)
-        await waitUntil { app.window.contentMinSize.width == 960 }
-        #expect(app.window.frame.maxX == screen.maxX)
-        #expect(app.window.frame.width == 960)
-        try await pressF8(app)
-        await waitUntil { app.window.contentMinSize.width == 720 }
-        #expect(app.window.frame == before)
+        return app
+    }
 
-        // What the user did to the window meanwhile stays.
-        try await pressF8(app)
-        await waitUntil { app.window.contentMinSize.width == 960 }
-        app.window.setFrameOrigin(NSPoint(x: screen.minX, y: screen.minY))
-        let moved = app.window.frame
-        try await pressF8(app)
-        await waitUntil { app.window.contentMinSize.width == 720 }
-        #expect(app.window.frame == moved)
+    @Test func noPanelChangesTheSizeOrThePlaceOfTheWindow() async throws {
+        let (model, _) = try makeKeywordModel()
+        let app = try await openAtTheEdge(model)
+        defer { app.close() }
+        let frame = app.window.frame
+        for time in 1...2 {
+            try await pressF8(app)
+            #expect(app.window.frame == frame, "the right panel, \(time)")
+            model.toggleFilmstrip()
+            await app.settle()
+            #expect(app.window.frame == frame, "the filmstrip, \(time)")
+        }
+    }
+
+    /// The sidebar has to slide by itself here: ending its slide early, as `toggleSidebar`
+    /// of the hosted app does, makes a window on the screen wider.
+    @Test(
+        .enabled("macOS slides nothing while the display sleeps") { PretendWindow.canBePictured },
+        arguments: [false, true]
+    )
+    func theSidebarChangesNeitherTheSizeNorThePlaceOfTheWindow(showsPanel: Bool) async throws {
+        let (model, _) = try makeKeywordModel()
+        model.showsRightPanel = showsPanel
+        let app = try await openAtTheEdge(model)
+        defer { app.close() }
+        let frame = app.window.frame
+        for start in [0.0, 260, 0, 260] {
+            model.toggleSidebar()
+            await waitUntil { (try? app.gridFrame().minX) == start && (try? app.splitView().inLiveResize) == false }
+            await app.settle()
+            #expect(app.window.frame == frame, "the photos start at \(start)")
+        }
     }
 
     @Test func theKeyDoesNothingWhileITypeAText() async throws {
@@ -253,21 +267,7 @@ extension WindowTests {
         model.showsRightPanel = true
         let app = await openApp(model, size: HostedApp.smallest)
         defer { app.close() }
-        #expect(app.window.contentMinSize.width == 720)
-    }
-
-    @Test func theWiderWindowStaysOnTheScreen() {
-        let screen = NSRect(x: 100, y: 0, width: 1_400, height: 900)
-        func start(from x: CGFloat) -> CGFloat {
-            let frame = LibraryPanelsView.frame(
-                NSRect(x: x, y: 50, width: 720, height: 552), widenedTo: 960, on: screen)
-            #expect(frame.size == NSSize(width: 960, height: 552))
-            return frame.minX
-        }
-        #expect(start(from: 200) == 200)
-        #expect(start(from: 780) == 540)
-        let narrow = NSRect(x: 100, y: 0, width: 900, height: 900)
-        #expect(LibraryPanelsView.frame(screen, widenedTo: 960, on: narrow).minX == 100)
+        #expect(app.views(NSOutlineView.self).isEmpty)
     }
 
     @Test func thePanelFollowsTheSelection() async throws {

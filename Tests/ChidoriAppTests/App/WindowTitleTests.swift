@@ -33,6 +33,13 @@ private extension HostedApp {
             .mapValues(window.convertFromScreen)
     }
 
+    /// Everything in the window that turns. macOS draws it with this view, also for
+    /// SwiftUI's `ProgressView`.
+    func movingSymbols() throws -> [NSProgressIndicator] {
+        views(NSProgressIndicator.self, in: try #require(window.contentView?.superview))
+            .filter { !$0.isHiddenOrHasHiddenAncestor }
+    }
+
     /// Scrolls until the third row of photos is behind the title, as far as it can be.
     func scrollPhotosBehindTheTitle() async throws {
         let scrollView = try #require(try grid().enclosingScrollView)
@@ -226,12 +233,57 @@ extension WindowTests {
         #expect(!field.allowsExpansionToolTips)
     }
 
+    @Test(arguments: [true, false])
+    func onlyTheSymbolOfTheDetailsMovesWhileSomethingRuns(isIndexing: Bool) async throws {
+        let model = isIndexing ? PreviewFixtures.makeIndexingModel() : PreviewFixtures.makeModel()
+        model.isRescanning = !isIndexing
+        let app = await HostedApp(model)
+        defer { app.close() }
+        let buttons = try app.toolbarButtons()
+        let details = try #require(buttons["Index Details"])
+        for time in 1...2 {
+            let moving = try app.movingSymbols()
+            #expect(moving.count == 1, "\(time)")
+            #expect(moving.allSatisfy { details.contains($0.convert($0.bounds, to: nil)) }, "\(time)")
+            await app.setReduceMotion(true)
+            #expect(try app.movingSymbols().isEmpty, "turned on, \(time)")
+            #expect(try app.toolbarButtons() == buttons, "\(time)")
+            await app.setReduceMotion(false)
+            #expect(try app.toolbarButtons() == buttons, "\(time)")
+        }
+        model.isIndexing = false
+        model.isRescanning = false
+        await app.settle()
+        #expect(try app.movingSymbols().isEmpty, "done")
+        #expect(try app.toolbarButtons()["Index Details"] == details)
+    }
+
+    @Test(.enabled("macOS draws no windows while the display sleeps") { PretendWindow.canBePictured })
+    func withReduceMotionAStillSymbolOfItsOwnSaysThatSomethingRuns() async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel())
+        defer { app.close() }
+        await app.setReduceMotion(true)
+        app.window.isInFront = true
+        let details = try #require(try app.toolbarButtons()["Index Details"])
+        func picture() async throws -> WindowPicture {
+            try #require(try app.movingSymbols().isEmpty)
+            let picture = try await app.window.picture(showing: [details])
+            #expect(picture.contrast(in: details) >= 4.5)
+            return picture
+        }
+        // Two pictures of the same glass already differ a little, by up to 6 of 255.
+        let idle = try await picture()
+        #expect(try await picture().largestDifference(from: idle, in: details) < 32)
+        app.model.isRescanning = true
+        await app.settle()
+        #expect(try await picture().largestDifference(from: idle, in: details) > 96)
+    }
+
     @Test func aLongTitleIsShortenedAndCanStillBeRead() async throws {
         let model = PreviewFixtures.makeIndexingModel()
         for showsPanel in [false, true] {
             model.showsRightPanel = showsPanel
-            let size = showsPanel ? NSSize(width: RightPanel.smallestWindowWidth, height: 500) : HostedApp.smallest
-            let app = await HostedApp(model, size: size)
+            let app = await HostedApp(model)
             defer { app.close() }
             for sidebar in [260.0, 0] {
                 if sidebar == 0 {

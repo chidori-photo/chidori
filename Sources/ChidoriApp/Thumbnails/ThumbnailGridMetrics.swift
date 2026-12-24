@@ -76,8 +76,8 @@ enum ThumbnailGridMetrics {
     }
 
     /// Two columns of the default size, in a width that is one point too small for a
-    /// third. Every other number of columns leaves less to each. (The smallest window
-    /// has room for two.)
+    /// third. Every other number of columns leaves less to each. (With the right panel,
+    /// the smallest window has room for two.)
     private static let largestDefaultSide: Double = {
         let narrowest = 2 * gridInset + 3 * (defaultSide + 2 * margin) + 2 * gap
         return gridRow(width: narrowest - 1, requested: defaultSide).side

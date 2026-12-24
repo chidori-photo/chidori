@@ -5,6 +5,8 @@ import ChidoriServices
 
 /// Startup shell and the first M1 workspace state (add root folder or show it).
 public struct AppShellView: View {
+    private static let smallestWidth: CGFloat = 960
+
     let model: AppModel
 
     public init(model: AppModel) {
@@ -25,10 +27,12 @@ public struct AppShellView: View {
             }
         }
         // Room for a full row of thumbnails, also in a folder that says why it
-        // couldn't be read while another message is shown. The panel on the right makes
-        // the window wider: next to the widest sidebar, SwiftUI would let the panel end
-        // outside of it.
-        .frame(minWidth: model.showsRightPanel && model.hasLibrary ? RightPanel.smallestWindowWidth : 720, minHeight: 500)
+        // couldn't be read while another message is shown. It is as wide without the panel
+        // on the right, so that showing or hiding one never changes the window: the widest
+        // sidebar has 300 points, the photos at least 410 and the panel 240, and there are
+        // lines between them.
+        .frame(minWidth: Self.smallestWidth, minHeight: 500)
+        .background(WindowOnScreen(smallestWidth: Self.smallestWidth))
         .task { await model.start() }
         .task { await model.runScheduledRescans() }
         .task { await model.runScheduledCatalogBackups() }
@@ -545,9 +549,9 @@ private struct LibraryWorkspaceView: View {
         } detail: {
             HStack(spacing: 0) {
                 FolderContentsView(model: model, snapshot: snapshot)
-                    // Together with the widest sidebar, this and what the grid's toolbar
-                    // needs have to be less than the smallest window has. Otherwise the
-                    // photos would end outside of it.
+                    // Together with the widest sidebar and the right panel, this has to be
+                    // less than the smallest window has. Otherwise the panel would end
+                    // outside of it.
                     .frame(minWidth: 410, maxWidth: .infinity, maxHeight: .infinity)
                 // Not `.inspector`. That slides, and F8 pressed meanwhile has no effect.
                 // It also reads the keywords while it is hidden.
@@ -588,15 +592,21 @@ private struct LibraryWorkspaceView: View {
     AppShellView(model: PreviewFixtures.makeModel())
 }
 
-#Preview("Smallest window", traits: .fixedLayout(width: 720, height: 500)) {
+#Preview("Smallest window", traits: .fixedLayout(width: 960, height: 500)) {
     AppShellView(model: PreviewFixtures.makeModel())
 }
 
-#Preview("Smallest window with a problem", traits: .fixedLayout(width: 720, height: 500)) {
+#Preview("Smallest window with the right panel", traits: .fixedLayout(width: 960, height: 500)) {
+    let model = PreviewFixtures.makeModel()
+    model.showsRightPanel = true
+    return AppShellView(model: model)
+}
+
+#Preview("Smallest window with a problem", traits: .fixedLayout(width: 960, height: 500)) {
     AppShellView(model: PreviewFixtures.makeFailedFoldersModel())
 }
 
-#Preview("Smallest window with nothing selected", traits: .fixedLayout(width: 720, height: 500)) {
+#Preview("Smallest window with nothing selected", traits: .fixedLayout(width: 960, height: 500)) {
     let model = PreviewFixtures.makeModel()
     model.selection = MediaSelection()
     return AppShellView(model: model)

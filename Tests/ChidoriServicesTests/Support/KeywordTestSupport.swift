@@ -5,12 +5,15 @@ import ChidoriDomain
 extension PhotoKeywords {
     struct AmbiguousName: Error {}
 
-    /// Gives the photos what the user typed, if there is nothing to pick.
+    /// What the user typed, if there is nothing to ask.
+    func choices(typed: String) throws -> [KeywordChoice] {
+        guard let choices = try all().read(KeywordPath.list(in: typed)).choices else { throw AmbiguousName() }
+        return choices
+    }
+
+    /// Gives the photos what the user typed, if there is nothing to ask.
     func add(typed: String, to shown: [MediaItem]) throws -> KeywordChange {
-        try add(matches(typed: typed).map { match in
-            guard case .one(let choice) = match else { throw AmbiguousName() }
-            return choice
-        }, to: shown)
+        try add(choices(typed: typed), to: shown)
     }
 }
 

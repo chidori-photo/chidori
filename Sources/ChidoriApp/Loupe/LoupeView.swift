@@ -155,7 +155,7 @@ struct LoupeView: View {
     private func picture(of item: MediaItem?, in area: CGSize) -> LoupePicture {
         guard let item else {
             return LoupePicture(
-                image: nil, size: .zero, isZoomed: false,
+                itemID: model.selectedItemID, image: nil, size: .zero, isZoomed: false,
                 description: model.selectedItemID == nil ? Self.nothingSelected : "Loading photo"
             )
         }
@@ -180,6 +180,7 @@ struct LoupeView: View {
             } ?? .zero
         }
         return LoupePicture(
+            itemID: item.id,
             image: loaded?.image ?? thumbnail,
             size: size,
             isZoomed: isZoomed,

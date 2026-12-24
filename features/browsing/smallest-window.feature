@@ -10,6 +10,33 @@ Feature: Browse photos in a small window
     And I still do while one or many messages tell me about problems
     And I still do when the folder is stale or couldn't be read this time
     And I still do with many messages in a wider window that is as low, with or without the sidebar
+    And I still do with the right panel, next to the widest sidebar
+
+  @ui
+  Scenario Outline: No panel changes the window
+    Given the window is as small as I can make it, at the edge of the screen
+    When I show or hide the <panel>
+    Then the window has the same size and place as before
+
+    Examples:
+      | panel       |
+      | sidebar     |
+      | filmstrip   |
+      | right panel |
+
+  @ui
+  Scenario: Opening a window that was narrower
+    Given an earlier chidori closed at the edge of the screen, with a narrower window than I can make now
+    When I open chidori
+    Then the window is as wide as the smallest one
+    And all of it is on the screen
+    But chidori doesn't move it again after I put it elsewhere
+
+  @ui
+  Scenario: Opening a window that I left partly outside of the screen
+    Given chidori closed with a window that is wider than the smallest one and ends outside of the screen
+    When I open chidori
+    Then the window is where I left it
 
   @ui
   Scenario: The filmstrip makes room for the photos in a short window
