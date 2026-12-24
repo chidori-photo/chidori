@@ -91,9 +91,9 @@ public struct AppShellView: View {
             announce(model.sortError?.userMessage)
         }
         .onChange(of: model.showsShuffleProgress) { _, isShuffling in
-            // An error has its own announcement.
-            if isShuffling || model.sortError == nil {
-                announce(isShuffling ? ShuffleText.progress : ShuffleText.progressEnded)
+            // `AppModel` says how it ended.
+            if isShuffling {
+                announce(ShuffleText.progress)
             }
         }
         .onChange(of: model.labelErrorSequence) { _, _ in

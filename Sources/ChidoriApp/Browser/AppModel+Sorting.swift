@@ -68,13 +68,16 @@ extension AppModel {
         sortRevision += 1
         if pendingOrder != nil {
             // Only the latest choice counts.
-            endPendingOrder()
+            let hadProgress = endPendingOrder()
             await environment.shuffle.sessions.cancel()
             if order == folderSortOrder {
                 // The view still shows this order.
                 sortPreferenceStore.save(order)
                 await closeRandomOrder()
                 sortError = nil
+                if hadProgress {
+                    say(ShuffleText.progressEnded)
+                }
                 return
             }
         }

@@ -190,7 +190,11 @@ extension AppModel {
             guard pendingOrder?.request == request else {
                 return false
             }
-            endPendingOrder()
+            let hadProgress = endPendingOrder()
+            // Another error has its own message.
+            if hadProgress, error is CancellationError {
+                say(ShuffleText.progressEnded)
+            }
             await goBack(from: folderID, after: error, using: environment)
             return false
         }
@@ -214,9 +218,14 @@ extension AppModel {
     }
 
     /// Forgets the pending order, so that a result still on its way is dropped.
-    func endPendingOrder() {
+    ///
+    /// - Returns: Whether its progress was shown. VoiceOver said so then, and the caller
+    ///   lets it say how that ended.
+    func endPendingOrder() -> Bool {
         pendingOrder = nil
-        showsShuffleProgress = false
+        // `defer` runs after the value to return was read.
+        defer { showsShuffleProgress = false }
+        return showsShuffleProgress
     }
 
     private func showNewOrder(_ update: OrderingUpdate, page: FolderContents) {
@@ -224,7 +233,10 @@ extension AppModel {
         let order = newestOrder?.session.population == update.session.population
             ? newestOrder ?? update : update
         let isOutdated = pendingOrder?.isOutdated == true
-        endPendingOrder()
+        if endPendingOrder() {
+            // If the user asked for a new order, saying that there is one replaces this.
+            say(ShuffleText.progressEnded)
+        }
         useRandomOrder(with: ShuffleSettings(
             configuration: order.session.configuration,
             includesSubfolders: order.session.population.includesSubfolders))

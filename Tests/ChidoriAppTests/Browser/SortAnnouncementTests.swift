@@ -78,6 +78,31 @@ extension WindowTests {
         #expect(await announcements.said(in: app) == [end.announcement])
     }
 
+    /// VoiceOver hasn't said yet that the photos are being shuffled.
+    @Test func voiceOverSaysNothingAboutAShuffleThatIsGivenUpAtOnce() async throws {
+        let browser = try await ShuffledBrowser(order: .filename)
+        defer { browser.remove() }
+        let model = browser.model
+        let app = await HostedApp(model)
+        defer { app.close() }
+        let announcements = RecordedAnnouncements()
+        defer { announcements.stop() }
+        _ = await announcements.said(in: app)
+
+        for isCanceled in [true, false] {
+            browser.catalog.hold(orders: true)
+            let shuffle = Task { await model.setFolderSortOrder(.random) }
+            await waitUntil { browser.catalog.isHolding }
+            if isCanceled {
+                await model.cancelShuffle()
+            } else {
+                await model.setFolderSortOrder(.filename)
+            }
+            await shuffle.value
+            #expect(await announcements.said(in: app) == [])
+        }
+    }
+
     /// The user only opened the folder, so its order isn't news, but the wait is over.
     @Test func voiceOverSaysThatShufflingAnOpenedFolderHasEnded() async throws {
         let browser = try await ShuffledBrowser(progressDelay: .milliseconds(1))
