@@ -138,6 +138,13 @@ Built for color labels and keywords of photos on 2026-12-23 ([#249](https://gith
 
 **If a photo has changed since,** undo leaves it out, restores the others in one transaction and says how many it left out. It compares ID, size and time, but not the place, so photos that were moved or are missing get their keywords back. A new item that a match removed is left out too.
 
+**Undo only takes back what its own step did.** A match gives a missing item the label and keywords of the new one, and nobody can see afterwards that the user gave something to both. So a photo is also left out:
+
+- if its label isn't the one that the step set, or a match has brought it a label since;
+- for each keyword that a match has brought since, also if the photo had it already. The step's other keywords are still taken away, and the photo counts as left out once.
+
+The catalog remembers in memory what matches brought (`MatchHistory`), and numbers them. Each change keeps the number of the last match before it, so undo and redo can tell what came later. A change after the match is undone as usual, also if it takes away and gives back the same keyword. It needs no table, because it is only of use to steps that are in memory too. The match writes it down before it is saved. If that fails, undo leaves out a photo too many, which does no harm.
+
 **A deleted keyword comes back with its old ID.** SQLite never gives an ID out again (`AUTOINCREMENT`), so it is free, and earlier steps that name it still work. If its name is taken by now under the same parent, its links go to the keyword that has the name, and from then on the history uses that one. The same goes for each keyword nested in it.
 
 **Redo** follows the same rules. Every undo records what it changed as a step of its own, so redo takes back exactly that, also if links went to another keyword. A new change ends redo. If all photos of an undo were left out, there is nothing to redo.

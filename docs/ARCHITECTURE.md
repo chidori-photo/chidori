@@ -54,6 +54,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 |---|---|---|
 | Keyword tree and cycle checks | Nested keywords; prevent cycles when moving or merging | Keywords |
 | `UndoHistory` | Which changes to labels and keywords can be undone and redone, in memory only | Keywords |
+| `MatchHistory` | Which labels and keywords came to a photo through a match, so that undo leaves them | Keywords |
 | Smart-collection rule tree | Rule model and validation; persistence compiles it to SQL and tests it with golden files | v0.2 |
 | Move/rename planner | Pure plan for same-volume moves, renames, collisions, case-only and Unicode cases | v0.3 |
 | Journal state machine | Legal states and transitions for crash-safe execution and undo | v0.3 |
@@ -272,7 +273,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Implied keyword | A parent of a keyword that a photo has. It isn't stored with the photo, but a search for it finds the photo. |
 | Annotated | Has something that the user added: a color label or keywords, and later a rating. An annotated item stands for one photo for good. It goes missing when another photo takes its place, and its fingerprint is read before those of others (decision [0017](decisions/0017-folder-states-and-missing-files.md#8-an-item-stands-for-one-photo)). |
 | Undo history | The changes to labels and keywords of photos that can be taken back until chidori quits. One change to a whole selection is one step. |
-| Left out | Said of a photo that an undo or redo doesn't change, because its file is another one by now, or its item is gone. |
+| Left out | Said of a photo that an undo or redo doesn't change, because its file is another one by now, its item is gone, or a match brought it the same or another label or keyword since. |
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree, validated in the domain and compiled to SQL in persistence. |
 | Loupe view | Shows one photo large in the center of the window, in place of the grid. The folder tree and the filmstrip stay. |

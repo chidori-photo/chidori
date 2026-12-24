@@ -22,7 +22,7 @@ extension CatalogDatabase {
     private func undo(_ db: Database, _ change: ColorLabelChange) throws -> UndoneChange {
         let matches = matches.withLock { $0 }
         let photos = try Self.photosWithSameFile(db, change.photos)
-        let leftOutCount = change.photos.count - photos.count
+        var leftOutCount = change.photos.count - photos.count
         let read = try db.makeStatement(sql: "SELECT color_label FROM media_items WHERE id = ?")
         let write = try db.makeStatement(sql: "UPDATE media_items SET color_label = ? WHERE id = ?")
         let restored: [ColorLabelChange.Photo] = try photos.compactMap { photo in
@@ -31,10 +31,16 @@ extension CatalogDatabase {
                 return label
             }
             guard now != photo.before else { return nil }
+            // Another label, or the same one once more, is from a match. The user gave it to
+            // the other item, which this change had nothing to do with.
+            guard now == photo.after, !matches.broughtLabel(toItem: photo.itemID, after: change.matchCount) else {
+                leftOutCount += 1
+                return nil
+            }
             try write.execute(arguments: [photo.before?.rawValue, photo.itemID])
             return .init(
                 itemID: photo.itemID, fileSize: photo.fileSize, modifiedAt: photo.modifiedAt,
-                before: now, after: photo.before
+                before: photo.after, after: photo.before
             )
         }
         return UndoneChange(
@@ -45,11 +51,23 @@ extension CatalogDatabase {
 
     private func undo(_ db: Database, _ change: KeywordChange) throws -> UndoneChange {
         let matches = matches.withLock { $0 }
-        let photos = try Self.photosWithSameFile(db, change.photos)
-        let leftOutCount = change.photos.count - photos.count
+        var photos = try Self.photosWithSameFile(db, change.photos)
+        var leftOutCount = change.photos.count - photos.count
         let undone: KeywordChange
         switch change.kind {
         case .added:
+            // The user also gave these to the item that a match removed, so they stay.
+            if matches.count > change.matchCount {
+                photos = photos.map { photo in
+                    let own = photo.keywordIDs.filter {
+                        !matches.broughtKeyword($0, toItem: photo.itemID, after: change.matchCount)
+                    }
+                    if own.count < photo.keywordIDs.count { leftOutCount += 1 }
+                    return KeywordChange.Photo(
+                        itemID: photo.itemID, fileSize: photo.fileSize, modifiedAt: photo.modifiedAt, keywordIDs: own
+                    )
+                }
+            }
             let changed = try Self.changeLinks(db, .removed, photos)
             undone = KeywordChange(
                 .removed, photos: changed, deletedKeywords: try Self.deleteUnusedKeywords(db, change.newKeywords),
