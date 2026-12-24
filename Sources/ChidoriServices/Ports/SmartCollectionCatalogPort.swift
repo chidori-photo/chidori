@@ -1,0 +1,29 @@
+import ChidoriDomain
+
+/// Reads smart collections from the catalog. `CatalogWriter` changes them.
+public protocol SmartCollectionCatalog: Sendable {
+    /// All smart collections, in the order in which they were created.
+    ///
+    /// Without their rules, so that one with rules that can't be read doesn't hide the
+    /// others, and can still be renamed, changed or deleted. One with a name that can't be
+    /// read is in the list too, without a name.
+    func smartCollections() throws -> [CollectionReference]
+    /// One smart collection with its rules. Keywords and folders that these name may be
+    /// gone by now.
+    ///
+    /// - Throws: `CatalogError.smartCollectionNotFound`; `unreadableSmartCollection` if this
+    ///   version can't read its name or rules; `invalidStoredData` if the catalog has other
+    ///   uses for it than its rules name, so that it could be part of a loop; and
+    ///   `storageFailure`.
+    func smartCollection(id: Int64) throws -> SmartCollection
+    /// The IDs of all items in a smart collection, in no particular order. Missing items
+    /// are in it like all others, as with a filter.
+    ///
+    /// Canceling the task stops the read, which then throws any error.
+    ///
+    /// - Throws: Whatever `smartCollection(id:)` throws, also for the collections that it
+    ///   uses. `CatalogError.deletedTargets` names the one whose rules name something that
+    ///   is gone, because no answer would be right: "not Rome" would find everything.
+    ///   `smartCollectionTooLarge` for more than SQLite can do in one query, or in a short time.
+    func itemIDs(inSmartCollection id: Int64) async throws -> [Int64]
+}

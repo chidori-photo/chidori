@@ -114,3 +114,7 @@ bench-shuffle-sessions:
 # Time changing, counting and searching keywords in catalogs with 1,000,000 and 3,500,000 photos (release; synthetic).
 bench-keywords:
     @{{slot}} --all 3600 swift run -c release --force-resolved-versions KeywordBench
+
+# Time finding the photos of smart collections in a catalog with 3,500,000 photos (release; synthetic).
+bench-smart-collections:
+    @{{slot}} --all 3600 swift run -c release --force-resolved-versions SmartCollectionBench

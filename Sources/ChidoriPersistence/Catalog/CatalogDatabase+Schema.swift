@@ -160,6 +160,100 @@ extension CatalogDatabase {
                     ON media_item_keywords (keyword_id, item_id);
                 """)
         }
+        migrator.registerMigration("v7_smart_collections") { db in
+            // Smart collections and which of them use which others (decision 0023).
+            //
+            // `StoredRule` reads and writes the rules. SQLite only knows that every key
+            // "collection" in them names another smart collection, so a new kind of rule
+            // needs no migration.
+            //
+            // It also drops the seed of each folder, which nothing uses since the whole app
+            // has one (decision 0019).
+            try db.execute(sql: """
+                ALTER TABLE folders DROP COLUMN shuffle_seed;
+
+                CREATE TABLE smart_collections (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL CHECK (length(name) > 0),
+                    rules TEXT NOT NULL CHECK (json_valid(rules))
+                ) STRICT;
+
+                -- The first two triggers below write it. The others refuse to add a row that the
+                -- rules don't name, and to delete one that they name. A collection takes its own
+                -- rows along when it is deleted, but can't be deleted while others use it.
+                CREATE TABLE smart_collection_uses (
+                    collection_id INTEGER NOT NULL REFERENCES smart_collections(id) ON DELETE CASCADE,
+                    used_id INTEGER NOT NULL REFERENCES smart_collections(id) ON DELETE RESTRICT,
+                    PRIMARY KEY (collection_id, used_id)
+                ) STRICT, WITHOUT ROWID;
+                CREATE INDEX idx_smart_collection_uses_used
+                    ON smart_collection_uses (used_id, collection_id);
+
+                -- SQLite would also take "2" or true for an ID. As NULL, they are refused.
+                CREATE TRIGGER add_smart_collection_uses
+                AFTER INSERT ON smart_collections
+                BEGIN
+                    INSERT INTO smart_collection_uses (collection_id, used_id)
+                    SELECT DISTINCT NEW.id, iif(type = 'integer', atom, NULL)
+                    FROM json_tree(NEW.rules) WHERE key = 'collection';
+                END;
+                CREATE TRIGGER change_smart_collection_uses
+                AFTER UPDATE OF rules ON smart_collections
+                BEGIN
+                    DELETE FROM smart_collection_uses
+                    WHERE collection_id = NEW.id
+                        AND used_id NOT IN (SELECT atom FROM json_tree(NEW.rules) WHERE key = 'collection');
+                    INSERT INTO smart_collection_uses (collection_id, used_id)
+                    SELECT DISTINCT NEW.id, iif(type = 'integer', atom, NULL)
+                    FROM json_tree(NEW.rules)
+                    WHERE key = 'collection' AND NOT EXISTS (
+                        SELECT 1 FROM smart_collection_uses
+                        WHERE collection_id = NEW.id AND used_id = iif(type = 'integer', atom, NULL)
+                    );
+                END;
+
+                -- First refuses a loop: it follows what the used collection uses itself. `UNION`
+                -- leaves out what was found before, so this ends even if a loop is there already.
+                -- Then it refuses what the rules don't name. They are saved before the triggers
+                -- above add a row. One trigger does both, because SQLite doesn't promise which
+                -- of two triggers runs first.
+                CREATE TRIGGER check_new_smart_collection_use
+                BEFORE INSERT ON smart_collection_uses
+                BEGIN
+                    SELECT RAISE(ABORT, 'a smart collection cannot use itself')
+                    WHERE NEW.collection_id IN (
+                        WITH RECURSIVE used(id) AS (
+                            SELECT NEW.used_id
+                            UNION
+                            SELECT uses.used_id FROM used
+                            JOIN smart_collection_uses AS uses ON uses.collection_id = used.id
+                        )
+                        SELECT id FROM used
+                    );
+                    SELECT RAISE(ABORT, 'change the rules instead')
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM smart_collections AS collections, json_tree(collections.rules) AS rules
+                        WHERE collections.id = NEW.collection_id AND rules.key = 'collection' AND rules.atom = NEW.used_id
+                    );
+                END;
+                CREATE TRIGGER prevent_smart_collection_uses_update
+                BEFORE UPDATE ON smart_collection_uses
+                BEGIN
+                    SELECT RAISE(ABORT, 'change the rules instead');
+                END;
+
+                -- A deleted collection has no rules anymore when its rows go.
+                CREATE TRIGGER prevent_smart_collection_uses_delete
+                BEFORE DELETE ON smart_collection_uses
+                WHEN EXISTS (
+                    SELECT 1 FROM smart_collections AS collections, json_tree(collections.rules) AS rules
+                    WHERE collections.id = OLD.collection_id AND rules.key = 'collection' AND rules.atom = OLD.used_id
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'change the rules instead');
+                END;
+                """)
+        }
         return migrator
     }
 
@@ -201,8 +295,8 @@ extension CatalogDatabase {
         // other_name: the second of two names that differ only by case or
         // Unicode form (#104).
         // is_chosen: whether the user wants it indexed (#170).
-        // shuffle_seed: the 64 bits of a `ShuffleSeed`, read as a signed number.
-        // NULL until the folder is reshuffled (decision 0019).
+        // shuffle_seed: the seed of this folder's random order, until migration 7
+        // drops it (decision 0019).
         try db.execute(sql: """
             CREATE TABLE folders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

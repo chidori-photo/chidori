@@ -20,6 +20,8 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     var nextKeywordID: Int64 = 1
     /// The IDs of the keywords that each item has, without empty sets.
     var itemKeywords: [Int64: Set<Int64>] = [:]
+    var storedSmartCollections: [Int64: SmartCollection] = [:]
+    var nextSmartCollectionID: Int64 = 1
     var matches = MatchHistory()
     var lastRescanAt: [Int64: Int64] = [:]
 
