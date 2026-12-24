@@ -104,13 +104,13 @@ extension AppModel {
         shuffleSettingsStore.save(presets)
     }
 
-    /// What the shuffle settings start with: the settings chosen last and the seed. Nil
-    /// if no folder is open.
+    /// What the shuffle settings start with: the settings and the seed chosen last, even if
+    /// their order isn't there yet. Nil if no folder is open.
     func makeShuffleSettingsDraft() async -> ShuffleSettingsDraft? {
         guard let environment, openFolderID != nil else {
             return nil
         }
-        let seed = await environment.shuffle.sessions.seed
+        let seed = await environment.shuffle.sessions.requestedSeed
         return ShuffleSettingsDraft(settings: requestedShuffleSettings, seed: seed)
     }
 

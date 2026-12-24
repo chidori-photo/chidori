@@ -101,9 +101,12 @@ public actor OrderingSessions {
     }
 
     private let catalog: any ShuffleCatalog
-    /// The seed that every folder is shuffled with. A new one takes its place in the
+    /// The app's seed, which counts for every folder. A new one takes its place in the
     /// same step in which its order becomes the current session.
     public private(set) var seed: ShuffleSeed
+    /// The seed that the next order starts from, unless it gets another one: the app's, or
+    /// the new one of a reshuffle that isn't complete yet.
+    public var requestedSeed: ShuffleSeed { unfinishedReshuffle?.seed ?? seed }
     private let saveSeed: @Sendable (ShuffleSeed) -> Void
     private let makeSeed: @Sendable () -> ShuffleSeed
     private let now: @Sendable () -> ContinuousClock.Instant
@@ -167,7 +170,7 @@ public actor OrderingSessions {
         seed: SeedChoice = .kept
     ) async throws -> OrderingUpdate {
         let seed = switch seed {
-        case .kept: unfinishedReshuffle?.seed ?? self.seed
+        case .kept: requestedSeed
         case .new: makeSeed()
         case let .given(given): given
         }
