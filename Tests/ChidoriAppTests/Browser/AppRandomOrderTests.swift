@@ -222,6 +222,23 @@ private func addPhotosToTrip(_ browser: ShuffledBrowser) {
     #expect(try browser.shown == browser.freshOrder(of: browser.trip, change.settings))
 }
 
+@MainActor
+@Test func anotherSeedReplacesAReshuffleAlsoWithTheSameSettings() async throws {
+    let browser = try await ShuffledBrowser()
+    defer { browser.remove() }
+    let model = browser.model
+    let reshuffle = try await browser.startHeld { await $0.reshuffleCurrentFolder() }
+    let seed = ShuffleSeed(rawValue: 7)
+    let applying = Task {
+        await model.applyShuffleSettings(ShuffleSettingsChange(settings: .uniform, seed: .given(seed)))
+    }
+    await reshuffle.value
+    browser.catalog.release()
+    await applying.value
+    #expect(browser.savedSeed == seed)
+    #expect(try browser.shown == browser.freshOrder(of: browser.trip, .uniform))
+}
+
 /// The settings say what is shown, so there is nothing to work out.
 @MainActor
 @Test func applyingUnchangedSettingsGivesUpALaterReshuffle() async throws {
