@@ -45,7 +45,7 @@ import ChidoriServices
     )
     let item = try #require(try environment.catalogStore.mediaItems(inFolder: folder.id).first)
 
-    let request = try environment.thumbnailRequestBuilder.makeRequest(for: item)
+    let request = try await environment.thumbnailRequestBuilder.makeRequest(for: item)
     #expect(request.itemID == item.id)
     #expect(request.kind == .photo)
     #expect(request.volumeID == item.volumeID)
@@ -99,7 +99,7 @@ import ChidoriServices
 
     resolver.setPath(nil)
     do {
-        _ = try environment.thumbnailRequestBuilder.makeRequest(for: item)
+        _ = try await environment.thumbnailRequestBuilder.makeRequest(for: item)
         Issue.record("expected volumeUnavailable")
     } catch let error as ThumbnailServiceError {
         #expect(error == .volumeUnavailable)

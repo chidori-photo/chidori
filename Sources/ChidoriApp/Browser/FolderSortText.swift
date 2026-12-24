@@ -15,6 +15,11 @@ enum FolderSortText {
         }
     }
 
+    /// What VoiceOver says once the photos are in another order.
+    static func changed(to order: FolderSortOrder) -> String {
+        order == .random ? "New random order" : "Sorted by \(name(for: order).lowercased())"
+    }
+
     /// What VoiceOver reads as the value of the sort menu. Random order also says
     /// how, because the menu shows that only once it is open.
     static func value(

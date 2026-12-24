@@ -58,7 +58,9 @@ extension AppModel {
             return
         }
         guard let storedOrder = order.stored else {
-            await showRandomOrder(of: folderID, settings: shuffleSettings)
+            if await showRandomOrder(of: folderID, settings: shuffleSettings) {
+                say(FolderSortText.changed(to: .random))
+            }
             return
         }
         isUpdatingSort = true
@@ -66,13 +68,16 @@ extension AppModel {
         sortRevision += 1
         if pendingOrder != nil {
             // Only the latest choice counts.
-            endPendingOrder()
+            let hadProgress = endPendingOrder()
             await environment.shuffle.sessions.cancel()
             if order == folderSortOrder {
                 // The view still shows this order.
                 sortPreferenceStore.save(order)
                 await closeRandomOrder()
                 sortError = nil
+                if hadProgress {
+                    say(ShuffleText.progressEnded)
+                }
                 return
             }
         }
@@ -99,6 +104,7 @@ extension AppModel {
             selection.endRange()
             showFolderContents(withLabelsSetDuringLoad(contents))
             sortError = nil
+            say(FolderSortText.changed(to: order))
             await closeRandomOrder()
         } catch {
             guard generation == selectionGeneration else {

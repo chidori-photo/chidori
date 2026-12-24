@@ -82,9 +82,12 @@ private struct FakeThumbnailGenerator: ThumbnailGenerator {
     func thumbnailJPEG(
         atPath path: String,
         kind: MediaKind,
-        spec: ThumbnailSpec
-    ) async throws -> Data {
-        try Task.checkCancellation()
+        spec: ThumbnailSpec,
+        cancellation: ReadCancellation
+    ) throws -> Data {
+        guard !cancellation.isCanceled else {
+            throw CancellationError()
+        }
         if kind == .unsupported {
             throw ImageDecodingError.unsupported
         }
@@ -105,10 +108,10 @@ private struct FakeThumbnailGenerator: ThumbnailGenerator {
 
 private func expectContractError(
     _ expected: ImageDecodingError,
-    _ operation: () async throws -> Data
-) async {
+    _ operation: () throws -> Data
+) {
     do {
-        _ = try await operation()
+        _ = try operation()
         Issue.record("expected \(expected), but operation succeeded")
     } catch let error as ImageDecodingError {
         #expect(error == expected)
@@ -132,66 +135,62 @@ private func assertThumbnailGeneratorContract(
     stillPath: String,
     videoPath: String?,
     missingPath: String
-) async throws {
+) throws {
     let spec = try customSpec()
-    let still = try await generator.thumbnailJPEG(
+    let still = try generator.thumbnailJPEG(
         atPath: stillPath,
         kind: .photo,
-        spec: spec
+        spec: spec,
+        cancellation: ReadCancellation()
     )
     let stillDimensions = try contractJPEGDimensions(still, spec: spec)
     #expect(stillDimensions == (128, 64))
 
     if let videoPath {
-        let video = try await generator.thumbnailJPEG(
+        let video = try generator.thumbnailJPEG(
             atPath: videoPath,
             kind: .video,
-            spec: spec
+            spec: spec,
+            cancellation: ReadCancellation()
         )
         let videoDimensions = try contractJPEGDimensions(video, spec: spec)
         #expect(videoDimensions == (128, 64))
     }
 
-    await expectContractError(.unsupported) {
-        try await generator.thumbnailJPEG(
+    expectContractError(.unsupported) {
+        try generator.thumbnailJPEG(
             atPath: "/tmp/not-needed.jpg",
             kind: .unsupported,
-            spec: spec
+            spec: spec,
+            cancellation: ReadCancellation()
         )
     }
-    await expectContractError(.unreadable) {
-        try await generator.thumbnailJPEG(
+    expectContractError(.unreadable) {
+        try generator.thumbnailJPEG(
             atPath: missingPath,
             kind: .photo,
-            spec: spec
+            spec: spec,
+            cancellation: ReadCancellation()
         )
     }
 
-    let cancelled = Task {
-        withUnsafeCurrentTask { current in
-            current?.cancel()
+    let canceled = ReadCancellation()
+    canceled.cancel()
+    for kind in [MediaKind.photo, .video] {
+        #expect(throws: CancellationError.self) {
+            try generator.thumbnailJPEG(
+                atPath: missingPath, kind: kind, spec: spec, cancellation: canceled
+            )
         }
-        return try await generator.thumbnailJPEG(
-            atPath: stillPath,
-            kind: .photo,
-            spec: spec
-        )
-    }
-    do {
-        _ = try await cancelled.value
-        Issue.record("expected cancellation")
-    } catch is CancellationError {
-    } catch {
-        Issue.record("expected CancellationError, got \(error)")
     }
 }
 
-@Test func fakeThumbnailGeneratorSatisfiesContract() async throws {
+@Test func fakeThumbnailGeneratorSatisfiesContract() throws {
     let generator = FakeThumbnailGenerator(sources: [
         "/fixtures/still.jpg": FakeThumbnailSource(width: 700, height: 350),
         "/fixtures/video.mp4": FakeThumbnailSource(width: 800, height: 400),
     ])
-    try await assertThumbnailGeneratorContract(
+    try assertThumbnailGeneratorContract(
         generator,
         stillPath: "/fixtures/still.jpg",
         videoPath: "/fixtures/video.mp4",
@@ -199,16 +198,16 @@ private func assertThumbnailGeneratorContract(
     )
 }
 
-@Test func chidoriImageDecoderThumbnailGeneratorSatisfiesContract() async throws {
-    try await assertImageDecoderContract(includingVideo: false)
+@Test func chidoriImageDecoderThumbnailGeneratorSatisfiesContract() throws {
+    try assertImageDecoderContract(includingVideo: false)
 }
 
 @Test(.enabled(if: VideoTools.shouldRunTests, "ffmpeg is not installed"))
-func chidoriImageDecoderThumbnailGeneratorSatisfiesContractWithVideo() async throws {
-    try await assertImageDecoderContract(includingVideo: true)
+func chidoriImageDecoderThumbnailGeneratorSatisfiesContractWithVideo() throws {
+    try assertImageDecoderContract(includingVideo: true)
 }
 
-private func assertImageDecoderContract(includingVideo: Bool) async throws {
+private func assertImageDecoderContract(includingVideo: Bool) throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("chidori-thumb-contract-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -241,7 +240,7 @@ private func assertImageDecoderContract(includingVideo: Bool) async throws {
         videoExecutablePath: "/nonexistent/ffprobe",
         videoPosterExecutablePath: VideoTools.ffmpeg
     )
-    try await assertThumbnailGeneratorContract(
+    try assertThumbnailGeneratorContract(
         generator,
         stillPath: stillURL.path,
         videoPath: videoPath,

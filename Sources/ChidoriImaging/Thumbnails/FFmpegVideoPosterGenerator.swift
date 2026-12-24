@@ -15,8 +15,11 @@ struct FFmpegVideoPosterGenerator: Sendable {
         self.timeoutSeconds = timeoutSeconds
     }
 
-    func thumbnailJPEG(atPath path: String, spec: ThumbnailSpec) async throws -> Data {
-        try Task.checkCancellation()
+    func thumbnailJPEG(
+        atPath path: String,
+        spec: ThumbnailSpec,
+        cancellation: ReadCancellation
+    ) throws -> Data {
         let maxPixel = spec.maxPixelSize
         // Bound each axis independently so small videos are never upscaled.
         let scale = "scale=w='min(\(maxPixel),iw)':h='min(\(maxPixel),ih)':force_original_aspect_ratio=decrease"
@@ -36,12 +39,15 @@ struct FFmpegVideoPosterGenerator: Sendable {
             "-vcodec", "mjpeg",
             "pipe:1",
         ]
+        let processCancellation = ProcessCancellation()
+        cancellation.onCancel { processCancellation.cancel() }
         let output: ProcessOutput
         do {
-            output = try await ProcessRunner.run(
+            output = try ProcessRunner.runBlocking(
                 executablePath: executablePath,
                 arguments: arguments,
-                timeoutSeconds: timeoutSeconds
+                timeoutSeconds: timeoutSeconds,
+                cancellation: processCancellation
             )
         } catch let error as ProcessRunnerError {
             switch error {

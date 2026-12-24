@@ -103,15 +103,12 @@ final class GatedThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
     func thumbnailJPEG(
         atPath path: String,
         kind: MediaKind,
-        spec: ThumbnailSpec
-    ) async throws -> Data {
+        spec: ThumbnailSpec,
+        cancellation: ReadCancellation
+    ) throws -> Data {
         record(path)
-        return try await withTaskCancellationHandler {
-            await gate.wait()
-            try Task.checkCancellation()
-            return Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9])
-        } onCancel: {
-            recordCancellation()
-        }
+        cancellation.onCancel { self.recordCancellation() }
+        gate.blockUntilOpen()
+        return Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9])
     }
 }
