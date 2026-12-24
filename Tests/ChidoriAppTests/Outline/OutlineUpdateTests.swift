@@ -1,3 +1,5 @@
+// Covers rows that change while the folder tree is shown, as in "The marks follow while
+// indexing runs" in features/browsing/folder-tree.feature.
 import AppKit
 import Testing
 import ChidoriDomain
@@ -69,7 +71,7 @@ private func texts(of nodes: [Node], expanded: Set<Int>) -> [String] {
 @MainActor
 @Test func changedMarkReachesItsRow() {
     func nodes(_ text: String) -> [Node] {
-        [Node(id: 1, title: "Folder 1", mark: OutlineMark(shape: .symbol("circle"), text: text), detail: nil, children: [])]
+        [Node(id: 1, title: "Folder 1", mark: OutlineMark(symbolName: "circle", text: text), detail: nil, children: [])]
     }
     let controller = OutlineTreeController<Int>()
     controller.setNodes(nodes("Not indexed"))

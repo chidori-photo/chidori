@@ -1,15 +1,17 @@
 import Foundation
+import ChidoriDomain
 
-/// Keeps the shuffle settings and presets in the app's settings as JSON, or in
-/// memory for previews and tests.
+/// Keeps the shuffle settings, the presets and the seed in the app's settings as JSON,
+/// or in memory for previews and tests.
 ///
-/// The two have a key each, so changing one never writes the other. Every preset
+/// Each has a key of its own, so changing one never writes the others. Every preset
 /// is a JSON text of its own in a list, so one that can't be read leaves the
-/// others alone. Reading never writes, so what can't be read stays until the user
-/// changes something.
+/// others alone. Reading settings and presets never writes, so what can't be read stays
+/// until the user changes something.
 struct ShuffleSettingsStore: Sendable {
     static let settingsKey = "shuffleSettings"
     static let presetsKey = "shufflePresets"
+    static let seedKey = "shuffleSeed"
 
     private let read: @Sendable (_ key: String) -> Any?
     private let write: @Sendable (_ key: String, _ value: Any) -> Void
@@ -29,7 +31,8 @@ struct ShuffleSettingsStore: Sendable {
 
     /// A store that forgets everything when the app quits.
     static func ephemeral(
-        settings: ShuffleSettings = .uniform, presets: ShufflePresets = ShufflePresets()
+        settings: ShuffleSettings = .uniform, presets: ShufflePresets = ShufflePresets(),
+        seed: ShuffleSeed? = nil
     ) -> Self {
         /// `@unchecked` because the compiler can't see that the lock protects `values`.
         final class Memory: @unchecked Sendable {
@@ -49,6 +52,7 @@ struct ShuffleSettingsStore: Sendable {
             read: { memory.value($0) }, write: { memory.set($1, for: $0) })
         store.save(settings)
         store.save(presets)
+        if let seed { store.save(seed) }
         return store
     }
 
@@ -88,7 +92,24 @@ struct ShuffleSettingsStore: Sendable {
         write(Self.presetsKey, presets.named.compactMap(Self.json))
     }
 
-    /// Never nil for settings and presets, because JSON can hold all their values.
+    /// The seed for all folders. If none is saved that can be read, this makes one and
+    /// saves it at once. Otherwise each launch would show the photos in another order.
+    func seed(orSaving makeSeed: () -> ShuffleSeed) -> ShuffleSeed {
+        if let data = read(Self.seedKey) as? Data,
+           let seed = try? JSONDecoder().decode(ShuffleSeed.self, from: data) {
+            return seed
+        }
+        let seed = makeSeed()
+        save(seed)
+        return seed
+    }
+
+    func save(_ seed: ShuffleSeed) {
+        guard let data = Self.json(seed) else { return }
+        write(Self.seedKey, data)
+    }
+
+    /// Never nil for what is saved here, because JSON can hold all its values.
     private static func json(_ value: some Encodable) -> Data? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys

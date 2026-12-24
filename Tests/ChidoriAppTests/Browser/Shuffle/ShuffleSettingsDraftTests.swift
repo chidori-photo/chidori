@@ -170,18 +170,15 @@ func seedsThatCannotBeTyped(text: String) {
         == "Enter a whole number from 0 to 18446744073709551615.")
 }
 
-@Test func applyingKeepsTheSeedUnlessItWasChanged() throws {
+/// Another one may count by then, because of a reshuffle that began or failed.
+@Test func applyingSendsTheSeedThatIsShown() throws {
     var draft = makeDraft()
     draft.strategy = .hierarchical
-    #expect(draft.change == ShuffleSettingsChange(settings: draft.settings, seed: .kept))
+    #expect(draft.change == ShuffleSettingsChange(settings: draft.settings, seed: .given(seed)))
 
     draft.seed = ShuffleSeed(rawValue: .max)
     #expect(draft.change == ShuffleSettingsChange(
         settings: draft.settings, seed: .given(ShuffleSeed(rawValue: .max))))
-
-    // The number it had is no change, however it got there.
-    draft.seed = seed
-    #expect(draft.change.seed == .kept)
 }
 
 @Test func anotherSeedAloneIsAChange() {
@@ -252,7 +249,6 @@ func seedsThatCannotBeTyped(text: String) {
 @Test func goingBackByHandCountsAsUnchanged() throws {
     var draft = makeDraft(.stratified(by: .kind))
     #expect(!draft.hasChanges)
-    #expect(draft.change == ShuffleSettingsChange(settings: draft.settings, seed: .kept))
     draft.strategy = .distributed
     #expect(draft.hasChanges)
     // Going back by hand counts as unchanged too.

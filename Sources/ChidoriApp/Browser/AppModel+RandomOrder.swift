@@ -48,22 +48,27 @@ extension AppModel {
 
     // MARK: - What the user does
 
-    /// Shuffles the open folder with these settings and keeps them for all folders.
-    ///
-    /// The settings form closes when another folder opens, so a seed in `change` is
-    /// always for the open one.
+    /// Shuffles the open folder with these settings and keeps them for all folders, and
+    /// so a new seed.
     func applyShuffleSettings(_ change: ShuffleSettingsChange) async {
+        let requestedSeed = await environment?.shuffle.sessions.requestedSeed
+        let keepsSeed = change.seed == .kept || change.seed == requestedSeed.map(SeedChoice.given)
+        // After the `await`, because the user may do something else during it.
         guard !isUpdatingSort else {
             return
         }
-        guard environment != nil, let openFolderID else {
+        guard let environment, let openFolderID else {
+            // There is no order that has to be complete first.
+            if case let .given(seed) = change.seed {
+                await environment?.shuffle.sessions.use(seed)
+            }
             useRandomOrder(with: change.settings)
             sortError = nil
             return
         }
         guard requestedSortOrder != .random
                 || requestedShuffleSettings != change.settings
-                || change.seed != .kept else {
+                || !keepsSeed else {
             sortError = nil
             return
         }
@@ -72,7 +77,8 @@ extension AppModel {
         }
     }
 
-    /// Gives the open folder a new seed and shows it in random order.
+    /// Gives the app a new seed and shows the open folder in random order. The others
+    /// follow when they are opened.
     func reshuffleCurrentFolder() async {
         guard !isUpdatingSort, let openFolderID else {
             return
@@ -101,27 +107,13 @@ extension AppModel {
         shuffleSettingsStore.save(presets)
     }
 
-    /// What the shuffle settings start with: the settings chosen last and the seed
-    /// of the open folder. Nil if no folder is open or its seed can't be read.
+    /// What the shuffle settings start with: the settings and the seed chosen last, even if
+    /// their order isn't there yet. Nil if no folder is open.
     func makeShuffleSettingsDraft() async -> ShuffleSettingsDraft? {
-        guard let environment, let folderID = openFolderID else {
+        guard let environment, openFolderID != nil else {
             return nil
         }
-        let seed: ShuffleSeed
-        if let session = shownOrder?.session, session.population.folderID == folderID,
-           case let .shuffled(_, shownSeed) = session.order {
-            seed = shownSeed
-        } else {
-            let shuffle = environment.shuffle
-            do {
-                seed = try await Task.detached(priority: .userInitiated) {
-                    try shuffle.seed(ofFolder: folderID)
-                }.value
-            } catch {
-                sortError = .settingsNotOpened
-                return nil
-            }
-        }
+        let seed = await environment.shuffle.sessions.requestedSeed
         return ShuffleSettingsDraft(settings: requestedShuffleSettings, seed: seed)
     }
 
@@ -174,7 +166,7 @@ extension AppModel {
             case .success(let contents):
                 showNewOrder(update, page: contents)
             case .failure(let error):
-                // The session has replaced the one before and its seed is stored, so
+                // The session has replaced the one before and its seed is saved, so
                 // the order counts anyway. Cells ask for the photos they need.
                 guard let folder = folderRows.first(where: { $0.folder.id == folderID })?.folder else {
                     // Nothing shows this session, and it may hold millions of IDs. A

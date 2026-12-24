@@ -1,5 +1,5 @@
 // Scenarios: "The marks follow while indexing runs", "A folder that is done never looks
-// as if it still waited" and "Nothing moves after a pause" in
+// as if it still waited" and "No folder is marked as Indexing after a pause" in
 // features/browsing/folder-tree.feature.
 #if DEBUG
 import AppKit
@@ -86,8 +86,8 @@ private final class SlowLibrary {
         }
     }
 
-    /// The folders in view whose mark moves.
-    var moving: [String] {
+    /// The folders in view that are marked as being indexed.
+    var indexing: [String] {
         guard let tree = try? app.folderTree() else {
             return []
         }
@@ -146,16 +146,16 @@ private final class SlowLibrary {
 
 /// The list can be newer than what is known of the folder being read.
 @MainActor
-@Test func aFolderThatIsDoneInTheListDoesNotMove() throws {
+@Test func aFolderThatIsDoneInTheListIsNotIndexing() throws {
     let model = PreviewFixtures.makeFolderMarksModel()
     let root = try #require(model.folderNodes.first)
     func id(_ title: String) throws -> Int64 {
         try #require(root.children.first { $0.title == title }).id
     }
     model.readingFolderIDs = [try id("Trips"), root.id]
-    #expect(Set(model.movingMarks.keys) == [try id("Trips"), root.id])
+    #expect(Set(model.indexingMarks.keys) == [try id("Trips"), root.id])
     model.readingFolderIDs = [try id("Zoo and more"), root.id]
-    #expect(Array(model.movingMarks.keys) == [root.id])
+    #expect(Array(model.indexingMarks.keys) == [root.id])
 }
 
 /// The next folder is known a moment before the window has read that this one is done.
@@ -201,13 +201,12 @@ extension WindowTests {
         let waits = "Waiting to be indexed"
         await library.waitUntilReading()
         try #require(library.words == ["Indexing", waits, waits, waits])
-        #expect(library.moving == ["20"])
+        #expect(library.indexing == ["20"])
         let above = try #require(library.cell("20"))
-        let spinner = try #require(app.views(NSProgressIndicator.self, in: above).first)
 
         library.release("20")
         await waitUntil { library.words == ["Indexing", "Indexing", waits, waits] }
-        #expect(library.moving == ["20", "New"])
+        #expect(library.indexing == ["20", "New"])
 
         library.release("20/New")
         await library.waitUntilTreeShows(indexed: 2)
@@ -215,17 +214,15 @@ extension WindowTests {
         // New is done with everything inside it before the next folder begins.
         library.release("20/New/Deep")
         await waitUntil { library.words == ["Indexing", "Indexed", "Indexed", "Indexing"] }
-        // It was never taken away, so it turned all the time.
+        // Its row was never replaced.
         #expect(library.cell("20") === above)
-        #expect(app.views(NSProgressIndicator.self, in: above).first === spinner)
-        #expect(above.showsProgress)
         #expect(tree.selectedRowIndexes == IndexSet(integer: try #require(library.row("20"))))
         #expect(clip.bounds.origin == position)
         #expect(tree.numberOfRows == rows)
 
         library.release("20/Other")
         await waitUntil { library.words == Array(repeating: "Indexed", count: 4) }
-        #expect(library.moving.isEmpty)
+        #expect(library.indexing.isEmpty)
         #expect(model.openFolderMark == .indexed)
         #expect(library.cell("20")?.symbolName == "circle.fill")
         #expect(clip.bounds.origin == position)
@@ -246,7 +243,7 @@ extension WindowTests {
         library.hold()
         let job = Task { await model.indexFolders(parts) }
         await library.waitUntilReading()
-        try #require(library.moving == ["20", "New"])
+        try #require(library.indexing == ["20", "New"])
         await model.selectFolder(parts[1])
         #expect(model.openFolderMark == .waiting(.nothing))
         #expect(!model.isReadingOpenFolder)
@@ -255,7 +252,7 @@ extension WindowTests {
         await waitUntil { model.currentSnapshot?.coverage?.indexedFolderCount == 1 }
         // The next poll knows of the next folder.
         await library.waitForPolls()
-        #expect(library.moving == ["20", "New"])
+        #expect(library.indexing == ["20", "New"])
         // What the window says about the open folder is ahead of the tree.
         library.release("20/New/Deep")
         await waitUntil { model.isReadingOpenFolder }
@@ -299,7 +296,7 @@ extension WindowTests {
         #expect(model.folderNodes.first?.children[20].mark?.text == "Indexed")
     }
 
-    @Test func nothingMovesAfterAPause() async throws {
+    @Test func nothingIsMarkedAsIndexingAfterAPause() async throws {
         let library = try await SlowLibrary()
         let model = library.model
         try library.app.folderTree().scrollRowToVisible(try #require(library.row("Other")))
@@ -309,13 +306,13 @@ extension WindowTests {
         library.release("20")
         let job = Task { await model.indexFolders([folder]) }
         await library.waitUntilTreeShows(indexed: 1)
-        try #require(library.moving == ["20", "New"])
+        try #require(library.indexing == ["20", "New"])
         model.cancelIndexing()
         await job.value
         await waitUntil {
             library.words == ["Partly indexed", "Not indexed", "Not indexed", "Not indexed"]
         }
-        #expect(library.moving.isEmpty)
+        #expect(library.indexing.isEmpty)
         await library.finish(job)
     }
 }

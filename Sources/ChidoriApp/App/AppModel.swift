@@ -83,7 +83,7 @@ public final class AppModel {
     var folderRows: [LibraryFolderRow] { folderList.rows }
     /// The folder tree shown in the sidebar.
     var folderNodes: [OutlineNodeSnapshot<Int64>] { folderList.nodes }
-    /// The folder whose mark moves because it is being read, and then those above it. It
+    /// The folder marked as Indexing because it is being read, and then those above it. It
     /// follows `folderList` and not `indexProgress`: a folder that is done would
     /// otherwise look as if it still waited, until the list is read again.
     var readingFolderIDs: [Int64] = []
@@ -464,7 +464,9 @@ public final class AppModel {
     }
 
     /// Without `openEnvironment`, the model opens the default local catalog with
-    /// the cache limit saved in `thumbnailCacheSettingsStore`.
+    /// the cache limit saved in `thumbnailCacheSettingsStore`, in the folders that
+    /// the file manager names. That one comes from a closure, because the catalog is opened
+    /// off the main thread and Swift doesn't let a `FileManager` go there.
     ///
     /// Settings are kept in memory unless a store is passed. All test runs on
     /// this Mac share one `UserDefaults.standard`, so a test that saved a
@@ -494,12 +496,15 @@ public final class AppModel {
         browserStateSaveDelay: Duration = .milliseconds(350),
         catalogBackupSettings: any CatalogBackupSettingsStore = EphemeralCatalogBackupSettingsStore(),
         catalogBackupLaunchDelay: Duration = .seconds(60),
-        catalogBackupCheckInterval: Duration = .seconds(5 * 60)
+        catalogBackupCheckInterval: Duration = .seconds(5 * 60),
+        makeFileManager: @escaping @Sendable () -> FileManager = { .default }
     ) {
         self.openEnvironment = openEnvironment ?? {
             try AppEnvironment.openDefault(
                 thumbnailCacheSettingsStore: thumbnailCacheSettingsStore,
-                catalogBackupSettings: catalogBackupSettings
+                shuffleSettingsStore: shuffleSettingsStore,
+                catalogBackupSettings: catalogBackupSettings,
+                fileManager: makeFileManager()
             )
         }
         self.folderPicker = folderPicker
