@@ -73,6 +73,24 @@ Feature: Media item browser actions
     Then Finder shows the file
 
   @ui
+  Scenario Outline: A command goes on while its photo is the active one
+    Given Reveal in Finder waits for the NAS
+    When <change>
+    Then the command for the active photo goes on
+
+    Examples:
+      | change                                                     |
+      | I add another photo to the selection, or remove it         |
+      | another selected photo is gone after a check for changes   |
+      | a filter hides another selected photo                      |
+
+  @ui
+  Scenario: A command ends when its photo leaves the selection
+    Given Reveal in Finder waits for the NAS
+    When its photo is gone after a check for changes, or a filter hides it
+    Then the file isn't shown later
+
+  @ui
   Scenario: The window doesn't wait for another look at the file
     Given chidori has found the file of my photo or video
     When the NAS stops answering before the file is shown or opened

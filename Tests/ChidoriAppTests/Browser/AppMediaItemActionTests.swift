@@ -629,3 +629,74 @@ func clickOnTheSamePhotoDoesNotEndItsCommand() async throws {
     await command.value
     #expect(performer.performed.map(\.item.id) == [library.video.id])
 }
+
+/// What can change the selection while a command waits.
+private enum SelectionChange: CaseIterable {
+    case click, rescan, filter
+
+    /// Takes one item out of the selection.
+    @MainActor
+    func remove(_ item: MediaItem, in model: AppModel) async throws {
+        let contents = try #require(model.folderContents)
+        let rest = contents.snapshot.itemIDs.filter { $0 != item.id }
+        switch self {
+        case .click:
+            model.toggleItem(item.id)
+        case .rescan:
+            model.showFolderContents(FolderContents(
+                folder: contents.folder,
+                snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: rest),
+                items: rest.compactMap { contents.loadedItems[$0] }
+            ))
+        case .filter:
+            model.probeFilter { _, _ in Set(rest) }
+            await model.filter(labels: [.red])
+        }
+    }
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(4)), arguments: SelectionChange.allCases)
+private func commandGoesOnWhileItsPhotoIsActive(change: SelectionChange) async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup()
+    defer { files.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, files: files)
+
+    let command = Task { await model.performMediaItemAction(.revealInFinder) }
+    await waitUntil { files.hasStarted }
+    model.toggleItem(library.photo.id)
+    #expect(model.isPerformingMediaItemAction, "Another photo was added")
+    try await change.remove(library.photo, in: model)
+    #expect(model.selection == MediaSelection(library.video.id))
+    #expect(model.isPerformingMediaItemAction, "The other photo was removed")
+
+    files.end()
+    await command.value
+    #expect(performer.performed.map(\.item.id) == [library.video.id])
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(4)), arguments: SelectionChange.allCases)
+private func commandEndsWhenItsPhotoLeavesTheSelection(change: SelectionChange) async throws {
+    let performer = FakeMediaItemActionPerformer()
+    let library = try await makeActionLibrary(performer: performer)
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let files = StallingLookup()
+    defer { files.end() }
+    let model = await makeModelWithoutTimeLimit(in: library, files: files)
+    model.toggleItem(library.photo.id)
+
+    let command = Task { await model.performMediaItemAction(.revealInFinder) }
+    await waitUntil { files.hasStarted }
+    try await change.remove(library.video, in: model)
+    #expect(model.selection.activeID == library.photo.id)
+    #expect(!model.isPerformingMediaItemAction)
+
+    files.end()
+    await command.value
+    #expect(performer.performed.isEmpty)
+    #expect(model.mediaActionError == nil)
+}
