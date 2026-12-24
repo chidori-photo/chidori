@@ -159,6 +159,24 @@ struct DecodedThumbnailTests {
         #expect(folder.model.thumbnailStates[gone.id] == nil)
     }
 
+    /// What the model noted about the first wait must not count for the second one.
+    @Test(arguments: [false, true])
+    func aPhotoThatComesBackIsLoadedAgain(afterAnotherFolder: Bool) async throws {
+        let gate = AppTestGate()
+        defer { gate.open() }
+        let (folder, _) = try await holdDecoding(gate, [.visible, .visible])
+        defer { folder.remove() }
+        let item = folder.items[1]
+        if afterAnotherFolder {
+            folder.model.clearThumbnailState()
+        } else {
+            folder.model.cancelThumbnailRequest(for: item.id)
+        }
+        folder.model.requestThumbnail(for: item)
+        gate.open()
+        await waitUntil { folder.thumbnail(of: item.id) != nil }
+    }
+
     @Test func theMemoryLimitCountsDecodedPictures() async throws {
         // Each has 320 by 240 pixels of 4 bytes, but its file is much smaller.
         let bytes = Int64(320 * 240 * 4)
@@ -244,6 +262,24 @@ struct DecodedThumbnailTests {
         grid.collectionView.reloadData()
         try check("after a refresh")
         #expect(cellsThatWaited > 0)
+    }
+
+    @Test func aCellThatGetsTheSamePhotoAgainIsNotEmpty() throws {
+        let cell = ThumbnailCollectionItem()
+        let item = try cellItem()
+        let state = try loadedThumbnail(.landscape)
+        for show in [
+            { cell.configure(item: item, state: state) },
+            { cell.configurePlaceholder(itemID: 1) },
+            { cell.configureUnavailable(itemID: 1) },
+        ] {
+            show()
+            let before = try #require(picture(in: cell.view))
+            cell.releasePicture()
+            #expect(picture(in: cell.view) == nil)
+            show()
+            #expect(picture(in: cell.view) === before)
+        }
     }
 
     private func picture(in cell: NSView) -> NSImage? {

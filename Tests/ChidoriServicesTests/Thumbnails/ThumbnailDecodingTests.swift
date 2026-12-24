@@ -53,11 +53,20 @@ private struct Thumbnails {
     let decoding: ThumbnailDecoding
 
     /// - Parameter made: The tag of every thumbnail that the generator makes.
-    init(made: UInt8 = 1, decoder: RecordingDecoder = RecordingDecoder(), maxDecodes: Int = 4) throws {
-        generator = TestGenerator { _, _ in jpeg(tag: made) }
+    /// - Parameter oneAtATime: If there is a gate, it holds the generator, which then makes
+    ///   only one thumbnail at a time.
+    init(
+        made: UInt8 = 1, decoder: RecordingDecoder = RecordingDecoder(), maxDecodes: Int = 4,
+        oneAtATime gate: TestGate? = nil
+    ) throws {
+        generator = TestGenerator { _, _ in
+            gate?.wait()
+            return jpeg(tag: made)
+        }
         service = ThumbnailService(
             generator: generator, fileStore: files, cacheIndex: index, clock: TestClock(),
-            budget: try budget(high: 1_000_000, low: 500_000))
+            budget: try budget(high: 1_000_000, low: 500_000),
+            maxConcurrentGenerations: gate == nil ? 8 : 1)
         self.decoder = decoder
         decoding = ThumbnailDecoding(decoder: decoder, maxDecodes: maxDecodes)
     }
@@ -170,6 +179,24 @@ struct ThumbnailDecodingTests {
         #expect(thumbnails.generator.calls().count == 1)
         #expect(try thumbnails.files.readThumbnail(for: itemKey) == jpeg(tag: 1))
         #expect(thumbnails.index.contains(itemKey))
+    }
+
+    /// Its photo may scroll into view meanwhile, and the service wouldn't notice.
+    @Test func aDamagedThumbnailIsMadeAgainBeforeThoseLoadedAhead() async throws {
+        let gate = TestGate()
+        defer { gate.open() }
+        let thumbnails = try Thumbnails(oneAtATime: gate)
+        let (running, ahead) = (try request(itemID: 1, path: "running.jpg"), try request(itemID: 2, path: "ahead.jpg"))
+        let first = Task { try await thumbnails.service.requestThumbnail(for: running) }
+        try await waitUntil { thumbnails.generator.calls().count == 1 }
+        let second = Task { try await thumbnails.service.requestThumbnail(for: ahead, priority: .prefetch) }
+        try await waitUntil { await thumbnails.service.queuedJobCount == 1 }
+        let damaged = try thumbnails.decode(RecordingDecoder.damaged, CurrentThumbnailPriority(.prefetch))
+        try await waitUntil { await thumbnails.service.queuedJobCount == 2 }
+        gate.open()
+        _ = try await (first.value, second.value, damaged.value)
+        let names = thumbnails.generator.calls().map { $0.split(separator: "/").last }
+        #expect(names == ["running.jpg", "9.jpg", "ahead.jpg"])
     }
 
     /// Otherwise each look at the photo would read its file on the NAS again and again.
