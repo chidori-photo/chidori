@@ -455,6 +455,24 @@ extension WindowTests {
         await app.settle()
         #expect(!app.model.filmstripSize.isDragging)
     }
+
+    /// Another window or a sheet that comes to the front gets the release of the button.
+    @Test func losingTheKeyboardEndsADrag() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        app.window.isInFront = true
+        let start = try app.edge()
+        let view = try app.pressEdge()
+        view.mouseDragged(with: try app.mouse(.leftMouseDragged, NSPoint(x: start.x, y: start.y + 20)))
+        // Another window's loss isn't this one's.
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: PretendWindow())
+        #expect(app.model.filmstripSize.isDragging)
+        app.window.isInFront = false
+        #expect(!app.model.filmstripSize.isDragging)
+        view.mouseDragged(with: try app.mouse(.leftMouseDragged, NSPoint(x: start.x, y: start.y + 40)))
+        await app.settle()
+        #expect(try app.stripSide() == 92, "it stays as it was then")
+    }
 }
 
 @MainActor

@@ -56,6 +56,12 @@ Feature: Filmstrip
       But a click on a photo or in the toolbar still goes there
 
     @ui
+    Scenario: Another window interrupts dragging
+      Given I am dragging the edge below a large photo
+      When a sheet or another window comes to the front
+      Then the filmstrip stays as tall as it is, and the large photo gets sharp again
+
+    @ui
     Scenario: I don't lose my place while dragging
       Given a folder with many photos is open
       When I drag the edge

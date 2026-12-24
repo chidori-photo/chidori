@@ -115,21 +115,30 @@ final class FilmstripEdgeView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         endDrag()
-        window?.invalidateCursorRects(for: self)
     }
 
-    /// The strip can also go away during a drag, such as with F6.
+    /// The strip can also go away during a drag, such as with F6. And if another window or
+    /// a sheet takes the keyboard, that can also get the release of the mouse button.
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
-        if newWindow == nil {
+        if let newWindow {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(windowLostKeyboard),
+                name: NSWindow.didResignKeyNotification, object: newWindow)
+        } else {
             endDrag()
         }
+    }
+
+    @objc private func windowLostKeyboard(_ notification: Notification) {
+        endDrag()
     }
 
     private func endDrag() {
         if dragStart != nil {
             dragStart = nil
             size.endDrag()
+            window?.invalidateCursorRects(for: self)
         }
     }
 
