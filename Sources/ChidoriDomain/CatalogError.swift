@@ -59,6 +59,20 @@ public enum CatalogError: Error, Equatable, Sendable {
     /// The moves of one step name a keyword twice, or come without a keyword or photos to
     /// give it to.
     case invalidKeywordMoves
+    /// Nothing visible is left of the name of a collection.
+    case invalidCollectionName
+    /// The rules of a smart collection have an empty group, too many levels or too many rules.
+    case invalidRuleTree
+    /// No smart collection with this catalog ID exists.
+    case smartCollectionNotFound(Int64)
+    /// With these rules, the first of these smart collections would use itself. Each one
+    /// uses the next, and the last one uses the first.
+    case smartCollectionLoop([CollectionReference])
+    /// The rules of these smart collections name the one to delete.
+    case smartCollectionInUse(by: [CollectionReference])
+    /// This version can't read the rules of a smart collection: a newer one saved them, or
+    /// they are damaged.
+    case unreadableRules(of: CollectionReference)
     /// A thumbnail render spec has an invalid version, pixel size or quality.
     case invalidThumbnailSpec
     /// A thumbnail cache key is malformed or its identity inputs are invalid.

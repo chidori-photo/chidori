@@ -1,0 +1,164 @@
+// Covers features/collections/smart-collections.feature.
+import GRDB
+import Testing
+import ChidoriDomain
+@testable import ChidoriPersistence
+
+private func insert(_ db: Database, _ name: String, _ rules: String) throws {
+    try db.execute(sql: "INSERT INTO smart_collections (name, rules) VALUES (?, ?)", arguments: [name, rules])
+}
+
+private func setRules(_ db: Database, _ id: Int64, _ rules: String) throws {
+    try db.execute(sql: "UPDATE smart_collections SET rules = ? WHERE id = ?", arguments: [rules, id])
+}
+
+/// Which collection uses which, as the table has it.
+private func uses(_ db: Database) throws -> [[Int64]] {
+    try Row.fetchAll(db, sql: "SELECT collection_id, used_id FROM smart_collection_uses ORDER BY 1, 2")
+        .map { [$0[0], $0[1]] }
+}
+
+private let red = #"{"label":"red"}"#
+
+/// Collections 1 to 4, each using the one before.
+private func makeChain() throws -> CatalogDatabase {
+    let catalog = try makeDatabase()
+    try catalog.write { db in
+        try insert(db, "1", red)
+        for id in 1...3 { try insert(db, "\(id + 1)", #"{"not":{"collection":\#(id)}}"#) }
+    }
+    return catalog
+}
+
+/// Catalogs have these texts, so an app that reads or writes something else for one of
+/// them would change or lose the user's rules. Only ever add to this list.
+@Test func theStoredFormOfEveryRuleStaysTheSame() throws {
+    let stored: [(CollectionRule, String)] = [
+        (.all([.label(.red), .noKeyword]), #"{"all":[{"label":"red"},{"keyword":null}]}"#),
+        (.any([.not(.label(nil))]), #"{"any":[{"not":{"label":null}}]}"#),
+        (.label(.yellow), #"{"label":"yellow"}"#), (.label(.green), #"{"label":"green"}"#),
+        (.label(.blue), #"{"label":"blue"}"#), (.label(.purple), #"{"label":"purple"}"#),
+        (.keyword(.max, includesNested: true), #"{"keyword":9223372036854775807,"nested":true}"#),
+        (.keyword(12, includesNested: false), #"{"keyword":12,"nested":false}"#),
+        (.captured(try #require(CaptureDateRange(from: -5, before: 1_700_000_000_000))),
+         #"{"capturedBefore":1700000000000,"capturedFrom":-5}"#),
+        (.captured(try #require(CaptureDateRange(from: 5, before: nil))), #"{"capturedFrom":5}"#),
+        (.captured(try #require(CaptureDateRange(from: nil, before: 5))), #"{"capturedBefore":5}"#),
+        (.kind(.photo), #"{"kind":"photo"}"#), (.kind(.video), #"{"kind":"video"}"#),
+        (.kind(.unsupported), #"{"kind":"unsupported"}"#),
+        (.folder(3, includesSubfolders: true), #"{"folder":3,"subfolders":true}"#),
+        (.folder(3, includesSubfolders: false), #"{"folder":3,"subfolders":false}"#),
+        (.collection(5), #"{"collection":5}"#),
+    ]
+    for (rule, text) in stored {
+        let tree = try RuleTree(rule)
+        #expect(try StoredRule.text(of: tree) == text)
+        #expect(try StoredRule.rules(in: text) == tree)
+    }
+}
+
+/// The largest trees that can be saved can be read again, too.
+@Test func theLargestRuleTreesCanBeStored() throws {
+    let longest = CollectionRule.keyword(.max, includesNested: false)
+    let wide = CollectionRule.any(Array(repeating: longest, count: RuleTree.maxRuleCount - RuleTree.maxDepth + 1))
+    let deep = (2..<RuleTree.maxDepth).reduce(wide) { rule, _ in .all([rule]) }
+    let tree = try RuleTree(deep)
+    #expect(try StoredRule.rules(in: StoredRule.text(of: tree)) == tree)
+}
+
+private let unknownRules: [String] = [
+    #"{"rating":3}"#, #"{"label":"orange"}"#, #"{"label":"red","orKeyword":1}"#, #"{"keyword":1}"#,
+    #"{"keyword":1,"nested":1}"#, #"{"keyword":null,"nested":true}"#, #"{"all":[]}"#,
+    #"{"all":[{"label":"red"},{}]}"#, #"{"any":{"label":"red"}}"#, #"{"capturedFrom":5,"capturedBefore":5}"#,
+    #"{"capturedFrom":null}"#, #"{"kind":"photo","label":"red"}"#, "[]", "null", "7",
+]
+
+/// `count` rules around "red".
+private func nested(_ count: Int, start: String, end: String) -> String {
+    String(repeating: start, count: count) + red + String(repeating: end, count: count)
+}
+
+/// A group of `count` rules.
+private func group(_ count: Int) -> String {
+    let rules = Array(repeating: red, count: count).joined(separator: ",")
+    return #"{"any":[\#(rules)]}"#
+}
+
+/// Just more than allowed, and enough to use up the stack or the memory.
+private let tooLargeRules: [String] = [
+    nested(RuleTree.maxDepth, start: #"{"not":"#, end: "}"), nested(200, start: #"{"all":["#, end: "]}"),
+    group(RuleTree.maxRuleCount), group(100_000),
+]
+
+/// Leaving out what this version doesn't know would find other photos than the user
+/// asked for. The collection is still in the list, and can be renamed and deleted.
+@Test(arguments: unknownRules + tooLargeRules)
+func rulesThatThisVersionDoesNotKnowAreRefused(rules: String) throws {
+    let catalog = try makeDatabase()
+    try catalog.write { try insert($0, "New", rules) }
+    let reference = CollectionReference(id: 1, name: try CollectionName("New"))
+    #expect(try catalog.smartCollections() == [reference])
+    #expect(throws: CatalogError.unreadableRules(of: reference)) { try catalog.smartCollection(id: 1) }
+    try catalog.renameSmartCollection(1, to: CollectionName("Old"))
+    try catalog.deleteSmartCollection(1)
+    #expect(try catalog.smartCollections().isEmpty)
+}
+
+/// Whoever writes the rules, the table follows, so foreign keys and the check for loops
+/// always see what the rules say.
+@Test func theTableOfUsesFollowsTheRules() throws {
+    let catalog = try makeChain()
+    #expect(try catalog.read(uses) == [[2, 1], [3, 2], [4, 3]])
+    try catalog.write { db in
+        try setRules(db, 4, #"{"all":[{"collection":2},{"not":{"any":[{"collection":1},{"collection":2}]}}]}"#)
+    }
+    #expect(try catalog.read(uses) == [[2, 1], [3, 2], [4, 1], [4, 2]])
+    try catalog.write { try setRules($0, 4, red) }
+    try catalog.write { try $0.execute(sql: "DELETE FROM smart_collections WHERE id = 3") }
+    #expect(try catalog.read(uses) == [[2, 1]])
+}
+
+@Test func sqliteRefusesLoops() throws {
+    let catalog = try makeChain()
+    let before = try catalog.read(uses)
+    for used in 1...4 {
+        // Through the rules, and directly in the table: loops of one, two, three and four.
+        let error = #expect(throws: DatabaseError.self) {
+            try catalog.write { try setRules($0, 1, #"{"any":[{"label":null},{"collection":\#(used)}]}"#) }
+        }
+        #expect(error?.message == "a smart collection cannot use itself")
+        let direct = #expect(throws: DatabaseError.self) {
+            try catalog.write { db in
+                try db.execute(sql: "INSERT INTO smart_collection_uses VALUES (1, ?)", arguments: [used])
+            }
+        }
+        #expect(direct?.message == "a smart collection cannot use itself")
+    }
+    #expect(throws: DatabaseError.self) {
+        try catalog.write { try $0.execute(sql: "UPDATE smart_collection_uses SET used_id = 4 WHERE collection_id = 2") }
+    }
+    // A new one can guess its own ID.
+    #expect(throws: DatabaseError.self) { try catalog.write { try insert($0, "5", #"{"collection":5}"#) } }
+    #expect(try catalog.read(uses) == before)
+    // Two ways to the same one are no loop.
+    try catalog.write { try insert($0, "5", #"{"any":[{"collection":1},{"collection":4}]}"#) }
+}
+
+@Test func sqliteRefusesRulesAndDeletionsThatLeaveNothingBehind() throws {
+    let catalog = try makeChain()
+    for rules in [#"{"collection":99}"#, #"{"collection":null}"#, #"{"collection":"x"}"#, "{", ""] {
+        #expect(throws: DatabaseError.self, "\(rules)") { try catalog.write { try setRules($0, 4, rules) } }
+    }
+    #expect(throws: DatabaseError.self) {
+        try catalog.write { try $0.execute(sql: "DELETE FROM smart_collections WHERE id = 1") }
+    }
+    #expect(try catalog.smartCollections().count == 4)
+}
+
+/// Only a program that writes the table itself can do this.
+@Test func rulesThatDoNotFitTheTableAreAnError() throws {
+    let catalog = try makeChain()
+    try catalog.write { try $0.execute(sql: "DELETE FROM smart_collection_uses WHERE collection_id = 2") }
+    #expect(throws: CatalogError.invalidStoredData) { try catalog.smartCollection(id: 2) }
+    #expect(try catalog.smartCollection(id: 3).rules.usedCollectionIDs == [2])
+}

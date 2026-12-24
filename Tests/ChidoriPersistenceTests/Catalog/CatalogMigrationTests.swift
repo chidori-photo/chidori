@@ -360,6 +360,38 @@ private let contentOfRelease10 = """
     try catalog.read(expectNewestAndSound)
 }
 
+/// Releases 0.1.0 to 0.1.2 have catalog number 6.
+private let keywordsOfRelease0_1 = """
+    INSERT INTO keywords (id, parent_id, name, canonical_name)
+    VALUES (1, NULL, 'Italy', 'italy'), (2, 1, 'Rome', 'rome'), (4, NULL, 'Family', 'family'), (9, NULL, 'x', 'x');
+    DELETE FROM keywords WHERE id = 9;
+    INSERT INTO media_item_keywords (item_id, keyword_id) VALUES (1, 2), (2, 1), (2, 4), (3, 2);
+    """
+
+@Test func aCatalogOfRelease0_1KeepsEverythingAndCanHaveSmartCollections() throws {
+    let old = try OldCatalog(catalogNumber: 6, content: contentOfRelease10 + keywordsOfRelease0_1)
+    defer { old.remove() }
+    func everything(_ db: Database) throws -> [String] {
+        try contents(db) + ["keywords", "media_item_keywords"].flatMap { table in
+            try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY 1, 2").map { "\(table): \($0)" }
+        }
+    }
+    let before = try old.read(everything)
+
+    let catalog = try CatalogDatabase(path: old.path)
+    #expect(CatalogDatabase.catalogNumber > 6)
+    #expect(try catalog.read(everything) == before)
+    try catalog.read(expectNewestAndSound)
+    #expect(try catalog.keywordCounts(ofItems: [1, 2, 3, 4]) == [1: 1, 2: 2, 4: 1])
+    #expect(try catalog.activeIndexJob()?.status == .interrupted)
+
+    #expect(try catalog.smartCollections().isEmpty)
+    let rules = try RuleTree(.all([.keyword(1, includesNested: true), .folder(2, includesSubfolders: true)]))
+    let italy = try catalog.createSmartCollection(named: CollectionName("Italy"), rules: rules)
+    #expect(try catalog.smartCollection(id: italy.id) == italy)
+    try catalog.read(expectNewestAndSound)
+}
+
 /// Copies the catalog's files right before every commit, as a crash at that
 /// moment would leave them.
 private final class CrashCopies: TransactionObserver {
@@ -400,8 +432,8 @@ private final class CrashCopies: TransactionObserver {
 
     // Each migration is a transaction of its own, so a crash before the commit
     // of number 4 leaves a complete catalog 3.
-    #expect(crash.copies.count == 4)
-    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5]) {
+    #expect(crash.copies.count == 5)
+    for (directory, catalogNumber) in zip(crash.copies, [2, 3, 4, 5, 6]) {
         let copy = OldCatalog(directory: directory)
         // The log already has most of the change, which was never committed.
         let log = try Data(contentsOf: directory.appendingPathComponent("catalog.sqlite-wal"))

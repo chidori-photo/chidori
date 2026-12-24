@@ -486,6 +486,20 @@ public protocol CatalogWriter: Sendable {
     /// that was read, and needs the fingerprint to be found again. A provisional item
     /// stays provisional, because it wasn't compared with the others.
     func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool
+    /// Saves a new smart collection. Its rules can only name keywords, folders and smart
+    /// collections that exist (`keywordNotFound`, `folderNotFound`, `smartCollectionNotFound`).
+    func createSmartCollection(named name: CollectionName, rules: RuleTree) throws -> SmartCollection
+    /// Gives a smart collection another name. Others that use it go on using it.
+    func renameSmartCollection(_ id: Int64, to name: CollectionName) throws
+    /// Replaces the rules of a smart collection, compared in the same way.
+    ///
+    /// If it would use itself, directly or through others, nothing changes, and this throws
+    /// `CatalogError.smartCollectionLoop`. It checks and writes in one transaction.
+    func setRules(_ rules: RuleTree, ofSmartCollection id: Int64) throws
+    /// Deletes a smart collection, but none of its photos. If others use it, nothing
+    /// changes, and this throws `CatalogError.smartCollectionInUse`: "is not in" a deleted
+    /// collection would suddenly find everything.
+    func deleteSmartCollection(_ id: Int64) throws
     /// Stores the seed of a folder that was reshuffled.
     func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws
 }

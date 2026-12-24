@@ -550,6 +550,22 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.undo(change)
     }
 
+    func createSmartCollection(named name: CollectionName, rules: RuleTree) throws -> SmartCollection {
+        try base.createSmartCollection(named: name, rules: rules)
+    }
+
+    func renameSmartCollection(_ id: Int64, to name: CollectionName) throws {
+        try base.renameSmartCollection(id, to: name)
+    }
+
+    func setRules(_ rules: RuleTree, ofSmartCollection id: Int64) throws {
+        try base.setRules(rules, ofSmartCollection: id)
+    }
+
+    func deleteSmartCollection(_ id: Int64) throws {
+        try base.deleteSmartCollection(id)
+    }
+
     func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool {
         if let failure = lock.withLock({ mediaFailure }) {
             throw failure

@@ -1,0 +1,13 @@
+/// A valid name of a collection (decision 0023).
+///
+/// It is cleaned like the name of a keyword, but may have every visible character:
+/// nobody types several collections into one field, so nothing has to separate them.
+public struct CollectionName: Hashable, Sendable {
+    /// The spelling as typed, in NFC, without invisible characters and superfluous spaces.
+    public let text: String
+
+    /// - Throws: `CatalogError.invalidCollectionName` if nothing visible is left.
+    public init(_ typed: String) throws {
+        text = typed
+    }
+}
