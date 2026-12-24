@@ -549,7 +549,7 @@ public final class AppModel {
         self.thumbnailCacheSettings = thumbnailCacheSettingsStore.load()
         let sortOrder = sortPreferenceStore.load()
         self.folderSortOrder = sortOrder
-        // Until version 0.1.0, only a random order could show them.
+        // Until version 0.1.3, only a random order could show them.
         self.showsSubfolders = sortPreferenceStore.showsSubfolders {
             sortOrder == .random && shuffleSettingsStore.savedSettingsIncludeSubfolders
         }

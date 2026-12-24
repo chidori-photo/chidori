@@ -205,8 +205,8 @@ Feature: Shuffle settings and presets
       And what was saved stays until I apply other settings
 
     @ui
-    Scenario: Settings and presets of version 0.1.0
-      Given shuffle settings and presets that version 0.1.0 saved with a choice of subfolders
+    Scenario: Settings and presets of versions up to 0.1.3
+      Given shuffle settings and presets that version 0.1.3 saved with a choice of subfolders
       When I open this version
       Then I have the same settings and presets, without that choice
 

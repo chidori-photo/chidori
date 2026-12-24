@@ -32,7 +32,7 @@ Feature: Photos in subfolders
 
     @ui
     Scenario Outline: The first start with this version
-      Given I left version 0.1.0 with photos <sorted>, and my shuffle settings <included> subfolders
+      Given I left version 0.1.3 with photos <sorted>, and my shuffle settings <included> subfolders
       When I open this version
       Then the switch is <state>
       And my shuffle settings and presets are as before

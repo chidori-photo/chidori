@@ -5,7 +5,7 @@ import ChidoriDomain
 ///
 /// Swift writes `Codable` by itself, because the property has it. The saved
 /// configuration includes a version, so the settings need none of their own. Up to
-/// version 0.1.0, they also had `includesSubfolders`, which reading ignores.
+/// version 0.1.3, they also had `includesSubfolders`, which reading ignores.
 struct ShuffleSettings: Hashable, Codable, Sendable {
     var configuration: ShuffleConfiguration
 

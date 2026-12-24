@@ -161,9 +161,9 @@ func aSeedThatCannotBeReadIsReplacedForGood(text: String) throws {
     }
 }
 
-/// Version 0.1.0 kept the seeds in the catalog, and a choice of subfolders in the settings
+/// Up to version 0.1.3, chidori kept the seeds in the catalog, and a choice of subfolders in the settings
 /// and in each preset.
-@Test func settingsAndPresetsOfVersion010StayReadable() throws {
+@Test func settingsAndPresetsUpToVersion013StayReadable() throws {
     let settings = #"{"configuration":{"algorithmVersion":1,"grouping":"colorLabel","runLimit":3,"strategy":"weighted","strength":0.3},"includesSubfolders":true}"#
     let preset = #"{"id":"6F1B7A3E-0000-4000-8000-000000000001","name":"Trips","settings":\#(settings)}"#
     let weighted = try weightedSettings()

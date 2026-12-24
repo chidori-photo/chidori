@@ -94,13 +94,13 @@ func theSwitchMixesThePhotosOfSubfoldersInEveryOrder(order: FolderSortOrder) asy
     #expect(try browser.shown == browser.ids(in: browser.trip))
 }
 
-/// What version 0.1.0 saved, and the switch at the first start with this version.
+/// What versions up to 0.1.3 saved, and the switch at the first start with this version.
 @MainActor
 @Test(arguments: [
     (FolderSortOrder.random, #""includesSubfolders":true"#, true),
     (.random, #""includesSubfolders":false"#, false),
     (.filename, #""includesSubfolders":true"#, false),
-    // From a newer version. Version 0.1.0 showed only the folder then.
+    // From a newer version. Version 0.1.3 showed only the folder then.
     (.random, #""includesSubfolders":true,"configuration":{"algorithmVersion":9}"#, false),
 ])
 func theFirstStartTakesTheChoiceFromTheShuffleSettings(
