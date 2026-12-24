@@ -115,6 +115,16 @@ private final class SlowLibrary {
         await waitForPolls()
     }
 
+    /// Waits until the job is done with so many folders and the tree shows which one it
+    /// reads now. That takes another poll after the list was read.
+    func waitUntilTreeShows(indexed count: Int) async {
+        await waitUntil {
+            self.model.currentSnapshot?.coverage?.indexedFolderCount == count
+                && self.model.folderListSnapshot == self.model.currentSnapshot
+        }
+        await waitForPolls()
+    }
+
     func waitForPolls() async {
         let polls = model.loadGeneration
         await waitUntil { self.model.loadGeneration >= polls + 2 }
@@ -263,9 +273,7 @@ extension WindowTests {
         library.hold()
         library.release("20")
         let job = Task { await model.indexFolders([folder]) }
-        await library.waitUntilReading()
-        await waitUntil { model.currentSnapshot?.coverage?.indexedFolderCount == 1 }
-        await library.waitForPolls()
+        await library.waitUntilTreeShows(indexed: 1)
         try #require(library.moving == ["20", "New"])
         model.cancelIndexing()
         await job.value
