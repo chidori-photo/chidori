@@ -1,78 +1,77 @@
 import Foundation
 import ChidoriDomain
 
-/// Persists the chosen folder sort order in user defaults, or an in-memory
-/// slot for previews and tests.
-struct FolderSortPreferenceStore: @unchecked Sendable {
+/// Keeps how every folder is shown in the app's settings: the sort order, and whether the
+/// photos of subfolders are there too. For previews and tests, it keeps that in memory.
+struct FolderSortPreferenceStore: Sendable {
     static let defaultsKey = "folderSortOrder"
-    private let loadValue: @Sendable () -> FolderSortOrder
-    private let saveValue: @Sendable (FolderSortOrder) -> Void
+    static let showsSubfoldersKey = "showsPhotosInSubfolders"
+
+    private let read: @Sendable (_ key: String) -> Any?
+    private let write: @Sendable (_ key: String, _ value: Any) -> Void
 
     init(defaults: UserDefaults = .standard) {
-        // UserDefaults is thread-safe; an unchecked box lets the @Sendable
-        // closures capture it under Swift 6 strict concurrency.
-        final class DefaultsBox: @unchecked Sendable {
+        /// `UserDefaults` is safe to use from any thread, but Swift doesn't know
+        /// that. `@unchecked` vouches for it.
+        struct Box: @unchecked Sendable {
             let defaults: UserDefaults
-
-            init(_ defaults: UserDefaults) {
-                self.defaults = defaults
-            }
         }
-        let box = DefaultsBox(defaults)
-        loadValue = {
-            guard let raw = box.defaults.string(forKey: Self.defaultsKey),
-                  let order = FolderSortOrder(rawValue: raw) else {
-                return .filename
-            }
-            return order
-        }
-        saveValue = { order in
-            box.defaults.set(order.rawValue, forKey: Self.defaultsKey)
-        }
+        let box = Box(defaults: defaults)
+        read = { box.defaults.object(forKey: $0) }
+        write = { box.defaults.set($1, forKey: $0) }
     }
 
     private init(
-        load: @escaping @Sendable () -> FolderSortOrder,
-        save: @escaping @Sendable (FolderSortOrder) -> Void
+        read: @escaping @Sendable (String) -> Any?,
+        write: @escaping @Sendable (String, Any) -> Void
     ) {
-        loadValue = load
-        saveValue = save
+        self.read = read
+        self.write = write
     }
 
     /// A volatile in-memory store that never reads or writes `UserDefaults`.
-    static func ephemeral(initial: FolderSortOrder = .filename) -> Self {
-        final class Box: @unchecked Sendable {
+    static func ephemeral(initial: FolderSortOrder = .filename, showsSubfolders: Bool? = nil) -> Self {
+        /// `@unchecked` because the compiler can't see that the lock protects `values`.
+        final class Memory: @unchecked Sendable {
             private let lock = NSLock()
-            private var value: FolderSortOrder
+            private var values: [String: Any] = [:]
 
-            init(_ value: FolderSortOrder) {
-                self.value = value
+            func value(_ key: String) -> Any? {
+                lock.withLock { values[key] }
             }
 
-            func get() -> FolderSortOrder {
-                lock.lock()
-                defer { lock.unlock() }
-                return value
-            }
-
-            func set(_ newValue: FolderSortOrder) {
-                lock.lock()
-                value = newValue
-                lock.unlock()
+            func set(_ value: Any, for key: String) {
+                lock.withLock { values[key] = value }
             }
         }
-        let box = Box(initial)
-        return FolderSortPreferenceStore(
-            load: { box.get() },
-            save: { box.set($0) }
-        )
+        let memory = Memory()
+        let store = FolderSortPreferenceStore(
+            read: { memory.value($0) }, write: { memory.set($1, for: $0) })
+        store.save(initial)
+        if let showsSubfolders { store.save(showsSubfolders: showsSubfolders) }
+        return store
     }
 
     func load() -> FolderSortOrder {
-        loadValue()
+        (read(Self.defaultsKey) as? String).flatMap(FolderSortOrder.init) ?? .filename
     }
 
     func save(_ order: FolderSortOrder) {
-        saveValue(order)
+        write(Self.defaultsKey, order.rawValue)
+    }
+
+    /// Whether the photos of subfolders are shown. The first time, `initial` decides, and
+    /// its answer is saved at once. Otherwise another sort order could change it later.
+    func showsSubfolders(orSaving initial: () -> Bool) -> Bool {
+        if let shows = read(Self.showsSubfoldersKey) as? Bool {
+            return shows
+        }
+        let shows = initial()
+        save(showsSubfolders: shows)
+        return shows
+    }
+
+    func save(showsSubfolders: Bool) {
+        write(Self.showsSubfoldersKey, showsSubfolders)
     }
 }

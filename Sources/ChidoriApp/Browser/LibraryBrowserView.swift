@@ -48,9 +48,9 @@ struct FolderContentsView: View {
                 }
                 .padding(32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if model.showsShuffleProgress {
+            } else if let progress = model.orderProgress {
                 // Another folder is opening. Canceling goes back to the one before.
-                ShuffleProgressView(model: model)
+                OrderProgressView(model: model, progress: progress)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ProgressView()
@@ -171,7 +171,7 @@ struct EmptyFolderText: View {
     .frame(width: 1000, height: 720)
 }
 
-#Preview("Random order with subfolders") {
+#Preview("Photos of subfolders") {
     FolderContentsView(
         model: PreviewFixtures.makeShuffledModel(),
         snapshot: PreviewFixtures.snapshot(includePartialFolders: false)
@@ -181,7 +181,7 @@ struct EmptyFolderText: View {
 
 #Preview("Shuffling takes a while") {
     FolderContentsView(
-        model: PreviewFixtures.makeShuffledModel(showsProgress: true),
+        model: PreviewFixtures.makeShuffledModel(progress: .shuffling),
         snapshot: PreviewFixtures.snapshot(includePartialFolders: false)
     )
     .frame(width: 1000, height: 720)

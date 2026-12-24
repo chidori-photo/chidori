@@ -41,11 +41,23 @@ Feature: Shuffle settings and presets
   Rule: Balancing folders needs the photos of subfolders
 
     @ui
-    Scenario: Balancing folders while showing only one
-      Given the settings don't include subfolders
+    Scenario: Balancing folders while only one folder is shown
+      Given Show Photos in Subfolders is off
       When I choose to balance by folder, or the strategy Hierarchical
-      Then I read that there is only one folder to balance, and what to turn on
-      But subfolders stay off until I turn them on, and I can still apply the settings
+      Then I read that applying this also turns on Show Photos in Subfolders
+      But nothing changes before I apply it
+
+    @ui
+    Scenario Outline: Nothing to say about subfolders
+      Given Show Photos in Subfolders is <state>
+      When I choose <settings>
+      Then I read nothing about subfolders
+
+      Examples:
+        | state | settings                    |
+        | on    | to balance by folder        |
+        | off   | to balance by capture year  |
+        | off   | the strategy Uniform        |
 
   Rule: I can see and choose the seed
 
@@ -100,6 +112,13 @@ Feature: Shuffle settings and presets
       And I apply the settings
       Then photos are shuffled with the seed that the settings show
 
+    @ui
+    Scenario: Applying the settings as they are after a reshuffle began
+      Given a folder in random order, and I opened the shuffle settings
+      When a reshuffle begins, and I apply the settings without a change
+      Then the reshuffle is given up, and the photos stay in place
+      And VoiceOver doesn't say that there is a new order
+
   Rule: Nothing changes until I apply it
 
     @ui
@@ -141,7 +160,7 @@ Feature: Shuffle settings and presets
     Scenario: Using a preset
       Given I opened the shuffle settings
       When I choose a preset
-      Then I see its strategy, options and choice of subfolders, and can change them
+      Then I see its strategy and options, and can change them
       And the seed stays
 
     @ui
@@ -184,6 +203,12 @@ Feature: Shuffle settings and presets
       When I open chidori
       Then photos are shuffled without balancing
       And what was saved stays until I apply other settings
+
+    @ui
+    Scenario: Settings and presets of versions up to 0.1.3
+      Given shuffle settings and presets that version 0.1.3 saved with a choice of subfolders
+      When I open this version
+      Then I have the same settings and presets, without that choice
 
     @ui
     Scenario: There is no saved seed, or it can't be read

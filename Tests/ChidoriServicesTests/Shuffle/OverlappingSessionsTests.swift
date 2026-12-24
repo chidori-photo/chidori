@@ -305,6 +305,31 @@ struct OverlappingSessionsTests {
         #expect(savedSeed == 500)
     }
 
+    /// The app may not have the result yet when it gives an order up. So it learns from
+    /// this whether that came too late.
+    @Test func givingUpTellsWhichOrderCounts() async throws {
+        let first = start()
+        try await gate.waitForRead(1)
+        #expect(await sessions.cancel() == nil, "there was none before")
+        gate.release(1)
+        await expectCanceled(first)
+
+        let second = start()
+        try await gate.waitForRead(2)
+        gate.release(2)
+        let before = try await second.value
+        let reshuffled = start(seed: .new)
+        try await gate.waitForRead(3)
+        #expect(await sessions.cancel()?.revision == before.revision)
+        gate.open()
+        await expectCanceled(reshuffled)
+
+        let complete = try await start(seed: .new).value
+        let counting = try #require(await sessions.cancel())
+        #expect(counting.revision == complete.revision)
+        #expect(counting.session.order == complete.session.order)
+    }
+
     @Test func givingUpDoesNotEndARefresh() async throws {
         let before = try await startFirst()
         try library.add(3, to: library.trip)

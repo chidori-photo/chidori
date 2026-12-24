@@ -622,7 +622,7 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
 /// The item follows the photo that took its place, so I never selected what it is now.
 @MainActor
 @Test func anUnseenItemThatBecameAnotherPhotoIsDeselected() async throws {
-    let browser = try await ShuffledBrowser(settings: ShuffledBrowser.withSubfolders)
+    let browser = try await ShuffledBrowser(showsSubfolders: true)
     defer { browser.remove() }
     let model = browser.model
     let active = try #require(browser.shown.first)
@@ -649,7 +649,7 @@ func aPhotoThatWasReplacedSinceISelectedItRefusesTheKeywordForAll(isLoadedLater:
 @MainActor
 @Test(arguments: ["another one left the view", "it was loaded meanwhile", "I press Return during the refusal"])
 func anotherPhotoIsDeselectedWhateverElseHappened(case: String) async throws {
-    let browser = try await ShuffledBrowser(settings: ShuffledBrowser.withSubfolders)
+    let browser = try await ShuffledBrowser(showsSubfolders: true)
     defer { browser.remove() }
     let model = browser.model
     let active = try #require(browser.shown.first)
@@ -879,7 +879,7 @@ extension WindowTests {
         model.goToKeywordField()
         try #require(model.showsRightPanel)
         await waitUntil { app.isInKeywordField }
-        model.sortError = .failed
+        model.sortError = .notChanged(.sorting)
         await app.settle()
         let escape = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
@@ -887,7 +887,7 @@ extension WindowTests {
             charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
         app.window.sendEvent(escape)
         #expect(app.window.firstResponder === (try app.grid()))
-        #expect(model.sortError == .failed)
+        #expect(model.sortError == .notChanged(.sorting))
     }
 
     @Test func theKeyForTheFieldWorksWhileITypeButNotInOtherWindows() async throws {

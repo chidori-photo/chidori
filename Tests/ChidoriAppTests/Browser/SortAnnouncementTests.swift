@@ -34,7 +34,7 @@ extension WindowTests {
 
         browser.pages.setItemReadsFail(true)
         await model.setFolderSortOrder(.filename)
-        #expect(await announcements.said(in: app) == [AppModel.SortActionError.failed.userMessage])
+        #expect(await announcements.said(in: app) == [AppModel.SortActionError.notChanged(.sorting).userMessage])
     }
 
     enum SlowShuffleEnd: CaseIterable {
@@ -44,7 +44,7 @@ extension WindowTests {
             switch self {
             case .finishes: "New random order"
             case .isCanceled, .isReplacedByTheOrderBefore: "Shuffling has ended."
-            case .fails: AppModel.SortActionError.notShuffled.userMessage
+            case .fails: AppModel.SortActionError.notChanged(.shuffling).userMessage
             case .isReplacedByAnotherOrder: "Sorted by capture date"
             }
         }
@@ -63,11 +63,11 @@ extension WindowTests {
 
         browser.catalog.hold(orders: true)
         let shuffle = Task { await model.setFolderSortOrder(.random) }
-        await waitUntil { model.showsShuffleProgress && browser.catalog.isHolding }
-        #expect(await announcements.said(in: app) == [ShuffleText.progress])
+        await waitUntil { model.orderProgress == .shuffling && browser.catalog.isHolding }
+        #expect(await announcements.said(in: app) == [OrderProgress.shuffling.text])
         switch end {
         case .finishes: browser.catalog.release()
-        case .isCanceled: await model.cancelShuffle()
+        case .isCanceled: await model.cancelOrder()
         case .fails:
             browser.catalog.setOrderFailure(CatalogError.storageFailure)
             browser.catalog.release()
@@ -94,7 +94,7 @@ extension WindowTests {
             let shuffle = Task { await model.setFolderSortOrder(.random) }
             await waitUntil { browser.catalog.isHolding }
             if isCanceled {
-                await model.cancelShuffle()
+                await model.cancelOrder()
             } else {
                 await model.setFolderSortOrder(.filename)
             }
@@ -116,8 +116,8 @@ extension WindowTests {
 
         browser.catalog.hold(orders: true)
         let opening = Task { await model.selectFolder(browser.other.id) }
-        await waitUntil { model.showsShuffleProgress && browser.catalog.isHolding }
-        #expect(await announcements.said(in: app) == [ShuffleText.progress])
+        await waitUntil { model.orderProgress == .shuffling && browser.catalog.isHolding }
+        #expect(await announcements.said(in: app) == [OrderProgress.shuffling.text])
         browser.catalog.release()
         await opening.value
         #expect(await announcements.said(in: app) == ["Shuffling has ended."])

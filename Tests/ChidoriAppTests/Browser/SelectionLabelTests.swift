@@ -35,7 +35,7 @@ private extension ShuffledBrowser {
 @MainActor
 @Test(arguments: [true, false], [true, false])
 func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, isWhileSaving: Bool) async throws {
-    let browser = try await ShuffledBrowser(settings: showsSubfolders ? ShuffledBrowser.withSubfolders : .uniform)
+    let browser = try await ShuffledBrowser(showsSubfolders: showsSubfolders)
     defer { browser.remove() }
     let model = browser.model
     let (old, _, match) = try await browser.prepareMatchOfUnseen()
@@ -67,7 +67,7 @@ func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, isWhileSa
 /// The item is another one after the match, but it stands for the same photo.
 @MainActor
 @Test func aMissingPhotoThatIHaveNotSeenKeepsItsPlaceInTheSelection() async throws {
-    let browser = try await ShuffledBrowser(settings: ShuffledBrowser.withSubfolders)
+    let browser = try await ShuffledBrowser(showsSubfolders: true)
     defer { browser.remove() }
     let model = browser.model
     let (old, new, match) = try await browser.prepareMatchOfUnseen()
@@ -110,7 +110,7 @@ func aMatchAfterSelectingAllRefusesTheLabelOnce(showsSubfolders: Bool, isWhileSa
 @MainActor
 @Test(arguments: [true, false])
 func aReplacedPhotoThatIHaveSeenLeavesTheOthersSelected(isActive: Bool) async throws {
-    let browser = try await ShuffledBrowser(settings: ShuffledBrowser.withSubfolders)
+    let browser = try await ShuffledBrowser(showsSubfolders: true)
     defer { browser.remove() }
     let model = browser.model
     let old = try await browser.selectPhotoThatIsReplacedAndMoved()

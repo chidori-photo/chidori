@@ -89,13 +89,14 @@ extension AppModel {
         // earlier optimistic highlight whose load may still be in flight.
         let previousSelection = folderContents?.folder.id ?? selectedFolderID
         let previousContents = folderContents
-        let sortOrder = requestedSortOrder
+        let choice = requestedChoice
         let sortRevisionAtStart = sortRevision
         selectedFolderIDs = selection ?? [folderID]
         selectedFolderID = folderID
-        guard let storedOrder = sortOrder.stored else {
+        guard let order = choice.plainOrder else {
             // If this fails, it goes back to the folder from before by itself.
-            if await showRandomOrder(of: folderID, settings: requestedShuffleSettings) {
+            let turnsOnSubfolders = pendingOrder?.turnsOnSubfolders == true
+            if await showOrder(of: folderID, choice, turnsOnSubfolders: turnsOnSubfolders) {
                 await finishOpening(using: environment)
             }
             return
@@ -113,7 +114,7 @@ extension AppModel {
                 contents = try await Task.detached(priority: .userInitiated) {
                     try environment.getFolderContentsPage.execute(
                         folderID: folderID,
-                        sortOrder: storedOrder
+                        sortOrder: order
                     )
                 }.value
                 guard generation == selectionGeneration,
@@ -143,7 +144,8 @@ extension AppModel {
         }
     }
 
-    private func finishOpening(using environment: AppEnvironment) async {
+    /// Brings a folder up to date that has just opened.
+    func finishOpening(using environment: AppEnvironment) async {
         browserError = nil
         if let folder = folderContents?.folder, folder.indexState == .indexed {
             await rescanFolderOnOpen(folder.id, using: environment)
@@ -211,9 +213,8 @@ extension AppModel {
         // list anymore. Later, the next folder could be in here and this one still wait.
         let reading = environment.indexer.progress?.readingFolderIDs ?? []
         let previousContents = folderContents
-        // While a folder opens in random order, what is shown is another folder.
-        let sortOrder = folderContents?.folder.id == selectedFolderID
-            ? folderSortOrder : requestedSortOrder
+        // While a folder opens whose order takes a while, what is shown is another folder.
+        let choice = folderContents?.folder.id == selectedFolderID ? orderChoice : requestedChoice
         let sortRevisionAtStart = sortRevision
         do {
             let workspace = try await Task.detached(priority: .userInitiated) {
@@ -224,7 +225,7 @@ extension AppModel {
                     folderListSnapshot: listSnapshot,
                     postponingFolderList: postponesList,
                     previousContents: previousContents,
-                    sortOrder: sortOrder,
+                    plainOrder: choice.plainOrder,
                     refreshing: refresh,
                     restoring: savedState
                 )
@@ -281,8 +282,8 @@ extension AppModel {
                         // Keep any selection error banner visible until a
                         // successful selection or explicit refresh clears it.
                         showReloadedContents(contents, refreshing: refresh)
-                    } else if case .shuffled(let folder) = workspace.contents {
-                        await showShuffledFolder(folder, refreshing: refresh)
+                    } else if case .inSession(let folder) = workspace.contents {
+                        await showFolderInSession(folder, refreshing: refresh)
                     }
                 }
                 return workspace.savedFolder
@@ -327,8 +328,8 @@ extension AppModel {
                     }
                 case .loaded(let loadedContents):
                     showReloadedContents(loadedContents, refreshing: refresh)
-                case .shuffled(let folder):
-                    await showShuffledFolder(folder, refreshing: refresh)
+                case .inSession(let folder):
+                    await showFolderInSession(folder, refreshing: refresh)
                 }
             }
             return workspace.savedFolder
@@ -362,7 +363,7 @@ extension AppModel {
         showFolderContents(withLabelsSetDuringLoad(loaded))
         if refresh.contains(.contents) {
             clearUnavailableThumbnailStates()
-            // A random order on its way may have read the catalog before.
+            // An order on its way may have read the catalog before.
             refreshOrderAfterChanges()
         }
     }

@@ -6,11 +6,12 @@ extension PreviewFixtures {
     /// The Photos folder with its subfolders in random order. The order is made up
     /// here, because previews can't wait for an ordering session.
     @MainActor
-    static func makeShuffledModel(showsProgress: Bool = false) -> AppModel {
+    static func makeShuffledModel(progress: OrderProgress? = nil) -> AppModel {
         let model = makeModel(includePartialFolders: false)
         model.folderSortOrder = .random
         model.shuffleSettings = BuiltInShufflePreset.balancedFolders.settings
-        model.showsShuffleProgress = showsProgress
+        model.showsSubfolders = true
+        model.orderProgress = progress
         if let contents = model.folderContents,
            let snapshot = try? MediaIDSnapshot(
                population: Population(folderID: contents.folder.id, includesSubfolders: true),
@@ -31,14 +32,12 @@ extension PreviewFixtures {
         var presets = ShufflePresets()
         // `try?` ignores an error. A name that is refused would only be missing here.
         _ = try? presets.save(
-            ShuffleSettings(
-                configuration: .distributed(by: .captureDay), includesSubfolders: true),
+            ShuffleSettings(configuration: .distributed(by: .captureDay)),
             as: "Trips")
         _ = try? presets.save(
             ShuffleSettings(
                 configuration: .weighted(
-                    by: .colorLabel, strength: shuffleStrength, runLimit: shuffleRunLimit),
-                includesSubfolders: false),
+                    by: .colorLabel, strength: shuffleStrength, runLimit: shuffleRunLimit)),
             as: "Favorites from Every Label")
         return presets
     }
@@ -52,13 +51,12 @@ struct ShuffleSettingsPreview: View {
 
     init(
         _ configuration: ShuffleConfiguration,
-        includesSubfolders: Bool = false,
+        showsSubfolders: Bool = false,
         presets: ShufflePresets = ShufflePresets()
     ) {
         draft = ShuffleSettingsDraft(
-            settings: ShuffleSettings(
-                configuration: configuration, includesSubfolders: includesSubfolders),
-            seed: ShuffleSeed(rawValue: 13_402_847_659_871_236_011))
+            settings: ShuffleSettings(configuration: configuration),
+            seed: ShuffleSeed(rawValue: 13_402_847_659_871_236_011), showsSubfolders: showsSubfolders)
         _presets = State(initialValue: presets)
     }
 

@@ -37,7 +37,7 @@ private let seedKey = ShuffleSettingsStore.seedKey
 
 /// The saved form is a contract with settings already on disk.
 @Test func settingsKeepTheirSavedForm() throws {
-    let text = #"{"configuration":{"algorithmVersion":1,"grouping":"colorLabel","runLimit":3,"strategy":"weighted","strength":0.3},"includesSubfolders":true}"#
+    let text = #"{"configuration":{"algorithmVersion":1,"grouping":"colorLabel","runLimit":3,"strategy":"weighted","strength":0.3}}"#
     try withTemporaryDefaults { defaults in
         let store = ShuffleSettingsStore(defaults: defaults)
         store.save(try weightedSettings())
@@ -61,8 +61,7 @@ private let unreadableSettings = [
     // From a newer version, or with a strategy that this one doesn't know.
     #"{"configuration":{"algorithmVersion":2,"strategy":"hierarchical"},"includesSubfolders":true}"#,
     #"{"configuration":{"algorithmVersion":1,"strategy":"new"},"includesSubfolders":true}"#,
-    // Without one of the parts.
-    #"{"configuration":{"algorithmVersion":1,"strategy":"hierarchical"}}"#,
+    // Without a configuration.
     #"{"includesSubfolders":true}"#,
 ]
 
@@ -162,8 +161,9 @@ func aSeedThatCannotBeReadIsReplacedForGood(text: String) throws {
     }
 }
 
-/// Older versions kept the seeds in the catalog.
-@Test func settingsAndPresetsSavedWithoutASeedStayAsTheyAre() throws {
+/// Up to version 0.1.3, chidori kept the seeds in the catalog, and a choice of subfolders in the settings
+/// and in each preset.
+@Test func settingsAndPresetsUpToVersion013StayReadable() throws {
     let settings = #"{"configuration":{"algorithmVersion":1,"grouping":"colorLabel","runLimit":3,"strategy":"weighted","strength":0.3},"includesSubfolders":true}"#
     let preset = #"{"id":"6F1B7A3E-0000-4000-8000-000000000001","name":"Trips","settings":\#(settings)}"#
     let weighted = try weightedSettings()

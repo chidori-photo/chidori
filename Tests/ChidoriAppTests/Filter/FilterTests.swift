@@ -28,7 +28,7 @@ extension ShuffledBrowser {
 
 @MainActor
 @Test func aFilterKeepsTheRandomOrderAndClearingItBringsItBack() async throws {
-    let browser = try await ShuffledBrowser(settings: ShuffledBrowser.withSubfolders)
+    let browser = try await ShuffledBrowser(showsSubfolders: true)
     defer { browser.remove() }
     try await browser.label([1, 4, 9, 16])
     let all = browser.shown

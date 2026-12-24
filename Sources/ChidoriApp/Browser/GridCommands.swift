@@ -62,6 +62,11 @@ struct GridMenuItems: View {
             get: { model.enlargesSmallPhotos }, set: { model.enlargesSmallPhotos = $0 }
         ))
         Divider()
+        Toggle(FolderSortText.showsSubfolders, isOn: Binding(
+            get: { model.showsSubfolders },
+            set: { shows in Task { await model.setShowsSubfolders(shows) } }
+        ))
+        .disabled(model.openContents == nil || model.isUpdatingSort)
         Menu("Sort By") {
             FolderSortMenuItems(model: model)
         }

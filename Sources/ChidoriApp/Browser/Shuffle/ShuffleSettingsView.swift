@@ -49,7 +49,9 @@ struct ShuffleSettingsView: View {
                 if draft.strategy.hasRunLimit {
                     optionsSection
                 }
-                subfoldersSection
+                if draft.turnsOnSubfolders {
+                    subfoldersSection
+                }
                 seedSection
             }
             .formStyle(.grouped)
@@ -243,17 +245,9 @@ struct ShuffleSettingsView: View {
 
     private var subfoldersSection: some View {
         Section {
-            VStack(alignment: .leading) {
-                Toggle("Include photos from subfolders", isOn: $draft.includesSubfolders)
-                    .accessibilityLabel("Include photos from subfolders")
-                    .accessibilityHint(
-                        draft.settings.hasOnlyOneFolderToBalance ? ShuffleText.onlyOneFolder : "")
-                if draft.settings.hasOnlyOneFolderToBalance {
-                    Label(ShuffleText.onlyOneFolder, systemImage: "info.circle")
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            Label(ShuffleText.turnsOnSubfolders, systemImage: "info.circle")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -319,6 +313,8 @@ struct ShuffleSettingsView: View {
                 onApply(draft.change)
             }
             .keyboardShortcut(.defaultAction)
+            // With the keyboard on this button, VoiceOver doesn't read the note above.
+            .accessibilityHint(draft.turnsOnSubfolders ? ShuffleText.turnsOnSubfolders : "")
         }
         .padding()
     }
@@ -438,7 +434,7 @@ struct ShuffleTextEntryView: View {
     ShuffleSettingsPreview(.uniform)
 }
 
-#Preview("Stratified by folder, without subfolders") {
+#Preview("Stratified by folder, turns on subfolders") {
     ShuffleSettingsPreview(.stratified(by: .folder))
 }
 
@@ -453,7 +449,7 @@ struct ShuffleTextEntryView: View {
 }
 
 #Preview("Hierarchical") {
-    ShuffleSettingsPreview(.hierarchical(), includesSubfolders: true)
+    ShuffleSettingsPreview(.hierarchical(), showsSubfolders: true)
 }
 
 #Preview("Invalid seed") {
@@ -470,7 +466,7 @@ struct ShuffleTextEntryView: View {
 
 #Preview("Named presets") {
     ShuffleSettingsPreview(
-        .distributed(by: .captureDay), includesSubfolders: true,
+        .distributed(by: .captureDay), showsSubfolders: true,
         presets: PreviewFixtures.shufflePresets())
 }
 

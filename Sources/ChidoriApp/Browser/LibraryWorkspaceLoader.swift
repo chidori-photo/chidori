@@ -26,9 +26,9 @@ enum LibraryWorkspaceLoader {
     enum ContentsUpdate: Sendable {
         case unchanged
         case loaded(FolderContents?)
-        /// The folder is new or may have changed, but is shown in random order,
-        /// which comes from its ordering session and not from this load.
-        case shuffled(Folder)
+        /// The folder is new or may have changed, but its order comes from its
+        /// ordering session and not from this load.
+        case inSession(Folder)
     }
 
     /// What a load found out about the folder saved at the end of the last
@@ -73,6 +73,9 @@ enum LibraryWorkspaceLoader {
     /// runs, `postponingFolderList` leaves it for a later load, which still finds
     /// the difference between the snapshots.
     ///
+    /// Without a `plainOrder`, an ordering session knows the order of the photos. Then
+    /// this only reads the folder.
+    ///
     /// At launch, `savedState` is the state to restore. Its folder is looked up
     /// in the folder list this load reads anyway and, when found, is selected
     /// instead of `preferredSelection`. Without `.folderList` in `refresh` the
@@ -84,7 +87,7 @@ enum LibraryWorkspaceLoader {
         folderListSnapshot: LibrarySnapshot?,
         postponingFolderList: Bool,
         previousContents: OpenFolderContents?,
-        sortOrder: FolderSortOrder,
+        plainOrder: StoredSortOrder?,
         refreshing refresh: BrowserRefresh,
         restoring savedState: PersistedBrowserState? = nil
     ) async throws -> LoadedWorkspace {
@@ -114,7 +117,7 @@ enum LibraryWorkspaceLoader {
                 )
             }
             do {
-                guard let storedOrder = sortOrder.stored else {
+                guard let plainOrder else {
                     guard let folder = try environment.catalogStore.folder(id: preferredSelection) else {
                         throw CatalogError.folderNotFound(preferredSelection)
                     }
@@ -123,13 +126,13 @@ enum LibraryWorkspaceLoader {
                         snapshot: snapshot,
                         folderList: nil,
                         selection: preferredSelection,
-                        contents: isUnchanged ? .unchanged : .shuffled(folder),
+                        contents: isUnchanged ? .unchanged : .inSession(folder),
                         browserError: nil
                     )
                 }
                 let contents = try environment.getFolderContentsPage.execute(
                     folderID: preferredSelection,
-                    sortOrder: storedOrder
+                    sortOrder: plainOrder
                 )
                 if !refresh.contains(.contents),
                    let previousContents,
@@ -208,22 +211,22 @@ enum LibraryWorkspaceLoader {
                 savedFolder: savedFolder
             )
         }
-        if sortOrder.stored == nil, let selectedFolder {
+        if plainOrder == nil, let selectedFolder {
             return LoadedWorkspace(
                 snapshot: snapshot,
                 folderList: folderList,
                 selection: selection,
-                contents: .shuffled(selectedFolder),
+                contents: .inSession(selectedFolder),
                 browserError: nil,
                 savedFolder: savedFolder
             )
         }
         do {
             let contents: FolderContents?
-            if let selection, let storedOrder = sortOrder.stored {
+            if let selection, let plainOrder {
                 contents = try environment.getFolderContentsPage.execute(
                     folderID: selection,
-                    sortOrder: storedOrder
+                    sortOrder: plainOrder
                 )
             } else {
                 contents = nil

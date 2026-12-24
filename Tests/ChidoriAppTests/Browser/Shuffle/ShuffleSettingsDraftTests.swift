@@ -8,12 +8,10 @@ import ChidoriServices
 private let seed = ShuffleSeed(rawValue: 42)
 
 private func makeDraft(
-    _ configuration: ShuffleConfiguration = .uniform, includesSubfolders: Bool = false
+    _ configuration: ShuffleConfiguration = .uniform, showsSubfolders: Bool = false
 ) -> ShuffleSettingsDraft {
     ShuffleSettingsDraft(
-        settings: ShuffleSettings(
-            configuration: configuration, includesSubfolders: includesSubfolders),
-        seed: seed)
+        settings: ShuffleSettings(configuration: configuration), seed: seed, showsSubfolders: showsSubfolders)
 }
 
 /// Every strategy with all of its options set, and without a limit on runs.
@@ -48,14 +46,11 @@ private func runLimit(of configuration: ShuffleConfiguration) -> ShuffleRunLimit
 @Test func aNewDraftShowsTheSettingsInUse() throws {
     for (strategy, configurations) in try examples() {
         for configuration in configurations {
-            for includesSubfolders in [false, true] {
-                let draft = makeDraft(configuration, includesSubfolders: includesSubfolders)
-                #expect(draft.strategy == strategy)
-                #expect(draft.settings == ShuffleSettings(
-                    configuration: configuration, includesSubfolders: includesSubfolders))
-                #expect(draft.seed == seed)
-                #expect(!draft.hasChanges)
-            }
+            let draft = makeDraft(configuration)
+            #expect(draft.strategy == strategy)
+            #expect(draft.settings == ShuffleSettings(configuration: configuration))
+            #expect(draft.seed == seed)
+            #expect(!draft.hasChanges)
         }
     }
 }
@@ -75,12 +70,11 @@ private func runLimit(of configuration: ShuffleConfiguration) -> ShuffleRunLimit
 func anotherStrategyKeepsSharedOptions(from old: ShuffleStrategy, to new: ShuffleStrategy) throws {
     let examples = try examples()
     for before in try #require(examples[old]) {
-        var draft = makeDraft(before, includesSubfolders: true)
+        var draft = makeDraft(before)
         draft.strategy = new
 
         let after = draft.settings.configuration
         #expect(ShuffleStrategy(after) == new)
-        #expect(draft.settings.includesSubfolders)
         if new.hasGrouping {
             // A hierarchical shuffle balances folders; a uniform one nothing yet.
             #expect(after.grouping == before.grouping ?? .captureYear)
@@ -106,12 +100,10 @@ func anotherStrategyKeepsSharedOptions(from old: ShuffleStrategy, to new: Shuffl
     draft.strengthPercent = 70
     draft.limitsRuns = true
     draft.runLimit = 4
-    draft.includesSubfolders = true
     #expect(draft.hasChanges)
     // Exactly 0.7, as in a preset. Even a tiny difference would give another order.
     #expect(draft.settings == ShuffleSettings(
-        configuration: .weighted(by: .kind, strength: try strength(0.7), runLimit: try runLimit(4)),
-        includesSubfolders: true))
+        configuration: .weighted(by: .kind, strength: try strength(0.7), runLimit: try runLimit(4))))
     draft.limitsRuns = false
     #expect(draft.settings.configuration == .weighted(by: .kind, strength: try strength(0.7)))
 }
@@ -138,14 +130,19 @@ func anotherStrategyKeepsSharedOptions(from old: ShuffleStrategy, to new: Shuffl
     #expect(draft.settings.configuration == .weighted(by: .kind, strength: try strength(1)))
 }
 
-@Test func balancingFoldersDoesNotTurnSubfoldersOn() {
+@Test func aDraftSaysWhetherItTurnsOnSubfolders() {
     var draft = makeDraft(.stratified(by: .kind))
-    draft.grouping = .folder
-    #expect(draft.settings.hasOnlyOneFolderToBalance)
-    #expect(!draft.settings.includesSubfolders)
-    #expect(draft.hasChanges)
-    draft.includesSubfolders = true
-    #expect(!draft.settings.hasOnlyOneFolderToBalance)
+    #expect(!draft.turnsOnSubfolders)
+    draft.grouping = .topLevelFolder
+    #expect(draft.turnsOnSubfolders)
+    draft.strategy = .uniform
+    #expect(!draft.turnsOnSubfolders)
+    draft.use(.builtIn(.hierarchicalFolders))
+    #expect(draft.turnsOnSubfolders)
+    draft.reset()
+    #expect(!draft.turnsOnSubfolders)
+    // They are shown already.
+    #expect(!makeDraft(.hierarchical(), showsSubfolders: true).turnsOnSubfolders)
 }
 
 @Test(arguments: [
@@ -190,13 +187,12 @@ func seedsThatCannotBeTyped(text: String) {
 
 @Test func resettingGoesBackToTheSettingsInUse() throws {
     let inUse = try weightedSettings()
-    var draft = ShuffleSettingsDraft(settings: inUse, seed: seed)
+    var draft = ShuffleSettingsDraft(settings: inUse, seed: seed, showsSubfolders: true)
     draft.strategy = .uniform
     draft.grouping = .captureDay
-    draft.includesSubfolders = false
     draft.seed = ShuffleSeed(rawValue: 7)
     draft.reset()
-    #expect(draft == ShuffleSettingsDraft(settings: inUse, seed: seed))
+    #expect(draft == ShuffleSettingsDraft(settings: inUse, seed: seed, showsSubfolders: true))
     #expect(draft.settings == inUse)
     #expect(draft.seed == seed)
     #expect(!draft.hasChanges)
@@ -241,7 +237,6 @@ func seedsThatCannotBeTyped(text: String) {
     var draft = makeDraft(.stratified(by: .kind, runLimit: try runLimit(3)))
     draft.use(.builtIn(.balancedCaptureYears))
     #expect(draft.settings.configuration == .stratified(by: .captureYear))
-    #expect(draft.settings.includesSubfolders)
     draft.limitsRuns = true
     #expect(draft.runLimit == 3)
 }
@@ -254,12 +249,6 @@ func seedsThatCannotBeTyped(text: String) {
     // Going back by hand counts as unchanged too.
     draft.strategy = .stratified
     #expect(!draft.hasChanges)
-}
-
-@Test func aPresetWithoutSubfoldersTurnsThemOff() {
-    var draft = makeDraft(.hierarchical(), includesSubfolders: true)
-    draft.use(.builtIn(.uniform))
-    #expect(draft.settings == .uniform)
 }
 
 @Test func aPresetKeepsOptionsThatItDoesNotHaveForLater() throws {

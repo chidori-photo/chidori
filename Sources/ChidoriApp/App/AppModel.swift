@@ -198,14 +198,17 @@ public final class AppModel {
     /// As `indexingErrorSequence`.
     private(set) var sortErrorSequence = 0
     var isUpdatingSort = false
+    /// Whether every folder also shows the photos of the folders below it. Changes once
+    /// they are shown.
+    var showsSubfolders: Bool
     /// How photos are shuffled. Changes once an order with new settings is shown.
     var shuffleSettings: ShuffleSettings
     var shufflePresets: ShufflePresets
     /// Set while the shuffle settings are open. The grid's toolbar and the View
     /// menu open them.
     var shuffleSettingsSheet: ShuffleSettingsSheet?
-    /// Whether a random order has been worked out for longer than a moment.
-    var showsShuffleProgress = false
+    /// Set while an order has been worked out for longer than a moment.
+    var orderProgress: OrderProgress?
     var mediaActionError: MediaItemActionError?
     /// The name of the photo or video that `mediaActionError` is about. Another
     /// one can be selected by now.
@@ -343,8 +346,8 @@ public final class AppModel {
     @ObservationIgnored let thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore
     @ObservationIgnored let sortPreferenceStore: FolderSortPreferenceStore
     @ObservationIgnored let shuffleSettingsStore: ShuffleSettingsStore
-    /// How long a random order may take before its progress is shown.
-    let shuffleProgressDelay: Duration
+    /// How long an order may take before its progress is shown.
+    let orderProgressDelay: Duration
     /// Where `enlargesSmallPhotos` and which panels are shown is saved, or nil to keep
     /// it in memory.
     @ObservationIgnored let loupeDefaults: UserDefaults?
@@ -413,12 +416,20 @@ public final class AppModel {
     @ObservationIgnored var itemLoadGeneration = 0
     @ObservationIgnored var isDrainingThumbnailCacheCapUpdates = false
     @ObservationIgnored var pendingThumbnailCacheCapBytes: Int64?
+    /// Goes up with every other order and every change of `showsSubfolders`.
     @ObservationIgnored var sortRevision = 0
-    /// The random order the user asked for last, until it is shown.
+    /// Goes up only with another order. The grid and the filmstrip then go to the active
+    /// photo, and otherwise they keep their place.
+    @ObservationIgnored var newOrderRevision = 0
+    /// The order the user asked for last, until it is shown.
     @ObservationIgnored var pendingOrder: PendingOrder?
     @ObservationIgnored var lastOrderRequest = 0
-    /// The random order that `folderContents` shows, or nil for another sort order.
+    /// The order of the session that `folderContents` shows, or nil for a sorted folder
+    /// on its own.
     @ObservationIgnored var shownOrder: OrderingUpdate?
+    /// The seed of the random order that was shown last. It is still there after its
+    /// session was closed for one of another folder.
+    @ObservationIgnored var shownSeed: ShuffleSeed?
     /// Only a result with a higher revision is shown.
     @ObservationIgnored var shownOrderRevision = 0
     /// The result with the highest revision so far. It may still have to wait.
@@ -490,7 +501,7 @@ public final class AppModel {
         thumbnailCacheSettingsStore: ThumbnailCacheSettingsStore = .ephemeral(),
         sortPreferenceStore: FolderSortPreferenceStore = .ephemeral(),
         shuffleSettingsStore: ShuffleSettingsStore = .ephemeral(),
-        shuffleProgressDelay: Duration = .milliseconds(500),
+        orderProgressDelay: Duration = .milliseconds(500),
         loupeDefaults: UserDefaults? = nil,
         browserStateStore: BrowserStateStore? = nil,
         browserStateSaveDelay: Duration = .milliseconds(350),
@@ -519,7 +530,7 @@ public final class AppModel {
         self.thumbnailCacheSettingsStore = thumbnailCacheSettingsStore
         self.sortPreferenceStore = sortPreferenceStore
         self.shuffleSettingsStore = shuffleSettingsStore
-        self.shuffleProgressDelay = shuffleProgressDelay
+        self.orderProgressDelay = orderProgressDelay
         self.shuffleSettings = shuffleSettingsStore.loadSettings()
         self.shufflePresets = shuffleSettingsStore.loadPresets()
         self.loupeDefaults = loupeDefaults
@@ -539,7 +550,12 @@ public final class AppModel {
         self.browserStateSaveDelay = browserStateSaveDelay
         self.savedBrowserState = resolvedBrowserStateStore.load()
         self.thumbnailCacheSettings = thumbnailCacheSettingsStore.load()
-        self.folderSortOrder = sortPreferenceStore.load()
+        let sortOrder = sortPreferenceStore.load()
+        self.folderSortOrder = sortOrder
+        // Until version 0.1.3, only a random order could show them.
+        self.showsSubfolders = sortPreferenceStore.showsSubfolders {
+            sortOrder == .random && shuffleSettingsStore.savedSettingsIncludeSubfolders
+        }
         self.thumbnailMemoryByteLimit = thumbnailMemoryByteLimit
         self.thumbnailMemoryCountLimit = thumbnailMemoryCountLimit
         self.loadedItemLimit = loadedItemLimit

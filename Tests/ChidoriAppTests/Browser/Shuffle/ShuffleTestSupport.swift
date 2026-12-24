@@ -33,6 +33,5 @@ func runLimit(_ value: Int) throws -> ShuffleRunLimit {
 func weightedSettings() throws -> ShuffleSettings {
     ShuffleSettings(
         configuration: .weighted(
-            by: .colorLabel, strength: try strength(0.3), runLimit: try runLimit(3)),
-        includesSubfolders: true)
+            by: .colorLabel, strength: try strength(0.3), runLimit: try runLimit(3)))
 }
