@@ -69,6 +69,15 @@ extension CatalogDatabase {
         }
     }
 
+    public func countOfItemsToMatch(fileSize: Int64) throws -> Int {
+        try readForMatching { db in
+            try Int.fetchOne(
+                db.cachedStatement(sql: "SELECT count(*) \(Self.itemsToMatch) AND file_size = ?"),
+                arguments: [fileSize]
+            ) ?? 0
+        }
+    }
+
     private func readMatchingItems(_ sql: String, _ arguments: StatementArguments) throws -> [MediaItem] {
         try readForMatching { db in
             var folders: [Int64: Folder] = [:]

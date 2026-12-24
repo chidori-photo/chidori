@@ -81,6 +81,7 @@ Matching covers the whole library instead of one folder. It runs at the start of
 - An index holds only the present provisional items with a fingerprint. Matching goes through their file sizes one after the other, and reads at most 200 items at once. It gives way before each read, so opening a folder ends it there.
 - Lookups on the NAS still come first, for all sizes. Each size is then read from the catalog again.
 - A size that has a provisional item without a fingerprint waits, also if that item gets its fingerprint while matching runs. Nothing like it was looked up on the NAS yet.
+- That can happen at any moment, because a photo is read as soon as the user labels it (section 8), also one that this check couldn't read. So matching counts the items to compare of a size during the lookups, and again before each later read and each match. If the number isn't what its own changes explain, the size waits for the next pass.
 - Copies are compared together, and become ordinary items in one transaction. If chidori quit after only one of two, the other would look like the only new photo the next time.
 
 **A fingerprint counts only for the file that was listed.** Another photo may take the name between the listing and the reading, and its fingerprint would later send the label to it. So the open file must have the listed size and modification time both before and after it is read. Otherwise it gets no fingerprint, and the next rescan reads it. The details, such as the capture date, are read before the fingerprint, so this comparison covers them too.

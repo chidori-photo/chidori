@@ -145,7 +145,7 @@ public extension CatalogStore {
         return found.isEmpty ? [] : found.subtracting(try foldersWaitingForActiveJob())
     }
 
-    /// Default for lightweight fakes and test stores, like the next three. The real
+    /// Default for lightweight fakes and test stores, like the next four. The real
     /// catalog has indexes for them.
     func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem] {
         let found = try folders()
@@ -175,7 +175,9 @@ public extension CatalogStore {
             .mapValues(\.count)
     }
 
-    func countOfItemsToMatch(fileSize: Int64) throws -> Int { 0 }
+    func countOfItemsToMatch(fileSize: Int64) throws -> Int {
+        try itemsToMatch().count { $0.fileSize == fileSize }
+    }
 
     private func itemsToMatch() throws -> [MediaItem] {
         try folders()
