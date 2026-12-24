@@ -478,6 +478,26 @@ final class HostedApp {
         try controls(Self.buttonRoles.union(["AXSlider"]), inside: "Photo toolbar").mapValues(window.convertFromScreen)
     }
 
+    /// The first element with this role and label in the window's content, or nil.
+    func element(_ role: String, _ label: String) throws -> NSObject? {
+        try element(role) { $0 == label }
+    }
+
+    func element(_ role: String, hasPrefix prefix: String) throws -> NSObject? {
+        try element(role) { $0.hasPrefix(prefix) }
+    }
+
+    private func element(_ role: String, where matches: @escaping (String) -> Bool) throws -> NSObject? {
+        func search(_ element: NSObject) -> NSObject? {
+            guard element.responds(to: Selector(("accessibilityRole"))) else { return nil }
+            if element.value(forKey: "accessibilityRole") as? String == role, matches(Self.name(of: element)) {
+                return element
+            }
+            return (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).lazy.compactMap(search).first
+        }
+        return search(try #require(window.contentView))
+    }
+
     private var toolbarViews: [NSView] {
         window.toolbar?.items.filter(\.isVisible).compactMap(\.view) ?? []
     }

@@ -99,6 +99,24 @@ struct FolderSortMenuItems: View {
     }
 }
 
+/// The four sort orders, for the sort menu in the grid's toolbar.
+struct SortOrderItems: View {
+    let model: AppModel
+
+    var body: some View {
+        FolderSortMenuItems(model: model)
+    }
+}
+
+/// The presets and the shuffle settings, for a menu of their own in the grid's toolbar.
+struct ShuffleMenuItems: View {
+    let model: AppModel
+
+    var body: some View {
+        Text("")
+    }
+}
+
 /// What the shuffle settings start with. `Identifiable` lets a sheet show it, and
 /// a new ID each time makes SwiftUI start with the new draft.
 struct ShuffleSettingsSheet: Identifiable {

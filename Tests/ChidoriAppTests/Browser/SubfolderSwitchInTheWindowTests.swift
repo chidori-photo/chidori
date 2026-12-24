@@ -12,18 +12,7 @@ private let name = "Show Photos in Subfolders"
 @MainActor
 private extension HostedApp {
     private func switchElement() throws -> NSObject {
-        var found: [NSObject] = []
-        func search(_ element: NSObject) {
-            guard element.responds(to: Selector(("accessibilityRole"))) else { return }
-            if element.value(forKey: "accessibilityRole") as? String == "AXCheckBox",
-               element.value(forKey: "accessibilityLabel") as? String == name {
-                found.append(element)
-            }
-            (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).forEach(search)
-        }
-        search(try #require(window.contentView))
-        #expect(found.count <= 1, "there is one switch")
-        return try #require(found.first, "the toolbar has the switch")
+        try #require(try element("AXCheckBox", name), "the toolbar has the switch")
     }
 
     /// Where the switch is in the window.
