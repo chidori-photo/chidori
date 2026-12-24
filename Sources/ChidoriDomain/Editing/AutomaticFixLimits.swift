@@ -25,10 +25,15 @@ public enum AutomaticFixLimits {
     /// ones a color may already be cut off at white. Never include 0 or 1: black and
     /// white have no tint to calculate with.
     public static let midtones = 0.2...0.8
-    /// The most color a pixel may have to count as gray under colored light: the
-    /// difference between its strongest and weakest color, as a share of the
-    /// strongest. Most skin, sky, leaves and sunsets have more.
-    public static let highestNeutralSaturation = 0.25
+    /// The most color a pixel may have to count as something gray under colored light:
+    /// the difference between its strongest and weakest color, as a share of the
+    /// strongest. It is higher than `trustedNeutralSaturation`, so that a gray road
+    /// in orange light isn't outvoted by the few gray pixels of the sky above it.
+    public static let highestNeutralSaturation = 0.3
+    /// Up to this much color, a tint is taken for a cast and removed. Above, it is more
+    /// and more likely the color of the thing itself, such as leaves, haze or a
+    /// pale sky, and less and less of it is removed: with twice as much color, a quarter.
+    public static let trustedNeutralSaturation = 0.1
     /// The share of such pixels with about the same tint that Auto White Balance needs.
     /// With fewer, a single small thing would decide, which may not be gray at all.
     public static let smallestNeutralShare = 0.05

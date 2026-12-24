@@ -144,15 +144,15 @@ private func fix(_ photo: LargePhoto, _ switches: AutomaticFixSwitches) throws -
 
     @Test func aColorCastBecomesNeutral() throws {
         let photo = try makePhoto(256, 20) { x, _ in
-            Pixel(UInt8(x), UInt8(Double(x) * 0.93), UInt8(Double(x) * 0.86), 255)
+            Pixel(UInt8(x), UInt8(Double(x) * 0.95), UInt8(Double(x) * 0.91), 255)
         }
         let fixed = try fix(photo, AutomaticFixSwitches(whiteBalance: true))
         func spread(_ photo: LargePhoto) -> Int {
             let bytes = stored(photo, 128).dropLast()
             return Int(bytes.max() ?? 0) - Int(bytes.min() ?? 0)
         }
-        #expect(spread(photo) >= 17)
-        #expect(spread(fixed) <= 5)
+        #expect(spread(photo) >= 11)
+        #expect(spread(fixed) <= 3)
     }
 
     @Test func aSunsetStaysTheSame() throws {

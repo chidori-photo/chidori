@@ -67,7 +67,7 @@ extension PhotoSample {
 
 extension WhiteBalance {
     /// Assumes that the most common tint among midtones with little color is gray in
-    /// reality, and makes it gray.
+    /// reality, and makes it gray, or a little less colorful if that is doubtful.
     ///
     /// Gray things under the same light share one tint, however bright they are. An
     /// average of all such midtones would also count a pale sky, and turn the gray
@@ -112,9 +112,14 @@ extension WhiteBalance {
         // where no factor would exist.
         let average = sum / Double(count)
         let gray = Double(ColorBoost.brightness(of: SIMD3<Float>(average)))
+        // Nothing tells olive leaves from gray ones in green light. So the more color
+        // the tint has, the less it changes.
+        let saturation = (average.max() - average.min()) / average.max()
+        let doubt = max(1, saturation / AutomaticFixLimits.trustedNeutralSaturation)
         func factor(_ value: Double) -> Double {
             let strongest = AutomaticFixLimits.strongestBalance
-            return min(max(Self.factor(from: value, to: gray), 1 / strongest), strongest)
+            let full = min(max(Self.factor(from: value, to: gray), 1 / strongest), strongest)
+            return 1 + (full - 1) / (doubt * doubt)
         }
         self.init(unchecked: factor(average.x), factor(average.y), factor(average.z))
     }

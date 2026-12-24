@@ -66,16 +66,99 @@ private func ranges(_ values: AutomaticFixValues) -> [ToneRange] {
     }
 }
 
+/// The largest difference that a fix makes to red, green or blue.
+private func change(_ color: Pixel, _ values: AutomaticFixValues) -> Float {
+    let difference = fixed(color, values) - SIMD3<Float>(color) / 255
+    return max(difference.max(), -difference.min())
+}
+
+/// A made-up photo with a little noise, and the colors in it that a test looks at.
+private struct Scene: Sendable, CustomTestStringConvertible {
+    let testDescription: String
+    let colors: [Pixel]
+    let pixels: [Pixel]
+
+    /// `color` gets a position from 0 to 1, from the left and from the top.
+    init(_ name: String, colors: [Pixel], color: (_ x: Double, _ y: Double) -> SIMD3<Double>) {
+        testDescription = name
+        self.colors = colors
+        var generator = SplitMix64(seed: 1)
+        func noise() -> Double { Double(Int(generator.next() % 5) - 2) / 255 }
+        pixels = (0..<80).flatMap { y in
+            (0..<120).map { x in
+                let color = color(Double(x) / 119, Double(y) / 79)
+                return pixel(color.x + noise(), color.y + noise(), color.z + noise())
+            }
+        }
+    }
+
+    /// Olive leaves next to green ones, above brown ground.
+    static let forest = Scene(
+        "forest", colors: [pixel(0.42, 0.47, 0.36), pixel(0.25, 0.42, 0.21), pixel(0.22, 0.18, 0.14)]
+    ) { x, y in
+        guard y < 0.65 else { return SIMD3(0.22, 0.18, 0.14) }
+        // Leaves in the sun and in the shade.
+        let light = 0.7 + 0.3 * Double(Int(x * 119 + y * 158) % 10) / 9
+        return (x < 0.5 ? SIMD3(0.50, 0.55, 0.43) : SIMD3(0.30, 0.50, 0.25)) * light
+    }
+
+    /// A pale sky over a dark blue sea, with a white strip between them.
+    static let sea = Scene(
+        "sea", colors: [pixel(0.60, 0.70, 0.82), pixel(0.67, 0.75, 0.85), pixel(0.10, 0.33, 0.50)]
+    ) { _, y in
+        switch y {
+        case ..<0.47: SIMD3(0.60, 0.70, 0.82) + SIMD3(0.08, 0.06, 0.03) * (y / 0.47)
+        case ..<0.5: SIMD3(0.95, 0.96, 0.97)
+        default: SIMD3(0.12, 0.38, 0.55) - SIMD3(0.04, 0.10, 0.10) * (y - 0.5) / 0.5
+        }
+    }
+
+    /// Violet at the top, then peach-colored haze, orange at the horizon and dark ground.
+    static let hazySunset = Scene(
+        "hazy sunset",
+        colors: [pixel(0.49, 0.42, 0.56), pixel(0.86, 0.72, 0.62), pixel(0.95, 0.64, 0.38)]
+    ) { _, y in
+        let haze = SIMD3(0.86, 0.72, 0.62)
+        switch y {
+        case ..<0.41: return SIMD3(0.38, 0.33, 0.55) + SIMD3(0.48, 0.39, 0.07) * (y / 0.41)
+        case ..<0.75: return haze + SIMD3(0.12, -0.10, -0.32) * (y - 0.41) / 0.34
+        default: return SIMD3(0.10, 0.07, 0.08)
+        }
+    }
+
+    /// An old photo, brown from dark to light.
+    static let sepia = Scene(
+        "sepia", colors: [pixel(0.32, 0.29, 0.25), pixel(0.53, 0.49, 0.41), pixel(0.75, 0.69, 0.57)]
+    ) { x, _ in SIMD3(1.07, 0.98, 0.82) * (0.1 + 0.75 * x) }
+
+    /// A gray road between green hills, under a blue sky that gets pale at the
+    /// horizon, all in orange light. The colors are those of the road.
+    static let roadInOrangeLight = Scene(
+        "road in orange light",
+        colors: [0.4, 0.5, 0.6].map { pixel(1.08 * $0, 0.98 * $0, 0.82 * $0) }
+    ) { x, y in
+        let color: SIMD3<Double>
+        if y < 0.5 {
+            color = SIMD3(0.30, 0.52, 0.85) + SIMD3(0.55, 0.38, 0.10) * (y / 0.5)
+        } else if abs(x - 0.5) < (y - 0.4) * 0.4 {
+            color = SIMD3(repeating: 0.7 - 0.35 * y + 0.05 * Double(Int(x * 119) % 8) / 7)
+        } else {
+            color = SIMD3(0.75, 1, 0.35) * (0.03 + 0.45 * Double(Int(x * 119 + y * 158) % 20) / 19)
+        }
+        return color * SIMD3(1.08, 0.98, 0.82)
+    }
+}
+
 @Suite struct AutoWhiteBalanceTests {
     private let switches = AutomaticFixSwitches(whiteBalance: true)
 
     @Test func aColorCastBecomesNeutral() throws {
-        let cast = (1.08, 1.0, 0.92)
+        let cast = (1.05, 1.0, 0.95)
         let values = AutomaticFixValues(for: switches, from: try sample(ramp(0, 0.9, tint: cast)))
-        for gray in [0.3, 0.4, 0.5] {
+        for gray in [0.4, 0.5, 0.6] {
             let before = pixel(gray * cast.0, gray * cast.1, gray * cast.2)
-            #expect(spread(SIMD3<Float>(before) / 255) > 0.04)
-            #expect(spread(fixed(before, values)) < 0.025, "gray \(gray)")
+            #expect(spread(SIMD3<Float>(before) / 255) > 0.035)
+            #expect(spread(fixed(before, values)) < 0.02, "gray \(gray)")
         }
         // White must stay white, so light grays lose only a part of the cast.
         let light = pixel(0.7 * cast.0, 0.7 * cast.1, 0.7 * cast.2)
@@ -93,6 +176,27 @@ private func ranges(_ values: AutomaticFixValues) -> [ToneRange] {
         let values = AutomaticFixValues(for: switches, from: try sample(sunset))
         // On, but without effect.
         #expect(values.whiteBalance == .neutral)
+    }
+
+    /// Their colors are pale, but they aren't gray things in colored light.
+    @Test(arguments: [Scene.forest, .sea, .hazySunset, .sepia])
+    fileprivate func paleColorsThatFillThePhotoStay(scene: Scene) throws {
+        let values = AutomaticFixValues(for: switches, from: try sample(scene.pixels))
+        #expect(values.whiteBalance != nil)
+        for color in scene.colors {
+            #expect(change(color, values) < 0.02, "\(color)")
+        }
+    }
+
+    /// It could be a brown road, so it only gets a little less brown.
+    @Test func aRoadInOrangeLightGetsLessBrown() throws {
+        let scene = Scene.roadInOrangeLight
+        let values = AutomaticFixValues(for: switches, from: try sample(scene.pixels))
+        for color in scene.colors {
+            let after = fixed(color, values)
+            #expect(spread(after) < spread(SIMD3<Float>(color) / 255) - 0.01, "\(color)")
+            #expect(after.x > after.y && after.y > after.z)
+        }
     }
 
     @Test(arguments: [(4, false), (5, true)])
@@ -126,7 +230,7 @@ private func ranges(_ values: AutomaticFixValues) -> [ToneRange] {
     }
 
     /// The pale parts of the sky have as little color as a gray road under orange light.
-    @Test(arguments: [(1.0, 1.0, 1.0), (1.08, 1.0, 0.9)])
+    @Test(arguments: [(1.0, 1.0, 1.0), (1.05, 1.0, 0.95)])
     func aPaleSkyDoesntTintAGrayRoad(cast: (Double, Double, Double)) throws {
         let road = ramp(0.3, 0.7, tint: cast, count: 300)
         let sky = (0..<700).map { step in
@@ -142,9 +246,9 @@ private func ranges(_ values: AutomaticFixValues) -> [ToneRange] {
     }
 
     @Test func aStrongCastOnlyBecomesWeaker() throws {
-        let cast = pixel(0.6, 0.6, 0.455)
+        let cast = pixel(0.75, 0.75, 0.68)
         let values = AutomaticFixValues(
-            for: switches, from: try sample([cast, pixel(0, 0, 0)] + ramp(0.3, 0.75, tint: (1, 1, 0.76)))
+            for: switches, from: try sample(ramp(0.65, 0.78, tint: (1, 1, 0.905)) + [pixel(0, 0, 0)])
         )
         #expect(values.whiteBalance?.blue == AutomaticFixLimits.strongestBalance)
         let after = fixed(cast, values)

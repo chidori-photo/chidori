@@ -25,6 +25,25 @@ Feature: Automatic fixes
     Then the photo doesn't change
 
   @domain
+  Scenario Outline: Auto White Balance keeps pale colors that fill the photo
+    Given a photo of <photo>
+    When I turn on Auto White Balance
+    Then I hardly see a difference
+
+    Examples:
+      | photo                          |
+      | a forest with olive leaves     |
+      | the sea under a pale sky       |
+      | a hazy sunset                  |
+      | an old print that turned brown |
+
+  @domain
+  Scenario: A gray road in strong orange light gets a little less brown
+    Given a photo in which a gray road looks as brown as an old print
+    When I turn on Auto White Balance
+    Then the road gets a little less brown, but stays brownish
+
+  @domain
   Scenario: A strong cast is only reduced
     Given a photo with a stronger cast than Auto White Balance may remove
     When I turn on Auto White Balance
