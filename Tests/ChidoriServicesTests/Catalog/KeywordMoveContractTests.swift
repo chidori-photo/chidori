@@ -1,4 +1,5 @@
-// Covers "Moving a keyword" and the scenarios after it in features/labeling/edit-keywords.feature.
+// Covers "Moving a keyword" and the scenarios after it in features/labeling/edit-keywords.feature,
+// and "Random texts do what their questions said" in features/labeling/keywords.feature.
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -506,4 +507,82 @@ func randomMovesNeverChangeWhichKeywordsAPhotoHas(kind: CatalogKind, isDisturbed
     // Otherwise nothing was tested.
     #expect(moved > 300 && refused > 100 && undone > 500, "\(moved) moved, \(refused) refused, \(undone) undone")
     #expect(isDisturbed ? stayed > 20 : stayed == 0, "\(stayed) stayed")
+}
+
+// MARK: - Random texts
+
+/// Types random texts, answers whatever is asked, and compares the catalog with what the
+/// questions said.
+@Test(arguments: CatalogKind.allCases)
+func typedTextsDoWhatTheirQuestionsSaid(kind: CatalogKind) async throws {
+    var (moved, second, several, repeated) = (0, 0, 0, 0)
+    for seed in UInt64(1)...150 {
+        let test = try UndoTest(kind)
+        var random = SplitMix64(seed: seed)
+        func roll(_ count: Int) -> Int { Int.random(in: 0..<count, using: &random) }
+        for step in 1...12 {
+            let names = ["Travel", "Japan", "Kyoto", "Food", "Asia", "food"]
+            let typed = (0...roll(3)).map { _ in
+                (0...roll(3)).map { _ in names[roll(names.count)] }.joined(separator: " > ")
+            }
+            let text = typed.joined(separator: ", ")
+            let paths = try KeywordPath.list(in: text)
+            let before = try test.keywords.all()
+            var answers: [KeywordQuestion.ID: KeywordAnswer] = [:]
+            var read = before.read(paths)
+            while let open = read.questions.first(where: { $0.answer == nil }) {
+                #expect(read.choices == nil)
+                answers[open.id] = open.answers[roll(open.answers.count)]
+                if open.namesakes.isEmpty { several += 1 }
+                read = before.read(paths, answers: answers)
+            }
+            let choices = try #require(read.choices, "seed \(seed): \(text)")
+            let photo = Int64(1 + roll(4))
+            let countsBefore = try (1...4).map { try test.keywords.counts(ofSelection: [$0]) }
+            let state = try test.state()
+
+            // The catalog never refuses what was offered.
+            let change = try await test.changes.addKeywords(choices, moving: read.moves, to: test.items(photo))
+            let after = try test.keywords.all()
+            moved += change.moves.count
+            #expect(change.moves.count == read.moves.count, "seed \(seed), step \(step): \(text)")
+
+            // Each part gives the photo a keyword with its last name, and nothing else changes.
+            let given = try choices.map { try #require(after.id(of: $0)) }
+            for (path, id) in zip(paths, given) {
+                #expect(after.keyword(id: id)?.name.canonicalText == path.names.last?.canonicalText, "\(text)")
+            }
+            repeated += given.count - Set(given).count
+            for id in Int64(1)...4 {
+                let has = Set(try test.keywords.counts(ofSelection: [id]).keys)
+                let had = Set(countsBefore[Int(id) - 1].keys)
+                #expect(has == (id == photo ? had.union(given) : had), "seed \(seed), photo \(id): \(text)")
+            }
+            // Only what an answer named has another place, and it is where the answer said.
+            let targets = Dictionary(uniqueKeysWithValues: read.moves.map { ($0.keywordID, $0.target) })
+            for keyword in before.keywords {
+                let now = try #require(after.keyword(id: keyword.id))
+                #expect(now.name == keyword.name)
+                #expect(now.parentID == (targets[keyword.id].map { after.id(of: $0) } ?? keyword.parentID), "\(text)")
+            }
+            // Another keyword with a name that was there needs an answer that says so.
+            let wanted = Set(answers.values.compactMap { answer in
+                if case .create(let choice) = answer { after.id(of: choice) } else { nil }
+            })
+            for new in change.newKeywords where !before.keywords(named: new.name).isEmpty {
+                #expect(wanted.contains(new.id), "seed \(seed): \(text) made another \(new.name.text)")
+            }
+            second += wanted.count
+
+            // A photo that has all of it already isn't a step.
+            guard !AnnotationChange.keywords(change).isEmpty else { continue }
+            _ = try await test.changes.undo()
+            #expect(try test.state() == state, "seed \(seed): undoing \(text)")
+            _ = try await test.changes.redo()
+            #expect(try test.keywords.all() == after)
+        }
+    }
+    // Otherwise nothing was tested.
+    #expect(moved > 100 && second > 100 && several > 100 && repeated > 20,
+            "\(moved) moved, \(second) created, \(several) picked, \(repeated) repeated")
 }

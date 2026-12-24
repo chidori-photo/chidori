@@ -16,13 +16,15 @@ enum KeywordActionError: Error, Equatable, Sendable {
     /// So many are selected.
     case tooManyItems(Int)
     case keywordNotFound
-    /// These names exist in several places, but chidori couldn't ask about them, or the
-    /// question ended without an answer. The user went on, or a refresh deselected a photo.
+    /// These need an answer, but chidori couldn't ask, or the question ended without one. The
+    /// user went on, or a refresh deselected a photo.
     case notPicked([String])
     /// These need a question of their own, but another one was still open.
     case questionWasOpen([String])
     /// chidori asks before changing so many photos, but others are selected by now.
     case selectionChanged
+    /// What the user was asked about is different by now, and there is nothing left to ask.
+    case keywordsChanged
     /// With a filter, one change locks the next (`canChangePhotos`).
     case stillChanging
     /// ⇧K was pressed, but no keyword is chosen for it.
@@ -49,12 +51,14 @@ enum KeywordActionError: Error, Equatable, Sendable {
             "That keyword no longer exists."
         case .notPicked(let names):
             names.count == 1
-                ? "\(KeywordText.quoted(names)) exists in several places, and none was picked. Add it again."
-                : "\(KeywordText.quoted(names)) exist in several places, and not all were picked. Add them again."
+                ? "The question about \(KeywordText.quoted(names)) wasn't answered. Add it again."
+                : "Not all questions about \(KeywordText.quoted(names)) were answered. Add them again."
         case .questionWasOpen(let names):
             "The question before was still open, so nothing happened with \(KeywordText.list(names)). Do it again."
         case .selectionChanged:
             "The selection changed before you confirmed. Check it and try again."
+        case .keywordsChanged:
+            "The keywords changed before you answered. Check them and add it again."
         case .stillChanging:
             "chidori was still looking for the photos that fit the filter. Try again."
         case .noChosenKeyword:
@@ -71,7 +75,8 @@ enum KeywordActionError: Error, Equatable, Sendable {
 
 /// What the user can do to the keywords of photos.
 enum KeywordEdit: Equatable, Sendable {
-    case add([KeywordChoice])
+    /// What is moved comes first. The photos get the others.
+    case add([KeywordChoice], moving: [KeywordMove] = [])
     case remove(Int64)
 }
 
@@ -83,6 +88,10 @@ struct KeywordsToConfirm {
     let photos: PhotosToKeyword
     /// What the user typed for them.
     let text: KeywordEntry.Typed
+    /// What is moved for that, as in `“Japan” into “Travel”`.
+    var moves: [String] = []
+    /// What the keywords were when the user typed them, and answered questions about them.
+    var questions: KeywordQuestions?
 
     func isSame(as other: KeywordsToConfirm) -> Bool {
         edit == other.edit && photos.itemIDs == other.photos.itemIDs
@@ -104,7 +113,9 @@ struct KeywordsToConfirm {
 
     var message: String {
         switch edit {
-        case .add: "They keep the keywords they have now."
+        case .add:
+            (moves.isEmpty ? "" : "This also moves \(moves.formatted(.list(type: .and))). ")
+                + "They keep the keywords they have now."
         case .remove: "Their other keywords stay, and so does the keyword itself."
         }
     }
@@ -132,7 +143,7 @@ extension AppModel {
         }
     }
 
-    /// The names to pick a keyword for.
+    /// What the user has to answer about the names in the text.
     var keywordQuestions: KeywordQuestions? { keywordEntry.questions }
 
     /// Ends the questions once other photos are selected, because they are about photos
@@ -144,14 +155,8 @@ extension AppModel {
         }
         if let questions = keywordEntry.questions, let photos = questions.photos, photos.itemIDs != itemsForKeywords {
             keywordEntry.questions = nil
-            keywordEntry.highlighted = nil
-            sayNotChanged(added: questions.text.text, .notPicked(questions.names))
+            sayNotChanged(added: questions.text.entry.text, .notPicked(questions.names))
         }
-    }
-
-    /// The options that the arrow keys go through.
-    private var keywordOptions: [KeywordOption] {
-        keywordQuestions.map { $0.current?.options ?? [] } ?? keywordSuggestions?.options ?? []
     }
 
     /// Goes to the next or the previous option. Before the first one is the text as
@@ -159,57 +164,69 @@ extension AppModel {
     ///
     /// - Returns: Whether there are any.
     func moveInKeywordOptions(forward: Bool) -> Bool {
-        let options = keywordOptions
+        if let questions = keywordQuestions {
+            let options = questions.current?.options ?? []
+            keywordEntry.questions?.highlighted = step(
+                forward, from: questions.highlighted, in: options, spoken: KeywordText.spoken)
+            return true
+        }
+        let options = keywordSuggestions?.options ?? []
         guard !options.isEmpty else {
             return moveInSelectedKeywords(forward: forward)
         }
-        let current = keywordEntry.highlighted.flatMap { options.firstIndex(of: $0) } ?? -1
-        let index = min(current + (forward ? 1 : -1), options.count - 1)
-        guard index >= 0 else {
-            keywordEntry.highlighted = nil
-            return true
-        }
-        keywordEntry.highlighted = options[index]
-        // The keyboard stays in the field, so VoiceOver doesn't notice.
-        announceKeywords("\(KeywordText.spoken(options[index])), \(index + 1) of \(options.count)")
+        keywordEntry.highlighted = step(
+            forward, from: keywordEntry.highlighted, in: options, spoken: KeywordText.spoken)
         return true
+    }
+
+    /// The next or the previous option, or nil before the first one.
+    private func step<Option: Equatable>(
+        _ forward: Bool, from current: Option?, in options: [Option], spoken: (Option) -> String
+    ) -> Option? {
+        let index = min((current.flatMap(options.firstIndex) ?? -1) + (forward ? 1 : -1), options.count - 1)
+        guard index >= 0 else {
+            return nil
+        }
+        // The keyboard stays in the field, so VoiceOver doesn't notice.
+        announceKeywords("\(spoken(options[index])), \(index + 1) of \(options.count)")
+        return options[index]
     }
 
     /// What Return does: picks the option that the arrow keys chose, or adds the text.
     func takeKeywordText() {
-        let option = keywordEntry.highlighted
-        if let question = keywordQuestions?.current {
-            option.map { pickKeyword($0, for: question.id) }
+        if let questions = keywordQuestions {
+            if let question = questions.current, let option = questions.highlighted {
+                pickKeyword(option, for: question.id)
+            }
         } else if let entry = highlightedKeyword {
             if keywordEntry.isChoosing {
-                chooseKeyword([.existing(entry.id)])
+                chooseKeyword(.existing(entry.id))
             } else if entry.count < itemsForKeywords.count {
                 changeSelectedKeyword(.add([.existing(entry.id)]))
             }
         } else {
-            addKeywordText(taking: option)
+            addKeywordText(taking: keywordEntry.highlighted)
         }
     }
 
     /// Answers one of the questions, and adds the keywords once all are answered.
-    func pickKeyword(_ option: KeywordOption, for questionID: Int) {
+    func pickKeyword(_ option: KeywordQuestions.Option, for questionID: KeywordQuestion.ID) {
         guard var questions = keywordQuestions, questions.photos == nil || canChangePhotos else {
             return
         }
         questions.pick(option, for: questionID)
         keywordEntry.questions = questions
-        keywordEntry.highlighted = nil
-        if let choices = questions.choices {
-            let (photos, text) = (questions.photos, questions.text)
-            guard let photos else {
-                keywordEntry.questions = nil
-                chooseKeyword(choices)
-                return
+        keywordEntry.problem = nil
+        if let next = questions.current {
+            announceKeywords(next.text)
+        } else {
+            keywordEntry.questions = nil
+            if questions.photos != nil {
+                keywordEntry.empty()
+                afterEarlierChanges { await $0.add(questions) }
+            } else {
+                chooseKeyword(questions)
             }
-            keywordEntry.empty()
-            afterEarlierChanges { await $0.confirmOrChange(.add(choices), of: photos, text: text) }
-        } else if let next = questions.current {
-            announceKeywords(KeywordText.question(next.typed))
         }
     }
 
@@ -221,13 +238,15 @@ extension AppModel {
     func addKeywordText(taking option: KeywordOption? = nil) {
         let option = option ?? keywordEntry.taken
         let typed = option == nil ? keywordEntry.text : KeywordPath.splittingLastPart(of: keywordEntry.text).before
+        let paths: [KeywordPath]
         do {
-            guard try !KeywordPath.list(in: typed).isEmpty || option != nil else {
-                return
-            }
+            paths = try KeywordPath.list(in: typed)
         } catch {
             keywordEntry.problem = KeywordText.problem(error as? KeywordTextError)
             announceKeywords(keywordEntry.problem)
+            return
+        }
+        guard !paths.isEmpty || option != nil else {
             return
         }
         guard keywordEntry.isChoosing || canChangePhotos else {
@@ -244,11 +263,9 @@ extension AppModel {
         if let option {
             keywordEntry.take(option, after: typed)
         }
-        let text = keywordEntry.empty()
+        let text = TypedKeywordText(paths: paths, chosen: option, entry: keywordEntry.empty(), photos: photos)
         // A name can mean what the change before creates.
-        afterEarlierChanges {
-            await $0.findAndAdd(typed, option, to: photos, text: text)
-        }
+        afterEarlierChanges { await $0.findAndAdd(text) }
     }
 
     /// The photos that the user means now, or nil after saying why there are none, or that
@@ -278,47 +295,61 @@ extension AppModel {
         return photosToKeyword
     }
 
-    private func findAndAdd(
-        _ typed: String, _ option: KeywordOption?, to photos: PhotosToKeyword?, text: KeywordEntry.Typed
-    ) async {
+    /// Finds out what a text means, and asks about what isn't clear.
+    ///
+    /// - Parameter isAgain: Whether the user has answered already, but the keywords were
+    ///   others by then.
+    private func findAndAdd(_ text: TypedKeywordText, isAgain: Bool = false) async {
         guard let keywords = environment?.photoKeywords else {
             return
         }
-        let found = try? await Task.detached(priority: .userInitiated) {
-            (tree: try keywords.all(), matches: try keywords.matches(typed: typed))
+        let photos = text.photos
+        let questions = try? await Task.detached(priority: .userInitiated) {
+            try KeywordQuestions(text, from: keywords)
         }.value
-        guard let found else {
+        guard let questions else {
             if let photos {
-                failToAdd(text, to: photos, .failed)
+                failToAdd(text.entry, to: photos, .failed)
             } else {
-                _ = keywordEntry.putBack(text, isForChoosing: true)
+                _ = keywordEntry.putBack(text.entry, isForChoosing: true)
                 setKeywordError(.failed)
             }
             return
         }
-        keywordTree = found.tree
-        let matches = found.matches + (option.map { [.one($0.choice)] } ?? [])
-        if let questions = KeywordQuestions(matches, text: text, photos: photos, tree: found.tree) {
-            if photos != nil {
-                noteThatNothingChanged()
+        keywordTree = questions.tree
+        guard let first = questions.current else {
+            if let photos, isAgain {
+                // The answers were about something else, so it isn't clear what the user wants.
+                failToAdd(text.entry, to: photos, .keywordsChanged)
+            } else if photos != nil {
+                await add(questions)
+            } else {
+                chooseKeyword(questions)
             }
-            guard keywordEntry.isChoosing == (photos == nil),
-                  photos.map({ $0.itemIDs == itemsForKeywords }) ?? true, let first = questions.current,
-                  keywordEntry.putBack(text, isForChoosing: photos == nil) else {
-                if photos != nil {
-                    sayNotChanged(added: text.text, .notPicked(questions.names))
-                }
-                return
-            }
-            keywordEntry.questions = questions
-            announceKeywords(KeywordText.question(first.typed))
             return
         }
-        let choices = matches.compactMap { if case .one(let choice) = $0 { choice } else { nil } }
-        if let photos {
-            await confirmOrChange(.add(choices), of: photos, text: text)
-        } else {
-            chooseKeyword(choices, text: text)
+        if photos != nil {
+            noteThatNothingChanged()
+        }
+        guard keywordEntry.isChoosing == (photos == nil),
+              photos.map({ $0.itemIDs == itemsForKeywords }) ?? true,
+              keywordEntry.putBack(text.entry, isForChoosing: photos == nil) else {
+            if photos != nil {
+                sayNotChanged(added: text.entry.text, .notPicked(questions.names))
+            }
+            return
+        }
+        keywordEntry.questions = questions
+        if isAgain {
+            keywordEntry.problem = KeywordText.askedAgain
+        }
+        announceKeywords(isAgain ? "\(KeywordText.askedAgain) \(first.text)" : first.text)
+    }
+
+    /// Gives the photos what they get after all questions are answered.
+    private func add(_ questions: KeywordQuestions) async {
+        if let photos = questions.photos, let edit = questions.edit {
+            await confirmOrChange(edit, of: photos, text: questions.text.entry, questions: questions)
         }
     }
 
@@ -376,9 +407,13 @@ extension AppModel {
     // MARK: - Changing
 
     /// Changes the keywords, but asks first if that reaches many photos, as for a label.
-    func confirmOrChange(_ edit: KeywordEdit, of photos: PhotosToKeyword, text: KeywordEntry.Typed = .init()) async {
+    func confirmOrChange(
+        _ edit: KeywordEdit, of photos: PhotosToKeyword, text: KeywordEntry.Typed = .init(),
+        questions: KeywordQuestions? = nil
+    ) async {
         let names = keywordNames(of: edit)
-        let change = KeywordsToConfirm(edit: edit, names: names, photos: photos, text: text)
+        let change = KeywordsToConfirm(
+            edit: edit, names: names, photos: photos, text: text, moves: moveNames(of: edit), questions: questions)
         if asksBeforeChanging(photos.count, hasUnseen: photos.hasUnseen) {
             guard photos.itemIDs == selection.itemIDs else {
                 failToMake(change, .selectionChanged)
@@ -420,17 +455,22 @@ extension AppModel {
 
     private func make(_ confirmed: KeywordsToConfirm) async {
         let change: KeywordChange
-        switch await changeKeywords(of: confirmed.photos, confirmed.edit) {
+        switch await changeKeywords(of: confirmed.photos, confirmed.edit, confirmed.questions) {
         case .success(let made): change = made
+        case .failure(.keywordsChanged):
+            if let text = confirmed.questions?.text {
+                await findAndAdd(text, isAgain: true)
+            }
+            return
         case .failure(let error):
             failToMake(confirmed, error)
             return
         }
-        if let tree = keywordTree, !change.newKeywords.isEmpty {
+        if let tree = keywordTree, !change.newKeywords.isEmpty || !change.moves.isEmpty {
             // Known at once, also while the panel is hidden.
-            keywordTree = (try? KeywordTree(tree.keywords + change.newKeywords)) ?? tree
+            keywordTree = tree.changed(by: change)
         }
-        if case .add(let choices) = confirmed.edit {
+        if case .add(let choices, _) = confirmed.edit {
             noteUse(of: choices)
             if let chosen = chosenKeywordSetting, choices.contains(chosen.choice),
                let id = keywordTree?.id(of: chosen.choice) {
@@ -438,7 +478,8 @@ extension AppModel {
                 chosenKeywordSetting?.id = id
             }
         }
-        let text = KeywordText.changed(confirmed.names, change: change, of: confirmed.photos.count)
+        let text = (confirmed.moves.isEmpty ? "" : "Moved \(confirmed.moves.formatted(.list(type: .and))). ")
+            + KeywordText.changed(confirmed.names, change: change, of: confirmed.photos.count)
         announceKeywords(text)
         if !showsKeywording {
             keywordNotice = "\(text)."
@@ -451,28 +492,38 @@ extension AppModel {
         await filterAfterChange(.keywords)
     }
 
+    /// The question named other keywords, places or numbers of photos.
+    private struct KeywordsChanged: Error {}
+
     /// Changes the keywords of these photos, or of none. Every change of keywords goes
     /// through here.
     ///
     /// If one of the photos isn't as the user saw it, nothing is written. The window then
     /// shows the photos as they are now.
     ///
+    /// - Parameter questions: What the edit was typed as. If that means something else by now,
+    ///   nothing is written either.
     /// - Returns: What changed, or why nothing did. The caller says that.
     private func changeKeywords(
-        of photos: PhotosToKeyword, _ edit: KeywordEdit
+        of photos: PhotosToKeyword, _ edit: KeywordEdit, _ questions: KeywordQuestions?
     ) async -> Result<KeywordChange, KeywordActionError> {
         guard let environment else {
             return .failure(.failed)
         }
         let items = await photos.items()
+        let keywords = environment.photoKeywords
         do {
             let changed = try await changePhotos(using: environment) {
                 // In here, so that it counts as a change that failed.
                 guard items.count == photos.count else {
                     throw CatalogError.mediaItemNotFound(0)
                 }
+                // So that no other change comes in between.
+                if let questions, try !questions.isStillTrue(in: keywords) {
+                    throw KeywordsChanged()
+                }
                 return switch edit {
-                case .add(let choices): try $0.addKeywords(choices, to: items)
+                case .add(let choices, let moves): try $0.addKeywords(choices, moving: moves, to: items)
                 case .remove(let id): try $0.removeKeyword(id, from: items)
                 }
             }
@@ -482,6 +533,9 @@ extension AppModel {
         } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
             await readRefusedItems(photos, known: items, using: environment)
             return .failure(photos.count == 1 ? .itemMoved : .itemsMoved)
+        } catch is KeywordsChanged {
+            keywordRevision += 1
+            return .failure(.keywordsChanged)
         } catch CatalogError.keywordNotFound {
             keywordRevision += 1
             return .failure(.keywordNotFound)
@@ -547,10 +601,21 @@ extension AppModel {
             return []
         }
         let choices = switch edit {
-        case .add(let choices): choices
+        case .add(let choices, _): choices
         case .remove(let id): [KeywordChoice.existing(id)]
         }
         return choices.compactMap { KeywordOption($0, in: keywordTree).names.last }
+    }
+
+    /// What an edit moves, as in `“Japan” into “Travel”`.
+    private func moveNames(of edit: KeywordEdit) -> [String] {
+        guard let keywordTree, case .add(_, let moves) = edit else {
+            return []
+        }
+        return moves.map {
+            let name = KeywordOption(.existing($0.keywordID), in: keywordTree).names.last ?? ""
+            return "“\(name)” into “\(KeywordOption($0.target, in: keywordTree).path)”"
+        }
     }
 
     func setKeywordError(_ error: KeywordActionError) {

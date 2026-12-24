@@ -49,11 +49,7 @@ struct UndoTest {
 
     @discardableResult
     func add(_ typed: String, to ids: Int64...) async throws -> KeywordChange {
-        let choices = try keywords.matches(typed: typed).map { match in
-            guard case .one(let choice) = match else { throw PhotoKeywords.AmbiguousName() }
-            return choice
-        }
-        return try await changes.addKeywords(choices, to: catalog.mediaItems(ids: ids))
+        try await changes.addKeywords(keywords.choices(typed: typed), to: catalog.mediaItems(ids: ids))
     }
 
     /// The label and the keywords of each photo, and all keywords with their IDs.

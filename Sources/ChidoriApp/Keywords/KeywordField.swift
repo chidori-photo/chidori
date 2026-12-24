@@ -34,7 +34,7 @@ struct KeywordField: View {
                 KeywordProblem(text: problem)
             }
             if let questions = model.keywordQuestions {
-                KeywordQuestionList(questions: questions, highlighted: model.keywordEntry.highlighted) {
+                KeywordQuestionList(questions: questions) {
                     let isChoosing = isChoosing
                     model.pickKeyword($0, for: $1)
                     if !isChoosing || model.keywordQuestions != nil {
@@ -98,9 +98,14 @@ struct KeywordProblem: View {
 struct KeywordPathView: View {
     let names: [String]
 
-    var body: some View {
+    /// The name as a part of a longer text.
+    static func text(_ names: [String]) -> Text {
         let parents = names.dropLast().map { "\($0) > " }.joined()
-        Text("\(Text(verbatim: parents))\(Text(verbatim: names.last ?? "").fontWeight(.semibold))")
+        return Text("\(Text(verbatim: parents))\(Text(verbatim: names.last ?? "").fontWeight(.semibold))")
+    }
+
+    var body: some View {
+        Self.text(names)
             // Wraps, so that a deep path can be read. A sidebar's list would allow one line.
             .lineLimit(nil)
     }
@@ -188,27 +193,27 @@ private struct NewKeywords: View {
     }
 }
 
-/// All names that exist in several places, each with its places to pick from.
+/// What the user has to answer about the names in the text, with the answers to pick from.
 private struct KeywordQuestionList: View {
     let questions: KeywordQuestions
-    let highlighted: KeywordOption?
-    let onPick: (KeywordOption, Int) -> Void
+    let onPick: (KeywordQuestions.Option, KeywordQuestion.ID) -> Void
     let onCancel: () -> Void
 
     var body: some View {
         ForEach(questions.questions) { question in
             VStack(alignment: .leading, spacing: 3) {
-                Text(KeywordText.question(question.typed))
+                Text(question.text)
                     .font(.callout)
                 if let picked = question.picked {
-                    Label(picked.path, systemImage: "checkmark")
-                        .padding(.horizontal, 6)
-                        .accessibilityLabel("Picked \(picked.path)")
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Image(systemName: "checkmark")
+                        KeywordAnswerView(option: picked)
+                    }
+                    .padding(.horizontal, 6)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Picked \(KeywordText.spoken(picked))")
                 } else {
-                    KeywordOptionList(
-                        options: question.options,
-                        highlighted: question.id == questions.current?.id ? highlighted : nil
-                    ) { onPick($0, question.id) }
+                    answers(to: question)
                 }
             }
         }
@@ -216,6 +221,62 @@ private struct KeywordQuestionList: View {
             .controlSize(.small)
             .accessibilityLabel("Cancel Picking Keywords")
     }
+
+    private func answers(to question: KeywordQuestions.Question) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(question.options) { option in
+                let isHighlighted = question.id == questions.current?.id && option == questions.highlighted
+                Button {
+                    onPick(option, question.id)
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        KeywordAnswerView(option: option)
+                        Spacer(minLength: 0)
+                        if isHighlighted {
+                            // Not only the color shows which one it is.
+                            Image(systemName: "return")
+                        }
+                    }
+                    .keywordRow(isHighlighted: isHighlighted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(KeywordText.spoken(option))
+                .accessibilityAddTraits(isHighlighted ? .isSelected : [])
+            }
+        }
+    }
+}
+
+/// One answer to a question about a keyword.
+private struct KeywordAnswerView: View {
+    let option: KeywordQuestions.Option
+
+    var body: some View {
+        if let target = option.target {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Move \(path(option.keyword)) into \(KeywordText.newKeyword(target))\(path(target))")
+                if let size = option.size {
+                    Text(KeywordText.comesAlong(size))
+                        .font(.callout)
+                        .monospacedDigit()
+                }
+            }
+            // Wraps, so that long names can be read.
+            .lineLimit(nil)
+        } else if case .create = option.answer {
+            Text("\(KeywordText.createAnother(option)): \(path(option.keyword))")
+                .lineLimit(nil)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if option.keyword.isNew {
+                    NewKeywordMark()
+                }
+                KeywordPathView(names: option.keyword.names)
+            }
+        }
+    }
+
+    private func path(_ keyword: KeywordOption) -> Text { KeywordPathView.text(keyword.names) }
 }
 
 /// The menu bar's items for keywords, as a view so that tests can make a menu of it.
@@ -315,6 +376,14 @@ extension View {
     _ = model.moveInKeywordOptions(forward: true)
     return RightPanel(model: model)
         .frame(width: 240, height: 400)
+}
+
+#Preview("A question") {
+    let model = PreviewFixtures.makeModel()
+    model.keywordEntry.text = "Travel > Rome, Travel > Family"
+    model.addKeywordText()
+    return RightPanel(model: model)
+        .frame(width: 240, height: 500)
 }
 
 #Preview("A problem") {

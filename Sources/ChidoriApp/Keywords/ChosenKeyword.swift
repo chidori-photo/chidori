@@ -38,7 +38,7 @@ extension AppModel {
     /// Asks for the keyword in the field that adds keywords otherwise.
     func startChoosingKeyword() {
         if let questions = keywordEntry.questions, questions.photos != nil {
-            sayNotChanged(added: questions.text.text, .notPicked(questions.names))
+            sayNotChanged(added: questions.text.entry.text, .notPicked(questions.names))
         }
         keywordEntry.startChoosing()
         showKeywordField()
@@ -47,20 +47,24 @@ extension AppModel {
     /// Ends the question for the keyword. The keyboard goes back to the photos, because
     /// that is where the key works.
     ///
-    /// - Parameter text: What goes back into the field if that doesn't work.
-    func chooseKeyword(_ choices: [KeywordChoice], text: KeywordEntry.Typed? = nil) {
+    /// What was asked about it doesn't have to be compared again, because this changes nothing in
+    /// the catalog, and the panel shows which one it is.
+    func chooseKeyword(_ questions: KeywordQuestions) {
         // Canceled while the text was looked up.
-        guard keywordEntry.isChoosing else {
+        guard keywordEntry.isChoosing, case .add(let choices, _) = questions.edit else {
             return
         }
         guard choices.count == 1, let choice = choices.first else {
-            if let text {
-                _ = keywordEntry.putBack(text, isForChoosing: true)
-            }
+            // It isn't there anymore, unless there was a question.
+            _ = keywordEntry.putBack(questions.text.entry, isForChoosing: true)
             keywordEntry.problem = KeywordText.chooseOne
             announceKeywords(KeywordText.chooseOne)
             return
         }
+        chooseKeyword(choice)
+    }
+
+    func chooseKeyword(_ choice: KeywordChoice) {
         chosenKeywordSetting = ChosenKeyword(choice)
         keywordError = nil
         keywordEntry.stopChoosing()

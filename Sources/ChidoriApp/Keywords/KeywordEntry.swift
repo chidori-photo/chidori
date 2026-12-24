@@ -51,80 +51,14 @@ struct KeywordSuggestions: Equatable, Sendable {
         }
         self.options = options
         var new: [KeywordOption] = []
-        for case .one(let choice) in tree.matches((try? KeywordPath.list(in: text)) ?? []) {
+        // While something has to be asked, nobody knows yet what is new.
+        for choice in tree.read((try? KeywordPath.list(in: text)) ?? []).parts.compactMap(\.self) {
             let option = KeywordOption(choice, in: tree)
             if option.isNew, !new.contains(option) {
                 new.append(option)
             }
         }
         self.new = new
-    }
-}
-
-/// The names that exist in several places. The user picks a keyword for each of them,
-/// and nothing changes before all are picked.
-struct KeywordQuestions: Sendable {
-    struct Question: Identifiable, Sendable {
-        /// Which part of the text it is about.
-        let id: Int
-        /// The part, such as `Food > Pizza`.
-        let typed: String
-        let options: [KeywordOption]
-        /// The names after the ambiguous one.
-        let rest: [KeywordName]
-        var picked: KeywordOption?
-    }
-
-    let text: KeywordEntry.Typed
-    /// Nil while a keyword is chosen for ⇧K, which isn't about photos.
-    let photos: PhotosToKeyword?
-    private let matches: [KeywordTree.Match]
-    private(set) var questions: [Question]
-
-    /// Nil if every part means one keyword.
-    init?(_ matches: [KeywordTree.Match], text: KeywordEntry.Typed, photos: PhotosToKeyword?, tree: KeywordTree) {
-        self.text = text
-        self.photos = photos
-        self.matches = matches
-        questions = matches.enumerated().compactMap { index, match in
-            guard case .several(let choices, let rest) = match else {
-                return nil
-            }
-            let options = choices.map { KeywordOption($0, in: tree) }
-            let names = options.prefix(1).compactMap(\.names.last) + rest.map(\.text)
-            return Question(id: index, typed: names.joined(separator: " > "), options: options, rest: rest)
-        }
-        if questions.isEmpty {
-            return nil
-        }
-    }
-
-    /// The names that are ambiguous, as typed.
-    var names: [String] { questions.map(\.typed) }
-
-    /// The question that the arrow keys and Return are about.
-    var current: Question? { questions.first { $0.picked == nil } }
-
-    mutating func pick(_ option: KeywordOption, for questionID: Int) {
-        for index in questions.indices where questions[index].id == questionID {
-            questions[index].picked = option
-        }
-    }
-
-    /// The keywords of all parts, or nil while something is still to be picked.
-    var choices: [KeywordChoice]? {
-        guard current == nil else {
-            return nil
-        }
-        return matches.enumerated().compactMap { index, match in
-            switch match {
-            case .one(let choice): choice
-            case .several:
-                questions.first { $0.id == index }.flatMap { question in
-                    question.picked?.choice.followed(by: question.rest)
-                }
-            }
-        }
     }
 }
 

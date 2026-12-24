@@ -86,6 +86,23 @@ enum KeywordText {
         "“\(typed)” exists in several places. Pick one."
     }
 
+    static let askedAgain = "The keywords have changed. Answer again."
+
+    /// For a path that would create a keyword whose name exists elsewhere.
+    ///
+    /// - Parameters:
+    ///   - paths: Of the keywords that have the name, each from the top.
+    ///   - canMove: Whether any of them can be moved there, or nil if that isn't the question.
+    ///   - isMovedAlready: Whether the same text already moves one of them.
+    static func existsElsewhere(_ paths: [[String]], moving canMove: Bool?, isMovedAlready: Bool) -> String {
+        ""
+    }
+
+    /// What comes along when a keyword is moved.
+    static func comesAlong(_ size: KeywordDeletionSize) -> String {
+        ""
+    }
+
     static func hidden(_ count: Int) -> String {
         "\(count.formatted()) more. Type more letters to find them."
     }
@@ -101,6 +118,26 @@ enum KeywordText {
     static func spoken(_ option: KeywordOption) -> String {
         option.isNew ? "New keyword \(option.path)" : option.path
     }
+
+    /// What VoiceOver reads for an answer.
+    static func spoken(_ option: KeywordQuestions.Option) -> String {
+        guard let target = option.target else {
+            return if case .create = option.answer {
+                "\(createAnother(option)): \(option.path)"
+            } else {
+                spoken(option.keyword)
+            }
+        }
+        let move = "Move \(option.path) into \(newKeyword(target))\(target.path)"
+        return option.size.map { "\(move). \(comesAlong($0))" } ?? move
+    }
+
+    static func createAnother(_ option: KeywordQuestions.Option) -> String {
+        "Create \(option.isAnother ? "another" : "a second") one"
+    }
+
+    /// Stands before a keyword that is created for that.
+    static func newKeyword(_ target: KeywordOption) -> String { target.isNew ? "the new keyword " : "" }
 
     /// Why typed text can't be added.
     static func problem(_ error: KeywordTextError?) -> String {
