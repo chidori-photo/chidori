@@ -6,20 +6,6 @@ import Testing
 import ChidoriDomain
 @testable import ChidoriApp
 
-/// A window that is never shown can't be the one in front, so a test says whether it is.
-private final class PretendWindow: NSWindow {
-    var isInFront = true {
-        didSet {
-            NotificationCenter.default.post(
-                name: isInFront ? NSWindow.didBecomeKeyNotification : NSWindow.didResignKeyNotification,
-                object: self
-            )
-        }
-    }
-
-    override var isKeyWindow: Bool { isInFront }
-}
-
 /// Loupe view beside a text field.
 @MainActor
 private struct LoupeWindow {
@@ -36,6 +22,7 @@ private struct LoupeWindow {
             contentRect: NSRect(x: 0, y: 0, width: 600, height: 500),
             styleMask: .titled, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.isInFront = true
         window.contentView = NSHostingView(rootView: LoupeView(model: model, contents: contents))
         window.contentView?.addSubview(field)
         window.layoutIfNeeded()

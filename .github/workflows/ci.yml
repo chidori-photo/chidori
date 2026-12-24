@@ -14,11 +14,11 @@ on:
 permissions:
   contents: read
 
-# A newer run replaces an older one, queued or running, so a job waiting for a
-# Mac never holds up a later commit.
+# A run that has begun is finished, because on a day with many merges no run would
+# ever end otherwise. GitHub keeps only the newest of those that wait behind it.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 # The macOS toolchain is pinned here and in the `xcode-27` runner label, so a
 # new compiler takes a commit (docs/CI.md, Toolchain).

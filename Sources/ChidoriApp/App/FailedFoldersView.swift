@@ -25,7 +25,6 @@ struct FailedFoldersView: View {
                     Spacer()
                     if let failure = folder.failure {
                         Text(LibrarySummaryText.failureText(failure))
-                            .foregroundStyle(.secondary)
                     }
                     Button("Show") {
                         onShow(folder.id)

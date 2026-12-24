@@ -179,6 +179,20 @@ public struct KeywordTree: Equatable, Sendable {
         return true
     }
 
+    /// The keywords whose name has the whole text in it, without regard to case and accents,
+    /// or nil if there is nothing visible in the text.
+    ///
+    /// Unlike in `suggestions(for:)`, the characters that separate names mean nothing. No
+    /// name has them, so a text with one finds nothing.
+    public func keywords(containing text: String) -> [Keyword]? {
+        let cleaned = KeywordName.cleaned(text)
+        guard !cleaned.isEmpty else {
+            return nil
+        }
+        let searchText = CanonicalText.foldedWithoutAccents(KeywordName.comparable(cleaned))
+        return entries.filter { $0.searchText.contains(searchText) }.map(\.keyword)
+    }
+
     /// The keywords whose name has `typed` in it, without regard to case, accents and
     /// what `KeywordName` leaves out. Those that start with it come first, each group
     /// by name.

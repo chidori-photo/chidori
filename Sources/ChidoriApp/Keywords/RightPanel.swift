@@ -97,13 +97,13 @@ private struct PanelScrolling: ViewModifier {
                 scrolling.scrollTo(KeywordListSection.fieldID)
             }
             .onChange(of: list.renamedID) { _, id in
-                if let id {
-                    scrolling.scrollTo(KeywordListRow.ID(keywordID: id))
+                if let row = list.rows.first(where: { $0.keywordID == id }) {
+                    scrolling.scrollTo(row.id)
                 }
             }
-            .onChange(of: list.highlighted) { _, id in
-                if let id {
-                    scrolling.scrollTo(KeywordListRow.ID(keywordID: id))
+            .onChange(of: list.highlighted) {
+                if let row = list.highlightedRow {
+                    scrolling.scrollTo(row.id)
                 }
             }
     }

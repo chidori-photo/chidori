@@ -25,7 +25,7 @@ Feature: The Keyword List
       Then I see only Italy with Rome inside it, without opening Italy
       When I empty the field
       Then I see all keywords again, and Italy is closed as before
-      But if no keyword has the text in its name, I read that
+      But if no keyword has the whole text in its name, I read that
 
     @ui
     Scenario: Keywords that were added or are gone
@@ -71,6 +71,14 @@ Feature: The Keyword List
       Then none of them has it
 
     @ui
+    Scenario: A mark that is out of date
+      Given some of my photos have Rome
+      When I click on its mark twice, before the list shows what the first click did
+      Then all of them have Rome
+      And a click right after undo doesn't take away what the undo gave back
+      And while there are no marks, neither a click nor Return changes anything
+
+    @ui
     Scenario: In Loupe view only the photo I see changes
       Given several selected photos
       When I click on a mark in Loupe view
@@ -107,8 +115,8 @@ Feature: The Keyword List
       When I press the down arrow
       Then the first keyword is highlighted, and VoiceOver reads it with its mark
       And the right arrow opens a keyword, and the left one closes it or goes to the one it is in
-      And Return does what a click on the mark does, but only once if I hold it down
-      And Option-Return does what a click on the arrow does
+      And Return does what a click on the mark does, and Option-Return what a click on the arrow does
+      And holding one of them down does it only once
       And what is highlighted is always in view
 
     @ui

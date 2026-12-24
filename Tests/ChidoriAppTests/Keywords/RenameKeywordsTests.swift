@@ -56,7 +56,7 @@ private extension AppModel {
     #expect(try model.allPaths == ["Family", "Italy", "Italy > Roma"])
     #expect(model.keywordList.rows.map(\.path) == ["Family", "Italy", "Italy > Roma"])
     #expect(model.keywordList.renamedID == nil && model.keywordList.renameProblem == nil)
-    #expect(model.keywordAnnouncement?.text == "Renamed “Rome” to “Roma”")
+    #expect(model.spokenText?.text == "Renamed “Rome” to “Roma”")
     #expect(model.recentKeywords.map(\.path) == ["Italy > Roma"])
     #expect(model.chosenKeyword?.path == "Italy > Roma")
     #expect(FilterText.summary(model.namedFilter, in: model.filtering.keywords) == "Italy > Roma")
@@ -77,7 +77,7 @@ func aRefusedNameStaysInTheField(name: String, reason: String) async throws {
     #expect(model.keywordList.renamedID == (try model.keywordID("Italy > Pisa")))
     #expect(model.keywordList.newName == name)
     #expect(model.keywordList.renameProblem == reason)
-    #expect(model.keywordAnnouncement?.text == reason)
+    #expect(model.spokenText?.text == reason)
     #expect(model.keywordError == nil, "it is said once")
     model.keywordList.newName += "x"
     #expect(model.keywordList.renameProblem == nil)

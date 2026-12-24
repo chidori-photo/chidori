@@ -21,15 +21,28 @@ extension AppModel {
         }
     }
 
-    /// What a click on the mark does: gives the keyword to the photos, or takes it away if
-    /// all of them have it.
+    /// What a click on the mark and Return do: take the keyword away if the mark says that all
+    /// photos have it, and else give it to all of them.
+    ///
+    /// That is decided now and not when the change runs. The mark can be out of date until
+    /// the panel has read the keywords again. A click then changes nothing, but never does
+    /// the opposite of what the user saw.
     func toggleKeyword(_ keywordID: Int64) {
-        guard !itemsForKeywords.isEmpty else {
+        let count = itemsForKeywords.count
+        guard count > 0 else {
             // Not below the field for adding keywords, which can be out of view.
             setKeywordError(.nothingSelected)
             return
         }
-        toggleKeyword(orSay: .keywordNotFound) { $0.keyword(id: keywordID).map { .existing($0.id) } }
+        guard count <= Self.labelLimit else {
+            setKeywordError(.tooManyItems(count))
+            return
+        }
+        guard let marks = keywordList.marks else {
+            setKeywordError(shownKeywords == nil ? .marksNotRead : .failed)
+            return
+        }
+        changeSelectedKeyword(marks.mark(of: keywordID) == .onAll ? .remove(keywordID) : .add([.existing(keywordID)]))
     }
 
     /// Shows only the photos with this keyword, or no longer. As in Lightroom Classic, it
@@ -91,9 +104,8 @@ extension AppModel {
         guard let index = rows.firstIndex(where: { $0.keywordID == keywordID }) else {
             return
         }
-        let state = rows[index].isOpen.map { $0 ? "open" : "closed" }
-        let parts = [rows[index].path, keywordList.marks?.text(of: keywordID), state, "\(index + 1) of \(rows.count)"]
-        announceKeywords(parts.compactMap { $0 }.joined(separator: ", "))
+        let parts = [rows[index].path, keywordList.spokenState(of: rows[index]), "\(index + 1) of \(rows.count)"]
+        announceKeywords(parts.filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
     /// Escape goes back one step: from the narrowed list to the whole one, and from there

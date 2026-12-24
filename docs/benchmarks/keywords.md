@@ -58,12 +58,16 @@ Measured on 2026-12-24 in a window that is never shown, 1,440 by 848 points, wit
 | | Time |
 |---|---:|
 | Sort all keywords and work out the rows, after a change | 1.2 ms |
-| Work out the rows for a letter, 2,000 fit | 3.3 ms |
-| Show them, up to | 55 ms |
-| … deleting a letter, so that 200 rows become 2,001 | 267 ms |
-| Next keyword with the arrow key, median / longest | 9 / 21 ms |
-| Next photo, median, with the list open / closed | 18 / 5 ms |
-| Marks for 100,000 selected photos, once their keywords are read | 0.3 ms |
+| Work out the rows for a letter, 2,000 fit | 3 ms |
+| Show them, if most rows stay | 4 to 38 ms |
+| … if more than 500 come or go | 20 to 90 ms |
+| Next keyword with the arrow key, median | 6 to 17 ms |
+| … longest | 21 to 190 ms |
+| Next photo, median, with the list open | 15 to 35 ms |
+| … with the list closed | 4 to 10 ms |
+| Marks for 100,000 selected photos, once their keywords are read | 0.2 ms |
+
+The ranges are from several runs, while the Mac did other things too. Rows that come between others take longer than new ones: 200 rows that became 2,001 took 240 to 430 ms before the list replaced them all in that case. Each new photo draws the marks in view twice, first empty and then with what was read, so that no mark is ever about another photo. AppKit logs "reentrant operation in its NSTableView delegate" once for a list this long. A plain SwiftUI `List` with 2,000 texts does the same.
 
 Neither typing nor going to another photo reads all keywords from the catalog.
 

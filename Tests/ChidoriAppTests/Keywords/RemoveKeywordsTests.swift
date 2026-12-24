@@ -35,7 +35,7 @@ private extension AppModel {
     let model = try await makeSelection()
     await model.change(.remove(try model.entry("Family").id))
     #expect(try model.savedKeywords(of: photos + ["forest.jpg"]) == [["Italy > Rome"], [], [], ["Family"]])
-    #expect(model.keywordAnnouncement?.text == "Removed “Family” from 2 photos and videos")
+    #expect(model.spokenText?.text == "Removed “Family” from 2 photos and videos")
     #expect(model.shownKeywords?.entries?.map(\.path) == ["Italy > Rome"])
     await model.change(.remove(try model.entry("Italy > Rome").id))
     #expect(try model.savedKeywords(of: photos) == [[], [], []])
@@ -155,7 +155,7 @@ private extension AppModel {
     #expect(!model.removeHighlightedKeyword(), "none is chosen")
     #expect(model.moveInKeywordOptions(forward: true))
     #expect(model.moveInKeywordOptions(forward: true))
-    #expect(model.keywordAnnouncement?.text == "Italy > Rome, on 1 of 3 photos and videos")
+    #expect(model.spokenText?.text == "Italy > Rome, on 1 of 3 photos and videos")
     #expect(model.removeHighlightedKeyword())
     #expect(!model.removeHighlightedKeyword())
     await model.newestChange?.value

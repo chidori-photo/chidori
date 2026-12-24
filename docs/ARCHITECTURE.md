@@ -45,7 +45,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
 | `LargePhotos` | The photo Loupe view shows, decoded as large as the view or with every pixel, and its neighbors ahead. Keeps the last few decoded photos within a memory limit | Keywords |
 | `CatalogBackups` | Copies the catalog to the NAS once a day or on request, checks what arrived and keeps the five newest. Optionally puts the same copy into iCloud Drive (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
-| `Editing` | Crop, rotate and flip stored non-destructively | v0.4 |
+| `Editing` | Automatic fixes, crop, rotate and flip stored non-destructively | v0.4 |
 
 ### Domain — pure, no I/O
 
@@ -61,6 +61,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | Journal state machine | Legal states and transitions for crash-safe execution and undo | v0.3 |
 | SplitMix64 | Random numbers from a seed, so that an order can be made again | M3 |
 | Cache eviction policy | High/low threshold LRU decisions for the thumbnail disk cache | M2 |
+| Automatic fixes | Works out the values of Auto White Balance, Auto Levels, Auto Contrast and Auto Colors from a sample of a photo's pixels, within the limits in `AutomaticFixLimits` | v0.4 |
 
 ### Ports — protocols
 
@@ -75,7 +76,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `ImageDecoder` | Technical image metadata and video metadata via ImageIO/ffprobe | ImageIO; ffprobe |
 | `ThumbnailGenerator` | Thumbnail JPEG bytes for stills and videos at the versioned spec | `ChidoriImageDecoder` with ImageIO stills and ffmpeg video poster frames |
 | `LargePhotoLoader` | Reads a photo file completely, then decodes it upright, in Display P3 and standard range | `ImageIOLargePhotoLoader` |
-| `Renderer` | Rendered previews with edits applied | Core Image |
+| `Renderer` | Rendered previews with edits applied | Core Image; `AutomaticFixRenderer` |
 | `VolumeConnection` | A volume's current mount and an uncached read of a known file, for the connection check (decision [0016](decisions/0016-nas-connection-checks.md)) | `SystemVolumeConnection` |
 | `CatalogCopier` | A checked copy of the open catalog in one file | GRDB + SQLite's backup function |
 | `BackupFileStore` | The temporary copy on the Mac and the files in the backup folder on the NAS | `SystemBackupFileStore` |
@@ -94,7 +95,8 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | ImageIO | `ImageDecoder` and `ThumbnailGenerator` for stills |
 | `ImageIOLargePhotoLoader` | `LargePhotoLoader`; reads the file itself and gives ImageIO the bytes, so that a read can be canceled and a disconnect is an error ([measurements](benchmarks/large-photos.md)) |
 | ffprobe/ffmpeg | Video metadata and poster frames in `ChidoriImaging` (decision [0002](decisions/0002-video-metadata-backend.md)) |
-| Core Image | `Renderer` |
+| Core Image | `Renderer`, for cropping, rotating and flipping |
+| `AutomaticFixRenderer` | The part of `Renderer` for the automatic fixes: takes the sample and applies the values to a decoded photo in Display P3 and standard range. Own arithmetic instead of Core Image's filters, which can change with macOS. No service uses it yet |
 | `SystemVolumeConnection` | `VolumeConnection` using the mount table and `F_NOCACHE` reads |
 | `SystemBackupFileStore` | `BackupFileStore`; each call checks that it reaches the NAS and not a folder left at its mount path |
 | `SystemICloudCopyStore` | `ICloudCopyStore`; the folder is an ordinary one on the Mac, which macOS uploads |
@@ -124,11 +126,11 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 
 | Target | Subfolders |
 |---|---|
-| `Sources/ChidoriDomain/` | `Shared/` (cross-context helpers), `Paths/`, `Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Shuffle/`, `Annotations/`, `Backups/`, `Thumbnails/`; `CatalogError.swift` sits at the target root |
+| `Sources/ChidoriDomain/` | `Shared/` (cross-context helpers), `Paths/`, `Volumes/`, `Folders/`, `Indexing/`, `Library/`, `Browsing/`, `Shuffle/`, `Annotations/`, `Backups/`, `Editing/`, `Thumbnails/`; `CatalogError.swift` sits at the target root |
 | `Sources/ChidoriServices/` | `Ports/` for protocols and port value types, `NASReads/` for `NASReader`, then use-case folders `Catalog/`, `Indexing/` (`CatalogIndexer` and rescans), `Backups/`, `LargePhotos/`, `Shuffle/` and `Thumbnails/` |
 | `Sources/ChidoriPersistence/` | `Catalog/` for `CatalogDatabase.swift` and its `CatalogDatabase+*.swift` aggregate extensions; `ThumbnailCache/` for the disposable cache database |
 | `Sources/ChidoriFileSystem/` | `Backups/`, `Files/`, `Hashing/`, `Resolvers/`, `Thumbnails/` |
-| `Sources/ChidoriImaging/` | `Decoding/`, `LargePhotos/`, `Metadata/`, `Thumbnails/`, `Process/` |
+| `Sources/ChidoriImaging/` | `Decoding/`, `Editing/`, `LargePhotos/`, `Metadata/`, `Thumbnails/`, `Process/` |
 | `Sources/ChidoriApp/` | `App/` (lifecycle, `AppModel`, composition root, shell), `Backups/`, `Onboarding/`, `Browser/`, `Filter/`, `Keywords/`, `LargePhotos/`, `Loupe/`, `Thumbnails/`, `Outline/`, `Undo/`, `PreviewSupport/` |
 | `Sources/Chidori/` | Thin `@main` executable scene entry point that wires the `ChidoriApp` library views and model |
 | `Sources/CatalogNumber/` | Executable for `just release` that prints the catalog number |
@@ -183,7 +185,7 @@ The bounded contexts and aggregates that own the domain invariants. Components f
 | Browsing order | `FolderSortOrder`, `StoredSortOrder`, `Population`, `MediaFilter`, `ShuffleConfiguration`, `ShuffleSeed`, `OrderingSession` | M1/M3 |
 | File operations | `OperationPlan`, `PlannedMove`, `JournalEntry`, journal state machine | v0.3 |
 | Collections | `Collection`, `SmartCollection`, `RuleTree` | v0.2 |
-| Editing | `Edit`, `EditVersion` | v0.4 |
+| Editing | `Edit`, `EditVersion`, `AutomaticFixSwitches`, `AutomaticFixValues`, `PhotoSample` | v0.4 |
 
 Invariants live on the aggregate or domain service that owns them, are enforced in `ChidoriDomain`, and are never left to views, persistence or filesystem adapters. Adapters enforce storage and transport constraints; the pure core rejects states that break a domain invariant. Persistence adds constraints that match the domain rules but never owns a rule the domain does not state.
 
@@ -284,7 +286,10 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Recent keywords | The nine keywords that the user added last, the newest first. Each has a key, and keeps it until other photos are selected. |
 | Chosen keyword | The one keyword that `⇧K` adds to the selected photos, or removes if all of them have it. |
 | Large photo | A photo decoded for Loupe view, either as large as fits into the view or with every pixel, for 100%. Kept only in memory. A video has none, so its thumbnail is shown. |
-| Edit | (v0.4) Non-destructive crop, rotate or flip stored in the catalog; originals never change. |
+| Edit | (v0.4) Non-destructive automatic fixes, crop, rotate or flip stored in the catalog; originals never change. |
+| Automatic fix | (v0.4) One of four switches for a photo: Auto White Balance, Auto Levels, Auto Contrast and Auto Colors. Auto Levels excludes Auto White Balance and Auto Contrast, because it reduces a color cast and stretches the tones itself. |
+| Fix values | (v0.4) The numbers that the automatic fixes of one photo were worked out to. They are saved, so the photo keeps its look when a later version would work out others. |
+| Color cast | A tint over a whole photo, such as orange under a lamp, which also colors what is gray. |
 | Population | The items a view can show: those the catalog has in a folder, or in the folder and everything below it. |
 | Filter | Keywords and color labels that hide all other photos of the open view, without changing their order. A photo needs all the keywords, its implied ones included, and any one of the labels, or none if "no label" is among them (decision [0021](decisions/0021-keywords-in-the-catalog.md#9-filtering-the-open-view)). |
 | Shuffle strategy | How a population is put in random order: uniform, stratified, weighted, distributed or hierarchical (decision [0019](decisions/0019-shuffle-strategies.md)). |
