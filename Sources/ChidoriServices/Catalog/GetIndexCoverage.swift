@@ -2,10 +2,9 @@ import ChidoriDomain
 
 /// Use case: report catalog indexing coverage and the active index job.
 ///
-/// The query requires an existing root folder. Folder state counts come from
-/// the store's grouped count query rather than loading every folder row, and
-/// the active job (queued, running or interrupted) is included so callers can
-/// show partial coverage honestly.
+/// The query requires an existing root folder. The store reads all of it at one
+/// moment, so the counts and the active job (queued, running or interrupted)
+/// belong together and callers can show partial coverage honestly.
 public struct GetIndexCoverage: Sendable {
     private let store: any CatalogStore
 
@@ -15,28 +14,18 @@ public struct GetIndexCoverage: Sendable {
 
     /// Returns the current coverage summary.
     /// - Throws: `CatalogError.rootFolderNotFound` when no root exists,
-    ///   `CatalogError.invalidStoredData` when the active job belongs to
-    ///   another root, or a storage error from the adapter.
+    ///   `CatalogError.invalidStoredData` when what is stored can't be a coverage,
+    ///   such as an active job of another root, or a storage error from the adapter.
     public func execute() throws -> IndexCoverage {
-        guard let root = try store.rootFolder() else {
-            throw CatalogError.rootFolderNotFound
-        }
-        let counts = try store.folderIndexStateCounts()
-        let activeJob = try store.activeIndexJob()
-        if let activeJob, activeJob.rootID != root.id {
+        let coverage: IndexCoverage?
+        do {
+            coverage = try store.indexCoverage()
+        } catch CatalogError.invalidIndexCoverage {
             throw CatalogError.invalidStoredData
         }
-        return try IndexCoverage(
-            rootID: root.id,
-            indexedFolderCount: counts[.indexed] ?? 0,
-            indexingFolderCount: counts[.indexing] ?? 0,
-            staleFolderCount: counts[.stale] ?? 0,
-            notIndexedFolderCount: counts[.notIndexed] ?? 0,
-            activeJob: activeJob,
-            failedFolders: try store.failedFolders(),
-            nameConflicts: try store.nameConflicts(),
-            hasMissingFolders: try store.hasMissingFolders(),
-            chosenFolderCounts: try store.chosenFolderIndexStateCounts()
-        )
+        guard let coverage else {
+            throw CatalogError.rootFolderNotFound
+        }
+        return coverage
     }
 }
