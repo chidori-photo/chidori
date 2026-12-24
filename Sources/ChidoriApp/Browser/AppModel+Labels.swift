@@ -53,6 +53,7 @@ extension AppModel {
                 )
             }
             labelError = nil
+            labeledFolderLast = true
         } catch let error as CatalogError {
             switch error {
             case .folderNotFound:
@@ -65,8 +66,7 @@ extension AppModel {
         }
     }
 
-    /// So many items can get a label at once. Their details are in memory meanwhile,
-    /// and a label can't be undone yet.
+    /// So many items can get a label at once. Their details are in memory meanwhile.
     nonisolated static let labelLimit = 100_000
 
     /// What a label goes to: the selection, but in Loupe view only the photo shown.
@@ -99,7 +99,10 @@ extension AppModel {
         isUpdatingLabel = true
         defer { isUpdatingLabel = false }
         guard let contents = folderContents else {
-            await refuseLabel(of: selected.count, using: environment)
+            await afterEarlierChanges {
+                $0.failedChangeCount += 1
+                await $0.refuseLabel(of: selected.count, using: environment)
+            }.value
             return
         }
         // A label is for the photos that the window shows, so their details go to the
@@ -112,19 +115,25 @@ extension AppModel {
                 folder: contents.folder, snapshot: contents.snapshot, items: []
             )
         )
+        await afterEarlierChanges {
+            await $0.setLabel(label, shown: shown, unseen: unseen, count: selected.count, using: environment)
+        }.value
+    }
+
+    private func setLabel(
+        _ label: Label?, shown: [MediaItem], unseen: UnseenMediaItems, count: Int,
+        using environment: AppEnvironment
+    ) async {
         do {
-            let service = environment.setMediaItemColorLabels
-            let updated = try await Task.detached(priority: .userInitiated) {
-                try service.execute(shown, unseen: unseen, label: label)
-            }.value
+            let updated = try await changePhotos(using: environment) {
+                try $0.setColorLabels(shown, unseen: unseen, label: label)
+            }
             for item in updated {
-                itemsLabeledDuringLoad[item.id] = item
+                labelsSetDuringLoad.updateValue(item.colorLabel, forKey: item.id)
             }
             // A read that is still running has the old label. It doesn't replace
             // what is shown here.
-            showReadItems(updated.filter {
-                folderContents?.loadedItems[$0.id] != nil || pendingItemLoads.contains($0.id)
-            })
+            showReadItems(updated.filter { isLoadedOrLoading($0.id) })
             labelError = nil
             if label != nil {
                 // Only with a fingerprint does a label follow a photo that moves. A
@@ -136,7 +145,7 @@ extension AppModel {
             case .mediaItemMoved, .mediaItemNotFound:
                 // Matching gave an item another place, or removed it because an
                 // older item belongs to this photo.
-                await refuseLabel(of: selected.count, using: environment)
+                await refuseLabel(of: count, using: environment)
             default:
                 setLabelError(.failed)
             }
@@ -159,7 +168,7 @@ extension AppModel {
 
     /// Labels the selection, but asks first if that reaches many photos, or some
     /// that the user never scrolled to. One click on a selected photo keeps the others
-    /// selected, so it is easy to forget them, and a label can't be undone yet.
+    /// selected, so it is easy to forget them.
     func chooseSelectedItemLabel(_ label: Label?) async {
         let selection = itemsToLabel
         let hasUnseen = selection.itemIDs.contains { folderContents?.loadedItems[$0] == nil }
@@ -203,17 +212,17 @@ extension AppModel {
     /// that changes in the catalog comes from a rescan or an index job, and
     /// those load the library again when they are done.
     func withLabelsSetDuringLoad(_ contents: FolderContents) -> FolderContents {
-        guard !itemsLabeledDuringLoad.isEmpty || !foldersLabeledDuringLoad.isEmpty else {
+        guard !labelsSetDuringLoad.isEmpty || !foldersLabeledDuringLoad.isEmpty else {
             return contents
         }
         return FolderContents(
             folder: withLabelSetDuringLoad(contents.folder),
             snapshot: contents.snapshot,
             items: contents.items.map { item in
-                guard let labeled = itemsLabeledDuringLoad[item.id] else {
+                guard let label = labelsSetDuringLoad[item.id] else {
                     return item
                 }
-                return item.withColorLabel(labeled.colorLabel)
+                return item.withColorLabel(label)
             }
         )
     }

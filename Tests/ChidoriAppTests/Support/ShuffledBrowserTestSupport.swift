@@ -201,7 +201,7 @@ final class ShuffledBrowser {
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
             fileSystem: fileSystem, decoder: LateDecoder(gate: gate), mountResolver: mount)
         let database = try #require(
-            environment.catalogStore as? any CatalogStore & CatalogWriter & ShuffleCatalog)
+            environment.catalogStore as? any CatalogStore & CatalogWriter & ShuffleCatalog & KeywordCatalog)
         let catalog = GatedShuffleCatalog(base: database)
         let seeds = SeedCounter()
         environment.shuffle = ShuffleServices(catalog: catalog, writer: database) { seeds.next() }
@@ -210,7 +210,7 @@ final class ShuffledBrowser {
         let pages = BrowserReadProbe(base: database)
         environment.getFolderContentsPage = GetFolderContentsPage(store: pages, pageSize: 2)
         let items = BrowserReadProbe(base: database)
-        environment.setMediaItemColorLabels = SetMediaItemColorLabels(store: items, writer: database)
+        environment.undoableChanges = UndoableChanges(store: items, keywords: database, writer: database)
         environment.getMediaItems = GetMediaItems(store: items)
         return (environment, catalog, store, pages, items)
     }

@@ -1,0 +1,151 @@
+import ChidoriDomain
+import ChidoriServices
+
+/// Changing the labels and keywords of photos so that it can be undone (decision 0021,
+/// section 4).
+extension AppModel {
+    /// Runs one change after the other, in the order in which the user asked for them.
+    /// Undo and redo wait here too, so ⌘Z takes back a change that is still running.
+    ///
+    /// Read what the change is for before calling this: the user may select other photos
+    /// while it waits.
+    @discardableResult
+    func afterEarlierChanges(_ change: @escaping @MainActor (AppModel) async -> Void) -> Task<Void, Never> {
+        let earlier = newestChange
+        runningChangeCount += 1
+        let task = Task {
+            await earlier?.value
+            await change(self)
+            runningChangeCount -= 1
+        }
+        newestChange = task
+        return task
+    }
+
+    /// Makes one change to the labels or keywords of photos. All of them go through here,
+    /// inside `afterEarlierChanges`, because only these can be undone.
+    ///
+    /// `isolated` runs the closure in the actor: away from the main thread, and nothing
+    /// else changes the photos meanwhile.
+    ///
+    /// - Parameter isNew: False for undo and redo.
+    func changePhotos<Result: Sendable>(
+        using environment: AppEnvironment,
+        isNew: Bool = true,
+        _ change: @Sendable (isolated UndoableChanges) throws -> Result
+    ) async throws -> Result {
+        // Before the change, or it would stand beside the message that this one failed.
+        undoReport = nil
+        do {
+            let result = try await change(environment.undoableChanges)
+            undoState = await environment.undoableChanges.state
+            if isNew {
+                labeledFolderLast = false
+            }
+            return result
+        } catch {
+            failedChangeCount += 1
+            throw error
+        }
+    }
+
+    var undoMenu: UndoMenu {
+        guard runningChangeCount == 0 else {
+            // Only once it is done is it known what the next ⌘Z takes back.
+            return UndoMenu(undo: "", redo: "")
+        }
+        return UndoMenu(
+            undo: undoState.undo.map { UndoText.name($0, namesPhotos: labeledFolderLast) },
+            redo: undoState.redo.map { UndoText.name($0, namesPhotos: labeledFolderLast) }
+        )
+    }
+
+    /// Undoes the newest change to photos, or does the one again that was undone last.
+    ///
+    /// While a change is running, the user means that one. If it fails, there is nothing
+    /// to undo of it, and an older change that the user didn't mean stays.
+    @discardableResult
+    func takeBack(_ direction: UndoDirection) -> Task<Void, Never> {
+        let failures = failedChangeCount
+        return afterEarlierChanges {
+            if $0.failedChangeCount == failures {
+                await $0.takeBackNow(direction)
+            } else {
+                $0.report(UndoReport(text: UndoText.nothingDone(direction), isShown: true, isProblem: true))
+            }
+        }
+    }
+
+    private func takeBackNow(_ direction: UndoDirection) async {
+        guard let environment else {
+            return
+        }
+        do {
+            let result = try await changePhotos(using: environment, isNew: false) { changes in
+                switch direction {
+                case .undo: try changes.undo()
+                case .redo: try changes.redo()
+                }
+            }
+            // Nil if a change before this one left nothing to take back.
+            guard let result else {
+                return
+            }
+            let change = result.undone.change
+            let itemIDs = change.itemIDs
+            await showChange(change, of: itemIDs, using: environment)
+            let hasLeftOut = result.undone.leftOutCount > 0
+            report(UndoReport(
+                text: UndoText.report(result, direction),
+                isShown: hasLeftOut || visibleItemIDs.isDisjoint(with: itemIDs),
+                isProblem: hasLeftOut
+            ))
+            let newlyAnnotated = change.itemIDsWithNewAnnotation
+            if !newlyAnnotated.isEmpty {
+                // A task of its own, so that the next change doesn't wait for the indexer.
+                Task { await environment.indexer.readFingerprints(ofItems: newlyAnnotated) }
+            }
+        } catch {
+            let action = direction == .undo ? undoState.undo : undoState.redo
+            report(UndoReport(text: UndoText.failure(action, direction), isShown: true, isProblem: true))
+        }
+    }
+
+    /// Shows what the photos have now. They can be anywhere in the library, so this only
+    /// reads those that the open folder has details of. The others are read when a cell
+    /// shows them.
+    private func showChange(
+        _ change: AnnotationChange, of itemIDs: [Int64], using environment: AppEnvironment
+    ) async {
+        switch change {
+        case .keywords:
+            // The panel reads them again.
+            keywordRetries += 1
+        case .colorLabels(let labels):
+            for photo in labels.photos {
+                labelsSetDuringLoad.updateValue(photo.after, forKey: photo.itemID)
+            }
+            let shown = itemIDs.filter(isLoadedOrLoading)
+            guard !shown.isEmpty else {
+                return
+            }
+            let service = environment.getMediaItems
+            let read = try? await Task.detached(priority: .userInitiated) {
+                try service.execute(ids: shown)
+            }.value
+            // Another folder can be open by now.
+            showReadItems((read ?? []).filter { isLoadedOrLoading($0.id) })
+        }
+    }
+
+    /// Whether the window has details of an item, or a read is running that may have
+    /// started before a change.
+    func isLoadedOrLoading(_ itemID: Int64) -> Bool {
+        folderContents?.loadedItems[itemID] != nil || pendingItemLoads.contains(itemID)
+    }
+
+    private func report(_ report: UndoReport) {
+        undoReport = report
+        undoReportSequence += 1
+    }
+}

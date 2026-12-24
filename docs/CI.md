@@ -36,6 +36,10 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 
 `CI` runs on GitHub's `xcode-27` runner image (macOS 27, Apple silicon) with Xcode 27.3, build 27C47, the same build used locally. The image's default Xcode is older, so `ci.yml` selects 27.3 through `DEVELOPER_DIR`. It first prints its toolchain and fails if the build is not `XCODE_BUILD`, because the image can repoint `Xcode_27.3.app` to another build. To move to another Xcode, change `DEVELOPER_DIR` and `XCODE_BUILD` in `ci.yml`, and the runner label for a new major version. If GitHub drops 27.3 from the image, the job fails at `Check toolchain` instead of falling back to another compiler.
 
+## Unfinished test runs
+
+`swift test` reports success when a test process ends with status 0 partway through, for example because the code under test calls `exit(0)`. So `just test` runs it through `scripts/run-tests.sh`, which fails unless every test run that started also printed its last line, and names the tests that were still running. `just check`, the local check, releases and `CI` all use `just test`. It relies on the wording of Swift Testing's output: without any known line it fails too. The script also makes `swift test` print each line at once, so the log of a stopped run shows which test was running.
+
 ## Dependencies
 
 `just build` and `just test` pass `--force-resolved-versions`, so a `Package.swift` change without a matching `Package.resolved` fails locally and in CI. After changing dependencies, run `swift package resolve` and commit both files.
@@ -46,7 +50,7 @@ A passing `CI` run saves `.build` and the SwiftPM cache under a key made of the 
 
 ## Test reports
 
-Every `CI` run writes a job summary: the toolchain, test counts, failed tests, skipped tests with their reasons, crashed test processes, and build and test times. `scripts/test-summary.sh` makes it from the test log. The Test step has its own 12-minute limit, so a hung test still gets a summary and an artifact. When the job fails, the `test-report-<attempt>` artifact holds the log, the xunit results and any crash reports for 14 days. SwiftPM writes no xunit file when a test process crashes; use the log and the crash report then.
+Every `CI` run writes a job summary: the toolchain, test counts, failed tests, skipped tests with their reasons, crashed test processes, the tests that were running when a run was stopped, and build and test times. `scripts/test-summary.sh` makes it from the test log. The Test step has its own 12-minute limit, so a hung test still gets a summary and an artifact. When the job fails, the `test-report-<attempt>` artifact holds the log, the xunit results and any crash reports for 14 days. SwiftPM writes no xunit file when a test process crashes; use the log and the crash report then.
 
 ## Docs-only paths
 
