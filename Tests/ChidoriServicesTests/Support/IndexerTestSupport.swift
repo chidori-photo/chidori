@@ -663,14 +663,6 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
         try base.activeIndexJob()
     }
 
-    func mediaItems(fileSize: Int64) throws -> [MediaItem] {
-        recorded(try base.mediaItems(fileSize: fileSize))
-    }
-
-    func provisionalMediaItems() throws -> [MediaItem] {
-        recorded(try base.provisionalMediaItems())
-    }
-
     func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem] {
         recorded(try base.mediaItems(fileSize: fileSize, afterID: afterID, limit: limit))
     }

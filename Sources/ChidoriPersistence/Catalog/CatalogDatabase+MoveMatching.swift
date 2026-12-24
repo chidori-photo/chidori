@@ -5,53 +5,83 @@ import ChidoriServices
 
 /// Whole-library queries for move matching (#109, #128).
 extension CatalogDatabase {
-    /// All media items with a given file size, using the file size index.
-    public func mediaItems(fileSize: Int64) throws -> [MediaItem] {
-        guard fileSize >= 0 else {
-            return []
-        }
-        do {
-            return try dbQueue.read { db in
-                var folders: [Int64: Folder] = [:]
-                let rows = try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT \(Self.mediaItemColumns)
-                        FROM media_items
-                        WHERE file_size = ?
-                        ORDER BY id
-                        """,
-                    arguments: [fileSize]
-                )
-                return try rows.map { try Self.decodeMediaItem($0, db, folders: &folders) }
-            }
-        } catch let error as CatalogError {
-            throw error
-        } catch {
-            throw CatalogError.storageFailure
+    public func mediaItems(fileSize: Int64, afterID: Int64, limit: Int) throws -> [MediaItem] {
+        try readMatchingItems(
+            """
+            SELECT \(Self.mediaItemColumns)
+            FROM media_items INDEXED BY idx_media_items_file_size
+            WHERE file_size = ? AND id > ?
+            ORDER BY id LIMIT ?
+            """,
+            [fileSize, afterID, limit]
+        )
+    }
+
+    /// The rows of `idx_media_items_to_match`. SQLite uses a partial index only if the
+    /// query repeats its condition. `INDEXED BY` makes a query fail instead of reading
+    /// millions of rows if it doesn't.
+    private static let itemsToMatch = """
+        FROM media_items INDEXED BY idx_media_items_to_match
+        WHERE is_provisional = 1 AND is_missing = 0 AND quick_hash IS NOT NULL
+        """
+
+    /// A single step in the index, however many items have the same size.
+    public func nextFileSizeToMatch(after fileSize: Int64) throws -> Int64? {
+        try readForMatching { db in
+            try Int64.fetchOne(
+                db.cachedStatement(
+                    sql: "SELECT file_size \(Self.itemsToMatch) AND file_size > ? ORDER BY file_size LIMIT 1"
+                ),
+                arguments: [fileSize]
+            )
         }
     }
 
-    /// All provisional items, using the partial provisional index.
-    public func provisionalMediaItems() throws -> [MediaItem] {
-        do {
-            return try dbQueue.read { db in
-                var folders: [Int64: Folder] = [:]
-                // No ORDER BY: ordering by id would make SQLite scan the whole
-                // table instead of the partial provisional index. There are
-                // few provisional items, so they are sorted after decoding.
-                let rows = try Row.fetchAll(
-                    db,
-                    sql: """
-                        SELECT \(Self.mediaItemColumns)
-                        FROM media_items
-                        WHERE is_provisional = 1
-                        """
-                )
-                return try rows
-                    .map { try Self.decodeMediaItem($0, db, folders: &folders) }
-                    .sorted { $0.id < $1.id }
+    public func itemsToMatch(fileSize: Int64, after last: MediaItem?, limit: Int) throws -> [MediaItem] {
+        // SQLite compares row values like `(quick_hash, id)` from left to right. One byte
+        // comes before every fingerprint, because all of them are longer.
+        let lastHash = Self.quickHash(of: last?.contentFingerprint) ?? Data([0])
+        return try readMatchingItems(
+            """
+            SELECT \(Self.mediaItemColumns) \(Self.itemsToMatch)
+                AND file_size = ? AND (quick_hash, id) > (?, ?)
+            ORDER BY quick_hash, id LIMIT ?
+            """,
+            [fileSize, lastHash, last?.id ?? 0, limit]
+        )
+    }
+
+    public func countsOfItemsToMatch(
+        _ fingerprints: [ContentFingerprint]
+    ) throws -> [ContentFingerprint: Int] {
+        try readForMatching { db in
+            let statement = try db.cachedStatement(
+                sql: "SELECT count(*) \(Self.itemsToMatch) AND file_size = ? AND quick_hash = ?"
+            )
+            var counts: [ContentFingerprint: Int] = [:]
+            for fingerprint in fingerprints where counts[fingerprint] == nil {
+                let count = try Int.fetchOne(
+                    statement, arguments: [fingerprint.fileSize, Self.quickHash(of: fingerprint)]
+                ) ?? 0
+                counts[fingerprint] = count > 0 ? count : nil
             }
+            return counts
+        }
+    }
+
+    private func readMatchingItems(_ sql: String, _ arguments: StatementArguments) throws -> [MediaItem] {
+        try readForMatching { db in
+            var folders: [Int64: Folder] = [:]
+            return try Row.fetchAll(db.cachedStatement(sql: sql), arguments: arguments)
+                .map { try Self.decodeMediaItem($0, db, folders: &folders) }
+        }
+    }
+
+    /// Matching runs these queries for each of thousands of sizes, so they keep their
+    /// statements (`cachedStatement`) instead of letting SQLite plan them again each time.
+    private func readForMatching<Value>(_ body: (Database) throws -> Value) throws -> Value {
+        do {
+            return try dbQueue.read(body)
         } catch let error as CatalogError {
             throw error
         } catch {

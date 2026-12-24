@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and the catalog schema
 
-- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), and the order of a job (section 1).
+- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), the order of a job (section 1), and how matching reads new photos (section 4).
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
@@ -75,6 +75,13 @@ Matching covers the whole library instead of one folder. It runs at the start of
 - **A label is for the photo that the window shows.** Matching can change an item's place before the window shows it. So setting or clearing a label names each item with its folder, name, size and modification time as the window shows them, and the catalog compares them in the same transaction. If an item has moved or its file was replaced, nothing is written for the whole selection, the window reloads, and the user has to label it again.
 - **Selected items that the window hasn't loaded** can get a label too, for example after selecting a whole folder ([#247](https://github.com/chidori-photo/chidori/issues/247)). Nobody saw their details, so they are read right before writing. The label is refused in the same way if one of them has left the view or the catalog. The ID is enough to know which photo was meant: a match gives a missing item a new place, but never another photo, and the new item it replaces is gone. An unlabeled item can have taken over another file in its place meanwhile. Then the label is for the photo that is there now, as for any photo of the folder that nobody looked at. The same goes for the active item while its details are still on their way ([#276](https://github.com/chidori-photo/chidori/issues/276)): until they arrive the window shows no photo for it, so there is nothing that the label could contradict. At most 100,000 items get a label at once.
 - Wait for the next pass if a lookup couldn't be trusted or didn't say the size or modification time, or if another provisional item of the same size hasn't been hashed yet. A file that was tried and couldn't be hashed doesn't hold up others, and neither does a new one whose size or time isn't known yet.
+
+**Nearly all photos can be provisional.** After a first index of 3,500,000 photos, each pass gives 50,000 of them a fingerprint, so almost all stay provisional for about 70 passes ([#455](https://github.com/chidori-photo/chidori/issues/455)). Matching therefore never reads all of them:
+
+- An index holds only the present provisional items with a fingerprint. Matching goes through their file sizes one after the other, and reads at most 200 items at once. It gives way before each read, so opening a folder ends it there.
+- Lookups on the NAS still come first, for all sizes. Each size is then read from the catalog again.
+- A size that has a provisional item without a fingerprint waits, also if that item gets its fingerprint while matching runs. Nothing like it was looked up on the NAS yet.
+- Copies are compared together, and become ordinary items in one transaction. If chidori quit after only one of two, the other would look like the only new photo the next time.
 
 **A fingerprint counts only for the file that was listed.** Another photo may take the name between the listing and the reading, and its fingerprint would later send the label to it. So the open file must have the listed size and modification time both before and after it is read. Otherwise it gets no fingerprint, and the next rescan reads it. The details, such as the capture date, are read before the fingerprint, so this comparison covers them too.
 
@@ -154,13 +161,14 @@ While the window is open, chidori looks 30 seconds after launch and then every 5
 | `media_items` | the name is unique per folder only among items that aren't missing | #108, #109 |
 | `media_items` | index on `file_size`, to find matches | #109, #128 |
 | `media_items` | `replaced_size`, `replaced_hash`, `replaced_modified_at` and `replaced_capture_date`, all or none, with an index: the earlier photo of a replaced one. Removed again by section 8 | #109 |
+| `media_items` | index on `file_size` and `quick_hash` of present provisional items with a fingerprint, in migration `v8_items_to_match` | #455 |
 | `volumes` | `last_rescan_at` | #111, #112 |
 
-These are part of the catalog's first migration. #103 added them as migration v8, on top of seven that were never released. [#177](https://github.com/chidori-photo/chidori/issues/177) replaced all eight with a single one. Since then an item stores only its name, and takes its path and volume from its folder, so a new spelling of a folder changes no item.
+Except for the index of #455, these are part of the catalog's first migration. #103 added them as migration v8, on top of seven that were never released. [#177](https://github.com/chidori-photo/chidori/issues/177) replaced all eight with a single one. Since then an item stores only its name, and takes its path and volume from its folder, so a new spelling of a folder changes no item.
 
 **It starts with a new catalog.** Older ones are refused without changing them, and are deleted, as #102 describes. Their folders have no last check and their items aren't provisional, so rescans and matching would skip them.
 
-Tested on synthetic catalogs: SQLite accepts the changes and refuses the forbidden combinations. With 1 million items, finding 20,000 moved files among 50,000 provisional ones took 0.9 s.
+Tested on synthetic catalogs: SQLite accepts the changes and refuses the forbidden combinations. With 1 million items, finding 20,000 moved files among 50,000 provisional ones took 0.9 s. That was before #455, and with few provisional items; `just bench-move-matching` measures 3,500,000 of them.
 
 #109 added the replaced-fingerprint columns and the indexes for replaced fingerprints and provisional items in migration `v4_move_matching`. #170 added its own columns with an index on chosen folders, and renamed the migration to `v1_chosen_folders`. Version 0.0.1 was released with it, so it stays as it is, and later changes are migrations of their own ([decision 0018](0018-versions-and-releases.md)).
 
