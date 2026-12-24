@@ -216,6 +216,23 @@ func undoLeavesAKeywordThatAMatchBroughtToo(isEarlier: Bool) async throws {
     #expect(try photo.has(.red, ["Rome"]))
 }
 
+/// The match brought Rome before the deletion, and it comes back as "Rome 2".
+@Test func undoLeavesAKeywordThatAMatchBroughtBeforeItWasDeleted() async throws {
+    let photo = try await MovedPhoto()
+    try await photo.rome(photo.new)
+    try await photo.rome(photo.old)
+    try await photo.match()
+    let known = try photo.library.item("Library/Other/known.jpg")
+    let deleted = try #require(try photo.library.keywords.all().keywords.first)
+    _ = try await photo.changes.deleteKeyword(deleted.id)
+    // Not through the history, so it is there for good.
+    _ = try photo.library.keywords.add(rome(), to: [known])
+    #expect(try await photo.changes.undo()?.undone.newNames.map(\.keywordID) == [deleted.id])
+    #expect(try await photo.changes.undo()?.undone.leftOutCount == 1)
+    #expect(try photo.has(nil, ["Rome 2"]))
+    #expect(try photo.library.names(known) == ["Rome"])
+}
+
 /// From then on, what the match brought is like anything else that the photo has.
 @Test func changesAfterAMatchAreUndoneAsUsual() async throws {
     let photo = try await MovedPhoto()

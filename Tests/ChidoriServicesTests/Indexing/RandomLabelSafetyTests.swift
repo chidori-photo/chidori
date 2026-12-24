@@ -1,5 +1,6 @@
 // Covers "Labels and keywords never move to a photo I didn't give them to" in
-// features/indexing/folder-rescan.feature, and features/labeling/undo.feature.
+// features/indexing/folder-rescan.feature, features/labeling/undo.feature
+// and features/labeling/edit-keywords.feature.
 import Foundation
 import GRDB
 import Testing
@@ -21,7 +22,7 @@ private final class RandomLibrary: @unchecked Sendable {
     /// What the user gives to photos.
     private enum Mark: Hashable {
         case label(Label)
-        case keyword(String)
+        case keyword(Int64)
     }
 
     /// What the user wants: this content has this mark.
@@ -41,9 +42,10 @@ private final class RandomLibrary: @unchecked Sendable {
 
     /// What one change did to one photo, as far as the user knows.
     private struct ChangedPhoto {
-        enum Change {
+        enum Change: Equatable {
             case label(from: Label?, to: Label?)
-            case keyword(String, isAdded: Bool)
+            /// By the keyword's ID, which must stay the same for good.
+            case keyword(Int64, isAdded: Bool)
         }
 
         let itemID: Int64
@@ -55,18 +57,19 @@ private final class RandomLibrary: @unchecked Sendable {
     /// One change that the user can undo. The test keeps its own list of them.
     private struct Step {
         let number: Int
+        /// One for each keyword that a photo got or lost, those of one photo together.
         let photos: [ChangedPhoto]
-        /// Whether the change created the keyword with this name, or deleted it.
-        var created: String?
-        var deleted: String?
+        /// The keywords that the change created or deleted, each after its parent.
+        var created: [Keyword] = []
+        var deleted: [Keyword] = []
 
-        var isEmpty: Bool { photos.isEmpty && created == nil && deleted == nil }
+        var isEmpty: Bool { photos.isEmpty && created.isEmpty && deleted.isEmpty }
     }
 
     /// The label and the keywords of one item.
     private struct Marks: Equatable {
         var label: Label?
-        var keywords: Set<String> = []
+        var keywords: Set<Int64> = []
     }
 
     /// Something that gave marks to an item or took them away. The marks of an item follow
@@ -100,6 +103,10 @@ private final class RandomLibrary: @unchecked Sendable {
     private var keywordRandom: SplitMix64
     /// The same for undoing and redoing.
     private var undoRandom: SplitMix64
+    /// The same for deleting keywords.
+    private var deletionRandom: SplitMix64
+    /// The same for `markMovedPhoto`.
+    private var moveRandom: SplitMix64
     /// The item that got a label or keyword last.
     private var markedID: Int64?
     /// How many photos got a fingerprint right after they got a label or keyword.
@@ -121,9 +128,11 @@ private final class RandomLibrary: @unchecked Sendable {
 
     /// The items at the last look.
     private var known: [Int64: MediaItem] = [:]
-    /// The keywords of each item at the last look, and all that there are.
-    private var knownKeywords: [Int64: Set<String>] = [:]
-    private var createdKeywords: Set<String> = []
+    /// The IDs of each item's keywords at the last look.
+    private var knownKeywords: [Int64: Set<Int64>] = [:]
+    /// The keywords that there must be, by ID, and the newest ID.
+    private var keywords: [Int64: Keyword] = [:]
+    private var newestKeywordID: Int64 = 0
     /// The items as the window shows them, which may be out of date.
     private var window: [Int64: MediaItem] = [:]
     /// What the user wants, and how many items may have it: one for each time the
@@ -175,12 +184,19 @@ private final class RandomLibrary: @unchecked Sendable {
     /// How many new keywords an undo deleted, and how many it kept for other photos.
     private(set) var undoneKeywords = 0
     private(set) var keptKeywords = 0
+    /// How many photos lost a keyword because it was deleted, how many got it back, and
+    /// how many deleted keywords came back with a number, because their name was taken.
+    private(set) var deletedLinks = 0
+    private(set) var restoredLinks = 0
+    private(set) var numberedKeywords = 0
 
     init(seed: UInt64) throws {
         random = SplitMix64(seed: seed)
         replacementRandom = SplitMix64(seed: ~seed)
         keywordRandom = SplitMix64(seed: seed &+ 1_000_000)
         undoRandom = SplitMix64(seed: seed &+ 2_000_000)
+        deletionRandom = SplitMix64(seed: seed &+ 3_000_000)
+        moveRandom = SplitMix64(seed: seed &+ 4_000_000)
         library = try MoveLibrary()
         for folder in folders {
             library.nas.addFolders(spelled(folder))
@@ -196,6 +212,8 @@ private final class RandomLibrary: @unchecked Sendable {
             look()
             if Int.random(in: 0..<3, using: &keywordRandom) == 0 { changeKeyword() }
             if Int.random(in: 0..<2, using: &keywordRandom) == 0 { markFoundPhoto() }
+            if Int.random(in: 0..<25, using: &deletionRandom) == 0 { deleteKeyword() }
+            if Int.random(in: 0..<30, using: &moveRandom) == 0 { try await markMovedPhoto() }
             if Int.random(in: 0..<6, using: &undoRandom) == 0 { undoAndRedo() }
             if Int.random(in: 0..<25, using: &undoRandom) == 0 { quit() }
             if Int.random(in: 0..<3, using: &random) == 0 { window = known }
@@ -509,8 +527,8 @@ private final class RandomLibrary: @unchecked Sendable {
         for event in events[id] ?? [] where !event.isUndone {
             switch event.kind {
             case .change(.label(_, let label), _): marks.label = label
-            case .change(.keyword(let name, true), _): marks.keywords.insert(name)
-            case .change(.keyword(let name, false), _): marks.keywords.remove(name)
+            case .change(.keyword(let id, true), _): marks.keywords.insert(id)
+            case .change(.keyword(let id, false), _): marks.keywords.remove(id)
             case .match(let other):
                 marks.label = other.label ?? marks.label
                 marks.keywords.formUnion(other.keywords)
@@ -520,9 +538,9 @@ private final class RandomLibrary: @unchecked Sendable {
     }
 
     /// Remembers a change of the user's. It ends redo.
-    private func remember(_ photos: [ChangedPhoto], created: String? = nil) {
+    private func remember(_ photos: [ChangedPhoto], created: [Keyword] = [], deleted: [Keyword] = []) {
         stepCount += 1
-        let step = Step(number: stepCount, photos: photos, created: created)
+        let step = Step(number: stepCount, photos: photos, created: created, deleted: deleted)
         guard !step.isEmpty else { return }
         undoSteps.append(step)
         redoSteps = []
@@ -547,8 +565,8 @@ private final class RandomLibrary: @unchecked Sendable {
             if let label = old.label { wish(.label(label), -1) }
             if let label = new.label { wish(.label(label), 1) }
         }
-        for name in old.keywords.subtracting(new.keywords) { wish(.keyword(name), -1) }
-        for name in new.keywords.subtracting(old.keywords) { wish(.keyword(name), 1) }
+        for id in old.keywords.subtracting(new.keywords) { wish(.keyword(id), -1) }
+        for id in new.keywords.subtracting(old.keywords) { wish(.keyword(id), 1) }
         known[id] = known[id]?.withColorLabel(new.label)
         knownKeywords[id] = new.keywords
         return old != new
@@ -596,10 +614,10 @@ private final class RandomLibrary: @unchecked Sendable {
         let unchanged = step.photos.filter { photo in
             known[photo.itemID].flatMap(version)?.time == photo.file.time
         }
-        var keptCount = 0
+        var kept: Set<Int64> = []
         let restored = unchanged.filter { photo in
             guard let index = events[photo.itemID]?.firstIndex(where: {
-                if case .change(_, step.number) = $0.kind { true } else { false }
+                if case .change(photo.change, step.number) = $0.kind { true } else { false }
             }) else {
                 problem = "item \(photo.itemID) doesn't know step \(step.number)"
                 return false
@@ -610,36 +628,62 @@ private final class RandomLibrary: @unchecked Sendable {
             let now = marks(ofItem: photo.itemID)
             let isAsWanted = switch photo.change {
             case .label(let old, let new): now.label == (isRedo ? new : old)
-            case .keyword(let name, let isAdded): now.keywords.contains(name) == (isAdded == isRedo)
+            case .keyword(let id, let isAdded): now.keywords.contains(id) == (isAdded == isRedo)
             }
-            if !isAsWanted { keptCount += 1 }
+            if !isAsWanted { kept.insert(photo.itemID) }
             return false
         }
-        var inverse = Step(number: step.number, photos: restored, created: step.deleted)
-        if let name = step.deleted { createdKeywords.insert(name) }
-        if let name = step.created {
-            if knownKeywords.values.contains(where: { $0.contains(name) }) {
+        var inverse = Step(number: step.number, photos: restored)
+        inverse.created = step.deleted.map(restore)
+        if !step.deleted.isEmpty { restoredLinks += restored.count }
+        for created in step.created.reversed() {
+            if knownKeywords.values.contains(where: { $0.contains(created.id) })
+                || keywords.values.contains(where: { $0.parentID == created.id }) {
                 keptKeywords += 1
-            } else {
-                createdKeywords.remove(name)
-                inverse.deleted = name
+            } else if let keyword = keywords.removeValue(forKey: created.id) {
+                inverse.deleted.insert(keyword, at: 0)
                 undoneKeywords += 1
             }
         }
         if !inverse.isEmpty {
             if isRedo { undoSteps.append(inverse) } else { redoSteps.append(inverse) }
         }
-        let leftOut = step.photos.count - unchanged.count + keptCount
-        if result.undone.leftOutCount != leftOut || result.undone.change.itemIDs != restored.map(\.itemID) {
-            problem = "undoing says that it did something else: \(result), \(leftOut) left out, \(restored)"
+        let leftOut = itemIDs(step.photos).count - itemIDs(unchanged).count + kept.count
+        let restoredIDs = itemIDs(restored)
+        let newNames = zip(step.deleted, inverse.created).filter { $0.name != $1.name }.map(\.1.name)
+        if result.undone.leftOutCount != leftOut || result.undone.change.itemIDs != restoredIDs
+            || result.undone.newNames.map(\.after) != newNames {
+            problem = "undoing says that it did something else: \(result), \(leftOut) left out, \(restored), \(newNames)"
         }
         leftOutPhotos += leftOut
-        keptFromMatches += keptCount
-        if isRedo { redonePhotos += restored.count } else { undonePhotos += restored.count }
-        undoneElsewhere += restored.count { photo in
-            known[photo.itemID].map { $0.isMissing || files[place($0)]?.time != photo.file.time } ?? false
+        keptFromMatches += kept.count
+        numberedKeywords += newNames.count
+        if isRedo { redonePhotos += restoredIDs.count } else { undonePhotos += restoredIDs.count }
+        undoneElsewhere += restoredIDs.count { id in
+            known[id].map { $0.isMissing || files[place($0)]?.time != version(of: $0)?.time } ?? false
         }
         look()
+    }
+
+    /// The items of these photos, each once.
+    private func itemIDs(_ photos: [ChangedPhoto]) -> [Int64] {
+        photos.reduce(into: []) { ids, photo in
+            if ids.last != photo.itemID { ids.append(photo.itemID) }
+        }
+    }
+
+    /// A deleted keyword is there again, with a number if another one has its name now.
+    private func restore(_ deleted: Keyword) -> Keyword {
+        let taken = Set(keywords.values.filter { $0.parentID == deleted.parentID }.map(\.name.text))
+        var name = deleted.name.text
+        var number = 2
+        while taken.contains(name) {
+            name = "\(deleted.name.text) \(number)"
+            number += 1
+        }
+        let keyword = Keyword(id: deleted.id, parentID: deleted.parentID, name: (try? KeywordName(name)) ?? deleted.name)
+        keywords[keyword.id] = keyword
+        return keyword
     }
 
     /// Marks a photo that was found again but not yet matched with its missing item, if
@@ -659,40 +703,93 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
+    /// Moves a photo with a label or keywords, and marks the new item before chidori
+    /// recognizes the photo. Then it undoes all of that. Steps in random order rarely do
+    /// this, but only so do two labels stop a match, or does a keyword stay that got the
+    /// name of a deleted one.
+    private func markMovedPhoto() async throws {
+        let present = known.values.filter {
+            $0.isAnnotated && $0.contentFingerprint != nil && files[place($0)]?.time == version(of: $0)?.time
+        }
+        guard let old = present.sorted(by: { $0.id < $1.id }).randomElement(using: &moveRandom),
+              let file = files[place(old)] else { return }
+        let target = folders.randomElement(using: &moveRandom)! + "/found\(nextTime).jpg"
+        steps.append("move \(place(old)) to \(target)")
+        delete(place(old))
+        put(file, target)
+        try await rescanFolder(.folderOpen, folder(of: target))
+        look()
+        guard let new = known.values.first(where: { place($0) == target }), new.id != old.id else { return }
+        window[new.id] = new
+        let countBefore = undoSteps.count
+        if Bool.random(using: &moveRandom) { label(new.id) }
+        if Bool.random(using: &moveRandom), let path = deleteKeyword() { changeKeyword(new.id, adding: path) }
+        try await rescan(limit: 50_000, interrupted: false)
+        while undoSteps.count > countBefore, problem == nil { takeBack(isRedo: false) }
+        for _ in 0..<Int.random(in: 0...3, using: &moveRandom) { takeBack(isRedo: true) }
+    }
+
+    /// The keywords on a path, from the top, as far as they exist.
+    private func existing(_ path: [String]) -> [Keyword] {
+        var found: [Keyword] = []
+        for name in path {
+            guard let next = keywords.values.first(where: {
+                $0.parentID == found.last?.id && $0.name.text == name
+            }) else { break }
+            found.append(next)
+        }
+        return found
+    }
+
     /// Adds one of three keywords to up to three photos that the window shows, or
     /// removes it. If one of them isn't the same photo anymore, nothing may change.
-    /// - Parameter chosen: One of the photos, or nil for any.
-    private func changeKeyword(_ chosen: Int64? = nil) {
+    /// - Parameters:
+    ///   - chosen: One of the photos, or nil for any.
+    ///   - newPath: The keyword to add, or nil to add or remove any.
+    private func changeKeyword(_ chosen: Int64? = nil, adding newPath: [String]? = nil) {
         lock.withLock {
             look()
             guard problem == nil, !window.isEmpty else { return }
             let count = Int.random(in: 1...3, using: &keywordRandom)
             let others = window.keys.sorted().filter { $0 != chosen }.shuffled(using: &keywordRandom)
             let shown = ((chosen.map { [$0] } ?? []) + others).prefix(count).compactMap { window[$0] }
-            let name = ["Rome", "Family", "Beach"].randomElement(using: &keywordRandom)!
-            let isAdded = Int.random(in: 0..<3, using: &keywordRandom) > 0
-            steps.append("\(isAdded ? "add" : "remove") \(name) for items \(shown.map(\.id))")
+            let path = newPath ?? [["Rome"], ["Italy"], ["Italy", "Rome"]].randomElement(using: &keywordRandom)!
+            let isAdded = newPath != nil || Int.random(in: 0..<3, using: &keywordRandom) > 0
+            steps.append("\(isAdded ? "add" : "remove") \(path) for items \(shown.map(\.id))")
             do {
+                let found = existing(path)
                 let change: KeywordChange
                 if isAdded {
-                    change = try library.keywords.add(typed: name, to: shown)
+                    let names = try path.map { try KeywordName($0) }
+                    let choice = KeywordChoice.new(KeywordPath(names[0], Array(names.dropFirst())), inside: nil)
+                    change = try library.keywords.add([choice], to: shown)
                 } else {
-                    let keyword = try library.keywords.all().keywords.first { $0.name.text == name }
-                    guard let keyword else { return }
+                    guard found.count == path.count, let keyword = found.last else { return }
                     change = try library.keywords.remove(keyword.id, from: shown)
                 }
                 if isAdded, let photo = change.photos.last { markedID = photo.itemID }
-                let expected = shown.filter { knownKeywords[$0.id, default: []].contains(name) != isAdded }
+                // Each new one is inside the one before, with an ID that no other ever had.
+                let onPath = found + change.newKeywords
+                guard let id = onPath.last?.id, onPath.map(\.name.text) == path,
+                      onPath.dropFirst().map(\.parentID) == onPath.dropLast().map(\.id),
+                      change.newKeywords.allSatisfy({ $0.id > newestKeywordID }) else {
+                    problem = "the new keywords are wrong: \(change)"
+                    return
+                }
+                for keyword in change.newKeywords {
+                    keywords[keyword.id] = keyword
+                    newestKeywordID = keyword.id
+                }
+                let expected = shown.filter { knownKeywords[$0.id, default: []].contains(id) != isAdded }
                 if Set(change.photos.map(\.itemID)) != Set(expected.map(\.id)) {
                     problem = "the change says that it did something else: \(change)"
                 }
                 let photos = expected.compactMap { item in
                     version(of: item).map {
-                        ChangedPhoto(itemID: item.id, file: $0, change: .keyword(name, isAdded: isAdded))
+                        ChangedPhoto(itemID: item.id, file: $0, change: .keyword(id, isAdded: isAdded))
                     }
                 }
-                let isNew = isAdded && createdKeywords.insert(name).inserted
-                remember(photos, created: isNew ? name : nil)
+                remember(photos, created: change.newKeywords)
                 history.record(isAdded ? .addKeywords(count: 1) : .removeKeyword, .keywords(change))
             } catch CatalogError.mediaItemMoved, CatalogError.mediaItemNotFound {
                 steps.append("  refused")
@@ -709,6 +806,47 @@ private final class RandomLibrary: @unchecked Sendable {
                 return
             }
             look()
+        }
+    }
+
+    /// Deletes a keyword with those inside it, which takes them away from all photos,
+    /// whatever the window shows. Returns its name after the one that it was in.
+    @discardableResult
+    private func deleteKeyword() -> [String]? {
+        lock.withLock {
+            look()
+            guard problem == nil, let id = keywords.keys.sorted().randomElement(using: &deletionRandom),
+                  let keyword = keywords[id] else {
+                return nil
+            }
+            let parent = keyword.parentID.flatMap { keywords[$0] }
+            // There are only two levels.
+            let branch = [keyword] + keywords.values.filter { $0.parentID == id }.sorted { $0.id < $1.id }
+            steps.append("delete the keywords \(branch.map(\.name.text))")
+            do {
+                let photos = known.values.sorted { $0.id < $1.id }.flatMap { item in
+                    branch.filter { knownKeywords[item.id, default: []].contains($0.id) }.compactMap { keyword in
+                        version(of: item).map {
+                            ChangedPhoto(itemID: item.id, file: $0, change: .keyword(keyword.id, isAdded: false))
+                        }
+                    }
+                }
+                let size = try library.keywords.deletionSize(of: id)
+                let change = try library.keywords.delete(id)
+                if change.photos.map(\.itemID) != itemIDs(photos) || change.deletedKeywords != branch
+                    || size != KeywordDeletionSize(keywordCount: branch.count, photoCount: itemIDs(photos).count) {
+                    problem = "deleting says that it did something else: \(size), \(change)"
+                }
+                for keyword in branch { keywords[keyword.id] = nil }
+                remember(photos, deleted: branch)
+                deletedLinks += photos.count
+                history.record(.deleteKeyword, .keywords(change))
+            } catch {
+                problem = "deleting a keyword failed: \(error)"
+                return nil
+            }
+            look()
+            return [parent, keyword].compactMap { $0?.name.text }
         }
     }
 
@@ -853,8 +991,8 @@ private final class RandomLibrary: @unchecked Sendable {
                             + "but was given \(marks(ofItem: item.id))"
                         return
                     }
-                    for name in keywords {
-                        found[Wish(content: file.content, mark: .keyword(name)), default: 0] += 1
+                    for id in keywords {
+                        found[Wish(content: file.content, mark: .keyword(id)), default: 0] += 1
                     }
                     if let label = item.colorLabel {
                         found[Wish(content: file.content, mark: .label(label)), default: 0] += 1
@@ -912,16 +1050,15 @@ private final class RandomLibrary: @unchecked Sendable {
     /// Reads all links from the table itself, also those of items that are gone.
     private func readKeywords() throws {
         let links = try library.catalog.database.read { db in
-            try Row.fetchAll(db, sql: """
-                SELECT item_id, name FROM media_item_keywords JOIN keywords ON keywords.id = keyword_id
-                """).map { ($0[0] as Int64, $0[1] as String) }
+            try Row.fetchAll(db, sql: "SELECT item_id, keyword_id FROM media_item_keywords")
+                .map { ($0[0] as Int64, $0[1] as Int64) }
         }
         knownKeywords = links.reduce(into: [:]) { $0[$1.0, default: []].insert($1.1) }
         if knownKeywords.keys.contains(where: { known[$0] == nil }) {
             problem = "an item that doesn't exist has keywords"
         }
-        // A refused change mustn't leave a new keyword.
-        if try Set(library.keywords.all().keywords.map(\.name.text)) != createdKeywords {
+        // Each has its ID, name and place, and a refused change mustn't leave a new one.
+        if try Set(library.keywords.all().keywords) != Set(keywords.values) {
             problem = "there are other keywords than the user created"
         }
     }
@@ -956,7 +1093,9 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
           "Undone for \(total(\.undonePhotos)) photos and redone for \(total(\.redonePhotos)),",
           "\(total(\.undoneElsewhere)) times for one that was missing or moved, left out \(total(\.leftOutPhotos)),",
           "\(total(\.keptFromMatches)) of them for what a match brought.",
-          "Of the new keywords, \(total(\.undoneKeywords)) were deleted again and \(total(\.keptKeywords)) kept")
+          "Of the new keywords, \(total(\.undoneKeywords)) were deleted again and \(total(\.keptKeywords)) kept.",
+          "Deleting keywords took \(total(\.deletedLinks)) from photos, and \(total(\.restoredLinks)) came back,",
+          "\(total(\.numberedKeywords)) keywords with a number")
     // Otherwise nothing was tested.
     #expect(total(\.moves) > 40)
     #expect(total(\.departures) > 40)
@@ -977,4 +1116,7 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
     #expect(total(\.keptFromMatches) > 3)
     #expect(total(\.undoneKeywords) > 10)
     #expect(total(\.keptKeywords) > 3)
+    #expect(total(\.deletedLinks) > 100)
+    #expect(total(\.restoredLinks) > 50)
+    #expect(total(\.numberedKeywords) > 10)
 }
