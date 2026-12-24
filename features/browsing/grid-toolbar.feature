@@ -32,9 +32,10 @@ Feature: The toolbar below the photos
       But the View menu still has the presets, the shuffle settings and Reshuffle too
 
     @ui
-    Scenario: While the photos are being sorted
-      Given chidori is reading the photos in another order
+    Scenario: While the photos of one folder are being sorted
+      Given chidori is reading the photos of the open folder in another sort order, without those in subfolders
       Then I can't use the switch, the sort menu, the shuffle menu or Reshuffle
+      And the same items of the View menu are off
 
     @ui
     Scenario: With the keyboard
