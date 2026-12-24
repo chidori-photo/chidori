@@ -127,7 +127,7 @@ extension AppModel {
                 // task of its own, so that the next label doesn't wait for the indexer.
                 Task { await environment.indexer.readFingerprints(ofItems: updated.map(\.id)) }
             }
-            await filterAfterChange()
+            await filterAfterChange(.labels)
         } catch let error as CatalogError {
             switch error {
             case .mediaItemMoved, .mediaItemNotFound:
@@ -189,7 +189,7 @@ extension AppModel {
     private func refuseLabel(of count: Int, using environment: AppEnvironment) async {
         await loadLibrary(using: environment, refreshing: .everything)
         await readSelectedItems(using: environment)
-        await filterAfterChange()
+        await filterAfterChange(.labels)
         setLabelError(count == 1 ? .itemMoved : .itemsMoved)
     }
 

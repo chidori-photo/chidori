@@ -31,4 +31,11 @@ final class FilterState {
     @ObservationIgnored var answer = 0
     /// The sort change that the shown order includes.
     @ObservationIgnored var shownSortRevision = 0
+    /// For tests: what the user does while the photos found are being placed.
+    @ObservationIgnored var whilePlacing: (() -> Void)?
+}
+
+/// What a change to photos was about, for `AppModel.filterAfterChange`.
+enum FilteredChange {
+    case labels, keywords
 }

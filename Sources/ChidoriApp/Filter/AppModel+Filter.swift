@@ -90,6 +90,10 @@ extension AppModel {
         return folderList.marks.isPartial(contents.allItems.population, openFolder: contents.folder)
     }
 
+    var filterFailureText: String? {
+        filtering.failed.map { _ in FilterText.failed }
+    }
+
     // MARK: - Finding the photos
 
     /// Whether a filter hides photos, or did until a moment ago.
@@ -129,7 +133,7 @@ extension AppModel {
     /// Call this after color labels or keywords of photos have changed, also through undo.
     /// Returns once the view shows what fits now. Until then, the user could change a
     /// photo that is about to disappear, and mean the next one.
-    func filterAfterChange() async {
+    func filterAfterChange(_ change: FilteredChange) async {
         guard isFiltering else {
             return
         }
@@ -224,6 +228,7 @@ extension AppModel {
             before = Place(selection: selection, anchors: browserScrollAnchors)
             new = await Self.place(
                 before, from: folderContents?.snapshot, to: found, in: all, replacements: selectionReplacements)
+            filtering.whilePlacing?()
             guard !Task.isCancelled else {
                 return
             }

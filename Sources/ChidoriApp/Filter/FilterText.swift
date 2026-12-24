@@ -6,6 +6,8 @@ enum FilterText {
     static let clear = "Clear Filter"
     static let looking = "Looking for photos…"
     static let failed = "Couldn't filter the photos, so the view didn't change. Try again."
+    static let notUpdated =
+        "Couldn't filter the photos again after a change, so some may not fit the filter. Try again."
     static let mayLackPhotos =
         "Not everything here is completely indexed, so the filter may miss photos."
     static let nothingFound = "No photo here fits the filter."
