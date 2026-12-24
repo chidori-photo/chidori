@@ -591,43 +591,45 @@ private func startHeld(
     #expect(browser.shown == before)
 }
 
-@MainActor
-@Test func escapeCancelsTheShuffleBeforeItDismissesAMessage() async throws {
-    let browser = try await ShuffledBrowser(progressDelay: .milliseconds(1))
-    defer { browser.remove() }
-    let model = browser.model
-    let before = browser.shown
-    model.finishedIndexing = IndexingReport(
-        jobID: 1, processedFolderCount: 1, indexedMediaCount: 1, photoAndVideoCount: 1)
-    let reshuffle = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
-    await waitUntil { model.showsShuffleProgress }
-    let window = OffscreenWindow(AppShellView(model: model))
-    defer { window.close() }
+// It shows the whole window, whose announcements other tests would get.
+extension WindowTests {
+    @Test func escapeCancelsTheShuffleBeforeItDismissesAMessage() async throws {
+        let browser = try await ShuffledBrowser(progressDelay: .milliseconds(1))
+        defer { browser.remove() }
+        let model = browser.model
+        let before = browser.shown
+        model.finishedIndexing = IndexingReport(
+            jobID: 1, processedFolderCount: 1, indexedMediaCount: 1, photoAndVideoCount: 1)
+        let reshuffle = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+        await waitUntil { model.showsShuffleProgress }
+        let window = OffscreenWindow(AppShellView(model: model))
+        defer { window.close() }
 
-    #expect(window.press(.escape))
-    await waitUntil { model.pendingOrder == nil }
-    #expect(model.pendingOrder == nil)
-    #expect(model.finishedIndexing != nil)
-    browser.catalog.release()
-    await reshuffle.value
-    #expect(browser.shown == before)
+        #expect(window.press(.escape))
+        await waitUntil { model.pendingOrder == nil }
+        #expect(model.pendingOrder == nil)
+        #expect(model.finishedIndexing != nil)
+        browser.catalog.release()
+        await reshuffle.value
+        #expect(browser.shown == before)
 
-    // Now it belongs to the message again. SwiftUI needs a moment to notice.
-    await waitUntil { window.press(.escape) && model.finishedIndexing == nil }
-    #expect(model.finishedIndexing == nil)
+        // Now it belongs to the message again. SwiftUI needs a moment to notice.
+        await waitUntil { window.press(.escape) && model.finishedIndexing == nil }
+        #expect(model.finishedIndexing == nil)
 
-    // The same for the message about an error.
-    model.indexingError = .failed
-    let again = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
-    await waitUntil { model.showsShuffleProgress }
-    let second = OffscreenWindow(AppShellView(model: model))
-    defer { second.close() }
-    #expect(second.press(.escape))
-    await waitUntil { model.pendingOrder == nil }
-    #expect(model.pendingOrder == nil)
-    #expect(model.indexingError == .failed)
-    browser.catalog.release()
-    await again.value
+        // The same for the message about an error.
+        model.indexingError = .failed
+        let again = await startHeld(browser) { await $0.reshuffleCurrentFolder() }
+        await waitUntil { model.showsShuffleProgress }
+        let second = OffscreenWindow(AppShellView(model: model))
+        defer { second.close() }
+        #expect(second.press(.escape))
+        await waitUntil { model.pendingOrder == nil }
+        #expect(model.pendingOrder == nil)
+        #expect(model.indexingError == .failed)
+        browser.catalog.release()
+        await again.value
+    }
 }
 
 @MainActor

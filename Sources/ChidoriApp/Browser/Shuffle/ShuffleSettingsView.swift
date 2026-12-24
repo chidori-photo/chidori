@@ -267,6 +267,8 @@ struct ShuffleSettingsView: View {
                 LabeledContent("Seed") {
                     Text(String(draft.seed.rawValue))
                         .monospacedDigit()
+                        // macOS shows values in a paler gray, which is hard to read.
+                        .foregroundStyle(Color.primary)
                         .textSelection(.enabled)
                         .accessibilityLabel("Seed")
                         .accessibilityValue(String(draft.seed.rawValue))
@@ -321,10 +323,10 @@ struct ShuffleSettingsView: View {
         .padding()
     }
 
+    /// Smaller than the titles, because it has the same color. Gray would be hard to read.
     private func note(_ text: String) -> some View {
         Text(text)
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            .font(.subheadline)
             // Wraps onto more lines instead of being cut off.
             .fixedSize(horizontal: false, vertical: true)
     }

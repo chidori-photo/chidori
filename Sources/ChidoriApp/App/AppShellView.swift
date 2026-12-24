@@ -39,8 +39,8 @@ public struct AppShellView: View {
         .onChange(of: model.rootFolderError) { _, error in
             announce(error?.userMessage)
         }
-        .onChange(of: model.indexingError) { _, error in
-            announce(error?.userMessage)
+        .onChange(of: model.indexingErrorSequence) { _, _ in
+            announce(model.indexingError?.userMessage)
         }
         .onChange(of: model.isIndexing) { _, isIndexing in
             announce(LibrarySummaryText.indexingAnnouncement(
@@ -86,8 +86,8 @@ public struct AppShellView: View {
         .onChange(of: model.browserErrorSequence) { _, _ in
             announce(model.browserError?.userMessage)
         }
-        .onChange(of: model.sortError) { _, error in
-            announce(error?.userMessage)
+        .onChange(of: model.sortErrorSequence) { _, _ in
+            announce(model.sortError?.userMessage)
         }
         .onChange(of: model.showsShuffleProgress) { _, isShuffling in
             // An error has its own announcement.
@@ -475,7 +475,6 @@ private struct StartupErrorView: View {
                 .font(.title2.weight(.semibold))
             Text(error.userMessage)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: 420)
         .padding(32)
@@ -493,7 +492,6 @@ private struct AddRootFolderView: View {
                 .font(.title2.weight(.semibold))
             Text("Choose the folder that holds your photo library. chidori indexes it in place and never changes your originals.")
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
                 .frame(maxWidth: 420)
             Button("Choose Folder…") {
                 Task { await model.addRootFolder() }
