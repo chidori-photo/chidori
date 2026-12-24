@@ -1,0 +1,34 @@
+import Observation
+import ChidoriDomain
+
+/// The filter of the open folder and what its bar shows.
+///
+/// What the filter finds isn't here: `OpenFolderContents` has it, so that the photos and
+/// the filter they belong to always change together. A class of its own keeps these
+/// properties together, because an extension of `AppModel` can't store any.
+@MainActor
+@Observable
+final class FilterState {
+    /// Whether the user wants the bar. Hiding it leaves the filter on, as in Lightroom.
+    var showsBar = false
+    /// What the user chose. The photos follow once they are found. Only
+    /// `AppModel.setFilter` and what ends a filter change it.
+    var chosen = MediaFilter()
+    /// Whether the list for choosing keywords is open.
+    var isChoosingKeywords = false
+    /// All keywords, for the names and the suggestions. Typing never asks the catalog.
+    var keywords: KeywordTree?
+    var couldNotReadKeywords = false
+    /// A filter whose photos couldn't be found, until the user dismisses the message.
+    var failed: MediaFilter?
+
+    /// The search that is running. When it ends, it starts the next one if `request` went
+    /// up meanwhile.
+    @ObservationIgnored var search: Task<Void, Never>?
+    /// Goes up whenever the photos have to be looked for again.
+    @ObservationIgnored var request = 0
+    /// The newest request that the view shows the answer to.
+    @ObservationIgnored var answer = 0
+    /// The sort change that the shown order includes.
+    @ObservationIgnored var shownSortRevision = 0
+}

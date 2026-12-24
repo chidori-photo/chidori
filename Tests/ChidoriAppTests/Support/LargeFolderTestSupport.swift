@@ -142,6 +142,7 @@ struct LargeFolder {
             setFolderColorLabel: base.setFolderColorLabel,
             undoableChanges: base.undoableChanges,
             photoKeywords: base.photoKeywords,
+            filterMediaItems: base.filterMediaItems,
             shuffle: base.shuffle,
             resolveMediaItemAction: base.resolveMediaItemAction,
             mediaItemActionPerformer: base.mediaItemActionPerformer,

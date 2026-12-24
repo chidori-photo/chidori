@@ -178,6 +178,8 @@ public final class AppModel {
     var gridScrollRestore: BrowserScrollRestore?
     /// Set while the active photo is shown large in place of the grid.
     var loupe: LoupeState?
+    /// The filter of the open folder and its bar.
+    let filtering = FilterState()
     /// Whether Loupe view enlarges photos that are smaller than the view. It does unless
     /// the user turns that off, as Fit does in Lightroom Classic and Apple Photos.
     var enlargesSmallPhotos: Bool {

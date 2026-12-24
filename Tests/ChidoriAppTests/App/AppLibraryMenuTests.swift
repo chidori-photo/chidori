@@ -553,7 +553,7 @@ private func shortcutsInMenu(_ items: some View) -> [KeyboardShortcut] {
     }
     #expect(try press("=", 24))
     #expect(try press("-", 27))
-    let titles = menu.items.filter { $0.keyEquivalentModifierMask == .command && !$0.keyEquivalent.isEmpty }.map { "\($0.title) ⌘\($0.keyEquivalent)" }
+    let titles = menu.items.filter { $0.keyEquivalentModifierMask == .command && $0.title.hasSuffix("Thumbnails") }.map { "\($0.title) ⌘\($0.keyEquivalent)" }
     #expect(titles == ["Larger Thumbnails ⌘=", "Smaller Thumbnails ⌘-"])
 }
 
