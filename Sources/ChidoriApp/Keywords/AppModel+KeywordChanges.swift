@@ -384,7 +384,9 @@ extension AppModel {
                 failToMake(change, .selectionChanged)
                 return
             }
-            if let open = keywordsToConfirm {
+            if keywordList.deletion != nil {
+                failToMake(change, .questionWasOpen(names))
+            } else if let open = keywordsToConfirm {
                 // Pressing Return twice asks the same twice.
                 if !open.isSame(as: change) {
                     failToMake(change, .questionWasOpen(names))

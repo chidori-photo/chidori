@@ -234,4 +234,102 @@ extension AppModel {
             announceKeywords(message(highlightKeyword(keywordID)))
         }
     }
+
+    // MARK: - Deleting
+
+    /// Finds out what deleting a keyword affects, and asks the user.
+    func askToDeleteKeyword(_ keywordID: Int64) {
+        keywordList.waitingQuestionCount += 1
+        // The changes before can be about the same photos.
+        afterEarlierChanges {
+            await $0.askToDeleteNow(keywordID)
+            $0.keywordList.waitingQuestionCount -= 1
+        }
+    }
+
+    private func askToDeleteNow(_ keywordID: Int64) async {
+        guard let keywords = environment?.photoKeywords else {
+            return
+        }
+        noteThatNothingChanged()
+        do {
+            let read = try await Task.detached(priority: .userInitiated) {
+                (tree: try keywords.all(), size: try keywords.deletionSize(of: keywordID))
+            }.value
+            let names = read.tree.path(of: keywordID).map(\.name.text)
+            guard keywordsToConfirm == nil, keywordList.deletion == nil else {
+                // Pressing ⌘⌫ twice asks the same twice.
+                if keywordList.deletion?.keywordID != keywordID {
+                    setKeywordError(.questionWasOpen(names.suffix(1)))
+                }
+                return
+            }
+            keywordList.deletion = KeywordDeletion(
+                keywordID: keywordID, path: names.joined(separator: " > "), size: read.size)
+        } catch {
+            sayNotDeleted(error)
+        }
+    }
+
+    /// The question named other numbers of keywords or photos.
+    private struct DeletionSizeChanged: Error {}
+
+    /// Deletes the keyword that the user was asked about, or asks again if that would delete
+    /// something else than the question said by now.
+    func deleteKeyword(_ deletion: KeywordDeletion) {
+        guard let environment else {
+            return
+        }
+        afterEarlierChanges { model in
+            do {
+                let keywords = environment.photoKeywords
+                let change = try await model.changePhotos(using: environment) {
+                    // In here, so that no other change comes in between.
+                    guard try keywords.deletionSize(of: deletion.keywordID) == deletion.size else {
+                        throw DeletionSizeChanged()
+                    }
+                    return try $0.deleteKeyword(deletion.keywordID)
+                }
+                model.keywordRevision += 1
+                let index = model.keywordList.rows.firstIndex { $0.keywordID == deletion.keywordID }
+                let wasHighlighted = model.keywordList.highlighted == deletion.keywordID
+                await model.readKeywordTree()
+                var highlighted: String?
+                // The next one, so that the arrow keys go on from there.
+                let rows = model.keywordList.rows
+                if wasHighlighted, let index, !rows.isEmpty, model.keywordList.field.hasKeyboard {
+                    highlighted = model.highlightKeyword(rows[min(index, rows.count - 1)].keywordID)
+                }
+                model.announceKeywords(KeywordText.deleted(change, highlighted: highlighted))
+                model.forgetDeletedKeywords(change)
+                await model.filterAfterChange(.keywords)
+            } catch is DeletionSizeChanged {
+                await model.askToDeleteNow(deletion.keywordID)
+            } catch {
+                model.sayNotDeleted(error)
+            }
+        }
+    }
+
+    /// Takes the keywords that the user deleted out of the filter, which would show no photo
+    /// anymore. The one for ⇧K is no longer chosen, even if ⇧K created it: it mustn't create
+    /// it again. If the deletion is undone, it is chosen again.
+    func forgetDeletedKeywords(_ change: KeywordChange) {
+        let deletedIDs = Set(change.deletedKeywords.map(\.id))
+        if let id = chosenKeywordSetting?.id, deletedIDs.contains(id) {
+            chosenKeywordSetting = ChosenKeyword(.existing(id))
+        }
+        var filter = filtering.chosen
+        filter.keywordIDs.subtract(deletedIDs)
+        setFilter(filter)
+    }
+
+    private func sayNotDeleted(_ error: any Error) {
+        if case CatalogError.keywordNotFound = error {
+            keywordRevision += 1
+            setKeywordError(.keywordNotFound)
+        } else {
+            setKeywordError(.failed)
+        }
+    }
 }
