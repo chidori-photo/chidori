@@ -8,7 +8,8 @@
 // Set CHIDORI_LOADED_ITEMS_COUNTS to other numbers of photos in the folder,
 // separated by commas, and CHIDORI_RANDOM_ORDER_ONLY to 1 to measure only that.
 // CHIDORI_FILMSTRIP_ONLY set to 1 measures only dragging the filmstrip's edge.
-// CHIDORI_NO_THUMBNAILS set to 1 leaves out decoding them, which is #140.
+// CHIDORI_THUMBNAILS_ONLY set to 1 measures only screens of new thumbnails and their memory.
+// CHIDORI_NO_THUMBNAILS set to 1 shows no thumbnails, to see what they add.
 //
 // `@testable import` reaches the app's internal types. A release build only
 // allows that with `-enable-testing`, which `just bench-loaded-items` passes
@@ -569,6 +570,67 @@ struct Bench {
             waits.sorted()[1], waits.max() ?? 0, blocks.max() ?? 0, reads.max() ?? 0))
     }
 
+    /// Scrolls to one screen of new photos after the other, and waits each time until all of
+    /// them have their thumbnails. Then says how much memory the pictures take.
+    func measureNewThumbnails(screens: Int) throws {
+        let (model, window) = try open(limit: 5_000)
+        defer { window.close() }
+        guard let grid = collectionViews(in: window.contentView ?? NSView()).first,
+              let clip = grid.enclosingScrollView?.contentView else { fatalError("no grid") }
+        func hasAllThumbnails() -> Bool {
+            let visible = grid.indexPathsForVisibleItems()
+            return !visible.isEmpty && visible.allSatisfy { path in
+                let state = model.thumbnailStates[snapshot.itemIDs[path.item]]
+                return state != nil && state != .loading
+            }
+        }
+        let before = Self.memoryInUse()
+        let block = LongestBlock()
+        var busy = Times()
+        var longest: [Double] = []
+        for _ in 0..<screens {
+            busy.measure {
+                block.watch {
+                    var hasScrolled = false
+                    // From the event loop, as scrolling comes.
+                    Task {
+                        clip.scroll(to: NSPoint(x: 0, y: clip.bounds.origin.y + clip.bounds.height))
+                        grid.enclosingScrollView?.reflectScrolledClipView(clip)
+                        grid.layoutSubtreeIfNeeded()
+                        hasScrolled = true
+                    }
+                    let end = Date(timeIntervalSinceNow: 30)
+                    while !hasScrolled || !hasAllThumbnails() {
+                        guard end.timeIntervalSinceNow > 0 else { fatalError("thumbnails are missing") }
+                        Self.runLoop(for: 0.01)
+                    }
+                    // The cells draw the last ones now.
+                    Self.runLoop(for: 0.05)
+                }
+            }
+            longest.append(block.longest)
+        }
+        longest.sort()
+        print("| \(count) | \(grid.indexPathsForVisibleItems().count) | \(busy.cpuRow)| "
+            + String(format: "%.1f | %.1f | ", longest[longest.count / 2], longest[longest.count - 1])
+            + "\(model.thumbnailRecency.count) | \(model.thumbnailLoadedBytes >> 20) | "
+            + "\((Self.memoryInUse() - before) >> 20) |")
+    }
+
+    /// What Activity Monitor shows as the memory of this process, in bytes.
+    private static func memoryInUse() -> Int64 {
+        var info = task_vm_info_data_t()
+        // The C function counts in units of four bytes.
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard status == KERN_SUCCESS else { fatalError("no memory information") }
+        return Int64(info.phys_footprint)
+    }
+
     /// Scrolls screen by screen and compares the start with the end.
     func measureScrolling(screens: Int) throws {
         let (model, window) = try open(limit: 5_000)
@@ -672,6 +734,18 @@ struct LoadedItemsBench {
                 }
             }
         }
+        func printNewThumbnails() throws {
+            print("\nA screen of new thumbnails: time the main thread is busy until all are there, in ms of CPU,")
+            print("and the memory in MB after 100 screens.\n")
+            print("| Photos | In view | Altogether, median | Longest | At once, median | Longest | Thumbnails kept | Their pictures | Whole process |")
+            print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+            try Bench(count: 200_000, environment: environment, librarySnapshot: librarySnapshot)
+                .measureNewThumbnails(screens: 100)
+        }
+        if ProcessInfo.processInfo.environment["CHIDORI_THUMBNAILS_ONLY"] != nil {
+            try printNewThumbnails()
+            return
+        }
         if ProcessInfo.processInfo.environment["CHIDORI_FILMSTRIP_ONLY"] != nil {
             try printFilmstripDrag()
             return
@@ -708,6 +782,7 @@ struct LoadedItemsBench {
         guard !onlyRandomOrder else { return }
         try printSelection()
         try printFilmstripDrag()
+        try printNewThumbnails()
         print("\nScrolling a screen at a time, CPU in ms per screen (median, longest):\n")
         print("| Photos | Scrolled to | 1st fifth | | 2nd | | 3rd | | 4th | | 5th | | Items kept | Thumbnails kept |")
         print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
