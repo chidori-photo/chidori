@@ -35,3 +35,10 @@ Feature: What VoiceOver says by itself
         | choose another sort order                   |
         | open the shuffle settings                   |
         | index a folder while another one is indexed |
+
+    @ui
+    Scenario: The same error without my doing anything
+      Given chidori couldn't index a new folder by itself, and I read why
+      When it tries again and that fails in the same way
+      Then VoiceOver doesn't say why again
+      But when I index the folder and that fails too, VoiceOver says why
