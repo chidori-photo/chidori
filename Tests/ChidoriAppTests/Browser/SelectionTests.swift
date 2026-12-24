@@ -448,6 +448,36 @@ func aRangeBeginsAnewInAnotherOrder(order: FolderSortOrder) async throws {
     await waitUntil { model.selectedItem != nil }
     #expect(model.selectedItem?.displayName == "e.jpg")
 }
+
+/// As after ⌘A and hiding the photos of subfolders: nearly all photos leave the view, and
+/// only some of them were loaded.
+@MainActor
+@Test func onlyLoadedPhotosAreForgottenWhenTheSelectionShrinks() async throws {
+    let folder = try await LargeFolder(names: (0..<12).map { String(format: "%02d.jpg", $0) })
+    defer { folder.remove() }
+    let model = folder.model
+    let contents = try #require(model.folderContents)
+    let ids = contents.snapshot.itemIDs
+    let (staying, loaded, unloaded) = (Array(ids[..<3]), Array(ids[..<8]), ids[8...])
+    model.loadItemsIfNeeded(ids: loaded)
+    await waitUntil { folder.items.count == loaded.count }
+    for item in folder.items { model.requestThumbnail(for: item) }
+    await waitUntil { folder.showsDetailsAndThumbnails(of: loaded) }
+    // A photo that isn't loaded never has this. Here it counts the photos that the main
+    // thread doesn't go through.
+    for id in unloaded { model.thumbnailGenerations[id] = 0 }
+
+    model.selectAllItems(activating: nil)
+    model.showFolderContents(FolderContents(
+        folder: contents.folder,
+        snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: staying),
+        items: []))
+    #expect(model.selection.itemIDs == Set(staying))
+    #expect(contents.loadedItems.count == staying.count)
+    #expect(folder.showsDetailsAndThumbnails(of: staying))
+    #expect(Set(model.thumbnailStates.keys) == Set(staying))
+    #expect(model.thumbnailGenerations.count == unloaded.count)
+}
 #endif
 
 /// A view with the keyboard that isn't the photos.
