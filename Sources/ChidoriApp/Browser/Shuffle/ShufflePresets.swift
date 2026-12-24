@@ -78,6 +78,8 @@ enum ShufflePresetNameProblem: Error, Hashable {
     case empty
     /// Has the existing name as it is spelled in the list.
     case taken(by: String)
+    /// Lists say this when no preset has the settings in use.
+    case meansNoPreset
 }
 
 /// All presets, in the order in which lists show them.

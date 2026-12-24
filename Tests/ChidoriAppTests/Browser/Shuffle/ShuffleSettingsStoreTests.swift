@@ -184,6 +184,22 @@ func aSeedThatCannotBeReadIsReplacedForGood(text: String) throws {
     }
 }
 
+/// The name is refused only since the toolbar shows it.
+@Test func aPresetThatIsAlreadyNamedCustomStays() throws {
+    let weighted = try weightedSettings()
+    let settings = String(decoding: try JSONEncoder().encode(weighted), as: UTF8.self)
+    let preset = #"{"id":"6F1B7A3E-0000-4000-8000-000000000001","name":"Custom","settings":\#(settings)}"#
+    try withTemporaryDefaults { defaults in
+        defaults.set([Data(preset.utf8)], forKey: presetsKey)
+        let store = ShuffleSettingsStore(defaults: defaults)
+        var presets = store.loadPresets()
+        try presets.save(.uniform, as: "Trips")
+        store.save(presets)
+        #expect(store.loadPresets().named.map(\.name.rawValue) == ["Custom", "Trips"])
+        #expect(store.loadPresets().named.first?.settings == weighted)
+    }
+}
+
 @Test func applyingSettingsAndSavingPresetsKeepTheSeed() throws {
     try withTemporaryDefaults { defaults in
         let store = ShuffleSettingsStore(defaults: defaults)

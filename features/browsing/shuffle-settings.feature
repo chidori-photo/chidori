@@ -181,6 +181,13 @@ Feature: Shuffle settings and presets
         |         |
         | trips   |
         | uniform |
+        | custom  |
+
+    @ui
+    Scenario: A preset that already has the name Custom
+      Given I saved a preset named "Custom" with an earlier version
+      When I open the list of presets
+      Then it is still there, with the same settings
 
     @ui
     Scenario: Renaming a preset
