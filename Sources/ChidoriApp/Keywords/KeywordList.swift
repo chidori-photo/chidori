@@ -65,6 +65,17 @@ struct KeywordMarks: Equatable {
     }
 }
 
+/// A keyword to delete with all that are inside it, and what that affects.
+struct KeywordDeletion: Equatable {
+    let keywordID: Int64
+    let path: String
+    let size: KeywordDeletionSize
+
+    var title: String { "" }
+    var button: String { "" }
+    var message: String { "" }
+}
+
 /// The Keyword List: all keywords as a tree, and the text that narrows it.
 ///
 /// The rows are worked out only when the keywords, the text or what is open changes. The
@@ -99,6 +110,8 @@ final class KeywordListState {
     var fieldRequest = 0
     @ObservationIgnored let field = KeywordFieldFocus()
 
+    /// The keyword that the user is asked about before it is deleted.
+    var deletion: KeywordDeletion?
     /// The keyword whose name is being edited in its row. It stays until the user presses
     /// Return or Escape, also while something else has the keyboard.
     var renamedID: Int64?

@@ -160,3 +160,48 @@ Feature: Renaming and deleting keywords
     When I undo that
     Then the list shows Rome
     But if another keyword in Italy is called Rome by now, it stays Roma, and I read why
+
+  @ui
+  Scenario: Deleting a keyword in the Keyword List
+    Given Rome in Italy, which a photo has
+    When I choose Delete Keyword in the context menu of Italy
+    Then I am asked first, and read that this affects 2 keywords and 1 photo
+    When I confirm that
+    Then the list, the photo and the recent keywords don't have them anymore
+    But if I cancel, nothing changes
+
+  @ui
+  Scenario: The question names the place of the keyword
+    Given the keywords Food in Italy and Food in France
+    When I want to delete Food in Italy
+    Then the question is about "Italy > Food"
+
+  @ui
+  Scenario: Deleting a keyword without the mouse
+    Given I went to a keyword in the Keyword List with the arrow keys
+    When I press Command-Delete and confirm the question
+    Then the keyword is gone, and the next one is highlighted
+    But while no keyword is highlighted, Command-Delete belongs to the text
+
+  @ui
+  Scenario: Deleting a keyword that something uses
+    Given I filter by Rome, and it is the keyword for Shift-K
+    When I delete Rome or Italy, which it is in
+    Then the filter no longer has it, and I see all photos again
+    And no keyword is chosen for Shift-K, also if Shift-K had created it
+    When I undo that
+    Then Rome is the keyword for Shift-K again, but I don't filter by it
+
+  @ui
+  Scenario: Undoing a deletion in the window
+    Given I deleted Italy with Rome inside it
+    Then the Edit menu has Undo Delete Keyword
+    When I undo that
+    Then the list and the photos have both again
+    But if there is another Italy by now, I read that mine is called "Italy 2"
+
+  @ui
+  Scenario: Deleting fails
+    Given I am asked whether to delete a keyword
+    When the catalog can't be changed, or the keyword is gone already
+    Then I read that, and the keywords stay as they are
