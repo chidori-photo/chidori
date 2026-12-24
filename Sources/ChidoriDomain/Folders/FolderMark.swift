@@ -78,21 +78,64 @@ public struct FolderTreeMarks: Sendable {
 
     /// What is inside each folder that has subfolders, at any depth.
     private var inside: [Int64: Contents] = [:]
+    /// Folders that are `notIndexed` in the catalog, but that the running or queued job
+    /// will find; see `foldersToBeFound`.
+    private var toBeFound: Set<Int64> = []
 
     /// - Parameter folders: The tree, with every folder after the one it is in.
     public init(parentFirst folders: some BidirectionalCollection<Folder>) {
+        toBeFound = Self.foldersToBeFound(in: folders)
         // Backward, everything inside a folder comes before the folder itself,
         // so one pass is enough.
         for folder in folders.reversed() {
             guard let parentID = folder.parentID else {
                 continue
             }
-            inside[parentID, default: []].formUnion(Contents(folder).union(inside[folder.id] ?? []))
+            inside[parentID, default: []].formUnion(contents(of: folder))
         }
     }
 
     private func contents(of folder: Folder) -> Contents {
-        Contents(folder).union(inside[folder.id] ?? [])
+        own(folder).union(inside[folder.id] ?? [])
+    }
+
+    private func own(_ folder: Folder) -> Contents {
+        isToBeFound(folder) ? [.waiting, .unfinished] : Contents(folder)
+    }
+
+    /// Whether an index job will find the folder when it reads the one it is in.
+    /// Expanding that one has found it first.
+    public func isToBeFound(_ folder: Folder) -> Bool {
+        Self.canBeFound(folder) && toBeFound.contains(folder.id)
+    }
+
+    /// A job leaves out folders that the user didn't choose, and what is missing or
+    /// couldn't be read.
+    private static func canBeFound(_ folder: Folder) -> Bool {
+        folder.indexState == .notIndexed && folder.isChosen && !folder.isMissing && folder.failure == nil
+    }
+
+    /// The folders inside waiting ones, at any depth, that don't wait themselves yet.
+    private static func foldersToBeFound(in folders: some BidirectionalCollection<Folder>) -> Set<Int64> {
+        // Usually there are none, and then this one pass is all.
+        let parentIDs = Set(folders.lazy.filter(canBeFound).compactMap(\.parentID))
+        guard !parentIDs.isEmpty else {
+            return []
+        }
+        var waiting: Set<Int64> = []
+        var found: Set<Int64> = []
+        // Every folder comes after the one it is in.
+        for folder in folders {
+            if folder.indexState == .indexing {
+                if parentIDs.contains(folder.id) {
+                    waiting.insert(folder.id)
+                }
+            } else if canBeFound(folder), let parentID = folder.parentID, waiting.contains(parentID) {
+                waiting.insert(folder.id)
+                found.insert(folder.id)
+            }
+        }
+        return found
     }
 
     /// Whether anything in the folder is indexed.

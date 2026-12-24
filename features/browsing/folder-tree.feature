@@ -169,6 +169,17 @@ Feature: Explore folders before they are indexed
     Then the chosen folder is read out as Waiting to be indexed
     And the folder above it as Not indexed
 
+  @domain
+  Scenario: A folder that I find in a waiting one waits too
+    Given indexing is running and hasn't reached a folder yet
+    When I expand that folder and see its subfolders for the first time
+    Then it and its subfolders are read out as Waiting to be indexed
+    But not a subfolder that this job leaves out
+
+  # The tree doesn't know whether a folder has photos. One that was half read when
+  # indexing was paused is Partly indexed until I resume, and then waits with an empty
+  # circle until it is read again.
+
   @ui
   Scenario: The marks follow while indexing runs
     Given I opened some folders in the tree, selected one and scrolled
