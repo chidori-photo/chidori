@@ -50,6 +50,17 @@ public struct AppShellView: View {
                 job: model.currentSnapshot?.coverage?.activeJob?.status
             ))
         }
+        .onChange(of: model.volumeAvailability) { old, new in
+            switch new {
+            // When chidori opens, that isn't news.
+            case .available where old == .unavailable:
+                announce(LibrarySummaryText.volumeText(.available))
+            case .unavailable:
+                announce(LibrarySummaryText.volumeText(.unavailable))
+            case .available, nil:
+                break
+            }
+        }
         .onChange(of: failedFolderCount) { old, new in
             if new > old {
                 announce(LibrarySummaryText.failedFoldersText(count: new))

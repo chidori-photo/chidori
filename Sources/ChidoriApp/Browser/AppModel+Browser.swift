@@ -26,6 +26,21 @@ extension AppModel {
         )
     }
 
+    /// Looks whether the volume is there again. The window announces a change
+    /// (`AppShellView`), so this only says that there is none.
+    func checkVolume() async {
+        let before = volumeAvailability
+        await refreshLibrary()
+        if let before, volumeAvailability == before {
+            say(LibrarySummaryText.volumeText(before))
+        }
+    }
+
+    /// Nil until the library was read.
+    var volumeAvailability: VolumeAvailability? {
+        currentSnapshot?.volumeStatus?.availability
+    }
+
     /// - Parameter folderID: The folder that couldn't be opened or loaded.
     func setBrowserError(_ error: BrowserError, folderID: Int64?) {
         failedFolderID = folderID
