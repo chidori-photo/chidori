@@ -33,6 +33,12 @@ Feature: Browse photos in a small window
     But chidori doesn't move it again after I put it elsewhere
 
   @ui
+  Scenario: Opening a window that I left partly outside of the screen
+    Given chidori closed with a window that is wider than the smallest one and ends outside of the screen
+    When I open chidori
+    Then the window is where I left it
+
+  @ui
   Scenario: The filmstrip makes room for the photos in a short window
     Given a photo is selected
     When a message or a short window leaves no room for a row of photos and the lowest filmstrip

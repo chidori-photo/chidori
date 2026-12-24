@@ -1,4 +1,5 @@
-// Scenario: "Opening a window that was narrower" in features/browsing/smallest-window.feature.
+// Scenarios: "Opening a window that was narrower" and "Opening a window that I left partly
+// outside of the screen" in features/browsing/smallest-window.feature.
 #if DEBUG
 import AppKit
 import SwiftUI
@@ -48,6 +49,20 @@ extension WindowTests {
         app.window.orderFrontRegardless()
         await app.settle()
         #expect(app.window.frame.origin == edge)
+    }
+
+    /// macOS didn't have to make it wider, so it is there because I put it there.
+    @Test(arguments: [false, true])
+    func aWiderWindowOpensWhereILeftIt(isPastTheLeftEdge: Bool) async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 961, height: 500))
+        defer { app.close() }
+        let screen = try #require(NSScreen.main).visibleFrame
+        let place = NSPoint(x: isPastTheLeftEdge ? screen.minX - 400 : screen.maxX - 500, y: screen.minY)
+        app.window.setFrameOrigin(place)
+        app.window.orderFrontRegardless()
+        await app.settle()
+        #expect(app.window.frame.width == 961)
+        #expect(app.window.frame.origin == place)
     }
 }
 #endif
