@@ -110,10 +110,7 @@ struct FolderContentsView: View {
         } else if contents.snapshot.isEmpty, !contents.filter.isEmpty, !contents.allItems.isEmpty {
             NothingFoundView(model: model)
         } else if contents.snapshot.isEmpty {
-            Text(Self.emptyText(contents))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .padding(16)
+            EmptyFolderText(contents: contents)
         } else if model.loupe != nil {
             // Between the toolbars, so that nothing covers the photo.
             LoupeView(model: model, contents: contents)
@@ -122,15 +119,6 @@ struct FolderContentsView: View {
                 // Photos scroll under the window's toolbar and the grid's own.
                 .ignoresSafeArea(edges: .vertical)
         }
-    }
-
-    private static func emptyText(_ contents: OpenFolderContents) -> String {
-        guard contents.folder.indexState == .indexed else {
-            return "No items indexed yet."
-        }
-        return contents.snapshot.population.includesSubfolders
-            ? "No supported media items in this folder or its indexed subfolders."
-            : "No supported media items in this folder."
     }
 
     private func grid(_ contents: OpenFolderContents) -> some View {
@@ -165,6 +153,27 @@ struct FolderContentsView: View {
             scrollRestore: model.filmstripScrollRestore
         )
         .frame(height: ThumbnailGridMetrics.filmstripHeight(scrollerStyle: scrollerStyle))
+    }
+}
+
+/// Stands in place of the photos if there are none.
+struct EmptyFolderText: View {
+    let contents: OpenFolderContents
+
+    var body: some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .padding(16)
+    }
+
+    private var text: String {
+        guard contents.folder.indexState == .indexed else {
+            return "No items indexed yet."
+        }
+        return contents.snapshot.population.includesSubfolders
+            ? "No supported media items in this folder or its indexed subfolders."
+            : "No supported media items in this folder."
     }
 }
 
