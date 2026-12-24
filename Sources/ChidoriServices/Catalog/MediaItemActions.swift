@@ -54,9 +54,8 @@ public struct ResolveMediaItemAction: Sendable {
         MountPathLookup(waitWithoutPath: .seconds(60), after: after)
     }
 
-    /// - Throws: `MediaItemActionError`. It is `volumeUnavailable` if the volume isn't
-    ///   found in time. A file lookup that takes too long is `actionFailed` and not
-    ///   `fileNotFound`, because a stall doesn't tell whether the file is there.
+    /// - Throws: `MediaItemActionError`. It is `timedOut` if the NAS doesn't answer,
+    ///   because then nobody knows whether the volume or the file is there.
     public func execute(
         itemID: Int64,
         action: MediaItemBrowserAction
@@ -98,7 +97,13 @@ public struct ResolveMediaItemAction: Sendable {
         } catch {
             throw MediaItemActionError.actionFailed
         }
-        guard let mountPath = await lookup.mountPath(for: volume, using: mountResolver) else {
+        let foundPath: String?
+        do {
+            foundPath = try await lookup.findMountPath(for: volume, using: mountResolver)
+        } catch {
+            throw MediaItemActionError.timedOut
+        }
+        guard let mountPath = foundPath else {
             throw MediaItemActionError.volumeUnavailable
         }
         let absolutePath = VolumeMountPath.absolutePath(
@@ -110,6 +115,10 @@ public struct ResolveMediaItemAction: Sendable {
             present = try await reader.read { [fileProbe] in
                 try fileProbe.isPresent(atPath: absolutePath)
             }
+        } catch NASReadError.timedOut, FileSystemError.unavailable {
+            // During a stall, macOS often ends the call before the time limit. That
+            // is `unavailable`.
+            throw MediaItemActionError.timedOut
         } catch {
             throw MediaItemActionError.actionFailed
         }

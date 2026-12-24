@@ -5,8 +5,8 @@ import ChidoriServices
 ///
 /// Uses `attributesOfItem` rather than `fileExists` so symlinks and
 /// directories are not reported as present media. Only not-found errors map
-/// to false; permission and I/O failures are rethrown so the resolver can
-/// report an action failure rather than claiming the file is missing.
+/// to false. All others are thrown as `FileSystemError`, so that the resolver
+/// doesn't claim that the file is missing.
 public struct LocalMediaItemFileProbe: MediaItemFileProbing, Sendable {
     public init() {}
 
@@ -14,21 +14,12 @@ public struct LocalMediaItemFileProbe: MediaItemFileProbing, Sendable {
         do {
             let attributes = try FileManager.default.attributesOfItem(atPath: path)
             return attributes[.type] as? FileAttributeType == .typeRegular
-        } catch let error as NSError {
-            if error.domain == NSCocoaErrorDomain,
-               error.code == NSFileReadNoSuchFileError {
-                return false
+        } catch {
+            let error = LocalFileSystem.mapError(error)
+            guard error == .notFound else {
+                throw error
             }
-            if error.domain == NSPOSIXErrorDomain, error.code == Int(ENOENT) {
-                return false
-            }
-            if error.domain == NSCocoaErrorDomain,
-               let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError,
-               underlying.domain == NSPOSIXErrorDomain,
-               underlying.code == Int(ENOENT) {
-                return false
-            }
-            throw error
+            return false
         }
     }
 }

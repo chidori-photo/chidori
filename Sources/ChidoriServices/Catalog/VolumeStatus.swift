@@ -88,7 +88,7 @@ actor MountPathLookup {
     private(set) var isLookingUp = false
     private var lastWaiterID = 0
     // Suspended callers. Each is resumed once: whoever removes it resumes it.
-    private var waiters: [Int: CheckedContinuation<String?, Never>] = [:]
+    private var waiters: [Int: CheckedContinuation<String?, any Error>] = [:]
 
     /// Runs a closure once a wait is over; tests decide when that is.
     typealias Timer = @Sendable (DispatchTimeInterval, @escaping @Sendable () -> Void) -> Void
@@ -104,7 +104,17 @@ actor MountPathLookup {
         self.after = after
     }
 
+    /// The mount path, or nil if the volume isn't mounted or a slow lookup doesn't
+    /// tell in time and no path is known.
     func mountPath(for volume: Volume, using resolver: any VolumeMountResolver) async -> String? {
+        try? await findMountPath(for: volume, using: resolver)
+    }
+
+    /// Like `mountPath`, but nil only means that the volume isn't mounted. Throws
+    /// `NASReadError.timedOut` if a slow lookup doesn't tell in time and no path is known.
+    func findMountPath(
+        for volume: Volume, using resolver: any VolumeMountResolver
+    ) async throws -> String? {
         if !isLookingUp {
             isLookingUp = true
             // A task of its own, so that no caller can cancel the lookup.
@@ -117,7 +127,7 @@ actor MountPathLookup {
         }
         lastWaiterID += 1
         let id = lastWaiterID
-        return await withCheckedContinuation { continuation in
+        return try await withCheckedThrowingContinuation { continuation in
             waiters[id] = continuation
             after(lastPath == nil ? waitWithoutPath : Self.shortWait) {
                 Task { await self.stopWaiting(id) }
@@ -135,7 +145,12 @@ actor MountPathLookup {
     }
 
     private func stopWaiting(_ id: Int) {
-        waiters.removeValue(forKey: id)?.resume(returning: lastPath)
+        let waiter = waiters.removeValue(forKey: id)
+        if let lastPath {
+            waiter?.resume(returning: lastPath)
+        } else {
+            waiter?.resume(throwing: NASReadError.timedOut)
+        }
     }
 }
 
