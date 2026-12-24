@@ -178,5 +178,25 @@ extension WindowTests {
         await check.value
         #expect(await volume.said() == [])
     }
+
+    /// A new folder label starts the read over, but it still belongs to the check.
+    @Test func voiceOverAnswersACheckThatHadToStartOver() async throws {
+        let volume = try await WatchedVolume()
+        defer { volume.close() }
+        let model = volume.model
+        volume.set(.unavailable)
+        await model.refreshLibrary()
+        _ = await volume.said()
+
+        let gate = ReadGate()
+        volume.folders.afterNextFolderListRead { gate.pass() }
+        let check = Task { await model.checkVolume() }
+        await waitUntil { gate.didEnter }
+        await model.setFolderLabel(.red, for: try #require(model.selectedFolderID))
+        _ = await volume.said()
+        gate.release()
+        await check.value
+        #expect(await volume.said() == [gone])
+    }
 }
 #endif
