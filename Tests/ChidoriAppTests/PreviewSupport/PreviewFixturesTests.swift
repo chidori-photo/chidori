@@ -75,7 +75,7 @@ import ChidoriServices
         nodes.flatMap { [$0.mark?.text].compactMap { $0 } + texts($0.children) }
     }
     let model = PreviewFixtures.makeFolderMarksModel()
-    #expect(Set(texts(model.folderNodes) + model.movingMarks.values.map(\.text)) == [
+    #expect(Set(texts(model.folderNodes) + model.indexingMarks.values.map(\.text)) == [
         "Not indexed", "Partly indexed", "Indexing", "Indexed",
         "Waiting to be indexed", "Partly indexed, the rest is waiting", "Indexed, waiting to be indexed again",
         "Missing", "Couldn't be read", "May have changed",

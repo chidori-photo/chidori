@@ -19,6 +19,13 @@ struct FilterMenuItems: View {
         }
         .keyboardShortcut("f", modifiers: .command)
         .disabled(model.openContents == nil)
+        // Each choice does what a click in the bar does. The bar stays hidden if it is,
+        // because the row in its place names the filter.
+        Menu("Filter by Color Label") {
+            let chosen = model.filtering.chosen.labels
+            ColorLabelMenuItems(isChecked: chosen.contains, onSelect: model.toggleFilterLabel)
+        }
+        .disabled(model.openContents == nil)
         Button(FilterText.clear) {
             model.clearFilter()
         }
