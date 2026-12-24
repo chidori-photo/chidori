@@ -9,8 +9,18 @@ final class PretendWindow: NSWindow {
         didSet { isInFront ? becomeKey() : resignKey() }
     }
 
+    /// Whether a sheet over it is the one in front.
+    var isBehindSheet = false
+
     override var isKeyWindow: Bool { isInFront || super.isKeyWindow }
-    override var isMainWindow: Bool { isInFront || super.isMainWindow }
+    override var isMainWindow: Bool { isInFront || isBehindSheet || super.isMainWindow }
+
+    /// AppKit can keep a closed window for a while. The next test must not find it in front.
+    override func close() {
+        if isInFront { isInFront = false }
+        isBehindSheet = false
+        super.close()
+    }
 
     // MARK: - Pictures
 

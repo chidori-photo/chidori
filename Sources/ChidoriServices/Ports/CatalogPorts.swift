@@ -486,8 +486,6 @@ public protocol CatalogWriter: Sendable {
     /// that was read, and needs the fingerprint to be found again. A provisional item
     /// stays provisional, because it wasn't compared with the others.
     func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool
-    /// Stores the seed of a folder that was reshuffled.
-    func setShuffleSeed(_ seed: ShuffleSeed, ofFolder folderID: Int64) throws
 }
 
 public extension CatalogWriter {

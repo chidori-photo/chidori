@@ -28,13 +28,14 @@ private func makeSortStore() throws -> (FolderSortPreferenceStore, UserDefaults,
     #expect(store.load() == .filename)
 }
 
-/// The uniform random order of folder 1 with the seed it has now.
-private func shuffledOrder(_ environment: AppEnvironment) throws -> [Int64] {
-    let read = try environment.shuffle.catalog.shuffleInput(
+/// The uniform random order of folder 1 with the seed the app has now.
+private func shuffledOrder(_ environment: AppEnvironment) async throws -> [Int64] {
+    let catalog = try #require(environment.catalogStore as? any ShuffleCatalog)
+    let read = try catalog.shuffleInput(
         of: Population(folderID: 1), for: .uniform, checkCancellation: {})
     return try OrderingSession(
         of: Population(folderID: 1), read: read, configuration: .uniform,
-        seed: environment.shuffle.seed(ofFolder: 1)).snapshot.itemIDs
+        seed: await environment.shuffle.sessions.seed).snapshot.itemIDs
 }
 
 @MainActor
@@ -91,7 +92,7 @@ private func indexedSortLibrary(
     #expect(model.sortError == nil)
     #expect(model.folderSortOrder == .random)
     #expect(store.load() == .random)
-    let expectedRandom = try shuffledOrder(environment)
+    let expectedRandom = try await shuffledOrder(environment)
     #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
     #expect(model.folderContents?.items.map(\.id) == expectedRandom)
     #expect(model.selectedItemID == selectedID)
@@ -231,7 +232,7 @@ private func withGatedFolderPage(
     }
     await waitUntil { gated.didEnter }
     await model.setFolderSortOrder(.random)
-    let expectedRandom = try shuffledOrder(environment)
+    let expectedRandom = try await shuffledOrder(environment)
     #expect(model.folderSortOrder == .random)
     #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
 
@@ -268,7 +269,7 @@ private func withGatedFolderPage(
     }
     await waitUntil { gated.didEnter }
     await model.reshuffleCurrentFolder()
-    let expectedRandom = try shuffledOrder(environment)
+    let expectedRandom = try await shuffledOrder(environment)
     #expect(model.folderSortOrder == .random)
     #expect(model.folderContents?.snapshot.itemIDs == expectedRandom)
 
@@ -293,7 +294,7 @@ private func withGatedFolderPage(
         await model.applyShuffleSettings(
             ShuffleSettingsChange(settings: .uniform, seed: .given(ShuffleSeed(rawValue: seed))))
     }
-    let expected = try shuffledOrder(environment)
+    let expected = try await shuffledOrder(environment)
     #expect(model.folderContents?.snapshot.itemIDs == expected)
     // The item loaded before the change stays loaded, in its new position.
     let loaded = Set(expected.prefix(1) + itemIDs.prefix(1))

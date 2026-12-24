@@ -98,7 +98,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 - Move folders and photos; rename files and folders.
 - Undo through the journal; same-volume only; collisions, case-only renames, Unicode normalization.
 - Crash recovery on launch.
-- Moves pause index jobs and rescans, go only into indexed folders, and update the catalog in the same step, so folders keep their IDs, labels and shuffle seeds.
+- Moves pause index jobs and rescans, go only into indexed folders, and update the catalog in the same step, so folders keep their IDs and labels.
 - Reconnect the library after the NAS or its share got a new name ([decision 0013](decisions/0013-volume-identity-on-smb.md)).
 - Missing-file handling: list, relink, remove from catalog.
 - Stateful property tests with crash injection on a fake filesystem; integration tests on a real SMB share.
@@ -146,7 +146,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 - Unsandboxed app; no security-scoped bookmarks.
 - Versions, local releases, and a separate catalog for development builds: [decision 0018](decisions/0018-versions-and-releases.md). The MVP is version 0.1.0.
 - Liquid Glass for the toolbar, the sidebar and floating controls, with matte content below, requested by the maintainer: [decision 0020](decisions/0020-liquid-glass.md).
-- Shuffle strategies that balance folders, dates, labels or kinds, requested by the maintainer ahead of the milestone order: [decision 0019](decisions/0019-shuffle-strategies.md), [plan](plans/shuffle.md). Its section 8, subfolders only in random order, is replaced by [decision 0022](decisions/0022-photos-in-subfolders.md).
+- Shuffle strategies that balance folders, dates, labels or kinds, requested by the maintainer ahead of the milestone order: [decision 0019](decisions/0019-shuffle-strategies.md), [plan](plans/shuffle.md). Its section 8, subfolders only in random order, is replaced by [decision 0022](decisions/0022-photos-in-subfolders.md). Since 2026-12-24 there is one shuffle seed for the whole app, so a reshuffle changes every folder.
 - Photos of all subfolders in every sort order, with one switch for the whole app, requested by the maintainer: [decision 0022](decisions/0022-photos-in-subfolders.md).
 - Photo files are never modified; no XMP; no user metadata imported from files (technical EXIF only: capture date, dimensions, orientation).
 - On-demand thumbnails with a user-set cache cap.

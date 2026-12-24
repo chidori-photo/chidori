@@ -30,14 +30,19 @@ public struct OrderingSession: Sendable {
         if case let .shuffled(configuration, _) = order { configuration } else { nil }
     }
 
-    /// The seed of the shuffle, or nil if the population is sorted.
+    /// The seed of the shuffle, or nil if the population is sorted. It is the app's, not
+    /// the one that the folder is shuffled with.
     public var seed: ShuffleSeed? {
         if case let .shuffled(_, seed) = order { seed } else { nil }
     }
 
-    /// Shuffles a population. The same items, configuration and seed always give
+    /// The seed that the items are shuffled with, also those that arrive later.
+    private var folderSeed: ShuffleSeed? { seed?.derived(forFolder: population.folderID) }
+
+    /// Shuffles a population. The same folder, items, configuration and seed always give
     /// the same order.
     ///
+    /// - Parameter seed: The app's. The order follows from it and the folder's ID.
     /// - Throws: `ShuffleError`, or what `checkCancellation` throws.
     public init(
         of population: Population,
@@ -47,7 +52,8 @@ public struct OrderingSession: Sendable {
         checkCancellation: @escaping () throws -> Void = {}
     ) throws {
         let itemIDs = try Shuffle.order(
-            of: read.input, by: configuration, seed: seed, checkCancellation: checkCancellation)
+            of: read.input, by: configuration, seed: seed.derived(forFolder: population.folderID),
+            checkCancellation: checkCancellation)
         try checkCancellation()
         order = .shuffled(configuration, seed: seed)
         // `ShuffleInput` refuses repeated IDs, and a shuffle has each exactly once.
@@ -80,9 +86,9 @@ public struct OrderingSession: Sendable {
         checkCancellation: @escaping () throws -> Void = {}
     ) throws -> Bool {
         if !newer.itemIDs.isEmpty {
-            guard case let .shuffled(_, seed) = order else { return false }
+            guard let folderSeed else { return false }
             let arrivals = try Shuffle.arrivals(
-                newer.itemIDs, seed: seed, checkCancellation: checkCancellation)
+                newer.itemIDs, seed: folderSeed, checkCancellation: checkCancellation)
             snapshot = try snapshot.appending(arrivals)
             needsBalancing = true
         }
@@ -104,7 +110,7 @@ public struct OrderingSession: Sendable {
         afterIndexing: Bool,
         checkCancellation: @escaping () throws -> Void = {}
     ) throws -> Bool {
-        guard case let .shuffled(_, seed) = order else {
+        guard let folderSeed else {
             lastItemID = max(lastItemID, all.lastItemID)
             // Equal arrays have the same items in the same places, so no `Set` of
             // millions of IDs is needed.
@@ -128,7 +134,7 @@ public struct OrderingSession: Sendable {
         lastItemID = max(lastItemID, all.lastItemID)
         guard !gone.isEmpty || !notShown.isEmpty else { return false }
         let itemIDs = try Shuffle.updatedOrder(
-            snapshot.itemIDs, removing: gone, adding: Array(notShown), seed: seed,
+            snapshot.itemIDs, removing: gone, adding: Array(notShown), seed: folderSeed,
             checkCancellation: checkCancellation)
         // `updatedOrder` has every ID once if the order before did.
         snapshot = MediaIDSnapshot(population: population, checkedItemIDs: itemIDs)

@@ -201,6 +201,7 @@ private final class LibraryFileManager: FileManager, @unchecked Sendable {
         try AppEnvironment.openDefault(
             build: build,
             thumbnailCacheSettingsStore: .ephemeral(),
+            shuffleSettingsStore: .ephemeral(),
             fileManager: LibraryFileManager(library: library)
         )
     }
@@ -209,7 +210,8 @@ private final class LibraryFileManager: FileManager, @unchecked Sendable {
     #expect(try open(.development).catalogBackups == nil)
     try #require(AppBuild.current == .development)
     #expect(try AppEnvironment.openDefault(
-        thumbnailCacheSettingsStore: .ephemeral(), fileManager: LibraryFileManager(library: library)
+        thumbnailCacheSettingsStore: .ephemeral(), shuffleSettingsStore: .ephemeral(),
+        fileManager: LibraryFileManager(library: library)
     ).catalogBackups == nil)
 }
 

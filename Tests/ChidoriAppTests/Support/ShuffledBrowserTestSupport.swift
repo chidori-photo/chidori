@@ -8,7 +8,7 @@ import ChidoriServices
 /// them fail. A held read has already read the catalog, so later changes aren't in
 /// its result. Canceling the request ends it, as in the real one.
 final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
-    private let base: any ShuffleCatalog
+    let base: any ShuffleCatalog
     private let lock = NSLock()
     private var holdsOrders = false
     private var holdsRefreshes = false
@@ -102,10 +102,6 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
     ) async throws -> PopulationItemIDs {
         try await base.sortedItemIDs(of: population, by: order)
     }
-
-    func shuffleSeed(ofFolder folderID: Int64) throws -> ShuffleSeed? {
-        try base.shuffleSeed(ofFolder: folderID)
-    }
 }
 
 /// Reads photos in folders named Late only after the gate opens, which keeps an
@@ -134,7 +130,9 @@ final class ShuffledBrowser {
     let lateGate = AppTestGate()
     let mount = MutableMountResolver("/Volumes/Test")
     let sortStore: FolderSortPreferenceStore
+    /// Its first seed is 500.
     let settingsStore: ShuffleSettingsStore
+    private let seeds = SeedCounter()
     let stateStore = BrowserStateStore.ephemeral()
     private(set) var environment: AppEnvironment
     private(set) var catalog: GatedShuffleCatalog
@@ -166,8 +164,8 @@ final class ShuffledBrowser {
             "\(library)/Other": Self.photos("o", 6),
         ])
         sortStore = .ephemeral(initial: order)
-        settingsStore = .ephemeral(settings: settings)
-        let opened = try Self.open(directory, fileSystem, lateGate, mount)
+        settingsStore = .ephemeral(settings: settings, seed: ShuffleSeed(rawValue: 500))
+        let opened = try Self.open(directory, fileSystem, lateGate, mount, settingsStore, seeds)
         try addLibraryRoot(to: opened.environment)
         _ = try opened.environment.chooseIndexScope.execute(.everything)
         _ = try await opened.environment.indexer.runNextJob()
@@ -203,7 +201,7 @@ final class ShuffledBrowser {
 
     private static func open(
         _ directory: URL, _ fileSystem: FakeFileSystem, _ gate: AppTestGate,
-        _ mount: MutableMountResolver
+        _ mount: MutableMountResolver, _ settingsStore: ShuffleSettingsStore, _ seeds: SeedCounter
     ) throws -> Opened {
         var environment = try makeTestEnvironment(
             databaseURL: directory.appendingPathComponent("Chidori/catalog.sqlite"),
@@ -211,8 +209,7 @@ final class ShuffledBrowser {
         let database = try #require(
             environment.catalogStore as? any CatalogStore & CatalogWriter & ShuffleCatalog & KeywordCatalog)
         let catalog = GatedShuffleCatalog(base: database)
-        let seeds = SeedCounter()
-        environment.shuffle = ShuffleServices(catalog: catalog, writer: database) { seeds.next() }
+        environment.shuffle = ShuffleServices(catalog: catalog, settings: settingsStore) { seeds.next() }
         let store = BrowserReadProbe(base: database)
         environment.catalogStore = store
         let pages = BrowserReadProbe(base: database)
@@ -242,7 +239,7 @@ final class ShuffledBrowser {
     func quit(progressDelay: Duration = .seconds(3_600)) throws {
         model.flushBrowserStateSave()
         (environment, catalog, store, pages, items) = try Self.open(
-            directory, fileSystem, lateGate, mount)
+            directory, fileSystem, lateGate, mount, settingsStore, seeds)
         model = Self.makeModel(environment, sortStore, settingsStore, stateStore, progressDelay)
     }
 
@@ -263,15 +260,18 @@ final class ShuffledBrowser {
         try #require(try environment.catalogStore.mediaItems(ids: [id]).first)
     }
 
-    /// The order that the catalog as it is now gives for a folder's own seed.
+    /// The seed that the next launch would find, or 0 if none is saved.
+    var savedSeed: ShuffleSeed { settingsStore.seed { ShuffleSeed(rawValue: 0) } }
+
+    /// The order that the catalog as it is now gives for a folder with the saved seed.
     func freshOrder(of folder: Folder, _ settings: ShuffleSettings) throws -> [Int64] {
         let population = Population(
             folderID: folder.id, includesSubfolders: settings.includesSubfolders)
-        let read = try environment.shuffle.catalog.shuffleInput(
+        let read = try catalog.base.shuffleInput(
             of: population, for: settings.configuration, checkCancellation: {})
         return try OrderingSession(
             of: population, read: read, configuration: settings.configuration,
-            seed: environment.shuffle.seed(ofFolder: folder.id)).snapshot.itemIDs
+            seed: savedSeed).snapshot.itemIDs
     }
 
     // MARK: Changes
