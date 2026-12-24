@@ -66,6 +66,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | `FolderLocationResolver` | Maps a selected folder path to a volume identity and volume-relative path | `SystemFolderLocationResolver` |
 | `CatalogStore` | Named catalog reads and writes; no SQL leaks to the core | GRDB + SQLite (WAL) |
 | `KeywordCatalog` | Reads all keywords as a tree, and how many of the selected photos have each. `CatalogWriter` changes them | GRDB + SQLite (WAL) |
+| `FilterCatalog` | Finds the items of a population that match a filter | GRDB + SQLite (WAL) |
 | `ShuffleCatalog` | Reads a whole population as numbers for a shuffle, and the seeds of folders | GRDB + SQLite (WAL) |
 | `ImageDecoder` | Technical image metadata and video metadata via ImageIO/ffprobe | ImageIO; ffprobe |
 | `ThumbnailGenerator` | Thumbnail JPEG bytes for stills and videos at the versioned spec | `ChidoriImageDecoder` with ImageIO stills and ffmpeg video poster frames |
@@ -83,7 +84,7 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 
 | Adapter | Implements |
 |---|---|
-| GRDB + SQLite (WAL) | `CatalogStore`, `KeywordCatalog`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
+| GRDB + SQLite (WAL) | `CatalogStore`, `KeywordCatalog`, `FilterCatalog`, `ShuffleCatalog`, `CatalogCopier` / the persistence side of `CatalogWriter` |
 | `FileManager` and `rename()` | `FileSystem` |
 | `SystemFolderLocationResolver` | `FolderLocationResolver` using mounted-volume identities |
 | ImageIO | `ImageDecoder` and `ThumbnailGenerator` for stills |
@@ -175,7 +176,7 @@ The bounded contexts and aggregates that own the domain invariants. Components f
 | Folder tree | `Folder`, `RelativePath`, `IndexState` | M1 |
 | Library | `MediaItem`, `MediaIDSnapshot`, `MediaSelection`, `MediaKind`, `TechnicalMetadata`, `ContentFingerprint`, `ThumbnailSpec`, `ThumbnailKey`, `ThumbnailCacheEntry`, `ThumbnailCacheBudget` | M1/M2 |
 | Labeling | `Label`, `Rating`, `Keyword`, `KeywordTree`, labels of items and folders, keyword links of items | M3, Keywords, Ratings |
-| Browsing order | `FolderSortOrder`, `StoredSortOrder`, `Population`, `ShuffleConfiguration`, `ShuffleSeed`, `OrderingSession` | M1/M3 |
+| Browsing order | `FolderSortOrder`, `StoredSortOrder`, `Population`, `MediaFilter`, `ShuffleConfiguration`, `ShuffleSeed`, `OrderingSession` | M1/M3 |
 | File operations | `OperationPlan`, `PlannedMove`, `JournalEntry`, journal state machine | v0.3 |
 | Collections | `Collection`, `SmartCollection`, `RuleTree` | v0.2 |
 | Editing | `Edit`, `EditVersion` | v0.4 |
@@ -276,6 +277,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Large photo | A photo decoded for Loupe view, either as large as fits into the view or with every pixel, for 100%. Kept only in memory. A video has none, so its thumbnail is shown. |
 | Edit | (v0.4) Non-destructive crop, rotate or flip stored in the catalog; originals never change. |
 | Population | The items a view can show: those the catalog has in a folder, or in the folder and everything below it. |
+| Filter | Keywords and color labels that hide all other photos of the open view, without changing their order. A photo needs all the keywords, its implied ones included, and any one of the labels, or none if "no label" is among them (decision [0021](decisions/0021-keywords-in-the-catalog.md#9-filtering-the-open-view)). |
 | Shuffle strategy | How a population is put in random order: uniform, stratified, weighted, distributed or hierarchical (decision [0019](decisions/0019-shuffle-strategies.md)). |
 | Grouping criterion | What a shuffle balances, such as folder, capture year, color label or kind. |
 | Stratum | The items of a population that share one value of the grouping criterion. Called a group in the app. |

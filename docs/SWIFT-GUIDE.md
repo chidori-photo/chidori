@@ -321,6 +321,7 @@ let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictiona
 - **`task.cancel()`** only sets a mark. The work has to look at it with `Task.checkCancellation()`, which throws `CancellationError`. The reads and the shuffle do so every few thousand photos.
 - **`await task.result`** waits for a task and returns its value or its error, without throwing. A new request waits like this for the canceled one to stop. Never write a loop that awaits a finished task until some state changes: that `await` returns at once, so the actor might never get to the change. Here each request updates the state before its task ends.
 - **`withTaskCancellationHandler`** passes a cancellation on. A task made with `Task { ... }` is independent, so canceling the caller doesn't cancel it by itself.
+- **GRDB's `read` has two forms.** `try await read` interrupts SQLite when the task is canceled, even in the middle of a long search without results. `CatalogDatabase+Filter.swift` uses it. In a function that isn't `async`, `read` keeps going until the code inside it checks.
 - **After every `await`, look again:** another call may have changed the actor's state. `Task.checkCancellation()` right after the work is enough here, because whoever replaces or closes a request also cancels its task.
 
 ## Random order: showing results that come late
@@ -458,7 +459,7 @@ Media item actions are split between off-main resolution and main-actor AppKit c
 | `Benchmarks/LoadedItemsBench/LoadedItemsBench.swift` | Main-thread time of the real folder view in a window off the screen, using `@testable import` in a release build (`just bench-loaded-items`) |
 | `Sources/ChidoriApp/Browser/AppModel+RandomOrder.swift` | Showing results that arrive late, or after the user chose something else |
 | `Sources/ChidoriServices/Shuffle/OrderingSessions.swift` | An actor in which the newest of several overlapping requests wins |
-| `Benchmarks/KeywordBench/` | Adding, removing and counting keywords for 10,000 photos of a made-up catalog (`just bench-keywords`) |
+| `Benchmarks/KeywordBench/` | Adding, removing and counting keywords for 10,000 photos of a made-up catalog, and filtering up to 1,000,000 (`just bench-keywords`) |
 | `Benchmarks/ShuffleSessionBench/` | A shuffle from the catalog to the finished order, with up to 3,500,000 made-up photos (`just bench-shuffle-sessions`) |
 
 ## Swift glossary

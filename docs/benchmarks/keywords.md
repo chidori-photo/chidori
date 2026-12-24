@@ -17,6 +17,22 @@ Measured on 2026-12-23 for [decision 0021](../decisions/0021-keywords-in-the-cat
 | Suggest keywords for one letter | 0.2 ms |
 | Read a folder of 10,000 photos, with whether each has keywords | 83 ms |
 
+## Filtering
+
+From the question to the matching photos in their random order ([decision 0021](../decisions/0021-keywords-in-the-catalog.md#9-filtering-the-open-view)), with `FilterMediaItems` in the same catalog. The first keyword has 1,000 others nested in it, half of all. Every third photo has 5 keywords, and every 21st a label. Medians; the longest run took at most 0.8 ms more, or 1.3 ms with the whole library.
+
+| Filter | Folder of 10,000 | With subfolders, 99,100 | Whole library, 1,000,000 |
+|---|---:|---:|---:|
+| A keyword with 1,000 nested ones | 7 ms | 35 ms | 368 ms |
+| Two keywords | 7 ms | 42 ms | 431 ms |
+| Two keywords, and red or no label | 7 ms | 40 ms | 418 ms |
+| No label | 1 ms | 13 ms | 154 ms |
+| A keyword that was deleted | 5 ms | 29 ms | 300 ms |
+
+The time grows with the photos in view, not with those found. `filteringOnlyReadsThePhotosOfTheViewAndTheirOwnKeywords` checks the plan.
+
+## Rescans
+
 **Each scheduled rescan looks for photos with a label or keywords but no fingerprint** ([decision 0017](../decisions/0017-folder-states-and-missing-files.md#fingerprints-for-labeled-and-keyworded-photos)). This was measured in a second catalog with 3,500,000 photos in 3,900 folders, where only one in 34 has a fingerprint, as in a library that was indexed lately. A call that waits for the indexer, such as opening a folder, can wait as long as one step takes.
 
 | Whole library | Folders per step | Median | Longest step |
