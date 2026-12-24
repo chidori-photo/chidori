@@ -66,7 +66,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 ### NAS outages
 Until then, reopening chidori or Check for Changes helps in most cases.
 - The NAS going away and coming back is noticed, and nothing stays outdated or empty because of it ([#116](https://github.com/chidori-photo/chidori/issues/116), [#113](https://github.com/chidori-photo/chidori/issues/113), [#142](https://github.com/chidori-photo/chidori/issues/142)).
-- Neither a stalled NAS nor a damaged thumbnail cache stops the app ([#359](https://github.com/chidori-photo/chidori/issues/359), [#139](https://github.com/chidori-photo/chidori/issues/139)).
+- Neither a stalled NAS nor a damaged thumbnail cache stops the app ([#395](https://github.com/chidori-photo/chidori/issues/395), [#139](https://github.com/chidori-photo/chidori/issues/139)).
 - **Exit:** a real outage and a stall cause no hang and no false "missing".
 
 ### Fast in big folders
@@ -89,6 +89,7 @@ Until then, reopening chidori or Check for Changes helps in most cases.
 - Move and merge keywords.
 - Photo counts in the folder tree and keyword list (counted when needed; cached only if that is too slow).
 - **Exit:** any photo can be found within 2 seconds on the 3.5M synthetic catalog by label, keyword, rating, capture date or text.
+- **Release:** the maintainer authorized the agent on 2026-12-24 to run `just release 0.2.0` without asking again, once it is confident that 0.2.0 is ready. Ready is judged against this section. The release comes from a clean, up-to-date `main` whose checks pass, without unfinished or unreviewed branches. Its report says what 0.2.0 includes, what was still open and why it was ready. This covers 0.2.0 only: every other release, any 0.1.x before it included, needs approval each time.
 
 ## v0.3: File operations
 **Goal:** reorganize the NAS from inside chidori, safely.

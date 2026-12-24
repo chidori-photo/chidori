@@ -210,7 +210,7 @@ extension WindowTests {
         let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
         defer { app.close() }
         model.goToKeywordField()
-        await waitUntil { model.shownKeywords?.entries?.count == 2 }
+        await waitUntil { app.isInKeywordField && model.shownKeywords?.entries?.count == 2 }
         try await app.press(.down)
         try #require(model.highlightedKeyword?.path == "Family")
         // Another view has the keyboard, and the photos can be others when I am back.

@@ -31,13 +31,7 @@ struct KeywordField: View {
                 onLeave: { model.keywordEntry.highlightedKeyword = nil }
             )
             if let problem = model.keywordEntry.problem {
-                // Not a `Label`, whose symbol is too pale in the list of a sidebar.
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Image(systemName: "exclamationmark.triangle")
-                        .accessibilityHidden(true)
-                    Text(problem)
-                }
-                .font(.callout)
+                KeywordProblem(text: problem)
             }
             if let questions = model.keywordQuestions {
                 KeywordQuestionList(questions: questions, highlighted: model.keywordEntry.highlighted) {
@@ -80,6 +74,22 @@ struct KeywordField: View {
             model.keywordEntry.stopChoosing()
             model.panels?.focusPhotos()
         }
+    }
+}
+
+/// What is wrong with a text, below its field.
+struct KeywordProblem: View {
+    let text: String
+
+    var body: some View {
+        // Not a `Label`, whose symbol is too pale in the list of a sidebar.
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Image(systemName: "exclamationmark.triangle")
+                .accessibilityHidden(true)
+            Text(text)
+                .lineLimit(nil)
+        }
+        .font(.callout)
     }
 }
 
@@ -218,12 +228,43 @@ struct KeywordMenuItems: View {
         }
         .keyboardShortcut("k", modifiers: .command)
         .disabled(!model.hasLibrary)
-        Button("Go to Keyword List") {
-            SelectionMenuItems.unlessElsewhere(than: model.panels?.window) { model.goToKeywordList() }
-        }
-        .disabled(!model.hasLibrary)
+        KeywordListMenuItems(model: model)
         ChosenKeywordMenuItems(model: model)
         RecentKeywordMenuItems(model: model)
+    }
+}
+
+/// Lightroom Classic's key for editing keywords goes to the Keyword List, and renames the
+/// keyword that the arrow keys chose there. One item, because an item shows its key.
+private struct KeywordListMenuItems: View {
+    let model: AppModel
+
+    var body: some View {
+        let row = model.keywordList.highlightedRow
+        Button(row.map { "Rename “\($0.name)”…" } ?? "Go to Keyword List") {
+            SelectionMenuItems.unlessElsewhere(than: model.panels?.window) {
+                // Not the one that the item names. An arrow key pressed right before can have
+                // gone on from it.
+                if let row = model.keywordList.highlightedRow {
+                    model.startRenamingKeyword(row.keywordID)
+                } else {
+                    model.goToKeywordList()
+                }
+            }
+        }
+        .keyboardShortcut("k", modifiers: [.shift, .command])
+        .disabled(!model.hasLibrary)
+        if let row {
+            // Not there otherwise. A menu takes the key of a disabled item too, and ⌘⌫ deletes
+            // text in other fields.
+            Button("Delete “\(row.name)”…") {
+                SelectionMenuItems.unlessElsewhere(than: model.panels?.window) {
+                    // As above, not the one that the item names.
+                    model.keywordList.highlighted.map(model.askToDeleteKeyword)
+                }
+            }
+            .keyboardShortcut(.delete, modifiers: .command)
+        }
     }
 }
 
@@ -243,6 +284,24 @@ extension View {
             }
         } message: { keywords in
             Text(keywords.message)
+        }
+    }
+
+    /// Asks before a keyword is deleted.
+    func confirmsKeywordDeletion(model: AppModel) -> some View {
+        confirmationDialog(
+            model.keywordList.deletion?.title ?? "",
+            isPresented: Binding(
+                get: { model.keywordList.deletion != nil },
+                set: { if !$0 { model.keywordList.deletion = nil } }
+            ),
+            presenting: model.keywordList.deletion
+        ) { deletion in
+            Button(deletion.button, role: .destructive) {
+                model.deleteKeyword(deletion)
+            }
+        } message: { deletion in
+            Text(deletion.message)
         }
     }
 }

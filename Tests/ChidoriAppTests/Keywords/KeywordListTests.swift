@@ -10,7 +10,7 @@ import ChidoriServices
 @MainActor
 private func makeModel(adding typed: String = "") async throws -> (AppModel, KeywordCatalogProbe) {
     let (model, probe) = try makeKeywordModel()
-    if !typed.isEmpty { try model.create(typed) }
+    if !typed.isEmpty { try model.createKeywords(typed) }
     model.expandsKeywordList = true
     await model.readKeywordTree()
     return (model, probe)
@@ -18,30 +18,16 @@ private func makeModel(adding typed: String = "") async throws -> (AppModel, Key
 
 @MainActor
 private extension AppModel {
-    /// Creates keywords, and gives them to a photo that the tests don't look at.
-    func create(_ typed: String) throws {
-        let item = try #require(folderContents?.items.first { $0.displayName == "missing.jpg" })
-        let choices = try KeywordPath.list(in: typed).map { KeywordChoice.new($0, inside: nil) }
-        _ = try #require(environment).photoKeywords.add(choices, to: [item])
-    }
-
     var paths: [String] { keywordList.rows.map(\.path) }
-
-    func id(_ path: String) throws -> Int64 {
-        let tree = try #require(environment).photoKeywords.all()
-        return try #require(tree.keywords.first {
-            tree.path(of: $0.id).map(\.name.text).joined(separator: " > ") == path
-        }, "\(path)").id
-    }
 
     func readMarks() async { await readKeywords(of: itemsForKeywords) }
 
     func marks(_ paths: [String]) throws -> [KeywordMark?] {
-        try paths.map { keywordList.marks?.mark(of: try id($0)) }
+        try paths.map { keywordList.marks?.mark(of: try keywordID($0)) }
     }
 
     func clickMark(_ path: String) async throws {
-        toggleKeyword(try id(path))
+        toggleKeyword(try keywordID(path))
         await newestChange?.value
     }
 
@@ -57,15 +43,15 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     let (model, _) = try await makeModel(adding: "10, 2, Italy > Lazio > Latina")
     #expect(model.paths == ["2", "10", "Family", "Italy"])
     #expect(model.keywordList.rows.map(\.isOpen) == [nil, nil, nil, false])
-    model.keywordList.setOpen(true, try model.id("Italy"))
+    model.keywordList.setOpen(true, try model.keywordID("Italy"))
     #expect(model.paths == ["2", "10", "Family", "Italy", "Italy > Lazio", "Italy > Rome"])
     #expect(model.keywordList.rows.map(\.depth) == [0, 0, 0, 0, 1, 1])
     #expect(model.keywordList.rows.map(\.name).last == "Rome")
-    model.keywordList.setOpen(true, try model.id("Italy > Lazio"))
-    model.keywordList.setOpen(false, try model.id("Italy"))
+    model.keywordList.setOpen(true, try model.keywordID("Italy > Lazio"))
+    model.keywordList.setOpen(false, try model.keywordID("Italy"))
     #expect(model.paths == ["2", "10", "Family", "Italy"])
     // What was open inside it is open again.
-    model.keywordList.setOpen(true, try model.id("Italy"))
+    model.keywordList.setOpen(true, try model.keywordID("Italy"))
     #expect(model.paths.contains("Italy > Lazio > Latina"))
 }
 
@@ -118,7 +104,7 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     for text in ["r", "ro", "rom", ""] { model.keywordList.text = text }
     #expect(probe.treeReads.count == 1)
     // A keyword that isn't known yet needs its name.
-    try model.create("Boats")
+    try model.createKeywords("Boats")
     try model.select(["missing.jpg"])
     await model.readMarks()
     #expect(probe.treeReads.count == 2)
@@ -142,7 +128,7 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     await model.readMarks()
     #expect(try model.marks(paths) == [.onAll, .onSome, .onNone])
     let marks = try #require(model.keywordList.marks)
-    #expect(try paths.map { marks.text(of: try model.id($0)) } == [
+    #expect(try paths.map { marks.text(of: try model.keywordID($0)) } == [
         "On all 3 photos and videos", "On 1 of 3 photos and videos", "On none of 3 photos and videos",
     ])
     // Each has a shape of its own.
@@ -154,7 +140,7 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     await model.readMarks()
     #expect(try model.marks(paths) == [.onAll, .onAll, .onNone])
     let one = try #require(model.keywordList.marks)
-    #expect(try paths.map { one.text(of: try model.id($0)) } == ["Added", "Added", "Not added"])
+    #expect(try paths.map { one.text(of: try model.keywordID($0)) } == ["Added", "Added", "Not added"])
     model.selectItem(nil)
     await model.readMarks()
     #expect(model.keywordList.marks == nil)
@@ -200,7 +186,7 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     let (model, _) = try await makeModel()
     try model.select(threePhotos)
     await model.readMarks()
-    let rome = try model.id("Italy > Rome")
+    let rome = try model.keywordID("Italy > Rome")
     try #require(try model.marks(["Italy > Rome"]) == [.onSome])
     // The first change is still running.
     model.toggleKeyword(rome)
@@ -281,7 +267,7 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     try model.select(["harbor.jpg"])
     await model.addKeywords("Boats")
     await model.readMarks()
-    let boats = try model.id("Boats")
+    let boats = try model.keywordID("Boats")
     model.takeBack(.undo)
     model.toggleKeyword(boats)
     await model.newestChange?.value
@@ -292,7 +278,7 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
 @MainActor
 @Test func aPhotoThatLosesTheKeywordOfTheFilterDisappears() async throws {
     let (model, _) = try await makeModel()
-    model.filterByKeyword(try model.id("Family"))
+    model.filterByKeyword(try model.keywordID("Family"))
     await model.waitForFilter()
     let photos = try #require(model.folderContents?.snapshot.itemIDs)
     model.selectItem(photos[0])
@@ -308,14 +294,14 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
 @Test func theArrowFiltersByOneKeyword() async throws {
     let (model, _) = try await makeModel()
     let all = try #require(model.folderContents?.snapshot.count)
-    model.filterByKeyword(try model.id("Italy"))
+    model.filterByKeyword(try model.keywordID("Italy"))
     await model.waitForFilter()
     #expect(model.folderContents?.items.map(\.displayName) == ["beach.jpg"], "Rome is in Italy")
     #expect(FilterText.summary(model.namedFilter, in: model.filtering.keywords) == "Italy")
     model.toggleFilterLabel(.yellow)
-    model.filterByKeyword(try model.id("Family"))
-    #expect(model.filtering.chosen == MediaFilter(keywordIDs: [try model.id("Family")], labels: [.yellow]))
-    model.filterByKeyword(try model.id("Family"))
+    model.filterByKeyword(try model.keywordID("Family"))
+    #expect(model.filtering.chosen == MediaFilter(keywordIDs: [try model.keywordID("Family")], labels: [.yellow]))
+    model.filterByKeyword(try model.keywordID("Family"))
     #expect(model.filtering.chosen == MediaFilter(labels: [.yellow]))
     model.toggleFilterLabel(.yellow)
     await model.waitForFilter()
@@ -351,7 +337,7 @@ private let threePhotos = ["beach.jpg", "sunset.jpg", "forest.jpg"]
     // Hiding the highlighted one with the mouse.
     _ = model.stepInKeywordList(into: true)
     _ = model.stepInKeywordList(into: true)
-    model.keywordList.setOpen(false, try model.id("Italy"))
+    model.keywordList.setOpen(false, try model.keywordID("Italy"))
     #expect(model.highlightedPath == nil && model.keywordList.highlighted == nil)
     // Up from the first one, nothing is chosen.
     _ = model.moveInKeywordList(forward: true)
@@ -425,7 +411,7 @@ extension WindowTests {
         #expect(app.isInKeywordList)
         // Holding it down doesn't end the filter again.
         try app.pressAnywhere("\r", .option, isRepeat: true)
-        #expect(model.filtering.chosen.keywordIDs == [try model.id("Italy > Rome")])
+        #expect(model.filtering.chosen.keywordIDs == [try model.keywordID("Italy > Rome")])
 
         try await app.press(.escape)
         #expect(model.keywordList.text == "" && app.keywordListField?.stringValue == "")
@@ -469,7 +455,7 @@ extension WindowTests {
         await waitUntil { (try? app.markValue("Italy > Rome")) == "On all 3 photos and videos" }
         #expect(try model.savedKeywords(of: threePhotos).allSatisfy { $0.contains("Italy > Rome") })
         try app.pressPanelButton("Filter by Italy")
-        #expect(model.filtering.chosen.keywordIDs == [try model.id("Italy")])
+        #expect(model.filtering.chosen.keywordIDs == [try model.keywordID("Italy")])
         await model.waitForFilter()
         try app.pressPanelButton("Hide Keywords in Italy")
         await app.settle()
@@ -503,7 +489,7 @@ extension WindowTests {
         gate.open()
         await waitUntil { (try? isEnabled()) == true }
 
-        await model.filter(keywords: [try model.id("Family")])
+        await model.filter(keywords: [try model.keywordID("Family")])
         await waitUntil { (try? isEnabled()) == true }
         let filter = try #require(model.probeFilter())
         let search = AppTestGate()

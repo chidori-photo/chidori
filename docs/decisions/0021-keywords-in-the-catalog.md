@@ -1,6 +1,6 @@
 # 0021: Keywords in the catalog
 
-- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Built since then: storage and what becomes of keywords when files change, undo, the filter bar, and adding and removing keywords in the panel ([#248](https://github.com/chidori-photo/chidori/issues/248)). Not built yet: renaming and deleting them in the window ([#251](https://github.com/chidori-photo/chidori/issues/251)).
+- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Built since then: storage and what becomes of keywords when files change, undo, the filter bar, adding and removing keywords in the panel ([#248](https://github.com/chidori-photo/chidori/issues/248)), the Keyword List ([#268](https://github.com/chidori-photo/chidori/issues/268)), and renaming and deleting in it ([#251](https://github.com/chidori-photo/chidori/issues/251)).
 - **Date:** 2026-12-23
 - **Decides:** how nested keywords are stored, which photo has them after every kind of change on the NAS, and what undo needs ([#246](https://github.com/chidori-photo/chidori/issues/246); domain invariants D10, D11 and D17).
 
@@ -130,7 +130,7 @@ Not in this migration. A rating is one column of `media_items`, which a later mi
 
 ### 4. Undo
 
-Undo of color labels and keywords of photos is built, also in the window ([#249](https://github.com/chidori-photo/chidori/issues/249)). Undo of renaming and deleting keywords is built in the catalog, but not yet in the window ([#251](https://github.com/chidori-photo/chidori/issues/251)). The label of a folder can't be undone. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
+Undo of color labels and keywords of photos is built, also in the window ([#249](https://github.com/chidori-photo/chidori/issues/249)). So is undo of renaming and deleting keywords ([#251](https://github.com/chidori-photo/chidori/issues/251)). The label of a folder can't be undone. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
 
 - **For keywords on photos:** the ID, size and modification time of each photo that changed, and which keywords it got or lost. Photos on which the change did nothing aren't in it, so undoing "add Rome" doesn't take Rome from those that had it before.
 - **For labels:** the same, with the label before.
@@ -186,7 +186,7 @@ The domain type `KeywordName` enforces this, and `KeywordTree` the uniqueness. I
 
 - **In the grid a keyword goes to the whole selection, in the large view only to the photo shown,** even if more are selected. For the catalog, both are the same call with one or more photos. This keeps a keyword off photos the user can't see.
 - **The panel** shows how many of the selected photos have each keyword. It shows the parents as part of the name, not as keywords of their own.
-- **Deleting a keyword** also deletes those nested in it, and says first how many keywords and photos that affects, missing photos included. The photos then no longer have its parents either, because those were only implied.
+- **Deleting a keyword** also deletes those nested in it, and says first how many keywords and photos that affects, missing photos included. If these numbers have changed by the time the user confirms, nothing is deleted and the question comes again. The photos then no longer have its parents either, because those were only implied. If it was the one for `⇧K`, none is chosen anymore, and `⇧K` doesn't create it again. The recent keywords leave it out. Undo brings both back.
 
 ### 7. Tests
 
@@ -267,7 +267,8 @@ A filter has keywords and color labels. A photo needs all of the keywords, where
 - **What the window asks again:** the whole filter, whenever it or the order with all photos changes, and after keywords or labels change, undo and deleting included. Working out what one change does to the filter would repeat its rules in a second place, to save the milliseconds [measured](../benchmarks/keywords.md#filtering).
 - **While photos are being indexed,** the order with all photos changes several times a second, and a search in a very large view can take longer than that. A refresh that only brings new photos therefore doesn't cancel a search: the window lets it end and then searches once more. Only what makes the answer wrong cancels it: another filter, folder or sort order, or a check that recognized a selected photo in another place. Each of them cancels only a search that started before it. Otherwise every refresh after a new sort order would restart the search, which would never end.
 - **The whole library goes through the folders too,** as the root with its subfolders. That takes 0.4 s with a million photos and would take about 1.5 s with 3.5 million, calculated and not measured. Starting from the keywords (section 1) is only faster for the whole library and for rare keywords, so that second query waits until the whole library is really searched.
-- **A deleted keyword finds nothing,** because no photo has it. The filter stays as the user set it, and if undo brings the keyword back with its old ID, it finds the same photos again. An error would say no more, and leaving the keyword out would suddenly show photos the user had filtered away. `KeywordTree.keyword(id:)` tells the window that it is gone.
+- **A deleted keyword finds nothing,** because no photo has it. An error would say no more. That is what the filter shows if undo takes away a keyword that was new: it stays as the user set it, and redo brings the same photos back.
+- **When the user deletes a keyword,** and when redo does it again, the window takes it out of the filter, with those that were inside it. The user has just confirmed that it is gone, so an empty view would only have to be cleared. Undoing the deletion doesn't filter by it again.
 - **Whether photos may be lacking** (decision [0015](0015-index-scope.md)) depends on the folders and not on the filter. `FolderTreeMarks.isPartial` answers it from the folder tree in memory, which also stays right when indexing ends without a change to the photos. It counts the same folders as `IndexCoverage.isPartial`: all that aren't completely indexed, but no missing ones.
 - **Canceling interrupts SQLite.** Checking between two results, as the shuffle does, wouldn't help while nothing matches, and a few forgotten searches could take up all connections that browsing reads with.
 

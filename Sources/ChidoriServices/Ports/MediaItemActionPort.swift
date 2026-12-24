@@ -12,6 +12,8 @@ public enum MediaItemActionError: Error, Equatable, Hashable, Sendable {
     case itemMissing
     case unsupportedAction(MediaKind)
     case volumeUnavailable
+    /// The NAS didn't answer, so nobody knows whether the volume or the file is there.
+    case timedOut
     case fileNotFound
     case playerUnavailable
     case actionFailed
@@ -30,7 +32,8 @@ public struct ResolvedMediaItemAction: Equatable, Sendable {
     }
 }
 
-/// Checks whether a resolved catalog path is still present on disk.
+/// Checks whether a resolved catalog path is still present on disk. The check can
+/// block on a stalled NAS, so call it through `NASReader`.
 public protocol MediaItemFileProbing: Sendable {
     func isPresent(atPath path: String) throws -> Bool
 }

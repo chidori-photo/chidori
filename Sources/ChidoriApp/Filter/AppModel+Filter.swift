@@ -296,7 +296,9 @@ extension AppModel {
         }
         if selection != new.place.selection {
             selection = new.place.selection
-            mediaActionRevision += 1
+            if isAnotherPhoto {
+                mediaActionRevision += 1
+            }
             recordBrowserStateChange()
         }
         if let activeID = selection.activeID {

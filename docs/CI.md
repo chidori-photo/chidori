@@ -29,7 +29,7 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 ## Additional checks
 
 - **`CI`** — `.github/workflows/ci.yml`. Builds and tests on a clean hosted Mac after each merge to `main`, every night and on demand (`gh workflow run ci.yml --ref <branch>`). A newer run on the same branch replaces an older one. It does not block merging; when it fails on `main`, fix `main` before merging anything else.
-- **`Workflow lint`** — `.github/workflows/workflow-lint.yml`. Runs when workflows, scripts or the `Justfile` change. Runs `just lint-workflows` (actionlint + zizmor) and `just test-scripts`.
+- **`Workflow lint`** — `.github/workflows/workflow-lint.yml`. Runs when workflows, scripts or the `Justfile` change. Runs `just lint-workflows` (actionlint + zizmor), `just lint-scripts` (ShellCheck, because these scripts guard merging, releases and backups) and `just test-scripts`. ShellCheck's warnings and errors fail it, its notes don't. It isn't a required check, so look at it before merging.
 - **`Rerun jobs GitHub never started`** — `.github/workflows/rerun-never-started.yml`. When a `CI` run ends in failure and GitHub canceled a job it never gave a runner (no runner, no steps, and the "not acquired by Runner" annotation), reruns that run's failed jobs. It does nothing for cancelled runs, superseded runs, real failures beside the dropped job, or attempts at the cap (four attempts, so three automatic reruns). It never checks out pull-request code and skips fork runs.
 
 ## Toolchain
@@ -43,6 +43,10 @@ The `just` recipes that build, test or measure run through `scripts/slot.sh`. Al
 ## Dependencies
 
 `just build` and `just test` pass `--force-resolved-versions`, so a `Package.swift` change without a matching `Package.resolved` fails locally and in CI. After changing dependencies, run `swift package resolve` and commit both files.
+
+Dependabot (`.github/dependabot.yml`) opens pull requests once a month: one for all actions, and one per Swift package. It waits a week after a release, going by the date of the GitHub release or the tag, which its author controls. **Read what changed between the two versions before running anything,** not only the release notes: `just local-check` runs the new package on the Mac that holds the real catalog, and a merged action runs with the repository's rights. For an action, also check that the new commit belongs to the release it names. Then check the branch out and treat it like any other pull request. If the build says that `Package.resolved` is out of date, run `swift package resolve` and push the result. After a push by someone else, Dependabot no longer updates that pull request itself. Tools that `scripts/install-actionlint.sh` or Homebrew install are not covered.
+
+Dependabot alerts report known security problems, and secret scanning with push protection stops pushes that contain known kinds of keys and tokens. Both are repository settings. Secret scanning knows no NAS names, paths or library details, so keep those out by hand.
 
 ## Build cache
 
