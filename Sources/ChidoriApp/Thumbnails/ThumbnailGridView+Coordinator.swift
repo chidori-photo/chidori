@@ -928,8 +928,11 @@ extension ThumbnailGridView {
             didEndDisplaying item: NSCollectionViewItem,
             forRepresentedObjectAt indexPath: IndexPath
         ) {
-            guard let cell = item as? ThumbnailCollectionItem,
-                  let itemID = cell.representedItemID else {
+            guard let cell = item as? ThumbnailCollectionItem else {
+                return
+            }
+            cell.releasePicture()
+            guard let itemID = cell.representedItemID else {
                 return
             }
             cancelThumbnail(for: itemID, priority: .visible)

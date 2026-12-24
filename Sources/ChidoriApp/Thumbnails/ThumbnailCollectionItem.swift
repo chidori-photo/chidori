@@ -315,6 +315,20 @@ final class ThumbnailCollectionItem: NSCollectionViewItem {
         }
     }
 
+    /// Lets go of the picture when the cell is out of view. AppKit keeps such cells to use
+    /// them again, and `AppModel` could otherwise not free the pictures in them.
+    ///
+    /// Not in `prepareForReuse`: AppKit calls that only when it takes the cell out again.
+    /// Then it also asks for the cell's new content, before anything is drawn. So the cell
+    /// forgets what it showed, or it would stay empty if it gets the same photo.
+    func releasePicture() {
+        configuredItem = nil
+        configuredState = nil
+        configuredPlaceholderID = nil
+        configuredUnavailableID = nil
+        thumbnailView.image = nil
+    }
+
     private func show(photo: NSImage) {
         thumbnailView.imageScaling = .scaleProportionallyUpOrDown
         thumbnailView.image = photo
