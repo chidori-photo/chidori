@@ -137,6 +137,28 @@ private struct Scene: Sendable, CustomTestStringConvertible {
         "sepia", colors: [pixel(0.32, 0.29, 0.25), pixel(0.53, 0.49, 0.41), pixel(0.75, 0.69, 0.57)]
     ) { x, _ in SIMD3(1.07, 0.98, 0.82) * (0.1 + 0.75 * x) }
 
+    /// White with gray text lines and a small blue button. The colors are gray ones.
+    static let screenshot = Scene(
+        "screenshot", colors: [pixel(0.2, 0.2, 0.2), pixel(0.5, 0.5, 0.5), pixel(0.93, 0.93, 0.93)]
+    ) { x, y in
+        if y < 0.1 {
+            return x > 0.75 && x < 0.95 ? SIMD3(0, 0.48, 1) : SIMD3(repeating: 0.85)
+        }
+        return Int(y * 79) % 6 < 2 && x < 0.8 ? SIMD3(repeating: 0.2) : SIMD3(repeating: 1)
+    }
+
+    /// A dark blue sky, a street and the warm glow of a lamp.
+    static let lampAtNight = Scene(
+        "lamp at night",
+        colors: [pixel(0.03, 0.04, 0.09), pixel(0.07, 0.06, 0.05), pixel(0.30, 0.23, 0.14)]
+    ) { x, y in
+        let distance = (((x - 0.5) * 1.5) * ((x - 0.5) * 1.5) + (y - 0.5) * (y - 0.5)).squareRoot()
+        guard distance > 0.025 else { return SIMD3(1, 0.95, 0.8) }
+        let glow = max(0, 1 - distance / 0.25)
+        let unlit = y < 0.69 ? SIMD3(0.03, 0.04, 0.09) : SIMD3(0.07, 0.06, 0.05)
+        return unlit + SIMD3(0.55, 0.38, 0.15) * (glow * glow)
+    }
+
     /// A gray road between green hills, under a blue sky that gets pale at the
     /// horizon, all in orange light. The colors are those of the road.
     static let roadInOrangeLight = Scene(
@@ -295,6 +317,55 @@ private struct Scene: Sendable, CustomTestStringConvertible {
         }
         let light = pixel(0.9, 0.9 * 0.985, 0.9 * 0.97)
         #expect(spread(fixed(light, values)) < 0.01)
+    }
+
+    @Test func levelsReduceAStrongCastOnlyALittle() throws {
+        let tint = (1.0, 0.95, 0.88)
+        let values = AutomaticFixValues(
+            for: AutomaticFixSwitches(levels: true), from: try sample(ramp(0.06, 0.98, tint: tint))
+        )
+        let light = pixel(0.9 * tint.0, 0.9 * tint.1, 0.9 * tint.2)
+        let after = fixed(light, values)
+        #expect(spread(after) < spread(SIMD3<Float>(light) / 255) - 0.015)
+        #expect(after.x > after.y && after.y > after.z)
+    }
+
+    /// All dark and light parts of a sunset have a color of their own. Black and white
+    /// for each color would turn its orange yellow.
+    @Test func levelsKeepASunsetWarm() throws {
+        let scene = Scene.hazySunset
+        let values = AutomaticFixValues(for: AutomaticFixSwitches(levels: true), from: try sample(scene.pixels))
+        #expect(!values.changesNothing)
+        for color in scene.colors.dropFirst() {
+            let before = SIMD3<Float>(color) / 255
+            let after = fixed(color, values)
+            #expect(after.x - after.y > (before.x - before.y) * 0.8, "\(color)")
+            #expect(after.x - after.z > (before.x - before.z) * 0.9, "\(color)")
+        }
+    }
+
+    /// A blue button is the only thing without red, so only green and blue have a
+    /// darkest tone above black.
+    @Test func levelsKeepAScreenshotGray() throws {
+        let scene = Scene.screenshot
+        let values = AutomaticFixValues(for: AutomaticFixSwitches(levels: true), from: try sample(scene.pixels))
+        #expect(!values.changesNothing)
+        for color in scene.colors {
+            #expect(spread(fixed(color, values)) < 0.035, "\(color)")
+        }
+    }
+
+    /// Compared with Auto Contrast, which keeps the balance of the colors.
+    @Test(arguments: [Scene.hazySunset, .screenshot, .lampAtNight])
+    fileprivate func levelsShiftColorsOnlyALittle(scene: Scene) throws {
+        let photo = try sample(scene.pixels)
+        let levels = AutomaticFixValues(for: AutomaticFixSwitches(levels: true), from: photo)
+        let contrast = AutomaticFixValues(for: AutomaticFixSwitches(contrast: true), from: photo)
+        #expect(!levels.changesNothing)
+        for color in scene.colors {
+            let difference = fixed(color, levels) - fixed(color, contrast)
+            #expect(max(difference.max(), -difference.min()) < 0.04, "\(color)")
+        }
     }
 
     @Test(arguments: [AutomaticFixSwitches(levels: true), AutomaticFixSwitches(contrast: true)])
@@ -528,6 +599,10 @@ private struct Scene: Sendable, CustomTestStringConvertible {
                     }
                 }
                 #expect(ranges(values).count == (switches.levels ? 3 : switches.contrast ? 1 : 0))
+                for points in [ranges(values).map(\.black), ranges(values).map(\.white)] {
+                    let difference = (points.max() ?? 0) - (points.min() ?? 0)
+                    #expect(difference < AutomaticFixLimits.largestLevelsDifference + 1e-9)
+                }
                 for range in ranges(values) {
                     #expect((0...AutomaticFixLimits.highestBlackPoint).contains(range.black))
                     #expect((AutomaticFixLimits.lowestWhitePoint...1).contains(range.white))

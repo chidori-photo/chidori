@@ -16,6 +16,10 @@ public enum AutomaticFixLimits {
     /// The darkest tone that may become white. Keeps an evening from turning into
     /// day. Together with the black point, contrast grows by a third at most.
     public static let lowestWhitePoint = 0.85
+    /// How far apart Auto Levels may set the black points of red, green and blue, and
+    /// their white points. More would remove stronger casts, but also turn a sunset
+    /// yellow, and gray text pink because of one blue button.
+    public static let largestLevelsDifference = 0.03
     /// A photo in which no color covers more than this is of one color, almost black
     /// or almost white. It says nothing about light or contrast, and stretching it
     /// would only bring out noise, so it stays as it is.

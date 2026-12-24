@@ -64,6 +64,18 @@ Feature: Automatic fixes
     And there is less difference between them
 
   @domain
+  Scenario Outline: Auto Levels keeps the mood of a photo
+    Given a photo of <photo>
+    When I turn on Auto Levels
+    Then <result>
+
+    Examples:
+      | photo                                  | result                                          |
+      | a hazy sunset                          | it stays about as warm as it was                |
+      | a gray window with a small blue button | what is gray stays almost gray                  |
+      | a street at night with one lamp        | its colors stay close to those of Auto Contrast |
+
+  @domain
   Scenario Outline: Snow that looks blue doesn't turn brown
     Given a photo of snow that looks slightly blue
     When I turn on <fixes>

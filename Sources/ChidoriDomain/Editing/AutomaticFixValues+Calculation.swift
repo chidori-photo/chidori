@@ -122,13 +122,18 @@ extension WhiteBalance {
 }
 
 extension ToneStretch {
-    /// Stretches each color on its own.
+    /// Stretches each color on its own, but to almost the same range as the others.
+    /// All light parts of a sunset are orange. That is no cast, and must stay.
     fileprivate static func levels(_ ranges: [ChannelRange]) -> ToneStretch {
-        .levels(
-            ToneRange(limiting: ranges[0]),
-            ToneRange(limiting: ranges[1]),
-            ToneRange(limiting: ranges[2])
-        )
+        let difference = AutomaticFixLimits.largestLevelsDifference
+        let highestBlack = min(ranges[0].black, ranges[1].black, ranges[2].black) + difference
+        let lowestWhite = max(ranges[0].white, ranges[1].white, ranges[2].white) - difference
+        func limited(_ range: ChannelRange) -> ToneRange {
+            ToneRange(limiting: ChannelRange(
+                black: min(range.black, highestBlack), white: max(range.white, lowestWhite)
+            ))
+        }
+        return .levels(limited(ranges[0]), limited(ranges[1]), limited(ranges[2]))
     }
 }
 
