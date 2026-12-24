@@ -225,7 +225,10 @@ extension CatalogIndexer {
             guard entry.kind == .regularFile else {
                 return .gone
             }
-            if KnownFile(item).isSameFile(size: entry.fileSize ?? 0, modifiedAt: entry.modifiedAt ?? 0) {
+            guard let file = ListedFile(entry, path: item.path, otherName: item.otherName) else {
+                return .unknown
+            }
+            if file.isFile(of: item) {
                 return .unchanged
             }
             // Another file is there. The catalog may let the item go missing for it.
