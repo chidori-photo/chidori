@@ -95,6 +95,7 @@ private let nothing = AnnotationChange.colorLabels(ColorLabelChange(photos: []))
     let rome = Keyword(id: 1, parentID: nil, name: try KeywordName("Rome"))
     #expect(!AnnotationChange.keywords(KeywordChange(.removed, deletedKeywords: [rome])).isEmpty)
     #expect(!AnnotationChange.keywords(KeywordChange(.added, newKeywords: [rome])).isEmpty)
+    #expect(!AnnotationChange.keywords(KeywordChange(.added, moves: [.init(keywordID: 1, before: nil, after: 2)])).isEmpty)
 }
 
 /// Like everywhere else, only whole seconds count.

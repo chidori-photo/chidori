@@ -86,7 +86,9 @@ extension CatalogDatabase: KeywordCatalog {
         GROUP BY links.keyword_id
         """
 
-    public func addKeywords(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange {
+    public func addKeywords(
+        _ choices: [KeywordChoice], moving moves: [KeywordMove], to shown: [MediaItem]
+    ) throws -> KeywordChange {
         guard !choices.isEmpty, !shown.isEmpty else {
             return KeywordChange(.added)
         }

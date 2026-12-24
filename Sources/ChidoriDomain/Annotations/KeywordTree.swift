@@ -10,6 +10,11 @@ public struct Keyword: Hashable, Sendable {
         self.parentID = parentID
         self.name = name
     }
+
+    /// Whether both have the same name under the same parent, so that only one can be there.
+    public func hasSamePlace(as other: Keyword) -> Bool {
+        parentID == other.parentID && name.canonicalText == other.name.canonicalText
+    }
 }
 
 /// A keyword to give to photos: one that exists, or one to create for them.

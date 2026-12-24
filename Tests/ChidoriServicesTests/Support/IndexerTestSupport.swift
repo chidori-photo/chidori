@@ -528,8 +528,10 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.setMediaItemColorLabels(shown, label: label)
     }
 
-    func addKeywords(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange {
-        try base.addKeywords(choices, to: shown)
+    func addKeywords(
+        _ choices: [KeywordChoice], moving moves: [KeywordMove], to shown: [MediaItem]
+    ) throws -> KeywordChange {
+        try base.addKeywords(choices, moving: moves, to: shown)
     }
 
     func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {

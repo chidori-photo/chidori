@@ -31,7 +31,7 @@ enum UndoText {
             "Set \(ColorLabelText.name(for: label)) Label" + (namesPhotos ? " on Photos" : "")
         case .removeLabel:
             "Remove Label" + (namesPhotos ? " from Photos" : "")
-        case .addKeywords(let count):
+        case .addKeywords(let count), .moveKeywords(let count):
             count == 1 ? "Add Keyword" : "Add Keywords"
         case .removeKeyword:
             "Remove Keyword"

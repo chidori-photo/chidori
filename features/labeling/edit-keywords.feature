@@ -1,6 +1,7 @@
-Feature: Renaming and deleting keywords
-  I can correct a keyword's name, and delete keywords that I don't need anymore,
-  without going through my photos. Both can be undone until I quit chidori.
+Feature: Renaming, moving and deleting keywords
+  I can correct a keyword's name, put it into another one, and delete keywords that I
+  don't need anymore, without going through my photos. All of it can be undone until I
+  quit chidori.
 
   @services
   Scenario: Renaming a keyword
@@ -31,6 +32,61 @@ Feature: Renaming and deleting keywords
     Given the keywords Food in Italy and Meals in France
     When I rename Meals to Food
     Then both places have Food
+
+  @services
+  Scenario: Moving a keyword
+    Given photos with the keywords Japan, and Kyoto in Japan, one of which is missing
+    When I move Japan into Travel, which doesn't exist yet, and give it to another photo
+    Then the photos from before have the same keywords, which are inside Travel now
+    And the other photo has Japan
+    And one undo takes all of that back, also Travel
+    And redo does it again
+
+  @services
+  Scenario: Moving several keywords at once
+    When I move several keywords, also one into another that I just moved
+    Then all of that is one step to undo
+
+  @services
+  Scenario Outline: A place that a keyword can't get
+    Given the keywords Kyoto in Japan, and another Japan in Travel
+    When I move the first Japan <where>
+    Then nothing changes, and no new keyword is left over
+
+    Examples:
+      | where                                             |
+      | into itself                                       |
+      | into Kyoto, or into a new keyword inside Kyoto    |
+      | into Travel, where another one has its name       |
+      | into Asia, with a new Japan where it was          |
+      | into Asia, but one of my photos has moved since   |
+
+  @services
+  Scenario Outline: A moved keyword that can't go back
+    Given I moved Japan and gave it to a photo
+    When <what happened>
+    And I undo that
+    Then the photo doesn't have Japan anymore
+    But Japan stays where it is, and I learn that
+    And I can still undo what I did before that
+
+    Examples:
+      | what happened                              |
+      | another keyword is called Japan there now  |
+      | the keyword it was in is inside Japan now  |
+      | the keyword it was in is gone              |
+
+  @services
+  Scenario: A photo was replaced since I moved a keyword
+    Given I moved Japan and gave it to two photos
+    When the file of one of them changes and I undo that
+    Then Japan is where it was, and the other photo doesn't have it anymore
+    And I learn that one photo was left out
+
+  @services
+  Scenario: Whatever I move, no photo gains or loses a keyword by it
+    When I add, move, rename, delete, undo and redo keywords in any order
+    Then every photo has exactly the keywords that I gave it
 
   @services
   Scenario: I am told what deleting a keyword deletes
