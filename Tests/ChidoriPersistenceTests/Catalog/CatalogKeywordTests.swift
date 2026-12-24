@@ -148,8 +148,8 @@ func aDamagedKeywordIsReported(sql: String) throws {
     }
 }
 
-/// A step of the undo history stays in memory. If each photo had an array of its own,
-/// 100,000 photos would take 8 MB instead of 3.2 MB (features/labeling/undo.feature).
+/// A step of the undo history stays in memory, and an array for each photo would take
+/// more of it than the photos (features/labeling/undo.feature).
 @Test func photosWithTheSameKeywordsShareOneListInMemory() throws {
     let catalog = try makeCatalog()
     func lists(_ change: KeywordChange) -> Set<UnsafePointer<Int64>?> {

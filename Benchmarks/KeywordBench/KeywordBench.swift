@@ -4,7 +4,7 @@ import ChidoriDomain
 import ChidoriServices
 import ChidoriPersistence
 
-// Benchmark of keywords (decision 0021): how long do adding, removing and counting
+// Benchmark of keywords (decision 0021): how long do adding, removing, undoing and counting
 // them take for 10,000 selected photos? And how long does a scheduled rescan look for
 // photos with keywords but no fingerprint (decision 0017) in the largest library?
 //
@@ -93,6 +93,26 @@ private func measureSearch(_ path: String, _ name: String) throws {
     }
 }
 
+/// Times undoing a keyword and a label for all photos.
+private func measureUndo(
+    _ catalog: CatalogDatabase, keywordID: Int64, _ shown: [MediaItem], _ name: String
+) throws {
+    func undo(_ action: String, _ change: () throws -> AnnotationChange) throws {
+        var made: AnnotationChange?
+        try measure("Undo \(action), \(name)", before: { made = try change() }) {
+            guard let change = made, try catalog.undo(change).change.photoCount == selectionSize
+            else { throw WrongResult() }
+        }
+    }
+    // Nobody has it before, so that all of them change.
+    _ = try catalog.removeKeyword(keywordID, from: shown)
+    let choices = [KeywordChoice.existing(keywordID)]
+    try undo("adding a keyword") { .keywords(try catalog.addKeywords(choices, to: shown)) }
+    try undo("a label") { .colorLabels(try catalog.setMediaItemColorLabels(shown, label: .red).change) }
+    _ = try catalog.addKeywords(choices, to: shown)
+    try undo("removing a keyword") { .keywords(try catalog.removeKeyword(keywordID, from: shown)) }
+}
+
 /// Times `body` five times and prints the median and the longest one.
 private func measure(_ name: String, before: () throws -> Void = {}, _ body: () throws -> Void) rethrows {
     let clock = ContinuousClock()
@@ -105,6 +125,41 @@ private func measure(_ name: String, before: () throws -> Void = {}, _ body: () 
     print("| \(name) | \(String(format: "%.1f", times[2])) ms | \(String(format: "%.1f", times[4])) ms |")
 }
 
+/// Prints how much memory the undo history needs for one step with 100,000 photos.
+private func measureStep(_ path: String) throws {
+    try fill(path, photoCount: 100_000, folderCount: 100, hashedEvery: 1)
+    let catalog = try CatalogDatabase(path: path)
+    let shown = try catalog.mediaItems(ids: Array(1...100_000))
+    func usedMemory() -> Int {
+        malloc_zone_pressure_relief(nil, 0)
+        var statistics = malloc_statistics_t()
+        malloc_zone_statistics(nil, &statistics)
+        return statistics.size_in_use
+    }
+    // An average, because the arrays of the steps have room for different numbers of photos.
+    func memory(of change: (Int) throws -> AnnotationChange) throws -> Double {
+        var history = UndoHistory(maxPhotos: .max)
+        for number in 1...10 { history.record(.removeLabel, try change(number)) }
+        let used = usedMemory()
+        guard history.state.undo != nil else { throw WrongResult() }
+        // What is free without them is what they needed.
+        history = UndoHistory()
+        return Double(used - usedMemory()) / 10
+    }
+    let keywords = try memory { number in
+        let names = try ["First", "Second", "Third"].map { try KeywordName("\($0) \(number)") }
+        let choices = names.map { KeywordChoice.new(KeywordPath($0), inside: nil) }
+        return .keywords(try catalog.addKeywords(choices, to: shown))
+    }
+    let labels = try memory { number in
+        let label = number.isMultiple(of: 2) ? Label.red : .blue
+        return .colorLabels(try catalog.setMediaItemColorLabels(shown, label: label).change)
+    }
+    print("| One step with \(shown.count) photos | Memory |\n|---|---:|")
+    print("| 3 keywords added | \(String(format: "%.1f", keywords / 1_000_000)) MB |")
+    print("| Label set | \(String(format: "%.1f", labels / 1_000_000)) MB |")
+}
+
 private struct WrongResult: Error {}
 
 @main
@@ -114,6 +169,7 @@ struct KeywordBench {
             .appendingPathComponent("chidori-keyword-bench-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
+        try measureStep(directory.appendingPathComponent("small.sqlite").path)
         try measureKeywords(directory.appendingPathComponent("catalog.sqlite").path)
 
         // Most photos have no fingerprint, as in a library that was just indexed.
@@ -140,7 +196,7 @@ struct KeywordBench {
             ("all over the library", try catalog.mediaItems(ids: allOver)),
         ]
         let choice = KeywordChoice.new(KeywordPath(try KeywordName("New")), inside: nil)
-        print("| \(photoCount) photos, \(selectionSize) selected | Median | Longest |\n|---|---:|---:|")
+        print("\n| \(photoCount) photos, \(selectionSize) selected | Median | Longest |\n|---|---:|---:|")
         for (name, shown) in selections {
             guard shown.count == selectionSize else { throw WrongResult() }
             let ids = Set(shown.map(\.id))
@@ -158,6 +214,7 @@ struct KeywordBench {
             try measure("Remove it, \(name)", before: { _ = try keywords.add([.existing(id)], to: shown) }) {
                 guard try keywords.remove(id, from: shown).photos.count == selectionSize else { throw WrongResult() }
             }
+            try measureUndo(catalog, keywordID: id, shown, name)
             try measure("Count the keywords, \(name)") {
                 guard try !keywords.counts(ofSelection: ids).isEmpty else { throw WrongResult() }
             }

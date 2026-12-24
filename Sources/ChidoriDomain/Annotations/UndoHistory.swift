@@ -41,8 +41,9 @@ public struct UndoHistory: Sendable {
     private var undoSteps: [Step] = []
     private var redoSteps: [Step] = []
 
-    /// A photo takes 32 bytes in a step, so a million of them take 32 MB. The newest
-    /// step always stays, however many photos it has.
+    /// A photo takes 32 bytes in a step, and arrays have room for up to twice as many as
+    /// they hold. So a million photos take 64 MB at most. The newest step always stays,
+    /// however many photos it has.
     public init(maxSteps: Int = 100, maxPhotos: Int = 1_000_000) {
         self.maxSteps = maxSteps
         self.maxPhotos = maxPhotos
@@ -55,6 +56,13 @@ public struct UndoHistory: Sendable {
     /// Adds a change that the user made, and forgets what could be redone. A change
     /// that did nothing isn't one, so it leaves everything as it is.
     public mutating func record(_ action: Action, _ change: AnnotationChange) {
+        guard !change.isEmpty else { return }
+        redoSteps = []
+        undoSteps.append(Step(action: action, change: change))
+        var photoCount = undoSteps.reduce(0) { $0 + $1.change.photoCount }
+        while undoSteps.count > 1, undoSteps.count > maxSteps || photoCount > maxPhotos {
+            photoCount -= undoSteps.removeFirst().change.photoCount
+        }
     }
 
     /// Undoes the newest change, or returns nil if there is none.
@@ -72,6 +80,13 @@ public struct UndoHistory: Sendable {
     private static func move(
         from steps: inout [Step], to others: inout [Step], _ restore: (AnnotationChange) throws -> UndoneChange
     ) rethrows -> Result? {
-        nil
+        guard let step = steps.last else { return nil }
+        let undone = try restore(step.change)
+        steps.removeLast()
+        // If every photo was left out, there is nothing to take back.
+        if !undone.change.isEmpty {
+            others.append(Step(action: step.action, change: undone.change))
+        }
+        return Result(action: step.action, undone: undone)
     }
 }

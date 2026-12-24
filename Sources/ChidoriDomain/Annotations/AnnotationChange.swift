@@ -38,9 +38,7 @@ public struct ColorLabelChange: Equatable, Sendable {
     public let photos: [Photo]
 
     public init(photos: [Photo]) {
-        // An array that grew has room for more, and this one stays in memory. `map` makes
-        // one of just the right size.
-        self.photos = photos.map { $0 }
+        self.photos = photos
     }
 }
 

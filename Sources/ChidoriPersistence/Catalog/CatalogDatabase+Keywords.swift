@@ -120,6 +120,9 @@ extension CatalogDatabase: KeywordCatalog {
         }
         // Prepared once for thousands of photos.
         let statement = try db.makeStatement(sql: sql)
+        // Equal arrays that were made for each photo would take more memory than the
+        // photos. `insert` returns the one that is already there.
+        var shared: Set<[Int64]> = []
         return try photos.compactMap { photo in
             let changed = try photo.keywordIDs.filter { keywordID in
                 try statement.execute(arguments: [photo.itemID, keywordID])
@@ -128,7 +131,7 @@ extension CatalogDatabase: KeywordCatalog {
             guard !changed.isEmpty else { return nil }
             return KeywordChange.Photo(
                 itemID: photo.itemID, fileSize: photo.fileSize, modifiedAt: photo.modifiedAt,
-                keywordIDs: changed
+                keywordIDs: shared.insert(changed).memberAfterInsert
             )
         }
     }

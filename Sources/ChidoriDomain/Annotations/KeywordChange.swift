@@ -38,9 +38,7 @@ public struct KeywordChange: Equatable, Sendable {
         _ kind: Kind, photos: [Photo] = [], newKeywords: [Keyword] = [], deletedKeywords: [Keyword] = []
     ) {
         self.kind = kind
-        // An array that grew has room for more, and this one stays in memory. `map` makes
-        // one of just the right size.
-        self.photos = photos.map { $0 }
+        self.photos = photos
         self.newKeywords = newKeywords
         self.deletedKeywords = deletedKeywords
     }
