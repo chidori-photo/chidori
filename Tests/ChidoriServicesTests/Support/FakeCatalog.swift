@@ -21,7 +21,6 @@ final class FakeCatalog: CatalogStore, CatalogWriter, @unchecked Sendable {
     /// The IDs of the keywords that each item has, without empty sets.
     var itemKeywords: [Int64: Set<Int64>] = [:]
     var matches = MatchHistory()
-    var shuffleSeeds: [Int64: ShuffleSeed] = [:]
     var lastRescanAt: [Int64: Int64] = [:]
 
     func rootFolder() throws -> RootFolder? {

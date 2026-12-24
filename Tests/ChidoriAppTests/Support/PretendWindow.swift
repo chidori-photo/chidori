@@ -9,8 +9,18 @@ final class PretendWindow: NSWindow {
         didSet { isInFront ? becomeKey() : resignKey() }
     }
 
+    /// Whether a sheet over it is the one in front.
+    var isBehindSheet = false
+
     override var isKeyWindow: Bool { isInFront || super.isKeyWindow }
-    override var isMainWindow: Bool { isInFront || super.isMainWindow }
+    override var isMainWindow: Bool { isInFront || isBehindSheet || super.isMainWindow }
+
+    /// AppKit can keep a closed window for a while. The next test must not find it in front.
+    override func close() {
+        if isInFront { isInFront = false }
+        isBehindSheet = false
+        super.close()
+    }
 
     // MARK: - Pictures
 
@@ -102,5 +112,21 @@ struct WindowPicture {
         guard let background = counts.max(by: { $0.value < $1.value })?.key else { return 1 }
         // A few pixels at least, so that no single one counts.
         return counts.filter { $0.value >= 4 }.keys.map { $0.contrast(to: background) }.max() ?? 1
+    }
+
+    /// How much a red, green or blue of 0 to 255 differs at most between this picture and
+    /// another one of the same window.
+    func largestDifference(from other: WindowPicture, in frame: NSRect) -> Int {
+        let scale = Double(image.width) / size.width
+        var largest = 0
+        for y in Int((size.height - frame.maxY) * scale)..<Int((size.height - frame.minY) * scale) {
+            for x in Int(frame.minX * scale)..<Int(frame.maxX * scale) {
+                let start = (y * image.width + x) * 4
+                for index in start..<start + 3 {
+                    largest = max(largest, abs(Int(pixels[index]) - Int(other.pixels[index])))
+                }
+            }
+        }
+        return largest
     }
 }

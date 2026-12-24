@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 /// The Edit menu's items for the selection, with the keys of Lightroom Classic
-/// (DESIGN.md, "Keyboard"). Select All is there already: macOS sends it to the
-/// focused view.
+/// (DESIGN.md, "Keyboard"). Select All is there already, and
+/// `LibraryApplication` sends it to the photos.
 public struct SelectionCommands: Commands {
     let model: AppModel
 
@@ -25,7 +25,7 @@ struct SelectionMenuItems: View {
     var body: some View {
         Divider()
         Button("Select None") {
-            model.selectItem(nil)
+            SelectionMenuItems.unlessElsewhere(than: model.panels?.window) { model.selectItem(nil) }
         }
         .keyboardShortcut("d", modifiers: .command)
         .disabled(model.selection.isEmpty)

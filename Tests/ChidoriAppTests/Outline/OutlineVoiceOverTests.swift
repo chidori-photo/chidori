@@ -2,6 +2,7 @@
 #if DEBUG
 import AppKit
 import Testing
+import ChidoriDomain
 @testable import ChidoriApp
 
 extension WindowTests {
@@ -24,17 +25,14 @@ extension WindowTests {
     @Test func voiceOverReadsNothingBesideTheRowWhileAFolderIsIndexed() throws {
         let controller = OutlineTreeController<Int>()
         controller.scrollView.frame = NSRect(x: 0, y: 0, width: 260, height: 200)
-        let mark = OutlineMark(shape: .progress, text: "Indexing")
+        let mark = FolderMark.indexing.outlineMark
         controller.setNodes([OutlineNodeSnapshot(id: 1, title: "Trips", mark: mark, detail: nil, children: [])])
         let cell = try #require(
             controller.outlineView.view(atColumn: 0, row: 0, makeIfNecessary: true) as? OutlineRowCellView)
-        for isReduced in [false, true] {
-            cell.configure(title: "Trips", mark: mark, detail: nil, isLoading: true, reducesMotion: isReduced)
-            try #require(cell.showsProgress == !isReduced)
-            let row = try #require(ExposedElement.rows(of: controller.outlineView).first)
-            let read = row.all.filter { $0.role != "AXRow" }
-            #expect(read.map(\.text) == ["Trips, Indexing, loading subfolders"])
-        }
+        cell.configure(title: "Trips", mark: mark, detail: nil, isLoading: true)
+        let row = try #require(ExposedElement.rows(of: controller.outlineView).first)
+        let read = row.all.filter { $0.role != "AXRow" }
+        #expect(read.map(\.text) == ["Trips, Indexing, loading subfolders"])
     }
 }
 #endif

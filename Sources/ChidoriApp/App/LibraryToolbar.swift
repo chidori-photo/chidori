@@ -79,7 +79,7 @@ struct LibraryStatusButton: View {
     }
 }
 
-/// Opens the details. While something runs, its symbol moves.
+/// Opens the details. Its symbol says whether something runs.
 private struct LibraryDetailsButton: View {
     let model: AppModel
     let snapshot: LibrarySnapshot
@@ -94,19 +94,7 @@ private struct LibraryDetailsButton: View {
                 model.detailsRequest = nil
             }
         } label: {
-            // The symbol stays there without a color, so the button and the
-            // toolbar keep their width when work starts or ends.
-            Label("Index Details", systemImage: "info.circle")
-                .labelStyle(.iconOnly)
-                .foregroundStyle(isWorking ? AnyShapeStyle(.clear) : AnyShapeStyle(.primary))
-                .overlay {
-                    if isWorking {
-                        ProgressView()
-                            .controlSize(.small)
-                            // Otherwise the button would count as an indicator.
-                            .accessibilityHidden(true)
-                    }
-                }
+            LibraryDetailsSymbol(isWorking: model.isIndexing || model.isRescanning)
         }
         .help(model.libraryStatus?.text ?? "Index details")
         .accessibilityLabel("Index Details")
@@ -120,8 +108,38 @@ private struct LibraryDetailsButton: View {
             }
         }
     }
+}
 
-    private var isWorking: Bool { model.isIndexing || model.isRescanning }
+/// The only symbol that moves while chidori indexes or checks for changes. That can take
+/// hours, so with Reduce Motion it is a still one.
+private struct LibraryDetailsSymbol: View {
+    let isWorking: Bool
+
+    // SwiftUI updates the view when the user changes the setting.
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+
+    var body: some View {
+        // The symbol stays there without a color, so the button and the
+        // toolbar keep their width when work starts or ends.
+        Label("Index Details", systemImage: "info.circle")
+            .labelStyle(.iconOnly)
+            .foregroundStyle(isWorking ? AnyShapeStyle(.clear) : AnyShapeStyle(.primary))
+            .overlay {
+                if isWorking {
+                    Group {
+                        if reducesMotion {
+                            // The mark in the folder tree for a folder being indexed.
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                        } else {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+                    // Otherwise the button would count as an indicator or an image.
+                    .accessibilityHidden(true)
+                }
+            }
+    }
 }
 
 /// The popover with everything that the toolbar has no room for: the whole
@@ -200,5 +218,16 @@ struct LibraryDetails: View {
     if let snapshot = model.currentSnapshot {
         LibraryDetails(model: model, snapshot: snapshot) { _ in }
     }
+}
+
+/// Without work, while something runs, and the same with Reduce Motion.
+#Preview("Symbol of the details") {
+    HStack(spacing: 16) {
+        LibraryDetailsSymbol(isWorking: false)
+        LibraryDetailsSymbol(isWorking: true)
+        LibraryDetailsSymbol(isWorking: true)
+            .environment(\._accessibilityReduceMotion, true)
+    }
+    .padding()
 }
 #endif
