@@ -171,6 +171,27 @@ Feature: Photos in subfolders
         | I choose the order again that I still see                  |
 
     @ui
+    Scenario: The order that I chose before appears after all
+      Given I chose a preset, and its photos are about to appear
+      When I choose another sort order, and that fails
+      Then I see the photos of the preset, and VoiceOver says so
+      And the message doesn't say that nothing changed
+
+    @ui
+    Scenario: A reshuffle counts for the folder that I go back to
+      Given I reshuffled and opened another folder, and its photos are about to appear
+      When I go back to the first folder at once and cancel that too
+      Then I see the first folder in a new random order, with the active photo in view
+      And VoiceOver says that the order is new
+
+    @ui
+    Scenario: The order can't be worked out again
+      Given I went back to a folder in random order, and working its order out again failed
+      When chidori goes on indexing
+      Then it doesn't try that again by itself, and the message stays
+      But it does when I choose something, open a folder or refresh the library
+
+    @ui
     Scenario: Giving up a preset that needs subfolders
       Given the switch is off, and I chose a preset that turns it on
       When I choose to sort by capture date before the photos are shuffled

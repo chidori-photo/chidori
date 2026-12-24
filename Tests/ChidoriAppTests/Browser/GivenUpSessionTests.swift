@@ -94,6 +94,7 @@ struct GivenUpSessionTests {
         browser.catalog.setOrderFailure(nil)
         #expect(model.sortError == (fails ? .notOpened(.shuffling) : nil))
         #expect(model.showsSubfolders, "that was complete, so it is shown after all")
+        #expect(model.spokenText?.text == "Showing photos in subfolders")
         try await browser.expectTripIsUpToDate()
     }
 
@@ -110,8 +111,102 @@ struct GivenUpSessionTests {
         browser.catalog.release()
         await opening.value
         #expect(browser.shown == before)
+        #expect(browser.model.spokenText == nil, "nothing changed")
         // Indexing asks only the sessions for new photos.
         #expect(try await browser.hasSession(includesSubfolders: false))
+        try await browser.expectTripIsUpToDate()
+    }
+
+    /// Leaves Trip in the order from before a reshuffle, while the sessions have the
+    /// reshuffled order of Other. Then Trip is about to open again. The returned function
+    /// cancels that, and then the order of Trip starts again.
+    private func openTripAgain(
+        after browser: ShuffledBrowser
+    ) async throws -> @MainActor () async -> Void {
+        let finishReshuffle = try await browser.startUntilComplete { await $0.reshuffleCurrentFolder() }
+        let finishOther = try await browser.startUntilComplete { await $0.selectFolder(browser.other.id) }
+        let opening = try await browser.startHeld { await $0.selectFolder(browser.trip.id) }
+        await finishReshuffle()
+        await finishOther()
+        return {
+            await browser.model.cancelOrder()
+            browser.catalog.release()
+            await opening.value
+        }
+    }
+
+    /// The seed counts for every folder, so Trip can't have its order from before.
+    @Test func anOrderThatStartsAgainWithAnotherSeedIsANewOne() async throws {
+        let browser = try await ShuffledBrowser()
+        defer { browser.remove() }
+        let model = browser.model
+        let before = browser.shown
+        let cancel = try await openTripAgain(after: browser)
+        try #require(browser.shown == before)
+        let scrolls = model.newOrderRevision
+        await cancel()
+        #expect(browser.savedSeed == ShuffleSeed(rawValue: 1_000))
+        #expect(try browser.shown == browser.freshOrder(of: browser.trip, .uniform))
+        try #require(browser.shown != before)
+        #expect(model.spokenText?.text == "New random order")
+        #expect(model.newOrderRevision == scrolls + 1, "the grid goes to the active photo")
+        try await browser.expectTripIsUpToDate()
+    }
+
+    @Test func anOrderThatCannotStartAgainIsNotTriedAtEveryPoll() async throws {
+        let browser = try await ShuffledBrowser()
+        defer { browser.remove() }
+        let model = browser.model
+        let before = browser.shown
+        let cancel = try await openTripAgain(after: browser)
+        browser.catalog.setOrderFailure(CatalogError.storageFailure)
+        await cancel()
+        #expect(model.sortError == .notChanged(.shuffling))
+        #expect(browser.shown == before)
+
+        let requests = model.lastOrderRequest
+        browser.addLateFolder()
+        let job = Task { await model.indexFolders([browser.trip.id], again: true) }
+        await waitUntil { model.isIndexing }
+        let loads = model.loadGeneration
+        await waitUntil { model.loadGeneration > loads + 10 }
+        browser.lateGate.open()
+        await job.value
+        #expect(model.lastOrderRequest == requests, "polling starts no order")
+        #expect(model.sortError == .notChanged(.shuffling), "the message stays")
+
+        // A full refresh tries it again.
+        browser.catalog.setOrderFailure(nil)
+        await model.refreshLibrary()
+        #expect(model.sortError == nil)
+        try await browser.expectTripIsUpToDate()
+    }
+
+    /// A preset is complete, and what I choose instead fails. So I see the preset.
+    @Test(arguments: [FolderSortOrder.filename, .random])
+    func theMessageDoesNotSayThatNothingChangedIfAnotherOrderAppears(order: FolderSortOrder) async throws {
+        let browser = try await ShuffledBrowser()
+        defer { browser.remove() }
+        let model = browser.model
+        let finish = try await browser.startUntilComplete {
+            await $0.applyShuffleSettings(ShuffleSettingsChange(settings: balanced, seed: .kept))
+        }
+        if order == .filename {
+            browser.pages.setItemReadsFail(true)
+            await model.setFolderSortOrder(.filename)
+            browser.pages.setItemReadsFail(false)
+        } else {
+            browser.catalog.setOrderFailure(CatalogError.storageFailure)
+            await model.reshuffleCurrentFolder()
+            browser.catalog.setOrderFailure(nil)
+        }
+        await finish()
+        #expect(model.shuffleSettings == balanced)
+        #expect(model.showsSubfolders)
+        #expect(model.spokenText?.text == "New random order, with photos in subfolders")
+        let message = try #require(model.sortError?.userMessage)
+        #expect(!message.contains("nothing changed"))
+        #expect(!message.contains("didn't change"))
         try await browser.expectTripIsUpToDate()
     }
 
