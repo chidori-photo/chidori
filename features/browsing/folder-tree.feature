@@ -176,6 +176,13 @@ Feature: Explore folders before they are indexed
     Then I learn what its mark means in words
 
   @ui
+  Scenario: VoiceOver reads a folder
+    Given folders with different marks, some with a color label
+    When I go through the folder tree with VoiceOver
+    Then I hear each folder once, with its name, what its mark means and its color label
+    And I don't hear the symbols
+
+  @ui
   Scenario: Rows fit the sidebar
     Given the sidebar is as wide as when chidori opens
     And a folder six levels below the root folder has a mark, a long name and a color label
