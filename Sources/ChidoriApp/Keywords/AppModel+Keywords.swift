@@ -279,11 +279,7 @@ extension AppModel {
     func toggleRightPanel() {
         if showsRightPanel {
             panels?.rightPanelWillHide()
-            showsRightPanel = false
-            panels?.rightPanelDidHide()
-        } else {
-            panels?.rightPanelWillShow()
-            showsRightPanel = true
         }
+        showsRightPanel.toggle()
     }
 }

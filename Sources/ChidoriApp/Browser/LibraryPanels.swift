@@ -51,8 +51,6 @@ final class LibraryPanelsView: NSView {
     private weak var splitView: NSSplitViewController?
     /// Ends by itself when it is released.
     private var observation: NSKeyValueObservation?
-    /// What the right panel did to a narrow window.
-    private var widening: (before: NSRect, after: NSRect)?
 
     init(model: AppModel) {
         self.model = model
@@ -111,41 +109,6 @@ final class LibraryPanelsView: NSView {
 
     func filmstripWillHide() {
         photoViews.first(where: Self.isFilmstrip).map(handOverKeyboard)
-    }
-
-    /// Makes a narrow window wide enough first. macOS would do it too, but not keep the
-    /// window on the screen.
-    func rightPanelWillShow() {
-        guard let window, window.frame.width < RightPanel.smallestWindowWidth else {
-            return
-        }
-        let before = window.frame
-        window.setFrame(
-            Self.frame(before, widenedTo: RightPanel.smallestWindowWidth, on: window.screen?.visibleFrame),
-            display: true
-        )
-        widening = (before, window.frame)
-    }
-
-    /// Gives the window its former size and place back, unless the user has moved or
-    /// resized it since.
-    func rightPanelDidHide() {
-        if let window, let widening, window.frame == widening.after {
-            // SwiftUI still wants the width for the panel until it has laid out the change.
-            window.layoutIfNeeded()
-            window.setFrame(widening.before, display: true)
-        }
-        widening = nil
-    }
-
-    /// The window moves to the left if it would end outside of the screen.
-    static func frame(_ frame: NSRect, widenedTo width: CGFloat, on screen: NSRect?) -> NSRect {
-        var frame = frame
-        frame.size.width = width
-        if let screen {
-            frame.origin.x = max(screen.minX, min(frame.minX, screen.maxX - width))
-        }
-        return frame
     }
 
     func rightPanelWillHide() {
