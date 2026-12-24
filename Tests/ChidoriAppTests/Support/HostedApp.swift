@@ -21,6 +21,22 @@ func describeScrolledContent() {
     )
 }
 
+/// Returns the next time the main thread is about to sleep, because it has done all the
+/// work that was waiting for it: updates of SwiftUI and AppKit, and tasks of the main actor.
+///
+/// The run loop is what hands the main thread its work, and an observer is how it tells
+/// that there is none left. Resuming the test is new work, so it wakes up again at once.
+@MainActor
+func waitUntilMainThreadIsIdle() async {
+    await withCheckedContinuation { continuation in
+        // The highest order comes last, after the observers that lay out and draw.
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, .max) { _, _ in
+            continuation.resume()
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+}
+
 /// The whole app in a window that is never shown. The tests measure what SwiftUI
 /// and AppKit really lay out in it.
 @MainActor
@@ -67,13 +83,45 @@ final class HostedApp {
         await settle()
     }
 
-    /// Lets SwiftUI apply changes of the model and lay out the window.
+    /// Lets SwiftUI apply changes of the model and lay out the window. Returns once the
+    /// main thread has nothing left to do and that no longer moves any view.
+    ///
+    /// It doesn't wait for other threads, such as one that reads a photo, or for the
+    /// sidebar to stop sliding: use `waitUntil` for those.
     func settle() async {
-        for _ in 0..<3 {
+        let deadline = SuspendingClock.now + hangLimit
+        var before: [ViewState] = []
+        var quietTurns = 0
+        while quietTurns < 2 {
+            guard SuspendingClock.now < deadline, !Task.isCancelled else {
+                Issue.record("The window doesn't come to rest")
+                return
+            }
             window.layoutIfNeeded()
-            try? await Task.sleep(for: .milliseconds(30))
+            await waitUntilMainThreadIsIdle()
+            window.layoutIfNeeded()
+            let now = viewStates()
+            quietTurns = now == before ? quietTurns + 1 : 0
+            before = now
         }
-        window.layoutIfNeeded()
+    }
+
+    /// What shows that a view was moved, resized, scrolled or replaced.
+    private struct ViewState: Equatable {
+        let view: ObjectIdentifier
+        let frame: NSRect
+        let bounds: NSRect
+    }
+
+    private func viewStates() -> [ViewState] {
+        var states: [ViewState] = []
+        func collect(_ view: NSView) {
+            states.append(ViewState(view: ObjectIdentifier(view), frame: view.frame, bounds: view.bounds))
+            view.subviews.forEach(collect)
+        }
+        // The title and the toolbar are beside the content.
+        (window.contentView?.superview ?? window.contentView).map(collect)
+        return states
     }
 
     func select(_ name: String?) async throws {

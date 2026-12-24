@@ -4,7 +4,7 @@ import Foundation
 import GRDB
 import Testing
 import ChidoriDomain
-import ChidoriServices
+@testable import ChidoriServices
 @testable import ChidoriPersistence
 
 private final class RescanPassHasher: ContentHasher, @unchecked Sendable {
@@ -43,10 +43,13 @@ private func lastRescanAt(_ catalog: RescanCatalog) throws -> Int64? {
     }
 }
 
-@Test(.timeLimit(.minutes(2)))
+@Test(.timeLimit(.minutes(1)))
 func scheduledRescanHashesAtMostOnePassAndSavesWhenItRan() async throws {
+    // So many files take half a minute on GitHub's Mac, so the test has its own limit.
+    #expect(ScheduledRescan().hashingLimit == 50_000)
+    let limit = 10
     let catalog = try makeRescanCatalog()
-    let fileCount = 50_001
+    let fileCount = limit + 1
     var entries: [FileEntry] = []
     entries.reserveCapacity(fileCount)
     var drafts: [MediaItemDraft] = []
@@ -72,11 +75,11 @@ func scheduledRescanHashesAtMostOnePassAndSavesWhenItRan() async throws {
         batchSize: fileCount
     )
 
-    try await indexer.rescanScheduledFolders()
+    try await indexer.rescanScheduledFolders(hashingLimit: limit)
 
-    #expect(hasher.calledPaths.count == 50_000)
+    #expect(hasher.calledPaths.count == limit)
     let items = try catalog.database.mediaItems(inFolder: catalog.folder.id)
-    #expect(items.filter { $0.contentFingerprint != nil }.count == 50_000)
+    #expect(items.filter { $0.contentFingerprint != nil }.count == limit)
     #expect(try lastRescanAt(catalog) == 5_000)
 }
 

@@ -729,7 +729,7 @@ func aNewPhotoThatCannotBeReadIsTriedOnceAndThenOncePerDailyCheck(reopening: Boo
 
     var attempts = 0
     var dailyChecks = 0
-    for _ in 1...(7 * 12) {
+    for _ in 1...(3 * 12) {
         await session.look()
         attempts += library.hasher.takeNames().filter { $0 == "bad.jpg" }.count
         dailyChecks += library.takeListedFolders().filter { $0 == "A" }.count
@@ -739,7 +739,8 @@ func aNewPhotoThatCannotBeReadIsTriedOnceAndThenOncePerDailyCheck(reopening: Boo
             session = try await library.launch()
         }
     }
-    #expect(dailyChecks == 6 || dailyChecks == 7)
+    // The third day isn't over yet.
+    #expect(dailyChecks == 2)
     #expect(attempts == 1 + dailyChecks)
     await session.quit()
 }

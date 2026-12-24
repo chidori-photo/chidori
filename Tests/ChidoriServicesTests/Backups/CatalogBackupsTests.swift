@@ -147,12 +147,15 @@ struct CatalogBackupsTests {
     /// Quitting ends every step at once, so nothing after it happens, not even
     /// tidying up.
     @Test func quittingAtAnyMomentDoesNoHarm() async throws {
+        // Two or three parts have every kind of step: each more repeats the same ones.
+        let partSize = 96 * 1_024
         let whole = try BackupLab()
         _ = try whole.addEarlierBackups()
         let steps = Counter()
         whole.files.intercept { _, _ in steps.increment() }
-        await whole.makeBackups().backUp()
+        await whole.makeBackups(partSize: partSize).backUp()
         try #require(steps.value > 10)
+        try #require((2...3).contains(whole.files.count(of: .write)))
 
         for last in 0..<steps.value {
             let lab = try BackupLab()
@@ -161,12 +164,12 @@ struct CatalogBackupsTests {
             lab.files.intercept { _, _ in
                 if done.increment() > last { throw CatalogBackupError.notConnected }
             }
-            await lab.makeBackups().backUp()
+            await lab.makeBackups(partSize: partSize).backUp()
             try lab.requireNoHarm(to: earlier, "quit after step \(last)")
 
             lab.files.intercept(nil)
             lab.clock.advance(by: 60)
-            let reopened = lab.makeBackups()
+            let reopened = lab.makeBackups(partSize: partSize)
             await reopened.backUp()
 
             #expect(await reopened.status().failure == nil)
