@@ -228,8 +228,8 @@ extension WindowTests {
         let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 1_440, height: 850))
         defer { app.close() }
         try await app.showPhotos(10_000)
-        // The first photo is cut off by less than half of a small one. Otherwise that would
-        // end with exactly its half in view, and rounding decides whether it counts.
+        // The grid starts below the window's toolbar, which is 52 points high. So this shows
+        // what 100,000 did while the photos went on under it.
         try app.scrollGrid(to: 100_052)
         await app.settle()
 

@@ -75,7 +75,7 @@ extension WindowTests {
         #expect(try app.framesOfGridAndFilmstrip() == [true, false])
     }
 
-    /// The photos scroll under the toolbars, but a frame there couldn't be seen.
+    /// The photos scroll under the grid's toolbar, but a frame there couldn't be seen.
     @Test func nothingCoversTheFrameOfTheGridOrTheFilmstrip() async throws {
         let large = NSSize(width: 1_440, height: 848)
         let app = await HostedApp(PreviewFixtures.makeModel(), size: large)
