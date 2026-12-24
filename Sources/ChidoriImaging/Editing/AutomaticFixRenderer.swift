@@ -1,4 +1,3 @@
-import CoreGraphics
 import Dispatch
 import Foundation
 import ChidoriDomain
@@ -6,12 +5,8 @@ import ChidoriServices
 
 /// Why a picture can't be fixed.
 public enum AutomaticFixError: Error, Equatable, Sendable {
-    /// The picture has parts brighter than white, which a fix would cut off.
-    case highDynamicRange
     /// The photo was decoded smaller than it is, so it would give other values.
     case notFullSize
-    /// The picture couldn't be drawn into memory.
-    case unreadable
 }
 
 /// Takes the sample that the automatic fixes are worked out from, and applies their
@@ -23,8 +18,7 @@ public enum AutomaticFixError: Error, Equatable, Sendable {
 ///
 /// All of it happens in Display P3 with standard range and one byte per color, as in
 /// `LargePhoto`. `LargePhotoLoader` already brings HDR photos into standard range,
-/// so a fix changes the picture that the user sees and has no HDR to lose. Any other
-/// decoded picture goes through `photo(from:)`, which refuses HDR.
+/// so a fix changes the picture that the user sees and has no HDR to lose.
 ///
 /// This uses all processor cores for a moment and blocks its thread, so never call it
 /// on the main thread.
@@ -33,43 +27,6 @@ public struct AutomaticFixRenderer: Sendable {
     static let partSize = 1 << 18
 
     public init() {}
-
-    // MARK: - Pictures from elsewhere
-
-    /// Copies a decoded picture, such as a thumbnail, into the format that is fixed here.
-    public func photo(from image: CGImage) throws(AutomaticFixError) -> LargePhoto {
-        // Only these color spaces can describe anything brighter than white.
-        if let space = image.colorSpace,
-           CGColorSpaceUsesExtendedRange(space) || CGColorSpaceUsesITUR_2100TF(space) {
-            throw .highDynamicRange
-        }
-        let bytesPerRow = image.width * LargePhoto.bytesPerPixel
-        var pixels = Data(count: image.height * bytesPerRow)
-        let isDrawn = pixels.withUnsafeMutableBytes { bytes in
-            guard let space = CGColorSpace(name: CGColorSpace.displayP3),
-                  let context = CGContext(
-                      data: bytes.baseAddress,
-                      width: image.width,
-                      height: image.height,
-                      bitsPerComponent: 8,
-                      bytesPerRow: bytesPerRow,
-                      space: space,
-                      // Blue, green, red, alpha in memory, as `LargePhoto` wants it.
-                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
-                          | CGBitmapInfo.byteOrder32Little.rawValue
-                  ) else {
-                return false
-            }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            return true
-        }
-        guard isDrawn,
-              let size = PixelSize(width: image.width, height: image.height),
-              let photo = LargePhoto(size: size, fullSize: size, pixels: pixels) else {
-            throw .unreadable
-        }
-        return photo
-    }
 
     // MARK: - Sample
 

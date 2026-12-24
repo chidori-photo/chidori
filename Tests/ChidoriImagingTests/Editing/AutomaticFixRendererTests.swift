@@ -1,12 +1,9 @@
 // Covers features/editing/automatic-fixes.feature.
-import CoreGraphics
 import Foundation
 import Testing
 import ChidoriDomain
 @testable import ChidoriImaging
 import ChidoriServices
-
-private struct NoFixture: Error {}
 
 /// Red, green, blue and alpha as bytes. The colors aren't multiplied by alpha.
 private typealias Pixel = SIMD4<UInt8>
@@ -220,53 +217,5 @@ private func fix(_ photo: LargePhoto, _ switches: AutomaticFixSwitches) throws -
         let fixed = renderer.applying(values, to: photo)
         #expect(stored(fixed, 0) == [93, 93, 93, 255])
         #expect(fixed.fullSize == photo.fullSize)
-    }
-}
-
-@Suite struct AutomaticFixPictureTests {
-    private let renderer = AutomaticFixRenderer()
-
-    /// Fills the left half with a color.
-    private func makeImage(
-        _ colorSpace: CFString,
-        bits: Int = 8,
-        info: UInt32 = CGImageAlphaInfo.premultipliedLast.rawValue,
-        _ components: [CGFloat]
-    ) throws -> CGImage {
-        guard let space = CGColorSpace(name: colorSpace),
-              let context = CGContext(
-                  data: nil, width: 4, height: 2, bitsPerComponent: bits, bytesPerRow: 0,
-                  space: space, bitmapInfo: info
-              ),
-              let color = CGColor(colorSpace: space, components: components) else {
-            throw NoFixture()
-        }
-        context.setFillColor(color)
-        context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
-        guard let image = context.makeImage() else {
-            throw NoFixture()
-        }
-        return image
-    }
-
-    @Test func aDecodedPictureIsConvertedToDisplayP3() throws {
-        let photo = try renderer.photo(from: makeImage(CGColorSpace.sRGB, [1, 0, 0, 1]))
-        #expect(photo.isFullSize)
-        // The strongest red of sRGB is less than the strongest of Display P3.
-        for (value, expected) in zip(stored(photo, 0), [35, 51, 234, 255]) {
-            #expect(abs(Int(value) - expected) <= 1)
-        }
-        #expect(stored(photo, 3) == [0, 0, 0, 0])
-    }
-
-    @Test(arguments: [
-        CGColorSpace.extendedLinearDisplayP3 as String, CGColorSpace.itur_2100_PQ as String,
-        CGColorSpace.itur_2100_HLG as String,
-    ])
-    func hdrPicturesAreRefused(colorSpace: String) throws {
-        let info = CGImageAlphaInfo.premultipliedLast.rawValue
-            | CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
-        let image = try makeImage(colorSpace as CFString, bits: 16, info: info, [1, 1, 1, 1])
-        #expect(throws: AutomaticFixError.highDynamicRange) { try renderer.photo(from: image) }
     }
 }

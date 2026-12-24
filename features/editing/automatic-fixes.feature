@@ -127,9 +127,3 @@ Feature: Automatic fixes
     Given a photo that is shown smaller than it is
     When its fixes are to be worked out
     Then that is refused, because only the whole photo always gives the same values
-
-  @imaging
-  Scenario: HDR pictures are never made flat
-    Given a decoded picture in high dynamic range
-    When I want to fix it
-    Then it is refused instead of losing its bright parts
