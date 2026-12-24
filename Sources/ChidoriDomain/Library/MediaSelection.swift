@@ -108,6 +108,9 @@ public struct MediaSelection: Equatable, Sendable {
 
     /// Drops the items that are no longer in the view, and returns them.
     ///
+    /// With a million items selected, two costs remain: a lookup for each item of
+    /// `newOrder` until all selected ones are found, and a new set of those that are gone.
+    ///
     /// - Parameter replacements: The items that took the place of others. One that is
     ///   in the view is selected instead of the one that is gone.
     @discardableResult
@@ -119,12 +122,18 @@ public struct MediaSelection: Equatable, Sendable {
         guard !gone.isEmpty else {
             return []
         }
-        let candidates = Set(gone.compactMap { replacements[$0] })
+        // Through the replacements, which are few, and not through all that is gone.
+        let candidates = Set(replacements.lazy.filter { gone.contains($0.key) }.map(\.value))
         let arrived = candidates.isEmpty ? [] : candidates.intersection(newOrder)
         func replacement(of itemID: Int64) -> Int64? {
             replacements[itemID].flatMap { arrived.contains($0) ? $0 : nil }
         }
-        itemIDs.subtract(gone)
+        // The same result either way, with fewer steps.
+        if newOrder.count < gone.count {
+            itemIDs.formIntersection(newOrder)
+        } else {
+            itemIDs.subtract(gone)
+        }
         itemIDs.formUnion(arrived)
         if let end = rangeEndID, gone.contains(end) {
             rangeEndID = replacement(of: end)

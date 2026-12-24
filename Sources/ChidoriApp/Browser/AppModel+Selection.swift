@@ -71,11 +71,15 @@ extension AppModel {
         guard !selection.isEmpty, let order = folderContents?.snapshot.itemIDs else {
             return
         }
-        let before = selection
+        // Not the whole selection: Swift copies a set when it changes while something
+        // else still holds it, and this one can have a million IDs.
+        let activeBefore = selection.activeID
         let gone = selection.follow(from: oldOrder, to: order, replacements: selectionReplacements)
-        if selection != before {
-            showReadItems([], removing: gone)
-            if selection.activeID != before.activeID {
+        if !gone.isEmpty {
+            // Without details, a photo has no thumbnail either. So there is nothing to
+            // drop of the others, which can be nearly all photos of the library.
+            showReadItems([], removing: folderContents?.loadedItems.loadedIDs(among: gone) ?? [])
+            if selection.activeID != activeBefore {
                 mediaActionRevision += 1
             }
             recordBrowserStateChange()
