@@ -207,6 +207,9 @@ extension AppModel {
         let listSnapshot = folderListSnapshot
         let postponesList = isProgressPoll
             && ContinuousClock.now - folderListReadAt < folderListInterval
+        // Before anything is read. A folder that is done by then isn't `indexing` in the
+        // list anymore. Later, the next folder could be in here and this one still wait.
+        let reading = environment.indexer.progress?.readingFolderIDs ?? []
         let previousContents = folderContents
         // While a folder opens in random order, what is shown is another folder.
         let sortOrder = folderContents?.folder.id == selectedFolderID
@@ -261,6 +264,10 @@ extension AppModel {
             libraryState = workspace.snapshot.rootFolder == nil
                 ? .noRootFolder
                 : .ready(workspace.snapshot)
+            let isListCurrent = workspace.folderList != nil || workspace.snapshot == folderListSnapshot
+            if readingFolderIDs != reading, isListCurrent || readingFolderIDs.isEmpty {
+                readingFolderIDs = reading
+            }
             let selectionStillCurrent = selectedFolderID == preferredSelection
                 && selectionGeneration == selectionGenerationAtStart
             guard let loadedList = workspace.folderList else {

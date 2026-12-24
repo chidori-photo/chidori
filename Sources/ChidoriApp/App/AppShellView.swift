@@ -276,7 +276,7 @@ enum LibrarySummaryText {
     }
 
     static func coverageDetails(_ coverage: IndexCoverage) -> String {
-        "Indexed \(coverage.indexedFolderCount) · Indexing \(coverage.indexingFolderCount) · Stale \(coverage.staleFolderCount) · Not indexed \(coverage.notIndexedFolderCount) · Remaining \(coverage.remainingFolderCount)"
+        "Indexed \(coverage.indexedFolderCount) · Indexing or waiting \(coverage.indexingFolderCount) · Stale \(coverage.staleFolderCount) · Not indexed \(coverage.notIndexedFolderCount) · Remaining \(coverage.remainingFolderCount)"
     }
 
     /// A resumed job counts only what an earlier run left.
@@ -341,6 +341,13 @@ enum LibrarySummaryText {
         return state + (wasFinished
             ? " Index the folder again to refresh them."
             : " Index the folder again to see the rest.")
+    }
+
+    /// Shown in a folder of the running or queued job.
+    static func indexingText(isBeingRead: Bool) -> String {
+        isBeingRead
+            ? "Indexing. Partial results are shown and update while indexing continues."
+            : "Waiting to be indexed. New photos appear as soon as this folder is read."
     }
 
     /// Shown instead of the contents of a folder that isn't indexed.
