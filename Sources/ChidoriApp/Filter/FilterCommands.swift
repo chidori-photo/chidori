@@ -13,7 +13,9 @@ struct FilterMenuItems: View {
         }
         .keyboardShortcut("\\", modifiers: [])
         Button("Filter by Keyword…") {
-            model.chooseFilterKeywords()
+            SelectionMenuItems.unlessElsewhere(than: model.panels?.window) {
+                model.chooseFilterKeywords()
+            }
         }
         .keyboardShortcut("f", modifiers: .command)
         .disabled(model.openContents == nil)

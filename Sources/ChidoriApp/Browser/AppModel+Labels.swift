@@ -73,7 +73,7 @@ extension AppModel {
 
     /// The details of the active photo may still be on their way. It can be seen already.
     var canLabelSelectedItem: Bool {
-        selectedItemID != nil && !isUpdatingLabel
+        selectedItemID != nil && canChangePhotos
     }
 
     /// Sets or clears the color label of all `itemsToLabel`, or of none.
@@ -84,7 +84,7 @@ extension AppModel {
     /// Labels these items and updates the loaded ones that the grid and the filmstrip
     /// show. Whatever the user selects meanwhile gets no label.
     private func setLabel(_ label: Label?, for target: MediaSelection) async {
-        guard !target.isEmpty, let environment, !isUpdatingLabel else {
+        guard !target.isEmpty, let environment, canChangePhotos else {
             return
         }
         let selected = target.itemIDs
@@ -198,7 +198,7 @@ extension AppModel {
     private func refuseLabel(of count: Int, using environment: AppEnvironment) async {
         await loadLibrary(using: environment, refreshing: .everything)
         await readSelectedItems(using: environment)
-        await filterAfterChange(.labels)
+        await waitForAnswer(to: filtering.request)
         setLabelError(count == 1 ? .itemMoved : .itemsMoved)
     }
 

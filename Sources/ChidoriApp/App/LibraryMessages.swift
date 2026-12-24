@@ -196,8 +196,8 @@ struct LibraryMessages: View {
                 dismissButton("Dismiss Photo Message") { model.dismissMediaActionError() }
             }
         }
-        if model.filtering.failed != nil {
-            LibraryMessage(text: FilterText.failed) {
+        if let text = model.filterFailureText {
+            LibraryMessage(text: text) {
                 Button("Try Again") { model.tryFilterAgain() }
                     .accessibilityLabel("Try Again to Filter the Photos")
                 dismissButton("Dismiss Filter Message") { model.filtering.failed = nil }

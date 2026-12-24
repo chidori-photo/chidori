@@ -50,7 +50,9 @@ extension AppModel {
         }
         // Used once: later, the same item can stand for another photo.
         defer { selectionReplacements.removeAll() }
-        filtering.shownSortRevision = sortRevision
+        filtering.sortRevision = sortRevision
+        filtering.showsOldOrder = false
+        filtering.replacements.removeAll()
         let loadedItems: LoadedMediaItems
         let previousOrder = folderContents?.snapshot.itemIDs ?? []
         if let previous = folderContents, previous.folder.id == loaded.folder.id {

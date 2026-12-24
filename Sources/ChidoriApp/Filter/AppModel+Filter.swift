@@ -90,22 +90,30 @@ extension AppModel {
         return folderList.marks.isPartial(contents.allItems.population, openFolder: contents.folder)
     }
 
+    /// The filter to name while the bar is hidden. After Clear Filter, that is still the
+    /// one before until all photos are there.
+    var namedFilter: MediaFilter {
+        filtering.chosen.isEmpty ? openContents?.filter ?? MediaFilter() : filtering.chosen
+    }
+
+    /// The message about a search that failed. If it was for the filter in view, something
+    /// has changed since, such as the label of a photo that doesn't fit anymore.
     var filterFailureText: String? {
-        filtering.failed.map { _ in FilterText.failed }
+        filtering.failed.map { $0 == openContents?.filter ? FilterText.notUpdated : FilterText.failed }
     }
 
     // MARK: - Finding the photos
 
-    /// Whether a filter hides photos, or did until a moment ago.
+    /// Whether a filter hides photos, or a search is running, also the one that brings all
+    /// photos back.
     var isFiltering: Bool {
-        !filtering.chosen.isEmpty || folderContents?.filter.isEmpty == false
+        !filtering.chosen.isEmpty || folderContents?.filter.isEmpty == false || filtering.search != nil
     }
 
     /// Forgets the filter, because another folder opens. Lightroom Classic does so too.
     func endFilter() {
         filtering.search?.cancel()
         filtering.search = nil
-        filtering.answer = filtering.request
         filtering.failed = nil
         filtering.isChoosingKeywords = false
         if !filtering.chosen.isEmpty {
@@ -126,23 +134,40 @@ extension AppModel {
 
     private func restartSearch() {
         filtering.search?.cancel()
-        filtering.search = nil
-        filterAgain()
+        filtering.request += 1
+        startSearch()
     }
 
-    /// Call this after color labels or keywords of photos have changed, also through undo.
-    /// Returns once the view shows what fits now. Until then, the user could change a
-    /// photo that is about to disappear, and mean the next one.
+    /// Whether the labels and keywords of photos can be changed now. Whatever changes them
+    /// for the selection asks this first.
+    ///
+    /// With a filter, one change locks the next until `filterAfterChange` has returned.
+    /// Otherwise the user could change a photo that is about to disappear, and mean the
+    /// next one.
+    var canChangePhotos: Bool {
+        !isUpdatingLabel && (runningChangeCount == 0 || !isFiltering)
+    }
+
+    /// Every change to labels or keywords of photos ends with this, inside
+    /// `afterEarlierChanges`. Returns once the view shows what fits now, or a message says
+    /// that it couldn't be found out.
     func filterAfterChange(_ change: FilteredChange) async {
-        guard isFiltering else {
+        // The window goes back to the filter in view if the search for the chosen one fails.
+        guard change.matters(to: filtering.chosen)
+                || folderContents.map({ change.matters(to: $0.filter) }) == true else {
             return
         }
         filterAgain()
         let request = filtering.request
-        if !filtering.chosen.keywordIDs.isEmpty {
+        if change == .keywords {
             await loadFilterKeywords()
         }
-        // Not only one search: the running one may have asked before the change.
+        await waitForAnswer(to: request)
+    }
+
+    /// Returns once the view shows the answer to this request or a newer one.
+    func waitForAnswer(to request: Int) async {
+        // Not only one search: the running one may have asked before a change.
         while filtering.answer < request, let search = filtering.search {
             await search.value
         }
@@ -158,15 +183,26 @@ extension AppModel {
             filter: previous.filter, loadedItems: previous.loadedItems
         )
         showReadItems(loaded.items)
-        if filtering.shownSortRevision != sortRevision {
+        // Each new order and each replacement cancels only what was started before it. If
+        // later refreshes did so too, no search would end while photos are being indexed.
+        var isOutdated = false
+        if filtering.sortRevision != sortRevision {
+            filtering.sortRevision = sortRevision
+            filtering.showsOldOrder = true
+            isOutdated = true
+        }
+        if !selectionReplacements.isEmpty {
+            // A selected item gives way to its replacement only in an answer that has both.
+            filtering.replacements.merge(selectionReplacements) { $1 }
+            selectionReplacements.removeAll()
+            isOutdated = true
+        }
+        if !filtering.showsOldOrder {
             // The grid scrolls to the selection when it gets the new order, so it mustn't
             // reload before that.
-            restartSearch()
-        } else {
             folderSnapshotRevision += 1
-            // A selected item gives way to its replacement only in an answer that has both.
-            selectionReplacements.isEmpty ? filterAgain() : restartSearch()
         }
+        isOutdated ? restartSearch() : filterAgain()
     }
 
     private func startSearch() {
@@ -227,7 +263,7 @@ extension AppModel {
         repeat {
             before = Place(selection: selection, anchors: browserScrollAnchors)
             new = await Self.place(
-                before, from: folderContents?.snapshot, to: found, in: all, replacements: selectionReplacements)
+                before, from: folderContents?.snapshot, to: found, in: all, replacements: filtering.replacements)
             filtering.whilePlacing?()
             guard !Task.isCancelled else {
                 return
@@ -245,16 +281,19 @@ extension AppModel {
             loadedItems: contents.loadedItems
         )
         // Loading the same photos again would only cost time.
-        if !new.isSameOrder || filtering.shownSortRevision != sortRevision {
+        if !new.isSameOrder || filtering.showsOldOrder {
             // With a new sort order, the views go to the active photo by themselves.
             // While the user scrolls, they stay where they are.
-            if filtering.shownSortRevision == sortRevision, browserScrollAnchors == before.anchors {
+            if !filtering.showsOldOrder, browserScrollAnchors == before.anchors {
                 restoreScroll(new.place.anchors, showsActiveItem: isAnotherFilter || isAnotherPhoto)
             }
-            filtering.shownSortRevision = sortRevision
+            filtering.showsOldOrder = false
             folderSnapshotRevision += 1
         }
-        selectionReplacements.removeAll()
+        filtering.replacements.removeAll()
+        if filtering.failed == filter {
+            filtering.failed = nil
+        }
         if selection != new.place.selection {
             selection = new.place.selection
             mediaActionRevision += 1

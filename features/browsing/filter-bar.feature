@@ -189,6 +189,14 @@ Feature: Filter the photos in the window
       And the same is true after a changed keyword or a refused label
 
     @ui
+    Scenario: Undo and redo
+      Given I filter by "no label", and a photo disappeared because I labeled it
+      When I undo that
+      Then it is back in its place
+      When I redo it
+      Then it disappears again
+
+    @ui
     Scenario: A change that the filter ignores
       Given I filter by Rome in a very large view
       When I label a photo

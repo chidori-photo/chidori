@@ -117,6 +117,18 @@ struct SelectionMenuItems: View {
         action()
     }
 
+    /// Runs the action, unless its key was pressed in a sheet or another window than
+    /// `library`. For keys with ⌘, which also work while a text has the keyboard.
+    static func unlessElsewhere(
+        than library: NSWindow?, event: NSEvent? = NSApp.currentEvent, _ action: () -> Void
+    ) {
+        // A key goes to the sheet if there is one, because that is a window too.
+        guard event?.type != .keyDown || event?.window != nil && event?.window === library else {
+            return
+        }
+        action()
+    }
+
     private static func showsPhotos(_ view: NSView) -> Bool {
         view is any PhotoKeyView || view.subviews.contains(where: showsPhotos)
     }

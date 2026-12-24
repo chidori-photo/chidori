@@ -74,7 +74,7 @@ struct FilterBar: View {
     private var chosen: MediaFilter { model.filtering.chosen }
 
     private var summary: some View {
-        let text = FilterText.summary(chosen, in: model.filtering.keywords)
+        let text = FilterText.summary(model.namedFilter, in: model.filtering.keywords)
         return Label {
             Text(text.isEmpty ? "" : "Filter: \(text)")
                 .lineLimit(1)
@@ -270,17 +270,14 @@ private struct FilterLabelButton: View {
     }
 }
 
-/// Stands in place of the photos if the filter hides them all.
+/// Stands in place of the photos if the filter hides them all. A message above says if
+/// photos may be lacking.
 struct NothingFoundView: View {
     let model: AppModel
 
     var body: some View {
         VStack(spacing: 12) {
             Text(FilterText.nothingFound)
-            if model.filterMayLackPhotos {
-                Text(FilterText.mayLackPhotos)
-                    .foregroundStyle(.secondary)
-            }
             Button(FilterText.clear) {
                 model.clearFilter()
             }
@@ -302,8 +299,8 @@ extension View {
             }
         }
         .onChange(of: model.filtering.failed) { _, failed in
-            if failed != nil {
-                Announcement.post(FilterText.failed)
+            if failed != nil, let text = model.filterFailureText {
+                Announcement.post(text)
             }
         }
     }
