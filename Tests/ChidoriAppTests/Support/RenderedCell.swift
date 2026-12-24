@@ -127,7 +127,7 @@ final class CellOnScreen {
     }
 
     func show(_ item: MediaItem, _ state: ThumbnailState? = nil) {
-        cell.configure(item: item, state: state, thumbnailSide: place.requestedSide)
+        cell.configure(item: item, state: state, layout: place.layout)
     }
 
     /// Draws the cell as it looks in the window, with two pixels per point.

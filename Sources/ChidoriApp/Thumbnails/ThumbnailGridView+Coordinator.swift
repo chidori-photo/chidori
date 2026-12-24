@@ -27,7 +27,7 @@ extension ThumbnailGridView {
         private let cells = NSHashTable<ThumbnailCollectionItem>.weakObjects()
         private var requestedItemIDs: Set<Int64> = []
         private var prefetchedItemIDs: [Int: Int64] = [:]
-        private var thumbnailSide: Double = ThumbnailGridMetrics.filmstripSide
+        private var thumbnailSide: Double = ThumbnailGridMetrics.defaultFilmstripSide
         private var snapshotRevision = 0
         /// The sort change that the displayed order includes.
         private var sortRevision = 0
@@ -111,6 +111,7 @@ extension ThumbnailGridView {
             }
             if sideChanged {
                 (collectionView.collectionViewLayout as? ThumbnailGridLayout)?.requestedSide = newSide
+                resizeFilmstrip(to: newSide, keepsPlace: !reloads)
             }
             collectionView.setAccessibilityLabel(accessibilityLabel)
             if let scrollRestore {
@@ -166,7 +167,7 @@ extension ThumbnailGridView {
                         item: item,
                         state: state,
                         imageCache: imageCache,
-                        thumbnailSide: thumbnailSide
+                        layout: layout
                     )
                     if state == nil {
                         requestThumbnail(for: itemID, priority: .visible)
@@ -174,9 +175,9 @@ extension ThumbnailGridView {
                         cancelThumbnail(for: item.id, priority: .visible)
                     }
                 } else if unavailableItemIDs.contains(itemID) {
-                    cell.configureUnavailable(itemID: itemID, thumbnailSide: thumbnailSide)
+                    cell.configureUnavailable(itemID: itemID, layout: layout)
                 } else {
-                    cell.configurePlaceholder(itemID: itemID, thumbnailSide: thumbnailSide)
+                    cell.configurePlaceholder(itemID: itemID, layout: layout)
                     missingIDs.append(itemID)
                 }
             }
@@ -295,6 +296,37 @@ extension ThumbnailGridView {
                 offsetX: anchor.offsetX, offsetY: max(anchor.offsetY, -(half ?? 0)))
             _ = scroll(to: place, ofItem: index, in: collectionView, scrollView)
             isApplyingScrollRestore = false
+        }
+
+        /// Gives the filmstrip's cells another size, around the active photo if that is in
+        /// view, or else around the one in the middle. It keeps its place, unless it would
+        /// be cut off there.
+        private func resizeFilmstrip(to side: Double, keepsPlace: Bool) {
+            guard let collectionView, let filmstrip = collectionView.collectionViewLayout as? FilmstripLayout,
+                  let scrollView else {
+                return
+            }
+            let clip = scrollView.contentView
+            let bounds = clip.bounds
+            let cells = keepsPlace && !hasPendingScrollRestore
+                ? filmstrip.layoutAttributesForElements(in: bounds).filter { $0.frame.intersects(bounds) } : []
+            let kept = cells.first { $0.indexPath == selectedIndexPath }
+                ?? cells.min { abs($0.frame.midX - bounds.midX) < abs($1.frame.midX - bounds.midX) }
+            let before = kept?.frame
+            filmstrip.side = side
+            guard let path = kept?.indexPath, let before,
+                  let after = filmstrip.layoutAttributesForItem(at: path)?.frame else {
+                return
+            }
+            Self.growToContent(collectionView, in: clip)
+            let origin = after.midX - (before.midX - bounds.minX)
+            clip.scroll(to: Self.clampedScrollOrigin(
+                NSPoint(x: max(min(origin, after.minX), after.maxX - bounds.width), y: bounds.minY),
+                clipSize: bounds.size,
+                documentSize: filmstrip.collectionViewContentSize,
+                insets: NSEdgeInsets()
+            ))
+            scrollView.reflectScrolledClipView(clip)
         }
 
         /// Tells the model how wide the rows are, which decides about the sizes to
@@ -776,7 +808,7 @@ extension ThumbnailGridView {
                     item: item,
                     state: state,
                     imageCache: imageCache,
-                    thumbnailSide: thumbnailSide
+                    layout: layout
                 )
                 if state == nil {
                     requestThumbnail(for: itemID, priority: .visible)
@@ -785,9 +817,9 @@ extension ThumbnailGridView {
                     requestItems(for: [itemID])
                 }
             } else if unavailableItemIDs.contains(itemID) {
-                cell.configureUnavailable(itemID: itemID, thumbnailSide: thumbnailSide)
+                cell.configureUnavailable(itemID: itemID, layout: layout)
             } else {
-                cell.configurePlaceholder(itemID: itemID, thumbnailSide: thumbnailSide)
+                cell.configurePlaceholder(itemID: itemID, layout: layout)
                 requestItems(for: [itemID])
             }
             return cell

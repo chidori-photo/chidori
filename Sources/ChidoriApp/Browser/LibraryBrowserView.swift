@@ -91,11 +91,13 @@ struct FolderContentsView: View {
                         GridToolbar(model: model)
                     }
                 if model.showsFilmstrip, !contents.snapshot.isEmpty, Self.showsItems(of: contents),
-                   ThumbnailGridMetrics.fitsFilmstrip(
+                   let largestSide = ThumbnailGridMetrics.largestFilmstripSide(
                        inHeight: space.size.height, scrollerStyle: scrollerStyle
                    ) {
-                    Divider()
-                    filmstrip(contents)
+                    FilmstripPane(
+                        model: model, contents: contents,
+                        largestSide: largestSide, scrollerStyle: scrollerStyle
+                    )
                 }
             }
         }
@@ -136,22 +138,6 @@ struct FolderContentsView: View {
             scrollRestore: model.gridScrollRestore,
             coveredHeight: ThumbnailGridMetrics.gridToolbarHeight
         )
-    }
-
-    private func filmstrip(_ contents: OpenFolderContents) -> some View {
-        ThumbnailGridView(
-            model: model,
-            folderID: contents.folder.id,
-            snapshot: contents.snapshot,
-            snapshotRevision: model.folderSnapshotRevision,
-            loadedItems: contents.loadedItems,
-            unavailableItemIDs: model.unavailableItemIDs,
-            accessibilityLabel: "Filmstrip",
-            selection: model.selection,
-            layout: .filmstrip,
-            scrollRestore: model.filmstripScrollRestore
-        )
-        .frame(height: ThumbnailGridMetrics.filmstripHeight(scrollerStyle: scrollerStyle))
     }
 }
 
