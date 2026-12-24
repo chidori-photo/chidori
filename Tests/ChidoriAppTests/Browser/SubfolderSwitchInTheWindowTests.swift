@@ -289,6 +289,31 @@ extension WindowTests {
         #expect(try app.switchFrame().width > 0)
     }
 
+    /// The photo in Loupe view is hidden, and one at the other end takes its place.
+    @Test func theFilmstripFollowsThePhotoThatLoupeViewShowsInstead() async throws {
+        let browser = try await ShuffledBrowser(order: .filename, showsSubfolders: true)
+        defer { browser.remove() }
+        let model = browser.model
+        let app = await HostedApp(model, size: NSSize(width: 720, height: 700))
+        defer { app.close() }
+        let (hidden, other) = (browser.shown[0], browser.shown[16])
+        try #require(browser.ids(in: browser.day).contains(hidden))
+        model.selection = MediaSelection([hidden, other], activeID: hidden)
+        model.openLoupe()
+        await app.settle()
+        func isOtherInView() throws -> Bool {
+            let filmstrip = try #require(app.filmstrip)
+            let index = try #require(browser.shown.firstIndex(of: other))
+            let cell = try #require(filmstrip.layoutAttributesForItem(at: IndexPath(item: index, section: 0)))
+            return filmstrip.visibleRect.contains(cell.frame)
+        }
+        try #require(try !isOtherInView())
+        await model.setShowsSubfolders(false)
+        await app.settle()
+        try #require(model.selectedItemID == other)
+        #expect(try isOtherInView())
+    }
+
     // MARK: - The shuffle settings
 
     @Test(arguments: [false, true])

@@ -98,6 +98,12 @@ Feature: Photos in subfolders
       Then I see only photos with that label, now with or without those in subfolders
       And the photo that I looked at keeps its place
 
+    @ui
+    Scenario: The filmstrip follows another active photo
+      Given I look at a photo of a subfolder in Loupe view, and another one is selected
+      When I turn the switch off, and the other photo takes its place in Loupe view
+      Then I see that one in the filmstrip too
+
   Rule: I know what I see
 
     @ui
