@@ -67,7 +67,9 @@ extension AppModel {
             sortError = nil
             return
         }
-        await showRandomOrder(of: openFolderID, settings: change.settings, seed: change.seed)
+        if await showRandomOrder(of: openFolderID, settings: change.settings, seed: change.seed) {
+            say(FolderSortText.changed(to: .random))
+        }
     }
 
     /// Gives the open folder a new seed and shows it in random order.
@@ -75,7 +77,9 @@ extension AppModel {
         guard !isUpdatingSort, let openFolderID else {
             return
         }
-        await showRandomOrder(of: openFolderID, settings: requestedShuffleSettings, seed: .new)
+        if await showRandomOrder(of: openFolderID, settings: requestedShuffleSettings, seed: .new) {
+            say(FolderSortText.changed(to: .random))
+        }
     }
 
     /// Gives up the random order that is being worked out. What was shown before
