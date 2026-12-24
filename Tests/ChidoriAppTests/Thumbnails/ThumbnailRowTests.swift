@@ -182,6 +182,11 @@ private extension HostedApp {
         }
     }
 
+    func waitForRange(_ choices: ClosedRange<Int>) async throws {
+        await waitUntil { self.model.gridWidth > 0 }
+        try #require(model.columnChoices == choices)
+    }
+
     func isEnabled(larger: Bool) throws -> Bool {
         let menu = NSHostingMenu(rootView: GridMenuItems(model: model))
         menu.update()
@@ -219,13 +224,15 @@ private extension HostedApp {
 
 extension WindowTests {
     @Test(arguments: [
-        (NSSize(width: 1_440, height: 848), true, 4...10),
-        (NSSize(width: 1_440, height: 848), false, 5...12),
-        (NSSize(width: 720, height: 500), true, 2...3),
-        (NSSize(width: 720, height: 500), false, 3...6),
+        (1_440, 848, true, 4...10),
+        (1_440, 848, false, 5...12),
+        (720, 500, true, 2...3),
+        (720, 500, false, 3...6),
     ])
-    func eachStepChangesTheColumnsByOne(size: NSSize, hasSidebar: Bool, choices: ClosedRange<Int>) async throws {
-        let app = await HostedApp(PreviewFixtures.makeModel(), size: size)
+    func eachStepChangesTheColumnsByOne(
+        width: Double, height: Double, hasSidebar: Bool, choices: ClosedRange<Int>
+    ) async throws {
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: HostedApp.size(width: width, height: height))
         defer { app.close() }
         try await app.showPhotos(200)
         if !hasSidebar {
@@ -233,6 +240,8 @@ extension WindowTests {
         }
         for control in SizeControl.allCases {
             app.model.thumbnailSize = 320
+            // Another range would keep the test waiting for columns that never come.
+            try await app.waitForRange(choices)
             await app.waitForColumns(choices.lowerBound)
             for larger in [false, true] {
                 let order = larger ? Array(choices.reversed()) : Array(choices)
@@ -251,7 +260,7 @@ extension WindowTests {
     }
 
     @Test func aFormerWidthBringsBackTheChosenSize() async throws {
-        let large = NSSize(width: 1_440, height: 848)
+        let large = HostedApp.size(width: 1_440, height: 848)
         let app = await HostedApp(PreviewFixtures.makeModel(), size: large)
         defer { app.close() }
         try await app.showPhotos(200)
@@ -274,7 +283,7 @@ extension WindowTests {
     /// Of the topmost photo, up to half can be covered. That half of a large one is
     /// more than the whole height of a small one.
     @Test func aHalfCoveredPhotoStaysInViewWhenItGetsSmall() async throws {
-        let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 1_440, height: 848))
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: HostedApp.size(width: 1_440, height: 848))
         defer { app.close() }
         try await app.showPhotos(10_000)
         app.model.thumbnailSize = 320
@@ -323,7 +332,7 @@ extension WindowTests {
 
     /// The window of 1440 by 900 points has 848 below its toolbar.
     @Test func theGapsStayNarrowInEveryWindow() async throws {
-        for (size, columns, whole) in [(NSSize(width: 1_440, height: 848), 6, 18), (HostedApp.smallest, 2, 2)] {
+        for (size, columns, whole) in [(HostedApp.size(width: 1_440, height: 848), 6, 18), (HostedApp.smallest, 2, 2)] {
             let app = await HostedApp(PreviewFixtures.makeModel(), size: size)
             defer { app.close() }
             // The last row has one photo less than the others.
@@ -362,7 +371,7 @@ extension WindowTests {
     }
 
     @Test func resizingKeepsThePlaceTheSelectionAndThePictures() async throws {
-        let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 1_440, height: 848))
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: HostedApp.size(width: 1_440, height: 848))
         defer { app.close() }
         try await app.showPhotos(10_000)
         let picture = ThumbnailState.loaded(try thumbnailData(.landscape))
@@ -384,7 +393,7 @@ extension WindowTests {
         var widths: Set<CGFloat> = []
         // Narrower step by step, as when dragging the window's edge, and back.
         for windowWidth in Array(stride(from: 1_430.0, through: 1_200, by: -23)) + [1_440] {
-            await app.resize(to: NSSize(width: windowWidth, height: 848))
+            await app.resize(to: HostedApp.size(width: windowWidth, height: 848))
             let now = try app.photosInView()
             #expect(now.range.contains(first), "photo \(first) is in \(now.range) at \(windowWidth)")
             #expect(try image() === shown, "not decoded anew at \(windowWidth)")
@@ -397,7 +406,7 @@ extension WindowTests {
     }
 
     @Test func theSizeSliderKeepsThePlace() async throws {
-        let app = await HostedApp(PreviewFixtures.makeModel(), size: NSSize(width: 1_440, height: 848))
+        let app = await HostedApp(PreviewFixtures.makeModel(), size: HostedApp.size(width: 1_440, height: 848))
         defer { app.close() }
         try await app.showPhotos(10_000)
         try await app.scrollGridAndWait(to: 200_000)
