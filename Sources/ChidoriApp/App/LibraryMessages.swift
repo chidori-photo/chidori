@@ -183,6 +183,12 @@ struct LibraryMessages: View {
                 dismissButton("Dismiss Keyword Message") { model.keywordError = nil }
             }
         }
+        if let notice = model.keywordNotice {
+            LibraryMessage(text: notice, symbol: "checkmark.circle") {
+                // An error about another keyword can stand beside it.
+                dismissButton("Dismiss Keyword Change Message") { model.keywordNotice = nil }
+            }
+        }
         if let report = model.undoReport, report.isShown {
             LibraryMessage(
                 text: report.text,

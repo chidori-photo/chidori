@@ -37,6 +37,8 @@ struct RightPanel: View {
                     KeywordField(model: model)
                         .id(Self.fieldID)
                     KeywordingRows(model: model)
+                    RecentKeywordRows(model: model)
+                        .lineLimit(nil)
                 }
             }
             .onChange(of: model.keywordFieldRequest) {
@@ -86,33 +88,36 @@ private struct KeywordingRows: View {
     }
 
     private func rows(_ entries: [SelectionKeywords.Entry], total: Int) -> some View {
-        ForEach(entries) { entry in
-            let isHighlighted = entry.id == model.highlightedKeyword?.id
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                HStack(alignment: .firstTextBaseline) {
-                    KeywordPathView(names: entry.names)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if let share = KeywordText.share(entry.count, of: total) {
-                        Text(share)
-                            .font(.callout)
-                            .monospacedDigit()
-                            // The path makes room, never the number.
-                            .fixedSize()
+        // One row of the list, whose rows would be twice as far apart.
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(entries) { entry in
+                let isHighlighted = entry.id == model.highlightedKeyword?.id
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline) {
+                        KeywordPathView(names: entry.names)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if let share = KeywordText.share(entry.count, of: total) {
+                            Text(share)
+                                .font(.callout)
+                                .monospacedDigit()
+                                // The path makes room, never the number.
+                                .fixedSize()
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(KeywordText.spoken(entry, of: total))
+                    .accessibilityAddTraits(isHighlighted ? .isSelected : [])
+                    if entry.count < total {
+                        button("plus.circle", KeywordText.complete(entry, total), key: "Return") {
+                            model.changeSelectedKeyword(.add([.existing(entry.id)]))
+                        }
+                    }
+                    button("minus.circle", KeywordText.remove(entry), key: "Delete") {
+                        model.changeSelectedKeyword(.remove(entry.id))
                     }
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(KeywordText.spoken(entry, of: total))
-                .accessibilityAddTraits(isHighlighted ? .isSelected : [])
-                if entry.count < total {
-                    button("plus.circle", KeywordText.complete(entry, total), key: "Return") {
-                        model.changeSelectedKeyword(.add([.existing(entry.id)]))
-                    }
-                }
-                button("minus.circle", KeywordText.remove(entry), key: "Delete") {
-                    model.changeSelectedKeyword(.remove(entry.id))
-                }
+                .keywordRow(isHighlighted: isHighlighted)
             }
-            .keywordRow(isHighlighted: isHighlighted)
         }
     }
 

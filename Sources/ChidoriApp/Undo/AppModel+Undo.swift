@@ -34,8 +34,9 @@ extension AppModel {
         isNew: Bool = true,
         _ change: @Sendable (isolated UndoableChanges) throws -> Result
     ) async throws -> Result {
-        // Before the change, or it would stand beside the message that this one failed.
+        // Before the change, or they would stand beside the message that this one failed.
         undoReport = nil
+        keywordNotice = nil
         do {
             let result = try await change(environment.undoableChanges)
             undoState = await environment.undoableChanges.state

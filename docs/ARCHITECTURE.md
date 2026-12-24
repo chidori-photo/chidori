@@ -279,6 +279,7 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Smart collection | (v0.2) A saved rule tree, validated in the domain and compiled to SQL in persistence. |
 | Loupe view | Shows one photo large in the center of the window, in place of the grid. The folder tree and the filmstrip stay. |
 | Right panel | Beside the photos on the right, in the grid and in Loupe view. Its sections are about the selection, or in Loupe view about the photo shown. Keywording is the first one. |
+| Recent keywords | The nine keywords that the user added last, the newest first. Each has a key, and keeps it until other photos are selected. |
 | Large photo | A photo decoded for Loupe view, either as large as fits into the view or with every pixel, for 100%. Kept only in memory. A video has none, so its thumbnail is shown. |
 | Edit | (v0.4) Non-destructive crop, rotate or flip stored in the catalog; originals never change. |
 | Population | The items a view can show: those the catalog has in a folder, or in the folder and everything below it. |

@@ -187,6 +187,9 @@ extension AppModel {
         }
     }
 
+    /// Whether the user can see the keywords of the selection.
+    var showsKeywording: Bool { showsRightPanel && expandsKeywording }
+
     /// The title of its menu item.
     var rightPanelTitle: String { showsRightPanel ? "Hide Right Panel" : "Show Right Panel" }
 

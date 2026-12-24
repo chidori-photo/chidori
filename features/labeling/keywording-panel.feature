@@ -254,6 +254,21 @@ Feature: The Keywording panel
       And they are still there when I open chidori again
 
     @ui
+    Scenario: A keyword that is gone
+      Given nine keywords have a number
+      When I add a new one and undo that
+      Then the nine from before have a number again, and the new one has none
+
+    @ui
+    Scenario: Changing keywords while the panel is hidden
+      Given the right panel is hidden, or its Keywording section is closed
+      When I press Option-1
+      Then a message says which keyword was added and to how many photos
+      And it goes away with the next change, or when I dismiss it or show the panel
+      But selecting a photo leaves it there
+      And if no photo is selected, a message says so
+
+    @ui
     Scenario: Option and a number belong to the text while I type
       Given the field for adding keywords has the keyboard
       When I press Option-1

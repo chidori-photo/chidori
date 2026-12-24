@@ -178,6 +178,7 @@ func textThatCantBeAKeywordStays(typed: String, problem: String) async throws {
 @MainActor
 @Test func withoutASelectionTheFieldSaysSo() async throws {
     let (model, _) = try makeKeywordModel()
+    model.showsRightPanel = true
     model.selectItem(nil)
     await model.addKeywords("Boats")
     #expect(model.keywordEntry.problem == KeywordText.selectFirst)

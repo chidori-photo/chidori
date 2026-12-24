@@ -67,7 +67,80 @@ private func recent(_ model: AppModel) -> [String] { model.recentKeywords.map(\.
     #expect(recent(next) == (2...10).reversed().map { "Trip \($0)" }, "also when chidori opens again")
 }
 
+/// A keyword is gone if I undo what created it. The nine from before all have a number then.
+@MainActor
+@Test func aKeywordThatIsGoneTakesNoNumber() async throws {
+    let (model, _) = try makeKeywordModel()
+    try model.select(["harbor.jpg"])
+    await model.addKeywords((1...9).map { "Trip \($0)" }.joined(separator: ", "))
+    let trips = (1...9).reversed().map { "Trip \($0)" }
+    await model.addKeywords("Boats")
+    try model.select(["forest.jpg"])
+    try #require(recent(model) == ["Boats"] + trips.dropLast())
+    await model.takeBack(.undo).value
+    await model.readKeywordTree()
+    #expect(recent(model) == trips)
+    // Add the first one.
+    model.addRecentKeyword(try #require(model.recentKeywords.first))
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: ["forest.jpg"]) == [["Family", "Trip 9"]])
+}
+
+/// While the panel is hidden, nothing else shows what a key did.
+@MainActor
+@Test func withThePanelHiddenAMessageSaysWhatChanged() async throws {
+    let (model, _) = try makeKeywordModel()
+    await model.readKeywordTree()
+    let rome = try #require(model.keywordTree?.suggestions(for: "Rome").first)
+    try model.select(["harbor.jpg", "sunset.jpg"])
+    func add() async {
+        model.changeSelectedKeyword(.add([.existing(rome.id)]))
+        await model.newestChange?.value
+    }
+    await add()
+    #expect(model.keywordNotice == "Added “Rome” to 2 photos and videos.")
+    // Otherwise the photos would move while I click on one.
+    try model.select(["harbor.jpg"])
+    #expect(model.keywordNotice != nil)
+    await add()
+    #expect(model.keywordNotice == "Already has “Rome”.")
+    await model.takeBack(.undo).value
+    #expect(model.keywordNotice == nil)
+    // An error isn't shown beside it.
+    await add()
+    try #require(model.keywordNotice != nil)
+    model.selectItem(nil)
+    await add()
+    #expect(model.keywordNotice == nil)
+    #expect(model.keywordError?.userMessage == KeywordText.selectFirst)
+
+    try model.select(["harbor.jpg"])
+    await add()
+    model.toggleRightPanel()
+    #expect(model.keywordNotice == nil, "the panel shows it")
+    await add()
+    #expect(model.keywordNotice == nil)
+    // Only its header is there.
+    model.expandsKeywording = false
+    await add()
+    #expect(model.keywordNotice != nil)
+}
+
 extension WindowTests {
+    @Test func iCanDismissTheMessageAboutAKeyword() async throws {
+        let (model, _) = try makeKeywordModel()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        await waitUntil { model.keywordTree != nil }
+        try await app.select("harbor.jpg")
+        await model.addKeywords("Rome")
+        await app.settle()
+        try #require(try app.buttons().keys.contains("Dismiss Keyword Change Message"))
+        try await app.pressButton("Dismiss Keyword Change Message")
+        #expect(model.keywordNotice == nil)
+        #expect(try !app.buttons().keys.contains("Dismiss Keyword Change Message"))
+    }
+
     @Test func optionAndANumberAddAKeyword() async throws {
         let (model, _) = try makeKeywordModel()
         // The panel is hidden.
