@@ -139,7 +139,15 @@ public final class AppModel {
     var unavailableItemIDs: Set<Int64> = []
     var folderSnapshotRevision: Int = 0
     var thumbnailCacheSettings: ThumbnailCacheSettings
-    var thumbnailCacheSettingsError: ThumbnailCacheSettingsError?
+    var thumbnailCacheSettingsError: ThumbnailCacheSettingsError? {
+        didSet {
+            if thumbnailCacheSettingsError != nil {
+                thumbnailCacheSettingsErrorSequence += 1
+            }
+        }
+    }
+    /// Goes up with every error, so that the same one is announced again.
+    private(set) var thumbnailCacheSettingsErrorSequence = 0
     /// Nil until it is known, and always in a development build.
     var catalogBackupStatus: CatalogBackupStatus?
     var isBackingUpCatalog = false
