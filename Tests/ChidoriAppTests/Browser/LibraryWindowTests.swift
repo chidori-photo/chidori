@@ -335,12 +335,15 @@ extension WindowTests {
         defer { app.close() }
         let buttons = try app.buttons()
         let grid = try app.gridFrame()
+        let column = try app.photoColumn()
+        #expect(column.end < app.window.frame.width)
         let toolbar = app.window.contentLayoutRect.maxY
         for name in ["Retry Failed Folders", "Dismiss Indexing Message", "Back Up Now", "Dismiss Folder Message"] {
             let button = app.window.convertFromScreen(try #require(buttons[name], "\(name)"))
             #expect(button.maxY <= toolbar, "\(name)")
             #expect(button.minY >= grid.maxY, "\(name)")
-            #expect(button.maxX <= app.window.frame.width, "\(name)")
+            // Beside the right panel, not over it.
+            #expect(button.maxX <= column.end, "\(name): \(button) in \(column)")
         }
         #expect(try app.showsWholeCell(ofItem: 0))
     }

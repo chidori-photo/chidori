@@ -185,6 +185,14 @@ extension WindowTests {
             for (name, frame) in try app.buttons().merging(slider, uniquingKeysWith: { a, _ in a }) {
                 #expect(app.window.convertFromScreen(frame).maxX <= HostedApp.smallest.width, "\(name) \(moment)")
             }
+            // It could also end over the right panel or start under the sidebar.
+            let column = try app.photoColumn()
+            #expect(!showsPanel || column.end < HostedApp.smallest.width)
+            let toolbar = try app.photoToolbar()
+            #expect(toolbar.count == 3, "both menus and the slider: \(toolbar.keys)")
+            for (name, frame) in toolbar {
+                #expect(frame.minX >= column.start && frame.maxX <= column.end, "\(name) \(moment): \(frame) in \(column)")
+            }
         }
         // As wide as the sidebar gets.
         try app.splitView().setPosition(1_000, ofDividerAt: 0)
