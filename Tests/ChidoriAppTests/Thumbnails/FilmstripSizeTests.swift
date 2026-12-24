@@ -77,16 +77,41 @@ private extension HostedApp {
     }
 
     /// Drags the strip's edge as far as each of these distances from where it was.
-    func dragEdge(to distances: [CGFloat], _ check: () throws -> Void = {}) async throws {
+    ///
+    /// - Parameter duringStep: What else happens before the window shows a step.
+    func dragEdge(
+        to distances: [CGFloat], _ check: () throws -> Void = {}, duringStep: () throws -> Void = {}
+    ) async throws {
         let start = try edge()
         let view = try pressEdge()
         for distance in distances {
             view.mouseDragged(with: try mouse(.leftMouseDragged, NSPoint(x: start.x, y: start.y + distance)))
+            try duringStep()
             await settle()
             try check()
         }
         view.mouseUp(with: try mouse(.leftMouseUp, NSPoint(x: start.x, y: start.y + (distances.last ?? 0))))
         await settle()
+    }
+
+    /// Reads the open folder again, as while it is being indexed.
+    func refresh(_ change: (inout [Int64]) -> Void) throws {
+        let contents = try #require(model.folderContents)
+        var itemIDs = contents.snapshot.itemIDs
+        change(&itemIDs)
+        model.folderContents = OpenFolderContents(
+            folder: contents.folder,
+            snapshot: try MediaIDSnapshot(folderID: contents.folder.id, itemIDs: itemIDs),
+            loadedItems: contents.loadedItems)
+        model.folderSnapshotRevision += 1
+    }
+
+    /// How far a photo is from the middle of the strip, or nil if it isn't whole in view.
+    func distanceFromTheMiddle(of itemID: Int64) throws -> CGFloat? {
+        let strip = try strip()
+        let index = try #require(model.folderContents?.snapshot.itemIDs.firstIndex(of: itemID))
+        return try isWhole(index)
+            ? cellFrame(ofItem: index, in: strip).midX - strip.convert(strip.visibleRect, to: nil).midX : nil
     }
 
     /// Whether a menu item is there, and enabled.
@@ -328,6 +353,79 @@ extension WindowTests {
         try await app.dragEdge(to: [10, 72, -8]) { () throws in
             #expect(try photoInTheMiddle() == 20)
         }
+    }
+
+    @Test(arguments: [0, 3, 150], [Int64(10_100), nil])
+    func aRefreshWhileDraggingKeepsThePlace(added: Int, activeID: Int64?) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        app.model.selection = activeID.map { MediaSelection($0) } ?? MediaSelection()
+        await app.settle()
+        // The active photo is near the right edge, or else photo 100 is in the middle.
+        let strip = try app.strip()
+        let cell = try #require(strip.layoutAttributesForItem(at: IndexPath(item: 99, section: 0))).frame
+        try await app.scrollStrip(to: cell.midX - strip.visibleRect.width / 2 - (activeID == nil ? 0 : 400))
+        let before = try #require(try app.distanceFromTheMiddle(of: 10_100))
+        #expect(before == (activeID == nil ? 0 : 400))
+
+        var nextID: Int64 = 20_000
+        try await app.dragEdge(to: [40, 72, 10], { () throws in
+            let now = try #require(try app.distanceFromTheMiddle(of: 10_100), "out of view")
+            #expect(abs(now - before) <= 1)
+        }, duringStep: {
+            try app.refresh { itemIDs in
+                itemIDs.insert(contentsOf: (0..<added).map { nextID + Int64($0) }, at: 0)
+            }
+            nextID += Int64(added)
+        })
+    }
+
+    @Test func aRefreshWithoutThePhotoInTheMiddleKeepsTheOnesBesideIt() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        app.model.selection = MediaSelection()
+        await app.settle()
+        let strip = try app.strip()
+        let cell = try #require(strip.layoutAttributesForItem(at: IndexPath(item: 99, section: 0))).frame
+        try await app.scrollStrip(to: cell.midX - strip.visibleRect.width / 2)
+        try await app.dragEdge(to: [40], duringStep: {
+            try app.refresh { $0.removeAll { $0 == 10_100 } }
+        })
+        let distances = try [10_099, 10_101].compactMap { try app.distanceFromTheMiddle(of: $0) }
+        #expect(distances.contains { abs($0) < 200 }, "\(distances)")
+    }
+
+    /// SwiftUI can update the strip again before AppKit has laid out the cells for the first.
+    @Test func aStepRightAfterARefreshWithFewerPhotosIsSafe() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        let strip = try #require(try app.strip() as? ThumbnailCollectionView)
+        let coordinator = try #require(strip.coordinator)
+        let contents = try #require(app.model.folderContents)
+        try await app.scrollStrip(to: strip.frame.width - strip.visibleRect.width)
+        let fewer = try MediaIDSnapshot(
+            folderID: contents.folder.id, itemIDs: Array(contents.snapshot.itemIDs.prefix(20)))
+        for side in [72.0, 80] {
+            coordinator.update(
+                folderID: contents.folder.id, snapshot: fewer, snapshotRevision: -1,
+                loadedItems: contents.loadedItems, selection: app.model.selection,
+                thumbnailSize: side, accessibilityLabel: "Filmstrip")
+        }
+        strip.layoutSubtreeIfNeeded()
+        #expect(strip.numberOfItems(inSection: 0) == 20)
+        #expect(strip.layoutAttributesForItem(at: IndexPath(item: 19, section: 0))?.frame.width == 88)
+    }
+
+    /// A new active photo comes into view as always.
+    @Test func aRefreshWithANewActivePhotoShowsThat() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        try await app.scrollStrip(to: 5_000)
+        try await app.dragEdge(to: [40], duringStep: {
+            try app.refresh { $0.reverse() }
+            app.model.selection = MediaSelection(10_150)
+        })
+        #expect(try app.distanceFromTheMiddle(of: 10_150).map { abs($0) <= 1 } == true)
     }
 
     /// Another size means reading and decoding the file again.

@@ -99,6 +99,8 @@ extension ThumbnailGridView {
                 requested: thumbnailSize
             )
             let sideChanged = thumbnailSide != newSide
+            // Noted before the photos and their size change.
+            let places = sideChanged ? filmstripPlaces() : []
             thumbnailSide = newSide
             self.folderID = folderID
             self.itemIDs = snapshot.itemIDs
@@ -111,7 +113,7 @@ extension ThumbnailGridView {
             }
             if sideChanged {
                 (collectionView.collectionViewLayout as? ThumbnailGridLayout)?.requestedSide = newSide
-                resizeFilmstrip(to: newSide, keepsPlace: !reloads)
+                (collectionView.collectionViewLayout as? FilmstripLayout)?.side = newSide
             }
             collectionView.setAccessibilityLabel(accessibilityLabel)
             if let scrollRestore {
@@ -133,6 +135,7 @@ extension ThumbnailGridView {
                 self.selection = selection
                 collectionView.reloadData()
                 resolveSelectionIndex()
+                keep(places)
                 // Scrolling to the active item is only right after the user did
                 // something: a refresh must not undo their scrolling.
                 if !hasPendingRestore, selectedIndexPath != nil,
@@ -148,6 +151,7 @@ extension ThumbnailGridView {
             }
             if sideChanged {
                 scrollToNotedPhoto()
+                keep(places)
             }
             show(selection)
             if activeItemChanged, !hasPendingRestore, selectedIndexPath != nil {
@@ -298,35 +302,63 @@ extension ThumbnailGridView {
             isApplyingScrollRestore = false
         }
 
-        /// Gives the filmstrip's cells another size, around the active photo if that is in
-        /// view, or else around the one in the middle. It keeps its place, unless it would
-        /// be cut off there.
-        private func resizeFilmstrip(to side: Double, keepsPlace: Bool) {
-            guard let collectionView, let filmstrip = collectionView.collectionViewLayout as? FilmstripLayout,
-                  let scrollView else {
+        /// A photo in the filmstrip, and how far its middle is from the left edge of the view.
+        private struct FilmstripPlace {
+            let itemID: Int64
+            let index: Int
+            let distance: CGFloat
+        }
+
+        /// The photos in view in the filmstrip, beginning with the one to keep in place when
+        /// their size changes: the active one, or else the nearest to the middle. The others
+        /// stand in for it, because a refresh can remove it at the same time.
+        private func filmstripPlaces() -> [FilmstripPlace] {
+            guard let filmstrip = collectionView?.collectionViewLayout as? FilmstripLayout,
+                  let bounds = scrollView?.contentView.bounds else {
+                return []
+            }
+            let places = filmstrip.layoutAttributesForElements(in: bounds).compactMap { cell in
+                cell.indexPath.flatMap { path in
+                    path.item < itemIDs.count ? FilmstripPlace(
+                        itemID: itemIDs[path.item], index: path.item,
+                        distance: cell.frame.midX - bounds.minX) : nil
+                }
+            }
+            func rank(_ place: FilmstripPlace) -> CGFloat {
+                place.index == selectedIndexPath?.item ? -1 : abs(place.distance - bounds.width / 2)
+            }
+            return places.sorted { rank($0) < rank($1) }
+        }
+
+        /// Scrolls the filmstrip so that the first of these photos that is still there keeps
+        /// its place, unless it would be cut off there.
+        private func keep(_ places: [FilmstripPlace]) {
+            guard !places.isEmpty, let collectionView, let scrollView,
+                  let filmstrip = collectionView.collectionViewLayout as? FilmstripLayout else {
                 return
             }
-            let clip = scrollView.contentView
-            let bounds = clip.bounds
-            let cells = keepsPlace && !hasPendingScrollRestore
-                ? filmstrip.layoutAttributesForElements(in: bounds).filter { $0.frame.intersects(bounds) } : []
-            let kept = cells.first { $0.indexPath == selectedIndexPath }
-                ?? cells.min { abs($0.frame.midX - bounds.midX) < abs($1.frame.midX - bounds.midX) }
-            let before = kept?.frame
-            filmstrip.side = side
-            guard let path = kept?.indexPath, let before,
-                  let after = filmstrip.layoutAttributesForItem(at: path)?.frame else {
+            // After `reloadData` the layout knows no items until it is used.
+            collectionView.layoutSubtreeIfNeeded()
+            for place in places {
+                // Looks through all photos only if a refresh moved this one.
+                let isSameIndex = place.index < itemIDs.count && itemIDs[place.index] == place.itemID
+                guard let index = isSameIndex ? place.index : itemIDs.firstIndex(of: place.itemID),
+                      let cell = filmstrip.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else {
+                    continue
+                }
+                let clip = scrollView.contentView
+                Self.growToContent(collectionView, in: clip)
+                clip.scroll(to: Self.clampedScrollOrigin(
+                    NSPoint(
+                        x: max(min(cell.midX - place.distance, cell.minX), cell.maxX - clip.bounds.width),
+                        y: clip.bounds.minY),
+                    clipSize: clip.bounds.size,
+                    documentSize: filmstrip.collectionViewContentSize,
+                    insets: NSEdgeInsets()
+                ))
+                scrollView.reflectScrolledClipView(clip)
                 return
             }
-            Self.growToContent(collectionView, in: clip)
-            let origin = after.midX - (before.midX - bounds.minX)
-            clip.scroll(to: Self.clampedScrollOrigin(
-                NSPoint(x: max(min(origin, after.minX), after.maxX - bounds.width), y: bounds.minY),
-                clipSize: bounds.size,
-                documentSize: filmstrip.collectionViewContentSize,
-                insets: NSEdgeInsets()
-            ))
-            scrollView.reflectScrolledClipView(clip)
         }
 
         /// Tells the model how wide the rows are, which decides about the sizes to

@@ -62,6 +62,7 @@ Feature: Filmstrip
       Then the active photo stays in view in the filmstrip
       And the grid shows the same photos in the same place
       But if I scrolled away from the active photo, the one in the middle stays there
+      And both stay when the folder is read again meanwhile, also with more photos in it
 
     @ui
     Scenario: Without the mouse
