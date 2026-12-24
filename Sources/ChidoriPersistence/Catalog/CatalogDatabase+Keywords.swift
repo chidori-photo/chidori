@@ -65,11 +65,8 @@ extension CatalogDatabase: KeywordCatalog {
                 let id = try Self.findOrCreateKeyword(db, choice, newKeywords: &newKeywords)
                 if !keywordIDs.contains(id) { keywordIDs.append(id) }
             }
-            let photos = try Self.changeLinks(
-                db, of: items, to: keywordIDs,
-                sql: "INSERT INTO media_item_keywords (item_id, keyword_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
-            )
-            return KeywordChange(.added, photos: photos, newKeywords: newKeywords)
+            let photos = try Self.changeLinks(db, .added, items.map { .init($0, keywordIDs: keywordIDs) })
+            return KeywordChange(.added, photos: photos, newKeywords: newKeywords, matchCount: matchCount)
         }
     }
 
@@ -80,16 +77,20 @@ extension CatalogDatabase: KeywordCatalog {
         return try changeKeywords { db in
             let items = try Self.fetchItemsStillInPlace(db, shown)
             try Self.requireKeyword(db, keywordID)
+            let keywordIDs = [keywordID]
             return KeywordChange(.removed, photos: try Self.changeLinks(
-                db, of: items, to: [keywordID],
-                sql: "DELETE FROM media_item_keywords WHERE item_id = ? AND keyword_id = ?"
-            ))
+                db, .removed, items.map { .init($0, keywordIDs: keywordIDs) }
+            ), matchCount: matchCount)
         }
     }
 
     /// Gives `itemID` the keywords of another item, which then has none and can be
-    /// removed. SQLite refuses to delete an item that still has keywords.
-    static func handOverKeywords(_ db: Database, from oldItemID: Int64, to itemID: Int64) throws {
+    /// removed. SQLite refuses to delete an item that still has keywords. Returns all that
+    /// the other item had.
+    static func handOverKeywords(_ db: Database, from oldItemID: Int64, to itemID: Int64) throws -> [Int64] {
+        let keywordIDs = try Int64.fetchAll(
+            db, sql: "SELECT keyword_id FROM media_item_keywords WHERE item_id = ?", arguments: [oldItemID]
+        )
         try db.execute(
             sql: """
                 INSERT INTO media_item_keywords (item_id, keyword_id)
@@ -99,6 +100,7 @@ extension CatalogDatabase: KeywordCatalog {
             arguments: [itemID, oldItemID]
         )
         try db.execute(sql: "DELETE FROM media_item_keywords WHERE item_id = ?", arguments: [oldItemID])
+        return keywordIDs
     }
 
     /// Runs one change. If it throws, GRDB undoes everything it wrote.
@@ -112,21 +114,32 @@ extension CatalogDatabase: KeywordCatalog {
         }
     }
 
-    /// Runs `sql`, which adds or removes one link, for every item and keyword, and
-    /// returns the items for which it did something.
-    private static func changeLinks(
-        _ db: Database, of items: [MediaItem], to keywordIDs: [Int64], sql: String
+    /// For a change that is written now. Call it inside the transaction.
+    var matchCount: Int { matches.withLock(\.count) }
+
+    /// Gives each photo its keywords, or takes them away. Returns the photos for which
+    /// that did something, with the keywords that they really got or lost.
+    static func changeLinks(
+        _ db: Database, _ kind: KeywordChange.Kind, _ photos: [KeywordChange.Photo]
     ) throws -> [KeywordChange.Photo] {
-        // Prepared once for thousands of items.
+        let sql = switch kind {
+        case .added: "INSERT INTO media_item_keywords (item_id, keyword_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
+        case .removed: "DELETE FROM media_item_keywords WHERE item_id = ? AND keyword_id = ?"
+        }
+        // Prepared once for thousands of photos.
         let statement = try db.makeStatement(sql: sql)
-        return try items.compactMap { item in
-            let changed = try keywordIDs.filter { keywordID in
-                try statement.execute(arguments: [item.id, keywordID])
+        // Equal arrays that were made for each photo would take more memory than the
+        // photos. `insert` returns the one that is already there.
+        var shared: Set<[Int64]> = []
+        return try photos.compactMap { photo in
+            let changed = try photo.keywordIDs.filter { keywordID in
+                try statement.execute(arguments: [photo.itemID, keywordID])
                 return db.changesCount > 0
             }
             guard !changed.isEmpty else { return nil }
             return KeywordChange.Photo(
-                itemID: item.id, fileSize: item.fileSize, modifiedAt: item.modifiedAt, keywordIDs: changed
+                itemID: photo.itemID, fileSize: photo.fileSize, modifiedAt: photo.modifiedAt,
+                keywordIDs: shared.insert(changed).memberAfterInsert
             )
         }
     }
@@ -183,5 +196,13 @@ extension CatalogDatabase: KeywordCatalog {
         let keyword = Keyword(id: db.lastInsertedRowID, parentID: parentID, name: name)
         newKeywords.append(keyword)
         return keyword.id
+    }
+}
+
+private extension KeywordChange.Photo {
+    init(_ item: MediaItem, keywordIDs: [Int64]) {
+        self.init(
+            itemID: item.id, fileSize: item.fileSize, modifiedAt: item.modifiedAt, keywordIDs: keywordIDs
+        )
     }
 }

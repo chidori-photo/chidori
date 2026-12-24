@@ -147,3 +147,23 @@ func aDamagedKeywordIsReported(sql: String) throws {
         #expect(!plan.contains { $0.hasPrefix("SCAN") && !$0.contains("CONSTANT ROW") }, "\(plan)")
     }
 }
+
+/// A step of the undo history stays in memory, and an array for each photo would take
+/// more of it than the photos (features/labeling/undo.feature).
+@Test func photosWithTheSameKeywordsShareOneListInMemory() throws {
+    let catalog = try makeCatalog()
+    func lists(_ change: KeywordChange) -> Set<UnsafePointer<Int64>?> {
+        Set(change.photos.map { $0.keywordIDs.withUnsafeBufferPointer(\.baseAddress) })
+    }
+    let added = try add("Rome, Family", to: catalog, items: [1, 2, 3])
+    #expect(added.photos.count == 3)
+    #expect(lists(added).count == 1)
+    guard case .keywords(let removed) = try catalog.undo(.keywords(added)).change else {
+        Issue.record("Undoing keywords changed something else")
+        return
+    }
+    #expect(removed.photos.count == 3)
+    #expect(lists(removed).count == 1)
+    #expect(MemoryLayout<KeywordChange.Photo>.stride == 32)
+    #expect(MemoryLayout<ColorLabelChange.Photo>.stride == 32)
+}

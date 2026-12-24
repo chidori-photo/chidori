@@ -128,6 +128,10 @@ extension FakeCatalog {
     ) throws -> [MediaItem] {
         var updatedItems = storedMediaItems
         var updatedKeywords = itemKeywords
+        let matchesBefore = matches
+        // What fails leaves nothing behind, also not in `matches`.
+        var isSaved = false
+        defer { if !isSaved { matches = matchesBefore } }
         for id in markingMissingIDs {
             guard let existing = updatedItems[id] else {
                 throw CatalogError.mediaItemNotFound(id)
@@ -147,6 +151,7 @@ extension FakeCatalog {
         }
         storedMediaItems = updatedItems
         itemKeywords = updatedKeywords
+        isSaved = true
         return results
     }
 
@@ -213,9 +218,9 @@ extension FakeCatalog {
                 return nil
             }
             items.removeValue(forKey: provisional.id)
-            if let handedOver = keywords.removeValue(forKey: provisional.id) {
-                keywords[item.id, default: []].formUnion(handedOver)
-            }
+            let handedOver = keywords.removeValue(forKey: provisional.id) ?? []
+            if !handedOver.isEmpty { keywords[item.id, default: []].formUnion(handedOver) }
+            matches.add(toItem: item.id, label: provisional.colorLabel, keywordIDs: Array(handedOver))
         }
         let adopted = try existing.withFile(
             of: item,

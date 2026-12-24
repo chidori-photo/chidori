@@ -39,20 +39,29 @@ extension CatalogDatabase {
     /// Every item must exist, with the path and file it was shown with, before any
     /// change is kept. Otherwise `CatalogError.mediaItemNotFound` or
     /// `.mediaItemMoved` rolls back the whole batch.
-    public func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem] {
+    public func setMediaItemColorLabels(
+        _ shown: [MediaItem], label: Label?
+    ) throws -> (items: [MediaItem], change: ColorLabelChange) {
         guard !shown.isEmpty else {
-            return []
+            return ([], ColorLabelChange(photos: []))
         }
         do {
             return try dbQueue.write { db in
-                let updated = try Self.fetchItemsStillInPlace(db, shown).map { $0.withColorLabel(label) }
-                for item in updated {
+                let items = try Self.fetchItemsStillInPlace(db, shown)
+                let changed = items.filter { $0.colorLabel != label }
+                for item in changed {
                     try db.execute(
                         sql: "UPDATE media_items SET color_label = ? WHERE id = ?",
                         arguments: [label?.rawValue, item.id]
                     )
                 }
-                return updated
+                let photos = changed.map {
+                    ColorLabelChange.Photo(
+                        itemID: $0.id, fileSize: $0.fileSize, modifiedAt: $0.modifiedAt,
+                        before: $0.colorLabel, after: label
+                    )
+                }
+                return (items.map { $0.withColorLabel(label) }, ColorLabelChange(photos: photos, matchCount: matchCount))
             }
         } catch let error as CatalogError {
             throw error

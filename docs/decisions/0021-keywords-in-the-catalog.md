@@ -1,6 +1,6 @@
 # 0021: Keywords in the catalog
 
-- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Partly built on 2026-12-23 ([#248](https://github.com/chidori-photo/chidori/issues/248)): names, storage, adding and removing keywords, and what becomes of them when files change. Not built yet: the panel (#248), which also has to start reading the fingerprints of photos that got keywords, undo ([#249](https://github.com/chidori-photo/chidori/issues/249)), the filter bar ([#250](https://github.com/chidori-photo/chidori/issues/250); what it asks the catalog is built, see section 9), and renaming and deleting ([#251](https://github.com/chidori-photo/chidori/issues/251)).
+- **Status:** Accepted — 2026-12-23. Simplified the same day, after a review and the maintainer's answers. Partly built on 2026-12-23 ([#248](https://github.com/chidori-photo/chidori/issues/248)): names, storage, adding and removing keywords, and what becomes of them when files change. Undo ([#249](https://github.com/chidori-photo/chidori/issues/249)) is built except for its menu items. Not built yet: the panel (#248), which also has to start reading the fingerprints of photos that got keywords, the filter bar ([#250](https://github.com/chidori-photo/chidori/issues/250); what it asks the catalog is built, see section 9), and renaming and deleting ([#251](https://github.com/chidori-photo/chidori/issues/251)).
 - **Date:** 2026-12-23
 - **Decides:** how nested keywords are stored, which photo has them after every kind of change on the NAS, and what undo needs ([#246](https://github.com/chidori-photo/chidori/issues/246); domain invariants D10, D11 and D17).
 
@@ -128,7 +128,7 @@ Not in this migration. A rating is one column of `media_items`, which a later mi
 
 ### 4. Undo
 
-The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
+Built for color labels and keywords of photos on 2026-12-23 ([#249](https://github.com/chidori-photo/chidori/issues/249)), but not yet in the window. The label of a folder can't be undone. The history stays in memory and ends when chidori quits, so it needs no table. One step holds:
 
 - **For keywords on photos:** the ID, size and modification time of each photo that changed, and which keywords it got or lost. Photos on which the change did nothing aren't in it, so undoing "add Rome" doesn't take Rome from those that had it before.
 - **For labels:** the same, with the label before.
@@ -138,9 +138,20 @@ The history stays in memory and ends when chidori quits, so it needs no table. O
 
 **If a photo has changed since,** undo leaves it out, restores the others in one transaction and says how many it left out. It compares ID, size and time, but not the place, so photos that were moved or are missing get their keywords back. A new item that a match removed is left out too.
 
+**Undo only takes back what its own step did.** A match gives a missing item the label and keywords of the new one, and nobody can see afterwards that the user gave something to both. So a photo is also left out:
+
+- if its label isn't the one that the step set, or a match has brought it a label since;
+- for each keyword that a match has brought since, also if the photo had it already. The step's other keywords are still taken away, and the photo counts as left out once.
+
+The catalog remembers in memory what matches brought (`MatchHistory`), and numbers them. Each change keeps the number of the last match before it, so undo and redo can tell what came later. A change after the match is undone as usual, also if it takes away and gives back the same keyword. It needs no table, because it is only of use to steps that are in memory too. It is written down when the match has been saved, before anything else can be written. A match that fails counts for nothing.
+
 **A deleted keyword comes back with its old ID.** SQLite never gives an ID out again (`AUTOINCREMENT`), so it is free, and earlier steps that name it still work. If its name is taken by now under the same parent, its links go to the keyword that has the name, and from then on the history uses that one. The same goes for each keyword nested in it.
 
-**Redo** follows the same rules. Every undo records what it changed as a step of its own, so redo takes back exactly that, also if links went to another keyword.
+**Redo** follows the same rules. Every undo records what it changed as a step of its own, so redo takes back exactly that, also if links went to another keyword. A new change ends redo. If all photos of an undo were left out, there is nothing to redo.
+
+**Only what `UndoableChanges` changed can be undone.** It writes a change to the catalog and remembers it in one step, so the window has to make every change to photos there. If the write fails, the history stays as it is.
+
+**The last 100 changes can be undone,** and fewer if they are for more than 1,000,000 photos altogether, but always the last one. A photo takes 32 bytes. As arrays have room to grow, a step for 100,000 photos takes 3 to 6 MB, and the whole history about 60 MB at most. Photos with the same keywords share one list of them.
 
 ### 5. Names
 

@@ -1,0 +1,67 @@
+import ChidoriDomain
+
+/// Changes the labels and keywords of photos, and undoes and redoes that
+/// (decision 0021, section 4).
+///
+/// The window makes every such change here, because only these can be undone. An actor
+/// does one thing at a time, away from the main thread. Writing a change to the catalog
+/// and remembering it is one step without an `await` in between, so the history always
+/// has the order in which the catalog was changed.
+///
+/// There is one for the whole time that chidori runs. Refreshing the window or
+/// rescanning changes nothing in it: whether a photo is still the same is only compared
+/// when a change is undone.
+public actor UndoableChanges {
+    private let labels: SetMediaItemColorLabels
+    private let keywords: PhotoKeywords
+    private let writer: any CatalogWriter
+    private var history = UndoHistory()
+
+    public init(store: any CatalogStore, keywords: any KeywordCatalog, writer: any CatalogWriter) {
+        labels = SetMediaItemColorLabels(store: store, writer: writer)
+        self.keywords = PhotoKeywords(catalog: keywords, writer: writer)
+        self.writer = writer
+    }
+
+    /// Whether there is something to undo and redo, and what. Every call here can
+    /// change it.
+    public var state: UndoHistory.State { history.state }
+
+    /// Sets or clears labels like `SetMediaItemColorLabels.execute`.
+    public func setColorLabels(
+        _ shown: [MediaItem], unseen: UnseenMediaItems? = nil, label: Label?
+    ) throws -> [MediaItem] {
+        let (items, change) = try labels.change(shown, unseen: unseen, label: label)
+        history.record(label.map(UndoHistory.Action.setLabel) ?? .removeLabel, .colorLabels(change))
+        return items
+    }
+
+    /// Adds keywords like `PhotoKeywords.add`.
+    public func addKeywords(_ choices: [KeywordChoice], to shown: [MediaItem]) throws -> KeywordChange {
+        let change = try keywords.add(choices, to: shown)
+        let count = Set(change.photos.lazy.flatMap(\.keywordIDs)).count
+        history.record(.addKeywords(count: count), .keywords(change))
+        return change
+    }
+
+    /// Takes a keyword away like `PhotoKeywords.remove`.
+    public func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {
+        let change = try keywords.remove(keywordID, from: shown)
+        history.record(.removeKeyword, .keywords(change))
+        return change
+    }
+
+    /// Undoes the newest change, or returns nil if there is none. If it throws, nothing
+    /// has changed, and the change can still be undone.
+    ///
+    /// Afterwards, read `itemIDs` of the change that it returns again to show them, and
+    /// pass its `itemIDsWithNewAnnotation` to `CatalogIndexer.readFingerprints(ofItems:)`.
+    public func undo() throws -> UndoHistory.Result? {
+        try history.undo(writer.undo)
+    }
+
+    /// Does the change again that was undone last, in the same way.
+    public func redo() throws -> UndoHistory.Result? {
+        try history.redo(writer.undo)
+    }
+}

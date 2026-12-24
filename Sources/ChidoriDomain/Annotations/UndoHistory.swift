@@ -1,0 +1,92 @@
+/// The changes that can be undone and redone, the newest last (decision 0021, section 4).
+///
+/// It exists only in memory. Undoing a change makes a new one, which redo takes back in
+/// the same way. So redo restores exactly what undo changed, and never touches a photo
+/// that undo left out.
+public struct UndoHistory: Sendable {
+    /// What the user did, for the names of the menu items.
+    public enum Action: Hashable, Sendable {
+        case setLabel(Label)
+        case removeLabel
+        /// Several keywords can be typed at once.
+        case addKeywords(count: Int)
+        case removeKeyword
+    }
+
+    /// What undo and redo would take back or do again, or nil if there is nothing.
+    public struct State: Hashable, Sendable {
+        public let undo: Action?
+        public let redo: Action?
+
+        public init(undo: Action? = nil, redo: Action? = nil) {
+            self.undo = undo
+            self.redo = redo
+        }
+    }
+
+    /// An undo or redo that is done.
+    public struct Result: Equatable, Sendable {
+        /// What was undone or done again.
+        public let action: Action
+        public let undone: UndoneChange
+    }
+
+    private struct Step {
+        let action: Action
+        let change: AnnotationChange
+    }
+
+    private let maxSteps: Int
+    private let maxPhotos: Int
+    private var undoSteps: [Step] = []
+    private var redoSteps: [Step] = []
+
+    /// A photo takes 32 bytes in a step, and arrays have room for up to twice as many as
+    /// they hold. So a million photos take 64 MB at most. The newest step always stays,
+    /// however many photos it has.
+    public init(maxSteps: Int = 100, maxPhotos: Int = 1_000_000) {
+        self.maxSteps = maxSteps
+        self.maxPhotos = maxPhotos
+    }
+
+    public var state: State {
+        State(undo: undoSteps.last?.action, redo: redoSteps.last?.action)
+    }
+
+    /// Adds a change that the user made, and forgets what could be redone. A change
+    /// that did nothing isn't one, so it leaves everything as it is.
+    public mutating func record(_ action: Action, _ change: AnnotationChange) {
+        guard !change.isEmpty else { return }
+        redoSteps = []
+        undoSteps.append(Step(action: action, change: change))
+        var photoCount = undoSteps.reduce(0) { $0 + $1.change.photoCount }
+        while undoSteps.count > 1, undoSteps.count > maxSteps || photoCount > maxPhotos {
+            photoCount -= undoSteps.removeFirst().change.photoCount
+        }
+    }
+
+    /// Undoes the newest change, or returns nil if there is none.
+    ///
+    /// `restore` writes to the catalog. If it throws, the step stays where it is.
+    public mutating func undo(_ restore: (AnnotationChange) throws -> UndoneChange) rethrows -> Result? {
+        try Self.move(from: &undoSteps, to: &redoSteps, restore)
+    }
+
+    /// Takes back the last undo in the same way.
+    public mutating func redo(_ restore: (AnnotationChange) throws -> UndoneChange) rethrows -> Result? {
+        try Self.move(from: &redoSteps, to: &undoSteps, restore)
+    }
+
+    private static func move(
+        from steps: inout [Step], to others: inout [Step], _ restore: (AnnotationChange) throws -> UndoneChange
+    ) rethrows -> Result? {
+        guard let step = steps.last else { return nil }
+        let undone = try restore(step.change)
+        steps.removeLast()
+        // If every photo was left out, there is nothing to take back.
+        if !undone.change.isEmpty {
+            others.append(Step(action: step.action, change: undone.change))
+        }
+        return Result(action: step.action, undone: undone)
+    }
+}

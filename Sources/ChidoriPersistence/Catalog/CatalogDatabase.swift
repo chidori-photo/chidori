@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import Synchronization
 import ChidoriDomain
 import ChidoriServices
 
@@ -13,6 +14,11 @@ public final class CatalogDatabase: CatalogStore, CatalogWriter, Sendable {
     // can share it. `any DatabaseWriter` stands for either kind of GRDB
     // connection: a `DatabasePool` for files, a `DatabaseQueue` in memory.
     let dbQueue: any DatabaseWriter
+    /// Only read and changed inside write transactions, which happen one at a time. So a
+    /// change and a match always see each other in the order in which they were written.
+    /// `Mutex` tells the compiler that this is safe. A match whose transaction fails adds
+    /// nothing.
+    let matches = Mutex(MatchHistory())
 
     /// Opens the catalog at `path` and applies pending migrations.
     ///

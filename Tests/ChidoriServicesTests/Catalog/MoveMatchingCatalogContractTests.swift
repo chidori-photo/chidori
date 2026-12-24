@@ -313,7 +313,7 @@ func labelsAreSetWhenOnlyTheSpellingOrFingerprintChanged(kind: CatalogKind) thro
     let test = try MatchCatalog(kind)
     let shown = try test.save("A/IMG.jpg", "a", isHashed: false)
     try test.save("A/img.JPG", "a")
-    let labeled = try test.catalog.setMediaItemColorLabels([shown], label: .blue)
+    let labeled = try test.catalog.setMediaItemColorLabels([shown], label: .blue).items
     #expect(labeled.map(\.colorLabel) == [.blue])
     #expect(labeled.map(\.displayName) == ["img.JPG"])
 }

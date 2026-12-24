@@ -41,7 +41,7 @@ extension CatalogDatabase {
     public func adoptMissingMediaItem(_ item: MediaItem) throws -> MediaItem {
         do {
             return try dbQueue.write { db in
-                guard let adopted = try Self.applyMissingMediaItemAdoption(
+                guard let adopted = try applyMissingMediaItemAdoption(
                     db: db,
                     item: item,
                     removingProvisionalID: nil
@@ -87,7 +87,7 @@ extension CatalogDatabase {
                 var results: [MediaItem] = []
                 results.reserveCapacity(adoptions.count)
                 for adoption in adoptions {
-                    if let adopted = try Self.applyMissingMediaItemAdoption(
+                    if let adopted = try applyMissingMediaItemAdoption(
                         db: db,
                         item: adoption.item,
                         removingProvisionalID: adoption.removeProvisionalID
@@ -105,7 +105,7 @@ extension CatalogDatabase {
     }
 
     /// Returns nil without changing anything if the two items no longer match.
-    private static func applyMissingMediaItemAdoption(
+    private func applyMissingMediaItemAdoption(
         db: Database,
         item: MediaItem,
         removingProvisionalID: Int64?
@@ -113,7 +113,7 @@ extension CatalogDatabase {
         guard !item.isMissing, !item.isProvisional else {
             throw CatalogError.invalidMediaItem
         }
-        let existing = try fetchMediaItem(db, id: item.id)
+        let existing = try Self.fetchMediaItem(db, id: item.id)
         guard existing.isMissing else {
             throw CatalogError.mediaItemNotMissing(item.id)
         }
@@ -141,7 +141,7 @@ extension CatalogDatabase {
             guard removingProvisionalID != item.id else {
                 throw CatalogError.invalidMediaItem
             }
-            let found = try fetchMediaItem(db, id: removingProvisionalID)
+            let found = try Self.fetchMediaItem(db, id: removingProvisionalID)
             // A provisional row may itself have been marked missing when a
             // later folder-open rescan found the path absent; reappearance and
             // scheduled adoption may still remove it. Its path may be spelled
@@ -178,13 +178,17 @@ extension CatalogDatabase {
                   existing.canTakeOverLabel(of: provisional) else {
                 return nil
             }
-            try handOverKeywords(db, from: provisional.id, to: item.id)
+            let keywordIDs = try Self.handOverKeywords(db, from: provisional.id, to: item.id)
+            // Only once it is saved, and still before the next transaction can begin.
+            db.afterNextTransaction { _ in
+                self.matches.withLock { $0.add(toItem: item.id, label: provisional.colorLabel, keywordIDs: keywordIDs) }
+            }
             try db.execute(
                 sql: "DELETE FROM media_items WHERE id = ?",
                 arguments: [provisional.id]
             )
         }
-        let columns = metadataColumns(for: item.metadata)
+        let columns = Self.metadataColumns(for: item.metadata)
         try db.execute(
             sql: """
                 UPDATE media_items SET
@@ -220,13 +224,13 @@ extension CatalogDatabase {
                 columns.codec,
                 item.fileSize,
                 item.modifiedAt,
-                quickHash(of: item.contentFingerprint),
+                Self.quickHash(of: item.contentFingerprint),
                 item.otherName,
                 (existing.colorLabel ?? provisional?.colorLabel)?.rawValue,
                 item.id,
             ]
         )
-        return try fetchMediaItem(db, id: item.id)
+        return try Self.fetchMediaItem(db, id: item.id)
     }
 
     /// Reads one item inside a transaction.

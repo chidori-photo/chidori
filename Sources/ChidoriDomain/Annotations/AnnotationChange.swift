@@ -1,0 +1,100 @@
+/// A photo as a change left it. Undoing compares the file, and leaves the photo out if
+/// it is another one by now (decision 0021, section 4).
+///
+/// Its place isn't here, because it doesn't matter: a photo that was moved or is
+/// missing gets back what it had.
+public protocol ChangedPhoto: Sendable {
+    var itemID: Int64 { get }
+    var fileSize: Int64 { get }
+    var modifiedAt: Int64 { get }
+}
+
+public extension ChangedPhoto {
+    /// Whether the item still has the file that it had when it was changed.
+    func hasSameFile(size: Int64, modifiedAt: Int64) -> Bool {
+        fileSize == size && KnownFile.isSameTime(self.modifiedAt, modifiedAt)
+    }
+}
+
+/// What setting or removing color labels really changed.
+public struct ColorLabelChange: Equatable, Sendable {
+    public struct Photo: ChangedPhoto, Hashable {
+        public let itemID: Int64
+        public let fileSize: Int64
+        public let modifiedAt: Int64
+        public let before: Label?
+        public let after: Label?
+
+        public init(itemID: Int64, fileSize: Int64, modifiedAt: Int64, before: Label?, after: Label?) {
+            self.itemID = itemID
+            self.fileSize = fileSize
+            self.modifiedAt = modifiedAt
+            self.before = before
+            self.after = after
+        }
+    }
+
+    /// Photos that already had the label aren't here.
+    public let photos: [Photo]
+    /// `MatchHistory.count` when it was made.
+    public let matchCount: Int
+
+    public init(photos: [Photo], matchCount: Int = 0) {
+        self.photos = photos
+        self.matchCount = matchCount
+    }
+}
+
+/// One change to what the user gave to photos, with everything that undoing it needs.
+public enum AnnotationChange: Equatable, Sendable {
+    case colorLabels(ColorLabelChange)
+    case keywords(KeywordChange)
+
+    /// Whether nothing was changed, so there is nothing to undo.
+    public var isEmpty: Bool {
+        switch self {
+        case .colorLabels(let change): change.photos.isEmpty
+        case .keywords(let change):
+            change.photos.isEmpty && change.newKeywords.isEmpty && change.deletedKeywords.isEmpty
+        }
+    }
+
+    public var photoCount: Int {
+        switch self {
+        case .colorLabels(let change): change.photos.count
+        case .keywords(let change): change.photos.count
+        }
+    }
+
+    /// The items that have other labels or keywords now.
+    public var itemIDs: [Int64] {
+        switch self {
+        case .colorLabels(let change): change.photos.map(\.itemID)
+        case .keywords(let change): change.photos.map(\.itemID)
+        }
+    }
+
+    /// Those of them that got a label or keyword. They need a fingerprint now, so that
+    /// it follows them when they are moved.
+    public var itemIDsWithNewAnnotation: [Int64] {
+        switch self {
+        case .colorLabels(let change): change.photos.filter { $0.after != nil }.map(\.itemID)
+        case .keywords(let change): change.kind == .added ? change.photos.map(\.itemID) : []
+        }
+    }
+}
+
+/// What undoing a change did.
+public struct UndoneChange: Equatable, Sendable {
+    /// Undoing is a change too, so taking it back is undoing this one.
+    public let change: AnnotationChange
+    /// How many photos kept something that the change gave them, or didn't get back what
+    /// it took: their file is another one by now, they are gone from the catalog, or a
+    /// match brought them the same or another label or keyword.
+    public let leftOutCount: Int
+
+    public init(change: AnnotationChange, leftOutCount: Int) {
+        self.change = change
+        self.leftOutCount = leftOutCount
+    }
+}

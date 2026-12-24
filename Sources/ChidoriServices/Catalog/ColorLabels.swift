@@ -44,6 +44,13 @@ public struct SetMediaItemColorLabels: Sendable {
     public func execute(
         _ shown: [MediaItem], unseen: UnseenMediaItems? = nil, label: Label?
     ) throws -> [MediaItem] {
+        try change(shown, unseen: unseen, label: label).items
+    }
+
+    /// The same, with what it really changed, for undoing it.
+    func change(
+        _ shown: [MediaItem], unseen: UnseenMediaItems?, label: Label?
+    ) throws -> (items: [MediaItem], change: ColorLabelChange) {
         try writer.setMediaItemColorLabels(shown + (unseen.map(read) ?? []), label: label)
     }
 

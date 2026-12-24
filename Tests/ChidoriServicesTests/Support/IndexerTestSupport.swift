@@ -501,7 +501,9 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
         try base.setFolderColorLabel(folderID: folderID, label: label)
     }
 
-    func setMediaItemColorLabels(_ shown: [MediaItem], label: Label?) throws -> [MediaItem] {
+    func setMediaItemColorLabels(
+        _ shown: [MediaItem], label: Label?
+    ) throws -> (items: [MediaItem], change: ColorLabelChange) {
         try base.setMediaItemColorLabels(shown, label: label)
     }
 
@@ -511,6 +513,10 @@ final class RecordingWriter: CatalogWriter, @unchecked Sendable {
 
     func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {
         try base.removeKeyword(keywordID, from: shown)
+    }
+
+    func undo(_ change: AnnotationChange) throws -> UndoneChange {
+        try base.undo(change)
     }
 
     func saveFingerprint(_ fingerprint: ContentFingerprint, of item: MediaItem) throws -> Bool {

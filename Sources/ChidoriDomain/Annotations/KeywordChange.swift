@@ -7,11 +7,15 @@ public struct KeywordChange: Equatable, Sendable {
 
     /// A photo that got or lost keywords, with its file at that time. If the file is
     /// another one later, undoing leaves the photo out.
-    public struct Photo: Hashable, Sendable {
+    public struct Photo: ChangedPhoto, Hashable {
         public let itemID: Int64
         public let fileSize: Int64
         public let modifiedAt: Int64
         /// Only those that it didn't have before, or doesn't have anymore.
+        ///
+        /// Swift copies an array only when it is changed. So photos with the same
+        /// keywords can share one array, and the catalog makes sure they do: the
+        /// changes of a large selection stay in memory until chidori quits.
         public let keywordIDs: [Int64]
 
         public init(itemID: Int64, fileSize: Int64, modifiedAt: Int64, keywordIDs: [Int64]) {
@@ -27,10 +31,19 @@ public struct KeywordChange: Equatable, Sendable {
     public let photos: [Photo]
     /// The keywords that were created for the change, each after its parent.
     public let newKeywords: [Keyword]
+    /// The keywords that were deleted with the change, each after its parent.
+    public let deletedKeywords: [Keyword]
+    /// `MatchHistory.count` when it was made.
+    public let matchCount: Int
 
-    public init(_ kind: Kind, photos: [Photo] = [], newKeywords: [Keyword] = []) {
+    public init(
+        _ kind: Kind, photos: [Photo] = [], newKeywords: [Keyword] = [], deletedKeywords: [Keyword] = [],
+        matchCount: Int = 0
+    ) {
         self.kind = kind
         self.photos = photos
         self.newKeywords = newKeywords
+        self.deletedKeywords = deletedKeywords
+        self.matchCount = matchCount
     }
 }

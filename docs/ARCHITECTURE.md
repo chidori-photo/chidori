@@ -40,6 +40,7 @@ The app calls services and renders domain values. It owns no SQL, no NAS access 
 | `FileOperations` | Plan, journal, execute, commit moves and renames; undo is planning the inverse | v0.3 |
 | `Indexer` | Add root folder, index scope, initial and resumable indexing, rescan, quick content hash | M1 |
 | `OrderingSessions` | The random order of the open view: starting, reshuffling, refreshing and canceling (decision [0019](decisions/0019-shuffle-strategies.md)). | M3 |
+| `UndoableChanges` | Changes the labels and keywords of photos, and undoes and redoes that (decision [0021](decisions/0021-keywords-in-the-catalog.md#4-undo)) | Keywords |
 | `Thumbnails` | On-demand generation, visible cells first, prefetch, cancellation, size-capped cache | M2 |
 | `LargePhotos` | The photo Loupe view shows, decoded as large as the view or with every pixel, and its neighbors ahead. Keeps the last few decoded photos within a memory limit | Keywords |
 | `CatalogBackups` | Copies the catalog to the NAS once a day or on request, checks what arrived and keeps the five newest. Optionally puts the same copy into iCloud Drive (decision [0014](decisions/0014-backup-schedule-and-retention.md)) | M3 |
@@ -52,6 +53,8 @@ No file access, no SQL, no network, no AppKit/SwiftUI, no ambient clock or rando
 | Component | Responsibility | Milestone |
 |---|---|---|
 | Keyword tree and cycle checks | Nested keywords; prevent cycles when moving or merging | Keywords |
+| `UndoHistory` | Which changes to labels and keywords can be undone and redone, in memory only | Keywords |
+| `MatchHistory` | Which labels and keywords came to a photo through a match, so that undo leaves them | Keywords |
 | Smart-collection rule tree | Rule model and validation; persistence compiles it to SQL and tests it with golden files | v0.2 |
 | Move/rename planner | Pure plan for same-volume moves, renames, collisions, case-only and Unicode cases | v0.3 |
 | Journal state machine | Legal states and transitions for crash-safe execution and undo | v0.3 |
@@ -144,7 +147,7 @@ SwiftPM compiles every `.swift` file under a target directory recursively, so su
 
 ## Concurrency and threading
 
-- Swift 6 strict concurrency from the start; actors for shared mutable services (`CatalogWriter`, `Indexer`, `OrderingSessions`, `Thumbnails`, `LargePhotos`, `FileOperations`, `Editing`). The domain stays pure and synchronous.
+- Swift 6 strict concurrency from the start; actors for shared mutable services (`CatalogWriter`, `Indexer`, `OrderingSessions`, `UndoableChanges`, `Thumbnails`, `LargePhotos`, `FileOperations`, `Editing`). The domain stays pure and synchronous.
 - The main actor is reserved for UI. No NAS or slow file I/O runs on the main thread; NAS stalls and disconnects are detected and shown without hanging the interface.
 - `NASReader` runs every NAS call of index jobs and rescans on threads of its own, never on Swift's shared pool: mount lookups, listings, lookups of single names, metadata, fingerprints and the connection check. It allows 16 reads at once, gives up after 60 s or when the job is paused, and limits the stuck reads this leaves behind (decision [0016](decisions/0016-nas-connection-checks.md)). The volume status shown in the app has an instance of its own and uses the last known answer while a lookup is slow. Folders expanded in the tree have one too, with 4 reads at once: so they never wait for indexing, and leave the NAS free for thumbnails. Catalog backups have one as well, at a low priority; they send the catalog in parts, so that the time limit applies to each part. Thumbnails will get another (planned, #135).
 - `CatalogIndexer.readFingerprints(ofItems:)` reads the fingerprints of photos that just got a label or keywords, one at a time beside index jobs and rescans. It needs no `RunToken`, because the catalog compares the item in the transaction that saves the fingerprint (decision [0017](decisions/0017-folder-states-and-missing-files.md#fingerprints-for-labeled-and-keyworded-photos)).
@@ -175,7 +178,7 @@ The bounded contexts and aggregates that own the domain invariants. Components f
 | Volumes and roots | `Volume`, `RootFolder` | M1 |
 | Folder tree | `Folder`, `RelativePath`, `IndexState` | M1 |
 | Library | `MediaItem`, `MediaIDSnapshot`, `MediaSelection`, `MediaKind`, `TechnicalMetadata`, `ContentFingerprint`, `ThumbnailSpec`, `ThumbnailKey`, `ThumbnailCacheEntry`, `ThumbnailCacheBudget` | M1/M2 |
-| Labeling | `Label`, `Rating`, `Keyword`, `KeywordTree`, labels of items and folders, keyword links of items | M3, Keywords, Ratings |
+| Labeling | `Label`, `Rating`, `Keyword`, `KeywordTree`, `UndoHistory`, labels of items and folders, keyword links of items | M3, Keywords, Ratings |
 | Browsing order | `FolderSortOrder`, `StoredSortOrder`, `Population`, `MediaFilter`, `ShuffleConfiguration`, `ShuffleSeed`, `OrderingSession` | M1/M3 |
 | File operations | `OperationPlan`, `PlannedMove`, `JournalEntry`, journal state machine | v0.3 |
 | Collections | `Collection`, `SmartCollection`, `RuleTree` | v0.2 |
@@ -270,6 +273,8 @@ The ubiquitous language for code, tests, UI copy and docs. A new domain term goe
 | Keyword tree | All keywords, nested in each other without cycles. It answers what a typed name means, and which keywords to suggest. |
 | Implied keyword | A parent of a keyword that a photo has. It isn't stored with the photo, but a search for it finds the photo. |
 | Annotated | Has something that the user added: a color label or keywords, and later a rating. An annotated item stands for one photo for good. It goes missing when another photo takes its place, and its fingerprint is read before those of others (decision [0017](decisions/0017-folder-states-and-missing-files.md#8-an-item-stands-for-one-photo)). |
+| Undo history | The changes to labels and keywords of photos that can be taken back until chidori quits. One change to a whole selection is one step. |
+| Left out | Said of a photo that an undo or redo doesn't change, because its file is another one by now, its item is gone, or a match brought it the same or another label or keyword since. |
 | Collection | (v0.2) A saved set of items. |
 | Smart collection | (v0.2) A saved rule tree, validated in the domain and compiled to SQL in persistence. |
 | Loupe view | Shows one photo large in the center of the window, in place of the grid. The folder tree and the filmstrip stay. |
