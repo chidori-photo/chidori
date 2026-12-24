@@ -16,28 +16,45 @@ private final class ZoomingApp {
     private var eventsHandedOn = 0
     private var monitor: Any?
 
-    /// - Parameter gate: Holds back the sharp photos until it is open.
-    init(reducesMotion: Bool = false, gate: AppTestGate? = nil) async throws {
-        loader = NumberedPhotoLoader()
-        Motion.isReduced = { reducesMotion }
+    /// - Parameters:
+    ///   - gate: Holds back the sharp photos until it is open.
+    ///   - scrollBars: Otherwise as in the system settings.
+    init(
+        photoSize: PixelSize = NumberedPhotoLoader.fullSize, reducesMotion: Bool = false,
+        gate: AppTestGate? = nil, scrollBars: NSScroller.Style? = nil
+    ) async throws {
+        loader = NumberedPhotoLoader(photoSize: photoSize)
         gate.map(loader.block)
         app = await HostedApp(try makeLoupeModel(loader), size: NSSize(width: 760, height: 600))
+        Motion.isReduced = { reducesMotion }
+        do {
+            try await open(isGated: gate != nil, scrollBars: scrollBars)
+        } catch {
+            // Nobody else can, because the test never gets this object.
+            close()
+            throw error
+        }
+    }
+
+    private func open(isGated: Bool, scrollBars: NSScroller.Style?) async throws {
         app.window.isInFront = true
-        try await app.showNumberedPhotos(20)
+        try await app.showNumberedPhotos(20, size: loader.photoSize)
         for number in 1...3 {
             app.model.thumbnailStates[Int64(10_000 + number)] = .loaded(PreviewFixtures.thumbnailData(seed: 1))
         }
         app.model.selectItem(10_001)
         app.model.openLoupe()
         await waitUntil { self.app.largePhoto?.layer != nil && self.app.drawnImage != nil }
-        if gate == nil {
+        _ = try #require(app.largePhoto?.layer)
+        if !isGated {
             await waitUntil { self.app.sharpNumber == 1 }
         }
+        if let scrollBars {
+            scrollView.scrollerStyle = scrollBars
+        }
         await app.settle()
-        // The time of a layer without speed is what this says. 0 has another meaning in
-        // Core Animation.
         layer.speed = 0
-        layer.timeOffset = 1
+        now = 0
         monitor = NSEvent.addLocalMonitorForEvents(matching: .any) { [weak self] event in
             self?.eventsHandedOn += 1
             return event
@@ -46,33 +63,76 @@ private final class ZoomingApp {
 
     func close() {
         monitor.map(NSEvent.removeMonitor)
-        layer.speed = 1
+        // Without one after Loupe view was closed.
+        app.largePhoto?.layer?.speed = 1
         app.close()
         Motion.isReduced = isReduced
     }
 
     var photo: LoupePhotoView { app.largePhoto! }
     var layer: CALayer { photo.layer! }
-    var scrollView: NSScrollView { photo.enclosingScrollView! }
+    var scrollView: LoupeScrollView { photo.enclosingScrollView as! LoupeScrollView }
+    /// What sees the next key or click. macOS alone keeps it, so a weak reference to it is
+    /// nil once it was removed.
+    var inputMonitor: AnyObject? { scrollView.inputMonitor as AnyObject? }
 
     /// Whether the photo is still on its way.
     var isMoving: Bool { layer.animationKeys()?.isEmpty == false }
 
-    /// Where the photo is drawn in the window, so many seconds after the zoom began.
-    func drawnFrame(after seconds: TimeInterval) throws -> NSRect {
-        // Core Animation notes the beginning when it gets the zoom.
-        CATransaction.flush()
-        layer.timeOffset = 1 + seconds
-        CATransaction.flush()
-        defer {
-            layer.timeOffset = 1
+    /// How many seconds ago the zoom began, if it began at 0.
+    var now: TimeInterval = 0 {
+        didSet {
+            // Core Animation notes the beginning when it gets the zoom.
+            CATransaction.flush()
+            // The time of a layer without speed is what this says. 0 has another meaning
+            // in Core Animation.
+            layer.timeOffset = 1 + now
             CATransaction.flush()
         }
+    }
+
+    /// Where the photo is drawn in the window, so many seconds after the zoom began.
+    func drawnFrame(after seconds: TimeInterval) throws -> NSRect {
+        let before = now
+        now = seconds
+        defer { now = before }
         return scrollView.contentView.convert(try #require(layer.presentation()).frame, to: nil)
+    }
+
+    /// Expects the photo to be on its way from one frame to another at each moment. Size
+    /// and place go together, so it doesn't wobble.
+    func expectZoom(from start: NSRect, to end: NSRect, sourceLocation: SourceLocation = #_sourceLocation) throws {
+        for moment in moments {
+            let part = Motion.easing.value(at: moment / 0.18)
+            func between(_ one: CGFloat, _ other: CGFloat) -> CGFloat { one + (other - one) * part }
+            let expected = NSRect(
+                x: between(start.minX, end.minX), y: between(start.minY, end.minY),
+                width: between(start.width, end.width), height: between(start.height, end.height))
+            let drawn = try drawnFrame(after: moment)
+            #expect(isClose(drawn, expected, by: 0.1), "\(moment)", sourceLocation: sourceLocation)
+        }
+        #expect(isClose(try drawnFrame(after: 0.181), end), sourceLocation: sourceLocation)
     }
 
     func zoomWithKey() async throws {
         try await app.press(.space)
+    }
+
+    /// Changes what the catalog knows about photo 1, as a rescan does.
+    func rescan(size: PixelSize = NumberedPhotoLoader.fullSize, isMissing: Bool = false) async throws {
+        let contents = try #require(app.model.folderContents)
+        let items = try contents.items.map { item in
+            guard item.id == 10_001 else { return item }
+            return try MediaItem(
+                id: item.id, volumeID: item.volumeID, folderID: item.folderID, kind: item.kind, path: item.path,
+                metadata: .photo(PhotoMetadata(
+                    captureDate: nil, width: size.width, height: size.height, orientation: .up)),
+                fileSize: item.fileSize, modifiedAt: item.modifiedAt, dateAdded: item.dateAdded,
+                contentFingerprint: nil, isMissing: isMissing)
+        }
+        app.model.folderContents = OpenFolderContents(
+            folder: contents.folder, snapshot: contents.snapshot, loadedItems: LoadedMediaItems(items))
+        await app.settle()
     }
 
     /// Lets the app handle an event as if it came from macOS. The app hands it to all
@@ -111,6 +171,11 @@ private final class ZoomingApp {
     }
 }
 
+private let landscape = NumberedPhotoLoader.fullSize
+private let portrait = PixelSize(width: 1_201, height: 1_501)!
+/// At 100% it is wider than the view, but not as high.
+private let panorama = PixelSize(width: 3_001, height: 601)!
+
 /// From the start to just before the end.
 private let moments: [TimeInterval] = [0, 0.01, 0.03, 0.06, 0.09, 0.12, 0.15, 0.175]
 
@@ -143,8 +208,9 @@ private func isClose(_ one: NSRect, _ other: NSRect, by limit: CGFloat = 0.01) -
 }
 
 extension WindowTests {
-    @Test func thePhotoGrowsAndShrinks() async throws {
-        let zooming = try await ZoomingApp()
+    @Test(arguments: [landscape, portrait, panorama])
+    func thePhotoGrowsAndShrinks(size: PixelSize) async throws {
+        let zooming = try await ZoomingApp(photoSize: size)
         defer { zooming.close() }
         for _ in 1...2 {
             let start = try zooming.app.largePhotoFrame()
@@ -152,16 +218,22 @@ extension WindowTests {
             try #require(zooming.isMoving)
             let end = try zooming.app.largePhotoFrame()
             #expect(abs(end.width - start.width) > 200)
-            for moment in moments {
-                let part = Motion.easing.value(at: moment / 0.18)
-                func between(_ one: CGFloat, _ other: CGFloat) -> CGFloat { one + (other - one) * part }
-                // Size and place together, so the photo doesn't wobble.
-                let expected = NSRect(
-                    x: between(start.minX, end.minX), y: between(start.minY, end.minY),
-                    width: between(start.width, end.width), height: between(start.height, end.height))
-                #expect(isClose(try zooming.drawnFrame(after: moment), expected, by: 0.1), "\(moment)")
-            }
-            #expect(isClose(try zooming.drawnFrame(after: 0.181), end))
+            try zooming.expectZoom(from: start, to: end)
+        }
+    }
+
+    /// The bars take their room from the view while the photo is larger than it.
+    @Test(arguments: [landscape, portrait, panorama])
+    func permanentScrollBarsDoNotMoveTheZoom(size: PixelSize) async throws {
+        let zooming = try await ZoomingApp(photoSize: size, scrollBars: .legacy)
+        defer { zooming.close() }
+        for _ in 1...2 {
+            let start = try zooming.app.largePhotoFrame()
+            let area = zooming.scrollView.contentView.frame.size
+            try await zooming.zoomWithKey()
+            try #require(zooming.isMoving)
+            try #require(zooming.scrollView.contentView.frame.size != area, "bars came or went")
+            try zooming.expectZoom(from: start, to: try zooming.app.largePhotoFrame())
         }
     }
 
@@ -171,11 +243,16 @@ extension WindowTests {
         defer { zooming.close() }
         try await zooming.zoomWithKey()
         try #require(zooming.isMoving)
+        weak let monitor = zooming.inputMonitor
+        try #require(monitor != nil)
         // The layer's clock goes on from where it stands.
         zooming.layer.beginTime = CACurrentMediaTime()
         zooming.layer.speed = 1
         await waitUntil { !zooming.isMoving }
         #expect(isClose(try zooming.drawnFrame(after: 0), try zooming.app.largePhotoFrame()))
+        // Core Animation says that it is done right after that.
+        await zooming.app.settle()
+        #expect(monitor == nil)
     }
 
     @Test(arguments: [NSPoint(x: 0.4, y: 0.6), NSPoint(x: 0.613, y: 0.457)])
@@ -264,8 +341,58 @@ extension WindowTests {
         defer { zooming.close() }
         try await zooming.zoomWithKey()
         try #require(zooming.isMoving)
+        weak let monitor = zooming.inputMonitor
+        try #require(monitor != nil)
         zooming.send(try zooming.app.keyEvent(.returnKey))
         #expect(!zooming.isMoving)
+        await zooming.app.settle()
+        #expect(monitor == nil)
+    }
+
+    /// By the menu, so without a key or a click that the monitor would see.
+    @Test(arguments: ["Loupe view", "window"])
+    func closingEndsTheZoom(what: String) async throws {
+        let zooming = try await ZoomingApp()
+        defer { zooming.close() }
+        try await zooming.zoomWithKey()
+        try #require(zooming.isMoving)
+        weak let monitor = zooming.inputMonitor
+        try #require(monitor != nil)
+        // Kept, so it isn't its release that ends the zoom.
+        let scrollView = zooming.scrollView
+        if what == "window" {
+            zooming.app.window.close()
+        } else {
+            try await zooming.app.choose("Grid")
+            await waitUntil { scrollView.window == nil }
+        }
+        await zooming.app.settle()
+        #expect(scrollView.photo.layer?.animationKeys()?.isEmpty != false)
+        #expect(monitor == nil)
+    }
+
+    @Test func releasingTheViewEndsTheZoom() async throws {
+        let isReduced = Motion.isReduced
+        defer { Motion.isReduced = isReduced }
+        Motion.isReduced = { false }
+        let model = try makeLoupeModel(NumberedPhotoLoader())
+        weak var released: LoupeScrollView?
+        weak var monitor: AnyObject?
+        try autoreleasepool {
+            let view = LoupeScrollView(model: model)
+            view.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+            for isZoomed in [false, true] {
+                view.show(LoupePicture(
+                    itemID: 1, image: nil, size: isZoomed ? CGSize(width: 800, height: 600) : CGSize(width: 400, height: 300),
+                    isZoomed: isZoomed, canZoom: true, description: ""))
+            }
+            released = view
+            monitor = view.inputMonitor as AnyObject?
+            try #require(monitor != nil)
+        }
+        await waitUntilMainThreadIsIdle()
+        #expect(released == nil)
+        #expect(monitor == nil)
     }
 
     @Test func theNextClickEndsTheZoomAndZoomsBackFromThere() async throws {
@@ -375,7 +502,76 @@ extension WindowTests {
         #expect(!zooming.isMoving)
     }
 
+    /// The same photo, unlike above.
+    @Test func aPhotoThatCanNoLongerBeZoomedIsShownWholeWithoutMotion() async throws {
+        let zooming = try await ZoomingApp()
+        defer { zooming.close() }
+        let fitting = try zooming.app.largePhotoFrame()
+        try await zooming.zoomWithKey()
+        try #require(zooming.isMoving)
+        try await zooming.rescan(isMissing: true)
+        await waitUntil { zooming.photo.cursor == .arrow }
+        #expect(!zooming.isMoving)
+        #expect(try zooming.app.largePhotoFrame().width <= fitting.width + 1)
+    }
+
     // MARK: - Meanwhile
+
+    /// The whole photo has a whole number of pixels, unlike the place that was worked out
+    /// before it was there.
+    @Test(arguments: [portrait, panorama])
+    func theWholePhotoArrivesWhileItShrinksWithoutAJump(size: PixelSize) async throws {
+        let zooming = try await ZoomingApp(photoSize: size)
+        defer { zooming.close() }
+        let app = zooming.app
+        try await zooming.zoomWithKey()
+        await waitUntil { app.drawnImage?.width == size.width }
+        zooming.send(try zooming.app.keyEvent(.returnKey))
+        // Otherwise the whole photo would still be in memory.
+        await app.model.environment?.largePhotos.freeMemory()
+        let gate = AppTestGate()
+        defer { gate.open() }
+        zooming.loader.block(with: gate)
+
+        let start = try app.largePhotoFrame()
+        let area = zooming.scrollView.convert(zooming.scrollView.bounds, to: nil)
+        let pointer = NSPoint(x: area.midX + 60, y: area.midY + 20)
+        let spot = place(of: pointer, in: start)
+        try await app.useMouse(from: pointer)
+        try #require(zooming.isMoving)
+        let endBefore = try app.largePhotoFrame()
+        zooming.now = 0.03
+        let before = try zooming.drawnFrame(after: 0.03)
+
+        gate.open()
+        await waitUntil { app.drawnImage?.width != size.width }
+        await app.settle()
+        let end = try app.largePhotoFrame()
+        try #require(!isClose(end, endBefore, by: 0.1), "it has another size now")
+        #expect(zooming.isMoving)
+        let after = try zooming.drawnFrame(after: 0.03)
+        #expect(isClose(after, before, by: 0.75))
+        #expect(distance(point(spot, in: after), point(spot, in: before)) < 0.75)
+        #expect(distance(point(spot, in: try zooming.drawnFrame(after: 0)), pointer) < 0.01)
+        try zooming.expectZoom(from: start, to: end)
+    }
+
+    @Test func aRescanThatFindsAnotherSizeChangesOnlyTheEnd() async throws {
+        let gate = AppTestGate()
+        defer { gate.open() }
+        let zooming = try await ZoomingApp(gate: gate)
+        defer { zooming.close() }
+        let start = try zooming.app.largePhotoFrame()
+        try await zooming.zoomWithKey()
+        try #require(zooming.isMoving)
+        let endBefore = try zooming.app.largePhotoFrame()
+        zooming.now = 0.03
+        try await zooming.rescan(size: try #require(PixelSize(width: 2_000, height: 1_500)))
+        let end = try zooming.app.largePhotoFrame()
+        try #require(end.width > endBefore.width + 100)
+        #expect(zooming.isMoving)
+        try zooming.expectZoom(from: start, to: end)
+    }
 
     @Test func theSharpPhotoArrivesInTheMiddleWithoutAJump() async throws {
         let gate = AppTestGate()

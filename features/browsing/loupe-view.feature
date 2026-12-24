@@ -228,6 +228,8 @@ Feature: Loupe view
       When I zoom to 100% and the sharp photo arrives before the end
       Then I see it sharp at once, and it grows on without a jump
       And it was loaded as often and as soon as without the motion
+      When I zoom back and the whole photo arrives before the end
+      Then it shrinks on without a jump
 
     @ui
     Scenario: Everything else is there at once

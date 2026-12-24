@@ -73,7 +73,7 @@ final class LoupeScrollView: NSScrollView {
     private var clicked: Place?
     /// Sees the next key, click or scroll after a zoom has begun, before anything else in
     /// the app does.
-    private var inputMonitor: Any?
+    private(set) var inputMonitor: Any?
 
     /// A place in the photo, from 0 to 1 each way, and where in the view it is.
     private struct Place {
