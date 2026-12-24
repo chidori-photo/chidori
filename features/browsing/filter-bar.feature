@@ -72,9 +72,9 @@ Feature: Filter the photos in the window
       Given <view> is shown, and the filter bar too
       When I open Filter by Color Label in the View menu
       Then it has the same labels as the bar, in the same order, and "no label"
-      When I choose red there, and "no label" in the bar
-      Then both have a check mark in the menu, and a frame in the bar
-      When I choose red in the menu again
+      When I choose red and "no label" there, and purple in the bar
+      Then all three have a check mark in the menu, and a frame in the bar
+      When I press purple in the bar again, and choose red in the menu again
       Then I filter only by "no label"
       When I press Clear Filter
       Then no label has a check mark
