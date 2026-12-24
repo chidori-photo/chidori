@@ -293,11 +293,28 @@ Feature: The Keywording panel
       Then I read that it would be new
       When I press Shift-K
       Then it exists, and the selected photos have it
+      When I undo that
+      Then it is gone, but still chosen, and Shift-K creates it again
 
     @ui
     Scenario: No keyword is chosen
       When I press Shift-K
       Then I read how to choose one
+
+    @ui
+    Scenario: Shift-K while I filter by its keyword
+      Given I filter by photos with Rome, and Rome is chosen for Shift-K
+      When I press Shift-K
+      Then the selected photo disappears, and the next one is selected
+      But if I press it twice too fast, the second one does nothing, and I read why
+      When I undo it
+      Then the photo is there again
+
+    @ui
+    Scenario: Shift-K fails
+      Given I added a keyword, and the catalog can't be read at the moment
+      When I press Shift-K and then Command-Z
+      Then I read that it failed, and the keyword from before stays
 
     @ui
     Scenario: Shift-K belongs to the text while I type

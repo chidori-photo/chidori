@@ -125,6 +125,49 @@ func aPhotoThatLosesTheKeywordOfTheFilterMakesRoomForTheNextOne(with: String) as
     #expect(model.keywordError == nil, "the next change ends the message")
 }
 
+/// Without the lock, the second press would find that the photo lacks Rome and give it back.
+@MainActor
+@Test func theChosenKeywordGoesFromOnePhotoAfterTheOther() async throws {
+    let browser = try await ShuffledBrowser(order: .filename)
+    defer { browser.remove() }
+    let model = browser.model
+    let (_, photos) = try await filterByRome([3, 6, 9], in: browser)
+    await model.readKeywordTree()
+    model.startChoosingKeyword()
+    await model.addKeywords("Rome")
+    try #require(model.chosenKeyword?.isNew == false)
+    let probe = try #require(model.probeFilter())
+    let gate = AppTestGate()
+    defer { gate.open() }
+    probe.holdNextSearch(with: gate)
+    model.toggleChosenKeyword()
+    let first = try #require(model.newestChange)
+    await waitUntil { probe.searches.count == 1 }
+    model.toggleChosenKeyword()
+    #expect(model.keywordError == .stillChanging)
+    // Choosing another one changes no photo, so it needn't wait.
+    model.startChoosingKeyword()
+    model.keywordEntry.text = "Rome"
+    model.takeKeywordText()
+    #expect(model.keywordEntry.text == "")
+    gate.open()
+    await first.value
+    await model.newestChange?.value
+    #expect(model.keywordError == nil)
+    #expect(try photos.map { try model.savedKeywords(ofItem: $0) } == [[], ["Rome"], ["Rome"]])
+    #expect(browser.shown == Array(photos.dropFirst()))
+    #expect(model.selection == MediaSelection(photos[1]))
+
+    // Now I see the next one.
+    model.toggleChosenKeyword()
+    await model.newestChange?.value
+    #expect(browser.shown == [photos[2]])
+    await model.takeBack(.undo).value
+    await model.takeBack(.undo).value
+    #expect(browser.shown == photos)
+    #expect(try photos.map { try model.savedKeywords(ofItem: $0) } == [["Rome"], ["Rome"], ["Rome"]])
+}
+
 /// Delete does nothing then, and I can press it again.
 @MainActor
 @Test func withAFilterTheChosenKeywordStaysChosenUntilItsAnswer() async throws {

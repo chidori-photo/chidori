@@ -5,12 +5,19 @@ import ChidoriDomain
 struct KeywordField: View {
     let model: AppModel
 
+    private var isChoosing: Bool { model.keywordEntry.isChoosing }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if isChoosing {
+                // The field looks the same, but Return does something else.
+                Text(KeywordText.chooseHelp)
+                    .font(.callout)
+            }
             KeywordTextField(
                 text: model.keywordEntry.text,
-                label: KeywordText.fieldName,
-                help: KeywordText.fieldHelp,
+                label: isChoosing ? KeywordText.chooseFieldName : KeywordText.fieldName,
+                help: isChoosing ? KeywordText.chooseHelp : KeywordText.fieldHelp,
                 focus: model.keywordField,
                 onChange: { model.typeKeywords($0) },
                 onMove: { model.moveInKeywordOptions(forward: $0) },
@@ -34,8 +41,11 @@ struct KeywordField: View {
             }
             if let questions = model.keywordQuestions {
                 KeywordQuestionList(questions: questions, highlighted: model.keywordEntry.highlighted) {
+                    let isChoosing = isChoosing
                     model.pickKeyword($0, for: $1)
-                    model.keywordField.takeKeyboard()
+                    if !isChoosing || model.keywordQuestions != nil {
+                        model.keywordField.takeKeyboard()
+                    }
                 } onCancel: {
                     model.keywordEntry.questions = nil
                     model.keywordField.takeKeyboard()
@@ -45,8 +55,11 @@ struct KeywordField: View {
                     NewKeywords(options: suggestions.new)
                 }
                 KeywordOptionList(options: suggestions.options, highlighted: model.keywordEntry.highlighted) {
+                    let isChoosing = isChoosing
                     model.addKeywordText(taking: $0)
-                    model.keywordField.takeKeyboard()
+                    if !isChoosing {
+                        model.keywordField.takeKeyboard()
+                    }
                 }
                 if suggestions.hiddenCount > 0 {
                     Text(KeywordText.hidden(suggestions.hiddenCount))
@@ -64,6 +77,7 @@ struct KeywordField: View {
             model.keywordEntry.questions = nil
         } else {
             model.keywordEntry.showsSuggestions = false
+            model.keywordEntry.stopChoosing()
             model.panels?.focusPhotos()
         }
     }
@@ -135,7 +149,7 @@ extension View {
 }
 
 /// Stands before a keyword that doesn't exist yet.
-private struct NewKeywordMark: View {
+struct NewKeywordMark: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "plus")
@@ -204,6 +218,7 @@ struct KeywordMenuItems: View {
         }
         .keyboardShortcut("k", modifiers: .command)
         .disabled(!model.hasLibrary)
+        ChosenKeywordMenuItems(model: model)
         RecentKeywordMenuItems(model: model)
     }
 }
