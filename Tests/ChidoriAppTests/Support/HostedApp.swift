@@ -44,6 +44,15 @@ final class HostedApp {
     /// The smallest size the app's window can get, without its toolbar.
     static let smallest = NSSize(width: 720, height: 500)
 
+    /// A window whose rows of photos are as wide as in a window of this size without a
+    /// permanent scroll bar. GitHub's Mac always shows scroll bars, and in the same window
+    /// fewer columns can fit there. For tests that count columns or points.
+    static func size(width: Double, height: Double) -> NSSize {
+        let bar = NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        return NSSize(width: width + bar, height: height)
+    }
+
     let model: AppModel
     let window: NSWindow
 
