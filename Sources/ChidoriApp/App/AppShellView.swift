@@ -5,6 +5,8 @@ import ChidoriServices
 
 /// Startup shell and the first M1 workspace state (add root folder or show it).
 public struct AppShellView: View {
+    private static let smallestWidth: CGFloat = 960
+
     let model: AppModel
 
     public init(model: AppModel) {
@@ -29,8 +31,8 @@ public struct AppShellView: View {
         // on the right, so that showing or hiding one never changes the window: the widest
         // sidebar has 300 points, the photos at least 410 and the panel 240, and there are
         // lines between them.
-        .frame(minWidth: 960, minHeight: 500)
-        .background(WindowOnScreen())
+        .frame(minWidth: Self.smallestWidth, minHeight: 500)
+        .background(WindowOnScreen(smallestWidth: Self.smallestWidth))
         .task { await model.start() }
         .task { await model.runScheduledRescans() }
         .task { await model.runScheduledCatalogBackups() }
