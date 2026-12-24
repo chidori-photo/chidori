@@ -24,7 +24,7 @@ public struct KeywordMove: Hashable, Sendable {
     }
 }
 
-/// How much deleting a keyword would delete.
+/// How much deleting a keyword would delete, and what comes along if it is moved.
 public struct KeywordDeletionSize: Equatable, Sendable {
     /// The keyword and all that are nested in it.
     public let keywordCount: Int

@@ -16,12 +16,15 @@ final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
     private var treeGate: AppTestGate?
     private var reads = 0
     private var treeReadsOnMainThread: [Bool] = []
+    private var sizes: [Int64] = []
 
     init(_ base: PhotoKeywords) { self.base = base }
 
     var readCount: Int { lock.withLock { reads } }
     /// Whether each read of all keywords ran on the main thread.
     var treeReads: [Bool] { lock.withLock { treeReadsOnMainThread } }
+    /// The keywords whose photos were counted, and those inside them.
+    var sizeReads: [Int64] { lock.withLock { sizes } }
     func setFails(_ fails: Bool) { lock.withLock { self.fails = fails } }
     /// Only reads of all keywords.
     func setTreeFails(_ fails: Bool) { lock.withLock { treeFails = fails } }
@@ -59,7 +62,8 @@ final class KeywordCatalogProbe: KeywordCatalog, @unchecked Sendable {
     }
 
     func keywordDeletionSize(of keywordID: Int64) throws -> KeywordDeletionSize {
-        try base.deletionSize(of: keywordID)
+        lock.withLock { sizes.append(keywordID) }
+        return try base.deletionSize(of: keywordID)
     }
 }
 

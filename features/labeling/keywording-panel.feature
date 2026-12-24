@@ -195,6 +195,128 @@ Feature: The Keywording panel
       But if I press Command-Z right after a keyword that is refused or that I am asked about
       Then the change before it stays
 
+  Rule: A path whose name exists elsewhere already
+
+    @ui
+    Scenario: Moving a keyword instead of creating a second one
+      Given Rome in Italy with Forum inside it, which other photos have
+      When I type "Travel > Rome" and press Return
+      Then I read that Rome already exists in Italy
+      And I can move it into the new keyword Travel, or create a second one
+      And I read how many keywords inside it and how many photos would go with it
+      And nothing changes until I pick one, not even if I press Return again
+      When I pick moving it
+      Then the selected photos have Rome, and it is inside Travel with Forum and its other photos
+      And the Edit menu has Undo Move Keyword, which takes all of that back
+
+    @ui
+    Scenario: Creating a second keyword
+      Given I am asked whether to move Rome into Travel
+      When I pick creating a second one
+      Then the selected photos have that one, and the other photos keep Rome in Italy
+      And from then on, "Travel > Rome" asks nothing
+
+    @ui
+    Scenario: The name exists in several other places
+      Given the keywords Rome, and Rome in Italy
+      When I type "Italy > Lazio > Rome" and press Return
+      Then I can move either of them, each shown with its place, or create another one
+
+    @ui
+    Scenario: A keyword can't go into itself
+      Given Rome in Italy
+      When I type "Rome > Italy" and press Return
+      Then I read why Italy can't be moved there, and can only create a second one
+
+    @ui
+    Scenario: Several parts of a text
+      When I type "Travel > Rome, Travel > Family, Boats, Rome" and press Return
+      Then I am asked about Rome and Family together
+      And about the last part once it isn't clear anymore which Rome it means
+      And nothing changes before I answered all of that
+      And all of it is one step to undo
+
+    @ui
+    Scenario Outline: One answer changes what the next question is about
+      Given Rome in Italy
+      When I type "<text>", press Return and pick moving the first one
+      Then the next question names <place>
+      And it only says how many photos go with a keyword if the first answer didn't change that
+
+      Examples:
+        | text                          | place                         |
+        | Travel > Rome, Travel > Italy | Italy, without a number       |
+        | Life > Italy, Boats > Rome    | Rome in its new place in Life |
+
+    @ui
+    Scenario: The name exists in very many places
+      Given thirteen keywords called Day, one of them at the top
+      When I type "Travel > Day" and press Return
+      Then I am offered eight of them, also the one at the top
+      And I read that there are 5 more, and that I can type the full path of one
+      And only for those eight are photos counted
+
+    @ui
+    Scenario: Answering without the mouse
+      Given I am asked whether to move Rome into Travel
+      Then the arrow keys go through the answers, VoiceOver reads each, and Return picks it
+      But if I press Escape, the question and any message about it are gone, and the text is still in the field
+      And if I select other photos, the question is gone and nothing has changed
+
+    @ui
+    Scenario Outline: The keywords change before I answer
+      Given I am asked whether to move Rome into Travel
+      When <change>
+      And I pick an answer
+      Then nothing changes, and I am asked again
+      But if I already type something else, I only read that the keywords changed
+
+      Examples:
+        | change                                     |
+        | another photo gets Rome                    |
+        | Rome is in another place by now            |
+        | the keyword that it is in has another name |
+        | Travel exists by now                       |
+        | there is a third Rome                      |
+
+    @ui
+    Scenario: There is nothing left to ask
+      Given I am asked whether to move Rome into Travel
+      When Rome is deleted, and I pick moving it
+      Then nothing changes, I read why, and the text is in the field again
+      And that is also so if a text means another keyword by the time I confirm many photos
+
+    @ui
+    Scenario: Many photos
+      Given I selected many photos, and picked moving Rome into Travel
+      Then the question before many photos also says that Rome is moved, and with how many photos
+      And if a keyword with a name that I typed comes back before I confirm, I am asked about that first
+
+    @ui
+    Scenario: Everything that uses the keyword follows
+      Given I filter by Rome, it is the keyword for Shift-K, and it is open in the Keyword List
+      When I move it into Travel, or undo that
+      Then the filter shows the same photos and names Rome with its new place
+      And so do the panel, the recent keywords and the keyword for Shift-K
+      And in the Keyword List it is in its new place, still open, with the same mark
+
+    @ui
+    Scenario: A moved keyword can't go back
+      Given I moved Rome out of Italy, and there is another Rome in Italy by now
+      When I undo that
+      Then the photos lose what they got, Rome stays in Travel, and I read why
+
+    @ui
+    Scenario: Choosing the keyword for Shift-K moves nothing
+      When I choose "Travel > Rome" for Shift-K
+      Then I am asked whether I mean the one in Italy or a new one
+      And no keyword is moved or created by that
+
+    @ui
+    Scenario: Thousands of keywords
+      Given 8,000 keywords
+      Then neither typing a path nor going through the answers reads them from the catalog again
+
   Rule: I remove keywords from the selection
 
     @ui
@@ -295,6 +417,15 @@ Feature: The Keywording panel
       Then it exists, and the selected photos have it
       When I undo that
       Then it is gone, but still chosen, and Shift-K creates it again
+
+    @ui
+    Scenario: The name of the new keyword exists somewhere else by now
+      Given I chose the new "Travel > Boats" for Shift-K, and there is a Boats at the top since then
+      When I press Shift-K
+      Then no photo and no keyword changes, and I read why
+      And I am asked whether I mean the one at the top or a new one
+      And Shift-K uses my answer from then on, without asking again
+      And that is also so if it comes while I am asked about many photos
 
     @ui
     Scenario: No keyword is chosen
