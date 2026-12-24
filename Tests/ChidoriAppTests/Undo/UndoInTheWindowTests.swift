@@ -51,7 +51,7 @@ private extension ShuffledBrowser {
 @Test(arguments: [
     (UndoHistory.Action.setLabel(.red), "Set Red Label"), (.removeLabel, "Remove Label"),
     (.addKeywords(count: 1), "Add Keyword"), (.addKeywords(count: 3), "Add Keywords"),
-    (.removeKeyword, "Remove Keyword"),
+    (.removeKeyword, "Remove Keyword"), (.renameKeyword, "Rename Keyword"), (.deleteKeyword, "Delete Keyword"),
 ])
 func theMenuNamesEachChange(action: UndoHistory.Action, name: String) {
     #expect(UndoText.name(action) == name)

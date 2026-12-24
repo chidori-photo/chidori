@@ -11,6 +11,8 @@ public struct UndoHistory: Sendable {
         /// Several keywords can be typed at once.
         case addKeywords(count: Int)
         case removeKeyword
+        case renameKeyword
+        case deleteKeyword
     }
 
     /// What undo and redo would take back or do again, or nil if there is nothing.

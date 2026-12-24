@@ -17,6 +17,13 @@ Measured on 2026-12-23, undo later that day, for [decision 0021](../decisions/00
 | Count the keywords of the selection, one folder | 11 ms | 11 ms |
 | … all over the library | 11 ms | 11 ms |
 
+| The keyword with 1,000 nested ones and 333,333 photos, about 830,000 links | Median | Longest |
+|---|---:|---:|
+| Count what deleting it affects | 166 ms | 167 ms |
+| Rename it | 0.1 ms | 0.2 ms |
+| Delete it with all that is nested | 1.8 s | 1.8 s |
+| Undo that | 1.7 s | 1.7 s |
+
 | Other | Median |
 |---|---:|
 | Load all 2,000 keywords | 6 ms |

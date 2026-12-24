@@ -1,4 +1,30 @@
-/// What adding or removing keywords really changed, with everything that undoing it
+/// Another name for a keyword. Its photos don't change.
+public struct KeywordRename: Equatable, Sendable {
+    public let keywordID: Int64
+    public let before: KeywordName
+    public let after: KeywordName
+
+    public init(keywordID: Int64, before: KeywordName, after: KeywordName) {
+        self.keywordID = keywordID
+        self.before = before
+        self.after = after
+    }
+}
+
+/// How much deleting a keyword would delete.
+public struct KeywordDeletionSize: Equatable, Sendable {
+    /// The keyword and all that are nested in it.
+    public let keywordCount: Int
+    /// The photos that have any of them, each once, missing ones included.
+    public let photoCount: Int
+
+    public init(keywordCount: Int, photoCount: Int) {
+        self.keywordCount = keywordCount
+        self.photoCount = photoCount
+    }
+}
+
+/// What adding, removing or deleting keywords really changed, with everything that undoing it
 /// needs (decision 0021, section 4).
 public struct KeywordChange: Equatable, Sendable {
     public enum Kind: Sendable {

@@ -1,6 +1,6 @@
 import ChidoriDomain
 
-/// Changes the labels and keywords of photos, and undoes and redoes that
+/// Changes the labels and keywords of photos and the keywords themselves, and undoes and redoes that
 /// (decision 0021, section 4).
 ///
 /// The window makes every such change here, because only these can be undone. An actor
@@ -48,6 +48,20 @@ public actor UndoableChanges {
     public func removeKeyword(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {
         let change = try keywords.remove(keywordID, from: shown)
         history.record(.removeKeyword, .keywords(change))
+        return change
+    }
+
+    /// Renames a keyword like `PhotoKeywords.rename`.
+    public func renameKeyword(_ keywordID: Int64, to typed: String) throws -> KeywordRename {
+        let rename = try keywords.rename(keywordID, to: typed)
+        history.record(.renameKeyword, .rename(rename))
+        return rename
+    }
+
+    /// Deletes a keyword like `PhotoKeywords.delete`.
+    public func deleteKeyword(_ keywordID: Int64) throws -> KeywordChange {
+        let change = try keywords.delete(keywordID)
+        history.record(.deleteKeyword, .keywords(change))
         return change
     }
 

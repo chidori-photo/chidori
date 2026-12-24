@@ -10,14 +10,7 @@ extension CatalogDatabase: KeywordCatalog {
                 let rows = try Row.fetchCursor(db, sql: "SELECT id, parent_id, name, canonical_name FROM keywords")
                 var keywords: [Keyword] = []
                 while let row = try rows.next() {
-                    let stored: String = row[2]
-                    // Anything else wasn't written by chidori, and comparing names
-                    // would give wrong answers.
-                    guard let name = try? KeywordName(stored), name.text.utf8.elementsEqual(stored.utf8),
-                          name.canonicalText.utf8.elementsEqual((row[3] as String).utf8) else {
-                        throw CatalogError.invalidStoredData
-                    }
-                    keywords.append(Keyword(id: row[0], parentID: row[1], name: name))
+                    keywords.append(try Self.decodeKeyword(row))
                 }
                 return try KeywordTree(keywords)
             }
@@ -44,6 +37,46 @@ extension CatalogDatabase: KeywordCatalog {
         }
     }
 
+    /// Reads a row with the ID, the parent, the name and the canonical name.
+    private static func decodeKeyword(_ row: Row) throws -> Keyword {
+        let stored: String = row[2]
+        // Anything else wasn't written by chidori, and comparing names would give
+        // wrong answers.
+        guard let name = try? KeywordName(stored), name.text.utf8.elementsEqual(stored.utf8),
+              name.canonicalText.utf8.elementsEqual((row[3] as String).utf8) else {
+            throw CatalogError.invalidStoredData
+        }
+        return Keyword(id: row[0], parentID: row[1], name: name)
+    }
+
+    static func fetchKeyword(_ db: Database, id: Int64) throws -> Keyword {
+        guard let keyword = try findKeyword(db, id: id) else { throw CatalogError.keywordNotFound(id) }
+        return keyword
+    }
+
+    static func findKeyword(_ db: Database, id: Int64) throws -> Keyword? {
+        try Row.fetchOne(
+            db, sql: "SELECT id, parent_id, name, canonical_name FROM keywords WHERE id = ?", arguments: [id]
+        ).map(decodeKeyword)
+    }
+
+    /// The ID of the keyword with this name directly inside `parentID`, or at the top.
+    static func keywordID(_ db: Database, named name: KeywordName, inside parentID: Int64?) throws -> Int64? {
+        // NULL never equals NULL, so the top level has a query of its own. Each uses
+        // one of the two unique indexes.
+        if let parentID {
+            try Int64.fetchOne(
+                db, sql: "SELECT id FROM keywords WHERE parent_id = ? AND canonical_name = ?",
+                arguments: [parentID, name.canonicalText]
+            )
+        } else {
+            try Int64.fetchOne(
+                db, sql: "SELECT id FROM keywords WHERE parent_id IS NULL AND canonical_name = ?",
+                arguments: [name.canonicalText]
+            )
+        }
+    }
+
     /// Goes through the item IDs in a JSON array and finds the keywords of each in the
     /// primary key. Without `CROSS JOIN`, SQLite could read all links instead.
     static let keywordCountsSQL = """
@@ -57,7 +90,7 @@ extension CatalogDatabase: KeywordCatalog {
         guard !choices.isEmpty, !shown.isEmpty else {
             return KeywordChange(.added)
         }
-        return try changeKeywords { db in
+        return try writeKeywords { db in
             let items = try Self.fetchItemsStillInPlace(db, shown)
             var newKeywords: [Keyword] = []
             var keywordIDs: [Int64] = []
@@ -74,7 +107,7 @@ extension CatalogDatabase: KeywordCatalog {
         guard !shown.isEmpty else {
             return KeywordChange(.removed)
         }
-        return try changeKeywords { db in
+        return try writeKeywords { db in
             let items = try Self.fetchItemsStillInPlace(db, shown)
             try Self.requireKeyword(db, keywordID)
             let keywordIDs = [keywordID]
@@ -104,7 +137,7 @@ extension CatalogDatabase: KeywordCatalog {
     }
 
     /// Runs one change. If it throws, GRDB undoes everything it wrote.
-    private func changeKeywords(_ change: (Database) throws -> KeywordChange) throws -> KeywordChange {
+    func writeKeywords<Change>(_ change: (Database) throws -> Change) throws -> Change {
         do {
             return try dbQueue.write(change)
         } catch let error as CatalogError {
@@ -175,20 +208,7 @@ extension CatalogDatabase: KeywordCatalog {
     private static func findOrCreateKeyword(
         _ db: Database, _ name: KeywordName, inside parentID: Int64?, newKeywords: inout [Keyword]
     ) throws -> Int64 {
-        // NULL never equals NULL, so the top level has a query of its own. Each uses
-        // one of the two unique indexes.
-        let known = if let parentID {
-            try Int64.fetchOne(
-                db, sql: "SELECT id FROM keywords WHERE parent_id = ? AND canonical_name = ?",
-                arguments: [parentID, name.canonicalText]
-            )
-        } else {
-            try Int64.fetchOne(
-                db, sql: "SELECT id FROM keywords WHERE parent_id IS NULL AND canonical_name = ?",
-                arguments: [name.canonicalText]
-            )
-        }
-        if let known { return known }
+        if let known = try keywordID(db, named: name, inside: parentID) { return known }
         try db.execute(
             sql: "INSERT INTO keywords (parent_id, name, canonical_name) VALUES (?, ?, ?)",
             arguments: [parentID, name.text, name.canonicalText]

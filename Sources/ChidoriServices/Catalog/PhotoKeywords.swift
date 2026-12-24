@@ -47,4 +47,22 @@ public struct PhotoKeywords: Sendable {
     public func remove(_ keywordID: Int64, from shown: [MediaItem]) throws -> KeywordChange {
         try writer.removeKeyword(keywordID, from: shown)
     }
+
+    /// Gives a keyword another name, which keeps its photos and what is nested in it.
+    ///
+    /// Throws a `KeywordTextError` if the name isn't valid, and
+    /// `CatalogError.keywordNameTaken` if another keyword in the same place has it.
+    public func rename(_ keywordID: Int64, to typed: String) throws -> KeywordRename {
+        try writer.renameKeyword(keywordID, to: KeywordName(typed))
+    }
+
+    /// What `delete` would delete, for asking the user first.
+    public func deletionSize(of keywordID: Int64) throws -> KeywordDeletionSize {
+        try catalog.keywordDeletionSize(of: keywordID)
+    }
+
+    /// Deletes a keyword with all that are nested in it, and takes them away from all photos.
+    public func delete(_ keywordID: Int64) throws -> KeywordChange {
+        try writer.deleteKeyword(keywordID)
+    }
 }
