@@ -55,6 +55,29 @@ private final class DrawnView {
         return found
     }
 
+    /// The headings and texts of the right panel, with the contrast that each has. Its rows are
+    /// views of their own in AppKit's list, so each view is asked for what is in it.
+    ///
+    /// The fields are left out: macOS chooses the color of their placeholders.
+    func textsInPanel() -> [(text: String, contrast: Double)] {
+        // SwiftUI has no role for a row whose parts are read as one, such as "New: Boats".
+        let roles = [NSAccessibility.Role.staticText, .unknown].map(\.rawValue) + ["AXHeading"]
+        var found: [(String, Double)] = []
+        func collect(_ element: NSObject) {
+            guard element.responds(to: Selector(("accessibilityRole"))) else { return }
+            if !(element is NSView), let role = element.value(forKey: "accessibilityRole") as? String, roles.contains(role),
+               let frame = element.value(forKey: "accessibilityFrame") as? NSRect,
+               let text = ["accessibilityLabel", "accessibilityValue"]
+                   .compactMap({ element.value(forKey: $0) as? String }).first(where: { !$0.isEmpty }) {
+                found.append((text, contrast(in: host.convert(window.convertFromScreen(frame), from: nil))))
+            }
+            (element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []).forEach(collect)
+        }
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        all(host).forEach(collect)
+        return found
+    }
+
     /// The contrast of what is at the right of each row in the lists: why a folder couldn't
     /// be read, or the other spelling. The path at the left and a button at the right don't
     /// count.
@@ -148,6 +171,63 @@ extension WindowTests {
         try await check(
             FolderContentsView(model: broken, snapshot: try #require(settings.currentSnapshot)),
             expecting: "Couldn't load this folder")
+    }
+
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func everyTextInTheRightPanelIsReadable(appearance: NSAppearance.Name) async throws {
+        /// - Parameter expected: Texts that have to be there, so that the test can't pass
+        ///   without having measured them.
+        func check(
+            _ model: AppModel, expecting expected: [String], sourceLocation: SourceLocation = #_sourceLocation
+        ) async throws {
+            let drawn = try await DrawnView(RightPanel(model: model), width: RightPanel.width, height: 900, appearance)
+            defer { drawn.close() }
+            let texts = drawn.textsInPanel()
+            for text in ["Keywording", "Keyword List", KeywordText.chooseFieldName] + expected {
+                #expect(texts.contains { $0.text.hasPrefix(text) }, "\(text)", sourceLocation: sourceLocation)
+            }
+            let pale = texts.filter { $0.contrast < 4.5 }.map { "\($0.text): \($0.contrast.formatted())" }
+            #expect(Set(pale).sorted() == [], sourceLocation: sourceLocation)
+        }
+        func makeModel(selecting names: [String] = ["beach.jpg", "sunset.jpg"]) async throws -> AppModel {
+            let (model, _) = try makeKeywordModel()
+            model.expandsKeywordList = true
+            await model.readKeywordTree()
+            try model.select(names)
+            await model.readKeywords(of: model.itemsForKeywords)
+            return model
+        }
+        try await check(try await makeModel(selecting: []), expecting: [KeywordText.nothingSelected])
+        try await check(try await makeModel(selecting: ["harbor.jpg"]), expecting: [KeywordText.noKeywords])
+
+        let tooMany = try await makeModel()
+        tooMany.selection = MediaSelection(Set(1...Int64(AppModel.labelLimit + 1)), activeID: 1)
+        try await check(tooMany, expecting: [KeywordText.tooMany])
+
+        let typing = try await makeModel()
+        await typing.addKeywords((1...10).map { "Boats \($0)" }.joined(separator: ","))
+        // The recent ones change only once other photos are selected.
+        try typing.select(["forest.jpg"])
+        await typing.readKeywords(of: typing.itemsForKeywords)
+        typing.typeKeywords("Sea, Boats")
+        typing.keywordList.text = "xyz"
+        try await check(typing, expecting: [
+            "Recent Keywords", "New keyword Sea", String(KeywordText.hidden(2).prefix(7)), KeywordText.noneFound,
+        ])
+
+        let choosing = try await makeModel()
+        choosing.startChoosingKeyword()
+        try await check(choosing, expecting: [KeywordText.chooseHelp])
+
+        let problem = try await makeModel()
+        await problem.addKeywords("Italy >")
+        try await check(problem, expecting: [try #require(problem.keywordEntry.problem)])
+
+        let question = try await makeModel()
+        question.keywordEntry.text = "Travel > Rome"
+        question.addKeywordText()
+        await waitUntil { question.keywordQuestions != nil }
+        try await check(question, expecting: ["“Rome” already exists"])
     }
 
     /// VoiceOver reads these another way, so they are found by their place.
