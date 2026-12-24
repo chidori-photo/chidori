@@ -123,7 +123,7 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 - **`⌘Z` belongs to the text while one is edited,** also when there is nothing in it to undo. In sheets and the settings it never changes photos. Holding it down undoes one change.
 - **Purple has no key,** as in Lightroom. It is in the menu.
 - **The arrow keys stay within several selected photos in Loupe view,** as in Lightroom, and stop at the first and the last. In the grid they select the next photo alone.
-- **A frame around the large photo** shows that it has the keyboard, in the blue of the selection. The room for it stays free, so the frame neither covers the photo nor moves it.
+- **A frame around the large photo, the grid or the filmstrip** shows which of them has the keyboard, in the blue of the selection. It lies between the toolbars, where nothing covers it, and moves no photo. While another window is in front, there is none.
 - **The zoom stays** when going to another photo, as in Lightroom.
 - **Fit enlarges small photos,** as in Lightroom. 100% shows them at their own size, and turning off View > Enlarge Small Photos never enlarges them. chidori remembers that.
 - **`\` works in Loupe view too,** unlike in Lightroom, where the bar is only above the grid and the filmstrip has a filter of its own.

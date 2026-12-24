@@ -32,6 +32,10 @@ public struct AppShellView: View {
         .task { await model.start() }
         .task { await model.runScheduledRescans() }
         .task { await model.runScheduledCatalogBackups() }
+        // Before the errors, so that what was done is said before what wasn't.
+        .onChange(of: model.spokenText) { _, spoken in
+            announce(spoken?.text)
+        }
         .onChange(of: model.rootFolderError) { _, error in
             announce(error?.userMessage)
         }
@@ -83,9 +87,6 @@ public struct AppShellView: View {
         .onChange(of: model.labelErrorSequence) { _, _ in
             announce(model.labelError?.userMessage)
         }
-        .onChange(of: model.keywordAnnouncement) { _, announcement in
-            announce(announcement?.text)
-        }
         .onChange(of: model.undoReportSequence) { _, _ in
             announce(model.undoReport?.text)
         }
@@ -95,7 +96,7 @@ public struct AppShellView: View {
         .onChange(of: ShownSelection(model: model)) { old, new in
             // Opening another folder clears the selection, but that isn't news.
             if old.folderID == new.folderID {
-                announce(model.selectionAnnouncement)
+                announce(model.selectionAnnouncement, isLast: true)
             }
         }
         .onReceive(
@@ -137,8 +138,11 @@ public struct AppShellView: View {
         return snapshot.coverage?.nameConflicts.count ?? 0
     }
 
-    private func announce(_ message: String?) {
-        message.map(Announcement.post)
+    /// Passes on which of the lines above called it (`Announcement.post`).
+    private func announce(_ message: String?, isLast: Bool = false, line: Int = #line) {
+        if let message {
+            Announcement.post(message, isLast: isLast, line: line)
+        }
     }
 
     @ViewBuilder
@@ -274,7 +278,7 @@ enum LibrarySummaryText {
     }
 
     /// `formatted()` groups digits the way this Mac's region does.
-    private static func foldersText(_ count: Int) -> String {
+    static func foldersText(_ count: Int) -> String {
         count == 1 ? "1 folder" : "\(count.formatted()) folders"
     }
 
