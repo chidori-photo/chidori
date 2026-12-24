@@ -350,6 +350,33 @@ struct Bench {
         line("window follows a refresh", rebuild.cpuRow + "| – | –")
     }
 
+    /// Pages of details while 100,000 photos are selected and loaded, the most that can get
+    /// a label: first more selected ones, then others.
+    func measurePagesWithSelection() throws {
+        let (model, window) = try open(limit: 5_000)
+        defer { window.close() }
+        let selected = AppModel.labelLimit, runs = 50, size = 40
+        model.selection = MediaSelection(
+            Set(snapshot.itemIDs[..<selected]), activeID: snapshot.itemIDs[0])
+        // The last selected ones are loaded below, page by page.
+        let first = selected - runs * size
+        for start in stride(from: 0, to: first, by: 5_000) {
+            model.showReadItems(try items(start..<min(start + 5_000, first)))
+        }
+        Self.runLoop(for: 0.5)
+        for (name, start) in [("selected", first), ("not selected", selected)] {
+            var page = Times()
+            for run in 0..<runs {
+                let read = try items(start + run * size..<start + (run + 1) * size)
+                page.measure { model.showReadItems(read) }
+                Self.runLoop(for: 0.03)
+            }
+            let loaded = model.folderContents?.loadedItems.count ?? 0
+            guard loaded >= selected else { fatalError("selected photos were released") }
+            print("| \(count) | \(loaded) | page of 40, \(name), with \(selected) selected | \(page.row) |")
+        }
+    }
+
     /// The longest block of the main thread while the model shows random orders,
     /// with the window and without it.
     func measureRandomOrder() throws {
@@ -437,6 +464,11 @@ struct Bench {
         defer { window.close() }
         guard let grid = collectionViews(in: window.contentView ?? NSView()).first else { return }
         let refreshed = FolderContents(folder: folder, snapshot: snapshot, items: try items(0..<512))
+        // One photo of 100 is in the folder itself, the others are in subfolders.
+        let own = try MediaIDSnapshot(folderID: 1, itemIDs: Array(snapshot.itemIDs[..<(count / 100)]))
+        let withoutSubfolders = FolderContents(
+            folder: folder, snapshot: own, items: try items(0..<min(512, own.count)))
+        let loaded = try items(512..<5_000)
         let steps: [(String, () -> Void)] = [
             ("⌘A", { grid.selectAll(nil) }),
             ("⇧→ with all selected", { grid.moveRightAndModifySelection(nil) }),
@@ -447,10 +479,19 @@ struct Bench {
                 model.extendSelection(to: snapshot.itemIDs[count - 1])
             }),
             ("Escape", { grid.cancelOperation(nil) }),
+            // The last one, because it leaves another view.
+            ("subfolders off with all selected", { model.showFolderContents(withoutSubfolders) }),
         ]
         var blocks = Array(repeating: [Double](), count: steps.count)
         for _ in 0..<5 {
+            model.showFolderContents(refreshed)
+            Self.runLoop(for: 0.5)
             for (index, step) in steps.enumerated() {
+                if index == steps.count - 1 {
+                    model.showReadItems(loaded)
+                    model.selectAllItems(activating: nil)
+                    Self.runLoop(for: 0.5)
+                }
                 let block = LongestBlock()
                 block.watch {
                     // From the event loop, as a key press comes.
@@ -696,6 +737,7 @@ struct LoadedItemsBench {
                 for limit in [5_000, 200_000] {
                     try bench.measureSteps(loaded: limit)
                 }
+                try bench.measurePagesWithSelection()
             }
         }
         print("\nRandom order: longest time the main thread is busy at once, in ms of CPU (5 runs each).\n")

@@ -176,7 +176,7 @@ private struct KeywordMarkButton: View {
             model.toggleKeyword(row.keywordID)
         }
         .disabled(marks == nil || !model.canChangePhotos)
-        .help("Add \(row.path), or remove it if all have it (Return)")
+        .help(marks?.help(for: row) ?? KeywordMarks.help(for: row))
         // SwiftUI tells VoiceOver neither the level of a row nor that it is open. The path
         // stands for the first, and the value says the second.
         .accessibilityLabel(row.path)
