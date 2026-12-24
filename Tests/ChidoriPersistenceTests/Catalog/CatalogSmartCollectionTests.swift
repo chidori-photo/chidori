@@ -1,5 +1,6 @@
 // Covers features/collections/smart-collections.feature.
 import GRDB
+import SQLite3
 import Testing
 import ChidoriDomain
 @testable import ChidoriPersistence
@@ -106,6 +107,29 @@ func rulesThatThisVersionDoesNotKnowAreRefused(rules: String) throws {
     #expect(try catalog.smartCollections().isEmpty)
 }
 
+/// JSON may have any number of spaces between its parts, so no other limit refuses these.
+@Test func rulesWithATooLongTextAreRefusedWithoutReadingIt() throws {
+    let catalog = try makeDatabase()
+    func save(length: Int) throws {
+        let spaces = String(repeating: " ", count: length - red.utf8.count)
+        try catalog.write { try setRules($0, 1, red + spaces) }
+    }
+    let collection = try catalog.createSmartCollection(named: CollectionName("Long"), rules: RuleTree(.label(.red)))
+    let unreadable = CatalogError.unreadableSmartCollection(collection.reference)
+    try save(length: 200_000)
+    #expect(try catalog.smartCollection(id: 1) == collection)
+    try save(length: 200_001)
+    #expect(throws: unreadable) { try catalog.smartCollection(id: 1) }
+
+    // From now on, SQLite itself gives another error if a query reads such a long text.
+    try save(length: 2_000_000)
+    try catalog.write { _ = sqlite3_limit($0.sqliteConnection, SQLITE_LIMIT_LENGTH, 1_000_000) }
+    #expect(throws: DatabaseError.self) {
+        try catalog.read { try String.fetchOne($0, sql: "SELECT rules FROM smart_collections") }
+    }
+    #expect(throws: unreadable) { try catalog.smartCollection(id: 1) }
+}
+
 /// A newer version may save a kind of rule beside the one that names another collection.
 /// That one is protected all the same.
 @Test func aCollectionWithAnUnknownRuleStillProtectsTheOneItUses() throws {
@@ -125,10 +149,12 @@ func rulesThatThisVersionDoesNotKnowAreRefused(rules: String) throws {
 }
 
 /// Something else wrote these names, or another version of Unicode cleans them differently.
-@Test(arguments: ["Rome ", "\u{200B}"])
+/// They are written in SQL, because a Swift string can't hold the last one: the byte FF is
+/// never part of UTF-8.
+@Test(arguments: ["'Rome '", "char(0x200B)", "CAST(x'526F6D65FF' AS TEXT)"])
 func aNameThatCannotBeReadHidesNoOtherCollection(name: String) throws {
     let catalog = try makeChain()
-    try catalog.write { try $0.execute(sql: "UPDATE smart_collections SET name = ? WHERE id = 2", arguments: [name]) }
+    try catalog.write { try $0.execute(sql: "UPDATE smart_collections SET name = \(name) WHERE id = 2") }
     let unreadable = CollectionReference(id: 2, name: nil)
     #expect(try catalog.smartCollections().map(\.name?.text) == ["1", nil, "3", "4"])
     #expect(throws: CatalogError.unreadableSmartCollection(unreadable)) { try catalog.smartCollection(id: 2) }
@@ -163,6 +189,22 @@ func aNameThatCannotBeReadHidesNoOtherCollection(name: String) throws {
     for condition in ["TRUE", "collection_id = 2"] {
         let error = #expect(throws: DatabaseError.self) {
             try catalog.write { try $0.execute(sql: "DELETE FROM smart_collection_uses WHERE \(condition)") }
+        }
+        #expect(error?.message == "change the rules instead")
+    }
+    #expect(try catalog.read(uses) == before)
+}
+
+/// Such a row would protect a collection that nobody uses, and make the other one unreadable.
+@Test func sqliteRefusesAUseThatNoRuleNames() throws {
+    let catalog = try makeChain()
+    let before = try catalog.read(uses)
+    // Collection 4 names only 3, and there is no collection 99.
+    for (collection, used) in [(4, 1), (4, 2), (99, 1)] {
+        let error = #expect(throws: DatabaseError.self) {
+            try catalog.write { db in
+                try db.execute(sql: "INSERT INTO smart_collection_uses VALUES (?, ?)", arguments: [collection, used])
+            }
         }
         #expect(error?.message == "change the rules instead")
     }
@@ -232,6 +274,13 @@ func sqliteRefusesACollectionThatIsNotNamedByANumber(id: String) throws {
     let before = try catalog.read(uses)
     let rules = #"{"collection":\#(id)}"#
     #expect(throws: DatabaseError.self) { try catalog.write { try insert($0, "5", rules) } }
+    // `OR IGNORE` skips a row with a missing value instead of refusing it.
+    #expect(throws: DatabaseError.self) {
+        try catalog.write { db in
+            try db.execute(
+                sql: "INSERT OR IGNORE INTO smart_collections (name, rules) VALUES ('5', ?)", arguments: [rules])
+        }
+    }
     // The second one uses that collection already.
     for collection: Int64 in [3, 4] {
         #expect(throws: DatabaseError.self) { try catalog.write { try setRules($0, collection, rules) } }
