@@ -20,3 +20,18 @@ Feature: What VoiceOver says by itself
     Scenario: Going through the photos quickly
       When I hold down an arrow key
       Then VoiceOver doesn't list all the photos that I passed
+
+  Rule: VoiceOver says why something failed each time I try it
+
+    @ui
+    Scenario Outline: The same error again
+      Given I <try> and it fails
+      When I try it again and it fails in the same way
+      Then VoiceOver says why both times
+      And it doesn't say it again when the window is brought up to date
+
+      Examples:
+        | try                                         |
+        | choose another sort order                   |
+        | open the shuffle settings                   |
+        | index a folder while another one is indexed |
