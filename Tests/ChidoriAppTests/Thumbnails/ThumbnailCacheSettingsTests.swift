@@ -341,6 +341,7 @@ private func withThumbnailService(
         setFolderColorLabel: environment.setFolderColorLabel,
         setMediaItemColorLabels: environment.setMediaItemColorLabels,
         photoKeywords: environment.photoKeywords,
+        filterMediaItems: environment.filterMediaItems,
         shuffle: environment.shuffle,
         resolveMediaItemAction: environment.resolveMediaItemAction,
         mediaItemActionPerformer: environment.mediaItemActionPerformer,

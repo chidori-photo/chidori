@@ -107,6 +107,7 @@ private struct OpenedLibrary {
             setFolderColorLabel: base.setFolderColorLabel,
             setMediaItemColorLabels: base.setMediaItemColorLabels,
             photoKeywords: base.photoKeywords,
+            filterMediaItems: base.filterMediaItems,
             shuffle: base.shuffle,
             resolveMediaItemAction: base.resolveMediaItemAction,
             mediaItemActionPerformer: base.mediaItemActionPerformer,

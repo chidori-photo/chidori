@@ -171,6 +171,7 @@ extension PreviewFixtures {
             setFolderColorLabel: SetFolderColorLabel(writer: database),
             setMediaItemColorLabels: SetMediaItemColorLabels(store: database, writer: database),
             photoKeywords: PhotoKeywords(catalog: database, writer: database),
+            filterMediaItems: FilterMediaItems(catalog: database),
             shuffle: ShuffleServices(catalog: database, writer: database),
             resolveMediaItemAction: ResolveMediaItemAction(
                 store: database,

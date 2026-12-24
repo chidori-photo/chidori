@@ -61,6 +61,9 @@ public struct MediaIDSnapshot: Hashable, Sendable {
         MediaIDSnapshot(population: population, checkedItemIDs: itemIDs.filter(kept.contains))
     }
 
+    /// Not built yet.
+    public func nearest(to itemID: Int64, in kept: MediaIDSnapshot) -> Int64? { nil }
+
     public var count: Int { itemIDs.count }
     public var isEmpty: Bool { itemIDs.isEmpty }
 

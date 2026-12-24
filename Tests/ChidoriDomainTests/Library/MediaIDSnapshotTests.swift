@@ -60,3 +60,11 @@ import ChidoriDomain
         _ = try MediaIDSnapshot(folderID: 1, itemIDs: []).appending([0])
     }
 }
+
+/// Scenarios: features/browsing/filter-bar.feature
+@Test(arguments: [(4, 4), (9, 3), (3, 3), (7, 8), (8, 8), (6, 8), (5, nil)] as [(Int64, Int64?)])
+func theItemThatTakesThePlaceOfAHiddenOne(item: Int64, expected: Int64?) throws {
+    let all = try MediaIDSnapshot(folderID: 1, itemIDs: [4, 9, 3, 7, 8, 6])
+    #expect(all.nearest(to: item, in: all.keeping([3, 4, 8])) == expected)
+    #expect(all.nearest(to: item, in: all.keeping([])) == nil)
+}
