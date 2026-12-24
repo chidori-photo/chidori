@@ -103,7 +103,7 @@ Feature: Start and control indexing
   Scenario: The chosen folder that is indexed first opens
     Given nothing is indexed yet
     When I choose two folders to index
-    Then the one that is indexed first opens
+    Then the one that is indexed first opens, which is the upper one in the folder tree
     And its photos appear while indexing runs
     But a folder I opened in the meantime stays open
 
