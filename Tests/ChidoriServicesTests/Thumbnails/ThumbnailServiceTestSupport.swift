@@ -130,13 +130,18 @@ final class TestGenerator: ThumbnailGenerator, @unchecked Sendable {
         return recordedCalls.contains(path)
     }
 
-    func waitUntilStarted(_ path: String) async {
-        for _ in 0..<200 {
-            if hasStarted(path) {
-                return
-            }
-            try? await Task.sleep(nanoseconds: 5_000_000)
-        }
+    func waitUntilStarted(_ path: String) async throws {
+        try await waitUntil { self.hasStarted(path) }
+    }
+}
+
+/// Stands for work that goes on until its task is canceled, and ignores even that:
+/// it returns then instead of throwing.
+func waitUntilCanceled() async {
+    // Canceling ends the sleep at once. The time only ends a test that already fails.
+    try? await Task.sleep(for: .seconds(20))
+    if !Task.isCancelled {
+        Issue.record("the task was never canceled")
     }
 }
 
@@ -499,9 +504,9 @@ final class ObservedCacheIndex: ThumbnailCacheIndex, @unchecked Sendable {
 
 /// Polls until `condition` holds; the timeout only ends a run that is already
 /// failing.
-func waitUntil(_ condition: () throws -> Bool) async throws {
+func waitUntil(_ condition: () async throws -> Bool) async throws {
     let deadline = ContinuousClock.now + .seconds(20)
-    while try !condition() {
+    while try await !condition() {
         guard ContinuousClock.now < deadline else {
             Issue.record("condition was not met in time")
             return
