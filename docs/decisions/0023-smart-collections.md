@@ -86,10 +86,10 @@ Not part of this. It fits the history in memory ([decision 0021](0021-keywords-i
 - **Missing items are included,** as with the filter ([decision 0021](0021-keywords-in-the-catalog.md#9-filtering-the-open-view)).
 - **A deleted keyword or folder is an error** that names the collection and what is gone, also if another collection uses it.
 - **At most 100 collections and 1,000 rules in one query.** More is an error of its own. A loop, which only a damaged catalog can have, is one too.
-- **At most 10 layers of shared collections,** with the same error as for too many. The time grows faster than their number: in a review with 200,000 narrow rows, 10 layers took up to 0.3 seconds and 100 up to 20. The number 10 is a first guess, and the benchmark confirms or changes it. It is checked when the photos are searched for, not when rules are saved: new rules of one collection can add a layer to all that use it, so saving would have to look at each of those.
+- **At most 10 layers of shared collections,** with the same error as for too many. The time grows faster than their number: in a review with 200,000 narrow rows, 10 layers took up to 0.3 seconds and 100 up to 20. With 3,500,000 photos, 10 layers take 1.6 seconds, so more would miss the goal of 2. It is checked when the photos are searched for, not when rules are saved: new rules of one collection can add a layer to all that use it, so saving would have to look at each of those.
 - **Canceling interrupts SQLite,** as with the filter.
 
-**The time isn't measured yet.** `just bench-smart-collections` does it, and [smart-collections.md](../benchmarks/smart-collections.md) will have the results. The migration adds no index for this. If something takes longer than 2 seconds, a later migration can add one.
+**With 3,500,000 photos, every kind of rule takes less than 1.7 seconds** ([smart-collections.md](../benchmarks/smart-collections.md)). The goal was 2, so there is no index for this.
 
 **Tested** with random rules in 250 random catalogs: the real one must find what a simple evaluation finds that asks every rule about every item. Loops, deleted keywords and collections in use are among them.
 
