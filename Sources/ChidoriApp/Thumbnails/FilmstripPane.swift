@@ -90,7 +90,8 @@ final class FilmstripEdgeView: NSView {
         switch (size.canStep(1), size.canStep(-1)) {
         case (true, false): .rowResize(directions: .up)
         case (false, true): .rowResize(directions: .down)
-        default: .rowResize
+        case (true, true): .rowResize
+        case (false, false): .arrow
         }
     }
 

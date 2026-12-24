@@ -456,6 +456,14 @@ extension WindowTests {
         #expect(!app.model.filmstripSize.isDragging)
     }
 
+    /// Where only the smallest size has room, there is no direction left.
+    @Test func theEdgeHasThePlainArrowWhereItCannotMove() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        app.model.filmstripSize.largest = ThumbnailGridMetrics.minimumFilmstripSide
+        #expect(try app.edgeForVoiceOver().cursor == .arrow)
+    }
+
     /// Another window or a sheet that comes to the front gets the release of the button.
     @Test func losingTheKeyboardEndsADrag() async throws {
         let app = try await openApp()
