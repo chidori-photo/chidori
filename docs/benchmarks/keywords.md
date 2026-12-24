@@ -67,7 +67,7 @@ Measured on 2026-12-24 in a window that is never shown, 1,440 by 848 points, wit
 | … with the list closed | 4 to 10 ms |
 | Marks for 100,000 selected photos, once their keywords are read | 0.2 ms |
 
-The ranges are from several runs, while the Mac did other things too. Rows that come between others take longer than new ones: 200 rows that became 2,001 took 240 to 430 ms before the list replaced them all in that case. Each new photo draws the marks in view twice, first empty and then with what was read, so that no mark is ever about another photo. AppKit logs "reentrant operation in its NSTableView delegate" once for a list this long. A plain SwiftUI `List` with 2,000 texts does the same.
+The ranges are from several runs, while the Mac did other things too. Rows that come between others take longer than new ones: 200 rows that became 2,001 took 240 to 430 ms before the list replaced them all in that case. Each new photo draws the marks in view twice, first empty and then with what was read, so that no mark is ever about another photo. AppKit can log "reentrant operation in its NSTableView delegate" when rows come into the list, also into a short one. A debugger showed only code of AppKit and SwiftUI: when SwiftUI ends an update of the rows, AppKit measures their heights, changes the size of the table and thereby measures them again. A plain SwiftUI `List` with 2,000 texts does the same.
 
 Neither typing nor going to another photo reads all keywords from the catalog.
 
