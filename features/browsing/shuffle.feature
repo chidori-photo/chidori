@@ -208,8 +208,15 @@ Feature: Shuffle strategies
     @services
     Scenario: A shuffle is the same after a restart
       Given a folder I shuffled
-      When I quit chidori, open it again and shuffle the same photos in the same way
-      Then I see them in the same order
+      When I quit chidori, open it again and shuffle the folder in the same way
+      Then I see the same photos in the same order
+
+    @services
+    Scenario: Folders of the same size are shuffled differently
+      Given two folders with the same number of photos
+      When I shuffle both in the same way
+      Then their photos are mixed in different ways
+      And if the third photo by name comes first in one, that says nothing about the other
 
     @services
     Scenario: Reshuffling one folder changes the others too

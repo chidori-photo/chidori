@@ -66,6 +66,40 @@ private let byFolder = ShuffleConfiguration.stratified(by: .folder)
     #expect([trip.itemIDs, other.itemIDs] == Array(first.orders.prefix(2)))
 }
 
+@Test(arguments: [ShuffleConfiguration.uniform, .stratified(by: .captureYear)])
+func foldersOfTheSameSizeAreShuffledDifferentlyAlsoAfterARestart(
+    configuration: ShuffleConfiguration
+) async throws {
+    let library = try ShuffledLibrary()
+    let folders = [library.trip, library.other]
+    for folder in folders {
+        for number in 10..<34 {
+            // Both have the same names, and the same photos of 1970 and 1971.
+            try library.put(
+                "\(number).jpg", in: folder,
+                captureDate: number.isMultiple(of: 2) ? 0 : 400 * 86_400_000)
+        }
+    }
+    /// For each place in the order of a folder, which of its photos by name is there.
+    func patterns(_ sessions: OrderingSessions) async throws -> [[Int?]] {
+        var patterns: [[Int?]] = []
+        for folder in folders {
+            let population = Population(folderID: folder.id)
+            let update = try await sessions.start(population, configuration: configuration)
+            #expect(update.session.seed == library.savedSeed)
+            let byName = try library.sorted(population, by: .filename)
+            patterns.append(update.itemIDs.map { byName.firstIndex(of: $0) })
+        }
+        return patterns
+    }
+
+    let shown = try await patterns(library.sessions)
+    #expect(shown[0] != shown[1])
+    #expect(Set(shown[0]) == Set(shown[1]))
+    let restarted = try ShuffledLibrary(library.catalog, seed: library.savedSeed)
+    #expect(try await patterns(restarted.sessions) == shown)
+}
+
 @Test func reshufflingTakesANewOrAGivenSeed() async throws {
     let library = try ShuffledLibrary()
     try library.add(20, to: library.trip)
