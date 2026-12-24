@@ -122,8 +122,7 @@ private func folderRow(_ label: ChidoriDomain.Label?) throws -> OutlineRowCellVi
     )
     let cell = ThumbnailCollectionItem()
     cell.loadView()
-    let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9])
-    cell.configure(item: item, state: .loaded(jpeg))
+    cell.configure(item: item, state: try loadedThumbnail(.square))
     #expect(cell.view.accessibilityLabel() == "a.jpg, Photo, Blue label")
     let texts = cell.view.subviews
         .compactMap { $0 as? NSTextField }

@@ -14,7 +14,7 @@ extension PreviewFixtures {
     static func thumbnailStates(for items: [MediaItem]) -> [Int64: ThumbnailState] {
         var states: [Int64: ThumbnailState] = [:]
         for item in items where !item.isMissing && item.kind != .unsupported {
-            states[item.id] = .loaded(thumbnailData(seed: item.id))
+            states[item.id] = loadedThumbnail(seed: item.id)
         }
         return states
     }
@@ -25,7 +25,7 @@ extension PreviewFixtures {
         for item in items where !item.isMissing && item.kind != .unsupported {
             switch index % 3 {
             case 0:
-                states[item.id] = .loaded(thumbnailData(seed: item.id))
+                states[item.id] = loadedThumbnail(seed: item.id)
             case 1:
                 states[item.id] = .loading
             default:
@@ -83,6 +83,11 @@ extension PreviewFixtures {
         } catch {
             return AnyView(PreviewFixtureErrorView(message: "Preview fixtures failed: \(error)"))
         }
+    }
+
+    static func loadedThumbnail(seed: Int64) -> ThumbnailState {
+        let photo = try? thumbnailDecoder.decodeThumbnail(thumbnailData(seed: seed))
+        return photo.flatMap(DecodedThumbnail.init).map(ThumbnailState.loaded) ?? .unavailable
     }
 
     static func thumbnailData(seed: Int64) -> Data {

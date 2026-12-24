@@ -114,13 +114,22 @@ final class GatedThumbnailGenerator: ThumbnailGenerator, @unchecked Sendable {
 }
 
 /// Turns each byte of a file into a gray pixel, so the made-up files of the other fakes
-/// needn't be pictures. Counts its calls, and those on the main thread.
+/// needn't be pictures. Notes its calls, and counts those on the main thread.
 final class FakeThumbnailDecoder: ThumbnailDecoder, @unchecked Sendable {
     private let lock = NSLock()
-    private var calls = 0
+    private let gate: AppTestGate?
+    private var decoded: [Data] = []
     private var mainThreadCalls = 0
 
-    var callCount: Int { lock.withLock { calls } }
+    /// - Parameter gate: Holds every call. It blocks one of Swift's few shared threads, so let
+    ///   only one call run at a time then (`maxDecodes`).
+    init(gate: AppTestGate? = nil) {
+        self.gate = gate
+    }
+
+    /// The files in the order in which decoding began.
+    var files: [Data] { lock.withLock { decoded } }
+    var callCount: Int { files.count }
     var mainThreadCallCount: Int { lock.withLock { mainThreadCalls } }
 
     static func pixels(of file: Data) -> Data {
@@ -129,9 +138,10 @@ final class FakeThumbnailDecoder: ThumbnailDecoder, @unchecked Sendable {
 
     func decodeThumbnail(_ jpeg: Data) throws(LargePhotoError) -> LargePhoto {
         lock.withLock {
-            calls += 1
+            decoded.append(jpeg)
             mainThreadCalls += Thread.isMainThread ? 1 : 0
         }
+        gate?.blockUntilOpen()
         guard let size = PixelSize(width: jpeg.count, height: 1),
               let photo = LargePhoto(size: size, fullSize: size, pixels: Self.pixels(of: jpeg)) else {
             throw .damaged

@@ -299,9 +299,12 @@ private struct OpenedLibrary {
     #expect(await library.open(library.photos) == 1)
     library.model.requestThumbnail(for: item)
 
-    let loaded = ThumbnailState.loaded(library.generator.thumbnailJPEGTestData)
-    await waitUntil { library.model.thumbnailStates[item.id] == loaded }
-    #expect(library.model.thumbnailStates[item.id] == loaded)
+    await waitUntil { ![nil, .loading].contains(library.model.thumbnailStates[item.id]) }
+    guard case .loaded(let thumbnail)? = library.model.thumbnailStates[item.id] else {
+        Issue.record("expected a loaded thumbnail")
+        return
+    }
+    #expect(thumbnail.photo.pixels == FakeThumbnailDecoder.pixels(of: library.generator.thumbnailJPEGTestData))
 }
 
 @MainActor

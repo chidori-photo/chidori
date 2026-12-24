@@ -9,7 +9,6 @@ extension ThumbnailGridView {
         private let ownerID = UUID()
         private let isHorizontal: Bool
         let layout: ThumbnailGridViewLayout
-        private let imageCache = NSCache<NSString, NSImage>()
         weak var collectionView: NSCollectionView?
         private weak var scrollView: NSScrollView?
         private var folderID: Int64?
@@ -57,7 +56,6 @@ extension ThumbnailGridView {
             self.model = model
             self.layout = layout
             self.isHorizontal = layout == .filmstrip
-            imageCache.totalCostLimit = 64 * 1024 * 1024
             super.init()
             model.visibleItemIDsByView[ownerID] = { [weak self] in
                 self?.visibleItemIDs ?? []
@@ -182,7 +180,6 @@ extension ThumbnailGridView {
                     cell.configure(
                         item: item,
                         state: state,
-                        imageCache: imageCache,
                         layout: layout
                     )
                     if state == nil {
@@ -873,7 +870,6 @@ extension ThumbnailGridView {
             model.visibleItemIDsByView.removeValue(forKey: ownerID)
             requestedItemIDs.removeAll()
             prefetchedItemIDs.removeAll()
-            imageCache.removeAllObjects()
         }
 
         func numberOfSections(in collectionView: NSCollectionView) -> Int {
@@ -910,7 +906,6 @@ extension ThumbnailGridView {
                 cell.configure(
                     item: item,
                     state: state,
-                    imageCache: imageCache,
                     layout: layout
                 )
                 if state == nil {

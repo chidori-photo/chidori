@@ -71,88 +71,92 @@ private struct Thumbnails {
     }
 }
 
-@Test func onlyAFewThumbnailsAreDecodedAtOnce() async throws {
-    let gate = TestGate()
-    defer { gate.open() }
-    let thumbnails = try Thumbnails(decoder: RecordingDecoder { gate.wait() }, maxDecodes: 2)
-    let tasks = try (1...5).map { try thumbnails.decode(UInt8($0)) }
-    try await waitUntil {
-        await thumbnails.decoding.waitingCount == 3 && thumbnails.decoder.tags.count == 2
-    }
-    gate.open()
-    for (number, task) in zip(1..., tasks) {
-        #expect(try await task.value.pixels.first == UInt8(number))
-    }
-    #expect(thumbnails.decoder.maxActive == 2)
-}
-
-@Test func thumbnailsInViewAreDecodedBeforeThoseLoadedAhead() async throws {
-    let gate = TestGate()
-    defer { gate.open() }
-    let thumbnails = try Thumbnails(decoder: RecordingDecoder { gate.wait() }, maxDecodes: 1)
-    var tasks: [Task<LargePhoto, any Error>] = []
-    for (tag, priority) in [(1, .prefetch), (2, .prefetch), (3, .visible), (4, .visible)]
-        as [(UInt8, ThumbnailPriority)] {
-        tasks.append(try thumbnails.decode(tag, priority))
+// One after another, because a gate here blocks some of Swift's few shared threads.
+@Suite(.serialized)
+struct ThumbnailDecodingTests {
+    @Test func onlyAFewThumbnailsAreDecodedAtOnce() async throws {
+        let gate = TestGate()
+        defer { gate.open() }
+        let thumbnails = try Thumbnails(decoder: RecordingDecoder { gate.wait() }, maxDecodes: 2)
+        let tasks = try (1...5).map { try thumbnails.decode(UInt8($0)) }
         try await waitUntil {
-            await thumbnails.decoding.waitingCount == Int(tag) - 1 && !thumbnails.decoder.tags.isEmpty
+            await thumbnails.decoding.waitingCount == 3 && thumbnails.decoder.tags.count == 2
         }
+        gate.open()
+        for (number, task) in zip(1..., tasks) {
+            #expect(try await task.value.pixels.first == UInt8(number))
+        }
+        #expect(thumbnails.decoder.maxActive == 2)
     }
-    gate.open()
-    for task in tasks {
-        _ = try await task.value
+
+    @Test func thumbnailsInViewAreDecodedBeforeThoseLoadedAhead() async throws {
+        let gate = TestGate()
+        defer { gate.open() }
+        let thumbnails = try Thumbnails(decoder: RecordingDecoder { gate.wait() }, maxDecodes: 1)
+        var tasks: [Task<LargePhoto, any Error>] = []
+        for (tag, priority) in [(1, .prefetch), (2, .prefetch), (3, .visible), (4, .visible)]
+            as [(UInt8, ThumbnailPriority)] {
+            tasks.append(try thumbnails.decode(tag, priority))
+            try await waitUntil {
+                await thumbnails.decoding.waitingCount == Int(tag) - 1 && !thumbnails.decoder.tags.isEmpty
+            }
+        }
+        gate.open()
+        for task in tasks {
+            _ = try await task.value
+        }
+        #expect(thumbnails.decoder.tags == [1, 3, 4, 2])
     }
-    #expect(thumbnails.decoder.tags == [1, 3, 4, 2])
-}
 
-@Test func aThumbnailNobodyWaitsForIsNotDecoded() async throws {
-    let gate = TestGate()
-    defer { gate.open() }
-    let thumbnails = try Thumbnails(decoder: RecordingDecoder { gate.wait() }, maxDecodes: 1)
-    let first = try thumbnails.decode(1)
-    try await waitUntil { !thumbnails.decoder.tags.isEmpty }
-    let gone = try thumbnails.decode(2)
-    try await waitUntil { await thumbnails.decoding.waitingCount == 1 }
-    let last = try thumbnails.decode(3)
-    try await waitUntil { await thumbnails.decoding.waitingCount == 2 }
-    gone.cancel()
-    gate.open()
-    await #expect(throws: CancellationError.self) { try await gone.value }
-    _ = try await (first.value, last.value)
-    #expect(thumbnails.decoder.tags == [1, 3])
-}
-
-@Test func aDamagedCachedThumbnailIsMadeAgain() async throws {
-    let thumbnails = try Thumbnails()
-    let item = try request(itemID: 1, path: "a.jpg")
-    let itemKey = try key(for: item)
-    try thumbnails.files.writeThumbnail(jpeg(tag: RecordingDecoder.damaged), for: itemKey)
-    // Two views find the damaged file. Only the first of them replaces it.
-    let found = try await thumbnails.service.requestThumbnail(for: item)
-    try #require(found.cacheHit)
-    for _ in 1...2 {
-        let photo = try await thumbnails.decoding.photo(
-            of: found, for: item, priority: .visible, from: thumbnails.service)
-        #expect(photo.pixels.first == 1)
+    @Test func aThumbnailNobodyWaitsForIsNotDecoded() async throws {
+        let gate = TestGate()
+        defer { gate.open() }
+        let thumbnails = try Thumbnails(decoder: RecordingDecoder { gate.wait() }, maxDecodes: 1)
+        let first = try thumbnails.decode(1)
+        try await waitUntil { !thumbnails.decoder.tags.isEmpty }
+        let gone = try thumbnails.decode(2)
+        try await waitUntil { await thumbnails.decoding.waitingCount == 1 }
+        let last = try thumbnails.decode(3)
+        try await waitUntil { await thumbnails.decoding.waitingCount == 2 }
+        gone.cancel()
+        gate.open()
+        await #expect(throws: CancellationError.self) { try await gone.value }
+        _ = try await (first.value, last.value)
+        #expect(thumbnails.decoder.tags == [1, 3])
     }
-    #expect(thumbnails.generator.calls().count == 1)
-    #expect(try thumbnails.files.readThumbnail(for: itemKey) == jpeg(tag: 1))
-    #expect(thumbnails.index.contains(itemKey))
-}
 
-/// Otherwise each look at the photo would read its file on the NAS again and again.
-@Test func aThumbnailThatIsDamagedAgainIsMadeOnlyOnceAndNotKept() async throws {
-    let thumbnails = try Thumbnails(made: RecordingDecoder.damaged)
-    let item = try request(itemID: 1, path: "a.jpg")
-    let itemKey = try key(for: item)
-    try thumbnails.files.writeThumbnail(jpeg(tag: RecordingDecoder.damaged), for: itemKey)
-    await #expect(throws: LargePhotoError.damaged) { try await thumbnails.load(item) }
-    #expect(thumbnails.generator.calls().count == 1)
-    #expect(!thumbnails.files.contains(itemKey))
-    #expect(!thumbnails.index.contains(itemKey))
+    @Test func aDamagedCachedThumbnailIsMadeAgain() async throws {
+        let thumbnails = try Thumbnails()
+        let item = try request(itemID: 1, path: "a.jpg")
+        let itemKey = try key(for: item)
+        try thumbnails.files.writeThumbnail(jpeg(tag: RecordingDecoder.damaged), for: itemKey)
+        // Two views find the damaged file. Only the first of them replaces it.
+        let found = try await thumbnails.service.requestThumbnail(for: item)
+        try #require(found.cacheHit)
+        for _ in 1...2 {
+            let photo = try await thumbnails.decoding.photo(
+                of: found, for: item, priority: .visible, from: thumbnails.service)
+            #expect(photo.pixels.first == 1)
+        }
+        #expect(thumbnails.generator.calls().count == 1)
+        #expect(try thumbnails.files.readThumbnail(for: itemKey) == jpeg(tag: 1))
+        #expect(thumbnails.index.contains(itemKey))
+    }
 
-    // Now the cache has none. What was only just made isn't made a second time.
-    await #expect(throws: LargePhotoError.damaged) { try await thumbnails.load(item) }
-    #expect(thumbnails.generator.calls().count == 2)
-    #expect(!thumbnails.files.contains(itemKey))
+    /// Otherwise each look at the photo would read its file on the NAS again and again.
+    @Test func aThumbnailThatIsDamagedAgainIsMadeOnlyOnceAndNotKept() async throws {
+        let thumbnails = try Thumbnails(made: RecordingDecoder.damaged)
+        let item = try request(itemID: 1, path: "a.jpg")
+        let itemKey = try key(for: item)
+        try thumbnails.files.writeThumbnail(jpeg(tag: RecordingDecoder.damaged), for: itemKey)
+        await #expect(throws: LargePhotoError.damaged) { try await thumbnails.load(item) }
+        #expect(thumbnails.generator.calls().count == 1)
+        #expect(!thumbnails.files.contains(itemKey))
+        #expect(!thumbnails.index.contains(itemKey))
+
+        // Now the cache has none. What was only just made isn't made a second time.
+        await #expect(throws: LargePhotoError.damaged) { try await thumbnails.load(item) }
+        #expect(thumbnails.generator.calls().count == 2)
+        #expect(!thumbnails.files.contains(itemKey))
+    }
 }

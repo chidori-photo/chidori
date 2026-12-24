@@ -5,7 +5,7 @@ import AppKit
 import Foundation
 import Testing
 import ChidoriDomain
-import ChidoriServices
+@testable import ChidoriServices
 @testable import ChidoriApp
 
 /// Complete by its first and last bytes, which is all that the cache looks at, but with no
@@ -40,8 +40,9 @@ private func isLoaded(_ id: Int64, in model: AppModel) -> Bool {
     if case .loaded? = model.thumbnailStates[id] { true } else { false }
 }
 
+// One after another, because a held decoder blocks one of Swift's few shared threads.
 @MainActor
-@Suite(.timeLimit(.minutes(10)))
+@Suite(.serialized, .timeLimit(.minutes(10)))
 struct DecodedThumbnailTests {
     private let names = (10..<50).map { "\($0).jpg" }
 
@@ -77,6 +78,57 @@ struct DecodedThumbnailTests {
         }
         #expect(decoder.callCount == names.count)
         #expect(decoder.mainThreadCallCount == 0)
+    }
+
+    /// Loads the thumbnails of three photos with a decoder that is held, and returns once the
+    /// first is being decoded and the others wait, in this order.
+    private func holdDecoding(
+        _ gate: AppTestGate, _ priorities: [ThumbnailPriority]
+    ) async throws -> (LargeFolder, FakeThumbnailDecoder) {
+        let decoder = FakeThumbnailDecoder(gate: gate)
+        let folder = try await LargeFolder(
+            names: ["a.jpg", "b.jpg", "c.jpg"], thumbnailDecoder: decoder, maxDecodes: 1)
+        folder.model.loadItemsIfNeeded(ids: try #require(folder.model.folderContents).snapshot.itemIDs)
+        await waitUntil { folder.items.count == 3 }
+        for (index, priority) in priorities.enumerated() {
+            folder.model.requestThumbnail(for: folder.items[index], priority: priority)
+            let end = SuspendingClock.now + hangLimit
+            while await folder.environment.thumbnailDecoding.waitingCount < index || decoder.files.isEmpty,
+                  SuspendingClock.now < end {
+                await Task.yield()
+            }
+        }
+        return (folder, decoder)
+    }
+
+    @Test func aPhotoInViewIsDecodedBeforeOneLoadedAhead() async throws {
+        let gate = AppTestGate()
+        defer { gate.open() }
+        let (folder, decoder) = try await holdDecoding(gate, [.visible, .prefetch, .visible])
+        defer { folder.remove() }
+        let ids = folder.items.map(\.id)
+        #expect(ids.map { folder.model.thumbnailStates[$0] } == [.loading, .loading, .loading])
+        gate.open()
+        await waitUntil { folder.showsDetailsAndThumbnails(of: ids) }
+        let decoded = decoder.files.map(FakeThumbnailDecoder.pixels)
+        #expect(decoded == [ids[0], ids[2], ids[1]].map { folder.thumbnail(of: $0) })
+    }
+
+    @Test func aPhotoScrolledAwayIsNotDecodedAndAChangedOneNotShown() async throws {
+        let gate = AppTestGate()
+        defer { gate.open() }
+        let (folder, decoder) = try await holdDecoding(gate, [.visible, .visible, .visible])
+        defer { folder.remove() }
+        let (changed, gone, last) = (folder.items[0], folder.items[1], folder.items[2])
+        // The first is being decoded, which can't be stopped.
+        folder.model.invalidateThumbnail(for: changed.id)
+        folder.model.cancelThumbnailRequest(for: gone.id)
+        gate.open()
+        await waitUntil { folder.thumbnail(of: last.id) != nil }
+        #expect(decoder.callCount == 2)
+        await waitUntilMainThreadIsIdle()
+        #expect(folder.model.thumbnailStates[changed.id] == nil)
+        #expect(folder.model.thumbnailStates[gone.id] == nil)
     }
 
     @Test func theMemoryLimitCountsDecodedPictures() async throws {

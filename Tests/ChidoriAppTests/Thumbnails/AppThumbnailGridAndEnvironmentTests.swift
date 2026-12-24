@@ -106,39 +106,6 @@ import ChidoriServices
     }
 }
 
-@Test func thumbnailImageCacheKeyChangesWithContentAndMetadata() throws {
-    let metadata = try PhotoMetadata(captureDate: 100, width: 10, height: 20, orientation: .up)
-    let item = try MediaItem(
-        id: 5,
-        volumeID: 1,
-        folderID: 1,
-        kind: .photo,
-        path: try RelativePath("Library/a.jpg"),
-        metadata: .photo(metadata),
-        fileSize: 100,
-        modifiedAt: 1_000,
-        dateAdded: 1_000,
-        contentFingerprint: nil
-    )
-    let first = ThumbnailCollectionItem.imageCacheKey(item: item, data: Data([1, 2, 3]))
-    let second = ThumbnailCollectionItem.imageCacheKey(item: item, data: Data([1, 2, 4]))
-    let changed = try MediaItem(
-        id: 5,
-        volumeID: 1,
-        folderID: 1,
-        kind: .photo,
-        path: try RelativePath("Library/a.jpg"),
-        metadata: .photo(metadata),
-        fileSize: 100,
-        modifiedAt: 1_001,
-        dateAdded: 1_000,
-        contentFingerprint: nil
-    )
-    let third = ThumbnailCollectionItem.imageCacheKey(item: changed, data: Data([1, 2, 3]))
-    #expect(first != second)
-    #expect(first != third)
-}
-
 @MainActor
 @Test func aClickInTheFilmstripSelectsInTheModel() async throws {
     let directory = try makeTemporaryDirectory()
@@ -226,7 +193,7 @@ import ChidoriServices
     )
     let cell = ThumbnailCollectionItem()
     cell.loadView()
-    cell.configure(item: item, state: .loaded(Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0xFF, 0xD9])))
+    cell.configure(item: item, state: try loadedThumbnail(.square))
     #expect(cell.view.accessibilityLabel() == "a.jpg, Photo")
     cell.configure(item: item, state: .loading)
     #expect(cell.view.accessibilityLabel() == "a.jpg, Photo, Loading")

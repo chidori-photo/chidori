@@ -98,6 +98,7 @@ struct LargeFolder {
         decoderGate: AppTestGate? = nil,
         thumbnailGenerator: any ThumbnailGenerator = NumberedThumbnailGenerator(),
         thumbnailDecoder: any ThumbnailDecoder = FakeThumbnailDecoder(),
+        maxDecodes: Int = 4,
         memoryPressure: FakeMemoryPressure = FakeMemoryPressure(),
         loadedItemLimit: Int = 5_000,
         thumbnailLimit: Int = 4_096,
@@ -114,8 +115,7 @@ struct LargeFolder {
             fileSystem: fileSystem,
             decoder: GatedDecoder(gate: gate),
             hasher: NameHasher(),
-            thumbnailGenerator: thumbnailGenerator,
-            thumbnailDecoder: thumbnailDecoder
+            thumbnailGenerator: thumbnailGenerator
         )
         try addLibraryRoot(to: base)
         let identity = try #require(VolumeIdentity(networkServer: "nas.local", share: "photos"))
@@ -154,7 +154,7 @@ struct LargeFolder {
             indexer: base.indexer,
             thumbnailService: base.thumbnailService,
             thumbnailRequestBuilder: base.thumbnailRequestBuilder,
-            thumbnailDecoding: base.thumbnailDecoding,
+            thumbnailDecoding: ThumbnailDecoding(decoder: thumbnailDecoder, maxDecodes: maxDecodes),
             largePhotos: base.largePhotos,
             observeMemoryPressure: memoryPressure.observe
         )
@@ -220,9 +220,10 @@ struct LargeFolder {
         items.first { $0.id == id }
     }
 
+    /// The pixels of a photo's thumbnail.
     func thumbnail(of id: Int64) -> Data? {
-        if case .loaded(let data)? = model.thumbnailStates[id] {
-            return data
+        if case .loaded(let thumbnail)? = model.thumbnailStates[id] {
+            return thumbnail.photo.pixels
         }
         return nil
     }
