@@ -1,66 +1,88 @@
+// Covers features/thumbnails/thumbnail-service.feature.
 import Foundation
 import Testing
 import ChidoriDomain
-import ChidoriServices
+@testable import ChidoriServices
 @testable import ChidoriPersistence
 
-@Test func cancelledActiveJobDoesNotCacheEvenIfGeneratorIgnoresCancellation() async throws {
-    let clock = TestClock(10)
-    let gate = TestGate()
-    let generator = TestGenerator { _, _, _ in
-        await gate.wait()
-        return jpeg(tag: 13)
-    }
+/// A service whose generator, cache and index a test can look into.
+private struct Setup {
+    let generator: TestGenerator
     let store = TestFileStore()
     let index = TestCacheIndex()
-    let service = ThumbnailService(
-        generator: generator,
-        fileStore: store,
-        cacheIndex: index,
-        clock: clock,
-        budget: try budget(high: 1_000_000, low: 500_000)
-    )
+    let service: ThumbnailService
+
+    init(maxConcurrentGenerations: Int = 8, operation: @escaping TestGenerator.Operation) throws {
+        generator = TestGenerator(operation: operation)
+        service = ThumbnailService(
+            generator: generator,
+            fileStore: store,
+            cacheIndex: index,
+            clock: TestClock(10),
+            budget: try budget(high: 1_000_000, low: 500_000),
+            maxConcurrentGenerations: maxConcurrentGenerations
+        )
+    }
+
+    /// Starts a request, and returns once its thumbnail is being generated.
+    ///
+    /// Swift runs tasks in any order. So requests whose order matters are
+    /// started one by one, each after the service has the one before.
+    func start(_ item: ThumbnailRequest) async throws -> Task<ThumbnailResult, any Error> {
+        let task = Task { try await service.requestThumbnail(for: item) }
+        try await generator.waitUntilStarted(item.absolutePath)
+        return task
+    }
+
+    /// Starts a request, and returns once it is in the queue.
+    func queue(
+        _ item: ThumbnailRequest, _ priority: ThumbnailPriority = .visible
+    ) async throws -> Task<ThumbnailResult, any Error> {
+        let count = await service.queuedJobCount
+        let task = Task { try await service.requestThumbnail(for: item, priority: priority) }
+        try await waitUntil { await service.queuedJobCount == count + 1 }
+        return task
+    }
+
+    /// Starts a request for a thumbnail that another one waits for already, and
+    /// returns once both wait for it.
+    func join(_ item: ThumbnailRequest) async throws -> Task<ThumbnailResult, any Error> {
+        let count = await service.waitingRequestCount
+        let task = Task { try await service.requestThumbnail(for: item) }
+        try await waitUntil { await service.waitingRequestCount == count + 1 }
+        return task
+    }
+}
+
+private func expectCancellation(of task: Task<ThumbnailResult, any Error>) async {
+    await #expect(throws: CancellationError.self) { try await task.value }
+}
+
+@Test func cancelledActiveJobDoesNotCacheEvenIfGeneratorIgnoresCancellation() async throws {
+    let setup = try Setup { _, _, _ in
+        await waitUntilCanceled()
+        return jpeg(tag: 13)
+    }
     let item = try request(itemID: 1, path: "ignored-cancel.jpg")
     let itemKey = try key(for: item)
-    let task = Task { try await service.requestThumbnail(for: item) }
-    await generator.waitUntilStarted("/Volumes/library/ignored-cancel.jpg")
+    let task = try await setup.start(item)
     task.cancel()
-    gate.open()
-    do {
-        _ = try await task.value
-        Issue.record("expected cancellation")
-    } catch is CancellationError {
-    } catch {
-        Issue.record("expected CancellationError, got \(error)")
-    }
-    #expect(!store.contains(itemKey))
-    #expect(!index.contains(itemKey))
+    await expectCancellation(of: task)
+    #expect(!setup.store.contains(itemKey))
+    #expect(!setup.index.contains(itemKey))
 }
 
 @Test func identicalConcurrentRequestsShareOneGeneration() async throws {
-    let clock = TestClock(10)
     let gate = TestGate()
-    let generator = TestGenerator { path, _, _ in
+    let setup = try Setup { _, _, _ in
         await gate.wait()
         return jpeg(tag: 4)
     }
-    let store = TestFileStore()
-    let index = TestCacheIndex()
-    let service = ThumbnailService(
-        generator: generator,
-        fileStore: store,
-        cacheIndex: index,
-        clock: clock,
-        budget: try budget(high: 1_000_000, low: 500_000)
-    )
     let item = try request(itemID: 1, path: "shared.jpg")
     let itemKey = try key(for: item)
 
-    let taskA = Task { try await service.requestThumbnail(for: item) }
-    await generator.waitUntilStarted("/Volumes/library/shared.jpg")
-    let taskB = Task { try await service.requestThumbnail(for: item) }
-    // Give taskB a moment to join the in-flight job before releasing.
-    try await Task.sleep(nanoseconds: 20_000_000)
+    let taskA = try await setup.start(item)
+    let taskB = try await setup.join(item)
     gate.open()
     let resultA = try await taskA.value
     let resultB = try await taskB.value
@@ -68,240 +90,137 @@ import ChidoriServices
     #expect(resultB.data == jpeg(tag: 4))
     #expect(!resultA.cacheHit)
     #expect(!resultB.cacheHit)
-    #expect(generator.calls().count == 1)
-    #expect(store.keys() == [itemKey])
-    #expect(index.upserts() == [itemKey])
+    #expect(setup.generator.calls().count == 1)
+    #expect(setup.store.keys() == [itemKey])
+    #expect(setup.index.upserts() == [itemKey])
 }
 
 @Test func boundedConcurrencyAndVisiblePriorityOrdering() async throws {
-    let clock = TestClock(10)
     let blockerGate = TestGate()
-    let generator = TestGenerator { path, _, _ in
+    let setup = try Setup(maxConcurrentGenerations: 1) { path, _, _ in
         if path.hasSuffix("blocker.jpg") {
             await blockerGate.wait()
         }
         return jpeg(tag: 5)
     }
-    let store = TestFileStore()
-    let index = TestCacheIndex()
-    let service = ThumbnailService(
-        generator: generator,
-        fileStore: store,
-        cacheIndex: index,
-        clock: clock,
-        budget: try budget(high: 1_000_000, low: 500_000),
-        maxConcurrentGenerations: 1
-    )
-    let blocker = try request(itemID: 1, path: "blocker.jpg")
-    let prefetch = try request(itemID: 2, path: "prefetch.jpg")
-    let visible = try request(itemID: 3, path: "visible.jpg")
-    let fourth = try request(itemID: 4, path: "fourth.jpg")
-
-    let blockerTask = Task { try await service.requestThumbnail(for: blocker, priority: .visible) }
-    await generator.waitUntilStarted("/Volumes/library/blocker.jpg")
-
-    let prefetchTask = Task { try await service.requestThumbnail(for: prefetch, priority: .prefetch) }
-    let visibleTask = Task { try await service.requestThumbnail(for: visible, priority: .visible) }
-    let fourthTask = Task { try await service.requestThumbnail(for: fourth, priority: .prefetch) }
-    try await Task.sleep(nanoseconds: 20_000_000)
+    let tasks = [
+        try await setup.start(request(itemID: 1, path: "blocker.jpg")),
+        try await setup.queue(request(itemID: 2, path: "prefetch.jpg"), .prefetch),
+        try await setup.queue(request(itemID: 3, path: "visible.jpg"), .visible),
+        try await setup.queue(request(itemID: 4, path: "fourth.jpg"), .prefetch),
+    ]
     blockerGate.open()
-    _ = try await blockerTask.value
-    _ = try await visibleTask.value
-    _ = try await prefetchTask.value
-    _ = try await fourthTask.value
+    for task in tasks {
+        _ = try await task.value
+    }
 
-    let calls = generator.calls()
-    #expect(calls.count == 4)
-    #expect(calls[0].hasSuffix("blocker.jpg"))
-    #expect(calls[1].hasSuffix("visible.jpg"))
-    #expect(calls[2].hasSuffix("prefetch.jpg"))
-    #expect(calls[3].hasSuffix("fourth.jpg"))
-    #expect(generator.maxActive() == 1)
+    #expect(setup.generator.calls() == [
+        "/Volumes/library/blocker.jpg", "/Volumes/library/visible.jpg",
+        "/Volumes/library/prefetch.jpg", "/Volumes/library/fourth.jpg",
+    ])
+    #expect(setup.generator.maxActive() == 1)
 }
 
 @Test func visibleRequestPromotesAQueuedPrefetchJobItJoins() async throws {
-    let clock = TestClock(10)
     let blockerGate = TestGate()
-    let generator = TestGenerator { path, _, _ in
+    let setup = try Setup(maxConcurrentGenerations: 1) { path, _, _ in
         if path.hasSuffix("blocker.jpg") {
             await blockerGate.wait()
         }
         return jpeg(tag: 14)
     }
-    let store = TestFileStore()
-    let index = TestCacheIndex()
-    let service = ThumbnailService(
-        generator: generator,
-        fileStore: store,
-        cacheIndex: index,
-        clock: clock,
-        budget: try budget(high: 1_000_000, low: 500_000),
-        maxConcurrentGenerations: 1
-    )
-    let blocker = try request(itemID: 1, path: "blocker.jpg")
-    let prefetchFirst = try request(itemID: 2, path: "prefetch-first.jpg")
     let shared = try request(itemID: 3, path: "shared.jpg")
-
-    let blockerTask = Task { try await service.requestThumbnail(for: blocker) }
-    await generator.waitUntilStarted("/Volumes/library/blocker.jpg")
-
-    let firstPrefetchTask = Task {
-        try await service.requestThumbnail(for: prefetchFirst, priority: .prefetch)
-    }
-    let sharedPrefetchTask = Task {
-        try await service.requestThumbnail(for: shared, priority: .prefetch)
-    }
-    try await Task.sleep(nanoseconds: 20_000_000)
-    let visibleJoinTask = Task {
-        try await service.requestThumbnail(for: shared, priority: .visible)
-    }
-    try await Task.sleep(nanoseconds: 20_000_000)
+    let tasks = [
+        try await setup.start(request(itemID: 1, path: "blocker.jpg")),
+        try await setup.queue(request(itemID: 2, path: "prefetch-first.jpg"), .prefetch),
+        try await setup.queue(shared, .prefetch),
+        try await setup.join(shared),
+    ]
     blockerGate.open()
-    _ = try await blockerTask.value
-    _ = try await visibleJoinTask.value
-    _ = try await sharedPrefetchTask.value
-    _ = try await firstPrefetchTask.value
-
-    let calls = generator.calls()
-    #expect(calls.count == 3)
-    #expect(calls[0].hasSuffix("blocker.jpg"))
-    #expect(calls[1].hasSuffix("shared.jpg"))
-    #expect(calls[2].hasSuffix("prefetch-first.jpg"))
-}
-
-@Test func boundedConcurrencyActiveCountNeverExceedsLimit() async throws {
-    let clock = TestClock(10)
-    let gates = (1...4).map { _ in TestGate() }
-    let generator = TestGenerator { path, _, _ in
-        let suffix = path.split(separator: "/").last.map(String.init) ?? ""
-        let number = Int(suffix.dropFirst(4).dropLast(4)) ?? 1
-        await gates[number - 1].wait()
-        return jpeg(tag: UInt8(number))
-    }
-    let store = TestFileStore()
-    let index = TestCacheIndex()
-    let service = ThumbnailService(
-        generator: generator,
-        fileStore: store,
-        cacheIndex: index,
-        clock: clock,
-        budget: try budget(high: 1_000_000, low: 500_000),
-        maxConcurrentGenerations: 2
-    )
-    let requests = try (1...4).map { try request(itemID: Int64($0), path: "item\($0).jpg") }
-    let tasks = requests.map { item in
-        Task { try await service.requestThumbnail(for: item) }
-    }
-    await generator.waitUntilStarted("/Volumes/library/item1.jpg")
-    await generator.waitUntilStarted("/Volumes/library/item2.jpg")
-    try await Task.sleep(nanoseconds: 20_000_000)
-    #expect(generator.maxActive() == 2)
-    for gate in gates {
-        gate.open()
-    }
     for task in tasks {
         _ = try await task.value
     }
-    #expect(generator.maxActive() == 2)
-    #expect(generator.calls().count == 4)
+
+    #expect(setup.generator.calls() == [
+        "/Volumes/library/blocker.jpg", "/Volumes/library/shared.jpg",
+        "/Volumes/library/prefetch-first.jpg",
+    ])
+}
+
+@Test func boundedConcurrencyActiveCountNeverExceedsLimit() async throws {
+    let gate = TestGate()
+    let setup = try Setup(maxConcurrentGenerations: 2) { _, _, _ in
+        await gate.wait()
+        return jpeg(tag: 1)
+    }
+    // Any two of them may get the two places.
+    let tasks = try (1...4).map { number in
+        let item = try request(itemID: Int64(number), path: "item\(number).jpg")
+        return Task { try await setup.service.requestThumbnail(for: item) }
+    }
+    try await waitUntil {
+        await setup.service.queuedJobCount == 2 && setup.generator.calls().count == 2
+    }
+    #expect(setup.generator.maxActive() == 2)
+    gate.open()
+    for task in tasks {
+        _ = try await task.value
+    }
+    #expect(setup.generator.maxActive() == 2)
+    #expect(setup.generator.calls().count == 4)
 }
 
 @Test func cancellingQueuedRequestNeverGenerates() async throws {
-    let clock = TestClock(10)
     let blockerGate = TestGate()
-    let generator = TestGenerator { path, _, _ in
+    let setup = try Setup(maxConcurrentGenerations: 1) { path, _, _ in
         if path.hasSuffix("blocker.jpg") {
             await blockerGate.wait()
         }
         return jpeg(tag: 2)
     }
-    let store = TestFileStore()
-    let index = TestCacheIndex()
-    let service = ThumbnailService(
-        generator: generator,
-        fileStore: store,
-        cacheIndex: index,
-        clock: clock,
-        budget: try budget(high: 1_000_000, low: 500_000),
-        maxConcurrentGenerations: 1
-    )
-    let blocker = try request(itemID: 1, path: "blocker.jpg")
     let queued = try request(itemID: 2, path: "queued.jpg")
-    let blockerTask = Task { try await service.requestThumbnail(for: blocker) }
-    await generator.waitUntilStarted("/Volumes/library/blocker.jpg")
-    let queuedTask = Task { try await service.requestThumbnail(for: queued) }
-    try await Task.sleep(nanoseconds: 20_000_000)
+    let blockerTask = try await setup.start(request(itemID: 1, path: "blocker.jpg"))
+    let queuedTask = try await setup.queue(queued)
     queuedTask.cancel()
+    try await waitUntil { await setup.service.queuedJobCount == 0 }
     blockerGate.open()
     _ = try await blockerTask.value
-    do {
-        _ = try await queuedTask.value
-        Issue.record("expected cancellation")
-    } catch is CancellationError {
-    } catch {
-        Issue.record("expected CancellationError, got \(error)")
-    }
-    #expect(!generator.calls().contains("/Volumes/library/queued.jpg"))
-    #expect(!store.contains(try key(for: queued)))
+    await expectCancellation(of: queuedTask)
+    #expect(setup.generator.calls() == ["/Volumes/library/blocker.jpg"])
+    #expect(!setup.store.contains(try key(for: queued)))
 }
 
 @Test func cancellingActiveSoleWaiterCancelsJob() async throws {
-    let clock = TestClock(10)
     // Ends only when the service cancels the job, which happens a moment after
     // the request was cancelled.
-    let generator = TestGenerator { _, _, _ in
-        try await Task.sleep(for: .seconds(60))
+    let setup = try Setup { _, _, _ in
+        await waitUntilCanceled()
+        try Task.checkCancellation()
         return jpeg(tag: 6)
     }
-    let store = TestFileStore()
-    let index = TestCacheIndex()
-    let service = ThumbnailService(
-        generator: generator,
-        fileStore: store,
-        cacheIndex: index,
-        clock: clock,
-        budget: try budget(high: 1_000_000, low: 500_000)
-    )
     let item = try request(itemID: 1, path: "active.jpg")
-    let task = Task { try await service.requestThumbnail(for: item) }
-    await generator.waitUntilStarted("/Volumes/library/active.jpg")
+    let task = try await setup.start(item)
     task.cancel()
-    do {
-        _ = try await task.value
-        Issue.record("expected cancellation")
-    } catch is CancellationError {
-    } catch {
-        Issue.record("expected CancellationError, got \(error)")
-    }
-    #expect(!store.contains(try key(for: item)))
-    #expect(index.upserts().isEmpty)
+    await expectCancellation(of: task)
+    #expect(!setup.store.contains(try key(for: item)))
+    #expect(setup.index.upserts().isEmpty)
 }
 
 @Test func cancellingOneWaiterKeepsSharedGenerationForTheOther() async throws {
-    let clock = TestClock(10)
     let gate = TestGate()
-    let generator = TestGenerator { _, _, _ in
+    let setup = try Setup { _, _, _ in
         await gate.wait()
         return jpeg(tag: 7)
     }
-    let store = TestFileStore()
-    let index = TestCacheIndex()
-    let service = ThumbnailService(
-        generator: generator,
-        fileStore: store,
-        cacheIndex: index,
-        clock: clock,
-        budget: try budget(high: 1_000_000, low: 500_000)
-    )
     let item = try request(itemID: 1, path: "shared-cancel.jpg")
-    let firstTask = Task { try await service.requestThumbnail(for: item) }
-    await generator.waitUntilStarted("/Volumes/library/shared-cancel.jpg")
-    let secondTask = Task { try await service.requestThumbnail(for: item) }
-    try await Task.sleep(nanoseconds: 20_000_000)
+    let firstTask = try await setup.start(item)
+    let secondTask = try await setup.join(item)
     firstTask.cancel()
+    try await waitUntil { await setup.service.waitingRequestCount == 1 }
     gate.open()
     let second = try await secondTask.value
     #expect(second.data == jpeg(tag: 7))
-    #expect(generator.calls().count == 1)
-    #expect(store.contains(try key(for: item)))
+    await expectCancellation(of: firstTask)
+    #expect(setup.generator.calls().count == 1)
+    #expect(setup.store.contains(try key(for: item)))
 }
