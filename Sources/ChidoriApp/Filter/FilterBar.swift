@@ -1,8 +1,354 @@
 import SwiftUI
+import ChidoriDomain
+import ChidoriServices
 
-/// The row with the filter above the photos. Not built yet.
+/// The row above the photos that says what is filtered, in the grid and in Loupe view.
+///
+/// With the bar shown, it has the controls. With the bar hidden, the row is there only
+/// while a filter hides photos, and says so in words. Both have the same height, and the
+/// number of photos and the button that clears the filter stay in the same place.
+///
+/// It is matte like the messages above it, because no photo scrolls under it.
 struct FilterBar: View {
+    /// With the line below it. One point more, and the smallest window would have no room
+    /// for the filmstrip.
     static let height: CGFloat = 32
 
-    var body: some View { EmptyView() }
+    let model: AppModel
+
+    /// How much fits into the row.
+    private enum Room {
+        /// Letters for the labels, and the number of photos in two lines.
+        case little
+        /// Letters for the labels.
+        case some
+        /// The names of the labels.
+        case plenty
+
+        init(width: CGFloat) {
+            self = width < 650 ? .little : width < 940 ? .some : .plenty
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Each control stays the same view at every width, so it keeps the keyboard, and
+            // the list of keywords stays open.
+            GeometryReader { space in
+                row(Room(width: space.size.width))
+                    .frame(width: space.size.width, height: space.size.height)
+            }
+            Divider()
+        }
+        .frame(height: Self.height)
+        .controlSize(.small)
+        .font(.callout)
+        .task {
+            await model.loadFilterKeywords()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Filter")
+    }
+
+    private func row(_ room: Room) -> some View {
+        HStack(spacing: 8) {
+            Group {
+                if model.filtering.showsBar {
+                    controls(room)
+                } else {
+                    summary
+                }
+            }
+            // The rest has a fixed size, so this gets what is left.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            count(room)
+                .fixedSize()
+            clearButton(room)
+                .fixedSize()
+        }
+        .padding(.horizontal, 12)
+    }
+
+    // MARK: - What is filtered
+
+    private var chosen: MediaFilter { model.filtering.chosen }
+
+    private var summary: some View {
+        let text = FilterText.summary(chosen, in: model.filtering.keywords)
+        return Label {
+            Text(text.isEmpty ? "" : "Filter: \(text)")
+                .lineLimit(1)
+                .truncationMode(.tail)
+        } icon: {
+            Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                .accessibilityHidden(true)
+        }
+        .help(text)
+    }
+
+    private func controls(_ room: Room) -> some View {
+        HStack(spacing: 8) {
+            // First, because they never change their width. So each keeps its place.
+            labels(room)
+                .fixedSize()
+            Button {
+                model.filtering.isChoosingKeywords.toggle()
+            } label: {
+                if room == .little {
+                    Image(systemName: "tag")
+                } else {
+                    Label("Keywords", systemImage: "tag")
+                }
+            }
+            .fixedSize()
+            .help("Choose keywords (⌘F)")
+            .accessibilityLabel("Keywords")
+            .accessibilityHint("Opens a list for choosing the keywords that a photo needs.")
+            .popover(isPresented: Binding(
+                get: { model.filtering.isChoosingKeywords },
+                set: { model.filtering.isChoosingKeywords = $0 }
+            ), arrowEdge: .bottom) {
+                FilterKeywordList(model: model)
+            }
+            keywords
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .disabled(model.openContents == nil)
+    }
+
+    /// The chosen keywords, or only their number where there is no room for them.
+    @ViewBuilder
+    private var keywords: some View {
+        let chosen = FilterText.keywords(chosen, in: model.filtering.keywords)
+        if !chosen.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(chosen, id: \.id) { keyword in
+                        FilterKeywordButton(model: model, id: keyword.id, name: keyword.name)
+                    }
+                }
+                Button(chosen.count == 1 ? "1 keyword" : "\(chosen.count) keywords") {
+                    model.filtering.isChoosingKeywords = true
+                }
+                .fixedSize()
+                .help(chosen.map(\.name).joined(separator: ", "))
+                .accessibilityHint("Opens the list, where each can be removed.")
+            }
+        }
+    }
+
+    private func labels(_ room: Room) -> some View {
+        HStack(spacing: 2) {
+            ForEach(ColorLabelText.choices, id: \.self) { label in
+                FilterLabelButton(
+                    label: label, showsName: room == .plenty, isChosen: chosen.labels.contains(label)
+                ) {
+                    model.toggleFilterLabel(label)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Color labels")
+    }
+
+    // MARK: - What it finds
+
+    @ViewBuilder
+    private func count(_ room: Room) -> some View {
+        if let contents = model.openContents {
+            let total = contents.allItems.count
+            let found = contents.snapshot.count
+            Group {
+                if model.isLookingForPhotos {
+                    Text(room == .little ? "Looking…" : FilterText.looking)
+                } else if contents.filter.isEmpty {
+                    Text(FilterText.photos(total))
+                } else if room == .little {
+                    VStack(alignment: .trailing, spacing: -1) {
+                        Text(found.formatted())
+                        Text("of \(total.formatted())")
+                    }
+                    .font(.caption)
+                } else {
+                    Text(FilterText.found(found, of: total))
+                }
+            }
+            .monospacedDigit()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                model.isLookingForPhotos ? FilterText.looking
+                    : contents.filter.isEmpty ? FilterText.photos(total)
+                    : FilterText.found(found, of: total)
+            )
+            .accessibilityAddTraits(.isStaticText)
+        }
+    }
+
+    private func clearButton(_ room: Room) -> some View {
+        Button {
+            model.clearFilter()
+        } label: {
+            if room == .little {
+                Image(systemName: "xmark")
+            } else {
+                Text(FilterText.clear)
+            }
+        }
+        .disabled(chosen.isEmpty)
+        .help("Show all photos again")
+        .accessibilityLabel(FilterText.clear)
+    }
 }
+
+/// A chosen keyword. Pressing it removes it from the filter.
+struct FilterKeywordButton: View {
+    let model: AppModel
+    let id: Int64
+    let name: String
+
+    var body: some View {
+        Button {
+            model.toggleFilterKeyword(id)
+        } label: {
+            HStack(spacing: 4) {
+                Text(name)
+                    .lineLimit(1)
+                Image(systemName: "xmark")
+                    .imageScale(.small)
+            }
+        }
+        .help("Remove \(name) from the filter")
+        .accessibilityLabel("Remove \(name) from the filter")
+    }
+}
+
+/// Chooses a color label, or "no label". A letter and the place in the row tell the labels
+/// apart without color, and a frame which ones are chosen.
+private struct FilterLabelButton: View {
+    let label: ChidoriDomain.Label?
+    let showsName: Bool
+    let isChosen: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 5)
+        Button(action: action) {
+            HStack(spacing: 4) {
+                mark
+                if showsName {
+                    Text(label.map(ColorLabelText.name) ?? spokenName)
+                }
+            }
+            .padding(.horizontal, showsName ? 5 : 3)
+            .frame(height: 22)
+            .background(isChosen ? AnyShapeStyle(.primary.opacity(0.12)) : AnyShapeStyle(.clear), in: shape)
+            .overlay { shape.strokeBorder(.primary.opacity(isChosen ? 0.75 : 0), lineWidth: 1.5) }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .help("Show photos with \(spokenName.lowercased())")
+        .accessibilityLabel(spokenName)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    private var spokenName: String { ColorLabelText.labelText(for: label) }
+
+    @ViewBuilder
+    private var mark: some View {
+        if let label {
+            Text(ColorLabelText.name(for: label).prefix(1))
+                .font(.system(size: 10, weight: .bold))
+                // Black can be read on all five colors, in light and dark appearance.
+                .foregroundStyle(.black)
+                .frame(width: 16, height: 16)
+                .background(label.displayColor, in: Circle())
+        } else {
+            Image(systemName: "circle.slash")
+                .font(.system(size: 14))
+                .frame(width: 16, height: 16)
+        }
+    }
+}
+
+/// Stands in place of the photos if the filter hides them all.
+struct NothingFoundView: View {
+    let model: AppModel
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(FilterText.nothingFound)
+            if model.filterMayLackPhotos {
+                Text(FilterText.mayLackPhotos)
+                    .foregroundStyle(.secondary)
+            }
+            Button(FilterText.clear) {
+                model.clearFilter()
+            }
+            .accessibilityHint("Shows all photos of the folder again.")
+        }
+        .font(.callout)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 420)
+        .padding(16)
+    }
+}
+
+extension View {
+    /// VoiceOver says how many photos another filter shows. A refresh isn't news.
+    func announcesFilter(model: AppModel) -> some View {
+        onChange(of: AnnouncedFilter(model.openContents)) { old, new in
+            if old.folderID == new.folderID, let contents = model.openContents {
+                Announcement.post(FilterText.announcement(contents))
+            }
+        }
+        .onChange(of: model.filtering.failed) { _, failed in
+            if failed != nil {
+                Announcement.post(FilterText.failed)
+            }
+        }
+    }
+}
+
+/// `onChange` compares one value, so this puts both into one.
+private struct AnnouncedFilter: Equatable {
+    let folderID: Int64?
+    let filter: MediaFilter?
+
+    init(_ contents: OpenFolderContents?) {
+        folderID = contents?.folder.id
+        filter = contents?.filter
+    }
+}
+
+#if DEBUG
+#Preview("Bar") {
+    let model = PreviewFixtures.makeModel()
+    model.filtering.showsBar = true
+    model.toggleFilterLabel(.red)
+    model.toggleFilterLabel(nil)
+    return FilterBar(model: model)
+        .frame(width: 1_180)
+}
+
+#Preview("Narrow") {
+    let model = PreviewFixtures.makeModel()
+    model.filtering.showsBar = true
+    model.toggleFilterKeyword(1)
+    model.toggleFilterLabel(.blue)
+    return FilterBar(model: model)
+        .frame(width: 420)
+}
+
+#Preview("Bar hidden") {
+    let model = PreviewFixtures.makeModel()
+    model.toggleFilterKeyword(1)
+    model.toggleFilterLabel(.blue)
+    return FilterBar(model: model)
+        .frame(width: 700)
+}
+
+#Preview("Nothing found") {
+    NothingFoundView(model: PreviewFixtures.makeModel())
+        .frame(width: 600, height: 300)
+}
+#endif

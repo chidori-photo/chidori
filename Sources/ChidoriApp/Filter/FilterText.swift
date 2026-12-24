@@ -1,12 +1,57 @@
+import Foundation
 import ChidoriDomain
 
-/// What the window says about the filter. Not built yet.
+/// What the window and VoiceOver say about the filter.
 enum FilterText {
-    static let failed = "failed"
-    static let mayLackPhotos = "mayLackPhotos"
-    static let nothingFound = "nothingFound"
+    static let clear = "Clear Filter"
+    static let looking = "Looking for photos…"
+    static let failed = "Couldn't filter the photos, so the view didn't change. Try again."
+    static let mayLackPhotos =
+        "Not everything here is completely indexed, so the filter may miss photos."
+    static let nothingFound = "No photo here fits the filter."
 
-    static func found(_ count: Int, of total: Int) -> String { "" }
-    static func keyword(_ id: Int64, in keywords: KeywordTree?) -> String { "" }
-    static func summary(_ filter: MediaFilter, in keywords: KeywordTree?) -> String { "" }
+    /// `formatted()` groups digits the way this Mac's region does.
+    static func found(_ count: Int, of total: Int) -> String {
+        "\(count.formatted()) of \(photos(total))"
+    }
+
+    static func photos(_ count: Int) -> String {
+        count == 1 ? "1 photo" : "\(count.formatted()) photos"
+    }
+
+    /// What VoiceOver says once the photos of another filter are there.
+    static func announcement(_ contents: OpenFolderContents) -> String {
+        contents.filter.isEmpty
+            ? "Filter cleared, \(photos(contents.allItems.count))"
+            : "Filter shows \(found(contents.snapshot.count, of: contents.allItems.count))"
+    }
+
+    /// The keyword with those it is nested in, as in `Italy > Rome`.
+    ///
+    /// - Parameter keywords: Nil until they have been read.
+    static func keyword(_ id: Int64, in keywords: KeywordTree?) -> String {
+        guard let keywords else {
+            return "Keyword"
+        }
+        let path = keywords.path(of: id).map(\.name.text)
+        return path.isEmpty ? "Deleted keyword" : path.joined(separator: " > ")
+    }
+
+    /// The chosen keywords in the order that Finder would sort them.
+    static func keywords(_ filter: MediaFilter, in keywords: KeywordTree?) -> [(id: Int64, name: String)] {
+        filter.keywordIDs.map { (id: $0, name: keyword($0, in: keywords)) }.sorted {
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+    }
+
+    /// Everything that is chosen, in words. A photo needs all the keywords, but only one of
+    /// the labels.
+    static func summary(_ filter: MediaFilter, in keywords: KeywordTree?) -> String {
+        let labels = ColorLabelText.choices.filter(filter.labels.contains).map { label in
+            label.map(ColorLabelText.name) ?? ColorLabelText.labelText(for: nil)
+        }
+        return (Self.keywords(filter, in: keywords).map(\.name) + [labels.joined(separator: " or ")])
+            .filter { !$0.isEmpty }.joined(separator: ", ")
+    }
 }

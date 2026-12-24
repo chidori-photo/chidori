@@ -60,9 +60,10 @@ Neutral graphite chrome with a single system-blue live state; photographs, the f
 ## Layout
 One macOS window, one Library workspace. Structure follows Lightroom Classic's Library module, from top to bottom and left to right:
 
-- **Window toolbar:** the open folder's name as title and one short line of status as subtitle: what goes on in the library, or else how much of the folder is indexed. On the right the suggested index action, a menu with the others, and the details: whole status, folder counts, paths, problems. Search and filter controls join it in v0.2.
+- **Window toolbar:** the open folder's name as title and one short line of status as subtitle: what goes on in the library, or else how much of the folder is indexed. On the right the suggested index action, a menu with the others, and the details: whole status, folder counts, paths, problems. Search joins it in v0.2.
 - **Sidebar:** the folder tree in a system sidebar that can be hidden, 260 points wide until the user drags its edge, and at most 300, so that the grid's toolbar still fits beside it in the smallest window. One neutral mark stands before each name (empty, half or filled circle, a moving indicator, or a triangle); the words are in the tooltip, in VoiceOver and, for the open folder, in the subtitle. A folder's color label is at the end of its row, as a dot in its color with its name. The keyword tree joins it (folder and keyword counts arrive in v0.2).
 - **Messages:** problems, errors, notices about the open folder and shuffle progress share one matte area between the window's toolbar and the photos. Each has a line of its own with its buttons. Together they take at most 40 percent of the height and scroll beyond that. In a low window they take less, so that a full row of photos of the default size stays in view at every width. Without any, the area is gone. Selecting a photo never adds or removes one.
+- **Filter bar:** hidden until the user shows it, one matte row of 32 points between the messages and the photos, the same in the grid and in Loupe view. From left to right: the color labels with "no label", the keywords, how many photos are left of all, and Clear Filter. In a wide window each label has its name, in a narrow one its first letter; chosen ones have a frame. The labels never move. Keywords are chosen by typing in a popover, whose suggestions show the parents (`Italy > Rome`). Each chosen one is a button that removes it; where they have no room, their number opens the popover, which lists them. **An active filter is always visible:** with the bar hidden, a row of the same height says in words what is filtered, with the number of photos and Clear Filter in the same place. If folders of the view aren't completely indexed, a message says that photos may be missing. If no photo fits, the photos' place says so and has the same button.
 - **Photos:** a dense uniform thumbnail grid with gaps of 12 points, later with subfolder tiles before media items, or one large photo in Loupe view. That lies between the toolbars, so nothing covers it at fit, and a line below it says why a photo can't be shown.
 - **Grid toolbar:** one piece of glass over the lower edge of the grid with sort order, the active photo's color label and thumbnail size. All of it stays in place without a selection. With several photos selected, it says how many, and a label chosen there goes to all of them. When photos of subfolders are shown, it also says where the active one is. In Loupe view it names the photo shown, a label goes only to that one, and the zoom takes the place of the thumbnail size. For a video, that is the button that opens the external player.
 - **Filmstrip:** along the bottom, matte, mirroring the grid's selection. Its thumbnails are 72 points wide and high, and the whole strip 104, about half a row of the grid; a scroll bar that is always visible comes on top. It has no names. The one line below a photo has a small camera for a video, the color label as a dot with its name, and the state in a word, such as Missing. The user can hide it, which chidori remembers. It gives way when there would be no room for a full row of photos.
@@ -75,7 +76,7 @@ The smallest window has 720 by 500 points below its toolbar, without the right p
 The window has two layers:
 
 - **Glass, for navigation and controls:** the window's and the grid's toolbar, the sidebar with the folder tree, the right panel, menus and popovers, and the controls of Loupe view, which are in the grid's toolbar.
-- **Content, always matte:** photos, thumbnail cells, captions, the filmstrip, and notices about the open folder.
+- **Content, always matte:** photos, thumbnail cells, captions, the filmstrip, notices about the open folder, and the filter bar, because no photo scrolls under it.
 
 Directional invariants:
 - Panes dock side by side and resize or collapse. The grid scrolls under both toolbars, but at either end nothing covers a photo, and a photo that is selected or returned to is shown whole. When the grid gets wider or narrower, the same photos stay in view.
@@ -104,7 +105,8 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 | `F8` | Show or hide the right-hand panel | [#248](https://github.com/chidori-photo/chidori/issues/248) |
 | `⇧⌘K` | Edit keywords | [#251](https://github.com/chidori-photo/chidori/issues/251) |
 | `⌘Z`, `⇧⌘Z` | Undo, redo | [#249](https://github.com/chidori-photo/chidori/issues/249) |
-| `\` | Show or hide the filter | [#250](https://github.com/chidori-photo/chidori/issues/250) |
+| `\` | Show or hide the filter bar. The filter stays on | [#250](https://github.com/chidori-photo/chidori/issues/250) |
+| `⌘F` | Filter by a keyword | [#250](https://github.com/chidori-photo/chidori/issues/250) |
 | `6` to `9` | Red, yellow, green, blue label; with `⇧` also go to the next photo | [#252](https://github.com/chidori-photo/chidori/issues/252) |
 | `1` to `5`, `0` | Set or remove the rating; with `⇧` also go to the next photo | ratings |
 | `F6`, `F7` | Show or hide the filmstrip, the sidebar | [#276](https://github.com/chidori-photo/chidori/issues/276) |
@@ -121,6 +123,7 @@ The maintainer knows Lightroom Classic by heart, so chidori uses [its keys](http
 - **A frame around the large photo** shows that it has the keyboard, in the blue of the selection. The room for it stays free, so the frame neither covers the photo nor moves it.
 - **The zoom stays** when going to another photo, as in Lightroom.
 - **Fit enlarges small photos,** as in Lightroom. 100% shows them at their own size, and turning off View > Enlarge Small Photos never enlarges them. chidori remembers that.
+- **`\` works in Loupe view too,** unlike in Lightroom, where the bar is only above the grid and the filmstrip has a filter of its own.
 
 ### Named Rules
 **The Active Photo Rule.** Every selected photo has the same blue outline. Among several, the active one also has a filled name, as selected files do in Finder. In the filmstrip, which has no names, the line below the photo is filled instead, with a white edge around the label's dot, and a small triangle if it has nothing else to say. So it differs by shape and not only by color, and nothing more covers the photo.

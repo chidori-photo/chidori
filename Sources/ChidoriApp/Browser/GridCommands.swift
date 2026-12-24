@@ -42,6 +42,7 @@ struct GridMenuItems: View {
         }
         .keyboardShortcut(Self.f8, modifiers: [])
         .disabled(!model.hasLibrary)
+        FilterMenuItems(model: model)
         Divider()
         // Never disabled, as those in the Edit menu that have a key without ⌘.
         Button("Grid") {

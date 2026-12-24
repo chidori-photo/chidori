@@ -46,11 +46,7 @@ extension AppModel {
             foldersLabeledDuringLoad[updated.id] = updated
             await changeFolderList { $0.settingColorLabel(updated.colorLabel, of: updated.id) }
             if let contents = folderContents, contents.folder.id == updated.id {
-                folderContents = OpenFolderContents(
-                    folder: updated,
-                    snapshot: contents.snapshot,
-                    loadedItems: contents.loadedItems
-                )
+                folderContents = contents.with(updated)
             }
             labelError = nil
         } catch let error as CatalogError {
@@ -131,6 +127,7 @@ extension AppModel {
                 // task of its own, so that the next label doesn't wait for the indexer.
                 Task { await environment.indexer.readFingerprints(ofItems: updated.map(\.id)) }
             }
+            await filterAfterChange()
         } catch let error as CatalogError {
             switch error {
             case .mediaItemMoved, .mediaItemNotFound:
@@ -192,6 +189,7 @@ extension AppModel {
     private func refuseLabel(of count: Int, using environment: AppEnvironment) async {
         await loadLibrary(using: environment, refreshing: .everything)
         await readSelectedItems(using: environment)
+        await filterAfterChange()
         setLabelError(count == 1 ? .itemMoved : .itemsMoved)
     }
 

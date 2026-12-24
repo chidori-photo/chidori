@@ -61,8 +61,23 @@ public struct MediaIDSnapshot: Hashable, Sendable {
         MediaIDSnapshot(population: population, checkedItemIDs: itemIDs.filter(kept.contains))
     }
 
-    /// Not built yet.
-    public func nearest(to itemID: Int64, in kept: MediaIDSnapshot) -> Int64? { nil }
+    /// The item of `kept` that is where this one was: the item itself if it was kept, or
+    /// else the next one after it, or the last one before it. Nil if this snapshot
+    /// doesn't have the item, or if nothing was kept.
+    ///
+    /// - Parameter kept: Made of this snapshot by `keeping(_:)`, so both have the same
+    ///   order. That is why one pass is enough, without looking up any ID.
+    public func nearest(to itemID: Int64, in kept: MediaIDSnapshot) -> Int64? {
+        guard let index = itemIDs.firstIndex(of: itemID) else {
+            return nil
+        }
+        // How many of the kept ones come before the item.
+        var position = 0
+        for id in itemIDs[..<index] where position < kept.count && kept[position] == id {
+            position += 1
+        }
+        return position < kept.count ? kept[position] : kept.itemIDs.last
+    }
 
     public var count: Int { itemIDs.count }
     public var isEmpty: Bool { itemIDs.isEmpty }

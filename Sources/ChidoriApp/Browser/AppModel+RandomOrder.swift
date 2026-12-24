@@ -306,14 +306,13 @@ extension AppModel {
         // With a new spelling of its path, the folder's items have new paths too.
         if refresh.contains(.contents) || !folder.path.hasSameDisplaySpelling(as: contents.folder.path) {
             showFolderContents(FolderContents(
-                folder: folder, snapshot: contents.snapshot, items: []))
+                folder: folder, snapshot: contents.allItems, items: []))
             if refresh.contains(.contents) {
                 clearUnavailableThumbnailStates()
             }
             await refreshOrderAfterChanges()?.value
         } else if folder != contents.folder {
-            folderContents = OpenFolderContents(
-                folder: folder, snapshot: contents.snapshot, loadedItems: contents.loadedItems)
+            folderContents = contents.with(folder)
             // The job may go on for hours with other folders. With subfolders
             // included, only its end tells that no more photos come.
             if isIndexing, !contents.snapshot.population.includesSubfolders,

@@ -93,6 +93,9 @@ struct LibraryMessages: View {
         if let contents = model.openContents {
             FolderNotices(model: model, snapshot: snapshot, contents: contents)
         }
+        if model.filterMayLackPhotos {
+            LibraryMessage(text: FilterText.mayLackPhotos, symbol: "info.circle")
+        }
     }
 
     /// About the index, the volume and the backups.
@@ -185,6 +188,13 @@ struct LibraryMessages: View {
                 dismissButton("Dismiss Photo Message") { model.dismissMediaActionError() }
             }
         }
+        if model.filtering.failed != nil {
+            LibraryMessage(text: FilterText.failed) {
+                Button("Try Again") { model.tryFilterAgain() }
+                    .accessibilityLabel("Try Again to Filter the Photos")
+                dismissButton("Dismiss Filter Message") { model.filtering.failed = nil }
+            }
+        }
     }
 }
 
@@ -213,7 +223,7 @@ private struct FolderNotices: View {
         } else {
             if let failure = folder.failure {
                 LibraryMessage(text: LibrarySummaryText.failureNotice(
-                    failure, showsItems: !contents.snapshot.isEmpty, canIndex: canIndex
+                    failure, showsItems: !contents.allItems.isEmpty, canIndex: canIndex
                 )) {
                     if canIndex {
                         tryAgainButton(folder)
