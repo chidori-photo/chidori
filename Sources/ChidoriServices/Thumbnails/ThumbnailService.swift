@@ -33,6 +33,13 @@ public actor ThumbnailService {
         maxConcurrentGenerations
     }
 
+    /// How many jobs wait for a free place. Only tests need this and the next one, to
+    /// start a request once the one before has arrived.
+    var queuedJobCount: Int { waitingQueue.count }
+
+    /// How many requests wait for a job, queued or not.
+    var waitingRequestCount: Int { jobs.values.reduce(0) { $0 + $1.waiters.count } }
+
     private var nextJobID = 0
     private var nextWaiterID = 0
     private var jobs: [Int: Job] = [:]

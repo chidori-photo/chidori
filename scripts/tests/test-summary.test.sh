@@ -49,6 +49,20 @@ expect "crash" \
   "2 tests: 0 failed, 0 skipped" \
   "**1 test process(es) crashed.** Their tests are missing from the counts."
 
+# The time limit ended the run.
+cat > "$log" <<'LOG'
+◇ Test run started.
+✔ Test run with 2 tests in 0 suites passed after 0.001 seconds.
+◇ Test run started.
+◇ Test ends() started.
+✔ Test ends() passed after 0.001 seconds.
+◇ Test hangs() started.
+LOG
+expect "stopped while a test was running" \
+  "2 tests: 0 failed, 0 skipped" \
+  "1 of 2 test runs did not finish, so some tests never ran." \
+  "Still running: hangs()"
+
 : > "$log"
 expect "build failed before the tests" "The tests did not run."
 

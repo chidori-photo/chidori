@@ -20,10 +20,11 @@ build:
 build-release:
     @{{slot}} 900 swift build -c release --force-resolved-versions
 
+# It also fails when a test process quits before its tests are done.
 # Run the production Swift Testing suite; arguments go to `swift test`.
 [positional-arguments]
 test *args:
-    @{{slot}} 600 swift test --force-resolved-versions "$@"
+    @{{slot}} 600 bash scripts/run-tests.sh "$@"
 
 # Build and test the production package; preferred check before committing.
 check:
@@ -45,6 +46,7 @@ lint-workflows:
 test-scripts:
     @bash scripts/tests/red-first.test.sh
     @bash scripts/tests/changed-paths.test.sh
+    @bash scripts/tests/run-tests.test.sh
     @bash scripts/tests/test-summary.test.sh
     @bash scripts/tests/local-check.test.sh
     @bash scripts/tests/release.test.sh
