@@ -72,16 +72,15 @@ extension AppModel {
         browserStateWriter.flush(state, generation: generation)
     }
 
-    /// Applies saved folder contents after the initial library load, before
-    /// the workspace becomes interactive.
+    /// Applies the saved selection and scroll positions once the saved folder is shown
+    /// after launch. The window can be open by then, and the user may have chosen another
+    /// sort order (`finishLaunch`).
     ///
     /// The saved folder is matched by canonical path, and selected items and
     /// scroll anchors are validated against both snapshot membership and
     /// canonical path when their stored key is available. Invalid pieces are
     /// dropped silently; a normalized state is saved if anything was stale.
     /// The same goes for everything if the user opened another folder meanwhile.
-    /// That is possible if shuffling the first folder took long, because the window
-    /// opens before.
     func applyRestoredBrowserState(
         _ saved: PersistedBrowserState,
         folderID: Int64,
