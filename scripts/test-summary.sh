@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Print a Markdown summary of a `swift test` log: counts, failures, crashes and
-# skipped tests with their reasons.
+# Print a Markdown summary of a `swift test` log: counts, failures, crashes, the
+# tests that were running when it was stopped, and skipped tests with reasons.
 #
 # Usage: scripts/test-summary.sh LOG [BUILD_SECONDS] [TEST_SECONDS]
 #
 # It reads the log rather than SwiftPM's xunit file, because SwiftPM writes no
 # xunit file when a test process crashes. It reports and never judges: the exit
-# status of `swift test` decides whether CI passes.
+# status of `just test` decides whether CI passes.
 set -euo pipefail
 
 if (($# < 1 || $# > 3)); then
@@ -34,6 +34,8 @@ else
       if (skipped) { print "\n**Skipped**\n"; for (i = 1; i <= skipped; i++) print "- `" skips[i] "`" }
     }
   ' "$log"
+  unfinished=$(awk -f "$(dirname "$0")/unfinished-tests.awk" "$log")
+  if [[ -n "$unfinished" ]]; then printf '\n**Unfinished**\n\n%s\n' "$unfinished"; fi
 fi
 if [[ -n "${2:-}" || -n "${3:-}" ]]; then
   echo
