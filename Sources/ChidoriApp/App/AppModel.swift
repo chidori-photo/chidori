@@ -412,9 +412,10 @@ public final class AppModel {
     /// Asks each grid and filmstrip which items it shows now. Asking when it
     /// matters is safer than keeping a list that every scroll has to update.
     @ObservationIgnored var visibleItemIDsByView: [UUID: @MainActor () -> [Int64]] = [:]
-    /// Changes when the user goes on to something else. That ends a Reveal in Finder
-    /// or Open in External Player that still waits for the NAS, so that the next photo
-    /// can have one at once.
+    /// Changes when another photo becomes active or another folder is opened, but not
+    /// when only the other selected photos change. That ends a Reveal in Finder or Open
+    /// in External Player that still waits for the NAS, so that the next photo can have
+    /// one at once.
     @ObservationIgnored var mediaActionRevision = 0 {
         didSet {
             mediaActionLookup?.cancel()

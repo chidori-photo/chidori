@@ -48,15 +48,15 @@ extension AppModel {
 
     /// `change` gets the selection and all items of the view in their order.
     func changeSelection(_ change: (inout MediaSelection, [Int64]) -> Void) {
-        let before = selection
+        let activeBefore = selection.activeID
         change(&selection, folderContents?.snapshot.itemIDs ?? [])
-        // The new active item can be far out of view, where no cell loads it.
-        if let activeID = selection.activeID, activeID != before.activeID {
-            loadItemsIfNeeded(ids: [activeID])
-        }
-        // A message about the photo before stays. If it went away now, the photos
-        // would move while the user clicks on one.
-        if selection != before {
+        if selection.activeID != activeBefore {
+            // The new active item can be far out of view, where no cell loads it.
+            if let activeID = selection.activeID {
+                loadItemsIfNeeded(ids: [activeID])
+            }
+            // A message about the photo before stays. If it went away now, the photos
+            // would move while the user clicks on one.
             mediaActionRevision += 1
         }
         recordBrowserStateChange()
@@ -75,7 +75,9 @@ extension AppModel {
         let gone = selection.follow(from: oldOrder, to: order, replacements: selectionReplacements)
         if selection != before {
             showReadItems([], removing: gone)
-            mediaActionRevision += 1
+            if selection.activeID != before.activeID {
+                mediaActionRevision += 1
+            }
             recordBrowserStateChange()
         }
         // Its details are shown even while it is out of view.
