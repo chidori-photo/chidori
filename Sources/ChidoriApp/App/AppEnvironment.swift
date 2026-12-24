@@ -104,7 +104,7 @@ struct AppEnvironment: Sendable {
     let getIndexCoverage: GetIndexCoverage
     let getVolumeStatus: GetVolumeStatus
     let getLibrarySnapshot: GetLibrarySnapshot
-    let getLibraryFolders: GetLibraryFolders
+    var getLibraryFolders: GetLibraryFolders
     let listSubfolders: ListSubfolders
     let getFolderContents: GetFolderContents
     var getFolderContentsPage: GetFolderContentsPage

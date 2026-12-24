@@ -55,6 +55,11 @@ public final class AppModel {
     /// again fails too.
     private(set) var indexingErrorSequence = 0
     var rescanError: RescanActionError?
+    /// Whether the volume was there when that was last known, or nil before that. Unlike
+    /// `currentSnapshot`, it outlasts a failed read, so the next one repeats nothing.
+    @ObservationIgnored var volumeAvailability: VolumeAvailability?
+    /// Goes up whenever VoiceOver should say `volumeAvailability`.
+    var volumeNewsSequence = 0
     /// An action that waits for the user's confirmation, because it may read the
     /// whole library.
     var actionToConfirm: LibraryIndexAction?
