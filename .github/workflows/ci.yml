@@ -1,12 +1,10 @@
-# Build and test the production Swift package on a clean GitHub Mac after each
-# merge to main, every night and on demand. It does not run on pull requests and
-# does not block merging: hosted Macs can take many minutes to start, so the
-# required check is `just local-check` on the maintainer's Mac (docs/CI.md).
+# Build and test the production Swift package on a clean GitHub Mac every night
+# and on demand. It does not run on pull requests or after merges and does not
+# block merging: hosted Macs can take many minutes to start, so the required
+# check is `just local-check` on the maintainer's Mac (docs/CI.md).
 name: CI
 
 on:
-  push:
-    branches: [main]
   schedule:
     - cron: "17 8 * * *"
   workflow_dispatch:
@@ -14,8 +12,8 @@ on:
 permissions:
   contents: read
 
-# A run that has begun is finished, because on a day with many merges no run would
-# ever end otherwise. GitHub keeps only the newest of those that wait behind it.
+# A run that has begun is finished. GitHub keeps only the newest of those that
+# wait behind it.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: false

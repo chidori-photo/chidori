@@ -2,7 +2,7 @@
 # it never gave a runner, at most three times per run. Such a job waits in the
 # queue and ends `cancelled` 15 to 25 minutes later with no runner, no steps
 # and GitHub's "not acquired by Runner" annotation. scripts/rerun-never-started.sh
-# decides, and says why it does nothing: a run a newer push canceled, a
+# decides, and says why it does nothing: a canceled run, a
 # superseded run, a real failure beside the dropped job, or the attempt cap.
 #
 # `workflow_run` runs this file as it is on `main`, whatever branch the CI run
