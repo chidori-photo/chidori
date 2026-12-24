@@ -103,7 +103,7 @@ enum ShuffleText {
         switch problem {
         case .empty: "Enter a name."
         case let .taken(name): "There is already a preset named “\(name)”."
-        case .meansNoPreset: ""
+        case .meansNoPreset: "“\(custom)” stands for settings without a preset. Enter another name."
         }
     }
 

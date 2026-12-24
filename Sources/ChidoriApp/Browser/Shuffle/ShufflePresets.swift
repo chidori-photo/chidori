@@ -141,13 +141,18 @@ struct ShufflePresets: Equatable, Sendable {
         _ text: String, renaming id: UUID? = nil
     ) throws(ShufflePresetNameProblem) -> ShufflePresetName {
         guard let name = ShufflePresetName(rawValue: text) else { throw .empty }
+        // Presets from before this rule may have the name. Reading them doesn't check it.
+        guard !Self.isSameName(name.rawValue, ShuffleText.custom) else { throw .meansNoPreset }
         let others = all.filter { id == nil || $0.id != id.map(ShufflePreset.ID.named) }
-        // This also treats "é" as one character or as "e" with an accent alike.
-        if let other = others.first(where: {
-            $0.name.compare(name.rawValue, options: .caseInsensitive) == .orderedSame
-        }) {
+        if let other = others.first(where: { Self.isSameName($0.name, name.rawValue) }) {
             throw .taken(by: other.name)
         }
         return name
+    }
+
+    /// Whatever the case. This also treats "é" as one character or as "e" with an accent
+    /// alike.
+    private static func isSameName(_ one: String, _ other: String) -> Bool {
+        one.compare(other, options: .caseInsensitive) == .orderedSame
     }
 }
