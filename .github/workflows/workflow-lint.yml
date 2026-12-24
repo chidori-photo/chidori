@@ -1,5 +1,5 @@
 # Lint GitHub Actions workflows and actions with actionlint and zizmor, and
-# test the CI helper scripts.
+# lint the shell scripts with ShellCheck and test them.
 # Runs when workflow files or their tooling change; not a required check yet.
 name: Workflow lint
 
@@ -37,7 +37,7 @@ jobs:
 
       - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
-          tool: just,zizmor
+          tool: just,shellcheck,zizmor
 
       - name: Install actionlint
         run: |
@@ -48,6 +48,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: just lint-workflows
+
+      - name: Lint scripts
+        run: just lint-scripts
 
       - name: Test CI scripts
         run: just test-scripts
