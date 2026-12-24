@@ -226,13 +226,16 @@ extension WindowTests {
 
     /// Pressed again before SwiftUI has shown the first change. On the screen, because
     /// macOS sizes a window there that it leaves alone while it is hidden.
-    @Test(arguments: [720.0, 960, 1_100, 1_400])
-    func pressingTheKeyOftenKeepsTheWindowAndThePanelRight(width: CGFloat) async throws {
+    @Test(arguments: [720.0, 960, 1_100, 1_400, 9_000])
+    func pressingTheKeyOftenKeepsTheWindowAndThePanelRight(openedAt: CGFloat) async throws {
         let (model, _) = try makeModel()
-        let app = await openApp(model, size: NSSize(width: width, height: 600))
+        let app = await openApp(model, size: NSSize(width: openedAt, height: 600))
         defer { app.close() }
         app.window.orderFrontRegardless()
         await app.settle()
+        // macOS makes a window that is wider than the screen fit. GitHub's Mac has a small one.
+        let width = app.window.frame.width
+        try #require(width <= openedAt)
         for presses in [1, 2, 3] {
             for _ in 1...presses { model.toggleRightPanel() }
             let expected = model.showsRightPanel ? max(width, 960) : width
