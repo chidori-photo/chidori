@@ -287,6 +287,72 @@ extension WindowTests {
         #expect(model.keywordList.highlighted == nil)
     }
 
+    /// It goes to the top while I am far down. A moment later, AppKit takes away the view of a
+    /// row that moved while it was out of view, also if it is in view by then.
+    @Test func aRenamedKeywordIsShownAtItsNewPlace() async throws {
+        let (model, _, app) = try await renamingFarDownTheList()
+        defer { app.close() }
+        let list = try app.panelList()
+        let field = try #require(app.keywordNameField)
+        let oldRow = list.row(for: field)
+        let oldView = try #require(list.rowView(atRow: oldRow, makeIfNecessary: false))
+        let id = try model.keywordID("K250")
+        let oldPlace = try #require(model.keywordList.rows.firstIndex { $0.keywordID == id })
+        for letter in "A250\r" { try app.pressAnywhere(String(letter)) }
+        await model.newestChange?.value
+        await waitUntil { model.keywordList.highlighted == id }
+        await app.settle()
+        try #require(model.keywordList.rows.first?.keywordID == id)
+        // Until then, its text can still be there.
+        await waitUntil { oldView.superview == nil || list.row(for: oldView) != oldRow - oldPlace }
+        await app.settle()
+        #expect(try app.panelTexts().contains("A250"))
+    }
+
+    /// The window reads the keywords after each change too, and can be faster.
+    @Test func theKeyboardIsBackInTheListIfTheNewNameIsShownEarly() async throws {
+        let (model, probe, app) = try await renamingFarDownTheList()
+        defer { app.close() }
+        let id = try model.keywordID("K250")
+        let gate = AppTestGate()
+        defer { gate.open() }
+        // The first read after the change is the one that ends renaming.
+        probe.blockNextTreeRead(with: gate)
+        for letter in "A250\r" { try app.pressAnywhere(String(letter)) }
+        await waitUntil { model.keywordList.rows.first?.name == "A250" }
+        await app.settle()
+        gate.open()
+        await model.newestChange?.value
+        await app.settle()
+        #expect(app.isInKeywordList && model.keywordList.highlighted == id)
+        #expect(model.spokenText?.text == "Renamed “K250” to “A250”. A250, Not added, 1 of 302")
+    }
+
+    /// The Keyword List with 300 more keywords, and the keyboard in the name of `K250`. I have
+    /// scrolled away from it, so the list has its row only because of the keyboard.
+    private func renamingFarDownTheList() async throws -> (AppModel, KeywordCatalogProbe, HostedApp) {
+        let names = (1...300).map { "K\(String(format: "%03d", $0))" }
+        let (model, probe) = try makeKeywordModel()
+        try model.createKeywords(names.joined(separator: ", "))
+        await model.readKeywordTree()
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        model.goToKeywordList()
+        await waitUntil { app.isInKeywordList }
+        let id = try model.keywordID("K250")
+        while model.keywordList.highlighted != id { try #require(model.moveInKeywordList(forward: true)) }
+        await app.settle()
+        model.startRenamingKeyword(id)
+        await waitUntil { app.isInKeywordName && model.keywordList.marks != nil }
+        await app.settle()
+        let list = try app.panelList()
+        list.scrollRowToVisible(0)
+        await app.settle()
+        list.scrollRowToVisible(list.numberOfRows - 1)
+        await app.settle()
+        try #require(app.isInKeywordName)
+        return (model, probe, app)
+    }
+
     /// A keyword far down stays highlighted only while its keys work.
     @Test(arguments: [true, false])
     func aHiddenListHasNoHighlightedKeyword(hidesPanel: Bool) async throws {

@@ -123,6 +123,13 @@ Feature: Renaming and deleting keywords
     But once I click on a photo, no keyword is highlighted
 
   @ui
+  Scenario: Scrolling away while I rename a keyword
+    Given I went to a keyword far down the list and typed another name
+    When I scroll away from it and press Return
+    Then the list shows the keyword at its new place, highlighted
+    And the arrow keys go on from there
+
+  @ui
   Scenario: Return in an unchanged name
     When I press Return without changing the name
     Then I no longer edit it, and nothing is announced
