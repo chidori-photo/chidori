@@ -12,7 +12,8 @@ private struct Tree {
         _ state: IndexState,
         checked: Bool = false,
         failure: FolderFailure? = nil,
-        isMissing: Bool = false
+        isMissing: Bool = false,
+        isChosen: Bool = false
     ) throws {
         let path = try RelativePath(path)
         let parent = folders.first { path.isDirectChild(of: $0.path) }
@@ -24,7 +25,8 @@ private struct Tree {
             indexState: state,
             lastCheckedAt: checked || state == .indexed ? 5 : nil,
             failure: failure,
-            isMissing: isMissing
+            isMissing: isMissing,
+            isChosen: isChosen
         ))
     }
 
@@ -125,6 +127,51 @@ private struct Tree {
     try tree.add("L", .indexed)
     try tree.add("L/A", .stale)
     #expect(tree.marks == ["L": .partlyIndexed, "L/A": .partlyIndexed])
+}
+
+/// Expanding a folder during a job finds folders that the job reads later. They are
+/// chosen like the one they are in.
+@Test func folderFoundInAWaitingOneWaitsToo() throws {
+    var tree = Tree()
+    try tree.add("L", .indexed)
+    try tree.add("L/A", .indexing)
+    try tree.add("L/A/New", .notIndexed, isChosen: true)
+    try tree.add("L/A/New/Deep", .notIndexed, isChosen: true)
+    #expect(tree.marks == [
+        "L": .waiting(.some), "L/A": .waiting(.nothing),
+        "L/A/New": .waiting(.nothing), "L/A/New/Deep": .waiting(.nothing),
+    ])
+    let marks = FolderTreeMarks(parentFirst: tree.folders)
+    #expect(tree.folders.allSatisfy { marks.hasUnfinished(in: $0) })
+}
+
+/// The job reads none of these.
+@Test func folderThatTheJobLeavesOutDoesNotWait() throws {
+    // An automatic job leaves out what isn't chosen.
+    var tree = Tree()
+    try tree.add("L", .indexing)
+    try tree.add("L/Not chosen", .notIndexed)
+    try tree.add("L/Not chosen/Sub", .notIndexed, isChosen: true)
+    #expect(tree.marks == [
+        "L": .notIndexed, "L/Not chosen": .notIndexed, "L/Not chosen/Sub": .notIndexed,
+    ])
+    // It skips everything inside a folder that it couldn't read.
+    tree = Tree()
+    try tree.add("L", .indexing)
+    try tree.add("L/Bad", .notIndexed, failure: .timedOut, isChosen: true)
+    try tree.add("L/Bad/Sub", .notIndexed, isChosen: true)
+    #expect(tree.marks["L/Bad/Sub"] == .notIndexed)
+    #expect(tree.marks["L"] == .notIndexed)
+    // It doesn't look for a missing one, which counts for nothing.
+    tree = Tree()
+    try tree.add("L", .indexing, checked: true)
+    try tree.add("L/Gone", .notIndexed, isMissing: true, isChosen: true)
+    #expect(tree.marks == ["L": .waiting(.everything), "L/Gone": .needsALook(.missing)])
+    // It has read the first one already.
+    tree = Tree()
+    try tree.add("L", .indexed)
+    try tree.add("L/New", .notIndexed, isChosen: true)
+    #expect(tree.marks == ["L": .partlyIndexed, "L/New": .notIndexed])
 }
 
 @Test func triangleWinsOverWhatIsInside() throws {

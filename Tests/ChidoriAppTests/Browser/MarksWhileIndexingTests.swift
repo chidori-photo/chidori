@@ -50,7 +50,7 @@ private final class SlowLibrary {
         }
     }
 
-    private func expand(_ name: String) async throws {
+    func expand(_ name: String) async throws {
         let tree = try app.folderTree()
         await waitUntil { self.row(name) != nil }
         tree.expandItem(tree.item(atRow: try #require(row(name))))
@@ -173,6 +173,14 @@ private final class SlowLibrary {
     #expect(model.openFolderMark == .waiting(.some))
 }
 
+private extension HostedApp {
+    /// Whether a text beside the sidebar starts like this.
+    func says(_ start: String) -> Bool {
+        let texts = try? controls(["AXStaticText"]) { $0.value(forKey: "accessibilityValue") as? String ?? "" }
+        return texts?.keys.contains { $0.hasPrefix(start) } == true
+    }
+}
+
 extension WindowTests {
     @Test func marksFollowWhileIndexingRuns() async throws {
         let library = try await SlowLibrary()
@@ -240,11 +248,7 @@ extension WindowTests {
         await model.selectFolder(parts[1])
         #expect(model.openFolderMark == .waiting(.nothing))
         #expect(!model.isReadingOpenFolder)
-        func says(_ start: String) -> Bool {
-            ((try? app.controls(["AXStaticText"], named: { $0.value(forKey: "accessibilityValue") as? String ?? "" })) ?? [:])
-                .keys.contains { $0.hasPrefix(start) }
-        }
-        await waitUntil { says("Waiting to be indexed.") }
+        await waitUntil { app.says("Waiting to be indexed.") }
         library.release("20/New")
         await waitUntil { model.currentSnapshot?.coverage?.indexedFolderCount == 1 }
         // The next poll knows of the next folder.
@@ -254,7 +258,7 @@ extension WindowTests {
         library.release("20/New/Deep")
         await waitUntil { model.isReadingOpenFolder }
         #expect(model.openFolderMark == .indexing)
-        await waitUntil { says("Indexing. Partial results") }
+        await waitUntil { app.says("Indexing. Partial results") }
         library.release("20/Other")
         await job.value
         #expect(model.readingFolderIDs.isEmpty)
@@ -262,6 +266,35 @@ extension WindowTests {
         await waitUntil { library.words == ["Partly indexed", "Indexed", "Indexed", "Indexed"] }
         #expect(model.folderList.known([folder]).first?.indexState == .notIndexed)
         await library.finish(job)
+    }
+
+    @Test func aFolderFoundInAWaitingOneWaitsToo() async throws {
+        let library = try await SlowLibrary()
+        let (app, model) = (library.app, library.model)
+        let tree = try app.folderTree()
+        // The catalog doesn't know it yet.
+        library.fileSystem.setListing(
+            [FileEntry(name: "Late", kind: .directory, fileSize: nil, modifiedAt: 1_000)],
+            at: "/Volumes/Test/Library/20/Other"
+        )
+        tree.scrollRowToVisible(try #require(library.row("Other")) + 1)
+        await app.settle()
+        let folder = try #require(library.box("20")?.id)
+        library.hold()
+        // The job stays in 20 anyway.
+        library.release("20/Other")
+        let job = Task { await model.indexFolders([folder]) }
+        await library.waitUntilReading()
+        try await library.expand("Other")
+
+        try #require(library.words == ["Indexing"] + Array(repeating: "Waiting to be indexed", count: 3))
+        #expect(library.cell("Late")?.accessibilityLabel() == "Late, Waiting to be indexed")
+        await model.selectFolder(try #require(library.box("Late")?.id))
+        await waitUntil { app.says("Waiting to be indexed.") }
+        #expect(!app.says("Not indexed yet.") && !app.says("Indexing is in progress."))
+
+        await library.finish(job)
+        #expect(model.folderNodes.first?.children[20].mark?.text == "Indexed")
     }
 
     @Test func nothingMovesAfterAPause() async throws {
