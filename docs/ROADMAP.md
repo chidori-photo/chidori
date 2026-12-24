@@ -61,7 +61,7 @@ As in Lightroom Classic: switch between the grid and the large view, with the sa
 ### NAS outages
 Until then, reopening chidori or Check for Changes helps in most cases.
 - The NAS going away and coming back is noticed, and nothing stays outdated or empty because of it ([#116](https://github.com/chidori-photo/chidori/issues/116), [#113](https://github.com/chidori-photo/chidori/issues/113), [#142](https://github.com/chidori-photo/chidori/issues/142)).
-- A damaged thumbnail cache doesn't stop the app ([#139](https://github.com/chidori-photo/chidori/issues/139)).
+- Neither a stalled NAS nor a damaged thumbnail cache stops the app ([#395](https://github.com/chidori-photo/chidori/issues/395), [#139](https://github.com/chidori-photo/chidori/issues/139)).
 - **Exit:** a real outage and a stall cause no hang and no false "missing".
 
 ### Fast in big folders
