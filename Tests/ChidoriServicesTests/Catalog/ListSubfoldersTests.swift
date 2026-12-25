@@ -340,6 +340,58 @@ struct ListSubfoldersTests {
         #expect(try library.folder("Library/B/Old").isMissing)
     }
 
+    /// The folder went missing itself after it was listed. What is inside it can only be
+    /// found again after it.
+    @Test func lateListingDoesNotBringBackFoldersInsideAMissingOne() async throws {
+        let library = try Library()
+        library.nas.addFolders("Library/A", "Library/B", "Library/B/Day")
+        library.nas.addFile("Library/A/a.jpg")
+        try await library.expand("Library")
+        try await library.expand("Library/B")
+        try await library.index("Library/A")
+        library.nas.remove("Library/B/Day")
+        try await library.expand("Library/B")
+        #expect(try library.folder("Library/B/Day").isMissing)
+
+        library.nas.addFolders("Library/B/Day")
+        let listing = try #require(
+            try await library.listSubfolders.execute(folderID: library.folder("Library/B").id))
+        #expect(listing.changed.map(\.displayName) == ["Day"])
+        library.nas.remove("Library/B")
+        try await library.expand("Library")
+        #expect(try library.folder("Library/B").isMissing)
+        library.nas.addFolders("Library/B", "Library/B/Day")
+
+        #expect(try await library.indexer.updateKnownSubfolders(from: listing) == false)
+        #expect(try library.folder("Library/B").isMissing)
+        #expect(try library.folder("Library/B/Day").isMissing)
+
+        try await library.expand("Library")
+        #expect(try !library.folder("Library/B").isMissing)
+        #expect(try library.folder("Library/B/Day").isMissing)
+        try await library.expand("Library/B")
+        #expect(try !library.folder("Library/B/Day").isMissing)
+    }
+
+    /// A check finds out that a folder is missing while the user chooses a new one in it.
+    @Test func choosingANewFolderInsideOneThatGoesMissingChangesNothing() throws {
+        let library = try Library()
+        _ = try library.database.addSubfolders([ListedSubfolder(path: RelativePath("Library/A"))], to: 1)
+        let a = try library.folder("Library/A")
+        let store = FindingStore(base: library.database) {
+            _ = try library.database.markFolderMissing(folderID: a.id)
+        }
+        let volume = try #require(try library.database.volume(id: a.volumeID))
+
+        #expect(throws: IndexSubtreeError.folderMissing) {
+            _ = try ChooseIndexSubtrees(store: store, writer: library.database).execute([
+                FolderLocation(volumeIdentity: volume.identity, relativePath: RelativePath("Library/A/New")),
+            ])
+        }
+        #expect(try library.paths() == ["Library", "Library/A"])
+        #expect(try library.database.activeIndexJob() == nil)
+    }
+
     /// The scope is planned before it is stored, and a folder found in between
     /// would no longer fit the plan.
     @Test func choosingFoldersIncludesOneFoundAtTheSameMoment() throws {
