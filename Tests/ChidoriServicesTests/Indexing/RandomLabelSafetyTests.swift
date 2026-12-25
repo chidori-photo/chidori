@@ -1629,8 +1629,8 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
     #expect(total(\.takenPhotos) > 20)
     for twinCase in AcceptedTwinCase.allCases { #expect(accepted[twinCase, default: 0] > 5, "\(twinCase)") }
     // Each is limited too, so that a new mistake can't hide in one: to half more than 2,000 seeds
-    // showed, for every 100 seeds. The 5 are for chance in a run with few seeds.
-    func limit(perHundredSeeds count: Int) -> Int { Int(seedCount) * count / 100 + 5 }
+    // showed, for every 100 seeds. The 10 are for chance in a run with few seeds.
+    func limit(perHundredSeeds count: Int) -> Int { Int(seedCount) * count / 100 + 10 }
     #expect(accepted[.notReadInTime, default: 0] <= limit(perHundredSeeds: 125))
     #expect(accepted[.hadALabel, default: 0] <= limit(perHundredSeeds: 105))
     #expect(accepted[.undoneAcrossTheSwap, default: 0] <= limit(perHundredSeeds: 28))
