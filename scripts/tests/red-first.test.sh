@@ -67,11 +67,12 @@ mkdir "$work/bin"
 cat > "$work/bin/swift" <<'SWIFT'
 #!/usr/bin/env bash
 if [[ $1 == build ]]; then [[ -z "${BUILD_FAILS:-}" ]]; exit; fi
+printf '%s\n' "$*" > "$WORK/arguments"
 echo "✘ Test run with 1 test in 0 suites failed after 0.001 seconds with 1 issue."
 exit 1
 SWIFT
 chmod +x "$work/bin/swift"
-export PATH="$work/bin:$PATH"
+export PATH="$work/bin:$PATH" WORK="$work"
 
 git init --quiet --initial-branch=main "$work/repo"
 cd "$work/repo"
@@ -97,6 +98,12 @@ expect_branch() {
 }
 
 expect_branch 0 "Red confirmed" "failing test: commit first" "test: specify it" "feat: do it"
+if grep -Fxq -- "test --experimental-maximum-parallelization-width 4" "$work/arguments"; then
+  echo "ok: only a few tests run at once"
+else
+  echo "FAILED: only a few tests run at once; swift got: $(cat "$work/arguments")"
+  failures=$((failures + 1))
+fi
 expect_branch 1 "First commit must be a test: commit" "implementation first" "feat: do it" "test: specify it"
 expect_branch 1 "No commits on this branch" "empty branch"
 BUILD_FAILS=1 expect_branch 1 "does not compile" "compile error" "test: specify it"

@@ -90,7 +90,7 @@ extension FakeCatalog: SmartCollectionCatalog {
         case .all(let rules), .any(let rules): rules.flatMap(namedCollections)
         case .not(let rule): namedCollections(rule)
         case .collection(let id): [id]
-        case .label, .keyword, .noKeyword, .captured, .kind, .folder: []
+        case .label, .keyword, .noKeyword, .captured, .kind, .folder, .pathContains: []
         }
     }
 
@@ -113,6 +113,12 @@ extension FakeCatalog: SmartCollectionCatalog {
         case .folder(let id, includesSubfolders: false): return item.folderID == id
         case .folder(let id, includesSubfolders: true):
             return isInside(item.folderID, id) { storedFolders[$0]?.parentID }
+        case .pathContains(let text):
+            // Bytes, because Swift compares strings by whole characters: for it, "/" isn't in
+            // a slash that an accent follows. The path of the root folder is left out.
+            let rootPath = storedFolders.values.first { $0.parentID == nil }?.path.canonicalKey ?? ""
+            return Array(item.path.canonicalKey.utf8.dropFirst(rootPath.utf8.count))
+                .contains(Array(text.canonicalText.utf8))
         case .collection(let id):
             return storedSmartCollections[id].map { holds($0.rules.root, for: item) } ?? false
         }

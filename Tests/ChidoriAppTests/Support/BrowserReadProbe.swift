@@ -1,4 +1,3 @@
-import Dispatch
 import Foundation
 import ChidoriDomain
 import ChidoriServices
@@ -7,18 +6,18 @@ import ChidoriServices
 /// choose the order in which two overlapping reads finish.
 final class ReadGate: @unchecked Sendable {
     private let lock = NSLock()
-    private let semaphore = DispatchSemaphore(value: 0)
+    private let gate = AppTestGate()
     private var entered = false
 
     var didEnter: Bool { lock.withLock { entered } }
 
     func pass() {
         lock.withLock { entered = true }
-        semaphore.wait()
+        gate.blockUntilOpen()
     }
 
     func release() {
-        semaphore.signal()
+        gate.open()
     }
 }
 

@@ -29,6 +29,26 @@ Feature: Labels and keywords follow photos that I move soon
     Then the photo has its keyword in the new folder after the next scheduled rescan
 
   @services
+  Scenario Outline: Whatever gives a photo a label or keyword has it read
+    Given a photo that no check has read yet
+    When <change>
+    Then chidori reads it in the background
+
+    Examples:
+      | change                                |
+      | I give it a color label               |
+      | I add a keyword to it                 |
+      | I undo the removal of its label       |
+      | I undo deleting its only keyword      |
+      | I redo giving it a label              |
+
+  @services
+  Scenario: A change that gives a photo nothing has nothing read
+    When I remove a label or a keyword, or rename a keyword
+    Or a change is refused, or gives a photo only what it has already
+    Then no photo is read because of that
+
+  @services
   Scenario: Scheduled rescans read photos with keywords first
     Given more photos without fingerprints than one check may hash
     And I gave a keyword to the last of them

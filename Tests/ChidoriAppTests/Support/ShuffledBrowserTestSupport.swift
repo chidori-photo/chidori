@@ -9,6 +9,7 @@ import ChidoriServices
 /// its result. Canceling the request ends it, as in the real one.
 final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
     let base: any ShuffleCatalog
+    private let testName = Test.current?.name ?? "a test"
     private let lock = NSLock()
     private var holdsOrders = false
     private var holdsRefreshes = false
@@ -57,17 +58,20 @@ final class GatedShuffleCatalog: ShuffleCatalog, @unchecked Sendable {
     ) throws {
         lock.withLock { held += 1 }
         defer { lock.withLock { held -= 1 } }
+        guard isHeld() else { return }
         // A forgotten release makes the test fail instead of hanging it. It also
         // ends the hold, so that an app that tries again without end gets its order.
         let deadline = SuspendingClock.now + hangLimit
-        while isHeld() {
-            try checkCancellation()
-            guard SuspendingClock.now < deadline else {
-                Issue.record("Gave up waiting for a test to release the shuffle catalog")
-                release()
-                throw UnexpectedFailure()
+        try BlockedPoolThreads.shared.hold(for: testName) {
+            while isHeld() {
+                try checkCancellation()
+                guard SuspendingClock.now < deadline else {
+                    Issue.record("Gave up waiting for a test to release the shuffle catalog")
+                    release()
+                    throw UnexpectedFailure()
+                }
+                Thread.sleep(forTimeInterval: 0.001)
             }
-            Thread.sleep(forTimeInterval: 0.001)
         }
     }
 
@@ -229,7 +233,8 @@ final class ShuffledBrowser {
         let pages = BrowserReadProbe(base: database)
         environment.getFolderContentsPage = GetFolderContentsPage(store: pages, pageSize: 2)
         let items = BrowserReadProbe(base: database)
-        environment.undoableChanges = UndoableChanges(store: items, keywords: database, writer: database)
+        environment.undoableChanges = UndoableChanges(
+            store: items, keywords: database, writer: database, newlyAnnotated: { _ in })
         environment.getMediaItems = GetMediaItems(store: items)
         return (environment, catalog, store, pages, items)
     }

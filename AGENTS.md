@@ -83,6 +83,7 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 - Test behavior, boundaries, invariants and errors, not wiring. Fakes replace ports only; a new port gets a contract suite for its fake and its real adapter.
 - Wait for a signal or a condition, never for a fixed time. A test that fails only while the Mac is busy has a timing assumption: fix that, not the number.
 - Remove each new rule once by hand: a test must fail.
+- In the app tests, hold up a thread only with `AppTestGate` or `ReadGate`, never with a semaphore of your own: [too many blocked threads stop the whole run](docs/CI.md#few-tests-at-once).
 - A test that can't run here is skipped with its reason, never passed silently. One that fails is never skipped.
 - UI tests find controls by accessibility role and label.
 - A test file names its feature file at the top; add that when you change it.
@@ -103,6 +104,7 @@ New ideas and findings become issues first; they enter "Next" only if the mainta
 
 - **Commits:** Conventional Commits, one coherent change each, with a body that says why. Each builds and passes its tests, except the leading `test:` commit below. Keep unrelated changes, local settings and generated files out of the branch, and don't leave finished work uncommitted.
 - **Behavior changes,** bug fixes included, get the `behavior` label before `just local-check` runs, and start with a `test:` commit whose tests compile and fail at run time. Stub with a wrong value or a thrown error; a crash doesn't count. For behavior of scripts, make `just test-scripts` fail first, quote that in the pull request and leave the label off. Renames, formatting, wording, dependency updates and CI tooling are exempt; say so in the pull request.
+- **Before the first push of a behavior change,** run `git fetch origin && just red-first`. If it fails, or the `test:` commit isn't on a recent `origin/main`, redo the branch now, while it is only on this Mac. Once pushed, its first commit can't be corrected without a force-push, and a second pull request has to replace the first. Open the pull request only after that check passed.
 - **Title:** a Conventional Commit that names one behavior in one sentence. If it needs "and", make it two pull requests.
 - **What needs approval:** once the maintainer has approved a piece of work, you may push its branch, and open and update its pull request. Merge only if the maintainer allowed that, for this work or the whole session, and all checks and reviews pass. Ask each time before closing a pull request, releasing, deleting data, force-pushing, changing GitHub settings, or touching someone else's branch or pull request. Subagents leave pushing to whoever started them.
 - **Merging:** nobody pushes to `main`. When everything else is done, run `git fetch origin && git merge origin/main`, push, run `just local-check`, and squash-merge at once, because `main` rejects a branch that is behind. If `main` moved meanwhile, do it once more; if it moves again, tell the maintainer instead of looping. Never post the `Local check` status any other way. Clean up only after GitHub reports the merge.

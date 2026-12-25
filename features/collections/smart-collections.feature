@@ -88,6 +88,39 @@ Feature: Smart collections
       Then every item is in exactly one of them
       And photos whose file is missing are in them like all others
 
+    @domain @services
+    Scenario Outline: Text in the path
+      Given my root folder "Photos" with the photos "Winter/a.jpg", "Winterberg/b.jpg" and "Trips/winter/c.jpg"
+      When I open a smart collection for photos whose path contains the path text <text>
+      Then I see the photos <photos>
+      And one with "not" around the same rule has all others
+
+      Examples:
+        | text     | photos              |
+        | Winter   | a.jpg, b.jpg, c.jpg |
+        | /Winter/ | a.jpg, c.jpg        |
+        | /WINTER/ | a.jpg, c.jpg        |
+        | r/c      | c.jpg               |
+        | Photos   | none                |
+
+    @domain @services
+    Scenario: Accents and special characters in the path
+      Given a folder "Café" and a photo "50%_a.jpg"
+      When I look for path texts
+      Then "CAFÉ" finds the folder, however its accent is stored, and "Cafe" doesn't
+      And "%" and "_" find only names that have these characters
+
+    @domain @persistence
+    Scenario: A path text that says nothing is refused
+      When I look for a path text that is empty or only has slashes
+      Then it is refused, because it would find every photo
+
+    @domain
+    Scenario: Invisible characters that come along when pasting
+      When I look for a pasted path text with a line break or a zero-width space
+      Then it is refused, because I couldn't see why it finds nothing
+      But one with an emoji that is made of several is allowed, because filenames have those
+
     @services
     Scenario: A smart collection that leaves out another one
       Given "Italy" has photos with the keyword Italy that aren't in "Already printed"
