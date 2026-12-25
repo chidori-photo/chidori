@@ -47,11 +47,11 @@ import ChidoriServices
         }
         return false
     }
-    guard case .loaded(let data) = model.thumbnailStates[photo.id] else {
+    guard case .loaded(let thumbnail) = model.thumbnailStates[photo.id] else {
         Issue.record("expected loaded thumbnail")
         return
     }
-    #expect(data == generator.thumbnailJPEGTestData)
+    #expect(thumbnail.photo.pixels == FakeThumbnailDecoder.pixels(of: generator.thumbnailJPEGTestData))
     #expect(generator.requestedPaths == ["/Volumes/Test/Library/Photos/a.jpg"])
 
     model.requestThumbnail(for: photo, priority: .visible)
@@ -165,10 +165,11 @@ import ChidoriServices
     let folder = try #require(
         try environment.catalogStore.folders().first { $0.path.displayPath == "Library/Photos" }
     )
-    // Each test JPEG is 9 bytes; a 18-byte limit keeps only the two newest.
+    // Each test JPEG has 7 bytes, and `FakeThumbnailDecoder` makes 28 bytes of them. So this
+    // limit keeps only the two newest.
     let model = AppModel(
         openEnvironment: { environment },
-        thumbnailMemoryByteLimit: 18,
+        thumbnailMemoryByteLimit: 56,
         thumbnailMemoryCountLimit: 10
     )
     await model.start()
@@ -536,9 +537,10 @@ private func catalogedPhoto(
         snapshot: try MediaIDSnapshot(folderID: 1, itemIDs: [before.id]),
         loadedItems: LoadedMediaItems()
     ))
+    let thumbnail = try loadedThumbnail(.square)
     func keepsThumbnail(_ after: MediaItem) -> Bool {
         model.showReadItems([before])
-        model.thumbnailStates[before.id] = .loaded(Data([1]))
+        model.thumbnailStates[before.id] = thumbnail
         model.showReadItems([after])
         return model.thumbnailStates[before.id] != nil
     }

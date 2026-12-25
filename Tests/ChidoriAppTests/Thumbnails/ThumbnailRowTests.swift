@@ -382,7 +382,7 @@ extension WindowTests {
         let app = await HostedApp(PreviewFixtures.makeModel(), size: HostedApp.size(width: 1_440, height: 848))
         defer { app.close() }
         try await app.showPhotos(10_000)
-        let picture = ThumbnailState.loaded(try thumbnailData(.landscape))
+        let picture = try loadedThumbnail(.landscape)
         app.model.thumbnailStates = Dictionary(uniqueKeysWithValues: (10_001...20_000).map { (Int64($0), picture) })
         try await app.scrollGridAndWait(to: 200_000)
         // Selecting it here scrolls the grid to it.
@@ -397,29 +397,20 @@ extension WindowTests {
             return cell.view.subviews.compactMap { $0 as? NSImageView }.first?.image
         }
         let width = try app.frame(0).width
-        // When memory is short, macOS empties the grid's `NSCache` at any moment, and then the
-        // photos are rightly decoded anew. If resizing did that, it would do it in every round.
-        var keepsPicture = false
-        for _ in 1...3 where !keepsPicture {
-            let shown = try #require(try image())
-            keepsPicture = true
-            var widths: Set<CGFloat> = []
-            // Narrower step by step, as when dragging the window's edge, and back.
-            for windowWidth in Array(stride(from: 1_430.0, through: 1_200, by: -23)) + [1_440] {
-                await app.resize(to: HostedApp.size(width: windowWidth, height: 848))
-                let now = try app.photosInView()
-                #expect(now.range.contains(first), "photo \(first) is in \(now.range) at \(windowWidth)")
-                if try image() !== shown {
-                    keepsPicture = false
-                }
-                #expect(app.model.selectedItemID == selected)
-                widths.insert(try app.frame(0).width)
-            }
-            #expect(widths.count > 3, "the size follows the width")
-            #expect(try app.frame(0).width == width)
-            #expect(try app.photosInView().range == before.range, "ends where it began")
+        let shown = try #require(try image())
+        var widths: Set<CGFloat> = []
+        // Narrower step by step, as when dragging the window's edge, and back.
+        for windowWidth in Array(stride(from: 1_430.0, through: 1_200, by: -23)) + [1_440] {
+            await app.resize(to: HostedApp.size(width: windowWidth, height: 848))
+            let now = try app.photosInView()
+            #expect(now.range.contains(first), "photo \(first) is in \(now.range) at \(windowWidth)")
+            #expect(try image() === shown, "resizing decodes the photos anew at \(windowWidth)")
+            #expect(app.model.selectedItemID == selected)
+            widths.insert(try app.frame(0).width)
         }
-        #expect(keepsPicture, "resizing decodes the photos anew")
+        #expect(widths.count > 3, "the size follows the width")
+        #expect(try app.frame(0).width == width)
+        #expect(try app.photosInView().range == before.range, "ends where it began")
     }
 
     @Test func theSizeSliderKeepsThePlace() async throws {
