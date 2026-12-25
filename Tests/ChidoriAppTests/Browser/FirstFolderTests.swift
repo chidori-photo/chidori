@@ -226,6 +226,8 @@ struct FirstFolderTests {
             // What the button Try Again does.
             await model.loadFailedFolderAgain()
         } else {
+            // The window has no button for this and says to reopen chidori. This stands for
+            // the next load that works, whatever asks for it.
             await model.refreshLibrary()
         }
         expectPlace(photo, in: browser)

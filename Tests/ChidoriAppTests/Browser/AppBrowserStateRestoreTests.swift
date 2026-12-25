@@ -757,17 +757,22 @@ private func copyStateEnvironment(
     #expect(model.selectedItemID == b.id)
 }
 
-/// Opens chidori in Photos, where b.jpg was selected. The first read of its photos fails.
+/// Opens chidori in a folder where a photo was selected. The first read of its photos fails.
+/// - Parameter folder: Nil for Photos, where b.jpg was selected.
 @MainActor
 private func launchWithUnreadableFolder(
-    _ library: BrowserStateLibrary, _ error: CatalogError
+    _ library: BrowserStateLibrary, _ error: CatalogError, in folder: Folder? = nil
 ) async throws -> (model: AppModel, environment: AppEnvironment, store: BrowserStateStore, saved: PersistedBrowserState) {
-    let b = try #require(library.itemsByName["b.jpg"])
+    let folder = folder ?? library.photos
+    let photo = try #require(folder.id == library.photos.id
+        ? library.itemsByName["b.jpg"]
+        : try library.environment.catalogStore.mediaItems(inFolder: folder.id).first)
     let saved = savedState(
         library: library,
-        folderID: library.photos.id,
-        selectedItemID: b.id,
-        selectedItemCanonicalKey: b.path.canonicalKey
+        folderID: folder.id,
+        folderCanonicalKey: folder.path.canonicalKey,
+        selectedItemID: photo.id,
+        selectedItemCanonicalKey: photo.path.canonicalKey
     )
     let store = BrowserStateStore.ephemeral(initial: saved)
     let failFirst = FailFirstMediaItemsStore(base: library.environment.catalogStore)
@@ -799,6 +804,40 @@ private func launchWithUnreadableFolder(
     #expect(model.folderContents?.folder.id == library.photos.id)
     #expect(model.selectedItemID == saved.selectedItemID)
     #expect(store.load()?.folderID == library.photos.id)
+}
+
+/// Try Again isn't the only way back. Expanding a folder in the tree reads the folder list
+/// again, for example.
+@MainActor
+@Test func savedFolderThatALaterLoadCanReadIsThereWithoutTheMessage() async throws {
+    let library = try await makeBrowserStateLibrary()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let (model, environment, _, saved) = try await launchWithUnreadableFolder(library, .storageFailure)
+    #expect(model.browserError == .loadFailed)
+
+    await model.loadLibrary(using: environment, refreshing: .folderList)
+    #expect(model.folderContents?.folder.id == library.photos.id)
+    #expect(model.selectedItemID == saved.selectedItemID)
+    #expect(model.browserError == nil)
+}
+
+/// The folder I click is gone, so chidori opens the root folder, which is also the saved one.
+@MainActor
+@Test func messageAboutAnotherFolderStaysWhenTheSavedFolderIsThere() async throws {
+    let library = try await makeBrowserStateLibrary()
+    defer { try? FileManager.default.removeItem(at: library.directory) }
+    let (model, _, _, saved) = try await launchWithUnreadableFolder(
+        library, .storageFailure, in: library.root)
+    #expect(model.browserError == .loadFailed)
+    // The folder list is only read again if something about the library changed.
+    let writer = try #require(library.environment.catalogStore as? any CatalogWriter)
+    _ = try writer.markFolderMissing(folderID: library.photos.id)
+
+    let goneID: Int64 = 999
+    await model.selectFolder(goneID)
+    #expect(model.folderContents?.folder.id == library.root.id)
+    #expect(model.selectedItemID == saved.selectedItemID)
+    #expect(model.browserError == .folderNotFound)
 }
 
 @MainActor
