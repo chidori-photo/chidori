@@ -44,6 +44,9 @@ extension AppModel {
         }
         isUpdatingLabel = true
         defer { isUpdatingLabel = false }
+        // As before a change to photos (`changePhotos`), which this isn't.
+        undoReport = nil
+        keywordNotice = nil
         let service = environment.setFolderColorLabel
         // Returns the error instead of throwing it, because the folders saved before
         // count too.
@@ -261,10 +264,12 @@ extension AppModel {
         return folder
     }
 
-    /// Records a failure and advances the announcement token so repeating the
-    /// same failure is announced again.
+    /// Records a failure, instead of what an earlier change did, and advances the
+    /// announcement token so repeating the same failure is announced again.
     private func setLabelError(_ error: LabelActionError) {
         labelError = error
+        undoReport = nil
+        keywordNotice = nil
         labelErrorSequence += 1
     }
 }

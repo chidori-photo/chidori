@@ -266,6 +266,34 @@ func aLabelThatChangedNothingSaysSoAndLeavesNothingToUndo(count: Int) async thro
     #expect(model.undoMenu == UndoMenu(undo: "Set Red Label", redo: "Set Blue Label"))
 }
 
+/// Neither goes through the changes that can be undone, which take the message away themselves.
+@MainActor
+@Test(arguments: ["a folder's label", "a folder that is gone", "photos that moved"])
+func aLaterLabelOrItsErrorEndsTheMessagesBeforeIt(later: String) async throws {
+    let browser = try await ShuffledBrowser.opened()
+    defer { browser.remove() }
+    let model = browser.model
+    model.selectItem(browser.shown[0])
+    await model.setSelectedItemLabel(.red)
+    await model.setSelectedItemLabel(.red)
+    try #require(model.undoReport != nil)
+    model.keywordNotice = "Added “Rome” to 1 photo or video."
+    switch later {
+    case "a folder's label": await model.setFolderLabel(.red, for: [browser.other.id])
+    case "a folder that is gone": await model.setFolderLabel(.red, for: [999_999])
+    // I was asked about another photo than the one that is selected by now.
+    default: await model.confirmLabel(.init(label: .blue, selection: MediaSelection(browser.shown[1])))
+    }
+    let error: AppModel.LabelActionError? = switch later {
+    case "a folder's label": nil
+    case "a folder that is gone": .folderNotFound
+    default: .itemsMoved
+    }
+    #expect(model.labelError == error)
+    #expect(model.undoReport == nil)
+    #expect(model.keywordNotice == nil)
+}
+
 /// A new change takes the message away, whether it works or not.
 @MainActor
 @Test(arguments: [false, true])

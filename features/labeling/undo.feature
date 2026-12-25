@@ -84,6 +84,12 @@ Feature: Undoing and redoing labels and keywords
     When I press ⌘Z again
     Then the blue label is undone
 
+  @ui
+  Scenario: The next message about labels replaces the one before
+    Given a message says that nothing changed
+    When I label a folder, or a label can't be set
+    Then that message is gone
+
   @services
   Scenario: Only some of the selected photos changed
     Given two selected photos, one of which is green and has Rome
