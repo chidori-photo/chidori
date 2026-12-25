@@ -31,7 +31,7 @@ public struct PathText: Hashable, Sendable {
         // another `Character`, but still separates two names.
         var scalars = String.UnicodeScalarView()
         for scalar in typed.unicodeScalars where scalar != "/" || scalars.last != "/" {
-            guard !Self.isLineBreakOrControl(scalar) else { return nil }
+            guard !KeywordName.isRemoved(scalar), !Self.isLineBreakOrControl(scalar) else { return nil }
             scalars.append(scalar)
         }
         guard !KeywordName.cleaned(String(scalars.filter { $0 != "/" })).isEmpty else { return nil }

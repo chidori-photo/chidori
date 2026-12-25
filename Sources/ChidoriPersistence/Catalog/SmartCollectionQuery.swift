@@ -170,7 +170,7 @@ struct SmartCollectionQuery {
             switch rule {
             case .keyword(let id, includesNested: true): nested.append(id)
             case .keyword(let id, includesNested: false): single.append(id)
-            case .pathContains: others.append(rule)
+            case .pathContains(let text): texts.append(text)
             default: others.append(rule)
             }
         }
