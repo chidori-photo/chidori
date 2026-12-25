@@ -19,6 +19,12 @@ struct BrowserScrollAnchor: Codable, Equatable, Sendable {
         self.offsetY = offsetY
     }
 
+    /// The same photo, so much farther down.
+    func moved(by distance: Double) -> BrowserScrollAnchor {
+        BrowserScrollAnchor(
+            itemID: itemID, itemCanonicalKey: itemCanonicalKey, offsetX: offsetX, offsetY: offsetY + distance)
+    }
+
     var isValid: Bool {
         itemID > 0
             && offsetX.isFinite

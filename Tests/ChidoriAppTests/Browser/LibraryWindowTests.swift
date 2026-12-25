@@ -75,10 +75,11 @@ extension WindowTests {
             try await app.scrollGrid(toEnd: false)
             #expect(try app.showsWholeCell(ofItem: 0), "the start in \(size)")
 
-            // Also while a message takes some of the space.
+            // Also once a message lies over them. I can scroll up as far as it covers.
             app.model.sortError = .notChanged(.sorting)
             await app.settle()
-            #expect(try app.gridFrame().maxY < app.window.contentLayoutRect.maxY)
+            #expect(try app.uncoveredGridFrame().maxY < app.window.contentLayoutRect.maxY)
+            try await app.scrollGrid(toEnd: false)
             #expect(try app.showsWholeCell(ofItem: 0), "below a message in \(size)")
             app.model.sortError = nil
             await app.settle()
@@ -324,7 +325,7 @@ extension WindowTests {
         #expect(details.count == 1, "the details stay in place: \(details)")
     }
 
-    @Test func messagesStandBetweenTheToolbarAndThePhotos() async throws {
+    @Test func messagesStandBetweenTheToolbarAndTheFirstPhoto() async throws {
         let model = PreviewFixtures.makeFailedFoldersModel()
         model.catalogBackupStatus = PreviewFixtures.overdueCatalogBackupStatus
         model.finishedIndexing = nil
@@ -334,14 +335,14 @@ extension WindowTests {
         let app = await HostedApp(model, size: NSSize(width: 960, height: 800))
         defer { app.close() }
         let buttons = try app.buttons()
-        let grid = try app.gridFrame()
+        let first = try app.cellFrame(ofItem: 0)
         let column = try app.photoColumn()
         #expect(column.end < app.window.frame.width)
         let toolbar = app.window.contentLayoutRect.maxY
         for name in ["Retry Failed Folders", "Dismiss Indexing Message", "Back Up Now", "Dismiss Folder Message"] {
             let button = app.window.convertFromScreen(try #require(buttons[name], "\(name)"))
             #expect(button.maxY <= toolbar, "\(name)")
-            #expect(button.minY >= grid.maxY, "\(name)")
+            #expect(button.minY >= first.maxY, "\(name)")
             // Beside the right panel, not over it.
             #expect(button.maxX <= column.end, "\(name): \(button) in \(column)")
         }
@@ -354,7 +355,7 @@ extension WindowTests {
         let app = await HostedApp(model, size: NSSize(width: 1_000, height: 700))
         defer { app.close() }
         let grid = try app.gridFrame()
-        #expect(grid.maxY < app.window.contentLayoutRect.maxY)
+        #expect(try app.barsEnd() < app.window.contentLayoutRect.maxY)
         try await app.select("sunset.jpg")
         #expect(model.mediaActionError == .fileNotFound)
         #expect(try app.gridFrame() == grid)

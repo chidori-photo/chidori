@@ -120,6 +120,13 @@ final class LibraryPanelsView: NSView {
         }
     }
 
+    /// The filter row or a message is gone, and one of its buttons had the keyboard.
+    func barWithKeyboardDidHide() {
+        if let photos {
+            window?.makeFirstResponder(photos)
+        }
+    }
+
     /// Gives the keyboard to the grid or the large photo if a panel has it that goes
     /// away. Otherwise no view would have it, and no key would do anything.
     private func handOverKeyboard(from panel: NSView) {

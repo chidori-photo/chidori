@@ -63,6 +63,8 @@ enum PlaceAfterChange {
     enum Place: Equatable {
         /// It stays scrolled as far as it is. That is the start of a new view.
         case stay
+        /// It goes to its start, where nothing covers the first photo.
+        case start
         /// The photo with this index is as far from the start of the view as one was before.
         case keep(Int, distance: Double)
         /// The photo with this index is where the noted place of the view has it.
@@ -89,7 +91,7 @@ enum PlaceAfterChange {
         var photos: [Photo] = []
         /// The middle of the view, as a distance.
         var middle = 0.0
-        /// Whether nothing comes before what is in view.
+        /// Whether the user is at the start, also if a bar has come over the first photos.
         var isAtStart = false
         /// The index of the photo that was at the top when the user scrolled the grid last.
         var notedIndex: Int?
@@ -137,7 +139,9 @@ enum PlaceAfterChange {
                 : kept(before.candidates, in: now, searchingAll: false) ?? .stay
         }
         if showsNewPhotosAtStart(before, now) {
-            return .stay
+            // Nothing moves for photos that come later, and a new view is at its start anyway.
+            let isOtherFirst = before.order.first != now.order.first
+            return isOtherFirst && (cause == .refresh || cause == .subfolders) ? .start : .stay
         }
         let candidates = before.candidates
         let isSwitch = cause == .subfolders
@@ -186,7 +190,7 @@ enum PlaceAfterChange {
 
     // MARK: - The exception at the start (#533 removes it)
 
-    /// At its very start, a view stays there and shows new photos that come first. Otherwise
+    /// If the user is at the very start, a view shows new photos that come first. Otherwise
     /// nobody would notice them. Only the active photo keeps its place, if it was in view and
     /// still is the active one.
     private static func showsNewPhotosAtStart(_ before: Before, _ now: Now) -> Bool {

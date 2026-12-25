@@ -13,6 +13,12 @@ enum Motion {
     static let zoom: TimeInterval = 0.18
     /// What appears by itself, such as the progress of a folder that takes a while to open.
     static let appearance: TimeInterval = 0.15
+    /// What comes out from under a toolbar, such as a message, and what goes back there.
+    static let arrival: TimeInterval = 0.18
+    static let departure: TimeInterval = 0.12
+    /// How many times longer than that they take. A test that isn't about them sets 0, and
+    /// one that looks at them on their way a large number.
+    static var timeScale = (arrival: 1.0, departure: 1.0)
 
     /// Fast at first and slower toward the end. Both points of the curve are at most 1 high,
     /// so nothing goes too far and bounces back.
@@ -28,6 +34,13 @@ enum Motion {
     /// shows it at once.
     static var fadeIn: Animation? {
         isReduced() ? nil : .timingCurve(easing, duration: appearance)
+    }
+
+    /// The animation of what comes or goes over the photos. With Reduce Motion, it is for a
+    /// fade.
+    static func overPhotos(isLeaving: Bool) -> Animation? {
+        let duration = isLeaving ? departure * timeScale.departure : arrival * timeScale.arrival
+        return duration == 0 ? nil : .timingCurve(easing, duration: duration)
     }
 
     /// Whether the user turned on Reduce Motion. A function, so that a test can turn it on
