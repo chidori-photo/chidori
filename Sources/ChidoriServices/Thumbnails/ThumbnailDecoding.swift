@@ -27,14 +27,16 @@ public final class CurrentThumbnailPriority: Sendable {
 /// would wait for others that are still read from the NAS.
 public actor ThumbnailDecoding {
     private struct Waiting {
+        let id: Int
         let priority: CurrentThumbnailPriority
-        let turn: CheckedContinuation<Void, Never>
+        let turn: CheckedContinuation<Void, any Error>
     }
 
     private let decoder: any ThumbnailDecoder
     private let maxDecodes: Int
     private var running = 0
     private var waiting: [Waiting] = []
+    private var lastWaitingID = 0
 
     /// Only tests need this, to know that a thumbnail waits.
     var waitingCount: Int { waiting.count }
@@ -86,12 +88,43 @@ public actor ThumbnailDecoding {
             running += 1
         } else {
             // The one that ends hands its place over, so `running` stays the same.
-            await withCheckedContinuation { waiting.append(Waiting(priority: priority, turn: $0)) }
+            try await waitForTurn(priority)
         }
         defer { endTurn() }
-        // A canceled one keeps its place in the queue, because its turn ends right here.
+        // It can also be canceled right after its turn came.
         try Task.checkCancellation()
         return try await Self.run(decoder, jpeg)
+    }
+
+    /// Returns when this one may decode. If it is canceled first, it leaves the queue and throws,
+    /// so that it doesn't keep its file in memory.
+    ///
+    /// Whoever takes an entry out of `waiting` resumes it, in one step without an `await`. So
+    /// each is resumed exactly once, and one that left never had a turn to hand over.
+    private func waitForTurn(_ priority: CurrentThumbnailPriority) async throws {
+        lastWaitingID += 1
+        let id = lastWaitingID
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (turn: CheckedContinuation<Void, any Error>) in
+                // Then `leaveQueue` may have come already and found nothing.
+                guard !Task.isCancelled else {
+                    turn.resume(throwing: CancellationError())
+                    return
+                }
+                waiting.append(Waiting(id: id, priority: priority, turn: turn))
+            }
+        } onCancel: {
+            // Runs on any thread, so it needs a task to get into the actor.
+            Task { await self.leaveQueue(id) }
+        }
+    }
+
+    private func leaveQueue(_ id: Int) {
+        // Not there anymore if its turn came first.
+        guard let index = waiting.firstIndex(where: { $0.id == id }) else {
+            return
+        }
+        waiting.remove(at: index).turn.resume(throwing: CancellationError())
     }
 
     private func endTurn() {
