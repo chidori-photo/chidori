@@ -38,8 +38,8 @@ struct PendingOrder {
     var turnsOnSubfolders: Bool
     /// Whether this opens a folder. Until then, the window shows another one or none.
     let opensFolder: Bool
-    /// Whether photos may have changed in the catalog since the request began, so
-    /// that the details it reads are too old.
+    /// Whether photos may have changed in the catalog since the request began, or since it
+    /// last read the folder, so that what it reads is too old (`loadLibrary`).
     var isOutdated = false
 
     var population: Population { choice.population(of: folderID) }
@@ -215,15 +215,19 @@ extension AppModel {
         runningPageReads += 1
         defer { runningPageReads -= 1 }
         let page = environment.getFolderContentsPage
+        // The folder as library loads found it last.
+        func knownState() -> IndexState? {
+            folderList.known([pending.folderID]).first?.indexState
+        }
         var contents: FolderContents
-        var versionAtStart: Int
-        // `repeat ... while` runs the body before checking the condition.
-        // A rescan may find something while this read is running, and if the
-        // folder was already open, a new color label may change what it shows.
-        // Read again then, because the rescan afterwards finds nothing new
-        // and wouldn't replace the older contents.
+        var stateAtStart: IndexState?
+        // `repeat ... while` runs the body before checking the condition. Only two things
+        // start the read over, because nothing would replace the older photos afterwards:
+        // a load that was asked for new photos, and the start or end of indexing the folder.
+        // While indexing runs, its polls do neither, so this ends however many photos are
+        // added. The next poll brings those: it reads a folder that is being indexed again.
         repeat {
-            versionAtStart = folderContentsVersion
+            stateAtStart = knownState()
             pendingOrder?.isOutdated = false
             contents = try await Task.detached(priority: .userInitiated) {
                 try page.execute(folderID: pending.folderID, sortOrder: order)
@@ -231,8 +235,11 @@ extension AppModel {
             guard pendingOrder?.request == pending.request else {
                 return false
             }
-        } while pendingOrder?.isOutdated == true
-            || folderContentsVersion != versionAtStart && folderContents?.folder.id == pending.folderID
+        } while pendingOrder?.isOutdated == true || knownState() != stateAtStart
+        // Every load that was asked for photos began before this read did.
+        if pendingRefresh.remove(.contents) != nil {
+            clearUnavailableThumbnailStates()
+        }
         sayDone(endPendingOrder(), pending, contents.folder)
         let isAnotherChoice = pending.choice != orderChoice
         if isAnotherChoice {
@@ -470,6 +477,17 @@ extension AppModel {
     func showFolderInSession(_ loaded: Folder, refreshing refresh: BrowserRefresh) async {
         let folder = withLabelSetDuringLoad(loaded)
         let isShown = folderContents?.folder.id == folder.id
+        var refresh = refresh
+        if let environment, let contents = folderContents, isShown, orderChoice.plainOrder != nil {
+            // The folder opened while the load was running, and needs no session. Its photos
+            // were read after the load began (`showPlainFolder`), unless indexing has started
+            // or ended since.
+            guard contents.folder.indexState == folder.indexState else {
+                await loadLibrary(using: environment, refreshing: .contents)
+                return
+            }
+            refresh.remove(.contents)
+        }
         // If the folder is shown without a session, its order couldn't start again. Polling
         // doesn't try that once more, because it would fail several times per second.
         guard let contents = folderContents, isShown,
@@ -519,7 +537,6 @@ extension AppModel {
     /// Finds what a rescan or anything else changed in the open view.
     @discardableResult
     func refreshOrderAfterChanges() -> Task<Void, Never>? {
-        pendingOrder?.isOutdated = true
         // During a job, the end of it compares everything. If balancing at the end
         // failed, this is the next chance for it.
         let needsBalancing = shownOrder?.session.needsBalancing == true

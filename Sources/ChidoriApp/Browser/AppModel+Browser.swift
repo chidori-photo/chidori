@@ -143,6 +143,11 @@ extension AppModel {
     ) async -> LibraryWorkspaceLoader.SavedFolderMatch {
         loadGeneration += 1
         let generation = loadGeneration
+        if refresh.contains(.contents) {
+            // What changed is in the catalog by now. A request that is reading the folder may
+            // have missed it. One that starts later finds it, however long this load takes.
+            pendingOrder?.isOutdated = true
+        }
         // A load that this one replaces may not have shown its part yet.
         pendingRefresh.formUnion(refresh)
         let refresh = pendingRefresh
@@ -163,7 +168,7 @@ extension AppModel {
         let previousContents = folderContents
         // While a folder opens whose order takes a while, what is shown is another folder.
         let choice = folderContents?.folder.id == selectedFolderID ? orderChoice : requestedChoice
-        // Its own request reads its photos, and again if they change (`showFolderInSession`).
+        // Its own request reads its photos, and again if they change (`showPlainFolder`).
         let plainOrder = pendingOrder?.opensFolder == true ? nil : choice.plainOrder
         let sortRevisionAtStart = sortRevision
         do {
@@ -189,9 +194,9 @@ extension AppModel {
                 // list may lack a label the user just set. Load again instead of
                 // dropping the result: a later rescan finds nothing new, so it
                 // wouldn't bring back what this refresh had to show.
+                // `pendingRefresh` still has what is left to refresh.
                 return await loadLibrary(
                     using: environment,
-                    refreshing: refresh,
                     clearBrowserError: clearBrowserError,
                     restoring: savedState,
                     isProgressPoll: isProgressPoll,
@@ -313,7 +318,7 @@ extension AppModel {
         showFolderContents(withLabelsSetDuringLoad(loaded))
         if refresh.contains(.contents) {
             clearUnavailableThumbnailStates()
-            // An order on its way may have read the catalog before.
+            // The sessions may have read the catalog before.
             refreshOrderAfterChanges()
         }
     }

@@ -104,15 +104,7 @@ public final class AppModel {
     /// dismisses it or expands another one.
     var folderListingError: FolderListingError?
     /// The folder whose photos are there. While another one opens, still the one from before.
-    var folderContents: OpenFolderContents? {
-        didSet {
-            folderContentsVersion += 1
-        }
-    }
-    /// Counts every change to `folderContents` and its items, including a new color
-    /// label or another loaded page, so a slow read can tell that it is out of date.
-    /// `folderSnapshotRevision` counts only changes that reload the grid.
-    @ObservationIgnored var folderContentsVersion = 0
+    var folderContents: OpenFolderContents?
     var browserError: BrowserError?
     /// The folder that `browserError` is about when it is `.loadFailed`. Another one
     /// may be shown, or none. Nil if chidori didn't know yet which one to open.
