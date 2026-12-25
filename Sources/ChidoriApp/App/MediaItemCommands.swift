@@ -1,7 +1,8 @@
 import SwiftUI
 import ChidoriServices
 
-/// Menu bar commands and keyboard shortcuts for the selected media item.
+/// The menus Photo and Keywords: what can be done with the selected photos, and with the
+/// keywords and their list.
 public struct MediaItemCommands: Commands {
     let model: AppModel
 
@@ -16,8 +17,10 @@ public struct MediaItemCommands: Commands {
     }
 
     public var body: some Commands {
-        CommandMenu("Item") {
+        CommandMenu("Photo") {
             PhotoMenuItems(model: model)
+        }
+        CommandMenu("Keywords") {
             KeywordMenuItems(model: model)
         }
     }
@@ -28,6 +31,16 @@ struct PhotoMenuItems: View {
     let model: AppModel
 
     var body: some View {
+        Menu("Color Label") {
+            let current = model.selectedItem?.colorLabel
+            ColorLabelMenuItems(isChecked: { $0 == current }) { label in
+                // Starts now, so that no key can change the photo before.
+                Task.immediate { await model.chooseSelectedItemLabel(label) }
+            }
+        }
+        // Also while the details of the photo are on their way.
+        .disabled(!model.canLabelSelectedItem)
+        Divider()
         Button("Reveal in Finder") {
             Task { await model.performMediaItemAction(.revealInFinder) }
         }
@@ -39,16 +52,5 @@ struct PhotoMenuItems: View {
         }
         .keyboardShortcut(MediaItemCommands.shortcuts[.openVideoExternally])
         .disabled(!model.canPerformMediaItemAction(.openVideoExternally))
-
-        Divider()
-        Menu("Color Label") {
-            let current = model.selectedItem?.colorLabel
-            ColorLabelMenuItems(isChecked: { $0 == current }) { label in
-                // Starts now, so that no key can change the photo before.
-                Task.immediate { await model.chooseSelectedItemLabel(label) }
-            }
-        }
-        // Also while the details of the photo are on their way.
-        .disabled(!model.canLabelSelectedItem)
     }
 }

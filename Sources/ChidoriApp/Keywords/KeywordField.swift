@@ -372,42 +372,53 @@ struct KeywordMenuItems: View {
         }
         .keyboardShortcut("k", modifiers: .command)
         .disabled(!model.hasLibrary)
-        KeywordListMenuItems(model: model)
         ChosenKeywordMenuItems(model: model)
+        Divider()
+        KeywordListMenuItems(model: model)
         RecentKeywordMenuItems(model: model)
     }
 }
 
-/// Lightroom Classic's key for editing keywords goes to the Keyword List, and renames the
-/// keyword that the arrow keys chose there. One item, because an item shows its key.
+/// What can be done with the Keyword List, and with the keyword that is highlighted there.
 private struct KeywordListMenuItems: View {
     let model: AppModel
 
     var body: some View {
-        let row = model.keywordList.highlightedRow
-        Button(row.map { "Rename “\($0.name)”…" } ?? "Go to Keyword List") {
-            SelectionMenuItems.unlessElsewhere(than: model.panels?.window) {
-                // Not the one that the item names. An arrow key pressed right before can have
-                // gone on from it.
-                if let row = model.keywordList.highlightedRow {
-                    model.startRenamingKeyword(row.keywordID)
-                } else {
-                    model.goToKeywordList()
-                }
-            }
+        Button("Go to Keyword List") {
+            SelectionMenuItems.unlessElsewhere(than: model.panels?.window) { model.goToKeywordList() }
         }
         .keyboardShortcut("k", modifiers: [.shift, .command])
         .disabled(!model.hasLibrary)
-        if let row {
-            // Not there otherwise. A menu takes the key of a disabled item too, and ⌘⌫ deletes
-            // text in other fields.
-            Button("Delete “\(row.name)”…") {
-                SelectionMenuItems.unlessElsewhere(than: model.panels?.window) {
-                    // As above, not the one that the item names.
-                    model.keywordList.highlighted.map(model.askToDeleteKeyword)
-                }
+        let row = model.keywordList.highlightedRow
+        Button(row.map { "Rename “\($0.name)”…" } ?? "Rename Keyword…") {
+            // Not the one that the item names. An arrow key pressed right before can have
+            // gone on from it.
+            if let row = model.keywordList.highlightedRow {
+                model.startRenamingKeyword(row.keywordID)
             }
-            .keyboardShortcut(.delete, modifiers: .command)
+        }
+        .disabled(row == nil)
+        Button(row.map { "Delete “\($0.name)”…" } ?? "Delete Keyword…") {
+            deleteHighlighted()
+        }
+        // While it is gray, ⌘⌫ belongs to the text fields.
+        .keyboardShortcut(row == nil ? nil : KeyboardShortcut(.delete, modifiers: .command))
+        .disabled(row == nil)
+    }
+
+    /// SwiftUI brings an item of the menu bar up to date only when macOS asks for it, such as
+    /// when the menu opens. Until then, it can have its key although nothing is highlighted
+    /// anymore. So the key goes on to the text then, and also from another window. The other way
+    /// around, `KeywordTextField` knows ⌘⌫ itself.
+    private func deleteHighlighted() {
+        let id = model.keywordList.highlighted
+        // Without ⌘, it is the Return key that chose the item in the open menu.
+        if let event = NSApp.currentEvent, event.type == .keyDown, event.modifierFlags.contains(.command),
+           id == nil || event.window !== model.panels?.window {
+            SelectionMenuItems.handOn(event)
+        } else if let id {
+            // As above, not the one that the item names.
+            model.askToDeleteKeyword(id)
         }
     }
 }
