@@ -6,8 +6,9 @@
 # Usage: scripts/slot.sh [--all] SECONDS COMMAND [ARGUMENT...]
 #
 # It waits up to 15 minutes for a slot, or with --all for all three, so that
-# nothing disturbs a benchmark. After SECONDS it stops the command, with every
-# process it started: ending `swift test` alone leaves its tests running.
+# nothing disturbs a benchmark. Meanwhile no other command gets a slot, or they
+# would keep taking the ones it needs. After SECONDS it stops the command, with
+# every process it started: ending `swift test` alone leaves its tests running.
 # The Justfile calls this. In a terminal nothing waits, because that is the
 # maintainer; neither does a command that already runs in a slot, or hosted CI.
 set -uo pipefail
@@ -27,9 +28,15 @@ if [[ -n "${CHIDORI_SLOT:-}" || -n "${GITHUB_ACTIONS:-}" || -t 2 ]]; then exec "
 # open file, which this process and its children share, so it ends with them.
 slots=${CHIDORI_SLOT_DIR:-/tmp/chidori-slots-$UID}
 mkdir -p "$slots"
-exec 11>"$slots/1" 12>"$slots/2" 13>"$slots/3"
+exec 11>"$slots/1" 12>"$slots/2" 13>"$slots/3" 14>"$slots/queue"
 lock() {
   if [[ -x /usr/bin/lockf ]]; then /usr/bin/lockf -s -t 0 "$1"; else flock -n "$1"; fi
+}
+# A command that needs all slots keeps the queue locked while it waits, and may
+# lock it again. The others only look whether it is free: the file they open
+# here is closed again at once, and their lock ends with it.
+may_take_slots() {
+  if [[ $all == yes ]]; then lock 14; else lock 14 14>"$slots/queue"; fi
 }
 
 need=1
@@ -38,15 +45,17 @@ held=" "
 have=0
 waited=0
 while true; do
-  for slot in 11 12 13; do
-    if ((have < need)) && [[ "$held" != *" $slot "* ]] && lock "$slot"; then
-      held="$held$slot "
-      have=$((have + 1))
-    elif ((need == 3 && have < need)) && [[ "$held" != *" $slot "* ]]; then
-      # In order, so that two commands that need all never hold one each.
-      break
-    fi
-  done
+  if may_take_slots; then
+    for slot in 11 12 13; do
+      if ((have < need)) && [[ "$held" != *" $slot "* ]] && lock "$slot"; then
+        held="$held$slot "
+        have=$((have + 1))
+      elif ((need == 3 && have < need)) && [[ "$held" != *" $slot "* ]]; then
+        # In order, so that two commands that need all never hold one each.
+        break
+      fi
+    done
+  fi
   if ((have == need)); then break; fi
   if ((waited == 0)); then echo "Waiting for a build slot..." >&2; fi
   if ((waited >= 900)); then
@@ -56,6 +65,8 @@ while true; do
   sleep 1
   waited=$((waited + 1))
 done
+# The next ones may queue now. Closed, so that the command doesn't inherit it.
+exec 14>&-
 
 # descendants PID — the processes it started, and those they started.
 descendants() {
