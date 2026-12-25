@@ -37,10 +37,11 @@ build-and-test: build test
 check-pr-title title:
     @bash scripts/check-pr-title.sh {{quote(title)}}
 
-# Lint GitHub Actions workflows with actionlint and zizmor.
+# The files are named, so that zizmor never looks into worktrees/.
+# Lint GitHub Actions workflows with actionlint and zizmor, and Dependabot's settings with zizmor.
 lint-workflows:
     actionlint
-    zizmor --no-progress .github/workflows
+    zizmor --no-progress .github/workflows .github/dependabot.yml
 
 # Notes are left out: most of them flag what these scripts do on purpose.
 # Look for mistakes in the shell scripts with ShellCheck.
