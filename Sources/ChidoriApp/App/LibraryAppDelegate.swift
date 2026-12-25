@@ -10,6 +10,9 @@ public final class LibraryAppDelegate: NSObject, NSApplicationDelegate {
     /// the test process.
     var reply: @MainActor (Bool) -> Void = { NSApplication.shared.reply(toApplicationShouldTerminate: $0) }
 
+    /// Brings the window to the front, or opens it again if it was closed.
+    public var showWindow: @MainActor () -> Void = {}
+
     /// macOS asks this for ⌘Q, after the window was closed, and when the user logs out or
     /// shuts down the Mac. After `.terminateLater`, the app goes on as usual until `reply`.
     ///

@@ -1,6 +1,7 @@
 Feature: Quit chidori
   Labels and keywords are added by hand. What I changed before I quit is in the
-  catalog afterwards, also if it was still waiting to be saved.
+  catalog afterwards, also if it was still waiting to be saved. If it can't be saved,
+  I learn that before chidori is gone.
 
   Logging out, restarting and shutting down the Mac ask chidori to quit in the
   same way as ⌘Q.
@@ -37,7 +38,22 @@ Feature: Quit chidori
   Scenario: A waiting change can't be saved
     Given a waiting change fails, or is refused because the photo has moved
     When I quit chidori
-    Then the changes after it are saved, and chidori quits
+    Then the changes after it are saved
+    And chidori stays open and says what failed, also if a later change was saved
+    And it quits at once when I quit it again
+
+  @ui
+  Scenario: A change failed before I quit
+    Given a change failed, and chidori has said so
+    And another change is still being saved
+    When I quit chidori
+    Then it quits once that change is in the catalog
+
+  @ui
+  Scenario: A waiting undo can't be done
+    Given I pressed ⌘Z, and that waits and then fails
+    When I quit chidori before that
+    Then it stays open and says that nothing was undone
 
   @ui
   Scenario: Quitting waits for nothing but my changes
@@ -51,6 +67,8 @@ Feature: Quit chidori
     Given I gave a folder a label that is still being saved
     When I quit chidori
     Then it quits once the folder has the label
+    But if the label can't be saved, chidori stays open and says so
+    And it quits at once when I quit it again
 
   @ui
   Scenario: Text that I haven't added
@@ -62,13 +80,20 @@ Feature: Quit chidori
   Scenario: A waiting keyword needs an answer
     Given I added a keyword, and chidori has to ask me about it once its turn comes
     When I quit chidori before that
-    Then it quits, and no photo gets the keyword
+    Then it stays open and asks me
+    And it quits at once when I quit it again
 
   @ui
   Scenario: Closing the window quits too
     Given a change is still being saved
     When I close the window
     Then chidori quits once the change is in the catalog
+
+  @ui
+  Scenario: A change fails after I closed the window
+    Given I closed the window while a change was still being saved
+    When that change fails or needs an answer
+    Then the window opens again and shows the message or the question
 
   @ui
   Scenario: Quitting twice

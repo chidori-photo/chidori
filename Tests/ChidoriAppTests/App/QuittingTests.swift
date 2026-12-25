@@ -15,6 +15,10 @@ private final class Quitting {
     private let atTheEnd: () -> Void
     /// More than one would be a mistake: the app is gone after the first.
     private(set) var quitCount = 0
+    /// How often it stayed open after all.
+    private(set) var refusalCount = 0
+    /// How often it brought its window to the front, after macOS knew that it stays open.
+    private(set) var shownWindowCount = 0
 
     /// - Parameter atTheEnd: Called at the moment when the app would be gone. Whatever isn't
     ///   in the catalog by then is lost.
@@ -22,8 +26,12 @@ private final class Quitting {
         self.atTheEnd = atTheEnd
         delegate.model = model
         delegate.reply = { [weak self] mayQuit in
-            #expect(mayQuit)
-            self?.quit()
+            if mayQuit { self?.quit() } else { self?.refusalCount += 1 }
+        }
+        delegate.showWindow = { [weak self] in
+            guard let self else { return }
+            #expect(refusalCount == shownWindowCount + 1)
+            shownWindowCount += 1
         }
     }
 
@@ -34,7 +42,18 @@ private final class Quitting {
     }
 
     func waitUntilItQuits() async {
-        await waitUntil { self.quitCount > 0 }
+        await waitForAnswer()
+        #expect((quitCount, refusalCount, shownWindowCount) == (1, 0, 0))
+    }
+
+    /// It does so only once: the next time it quits at once.
+    func waitUntilItStaysOpen() async {
+        await waitForAnswer()
+        #expect((quitCount, refusalCount, shownWindowCount) == (0, 1, 1))
+    }
+
+    private func waitForAnswer() async {
+        await waitUntil { self.quitCount + self.refusalCount > 0 }
     }
 
     private func quit() {
@@ -203,7 +222,7 @@ private extension ShuffledBrowser {
         #expect(labels == [.purple, .red, nil, nil])
     }
 
-    @Test func aChangeThatFailsDoesNotKeepTheAppFromQuitting() async throws {
+    @Test func aWaitingChangeThatFailsKeepsTheAppOpenOnce() async throws {
         let (browser, photos) = try await ShuffledBrowser.opened()
         defer { browser.remove() }
         try browser.makeLabelsFail(of: photos[0])
@@ -211,18 +230,129 @@ private extension ShuffledBrowser {
         defer { gate.open() }
         browser.model.afterEarlierChanges { _ in await gate.wait() }
         browser.choose(.red, for: photos[0])
-        try browser.labelLate(photos[1], after: gate)
-        var labels: [ChidoriDomain.Label?] = []
-        let quitting = Quitting(browser.model) { labels = browser.savedLabels(photos) }
+        // This one is saved, which takes the message of an earlier label away otherwise.
+        browser.choose(.green, for: photos[1])
+        let quitting = Quitting(browser.model)
         #expect(quitting.ask() == .terminateLater)
         gate.open()
-        await quitting.waitUntilItQuits()
+        await quitting.waitUntilItStaysOpen()
         #expect(browser.model.labelError == .failed)
-        #expect(labels == [nil, .purple, nil, nil])
+        #expect(browser.savedLabels(photos) == [nil, .green, nil, nil])
+
+        // Ordinary use goes on as before.
+        await browser.model.setSelectedItemLabel(.blue)
+        #expect(browser.model.labelError == nil)
+        #expect(quitting.ask() == .terminateNow)
+    }
+
+    @Test func theNextChangesAfterStayingOpenAreWaitedForAgain() async throws {
+        let (browser, photos) = try await ShuffledBrowser.opened()
+        defer { browser.remove() }
+        try browser.makeLabelsFail(of: photos[0])
+        let quitting = Quitting(browser.model)
+        browser.choose(.red, for: photos[0])
+        #expect(quitting.ask() == .terminateLater)
+        await quitting.waitUntilItStaysOpen()
+
+        let gate = AppTestGate()
+        defer { gate.open() }
+        try browser.labelLate(photos[1], after: gate)
+        #expect(quitting.ask() == .terminateLater)
+        gate.open()
+        await waitUntil { quitting.quitCount + quitting.refusalCount > 1 }
+        #expect((quitting.quitCount, quitting.refusalCount) == (1, 1), "the failure from before doesn't count again")
+        #expect(browser.savedLabels(photos) == [nil, .purple, nil, nil])
+    }
+
+    /// `waits` says what else has to be saved when I quit.
+    @Test(arguments: ["a photo", "a folder"])
+    func aFailureThatIKnowOfDoesNotKeepTheAppOpen(waits: String) async throws {
+        let (browser, photos) = try await ShuffledBrowser.opened()
+        defer { browser.remove() }
+        let model = browser.model
+        try browser.makeLabelsFail(of: photos[0])
+        model.selectItem(photos[0])
+        await model.setSelectedItemLabel(.red)
+        try #require(model.labelError == .failed)
+        // Refused before it had to wait, so no change was running.
+        model.noteThatNothingChanged()
+        let quitting = Quitting(model)
+        if waits == "a photo" {
+            browser.choose(.green, for: photos[1])
+        } else {
+            Task.immediate { await model.setFolderLabel(.green, for: [browser.other.id]) }
+        }
+        #expect(quitting.ask() == .terminateLater)
+        await quitting.waitUntilItQuits()
+    }
+
+    @Test func anUndoThatFailsKeepsTheAppOpenOnce() async throws {
+        let (browser, photos) = try await ShuffledBrowser.opened()
+        defer { browser.remove() }
+        let model = browser.model
+        model.selectItem(photos[0])
+        await model.setSelectedItemLabel(.red)
+        try browser.makeLabelsFail(of: photos[0])
+        let gate = AppTestGate()
+        defer { gate.open() }
+        model.afterEarlierChanges { _ in await gate.wait() }
+        model.takeBack(.undo)
+        browser.choose(.green, for: photos[1])
+        let quitting = Quitting(model)
+        #expect(quitting.ask() == .terminateLater)
+        gate.open()
+        await quitting.waitUntilItStaysOpen()
+        #expect(model.undoReport?.text == UndoText.failure(.setLabel(.red), .undo))
+        #expect(browser.savedLabels(photos) == [.red, .green, nil, nil])
+        #expect(quitting.ask() == .terminateNow)
+    }
+
+    /// I know that the label failed, but not that ⌘Z did nothing because of it.
+    @Test func anUndoThatIsRefusedKeepsTheAppOpenOnce() async throws {
+        let (browser, photos) = try await ShuffledBrowser.opened()
+        defer { browser.remove() }
+        let model = browser.model
+        try browser.makeLabelsFail(of: photos[0])
+        let gate = AppTestGate()
+        defer { gate.open() }
+        browser.choose(.red, for: photos[0])
+        model.afterEarlierChanges { _ in await gate.wait() }
+        model.takeBack(.undo)
+        await waitUntil { model.labelError == .failed }
+        await model.leaveTurns()
+        let quitting = Quitting(model)
+        #expect(quitting.ask() == .terminateLater)
+        gate.open()
+        await quitting.waitUntilItStaysOpen()
+        #expect(model.undoReport?.text == UndoText.nothingDone(.undo))
+        #expect(quitting.ask() == .terminateNow)
+    }
+
+    /// Choosing the keyword for ⇧K takes the message away otherwise.
+    @Test func aRefusedKeywordIsStillNamedAfterAnotherChange() async throws {
+        let (browser, photos) = try await ShuffledBrowser.opened()
+        defer { browser.remove() }
+        let model = browser.model
+        let gate = AppTestGate()
+        defer { gate.open() }
+        model.afterEarlierChanges { _ in await gate.wait() }
+        browser.type("Rome", for: photos[0])
+        let boats = try #require(try KeywordPath.list(in: "Boats").first)
+        model.afterEarlierChanges { $0.chooseKeyword(.new(boats, inside: nil)) }
+        browser.type("Paris", for: photos[1])
+        try browser.move(photos[0], to: browser.day)
+        try browser.move(photos[1], to: browser.day)
+        let quitting = Quitting(model)
+        #expect(quitting.ask() == .terminateLater)
+        gate.open()
+        await quitting.waitUntilItStaysOpen()
+        #expect(model.keywordError == .notChanged(added: ["Rome", "Paris"], removed: [], .itemMoved))
+        #expect(quitting.ask() == .terminateNow)
     }
 
     /// After a refusal the window loads the library again, which can take seconds with a
-    /// slow NAS. Here it doesn't end before the app quits.
+    /// slow NAS. Here it doesn't end before the app answers. The message comes only after the
+    /// load, so I don't know of the refusal yet, also if it was refused before I quit.
     @Test(arguments: ["label", "keyword"], [false, true])
     func quittingDoesNotWaitForTheLibraryAfterARefusedChange(refused: String, isLoading: Bool) async throws {
         let (browser, photos) = try await ShuffledBrowser.opened()
@@ -245,8 +375,7 @@ private extension ShuffledBrowser {
         }
         // Waits behind the refused one.
         try browser.labelLate(photos[1], after: start)
-        var labels: [ChidoriDomain.Label?] = []
-        let quitting = Quitting(model) { labels = browser.savedLabels(photos) }
+        let quitting = Quitting(model)
         if isLoading {
             start.open()
             await waitUntil { load.didEnter }
@@ -255,8 +384,14 @@ private extension ShuffledBrowser {
             #expect(quitting.ask() == .terminateLater)
             start.open()
         }
-        await quitting.waitUntilItQuits()
-        #expect(labels == [nil, .purple, nil, nil])
+        await quitting.waitUntilItStaysOpen()
+        if refused == "label" {
+            #expect(model.labelError == .itemMoved)
+        } else {
+            #expect(model.keywordError == .notChanged(added: ["Rome"], removed: [], .itemMoved))
+        }
+        #expect(browser.savedLabels(photos) == [nil, .purple, nil, nil])
+        #expect(quitting.ask() == .terminateNow)
         await waitUntil { load.didEnter }
         load.release()
         await waitUntil { model.endedLoadGeneration == model.loadGeneration }
@@ -276,7 +411,7 @@ private extension ShuffledBrowser {
         await waitUntil { load.didEnter }
         let quitting = Quitting(model)
         #expect(quitting.ask() == .terminateLater)
-        await quitting.waitUntilItQuits()
+        await quitting.waitUntilItStaysOpen()
         #expect(model.keywordError == .notAdded(["Family"], .cantGetKeywords))
         load.release()
         await waitUntil { model.endedLoadGeneration == model.loadGeneration }
@@ -322,6 +457,24 @@ private extension ShuffledBrowser {
         #expect(await labeling.value == 1)
     }
 
+    @Test func aFoldersLabelThatFailsKeepsTheAppOpenOnce() async throws {
+        let (browser, photos) = try await ShuffledBrowser.opened()
+        defer { browser.remove() }
+        let model = browser.model
+        // No folder has this ID.
+        Task.immediate { await model.setFolderLabel(.red, for: [-1]) }
+        let failures = model.failedChangeCount
+        let quitting = Quitting(model)
+        #expect(quitting.ask() == .terminateLater)
+        await quitting.waitUntilItStaysOpen()
+        #expect(model.labelError == .folderNotFound)
+        #expect(model.failedChangeCount == failures, "⌘Z is about photos, so it isn't refused because of this")
+        #expect(quitting.ask() == .terminateNow)
+        await waitUntil { !model.isUpdatingLabel }
+        #expect(model.labelError == .folderNotFound)
+        #expect(browser.savedLabels(photos) == [nil, nil, nil, nil])
+    }
+
     /// I can press ⌘Q before any task has had a turn.
     @Test(arguments: ["the folder tree", "the menu bar"])
     func aFoldersLabelCountsFromTheMomentIChooseIt(menu: String) async throws {
@@ -364,7 +517,7 @@ private extension ShuffledBrowser {
         #expect(try model.savedKeywords(ofItem: photos[0]) == ["Rome"])
     }
 
-    @Test func aKeywordThatNeedsAnAnswerDoesNotKeepTheAppFromQuitting() async throws {
+    @Test func aKeywordThatNeedsAnAnswerKeepsTheAppOpenOnce() async throws {
         let (browser, photos) = try await ShuffledBrowser.opened()
         defer { browser.remove() }
         let model = browser.model
@@ -376,13 +529,25 @@ private extension ShuffledBrowser {
         model.selection = MediaSelection([photos[1], unseen], activeID: photos[1])
         model.keywordEntry.text = "Rome"
         model.takeKeywordText()
-        var keywords: [String]?
-        let quitting = Quitting(model) { keywords = try? model.savedKeywords(ofItem: photos[1]) }
+        let quitting = Quitting(model)
         #expect(quitting.ask() == .terminateLater)
         gate.open()
-        await quitting.waitUntilItQuits()
+        await quitting.waitUntilItStaysOpen()
         #expect(model.keywordsToConfirm != nil)
-        #expect(keywords == [])
+        #expect(try model.savedKeywords(ofItem: photos[1]) == [])
+        #expect(quitting.ask() == .terminateNow)
+    }
+
+    /// Until the search has started, a click would still get through (`canChangePhotos`).
+    @Test func theSearchAfterAChangeStartsAtOnce() async throws {
+        let (browser, _) = try await ShuffledBrowser.opened()
+        defer { browser.remove() }
+        let model = browser.model
+        _ = try await filterByRome([3, 6], in: browser)
+        let request = model.filtering.request
+        Task.immediate { await model.filterAfterChange(.keywords) }
+        #expect(model.filtering.request == request + 1)
+        await model.waitForFilter()
     }
 
     @Test func quittingTwiceStillSavesFirstAndQuitsOnce() async throws {
