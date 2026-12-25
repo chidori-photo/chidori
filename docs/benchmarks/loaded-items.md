@@ -49,6 +49,18 @@ Measured on 2026-12-23 with `CHIDORI_SELECTION_ONLY=1 just bench-loaded-items` f
 | ⇧-click from the first to the last photo | 9.3 / 10 | 44 / 46 |
 | Escape | 8.7 / 9.6 | 8.8 / 9.2 |
 
+Measured again on 2026-12-24 at `97d7fe33`, after [#448](https://github.com/chidori-photo/chidori/issues/448) and [#449](https://github.com/chidori-photo/chidori/issues/449). The times now include what AppKit draws right before the main thread sleeps, so they aren't quite comparable.
+
+| Step | 10,000 photos | 1,000,000 photos |
+|---|---:|---:|
+| ⇧-click from the first to the last photo | 4.1 / 4.4 | 33 / 65 |
+| Escape | 3.3 / 3.9 | 6.8 / 11 |
+| ⌘A | 2.7 / 5.1 | 17 / 45 |
+| ⇧→ with all selected | 2.0 / 2.2 | 1.3 / 1.5 |
+| Refresh with all selected | 11 / 12 | 37 / 75 |
+| ⌘-click on the active photo | 3.8 / 4.4 | 3.9 / 14 |
+| Subfolders off with all selected | 22 / 23 | 49 / 66 |
+
 - **Why not `NSCollectionView`'s own selection:** in a debug build of a plain collection view with 1,000,000 items, its `selectAll` alone took 0.98 s, deselecting 0.93 s, and setting the selection again after a refresh 1.02 s. The grid and the filmstrip would each need that. With 10,000 items it was 6 ms.
 - **Not measured:** saving the selection for the next launch, which happens off the main thread and only up to 1,000 photos.
 
@@ -58,6 +70,8 @@ A color label for all photos of a folder in a real, temporary catalog on the SSD
 |---:|---:|---:|---:|
 | 10,000 | 451 / 460 ms | 10 ms | 1.2 ms |
 | 100,000 | 4.6 / 4.7 s | 46 ms | 1.1 ms |
+
+On 2026-12-24 at `97d7fe33`, 10,000 photos took 200 / 201 ms and 100,000 took 1.9 / 1.9 s. The main thread was busy for 11 and 33 ms at once, and the longest read meanwhile took 0.9 ms.
 
 - **Browsing isn't blocked,** because reads don't wait for a write. Other writes do, such as those of an index job.
 - **Not measured:** other writes at the same time.
@@ -85,4 +99,12 @@ Before [#140](https://github.com/chidori-photo/chidori/issues/140), decoding and
 
 - **Drawing doesn't scale:** in a window off the screen, the layer of a cell held the decoded picture itself, not a copy that AppKit drew. Scaling it is then up to the window server.
 - **At once:** since this section, these times include what AppKit draws right before the main thread sleeps. In the tables above they could miss that part, so don't compare them.
-- **Not measured yet:** the times after the change.
+
+Measured on 2026-12-24 at `97d7fe33`: 200,000 photos with 35 in view, over 100 screens, in ms of CPU as median / longest.
+
+| Main thread busy for a screen | Altogether | At once |
+|---|---:|---:|
+| 35 new thumbnails | 47 / 80 | 14 / 28 |
+
+- **Memory:** after 100 screens, 682 thumbnails were kept with 511 MB of pictures, just under the limit. The whole process took 1.0 GB.
+- **No fair comparison** with the 0.9 ms per thumbnail from before: these times include everything that the grid does for a new screen.
