@@ -195,6 +195,25 @@ Feature: The library window
       Then the row stays there until I scroll
 
     @ui
+    Scenario Outline: The photos stay after a message too
+      Given a message has come or gone since I scrolled
+      When <something else happens>
+      Then the photos are where they were
+
+      Examples:
+        | something else happens                          |
+        | a refresh finds nothing new                     |
+        | I open Loupe view and go back                   |
+        | I hide the sidebar and show it again            |
+        | I make the thumbnails larger and smaller again  |
+
+    @ui
+    Scenario: Most photos are gone after a message
+      Given I scrolled to the end of a folder, and a message appeared
+      When a refresh finds only a few of the photos
+      Then I see the last of them
+
+    @ui
     Scenario: A folder that opens with a message
       When I open a folder that has something to tell me
       Then its first row is completely in view below the message
@@ -235,6 +254,7 @@ Feature: The library window
     Scenario: How they come and go
       When a message or the filter row appears
       Then it slides out from under the window's toolbar, and slides back faster
+      And that is so too if another one comes at the moment when it goes
       But with Reduce Motion it fades
 
     @ui

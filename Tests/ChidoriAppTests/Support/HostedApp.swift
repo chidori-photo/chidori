@@ -182,9 +182,15 @@ final class HostedApp {
 
     /// Fills the open folder with this many photos.
     func showPhotos(_ count: Int, metadata: TechnicalMetadata? = nil) async throws {
+        try await showPhotos(numbers: 1...count, metadata: metadata)
+    }
+
+    /// Fills the open folder with the photos that have these numbers. A photo has the same
+    /// number and ID each time, so this can also be a refresh that found some or lost some.
+    func showPhotos(numbers: ClosedRange<Int>, metadata: TechnicalMetadata? = nil) async throws {
         let contents = try #require(model.folderContents)
         let photo = try #require(contents.items.first { $0.kind == .photo && !$0.isMissing })
-        let photos = try (1...count).map { number in
+        let photos = try numbers.map { number in
             try MediaItem(
                 id: Int64(10_000 + number),
                 volumeID: photo.volumeID,
@@ -447,6 +453,15 @@ final class HostedApp {
         var bounds = clip.bounds
         bounds.origin.y = toEnd ? 1_000_000 : -1_000_000
         clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+        scrollView.reflectScrolledClipView(clip)
+        await settle()
+    }
+
+    /// Scrolls the grid by this much, or as far as the user can.
+    func scrollGrid(by distance: CGFloat) async throws {
+        let scrollView = try #require(try grid().enclosingScrollView)
+        let clip = scrollView.contentView
+        clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: distance)).origin)
         scrollView.reflectScrolledClipView(clip)
         await settle()
     }

@@ -72,6 +72,20 @@ private extension HostedApp {
             .filter { try cellFrame(ofItem: $0).intersects(area) }
     }
 
+    /// Opens Loupe view with one of these photos that nothing covers, so that the grid needn't
+    /// scroll to it afterward.
+    func showLoupeAndGoBack(from photos: [Int], meanwhile change: () -> Void = {}) async throws {
+        try await click(try #require(try photos.first { try isUncovered($0) }), in: grid())
+        model.openLoupe()
+        await settle()
+        try #require(largePhoto != nil)
+        change()
+        await settle()
+        model.closeLoupe()
+        await waitUntil { self.largePhoto == nil }
+        await settle()
+    }
+
     /// The view under the mouse at this place in the window.
     func viewUnderMouse(at point: NSPoint) throws -> NSView? {
         let content = try #require(window.contentView)
@@ -96,6 +110,91 @@ private extension HostedApp {
 
     var showsAnyBar: Bool {
         get throws { try barsEnd() < window.contentLayoutRect.maxY }
+    }
+}
+
+/// Where the user has scrolled to, as far as it decides how far the photos may be scrolled.
+@MainActor
+private struct UserPlace {
+    /// How much the bars covered then. In the space that a bar left behind it is as much as
+    /// is still left of that.
+    let covered: CGFloat
+
+    init(_ app: HostedApp) throws {
+        let bars = try app.window.contentLayoutRect.maxY - app.barsEnd()
+        let start = try app.gridStart()
+        covered = try start > bars || start < bars && !app.isAtEnd() ? start : bars
+    }
+}
+
+@MainActor
+private extension HostedApp {
+    /// How far below the window's toolbar the space above the first row begins. It is
+    /// negative once that is scrolled out of view.
+    func gridStart() throws -> CGFloat {
+        try window.contentLayoutRect.maxY - cellFrame(ofItem: 0).maxY - ThumbnailGridMetrics.gridInset
+    }
+
+    /// Where the last photo ends when the grid is scrolled to its end.
+    func photosEnd() throws -> CGFloat {
+        try gridFrame().minY + ThumbnailGridMetrics.gridToolbarHeight + ThumbnailGridMetrics.gridInset
+    }
+
+    /// Whether a whole cell is between the bars and the grid's toolbar.
+    func isUncovered(_ index: Int) throws -> Bool {
+        let cell = try cellFrame(ofItem: index)
+        return try cell.maxY <= barsEnd() && cell.minY >= gridFrame().minY + ThumbnailGridMetrics.gridToolbarHeight
+    }
+
+    /// Whether the last row is in view, with nothing but its usual space below it, or less.
+    func isAtEnd() throws -> Bool {
+        let last = try grid().numberOfItems(inSection: 0) - 1
+        return try cellFrame(ofItem: last).minY - photosEnd() <= 0.5
+    }
+}
+
+/// The photos in view before others come or go.
+@MainActor
+private struct PhotosBefore {
+    let photos: [Int]
+    let places: [NSRect]
+    private let isAtStart: Bool
+    /// The numbers and upper edges of those that are at least half in view, beginning with the
+    /// one that is to stay.
+    private let candidates: [(number: Int, top: CGFloat)]
+
+    init(_ app: HostedApp, _ numbers: ClosedRange<Int>) throws {
+        photos = try app.photosInArea()
+        places = try app.places(of: photos)
+        let uncovered = try app.uncoveredGridFrame()
+        let activeIndex = app.model.selection.activeID.map { Int($0) - 10_000 - numbers.lowerBound }
+        isAtStart = try app.gridStart() >= app.window.contentLayoutRect.maxY - app.barsEnd() - 0.5
+        candidates = zip(photos, places)
+            .filter { uncovered.contains(NSPoint(x: $0.1.midX, y: $0.1.midY)) }
+            .sorted { ($0.0 == activeIndex ? -1 : $0.0) < ($1.0 == activeIndex ? -1 : $1.0) }
+            .map { (numbers.lowerBound + $0.0, $0.1.maxY) }
+    }
+
+    /// At the start the grid stays there, and new photos come into view. Otherwise the first
+    /// of the photos that is still there stays, unless that would leave a space at either end
+    /// that the user didn't have.
+    func expectKept(in app: HostedApp, _ numbers: ClosedRange<Int>, _ place: UserPlace, _ steps: String) throws {
+        guard !isAtStart else {
+            #expect(try app.cellFrame(ofItem: 0).maxY == places[0].maxY, "\(steps)")
+            return
+        }
+        guard let kept = candidates.first(where: { numbers.contains($0.number) }) else { return }
+        let distance = try app.cellFrame(ofItem: kept.number - numbers.lowerBound).maxY - kept.top
+        guard abs(distance) > 0.5 else { return }
+        // Where the photos would be if it had stayed.
+        let bars = try app.window.contentLayoutRect.maxY - app.barsEnd()
+        let start = try app.gridStart() + distance
+        let end = try app.cellFrame(ofItem: numbers.count - 1).minY - distance - app.photosEnd()
+        let mayStay = start <= max(bars, place.covered) + 0.5
+            && (start >= min(bars, place.covered) - 0.5 || end <= 0.5)
+        #expect(!mayStay, "\(kept.number) moved by \(distance): \(steps)")
+        let isAtEitherEnd = try abs(app.gridStart() - bars) <= 0.5 || app.isAtEnd()
+        #expect(isAtEitherEnd, "\(steps)")
     }
 }
 
@@ -216,6 +315,314 @@ extension WindowTests {
         #expect(saved.offsetY == ThumbnailGridMetrics.gridInset)
     }
 
+    /// Whatever else happens after a message came or went, the photos are still in their place.
+    @Test(arguments: WindowKind.all, GridPlace.allCases.flatMap { [($0, true), ($0, false)] })
+    fileprivate func aRefreshAndLoupeViewLeaveThePhotosWhereTheyAre(
+        kind: WindowKind, step: (place: GridPlace, comes: Bool)
+    ) async throws {
+        let (place, comes) = step
+        let app = try await HostedApp.open(kind, photos: place == .fewPhotos ? 3 : 200)
+        defer { app.close() }
+        BarChange.filterRow.apply(to: app.model)
+        await app.settle()
+        // Below the bars, or without any.
+        if comes { BarChange.nothing.apply(to: app.model) }
+        try await app.scrollGrid(toEnd: place == .end)
+        if place == .middle { try app.scrollGrid(to: 1_330) }
+        await app.settle()
+        let photos = try app.photosInArea()
+        let before = try app.places(of: photos)
+        (comes ? BarChange.oneMessage : .nothing).apply(to: app.model)
+        await app.settle()
+        app.model.folderSnapshotRevision += 1
+        await app.settle()
+        #expect(try app.places(of: photos) == before, "a refresh")
+        let whole = try #require(try photos.first { try app.showsWholeCell(ofItem: $0) } ?? photos.first)
+        try await app.click(whole, in: app.grid())
+        try #require(try app.places(of: photos) == before, "a click")
+        // A photo that is partly covered would be shown whole.
+        if try app.showsWholeCell(ofItem: whole) {
+            app.model.openLoupe()
+            await app.settle()
+            try #require(app.largePhoto != nil)
+            app.model.closeLoupe()
+            await waitUntil { app.largePhoto == nil }
+            await app.settle()
+            #expect(try app.places(of: photos) == before, "Loupe view and back")
+            app.model.folderSnapshotRevision += 1
+            await app.settle()
+            #expect(try app.places(of: photos) == before, "a refresh after that")
+        }
+        BarChange.nothing.apply(to: app.model)
+        await app.settle()
+        app.model.folderSnapshotRevision += 1
+        await app.settle()
+        #expect(try app.places(of: photos) == before, "without the message")
+    }
+
+    /// The same as without messages: the last photos end where the grid does.
+    @Test(arguments: [BarChange.nothing, .oneMessage, .filterRow])
+    fileprivate func theGridIsNotEmptyWhenMostPhotosAreGone(bars: BarChange) async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        try await app.go(to: .end)
+        bars.apply(to: app.model)
+        await app.settle()
+        try await app.showPhotos(60)
+        let last = try app.cellFrame(ofItem: 59)
+        #expect(try app.photosInArea().last == 59)
+        try await app.scrollGrid(toEnd: true)
+        #expect(try app.cellFrame(ofItem: 59) == last, "at its end")
+        try await app.showPhotos(3)
+        #expect(try app.photosInArea() == [0, 1, 2])
+    }
+
+    /// With the space that a message left above the first row, or with a noted photo that is
+    /// mostly covered now.
+    @Test(arguments: [GridPlace.start, .middle], [true, false])
+    fileprivate func anotherWidthOrSizeAndBackEndsWhereItBegan(place: GridPlace, isSidebar: Bool) async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        if place == .start {
+            BarChange.filterRow.apply(to: app.model)
+            await app.settle()
+            try await app.scrollGrid(toEnd: false)
+            BarChange.nothing.apply(to: app.model)
+        } else {
+            try await app.go(to: .middle)
+            app.model.sortError = .notChanged(.sorting)
+            app.model.filtering.showsBar = true
+        }
+        await app.settle()
+        let photos = try app.photosInArea()
+        let before = try app.places(of: photos)
+        if isSidebar {
+            try await app.toggleSidebar(photosStartAt: 0)
+            if place == .start {
+                #expect(try app.cellFrame(ofItem: 0).maxY == before[0].maxY)
+            }
+            try await app.toggleSidebar(photosStartAt: 260)
+        } else {
+            let size = app.model.thumbnailSize
+            for size in [size + 40, size] {
+                app.model.thumbnailSize = size
+                await app.waitForChosenSize()
+                await app.settle()
+            }
+        }
+        #expect(try app.places(of: photos) == before)
+    }
+
+    /// Whatever happens in whatever order, the photos in view stay, and the grid is never
+    /// empty while it has photos.
+    @Test(arguments: 1...24 as ClosedRange<UInt64>)
+    func thePhotosStayThroughAnyOrderOfChanges(seed: UInt64) async throws {
+        var random = SplitMix64(seed: seed)
+        let kind = WindowKind.all[Int(seed) % WindowKind.all.count]
+        var numbers = 100...(seed.isMultiple(of: 2) ? 103 : 300)
+        let app = try await HostedApp.open(kind, photos: 1)
+        defer { app.close() }
+        try await app.showPhotos(numbers: numbers)
+        try await app.scrollGrid(toEnd: false)
+        var place = try UserPlace(app)
+        var steps: [String] = []
+        for _ in 1...40 {
+            let before = try PhotosBefore(app, numbers)
+            let step = Int.random(in: 0..<8, using: &random)
+            switch step {
+            case 0, 1:
+                let bars = BarChange.allCases.randomElement(using: &random)!
+                steps.append("\(bars)")
+                bars.apply(to: app.model)
+                await app.settle()
+                #expect(try app.places(of: before.photos) == before.places, "\(steps)")
+            case 2:
+                let distance = CGFloat([-10_000, -300, -20, 20, 300, 10_000].randomElement(using: &random)!)
+                steps.append("scroll by \(distance)")
+                try await app.scrollGrid(by: distance)
+                place = try UserPlace(app)
+            case 3, 4:
+                let first = max(1, numbers.lowerBound + [-90, -7, -1, 0, 0, 1, 7, 90].randomElement(using: &random)!)
+                let last = numbers.upperBound + [-150, -9, -1, 0, 0, 1, 9, 150].randomElement(using: &random)!
+                numbers = first...max(first, last)
+                steps.append("photos \(numbers)")
+                try await app.showPhotos(numbers: numbers)
+                try before.expectKept(in: app, numbers, place, "\(steps)")
+            case 5:
+                steps.append("refresh")
+                app.model.folderSnapshotRevision += 1
+                await app.settle()
+                #expect(try app.places(of: before.photos) == before.places, "\(steps)")
+            case 6:
+                let size = app.model.thumbnailSize
+                steps.append("another size and width, and back")
+                app.model.thumbnailSize = ThumbnailGridMetrics.minimumSide
+                await app.waitForChosenSize()
+                await app.settle()
+                #expect(try !app.photosInArea().isEmpty, "\(steps)")
+                await app.resize(to: NSSize(width: kind.size.width + 150, height: kind.size.height))
+                #expect(try !app.photosInArea().isEmpty, "\(steps)")
+                await app.resize(to: kind.size)
+                app.model.thumbnailSize = size
+                await app.waitForChosenSize()
+                await app.settle()
+                #expect(try app.places(of: before.photos) == before.places, "\(steps)")
+            default:
+                // Any other photo would be brought into view afterward.
+                guard let index = try before.photos.filter({ try app.isUncovered($0) })
+                    .randomElement(using: &random) else { continue }
+                let bars = Bool.random(using: &random) ? BarChange.allCases.randomElement(using: &random) : nil
+                steps.append("Loupe view of \(index) and back, \(bars.map { "\($0)" } ?? "the same bars")")
+                try await app.click(index, in: app.grid())
+                app.model.openLoupe()
+                await app.settle()
+                bars?.apply(to: app.model)
+                await app.settle()
+                app.model.closeLoupe()
+                await waitUntil { app.largePhoto == nil }
+                await app.settle()
+                if try app.places(of: before.photos) != before.places {
+                    // The bars that came would have covered it, or the filmstrip that is back.
+                    let cell = before.places[try #require(before.photos.firstIndex(of: index))]
+                    let end = try app.gridFrame().minY + ThumbnailGridMetrics.gridToolbarHeight
+                    #expect(try cell.maxY > app.barsEnd() || cell.minY < end, "\(steps)")
+                    place = try UserPlace(app)
+                }
+            }
+            #expect(try !app.photosInArea().isEmpty, "\(steps)")
+        }
+    }
+
+    /// At launch, messages can come before the grid has gone to the place from last time, or
+    /// at the same moment.
+    @Test(arguments: [false, true])
+    func thePlaceFromLastTimeIsNotLostWhenMessagesCome(isWindowOpen: Bool) async throws {
+        let first = try await HostedApp.open()
+        defer { first.close() }
+        let model = PreviewFixtures.makeModel()
+        model.folderContents = first.model.folderContents
+        func returnToPlace() {
+            let anchor = BrowserScrollAnchor(itemID: 10_101, offsetX: 0, offsetY: 10)
+            model.browserScrollAnchors[.grid] = anchor
+            model.scrollRestoreToken += 1
+            model.gridScrollRestore = BrowserScrollRestore(anchor: anchor, token: model.scrollRestoreToken)
+            BarChange.filterRow.apply(to: model)
+        }
+        if !isWindowOpen { returnToPlace() }
+        let app = await HostedApp(model, size: WindowKind.all[2].size)
+        defer { app.close() }
+        if isWindowOpen {
+            returnToPlace()
+            await app.settle()
+        }
+        #expect(model.gridScrollRestore == nil)
+        #expect(try app.barsEnd() - app.cellFrame(ofItem: 100).maxY == 10)
+        // That is its place from now on.
+        let size = model.thumbnailSize
+        for size in [size + 40, size] {
+            model.thumbnailSize = size
+            await app.waitForChosenSize()
+            await app.settle()
+        }
+        #expect(try app.barsEnd() - app.cellFrame(ofItem: 100).maxY == 10)
+    }
+
+    /// With smaller thumbnails, all photos fit, so the place that I scrolled to is gone for
+    /// the time being. A message moves nothing there either.
+    @Test func noPhotoMovesForAMessageWhileAllPhotosFit() async throws {
+        let app = try await HostedApp.open(photos: 20)
+        defer { app.close() }
+        try await app.scrollGrid(toEnd: true)
+        try #require(try app.gridStart() < 0, "they don't all fit before")
+        BarChange.oneMessage.apply(to: app.model)
+        await app.settle()
+        app.model.thumbnailSize = ThumbnailGridMetrics.minimumSide
+        await app.waitForChosenSize()
+        await app.settle()
+        let photos = try app.photosInArea()
+        try #require(photos.count == 20)
+        let before = try app.places(of: photos)
+        for change in [BarChange.nothing, .filterRow, .nothing] {
+            change.apply(to: app.model)
+            await app.settle()
+            #expect(try app.places(of: photos) == before, "\(change)")
+        }
+        for _ in 1...2 {
+            app.model.folderSnapshotRevision += 1
+            await app.settle()
+            #expect(try app.places(of: photos) == before, "a refresh")
+        }
+        try await app.showLoupeAndGoBack(from: photos)
+        #expect(try app.places(of: photos) == before, "Loupe view and back")
+    }
+
+    /// Too few photos are left to stay where they were, so they begin below the bars. That is
+    /// their place from then on, also if the bars go in Loupe view.
+    @Test func photosThatHadToMoveStayInTheirNewPlace() async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        try await app.go(to: .middle)
+        BarChange.filterRow.apply(to: app.model)
+        await app.settle()
+        // The row at the top is gone with all before it, and the next one stays in view.
+        let next = try #require(try app.photosInView().range.first {
+            try app.cellFrame(ofItem: $0).maxY < app.uncoveredGridFrame().maxY - 200
+        })
+        try await app.showPhotos(numbers: next + 1...200)
+        #expect(try app.barsEnd() - app.cellFrame(ofItem: 0).maxY == ThumbnailGridMetrics.gridInset)
+        let photos = try app.photosInArea()
+        let before = try app.places(of: photos)
+        try await app.showLoupeAndGoBack(from: photos) { BarChange.nothing.apply(to: app.model) }
+        #expect(try app.places(of: photos) == before)
+    }
+
+    /// The last photos stay above the space of the filmstrip that gave way to a message. That
+    /// is still their place if another message comes while smaller ones all fit.
+    @Test func thePlaceAtTheEndIsKeptWhileAllPhotosFit() async throws {
+        let app = try await HostedApp.open(WindowKind.all[0], photos: 6)
+        defer { app.close() }
+        try await app.scrollGrid(toEnd: true)
+        try #require(app.filmstrip != nil)
+        let size = app.model.thumbnailSize
+        let photos = try app.photosInArea()
+        let before = try app.places(of: photos)
+        BarChange.oneMessage.apply(to: app.model)
+        await app.settle()
+        try #require(app.filmstrip == nil)
+        app.model.thumbnailSize = ThumbnailGridMetrics.minimumSide
+        await app.waitForChosenSize()
+        await app.settle()
+        BarChange.filterRow.apply(to: app.model)
+        await app.settle()
+        app.model.thumbnailSize = size
+        await app.waitForChosenSize()
+        await app.settle()
+        #expect(try app.places(of: photos) == before)
+    }
+
+    /// The refresh notes the place anew. It is still the one that I scrolled to below the
+    /// message, whose first photo is another one than without it.
+    @Test func anotherSizeAndBackEndsWhereItBeganAlsoAfterAMessageAndARefresh() async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        BarChange.filterRow.apply(to: app.model)
+        await app.settle()
+        try app.scrollGrid(to: 1_330)
+        BarChange.nothing.apply(to: app.model)
+        await app.settle()
+        app.model.folderSnapshotRevision += 1
+        await app.settle()
+        let photos = try app.photosInArea()
+        let before = try app.places(of: photos)
+        let size = app.model.thumbnailSize
+        for size in [size + 40, size] {
+            app.model.thumbnailSize = size
+            await app.waitForChosenSize()
+            await app.settle()
+        }
+        #expect(try app.places(of: photos) == before)
+    }
+
     // MARK: - Every photo can be reached
 
     @Test func atTheTopAMessageCoversTheFirstRowUntilIScrollUp() async throws {
@@ -232,6 +639,8 @@ extension WindowTests {
         BarChange.nothing.apply(to: app.model)
         await app.settle()
         #expect(try app.cellFrame(ofItem: 0) == place)
+        try await app.scrollGrid(by: -20)
+        #expect(try app.cellFrame(ofItem: 0) == place, "there is nothing farther up")
         try app.scrollGrid(to: 300)
         try await app.scrollGrid(toEnd: false)
         #expect(try app.window.contentLayoutRect.maxY - app.cellFrame(ofItem: 0).maxY == ThumbnailGridMetrics.gridInset)
@@ -440,6 +849,21 @@ extension WindowTests {
             await waitUntil { (try? app.buttons()["Dismiss Sort Message"]) == nil }
             await waitUntilMainThreadIsIdle()
             #expect(app.messageArea != nil)
+        }
+    }
+
+    /// The same if the filter row comes at the moment when the message goes.
+    @Test(arguments: [false, true])
+    func aMessageGoesFasterAlsoWhileSomethingElseComes(isReduced: Bool) async throws {
+        let app = try await HostedApp.open()
+        defer { app.close() }
+        app.model.sortError = .notChanged(.sorting)
+        await app.settle()
+        try await withStoppedMotion(.coming, isReduced: isReduced) { () async throws in
+            app.model.sortError = nil
+            app.model.filtering.showsBar = true
+            await waitUntil { (try? app.buttons()["Red label"]) != nil }
+            await waitUntil { app.messageArea == nil }
         }
     }
 

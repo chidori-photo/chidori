@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 import ChidoriDomain
 import ChidoriServices
@@ -114,4 +115,80 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     let expected = max(0, attributes.frame.minY - 10)
     #expect(abs(scrollView.contentView.bounds.origin.y - expected) < 0.5)
     coordinator.tearDown()
+}
+
+/// At launch, messages can come before the grid has its first layout, in which it goes to the
+/// saved place.
+@MainActor
+@Test func theSavedPlaceIsBelowAMessageThatComesBeforeTheFirstLayout() throws {
+    let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
+    let items = try (1...60).map { try scrollTestItem(id: Int64($0)) }
+    let anchor = BrowserScrollAnchor(itemID: 31, itemCanonicalKey: nil, offsetX: 0, offsetY: 10)
+    model.browserScrollAnchors[.grid] = anchor
+    func grid(coveredAtTop: Double) throws -> ThumbnailGridView {
+        ThumbnailGridView(
+            model: model, folderID: 1, snapshot: try MediaIDSnapshot(folderID: 1, itemIDs: items.map(\.id)),
+            loadedItems: LoadedMediaItems(items), accessibilityLabel: "Items",
+            scrollRestore: BrowserScrollRestore(anchor: anchor, token: 1),
+            coveredAtTop: coveredAtTop, coveredAtBottom: 44)
+    }
+    let host = NSHostingView(rootView: try grid(coveredAtTop: 0))
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 400, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = host
+    host.rootView = try grid(coveredAtTop: 38)
+    window.layoutIfNeeded()
+    func find(_ view: NSView) -> ThumbnailScrollView? {
+        view as? ThumbnailScrollView ?? view.subviews.lazy.compactMap(find).first
+    }
+    let scrollView = try #require(find(host))
+    let collectionView = try #require(scrollView.documentView as? NSCollectionView)
+    let cell = try #require(collectionView.layoutAttributesForItem(at: IndexPath(item: 30, section: 0)))
+    #expect(cell.frame.minY - ThumbnailGridView.Coordinator.uncoveredRect(of: scrollView).minY == 10)
+}
+
+/// The same if AppKit has given the grid its size already, but hasn't laid it out yet.
+@MainActor
+@Test func aPlaceThatIsStillToBeShownIsNotLostWhenAMessageComes() throws {
+    let model = AppModel(openEnvironment: { throw AppStartupError.unexpected })
+    let coordinator = ThumbnailGridView.Coordinator(model: model, layout: .grid)
+    defer { coordinator.tearDown() }
+    let items = try (1...60).map { try scrollTestItem(id: Int64($0)) }
+    let snapshot = try MediaIDSnapshot(folderID: 1, itemIDs: items.map(\.id))
+    let scrollView = ThumbnailScrollView(frame: .zero)
+    scrollView.contentView = ThumbnailClipView()
+    let collectionView = ThumbnailCollectionView(frame: .zero)
+    collectionView.collectionViewLayout = ThumbnailGridLayout()
+    collectionView.register(
+        ThumbnailCollectionItem.self,
+        forItemWithIdentifier: ThumbnailCollectionItem.identifier
+    )
+    collectionView.dataSource = coordinator
+    collectionView.delegate = coordinator
+    scrollView.documentView = collectionView
+    scrollView.additionalSafeAreaInsets.bottom = 44
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 400, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView?.addSubview(scrollView)
+    coordinator.collectionView = collectionView
+    coordinator.observeScroll(in: scrollView)
+    let anchor = BrowserScrollAnchor(itemID: 31, itemCanonicalKey: nil, offsetX: 0, offsetY: 10)
+    model.browserScrollAnchors[.grid] = anchor
+    func update() {
+        coordinator.update(
+            folderID: 1, snapshot: snapshot, snapshotRevision: 1, loadedItems: LoadedMediaItems(items),
+            selection: MediaSelection(), accessibilityLabel: "Items",
+            scrollRestore: BrowserScrollRestore(anchor: anchor, token: 1))
+    }
+    update()
+    scrollView.frame = NSRect(x: 0, y: 0, width: 400, height: 400)
+    coordinator.cover(38)
+    scrollView.layoutSubtreeIfNeeded()
+    update()
+    let cell = try #require(collectionView.layoutAttributesForItem(at: IndexPath(item: 30, section: 0)))
+    #expect(cell.frame.minY - ThumbnailGridView.Coordinator.uncoveredRect(of: scrollView).minY == 10)
 }
