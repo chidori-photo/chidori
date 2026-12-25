@@ -141,6 +141,27 @@ Feature: Catalog backups
     Then a backup is made and its time is shown
 
   @ui
+  Scenario: I make a backup without opening the Settings window
+    When I choose Back Up Now in the Library menu
+    Then a backup is made
+    And VoiceOver says once that it was made, or why not
+
+  @ui
+  Scenario Outline: Back Up Now is in the menu whenever it is in the settings
+    Given <moment>
+    Then Back Up Now in the Library menu is <state>, as in the Settings window
+
+    Examples:
+      | moment                                                         | state     |
+      | I chose a backup folder, and chidori has just started          | available |
+      | only copies to iCloud Drive are on                             | available |
+      | there is neither a backup folder nor a copy in iCloud Drive    | gray      |
+      | a backup is being made                                         | gray      |
+      | there is no library yet                                        | gray      |
+      | the catalog is damaged                                         | gray      |
+      | this is a development build                                    | gray      |
+
+  @ui
   Scenario: I open the Settings window before the catalog is open
     When I open the Settings window while chidori is still starting
     Then it says that the catalog isn't open yet

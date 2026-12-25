@@ -25,7 +25,7 @@ The status belongs to one commit: run it again after every push, and after addin
 
 ## Build slots
 
-The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots; benchmarks take all of them, so that nothing disturbs the times. A command waits up to 15 minutes for a slot and then ends with status 75. After its time limit it is stopped with every process it started, and ends with status 124. In a terminal and on hosted CI nothing waits and there is no limit.
+The `just` recipes that build, test or measure run through `scripts/slot.sh`. All sessions and worktrees on the Mac share three slots; benchmarks take all of them, so that nothing disturbs the times. While a benchmark waits, no other command gets a slot, also one that has waited longer; those already running finish. A command waits up to 15 minutes for a slot and then ends with status 75. After its time limit it is stopped with every process it started, and ends with status 124. In a terminal and on hosted CI nothing waits and there is no limit.
 
 ## Additional checks
 

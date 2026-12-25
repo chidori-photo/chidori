@@ -22,6 +22,27 @@ private extension HostedApp {
     var active: Int? { model.selection.activeID.map { Int($0) - 10_001 } }
     var both: [NSCollectionView] { get throws { [try grid(), try #require(filmstrip)] } }
 
+    func chooseInViewMenu(_ title: String) throws {
+        let menu = NSHostingMenu(rootView: GridMenuItems(model: model))
+        menu.update()
+        let item = try #require(menu.items.first { $0.title == title }, "\(title)")
+        try #require(item.isEnabled, "\(title)")
+        #expect(NSApplication.shared.sendAction(try #require(item.action), to: item.target, from: item))
+    }
+
+    /// Presses an arrow key, Home or End as macOS handles it: the menu is asked first.
+    func pressInViewMenu(_ key: Int) throws {
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: functionKey(key),
+            charactersIgnoringModifiers: functionKey(key), isARepeat: false, keyCode: 0))
+        NSApplication.shared.setValue(event, forKey: "currentEvent")
+        defer { NSApplication.shared.setValue(nil, forKey: "currentEvent") }
+        let menu = NSHostingMenu(rootView: GridMenuItems(model: model))
+        menu.update()
+        #expect(menu.performKeyEquivalent(with: event), "the menu has the key")
+    }
+
     /// The grid and the filmstrip have to agree about the photos both show.
     func expectBothShowTheSelection(_ comment: Comment, _ location: SourceLocation = #_sourceLocation) throws {
         for view in try both {
@@ -31,6 +52,11 @@ private extension HostedApp {
             #expect(selectedCells(in: view, [.active]) == activeCells, comment, sourceLocation: location)
         }
     }
+}
+
+/// The character that AppKit has for a key without one.
+private func functionKey(_ key: Int) -> String {
+    UnicodeScalar(key).map { String(Character($0)) } ?? ""
 }
 
 extension WindowTests {
@@ -162,20 +188,104 @@ extension WindowTests {
         }
         app.model.selectItem(10_002)
         app.model.extendSelection(to: 10_005)
-        try await choose("Deselect the Active Photo")
+        try await choose("Deselect Active Photo")
         #expect(app.selected == [2, 3, 4] && app.active == 2)
-        try await choose("Select Only the Active Photo")
+        try await choose("Select Only Active Photo")
         #expect(app.selected == [2])
-        try await choose("Last Photo")
-        #expect(app.selected == [199])
-        #expect(try app.showsWholeCell(ofItem: 199))
-        try await choose("First Photo")
-        #expect(app.selected == [0])
-        #expect(try app.showsWholeCell(ofItem: 0))
         try await choose("Select None")
         #expect(app.selected.isEmpty)
-        try await choose("Deselect the Active Photo")
+        try await choose("Deselect Active Photo")
         #expect(app.selected.isEmpty)
+    }
+
+    @Test func theEditMenuHasOnlyWhatChangesTheSelection() {
+        #expect(menuTitles(SelectionMenuItems(model: PreviewFixtures.makeModel()))
+            == ["-", "Select None", "Select Only Active Photo", "Deselect Active Photo"])
+    }
+
+    /// With the mouse, and with the keys while the photos have the keyboard.
+    @Test(arguments: [false, true])
+    func theViewMenuGoesToAnotherPhoto(withKeys: Bool) async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        app.model.selectItem(10_002)
+        app.model.extendSelection(to: 10_005)
+        await app.settle()
+        #expect(app.window.makeFirstResponder(try app.grid()))
+        for (title, key, photo) in [
+            ("Next Photo", NSRightArrowFunctionKey, 2), ("Last Photo", NSEndFunctionKey, 199),
+            ("Previous Photo", NSLeftArrowFunctionKey, 198), ("First Photo", NSHomeFunctionKey, 0),
+        ] {
+            if withKeys {
+                try app.pressInViewMenu(key)
+            } else {
+                try app.chooseInViewMenu(title)
+            }
+            await app.settle()
+            #expect(app.selected == [photo], "\(title)")
+            #expect(try app.showsWholeCell(ofItem: photo), "\(title)")
+        }
+    }
+
+    /// The menu gets the arrow keys first, but the grid scrolls as if it had got them.
+    @Test func theArrowKeysOfTheViewMenuScrollNoFurtherThanTheyHaveTo() async throws {
+        var places: [CGFloat] = []
+        for usesMenu in [false, true] {
+            let app = try await openApp()
+            defer { app.close() }
+            let grid = try app.grid()
+            var last = 0
+            while try app.showsWholeCell(ofItem: last + 1) { last += 1 }
+            app.model.selectItem(Int64(10_001 + last))
+            #expect(app.window.makeFirstResponder(grid))
+            await app.settle()
+            if usesMenu {
+                try app.pressInViewMenu(NSRightArrowFunctionKey)
+                await app.settle()
+            } else {
+                try await app.press(.right)
+            }
+            #expect(app.selected == [last + 1])
+            #expect(try app.showsWholeCell(ofItem: last + 1))
+            places.append(try app.cellFrame(ofItem: last + 1).minY)
+        }
+        #expect(places[0] == places[1])
+    }
+
+    /// As the arrow keys of the filmstrip itself do in Loupe view.
+    @Test func theArrowKeysOfTheViewMenuStayWithinTheSelectionInLoupeView() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        app.model.selectItem(10_002)
+        app.model.toggleItem(10_005)
+        app.model.openLoupe()
+        await app.settle()
+        let active = try #require(app.active)
+        #expect(app.window.makeFirstResponder(try #require(app.filmstrip)))
+        for key in [NSRightArrowFunctionKey, NSLeftArrowFunctionKey] {
+            try app.pressInViewMenu(key)
+            await app.settle()
+            #expect(app.selected == [1, 4])
+        }
+        #expect(active == 1 && app.active == 1)
+    }
+
+    /// The menu takes these keys wherever the keyboard is, and hands them on.
+    @Test func theKeysOfTheViewMenuAreAboutThePhotosOnlyThere() async throws {
+        let app = try await openApp()
+        defer { app.close() }
+        app.model.selectItem(10_002)
+        await app.settle()
+        let list = KeyListener(frame: NSRect(x: 0, y: 30, width: 200, height: 24))
+        app.window.contentView?.addSubview(list)
+        try #require(app.window.makeFirstResponder(list))
+        let keys = [NSLeftArrowFunctionKey, NSRightArrowFunctionKey, NSHomeFunctionKey, NSEndFunctionKey]
+        for key in keys {
+            try app.pressInViewMenu(key)
+        }
+        await app.settle()
+        #expect(list.keys == keys.map(functionKey))
+        #expect(app.selected == [1])
     }
 
     @Test func aKeyOfTheMenuGoesToWhatHasTheKeyboard() async throws {

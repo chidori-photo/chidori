@@ -11,8 +11,9 @@ slot := "bash scripts/slot.sh"
 default:
     @just --list
 
-# Build the production package (debug). Fails if Package.resolved is out of
-# date; run `swift package resolve` after changing dependencies.
+# It fails if Package.resolved is out of date; run `swift package resolve` after
+# changing dependencies.
+# Build the production package (debug).
 build:
     @{{slot}} 900 swift build --force-resolved-versions
 
@@ -59,8 +60,8 @@ test-scripts:
     @bash scripts/tests/release.test.sh
     @bash scripts/tests/slot.test.sh
 
-# Check a pull request's commit in a clean worktree and post the required
-# `Local check` status to GitHub. Push and open the pull request first.
+# Push and open the pull request first.
+# Check a pull request's commit in a clean worktree and post the required `Local check` status to GitHub.
 local-check rev="HEAD":
     @bash scripts/local-check.sh {{quote(rev)}}
 
