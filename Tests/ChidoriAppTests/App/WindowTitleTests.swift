@@ -259,7 +259,7 @@ extension WindowTests {
     }
 
     @Test(.enabled("macOS draws no windows while the display sleeps") { PretendWindow.canBePictured })
-    func withReduceMotionAStillSymbolOfItsOwnSaysThatSomethingRuns() async throws {
+    func withReduceMotionTheSymbolOfTheDetailsStaysWhileSomethingRuns() async throws {
         let app = await HostedApp(PreviewFixtures.makeModel())
         defer { app.close() }
         await app.setReduceMotion(true)
@@ -276,7 +276,7 @@ extension WindowTests {
         #expect(try await picture().largestDifference(from: idle, in: details) < 32)
         app.model.isRescanning = true
         await app.settle()
-        #expect(try await picture().largestDifference(from: idle, in: details) > 96)
+        #expect(try await picture().largestDifference(from: idle, in: details) < 32)
     }
 
     @Test func aLongTitleIsShortenedAndCanStillBeRead() async throws {
