@@ -48,6 +48,13 @@ Feature: Releases
     Then the installed version, its catalog and the kept versions are as before
 
   @scripts
+  Scenario: The catalog of the installed chidori isn't found
+    Given chidori is installed, but its catalog isn't where the app has it
+    When I release a newer version
+    Then it tells me where it looked and what to do
+    And nothing is built, installed or tagged
+
+  @scripts
   Scenario: chidori is open
     Given my installed chidori is open
     When I release a newer version
