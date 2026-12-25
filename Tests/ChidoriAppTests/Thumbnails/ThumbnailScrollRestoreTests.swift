@@ -192,3 +192,14 @@ private func scrollTestItem(id: Int64) throws -> MediaItem {
     let cell = try #require(collectionView.layoutAttributesForItem(at: IndexPath(item: 30, section: 0)))
     #expect(cell.frame.minY - ThumbnailGridView.Coordinator.uncoveredRect(of: scrollView).minY == 10)
 }
+
+/// macOS puts the content on whole pixels, which can be a little farther out than the space
+/// that a message of 37.5 points left.
+@Test func aRoundedPlaceIsStillInTheSpaceThatAMessageLeft() {
+    let now = ScrollLimits.Room(covered: 0, length: 400)
+    let limits = ScrollLimits(
+        contentLength: 1_000, coveredAfter: 44, now: now, atPlace: ScrollLimits.Room(covered: 37.5, length: 400))
+    #expect(limits.nearest(to: -38) == -38)
+    #expect(limits.nearest(to: -39) == 0)
+    #expect(limits.wasAllowed(at: -38))
+}

@@ -283,20 +283,21 @@ private struct SlideFromAbove: Transition {
 }
 
 /// Animates messages and the filter row as they come and go. Only they move: whoever makes
-/// room for them does so at once.
+/// room for them does so at once. If one goes at the moment when another comes, both take the
+/// shorter time.
 private struct MotionOverPhotos: ViewModifier {
     /// What there is now, from top to bottom.
     let parts: [AnyHashable]
     let isOn: Bool
-    /// How many there were before.
-    @State private var count = 0
+    /// What there was before.
+    @State private var before: [AnyHashable] = []
 
     func body(content: Content) -> some View {
         content
             .animation(
-                isOn && !Motion.isReduced() ? Motion.overPhotos(isLeaving: parts.count < count) : nil,
+                isOn && !Motion.isReduced() ? Motion.overPhotos(isLeaving: !before.allSatisfy(parts.contains)) : nil,
                 value: parts)
-            .onChange(of: parts.count, initial: true) { count = parts.count }
+            .onChange(of: parts, initial: true) { before = parts }
             // They come from behind the window's toolbar, whose title has no background.
             .clipShape(BelowUpperEdge())
     }

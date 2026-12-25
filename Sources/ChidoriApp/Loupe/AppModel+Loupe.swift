@@ -40,7 +40,12 @@ extension AppModel {
             BrowserScrollAnchor(
                 itemID: $0, itemCanonicalKey: nil, offsetX: 0, offsetY: ThumbnailGridMetrics.gridInset)
         }
-        if let anchor = browserScrollAnchors[.grid] ?? start {
+        if browserScrollAnchors[.grid] == nil {
+            // No bar has come or gone either, or the grid would have noted its place then.
+            browserScrollAnchors[.grid] = start
+            barsAtGridAnchor = BarsOverGrid()
+        }
+        if let anchor = browserScrollAnchors[.grid] {
             scrollRestoreToken += 1
             gridScrollRestore = BrowserScrollRestore(anchor: anchor, token: scrollRestoreToken, cause: .loupe)
         }

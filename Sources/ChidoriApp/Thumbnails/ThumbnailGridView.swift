@@ -35,6 +35,8 @@ struct ThumbnailGridView: NSViewRepresentable {
     let scrollRestore: BrowserScrollRestore?
     /// How much the messages and the filter row cover at the upper edge.
     let coveredAtTop: Double
+    /// How much taller the grid is, because the filmstrip gave way to them.
+    let gainedAtBottom: Double
     /// How much the grid's toolbar covers at the lower edge.
     let coveredAtBottom: Double
 
@@ -51,6 +53,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         thumbnailSize: Double = ThumbnailGridMetrics.defaultSide,
         scrollRestore: BrowserScrollRestore? = nil,
         coveredAtTop: Double = 0,
+        gainedAtBottom: Double = 0,
         coveredAtBottom: Double = 0
     ) {
         self.model = model
@@ -67,6 +70,7 @@ struct ThumbnailGridView: NSViewRepresentable {
         self.accessibilityLabel = accessibilityLabel
         self.scrollRestore = scrollRestore
         self.coveredAtTop = coveredAtTop
+        self.gainedAtBottom = gainedAtBottom
         self.coveredAtBottom = coveredAtBottom
     }
 
@@ -107,6 +111,9 @@ struct ThumbnailGridView: NSViewRepresentable {
         scrollView.onTile = { [weak coordinator = context.coordinator] in
             coordinator?.scrollViewDidTile()
         }
+        scrollView.onInsetsChange = { [weak coordinator = context.coordinator] in
+            coordinator?.scrollViewDidMakeRoom()
+        }
         scrollView.hasVerticalScroller = layout == .grid
         scrollView.hasHorizontalScroller = layout == .filmstrip
         scrollView.autohidesScrollers = true
@@ -136,7 +143,7 @@ struct ThumbnailGridView: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        context.coordinator.cover(coveredAtTop)
+        context.coordinator.cover(coveredAtTop, gainedAtBottom: gainedAtBottom)
         context.coordinator.update(
             folderID: folderID,
             snapshot: snapshot,

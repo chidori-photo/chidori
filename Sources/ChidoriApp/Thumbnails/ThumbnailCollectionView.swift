@@ -102,25 +102,14 @@ final class ThumbnailCollectionView: NSCollectionView, PhotoKeyView {
 /// bars that are left allow: at the start, once a message is gone, and in a folder with few
 /// photos also when one comes.
 final class ThumbnailClipView: NSClipView {
-    /// How far the photos were scrolled when the bars changed. Until the user scrolls back
-    /// to where the photos normally end, they may stay there.
-    private var held: CGFloat?
-
-    func hold() {
-        held = bounds.minY
-    }
-
-    /// Call it after scrolling.
-    func releaseIfPossible() {
-        if let held, held != bounds.minY, super.constrainBoundsRect(bounds).minY == bounds.minY {
-            self.held = nil
-        }
-    }
+    /// How far the grid may be scrolled now. Nil in the filmstrip, which nothing covers.
+    var limits: (() -> ScrollLimits?)?
 
     override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
         var allowed = super.constrainBoundsRect(proposedBounds)
-        if let held {
-            allowed.origin.y = min(max(proposedBounds.minY, min(allowed.minY, held)), max(allowed.minY, held))
+        // Within the normal limits, macOS comes to the same result by itself.
+        if let limits = limits?(), limits.isHeld(at: bounds.minY) {
+            allowed.origin.y = limits.nearest(to: proposedBounds.minY, from: bounds.minY)
         }
         return allowed
     }
@@ -131,6 +120,8 @@ final class ThumbnailClipView: NSClipView {
 /// too.
 final class ThumbnailScrollView: NSScrollView {
     var onTile: (() -> Void)?
+    /// Called when macOS has set `contentInsets` and is done with everything that follows.
+    var onInsetsChange: (() -> Void)?
     let keyboardFrame: KeyboardFrame = PassiveFrame()
 
     override init(frame: NSRect) {
@@ -141,6 +132,10 @@ final class ThumbnailScrollView: NSScrollView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         nil
+    }
+
+    override var contentInsets: NSEdgeInsets {
+        didSet { onInsetsChange?() }
     }
 
     override func tile() {

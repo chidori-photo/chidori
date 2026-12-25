@@ -94,16 +94,16 @@ struct FolderContentsView: View {
                 // The messages and the filter row have the rest of the height. This is known
                 // in the same pass of the layout, so a folder that opens with a message
                 // starts below it.
-                gridOrEmptyText(contents, coveredAtTop: height - space.size.height)
+                gridOrEmptyText(
+                    contents, coveredAtTop: height - space.size.height,
+                    gainedAtBottom: filmstripHeight(in: height) - filmstripHeight(in: space.size.height))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     // Like a toolbar, it floats above what scrolls under it.
                     .safeAreaBar(edge: .bottom, spacing: 0) {
                         GridToolbar(model: model)
                     }
-                if model.showsFilmstrip, !contents.snapshot.isEmpty, Self.showsItems(of: contents),
-                   let largestSide = ThumbnailGridMetrics.largestFilmstripSide(
-                       inHeight: space.size.height, scrollerStyle: scrollerStyle
-                   ) {
+                if !contents.snapshot.isEmpty, Self.showsItems(of: contents),
+                   let largestSide = largestFilmstripSide(in: space.size.height) {
                     FilmstripPane(
                         model: model, contents: contents,
                         largestSide: largestSide, scrollerStyle: scrollerStyle
@@ -113,8 +113,23 @@ struct FolderContentsView: View {
         }
     }
 
+    /// The largest thumbnails that the filmstrip has room for, or nil if it isn't shown.
+    private func largestFilmstripSide(in height: CGFloat) -> Double? {
+        model.showsFilmstrip
+            ? ThumbnailGridMetrics.largestFilmstripSide(inHeight: height, scrollerStyle: scrollerStyle) : nil
+    }
+
+    /// How much of this height the filmstrip takes.
+    private func filmstripHeight(in height: CGFloat) -> Double {
+        largestFilmstripSide(in: height).map {
+            FilmstripPane.height(side: model.filmstripSize.drawn(upTo: $0), scrollerStyle: scrollerStyle)
+        } ?? 0
+    }
+
     @ViewBuilder
-    private func gridOrEmptyText(_ contents: OpenFolderContents, coveredAtTop: CGFloat) -> some View {
+    private func gridOrEmptyText(
+        _ contents: OpenFolderContents, coveredAtTop: CGFloat, gainedAtBottom: CGFloat
+    ) -> some View {
         if !Self.showsItems(of: contents) {
             // The message above says why there are no photos.
             Color.clear
@@ -126,7 +141,7 @@ struct FolderContentsView: View {
             // Between the toolbars, so that nothing covers the photo.
             LoupeView(model: model, contents: contents)
         } else {
-            grid(contents, coveredAtTop: coveredAtTop)
+            grid(contents, coveredAtTop: coveredAtTop, gainedAtBottom: gainedAtBottom)
                 // Under the messages and the filter row, so that no photo moves for them.
                 .padding(.top, -coveredAtTop)
                 // Photos scroll under the grid's own toolbar, but not under the window's:
@@ -135,7 +150,9 @@ struct FolderContentsView: View {
         }
     }
 
-    private func grid(_ contents: OpenFolderContents, coveredAtTop: CGFloat) -> some View {
+    private func grid(
+        _ contents: OpenFolderContents, coveredAtTop: CGFloat, gainedAtBottom: CGFloat
+    ) -> some View {
         ThumbnailGridView(
             model: model,
             folderID: contents.folder.id,
@@ -150,6 +167,7 @@ struct FolderContentsView: View {
             thumbnailSize: model.thumbnailSize,
             scrollRestore: model.gridScrollRestore,
             coveredAtTop: coveredAtTop,
+            gainedAtBottom: gainedAtBottom,
             coveredAtBottom: ThumbnailGridMetrics.gridToolbarHeight
         )
     }

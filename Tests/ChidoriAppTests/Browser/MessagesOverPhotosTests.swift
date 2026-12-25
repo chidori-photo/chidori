@@ -306,6 +306,8 @@ extension WindowTests {
         let app = await HostedApp(model, size: WindowKind.all[2].size)
         defer { app.close() }
         try #require(model.browserScrollAnchors[.grid] == nil)
+        // What covered the folder from before doesn't matter.
+        model.barsAtGridAnchor = BarsOverGrid(covered: 122)
         BarChange.oneMessage.apply(to: model)
         await app.settle()
         model.folderSnapshotRevision += 1
@@ -525,6 +527,33 @@ extension WindowTests {
             await app.settle()
         }
         #expect(try app.barsEnd() - app.cellFrame(ofItem: 100).maxY == 10)
+    }
+
+    /// A folder that nobody scrolled has no noted place. What covered the folder from before
+    /// doesn't matter.
+    @Test func aMessageInLoupeViewLeavesAnUnscrolledGridAtItsStart() async throws {
+        let first = try await HostedApp.open()
+        defer { first.close() }
+        let model = PreviewFixtures.makeModel()
+        model.folderContents = first.model.folderContents
+        let app = await HostedApp(model, size: WindowKind.all[2].size)
+        defer { app.close() }
+        try #require(model.browserScrollAnchors[.grid] == nil)
+        model.barsAtGridAnchor = BarsOverGrid(covered: 122)
+        let photos = try app.photosInArea()
+        let before = try app.places(of: photos)
+        // One in the second row, which the message doesn't cover.
+        let start = try app.cellFrame(ofItem: 0)
+        let second = try #require(try photos.first { try app.cellFrame(ofItem: $0).maxY <= start.minY })
+        try await app.click(second, in: app.grid())
+        model.openLoupe()
+        await app.settle()
+        BarChange.oneMessage.apply(to: model)
+        await app.settle()
+        model.closeLoupe()
+        await waitUntil { app.largePhoto == nil }
+        await app.settle()
+        #expect(try app.places(of: photos) == before)
     }
 
     /// With smaller thumbnails, all photos fit, so the place that I scrolled to is gone for
