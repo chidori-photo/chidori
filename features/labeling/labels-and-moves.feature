@@ -169,6 +169,13 @@ Feature: Labels and keywords follow photos that I move soon
     Then the photo has its label in the new folder
     And the one in the old place has none
 
+  @services
+  Scenario: A moved photo changes its place again before chidori recognized it
+    Given a labeled photo that was found in a new folder, but not compared yet
+    When it swaps that place with a twin
+    And a scheduled rescan runs
+    Then the label is on the photo in its last place, and never on the twin
+
   @services @ui
   Scenario: Thumbnails of twins that changed places
     Given labeled twins whose thumbnails I have seen

@@ -718,7 +718,15 @@ private final class RandomLibrary: @unchecked Sendable {
     /// one that has something else than the step wants, because a match brought it.
     private func takeBack(isRedo: Bool) {
         look()
-        guard problem == nil else { return }
+        // An item without a label can stand for several files one after the other. The last one
+        // may look like the first and be its twin. The catalog can't tell before it is read, and
+        // undo compares only size and time. So nothing is undone then.
+        let isUnclear = (isRedo ? redoSteps : undoSteps).last?.photos.contains { photo in
+            known[photo.itemID].map { item in
+                item.modifiedAt / 1_000 == photo.file.time && version(of: item)?.content != photo.file.content
+            } ?? false
+        } ?? false
+        guard problem == nil, !isUnclear else { return }
         let step = isRedo ? redoSteps.popLast() : undoSteps.popLast()
         steps.append("\(isRedo ? "redo" : "undo") for items \(step?.photos.map(\.itemID) ?? [])")
         let result: UndoHistory.Result?

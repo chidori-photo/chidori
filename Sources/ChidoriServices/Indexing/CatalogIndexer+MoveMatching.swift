@@ -3,7 +3,19 @@ import ChidoriDomain
 /// Whole-library matching of provisional items with missing
 /// items (decision 0017, section 4; issues #109 and #128).
 extension CatalogIndexer {
-    /// Runs one matching round over the whole library.
+    /// Runs one matching round over the whole library, and another one if that finds out
+    /// that a twin is in the new place of a photo by now. Each time, a file has really changed.
+    func matchAcrossLibrary(
+        connection: RunConnection,
+        run: RunToken,
+        rescan: inout ScheduledRescan
+    ) async throws -> MoveMatchSummary {
+        var summary = MoveMatchSummary()
+        while try await matchOnce(connection: connection, run: run, summary: &summary, rescan: &rescan) {}
+        return summary
+    }
+
+    /// Runs one matching round. Returns whether it has to be repeated.
     ///
     /// Present items that still carry a matching fingerprint are looked up on
     /// the NAS first, so a copy stays a copy and a moved original becomes a
@@ -20,11 +32,12 @@ extension CatalogIndexer {
     /// Nearly all photos can be provisional, and thousands can have the same size. So
     /// it reads at most `batchSize` items at once, one file size after the other, and
     /// gives way before each read.
-    func matchAcrossLibrary(
+    private func matchOnce(
         connection: RunConnection,
         run: RunToken,
+        summary: inout MoveMatchSummary,
         rescan: inout ScheduledRescan
-    ) async throws -> MoveMatchSummary {
+    ) async throws -> Bool {
         let missingIDs = try await itemsToFollow(rescan, run: run)
         var sizes = try await lookUpPresentItems(
             following: missingIDs, connection: connection, run: run, rescan: &rescan
@@ -32,7 +45,7 @@ extension CatalogIndexer {
         rescan.twins?.followedIDs.formUnion(missingIDs)
 
         // Work from the catalog again after lookups may have changed items.
-        var summary = MoveMatchSummary()
+        var foundAnotherPhoto = false
         var unmatched: [MediaItem] = []
         for size in sizes.toMatch.subtracting(sizes.blocked).sorted() {
             guard let missing = try await missingItems(ofSize: size, run: run, rescan: rescan) else {
@@ -56,6 +69,22 @@ extension CatalogIndexer {
                     let group = Array(items.prefix { $0.contentFingerprint == fingerprint })
                     items.removeFirst(group.count)
                     if let candidates = missing[fingerprint] {
+                        // All of them, because one that has moved on doesn't make the others
+                        // ambiguous.
+                        let isForLabel = candidates.count == 1 && (candidates + group).contains(where: \.isAnnotated)
+                        for new in isForLabel ? group : [] {
+                            switch try await lookUpNewPlace(
+                                of: new, isOnlyOne: group.count == 1, connection: connection, run: run, sizes: &sizes
+                            ) {
+                            case .unchanged: break
+                            case .changed:
+                                rescan.changes.itemFolderIDs.insert(new.folderID)
+                                foundAnotherPhoto = true
+                                break pages
+                            case .gone, .unknown:
+                                break pages
+                            }
+                        }
                         try await giveWay(run)
                         guard try hasSameItems(ofSize: size, as: sizes) else {
                             break pages
@@ -76,7 +105,28 @@ extension CatalogIndexer {
             }
         }
         try markCompared(unmatched, run: run, sizes: &sizes)
-        return summary
+        return foundAnotherPhoto
+    }
+
+    /// Finds out whether a new photo is still in its place, right before a label or keyword
+    /// moves there. Its fingerprint may be from an earlier check, and a twin can have taken
+    /// the place since. Reads nothing if it has no twin.
+    ///
+    /// If there are several new photos with this fingerprint, they are twins of each other as
+    /// well: only one of them may still have the photo.
+    private func lookUpNewPlace(
+        of new: MediaItem,
+        isOnlyOne: Bool,
+        connection: RunConnection,
+        run: RunToken,
+        sizes: inout MatchingSizes
+    ) async throws -> PresentItemLookup {
+        guard try !store.itemIDsWithTwins(among: [new.id], includingCopies: !isOnlyOne).isEmpty else {
+            return .unchanged
+        }
+        return try await probePresentItem(
+            new, readsFingerprint: true, connection: connection, run: run, sizes: &sizes
+        )
     }
 
     /// Makes new items ordinary that were compared but found no match.

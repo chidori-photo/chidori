@@ -231,6 +231,32 @@ private func aMissingPhotoDoesNotComeBackForItsTwin(check: ReplacementCheck) asy
     #expect(try twins.presentLabels("n") == [.red])
 }
 
+/// The labeled photo was found in its new place and read there, but not matched yet, as after a
+/// check that was interrupted. Then it swaps that place with a twin.
+@Test(arguments: [true, false])
+func labelFollowsAPhotoThatMovedOnBeforeItWasMatched(canBeRead: Bool) async throws {
+    let twins = try await TwinLibrary("ab", labels: ["a": .red])
+    let library = twins.library
+    twins.rearrange("an")
+    for folder in ["Library/a", "Library/n"] { _ = try await library.rescan(folder, policy: .folderOpen) }
+    #expect(try library.catalog.database.saveFingerprint(fingerprint("a", size: 200), of: library.item(twins.path("n"))))
+    twins.rearrange("nb bn")
+    if !canBeRead {
+        library.nas.setBeforeHash { [path = twins.path("n")] in
+            if $0 == path { throw ContentHashingError.fileChanged }
+        }
+    }
+
+    // Matching comes first. It must not trust what was read before the swap.
+    var check = ScheduledRescan()
+    try await library.indexer.matchLeftovers(&check)
+    #expect(try twins.presentLabels("n") == [nil])
+    library.nas.setBeforeHash(nil)
+    try await library.indexer.rescanScheduledFolders(&check)
+    try twins.expectLabelsOnTheirPhotos("")
+    #expect(try twins.presentLabels("b") == [.red])
+}
+
 /// Whatever the limit cuts off, the photo whose place was taken is followed at once.
 @Test func labelsOfSwappedTwinsFollowInTheSameCheckAtTheLimit() async throws {
     let twins = try await TwinLibrary(labels: ["a": .red, "b": .blue])
