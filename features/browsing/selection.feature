@@ -53,6 +53,12 @@ Feature: Select several photos
       Then the first photo that I see is selected
 
     @ui
+    Scenario: A photo I select elsewhere
+      Given I scrolled into a folder
+      When I select a photo with a menu or in the filmstrip, also one that is in view
+      Then it comes to the middle of the grid, as far as the folder goes on
+
+    @ui
     Scenario Outline: I see where the arrow keys go
       Given <what> is selected
       When I click into the grid or the filmstrip

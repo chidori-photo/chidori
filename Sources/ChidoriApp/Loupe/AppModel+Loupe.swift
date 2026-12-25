@@ -42,9 +42,7 @@ extension AppModel {
         }
         if let anchor = browserScrollAnchors[.grid] ?? start {
             scrollRestoreToken += 1
-            gridScrollRestore = BrowserScrollRestore(
-                anchor: anchor, token: scrollRestoreToken, showsActiveItem: true
-            )
+            gridScrollRestore = BrowserScrollRestore(anchor: anchor, token: scrollRestoreToken, cause: .loupe)
         }
     }
 
