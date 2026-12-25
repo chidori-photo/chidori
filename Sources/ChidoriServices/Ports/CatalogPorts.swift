@@ -95,11 +95,12 @@ public protocol CatalogStore: Sendable {
     /// these folders: those that are missing, or those that aren't.
     func annotatedItemIDsWithFingerprint(inFolders folderIDs: [Int64], areMissing: Bool) throws -> [Int64]
     /// Returns which of these items have a twin: another item, missing or not, with the same
-    /// size and, to the second, the same modification time. A copy with the same fingerprint
-    /// is none.
-    func itemIDsWithTwins(among itemIDs: [Int64]) throws -> Set<Int64>
+    /// size and, to the second, the same modification time. An item with the same fingerprint
+    /// counts only if `includingCopies` is true.
+    func itemIDsWithTwins(among itemIDs: [Int64], includingCopies: Bool) throws -> Set<Int64>
     /// Returns up to `limit` twins, in ID order, of those of the given items that are missing.
     /// The twins themselves aren't missing, so one of the photos may be in the place of one.
+    /// Copies are left out.
     func presentTwinIDs(ofMissingItems itemIDs: [Int64], limit: Int) throws -> [Int64]
 }
 
@@ -223,22 +224,25 @@ public extension CatalogStore {
             .map(\.id)
     }
 
-    func itemIDsWithTwins(among itemIDs: [Int64]) throws -> Set<Int64> {
-        Set(try twins(ofItems: itemIDs).map(\.item.id))
+    func itemIDsWithTwins(among itemIDs: [Int64], includingCopies: Bool) throws -> Set<Int64> {
+        Set(try twins(ofItems: itemIDs, includingCopies: includingCopies).map(\.item.id))
     }
 
     func presentTwinIDs(ofMissingItems itemIDs: [Int64], limit: Int) throws -> [Int64] {
-        let found = try twins(ofItems: itemIDs).filter { $0.item.isMissing && !$0.twin.isMissing }
+        let found = try twins(ofItems: itemIDs, includingCopies: false).filter { $0.item.isMissing && !$0.twin.isMissing }
         return Array(Set(found.map(\.twin.id)).sorted().prefix(limit))
     }
 
-    private func twins(ofItems itemIDs: [Int64]) throws -> [(item: MediaItem, twin: MediaItem)] {
+    private func twins(
+        ofItems itemIDs: [Int64], includingCopies: Bool
+    ) throws -> [(item: MediaItem, twin: MediaItem)] {
         let all = try folders().flatMap { try mediaItems(inFolder: $0.id) }
         return all.filter { itemIDs.contains($0.id) }.flatMap { item in
             all.filter { other in
                 other.id != item.id
                     && KnownFile(item).isSameFile(size: other.fileSize, modifiedAt: other.modifiedAt)
-                    && (item.contentFingerprint == nil || item.contentFingerprint != other.contentFingerprint)
+                    && (includingCopies || item.contentFingerprint == nil
+                        || item.contentFingerprint != other.contentFingerprint)
             }.map { (item, $0) }
         }
     }

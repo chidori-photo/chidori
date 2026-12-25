@@ -57,6 +57,31 @@ import ChidoriServices
     #expect(!plans.joined().contains { $0.contains("SCAN media_items") || $0.contains("TEMP B-TREE") })
 }
 
+/// Every scheduled rescan looks for twins. It may read the photos with a label and those of
+/// their sizes, and never the whole table.
+@Test func twinsAreFoundWithIndexes() throws {
+    let catalog = try makeDatabase()
+    /// The steps that SQLite takes for a query.
+    func steps(_ sql: String, _ arguments: StatementArguments) throws -> [String] {
+        try catalog.read { db in
+            try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN \(sql)", arguments: arguments).map { $0["detail"] }
+        }
+    }
+    let search = "SEARCH twin USING INDEX idx_media_items_file_size (file_size=?)"
+    for plan in [
+        try steps(CatalogDatabase.itemsWithTwinsSQL, ["[1]", true]),
+        try steps(CatalogDatabase.presentTwinsSQL, ["[1]", false, 10]),
+    ] {
+        #expect(plan.contains(search), "\(plan)")
+        #expect(plan.contains { $0.hasPrefix("SEARCH media_items USING INTEGER PRIMARY KEY") }, "\(plan)")
+        // The photos of a size are compared with a few hundred given ones through an index.
+        #expect(plan.contains { $0.hasPrefix("SEARCH item USING AUTOMATIC") }, "\(plan)")
+        #expect(!plan.contains { $0.contains("SCAN media_items") || $0.contains("SCAN twin") }, "\(plan)")
+    }
+    let labeled = try steps(CatalogDatabase.annotatedItemsWithFingerprintSQL, ["[1]", false])
+    #expect(labeled.first == "SEARCH media_items USING INDEX idx_media_items_shuffle (folder_id=? AND is_missing=?)")
+}
+
 /// After a first index nearly every photo is provisional. An index of all of them would be
 /// written with every new photo, and nothing reads it.
 @Test func onlyTheNewPhotosToMatchHaveAnIndex() throws {

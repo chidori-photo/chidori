@@ -391,7 +391,9 @@ extension CatalogIndexer {
     /// other files that are in their places now.
     ///
     /// A listing says nothing about a twin, so the fingerprint is read of each item with a
-    /// label or keywords that has one, and of all if `areTwinsOfMissingItems` is true.
+    /// label or keywords that has one, and of all if `areTwinsOfMissingItems` is true. Here
+    /// copies count too: the new photo with the same fingerprint may be the item's own, and a
+    /// photo that the catalog has never seen may be in its place.
     private func lookUp(
         _ present: [MediaItem],
         areTwinsOfMissingItems: Bool = false,
@@ -408,7 +410,7 @@ extension CatalogIndexer {
             let labeled = present.filter { $0.isAnnotated && !sizes.blocked.contains($0.fileSize) }
             for batch in batches(of: labeled.map(\.id)) {
                 try await giveWay(run)
-                idsToRead.formUnion(try store.itemIDsWithTwins(among: batch))
+                idsToRead.formUnion(try store.itemIDsWithTwins(among: batch, includingCopies: true))
             }
         }
         for item in present {

@@ -270,7 +270,8 @@ extension CatalogIndexer {
             items: items,
             itemsByPath: itemsByPath,
             subfolders: subfolders,
-            missingIDsWithTwins: mayReturn.isEmpty ? [] : try store.itemIDsWithTwins(among: mayReturn.map(\.id)),
+            missingIDsWithTwins: mayReturn.isEmpty
+                ? [] : try store.itemIDsWithTwins(among: mayReturn.map(\.id), includingCopies: false),
             listedFolders: Self.listedEntries(entries, of: .directory, in: folder) {
                 subfolders[$0]?.path
             },

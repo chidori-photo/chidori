@@ -25,7 +25,7 @@ extension CatalogIndexer {
         let present = try await annotatedItemIDs(in: folders.map(\.id), areMissing: false, run: run)
         for batch in batches(of: present) {
             try await giveWay(run)
-            toRead.formUnion(try store.itemIDsWithTwins(among: batch))
+            toRead.formUnion(try store.itemIDsWithTwins(among: batch, includingCopies: false))
         }
         let missing = try await annotatedItemIDs(in: folderIDs, areMissing: true, run: run)
         for batch in batches(of: missing) {

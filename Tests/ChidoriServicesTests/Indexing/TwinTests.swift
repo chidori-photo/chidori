@@ -220,6 +220,17 @@ private func aMissingPhotoDoesNotComeBackForItsTwin(check: ReplacementCheck) asy
     #expect(try twins.presentLabels("a") == [.blue])
 }
 
+/// The catalog has never seen the photo that is in the place of the labeled one. But the new
+/// place of the labeled one is noticed.
+@Test func labelFollowsAPhotoThatSwappedWithAnUnknownTwin() async throws {
+    let twins = try await TwinLibrary("a", labels: ["a": .red])
+    twins.rearrange("an")
+    twins.library.nas.addTwin(twins.path("a"), "d")
+    try await twins.library.rescanAll()
+    try twins.expectLabelsOnTheirPhotos("")
+    #expect(try twins.presentLabels("n") == [.red])
+}
+
 /// Whatever the limit cuts off, the photo whose place was taken is followed at once.
 @Test func labelsOfSwappedTwinsFollowInTheSameCheckAtTheLimit() async throws {
     let twins = try await TwinLibrary(labels: ["a": .red, "b": .blue])

@@ -47,11 +47,11 @@ extension CatalogDatabase {
             ) THEN quick_hash IS NOT NULL END
         """
 
-    public func itemIDsWithTwins(among itemIDs: [Int64]) throws -> Set<Int64> {
+    public func itemIDsWithTwins(among itemIDs: [Int64], includingCopies: Bool) throws -> Set<Int64> {
         do {
             let items = try Self.json(itemIDs)
             return try dbQueue.read { db in
-                try Int64.fetchSet(db, sql: Self.itemsWithTwinsSQL, arguments: [items])
+                try Int64.fetchSet(db, sql: Self.itemsWithTwinsSQL, arguments: [items, includingCopies])
             }
         } catch {
             throw CatalogError.storageFailure
@@ -62,7 +62,7 @@ extension CatalogDatabase {
         do {
             let items = try Self.json(itemIDs)
             return try dbQueue.read { db in
-                try Int64.fetchAll(db, sql: Self.presentTwinsSQL, arguments: [items, limit])
+                try Int64.fetchAll(db, sql: Self.presentTwinsSQL, arguments: [items, false, limit])
             }
         } catch {
             throw CatalogError.storageFailure
@@ -93,7 +93,7 @@ extension CatalogDatabase {
         WHERE twin.file_size IN (SELECT file_size FROM item)
             AND item.file_size = twin.file_size AND item.second = \(second("twin.modified_at"))
             AND item.id <> twin.id
-            AND (item.quick_hash IS NULL OR item.quick_hash IS NOT twin.quick_hash)
+            AND (? OR item.quick_hash IS NULL OR item.quick_hash IS NOT twin.quick_hash)
         """
     }
 

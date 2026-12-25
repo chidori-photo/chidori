@@ -1,5 +1,6 @@
 // Covers "Labels and keywords never move to a photo I didn't give them to" in
-// features/indexing/folder-rescan.feature, features/labeling/undo.feature
+// features/indexing/folder-rescan.feature, twins in features/labeling/labels-and-moves.feature,
+// features/labeling/undo.feature
 // and features/labeling/edit-keywords.feature.
 import Foundation
 import GRDB
@@ -17,7 +18,11 @@ import ChidoriDomain
 ///
 /// Every version of a file has its own time, and the test remembers what it wrote
 /// with it (`versions`). So it knows which content an item stands for without asking
-/// the catalog about identity.
+/// the catalog about identity. Only twins share a time, and then the fingerprint tells which
+/// one an item stands for. Until one is read, the user gives nothing to them.
+///
+/// Nothing in a listing shows that twins changed places. So their labels may be in the wrong
+/// place until a check of all folders ends, and after that they mustn't be (`expectInPlace`).
 private final class RandomLibrary: @unchecked Sendable {
     /// What the user gives to photos.
     private enum Mark: Hashable {
@@ -38,6 +43,8 @@ private final class RandomLibrary: @unchecked Sendable {
         var time: Int64
         var captureDate: Int64?
         var isReadable = true
+        /// Whether its time is half a second away from that of its twins.
+        var isShifted = false
     }
 
     /// What one change did to one photo, as far as the user knows.
@@ -107,6 +114,8 @@ private final class RandomLibrary: @unchecked Sendable {
     private var deletionRandom: SplitMix64
     /// The same for `markMovedPhoto`.
     private var moveRandom: SplitMix64
+    /// The same for twins.
+    private var twinRandom: SplitMix64
     /// The item that got a label or keyword last.
     private var markedID: Int64?
     /// How many photos got a fingerprint right after they got a label or keyword.
@@ -121,7 +130,7 @@ private final class RandomLibrary: @unchecked Sendable {
     private var nextContent: Int64 = 17
     private var nextTime: Int64 = 100
     /// Every version of a file that was ever written, by its time.
-    private var versions: [Int64: File] = [:]
+    private var versions: [Int64: [File]] = [:]
     /// The file that was at each path before the current one.
     private var previousFile: [String: File] = [:]
     /// Files that are still being copied, and what they will be.
@@ -195,6 +204,12 @@ private final class RandomLibrary: @unchecked Sendable {
     private(set) var deletedLinks = 0
     private(set) var restoredLinks = 0
     private(set) var numberedKeywords = 0
+    /// How many files a twin replaced, and how many of them had a label or keywords.
+    private(set) var twinChanges = 0
+    private(set) var markedTwinChanges = 0
+    /// How many labels and keywords of photos with twins were compared with the files in
+    /// their places after a check.
+    private(set) var twinsInPlace = 0
 
     init(seed: UInt64) throws {
         random = SplitMix64(seed: seed)
@@ -203,6 +218,7 @@ private final class RandomLibrary: @unchecked Sendable {
         undoRandom = SplitMix64(seed: seed &+ 2_000_000)
         deletionRandom = SplitMix64(seed: seed &+ 3_000_000)
         moveRandom = SplitMix64(seed: seed &+ 4_000_000)
+        twinRandom = SplitMix64(seed: seed &+ 5_000_000)
         library = try MoveLibrary()
         library.nas.addFolders(spelled("library/a"))
         for folder in folders {
@@ -221,6 +237,9 @@ private final class RandomLibrary: @unchecked Sendable {
             if Int.random(in: 0..<2, using: &keywordRandom) == 0 { markFoundPhoto() }
             if Int.random(in: 0..<25, using: &deletionRandom) == 0 { deleteKeyword() }
             if Int.random(in: 0..<30, using: &moveRandom) == 0 { try await markMovedPhoto() }
+            if Int.random(in: 0..<20, using: &twinRandom) == 0 { try await addTwins() }
+            if Int.random(in: 0..<4, using: &twinRandom) == 0 { changePlacesOfTwins() }
+            if Int.random(in: 0..<4, using: &twinRandom) == 0 { markTwin() }
             if Int.random(in: 0..<6, using: &undoRandom) == 0 { undoAndRedo() }
             if Int.random(in: 0..<25, using: &undoRandom) == 0 { quit() }
             if Int.random(in: 0..<3, using: &random) == 0 { window = known }
@@ -319,19 +338,26 @@ private final class RandomLibrary: @unchecked Sendable {
     }
 
     private func put(_ file: File, _ path: String) {
-        if let old = files[path], old.time != file.time { previousFile[path] = old }
+        if let old = files[path], !isSame(old, file) { previousFile[path] = old }
         files[path] = file
         copying[path] = nil
-        versions[file.time] = file
+        if !versions[file.time, default: []].contains(where: { $0.content == file.content }) {
+            versions[file.time, default: []].append(file)
+        }
         let name = spelled(path)
         library.nas.addFile(
             name,
             size: size(file),
-            modified: file.time * 1_000 + file.time * 37 % 1_000,
+            modified: file.time * 1_000 + (file.time * 37 + (file.isShifted ? 500 : 0)) % 1_000,
             content: digit(file)
         )
         library.nas.setCaptureDate(file.captureDate, of: name)
         library.nas.setUnreadable(name, !file.isReadable)
+    }
+
+    /// Whether two files are the same version with the same bytes.
+    private func isSame(_ file: File?, _ other: File?) -> Bool {
+        file?.time == other?.time && file?.content == other?.content
     }
 
     private func size(_ file: File) -> Int64 { 100 + file.content / 16 }
@@ -354,12 +380,99 @@ private final class RandomLibrary: @unchecked Sendable {
         put(new, path)
     }
 
+    // MARK: - Twins
+
+    /// Adds two or three new photos with the same size and time, and usually has them read.
+    private func addTwins() async throws {
+        let count = Int64(Int.random(in: 2...3, using: &twinRandom))
+        // Photos have the same size if their numbers have the same sixteenth part.
+        if nextContent % 16 > 16 - count { nextContent += 16 - nextContent % 16 }
+        let time = newTime()
+        let isShifted = Int.random(in: 0..<4, using: &twinRandom) == 0
+        // None of them may be in the catalog before all are here. Then the test would take
+        // it for the only one with this time.
+        var twins: [(path: String, file: File)] = []
+        for number in 0..<count {
+            let folder = folders.randomElement(using: &twinRandom)!
+            let file = File(content: nextContent, time: time, isShifted: isShifted && number == 0)
+            nextContent += 1
+            versions[time, default: []].append(file)
+            twins.append(("\(folder)/twin\(time)_\(number).jpg", file))
+        }
+        for (path, file) in twins {
+            steps.append("new twin \(file.content) at \(path)")
+            put(file, path)
+        }
+        if Int.random(in: 0..<4, using: &twinRandom) > 0 {
+            try await index(interrupted: false)
+            try await rescan(limit: 50_000, interrupted: false)
+        }
+    }
+
+    /// Lets twins swap their places, or one of them take the place of another one, or all of
+    /// them the next one's.
+    private func changePlacesOfTwins() {
+        let places = Dictionary(grouping: files.keys.sorted(), by: { files[$0]!.time })
+            .filter { versions[$0.key, default: []].count > 1 && $0.value.count > 1 }
+        guard let time = places.keys.sorted().randomElement(using: &twinRandom), let all = places[time] else { return }
+        let paths = Array(all.shuffled(using: &twinRandom).prefix(Int.random(in: 2...3, using: &twinRandom)))
+        let moved = paths.map { files[$0]! }
+        twinChanges += paths.count
+        markedTwinChanges += known.values.count { $0.isAnnotated && !$0.isMissing && paths.contains(place($0)) }
+        if Int.random(in: 0..<4, using: &twinRandom) == 0 {
+            steps.append("twin \(paths[0]) takes the place of \(paths[1])")
+            delete(paths[0])
+            put(moved[0], paths[1])
+        } else {
+            steps.append("twins \(paths) each take the place of the next one")
+            for (index, file) in moved.enumerated() { put(file, paths[(index + 1) % paths.count]) }
+        }
+    }
+
+    /// Labels a twin or changes its keywords, as the catalog has it now.
+    private func markTwin() {
+        lock.withLock {
+            look()
+            let twins = known.values.filter { item in
+                !item.isMissing && version(of: item) != nil && versions[item.modifiedAt / 1_000, default: []].count > 1
+            }
+            guard problem == nil, let id = twins.map(\.id).sorted().randomElement(using: &twinRandom) else { return }
+            window[id] = known[id]
+            if Bool.random(using: &twinRandom) { label(id) } else { changeKeyword(id) }
+        }
+    }
+
+    /// Whether another item may stand for another photo with the same size and time.
+    private func hasTwin(_ item: MediaItem, among items: some Collection<MediaItem>) -> Bool {
+        items.contains { other in
+            other.id != item.id && other.modifiedAt / 1_000 == item.modifiedAt / 1_000
+                && other.contentFingerprint != item.contentFingerprint
+        }
+    }
+
+    /// After a check of all folders, no label or keyword is where a twin of its photo is.
+    /// - Parameter before: The items with a label or keywords, a fingerprint and a twin when
+    ///   the check began.
+    private func expectInPlace(_ before: Set<Int64>) {
+        look()
+        for id in before {
+            guard problem == nil, let item = known[id], item.isAnnotated, !item.isMissing else { continue }
+            twinsInPlace += 1
+            if files[place(item)]?.content != version(of: item)?.content {
+                problem = "item \(id) is still at \(place(item)), where another photo is"
+            }
+        }
+    }
+
+    // MARK: - More about files
+
     /// Sometimes puts another photo in the place of one that a check reads. Only one
     /// of the same size, because any other size gives it away. The first one is
     /// deleted or moved to another folder.
     private func replaceWhileChecked(_ name: String) {
         lock.withLock {
             let path = name.lowercased()
+            if Int.random(in: 0..<40, using: &twinRandom) == 0 { changePlacesOfTwins() }
             guard let old = files[path], nextContent / 16 == old.content / 16,
                   Int.random(in: 0..<8, using: &replacementRandom) == 0 else { return }
             replacements += 1
@@ -446,7 +559,7 @@ private final class RandomLibrary: @unchecked Sendable {
     /// The file that was at a path before is there again, while a copy of it
     /// appears in another folder, whose turn comes first.
     private func bringBack() async throws {
-        guard let path = previousFile.keys.sorted().filter({ previousFile[$0]?.time != files[$0]?.time })
+        guard let path = previousFile.keys.sorted().filter({ !isSame(previousFile[$0], files[$0]) })
             .randomElement(using: &random), let file = previousFile[path],
             folders.contains(folder(of: path)) else { return }
         steps.append("photo \(file.content) is back at \(path)")
@@ -719,7 +832,7 @@ private final class RandomLibrary: @unchecked Sendable {
     /// name of a deleted one.
     private func markMovedPhoto() async throws {
         let present = known.values.filter {
-            $0.isAnnotated && $0.contentFingerprint != nil && files[place($0)]?.time == version(of: $0)?.time
+            $0.isAnnotated && $0.contentFingerprint != nil && isSame(files[place($0)], version(of: $0))
         }
         guard let old = present.sorted(by: { $0.id < $1.id }).randomElement(using: &moveRandom),
               let file = files[place(old)] else { return }
@@ -763,6 +876,9 @@ private final class RandomLibrary: @unchecked Sendable {
             let count = Int.random(in: 1...3, using: &keywordRandom)
             let others = window.keys.sorted().filter { $0 != chosen }.shuffled(using: &keywordRandom)
             let shown = ((chosen.map { [$0] } ?? []) + others).prefix(count).compactMap { window[$0] }
+                // Nobody knows yet which of the twins it is.
+                .filter { version(of: $0) != nil }
+            guard !shown.isEmpty else { return }
             let path = newPath ?? [["Rome"], ["Italy"], ["Italy", "Rome"]].randomElement(using: &keywordRandom)!
             let isAdded = newPath != nil || Int.random(in: 0..<3, using: &keywordRandom) > 0
             steps.append("\(isAdded ? "add" : "remove") \(path) for items \(shown.map(\.id))")
@@ -860,9 +976,13 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
-    /// The file that an item describes. Its time says which one the test wrote.
+    /// The file that an item describes. Its time says which one the test wrote, or for twins
+    /// its time and its fingerprint. Nil for a twin that wasn't read yet.
     private func version(of item: MediaItem) -> File? {
-        versions[item.modifiedAt / 1_000]
+        let files = versions[item.modifiedAt / 1_000] ?? []
+        return files.count < 2 ? files.first : files.first { file in
+            item.contentFingerprint?.sha256.first == digit(file)
+        }
     }
 
     // MARK: - Rescans and index jobs
@@ -896,15 +1016,25 @@ private final class RandomLibrary: @unchecked Sendable {
     private func rescan(limit: Int, interrupted: Bool) async throws {
         steps.append("rescan everything, limit \(limit)")
         // An interrupted check goes on later, as in the app, also after changes.
-        if check == nil || limit != 50_000 {
+        let isNew = check == nil
+        if isNew || limit != 50_000 {
             check = ScheduledRescan(hashingLimit: limit)
         }
-        await watch(interrupted: interrupted) { [self] in
+        look()
+        // A folder that waits for an index job isn't checked.
+        let isWhole = try isNew && limit == 50_000 && library.catalog.database.activeIndexJob() == nil
+        let marked = !isWhole ? [] : known.values.filter { item in
+            item.isAnnotated && item.contentFingerprint != nil && hasTwin(item, among: known.values)
+        }
+        let changes = replacements + twinChanges
+        let isDone = await watch(interrupted: interrupted) { [self] in
             var check = lock.withLock { self.check } ?? ScheduledRescan()
             defer { lock.withLock { self.check = check } }
             try await library.indexer.rescanScheduledFolders(&check)
             check = ScheduledRescan()
         }
+        if isDone { check = nil }
+        if isDone, changes == replacements + twinChanges { expectInPlace(Set(marked.map(\.id))) }
     }
 
     private func index(interrupted: Bool) async throws {
@@ -917,7 +1047,9 @@ private final class RandomLibrary: @unchecked Sendable {
     }
 
     /// Runs `action`, and lets the user label photos and change keywords in between.
-    private func watch(interrupted: Bool, _ action: @escaping @Sendable () async throws -> Void) async {
+    /// Returns whether the action ended by itself, and every file could be looked up.
+    @discardableResult
+    private func watch(interrupted: Bool, _ action: @escaping @Sendable () async throws -> Void) async -> Bool {
         let ending = interrupted ? Ending.allCases.randomElement(using: &random) : nil
         callsUntilEnding = Int.random(in: 1...8, using: &random)
         let labelChance = Int.random(in: 0...3, using: &random)
@@ -958,9 +1090,11 @@ private final class RandomLibrary: @unchecked Sendable {
             case .failedWrite, nil: break
             }
         }
+        var isDone = unknownPath == nil
         do {
             try await action()
         } catch {
+            isDone = false
             if !interrupted { steps.append("  ended with \(error)") }
         }
         library.catalog.writer.setBeforeMatch(nil)
@@ -969,6 +1103,7 @@ private final class RandomLibrary: @unchecked Sendable {
         library.nas.setBeforeHash(nil)
         library.nas.setAfterReading(nil)
         if let unknownPath { library.nas.failLookup(of: spelled(unknownPath), nil) }
+        return isDone
     }
 
     // MARK: - Comparing
@@ -991,6 +1126,9 @@ private final class RandomLibrary: @unchecked Sendable {
                 followMatches(from: before)
                 var found: [Wish: Int] = [:]
                 for item in known.values {
+                    if item.contentFingerprint == nil, !item.isAnnotated, versions[item.modifiedAt / 1_000]?.count ?? 0 > 1 {
+                        continue
+                    }
                     guard let file = version(of: item), item.fileSize == size(file) else {
                         problem = "unknown file: \(item)"
                         return
@@ -1054,7 +1192,7 @@ private final class RandomLibrary: @unchecked Sendable {
             events[id] = nil
             guard marks != Marks() else { continue }
             guard let item = known.values.first(where: {
-                place($0) == place(old) && version(of: $0)?.time == version(of: old)?.time
+                place($0) == place(old) && isSame(version(of: $0), version(of: old))
             }) else {
                 problem = "item \(id) is gone with \(marks)"
                 return
@@ -1120,7 +1258,9 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
           "\(total(\.keptFromMatches)) of them for what a match brought.",
           "Of the new keywords, \(total(\.undoneKeywords)) were deleted again and \(total(\.keptKeywords)) kept.",
           "Deleting keywords took \(total(\.deletedLinks)) from photos, and \(total(\.restoredLinks)) came back,",
-          "\(total(\.numberedKeywords)) keywords with a number")
+          "\(total(\.numberedKeywords)) keywords with a number.",
+          "Twins changed places \(total(\.twinChanges)) times, \(total(\.markedTwinChanges)) times with a label or",
+          "keywords, and \(total(\.twinsInPlace)) were in the right place after a check")
     // Otherwise nothing was tested.
     #expect(total(\.moves) > 40)
     #expect(total(\.departures) > 40)
@@ -1144,4 +1284,6 @@ private let seedCount = ProcessInfo.processInfo.environment["CHIDORI_RANDOM_SEED
     #expect(total(\.deletedLinks) > 100)
     #expect(total(\.restoredLinks) > 50)
     #expect(total(\.numberedKeywords) > 10)
+    #expect(total(\.markedTwinChanges) > 200)
+    #expect(total(\.twinsInPlace) > 200)
 }

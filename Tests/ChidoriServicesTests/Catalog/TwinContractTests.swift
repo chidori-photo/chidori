@@ -71,9 +71,13 @@ func twinsHaveTheSameSizeAndSecondButNotTheSameContent(kind: CatalogKind) throws
     _ = try twins.add("old2.jpg", size: 500, at: -1_000, hash: "b")
 
     let all = [a, b, size, later, unread, before, old] + copies
-    #expect(try twins.catalog.itemIDsWithTwins(among: all) == [a, b, unread, old])
-    #expect(try twins.catalog.itemIDsWithTwins(among: [a]) == [a])
-    #expect(try twins.catalog.itemIDsWithTwins(among: []).isEmpty)
+    func found(_ ids: [Int64], includingCopies: Bool = false) throws -> Set<Int64> {
+        try twins.catalog.itemIDsWithTwins(among: ids, includingCopies: includingCopies)
+    }
+    #expect(try found(all) == [a, b, unread, old])
+    #expect(try found(all, includingCopies: true) == Set([a, b, unread, old] + copies))
+    #expect(try found([a]) == [a])
+    #expect(try found([]).isEmpty)
 }
 
 /// The photo of one that is missing can be in the place of the other.
@@ -82,7 +86,7 @@ func aMissingItemIsATwinToo(kind: CatalogKind) throws {
     let twins = try Twins(kind)
     let present = try twins.add("a.jpg", hash: "a")
     let missing = try twins.add("b.jpg", in: 1, hash: "b", isMissing: true)
-    #expect(try twins.catalog.itemIDsWithTwins(among: [present, missing]) == [present, missing])
+    #expect(try twins.catalog.itemIDsWithTwins(among: [present, missing], includingCopies: false) == [present, missing])
 }
 
 @Test(arguments: CatalogKind.allCases)
