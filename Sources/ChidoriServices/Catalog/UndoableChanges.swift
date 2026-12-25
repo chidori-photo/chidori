@@ -17,7 +17,10 @@ public actor UndoableChanges {
     private let writer: any CatalogWriter
     private var history = UndoHistory()
 
-    public init(store: any CatalogStore, keywords: any KeywordCatalog, writer: any CatalogWriter) {
+    public init(
+        store: any CatalogStore, keywords: any KeywordCatalog, writer: any CatalogWriter,
+        newlyAnnotated: @escaping @Sendable (_ itemIDs: [Int64]) -> Void
+    ) {
         labels = SetMediaItemColorLabels(store: store, writer: writer)
         self.keywords = PhotoKeywords(catalog: keywords, writer: writer)
         self.writer = writer
