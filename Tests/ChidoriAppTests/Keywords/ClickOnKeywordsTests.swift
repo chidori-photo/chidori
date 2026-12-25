@@ -166,6 +166,26 @@ extension WindowTests {
         await waitUntil { app.window.attachedSheet == nil }
     }
 
+    /// The list can change before the click is handled, for example when another keyword gets
+    /// its new name. Return must not be about a keyword that nobody sees.
+    @Test func aClickOnANameThatIsGoneByThenHighlightsNothing() async throws {
+        let app = try await openList(selecting: ["harbor.jpg"])
+        defer { app.close() }
+        let model = app.model
+        let before = try model.savedKeywords(of: ["harbor.jpg"])
+        try await app.click(at: app.point(.name, of: "Family"))
+        try #require(app.highlightedPath == "Family")
+
+        model.clickOnKeyword(try model.keywordID("Italy > Rome"))
+        model.keywordList.setOpen(false, try model.keywordID("Italy"))
+        await app.settle()
+        #expect(model.keywordList.highlighted == nil)
+        #expect(app.isInKeywordList)
+        try await app.press(.returnKey)
+        await model.newestChange?.value
+        #expect(try model.savedKeywords(of: ["harbor.jpg"]) == before)
+    }
+
     @Test func aClickOnANameKeepsTheTextThatNarrowsTheList() async throws {
         let app = try await openList(selecting: ["harbor.jpg"])
         defer { app.close() }
