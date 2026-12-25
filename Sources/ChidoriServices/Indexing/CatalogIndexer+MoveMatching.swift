@@ -80,7 +80,13 @@ extension CatalogIndexer {
     /// Pass all items with the same fingerprint at once. If chidori quit after only one of
     /// two copies became ordinary, the other would be the only new one next time, and
     /// could get the label of a missing photo that may as well be the first.
-    private func markCompared(_ items: [MediaItem], run: RunToken, sizes: inout MatchingSizes) throws {
+    ///
+    /// The same would happen if another copy got its fingerprint after these were compared.
+    /// They may have waited here while other sizes were read, so this asks once more, and
+    /// leaves out all items of a size that changed. They stay new until the next round.
+    private func markCompared(_ compared: [MediaItem], run: RunToken, sizes: inout MatchingSizes) throws {
+        let unchangedSizes = try Set(compared.map(\.fileSize)).filter { try hasSameItems(ofSize: $0, as: sizes) }
+        let items = compared.filter { unchangedSizes.contains($0.fileSize) }
         guard !items.isEmpty else {
             return
         }
@@ -92,7 +98,7 @@ extension CatalogIndexer {
                 contentFingerprint: $0.contentFingerprint
             )
         }
-        try countingChanges(of: Set(items.map(\.fileSize)), in: &sizes) {
+        try countingChanges(of: unchangedSizes, in: &sizes) {
             try currentWriter(for: run).upsertMediaItems(drafts)
         }
     }
