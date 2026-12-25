@@ -149,16 +149,47 @@ extension AppModel {
         guard keywordEntry.showsSuggestions, let keywordTree else {
             return nil
         }
-        return KeywordSuggestions(for: keywordEntry.text, in: keywordTree)
+        return KeywordSuggestions(
+            for: keywordEntry.text, in: keywordTree, marks: marksForSuggestions, isOutdated: hasOutdatedKeywords)
     }
 
-    /// Takes over what the user typed. VoiceOver says how many suggestions there are, but
-    /// not after each letter.
+    /// The keyword for ⇧K is for any photos, not for the selected ones.
+    private var marksForSuggestions: KeywordMarks? { keywordEntry.isChoosing ? nil : keywordList.marks }
+
+    /// Whether the keywords of the selection are from before the newest change.
+    private var hasOutdatedKeywords: Bool { selectionKeywordsRevision != keywordRevision }
+
+    /// The suggestion that the arrow keys chose, if it isn't offered anymore, such as after
+    /// other photos were selected.
+    private var goneSuggestion: KeywordOption? {
+        keywordEntry.highlighted.flatMap { keywordSuggestions?.options.contains($0) == false ? $0 : nil }
+    }
+
+    /// Why that suggestion is gone, or nil if none is or it isn't known yet.
+    var goneSuggestionText: String? {
+        guard let gone = goneSuggestion else {
+            return nil
+        }
+        if case .existing(let id) = gone.choice {
+            if marksForSuggestions?.mark(of: id) == .onAll {
+                return hasOutdatedKeywords
+                    ? nil : KeywordText.alreadyThere([gone.path], on: itemsForKeywords.count) + "."
+            }
+            if keywordTree?.keyword(id: id) == nil {
+                return KeywordActionError.keywordNotFound.userMessage
+            }
+        }
+        return KeywordText.suggestionsChanged
+    }
+
+    /// Takes over what the user typed. VoiceOver says how many suggestions there are and what
+    /// the photos have already, but not after each letter.
     func typeKeywords(_ text: String) {
-        let before = keywordSuggestions.map(KeywordText.count)
+        let photoCount = itemsForKeywords.count
+        let before = keywordSuggestions.map { KeywordText.spoken($0, for: photoCount) }
         keywordEntry.text = text
-        if let count = keywordSuggestions.map(KeywordText.count), count != before {
-            announceKeywords(count)
+        if let spoken = keywordSuggestions.map({ KeywordText.spoken($0, for: photoCount) }), spoken != before {
+            announceKeywords(spoken)
         }
     }
 
@@ -197,6 +228,8 @@ extension AppModel {
         }
         let options = keywordSuggestions?.options ?? []
         guard !options.isEmpty else {
+            // It isn't offered anymore, and the user goes on.
+            keywordEntry.highlighted = nil
             return moveInSelectedKeywords(forward: forward)
         }
         keywordEntry.highlighted = step(
@@ -229,6 +262,14 @@ extension AppModel {
             } else if entry.count < itemsForKeywords.count {
                 changeSelectedKeyword(.add([.existing(entry.id)]))
             }
+        } else if goneSuggestion != nil {
+            // The user meant that keyword. The text can be a part of its name, which would
+            // become a keyword of its own.
+            if let text = goneSuggestionText {
+                announceKeywords(text)
+            } else {
+                setKeywordError(.marksNotRead)
+            }
         } else {
             addKeywordText(taking: keywordEntry.highlighted)
         }
@@ -236,8 +277,16 @@ extension AppModel {
 
     /// Answers one of the questions, and adds the keywords once all are answered.
     func pickKeyword(_ option: KeywordQuestions.Option, for questionID: KeywordQuestion.ID) {
-        guard var questions = keywordQuestions, questions.photos == nil || canChangePhotos else {
+        guard var questions = keywordQuestions else {
             return
+        }
+        if questions.photos != nil {
+            guard canChangePhotos else {
+                // The question stays, so that it can be answered again.
+                sayNotChanged(added: questions.text.entry.text, .stillChanging)
+                return
+            }
+            keywordError = nil
         }
         questions.pick(option, for: questionID)
         keywordEntry.questions = questions

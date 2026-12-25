@@ -66,6 +66,8 @@ func filterByRome(_ positions: [Int], in browser: ShuffledBrowser) async throws 
     await waitUntil { probe.searches.count == 1 }
     model.pickKeyword(question.options[0], for: question.id)
     #expect(model.keywordQuestions?.current?.id == question.id, "I can pick it again")
+    #expect(model.keywordError == .notAdded(["Food"], .stillChanging))
+    model.keywordError = nil
     let confirmed = KeywordsToConfirm(
         edit: .add([question.options[0].keyword.choice]), names: ["Food"], photos: model.photosToKeyword,
         text: KeywordEntry.Typed(text: "Food"))
@@ -73,6 +75,11 @@ func filterByRome(_ positions: [Int], in browser: ShuffledBrowser) async throws 
     #expect(model.keywordError == .notAdded(["Food"], .stillChanging))
     gate.open()
     await other.value
+    // The message is over once the answer counts.
+    try #require(model.keywordError != nil)
+    model.pickKeyword(question.options[0], for: question.id)
+    #expect(model.keywordError == nil)
+    await model.newestChange?.value
 }
 
 /// The next photo becomes the active one, but I don't see that before the filter has

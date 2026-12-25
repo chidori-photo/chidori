@@ -31,15 +31,35 @@ struct KeywordSuggestions: Equatable, Sendable {
     let hiddenCount: Int
     /// The keywords that the text would create as it stands.
     let new: [KeywordOption]
+    /// The keywords with the whole name that was typed that aren't offered, because all of the
+    /// photos have them.
+    let present: [KeywordOption]
 
-    init(for text: String, in tree: KeywordTree) {
+    var isEmpty: Bool { options.isEmpty && hiddenCount == 0 && new.isEmpty && present.isEmpty }
+
+    /// - Parameters:
+    ///   - marks: What the photos have that get the keywords, if it is known. Adding what all of
+    ///     them have would do nothing.
+    ///   - isOutdated: Whether the marks are from before a change. Then nothing is claimed about
+    ///     the photos, but the rows don't come and go with each change.
+    init(for text: String, in tree: KeywordTree, marks: KeywordMarks?, isOutdated: Bool) {
         let found = tree.suggestions(for: text)
-        var options = found.prefix(Self.limit).map { KeywordOption(.existing($0.id), in: tree) }
-        hiddenCount = found.count - options.count
+        let last = try? KeywordPath.list(in: KeywordPath.splittingLastPart(of: text).last).first
+        var offered: [Keyword] = []
+        var present: [KeywordOption] = []
+        for keyword in found {
+            if marks?.mark(of: keyword.id) != .onAll {
+                offered.append(keyword)
+            } else if !isOutdated, keyword.name.canonicalText == last?.names.last?.canonicalText {
+                present.append(KeywordOption(.existing(keyword.id), in: tree))
+            }
+        }
+        self.present = present
+        var options = offered.prefix(Self.limit).map { KeywordOption(.existing($0.id), in: tree) }
+        hiddenCount = offered.count - options.count
         // A name alone means the keyword that has it. So a second one with this name, at
         // the top, is a choice of its own (decision 0021, section 5).
-        if let path = try? KeywordPath.list(in: KeywordPath.splittingLastPart(of: text).last).first,
-           path.rest.isEmpty {
+        if let path = last, path.rest.isEmpty {
             let namesakes = found.filter { $0.name.canonicalText == path.first.canonicalText }
             if !namesakes.isEmpty, namesakes.allSatisfy({ $0.parentID != nil }) {
                 options.append(KeywordOption(.new(path, inside: nil), in: tree))
@@ -81,7 +101,14 @@ struct KeywordEntry: Sendable {
             questions = nil
         }
     }
-    var showsSuggestions = false
+    var showsSuggestions = false {
+        didSet {
+            // Nobody can see anymore which one Return would take.
+            if !showsSuggestions {
+                highlighted = nil
+            }
+        }
+    }
     /// The option that Return takes. Nil means the text as typed.
     var highlighted: KeywordOption?
     /// The option that the user took for the last part of the text. The text alone can mean
