@@ -267,7 +267,9 @@ extension CatalogDatabase {
                 """)
         }
         migrator.registerMigration("v9_collection_folders", migrate: createCollectionFolders)
-        migrator.registerMigration("v10_missing_folder_contents") { db in
+        // It changes no foreign key. With `immediate`, GRDB doesn't check those of all photos
+        // afterwards, which would read the whole table.
+        migrator.registerMigration("v10_missing_folder_contents", foreignKeyChecks: .immediate) { db in
             // Nothing is present inside a missing folder (#509). The catalog refuses to save
             // that now, but an earlier version may have, and then every scheduled rescan would
             // fail. This does what marking the folder missing does, and changes nothing else.
