@@ -32,7 +32,7 @@ private func nested(_ depth: Int) -> CollectionRule {
     let tree = try RuleTree(.all([
         .not(.collection(7)), .keyword(3, includesNested: true), .folder(3, includesSubfolders: false),
         .any([.collection(2), .keyword(3, includesNested: false), .not(.not(.collection(7)))]),
-        red, .noKeyword, .kind(.photo),
+        red, .noKeyword, .kind(.photo), .pathContains(try #require(PathText("Winter"))),
     ]))
     #expect(tree.targets == [.collection(7), .keyword(3), .folder(3), .collection(2)])
     #expect(tree.usedCollectionIDs == [2, 7])
