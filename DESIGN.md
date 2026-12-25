@@ -76,7 +76,7 @@ One macOS window, one Library workspace. Structure follows Lightroom Classic's L
 
 Whatever acts on something without a place in the toolbars is in its context menu and the menu bar: a folder's label, Index Folder and Reveal in Finder, a photo's Reveal in Finder and Open in External Player. The menu bar has everything that the toolbars have. Its Photo menu is about the active photo: its color label, then Reveal in Finder and Open in External Player. The Keywords menu has three groups: what changes the keywords of the photos, what is about the Keyword List, and the keywords used last. Rename and Delete are always there. They name the highlighted keyword, and without one they are gray.
 
-The View menu starts with Grid and Loupe. After these come going to another photo, which photos are shown and how, the filter, and the panels, each a group of its own. The Edit menu has only what changes the selection. The Library menu ends with Back Up Now, available exactly when the button in the settings is.
+The View menu starts with Grid and Loupe. After these come going to another photo, which photos are shown and how, the filter, and the panels, each a group of its own. The Edit menu has only what changes the selection. The Library menu ends with Back Up Now, available exactly when the button in the settings is. The Help menu has only macOS's field for searching the menus, because chidori has no help book.
 
 A context menu has Index Folder only while something in the folder is left to index or to check again. Reindex Folder is in the Library menu, where it is about the folders selected in the tree. The items for folders say so there, because the Photo menu has the same for photos: Folder Color Label, or Color Label for 3 Folders, and Reveal Folder in Finder.
 
