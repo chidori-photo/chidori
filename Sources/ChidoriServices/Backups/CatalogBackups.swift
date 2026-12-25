@@ -12,19 +12,23 @@ public struct CatalogBackupStatus: Equatable, Sendable {
     /// Why the newest attempt failed, or nil if it worked or there was none.
     public var failure: CatalogBackupError?
     public var iCloud: ICloudCopyStatus
+    /// Whether the catalog itself didn't pass its last check. Then no place gets a backup.
+    public var isCatalogDamaged: Bool
 
     public init(
         folder: FolderLocation?,
         lastBackup: Date? = nil,
         isOverdue: Bool = false,
         failure: CatalogBackupError? = nil,
-        iCloud: ICloudCopyStatus = ICloudCopyStatus()
+        iCloud: ICloudCopyStatus = ICloudCopyStatus(),
+        isCatalogDamaged: Bool = false
     ) {
         self.folder = folder
         self.lastBackup = lastBackup
         self.isOverdue = isOverdue
         self.failure = failure
         self.iCloud = iCloud
+        self.isCatalogDamaged = isCatalogDamaged
     }
 }
 
@@ -55,6 +59,23 @@ public struct ICloudCopyStatus: Equatable, Sendable {
         self.lastUploaded = lastUploaded
         self.isOverdue = isOverdue
         self.failure = failure
+    }
+}
+
+/// The newest backup that can be reached now.
+public struct NewestBackup: Equatable, Sendable {
+    /// Where it is, in the backup folder or in iCloud Drive. Nil if there is none.
+    public let path: String?
+    /// Why the backup folder couldn't be looked at, or nil if it could or none is chosen.
+    /// A newer backup can be in there then.
+    public let folderProblem: CatalogBackupError?
+    /// Whether iCloud Drive couldn't be looked at although a newer copy can be in there.
+    public let mayMissICloudCopy: Bool
+
+    public init(path: String?, folderProblem: CatalogBackupError? = nil, mayMissICloudCopy: Bool = false) {
+        self.path = path
+        self.folderProblem = folderProblem
+        self.mayMissICloudCopy = mayMissICloudCopy
     }
 }
 
@@ -260,6 +281,11 @@ public actor CatalogBackups {
             failure = (error, now)
             return false
         }
+    }
+
+    /// Finds the newest backup in both places.
+    public func newestBackup() async -> NewestBackup {
+        NewestBackup(path: nil)
     }
 
     private func isWaitingToRetry(at now: Date) -> Bool {

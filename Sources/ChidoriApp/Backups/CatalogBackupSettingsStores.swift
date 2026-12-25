@@ -57,6 +57,8 @@ struct UserDefaultsCatalogBackupSettingsStore: CatalogBackupSettingsStore, @unch
         defaults.set(history.folderChosen, forKey: Self.folderChosenKey)
     }
 
+    func loadCatalogWasDamaged() -> Bool { false }
+    func saveCatalogWasDamaged(_ wasDamaged: Bool) {}
     func loadICloudCopies() -> ICloudCopyHistory {
         ICloudCopyHistory(
             turnedOn: defaults.object(forKey: Self.iCloudTurnedOnKey) as? Date,
@@ -85,6 +87,8 @@ final class EphemeralCatalogBackupSettingsStore: CatalogBackupSettingsStore, @un
     func saveFolder(_ folder: FolderLocation) { lock.withLock { self.folder = folder } }
     func loadHistory() -> CatalogBackupHistory { lock.withLock { history } }
     func saveHistory(_ history: CatalogBackupHistory) { lock.withLock { self.history = history } }
+    func loadCatalogWasDamaged() -> Bool { false }
+    func saveCatalogWasDamaged(_ wasDamaged: Bool) {}
     func loadICloudCopies() -> ICloudCopyHistory { lock.withLock { iCloudCopies } }
     func saveICloudCopies(_ history: ICloudCopyHistory) { lock.withLock { iCloudCopies = history } }
 }

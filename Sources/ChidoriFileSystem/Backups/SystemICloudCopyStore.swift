@@ -66,6 +66,10 @@ public struct SystemICloudCopyStore: ICloudCopyStore {
         }
     }
 
+    public func path(of name: String) -> String {
+        folder.appendingPathComponent(name, isDirectory: false).path
+    }
+
     public func remove(_ name: String) throws {
         try requireDrive()
         // Unlike `FileManager.removeItem`, this never removes a folder.

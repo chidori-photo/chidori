@@ -168,6 +168,9 @@ extension AppModel {
         }
     }
 
+    /// Selects the newest backup in Finder, for restoring it.
+    func showBackups() async {}
+
     func refreshCatalogBackupStatus() async {
         guard let backups = environment?.catalogBackups else {
             return

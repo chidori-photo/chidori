@@ -86,6 +86,17 @@ enum CatalogBackupText {
         }
     }
 
+    // MARK: - Restoring
+
+    /// Leads to a page about the app. The steps are there and not in the app, because the
+    /// app may not open at all.
+    static let restoreSteps = URL(string: "https://github.com/chidori-photo/chidori")!
+
+    /// Why Finder doesn't show the newest backup, or nil if it does.
+    static func notShown(_ newest: NewestBackup, _ status: CatalogBackupStatus) -> String? {
+        nil
+    }
+
     // MARK: - iCloud Drive
 
     static func lastICloudCopy(_ status: ICloudCopyStatus) -> String {

@@ -88,6 +88,33 @@ Feature: Catalog backups
     When the copy of the catalog doesn't pass its check
     Then nothing is sent to the NAS and I am told
 
+  @services @ui
+  Scenario: I restore a backup of a damaged catalog
+    Given the catalog is damaged
+    Then I am told so once, with the time when chidori made the newest backup
+    And Back Up Now isn't offered, because it would fail
+    And that stays so until the catalog passes its check
+    And when I open chidori again, it checks the catalog soon
+    When I choose Show Backups in Finder
+    Then Finder shows the newest one, in the backup folder or in iCloud Drive
+    When I choose How to Restore
+    Then I see the steps in the browser
+
+  @services @ui
+  Scenario Outline: The backups of a damaged catalog can't be reached
+    Given the catalog is damaged and <problem>
+    When I choose Show Backups in Finder
+    Then I am told why
+    And if chidori finds a backup in the other place, Finder shows that one
+
+    Examples:
+      | problem                                      |
+      | the volume with the backups isn't mounted    |
+      | the volume with the backups doesn't answer   |
+      | the backup folder was renamed or moved       |
+      | iCloud Drive can't be read                   |
+      | there is no backup                           |
+
   @filesystem
   Scenario: The volume's folder exists on the Mac without the NAS behind it
     When a backup is due
