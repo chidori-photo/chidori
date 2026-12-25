@@ -602,6 +602,7 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
     private var afterMatchingRead: (@Sendable (MatchingRead) -> Void)?
     private var savedTimeFailure: CatalogError?
     private var newPhotoReadCount = 0
+    private var beforeDueReadLookup: (@Sendable () -> Void)?
 
     /// How often it was asked for folders with new photos.
     var newPhotoReads: Int { lock.withLock { newPhotoReadCount } }
@@ -618,8 +619,15 @@ final class CountingStore: CatalogStore, @unchecked Sendable {
         return try base.lastScheduledRescanAt(volumeID: volumeID)
     }
 
+    /// Runs `action` before each question which files have to be read once more, while the
+    /// indexer waits for the answer.
+    func setBeforeDueReadLookup(_ action: (@Sendable () -> Void)?) {
+        lock.withLock { beforeDueReadLookup = action }
+    }
+
     func itemIDsWithDueRead(among itemIDs: [Int64]) throws -> Set<Int64> {
-        try base.itemIDsWithDueRead(among: itemIDs)
+        lock.withLock { beforeDueReadLookup }?()
+        return try base.itemIDsWithDueRead(among: itemIDs)
     }
 
     func folderIDsWithUnhashedItems(checkedAfter start: Int64, upTo end: Int64) throws -> Set<Int64> {

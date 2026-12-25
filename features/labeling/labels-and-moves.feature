@@ -265,6 +265,12 @@ Feature: Labels and keywords follow photos that I move soon
     When I give them labels or keywords
     Then only those with a twin or a copy are read, once after the first label or keyword
 
+  @services
+  Scenario: I open a folder right after I labeled many photos
+    Given a large library in which I have just labeled many photos
+    When I open a folder while chidori looks for their twins
+    Then the folder is checked without waiting for all of them
+
   @ui
   Scenario: The grid shows the twin that I labeled
     Given a photo whose thumbnail I have seen, and that swapped its place with a twin unnoticed

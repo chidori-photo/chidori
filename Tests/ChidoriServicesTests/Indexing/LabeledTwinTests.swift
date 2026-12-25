@@ -202,3 +202,59 @@ func severalThingsGivenQuicklyAreAllForThatFile(whileItIsRead: Bool) async throw
     #expect(twins.reads.takeAll().isEmpty)
     #expect(try twins.library.marks(ofPhoto: "a") == ["red"])
 }
+
+// MARK: - What others do meanwhile
+
+/// After many photos were labeled, the search for their twins takes many steps. Opening a folder
+/// waits only for the one it is in, also if there is nothing to read.
+@Test func anotherCallIsAnsweredBetweenTwoStepsOfTheSearch() async throws {
+    let library = try MoveLibrary()
+    let store = CountingStore(base: library.catalog.database)
+    let indexer = library.indexer(reading: store)
+    let steps = Mutex(0)
+    let call = Mutex<Task<Int, Never>?>(nil)
+    store.setBeforeDueReadLookup {
+        guard steps.withLock({ $0 += 1; return $0 }) == 1 else { return }
+        // On the actor, so the task lines up there at once (`readsOfMatching`).
+        indexer.assumeIsolated { indexer in
+            // As urgent as what the user does. The pass isn't.
+            let task = Task(priority: .userInitiated) {
+                indexer.readFingerprints(ofItems: [])
+                return steps.withLock { $0 }
+            }
+            call.withLock { $0 = task }
+        }
+    }
+    // None of them exists, so there is nothing to read.
+    await indexer.readFingerprints(ofItems: Array(1_000_000..<1_010_000))
+    await indexer.waitForFingerprints()
+    store.setBeforeDueReadLookup(nil)
+    let answeredAfter = try #require(await call.withLock { $0 }?.value)
+    #expect(answeredAfter < steps.withLock { $0 })
+}
+
+/// The pass wanted to read four photos that had no fingerprint. While it reads the first one, a
+/// check reads the others, two of them change places, and the user labels one of these.
+@Test func aPhotoIsJudgedByWhatItIsWhenItsTurnComes() async throws {
+    let twins = try await TwinLibrary("abcd", labels: [:], areHashed: false)
+    let library = twins.library
+    library.nas.setBeforeHash { [reads = twins.reads] path in
+        reads.add(path)
+        guard path == twins.path("a"), reads.paths.count == 1 else { return }
+        for photo: Character in ["b", "c", "d"] {
+            let item = try library.item(twins.path(photo))
+            #expect(try library.catalog.database.saveFingerprint(fingerprint(photo, size: 200), of: item))
+        }
+        twins.rearrange("bc cb")
+        try library.label(twins.path("b"), .red)
+    }
+    await library.indexer.readFingerprints(ofItems: "abcd".compactMap { twins.ids[$0] })
+    await library.indexer.waitForFingerprints()
+    // The one in place b is another photo now, so it is read again with its details. Because that
+    // is c, the item in place c lost its fingerprint and is read, too. Nothing happened to d.
+    #expect(twins.reads.paths == ["a", "b", "b", "c"].map(twins.path))
+    library.nas.setBeforeHash(nil)
+    for _ in 1...2 { try await library.rescanAll() }
+    #expect(try library.marks(ofPhoto: "c") == ["red"])
+    #expect(try library.marks(ofPhoto: "b").isEmpty)
+}
