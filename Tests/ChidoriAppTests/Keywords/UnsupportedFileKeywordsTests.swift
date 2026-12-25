@@ -218,6 +218,56 @@ func unsupportedFilesThatINeverScrolledToGetNoKeyword(showsPanel: Bool) async th
     #expect(try folder.environment.photoKeywords.all().keywords.isEmpty)
 }
 
+/// The window can be behind the catalog, which decides as it is now. Too many to change without
+/// a question, but nothing is asked about files that the window would leave out.
+@MainActor
+@Test(arguments: [false, true])
+func aFileThatTheWindowStillTakesForUnsupportedGetsTheKeyword(showsPanel: Bool) async throws {
+    let folder = try await LargeFolder(names: (1...6).map { "\($0).nef" })
+    defer { folder.remove() }
+    let model = folder.model
+    model.showsRightPanel = showsPanel
+    model.selectAllItems(activating: nil)
+    if showsPanel { await model.readMarks() }
+    try model.save("1.nef", as: .photo)
+    await model.addKeywords("Boats")
+    #expect(model.keywordsToConfirm == nil)
+    #expect(model.keywordError == nil)
+    let ids = try #require(model.folderContents?.snapshot.itemIDs)
+    #expect(try ids.map(model.savedKeywords) == [["Boats"], [], [], [], [], []])
+    #expect(model.keywordNotice
+        == "Added “Boats” to 1 photo or video. 5 files were left out, because chidori can't show them.")
+}
+
+/// Without a question, too, and whatever adds the keyword.
+@MainActor
+@Test(arguments: [false, true])
+func everyKeyAsksTheCatalogWhetherAFileCanGetAKeyword(showsPanel: Bool) async throws {
+    for number in 0..<4 {
+        let (model, _) = try makeKeywordModel()
+        await model.readKeywordTree()
+        let family = try model.keywordID("Family")
+        model.chooseKeyword(.existing(family))
+        model.recentKeywordIDs = [family]
+        model.showsRightPanel = showsPanel
+        try model.select([unsupportedFile])
+        await model.readMarks()
+        try #require(model.cannotGetKeywords)
+        try model.save(unsupportedFile, as: .photo)
+        switch number {
+        case 0: model.toggleChosenKeyword()
+        case 1: model.addRecentKeyword(try #require(model.recentKeywords.first))
+        case 2: model.toggleKeyword(family)
+        default:
+            model.keywordEntry.text = "Family"
+            model.takeKeywordText()
+        }
+        await model.newestChange?.value
+        #expect(try model.savedKeywords(of: [unsupportedFile]) == [["Family"]], "\(number)")
+        #expect(model.keywordError == nil, "\(number)")
+    }
+}
+
 /// Only the panel reads again what the selected files are.
 @MainActor
 @Test func whatThePanelReadDoesNotCountOnceItIsHidden() async throws {
@@ -408,6 +458,25 @@ extension WindowTests {
         await showKeywords(of: model, in: app)
         #expect(app.keywordField?.isEnabled == false)
         #expect(app.keywordField?.stringValue == "Boats")
+    }
+
+    /// The panel read that it is unsupported, and nothing told the window that it no longer is.
+    @Test func aKeyTurnsThePanelOnAgainOnceTheFileCanGetKeywords() async throws {
+        for (key, modifiers, saved) in [("1", NSEvent.ModifierFlags.option, ["Family"]), ("k", .command, [])] {
+            let (model, app) = try await openPanel()
+            defer { app.close() }
+            try await app.select(unsupportedFile)
+            await showKeywords(of: model, in: app)
+            try #require(app.keywordField?.isEnabled == false)
+            app.window.makeFirstResponder(try app.grid())
+            try model.save(unsupportedFile, as: .photo)
+            try app.pressAnywhere(key, modifiers)
+            await model.newestChange?.value
+            try #require(try model.savedKeywords(of: [unsupportedFile]) == [saved])
+            await waitUntil { app.keywordField?.isEnabled == true }
+            #expect(app.keywordField?.isEnabled == true, "\(key)")
+            #expect(try app.panelButton("Italy").isOn, "\(key)")
+        }
     }
 
     /// Something else than the user can find out that the file can't be shown.

@@ -452,6 +452,15 @@ Feature: The Keywording panel
       And the text is in the field again
 
     @ui
+    Scenario: A file that can be shown by now
+      Given I see that a file can't get keywords, but chidori could decode it since
+      When I press Option-1 or Shift-K, with the panel shown or hidden
+      Then the file has the keyword, because the catalog decides and not what I see
+      And I am asked nothing, however many files I selected
+      When I press Command-K instead
+      Then the field is on once chidori has looked at the file again
+
+    @ui
     Scenario: Removing a keyword from such a file
       Given an unsupported file with a keyword from when it was a photo
       When I select it alone or together with photos that don't have the keyword
