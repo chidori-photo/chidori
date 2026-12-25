@@ -176,6 +176,24 @@ private extension LargeFolder {
     #expect(visited == ["1 of 2", "2 of 2", "2 of 2", "1 of 2", nil, nil])
 }
 
+/// Another selection can take the row away that the arrow keys chose, because all of it has
+/// that keyword. Then no row is blue, and Return is about the text.
+@MainActor
+@Test func returnTakesASuggestionOnlyWhileItIsOffered() async throws {
+    let (model, _) = try makeKeywordModel()
+    try model.select(["harbor.jpg"])
+    await model.readKeywords(of: model.itemsForKeywords)
+    model.keywordEntry.text = "fam"
+    #expect(model.moveInKeywordOptions(forward: true))
+    #expect(model.keywordEntry.highlighted?.path == "Family")
+    try model.select(["beach.jpg"])
+    await model.readKeywords(of: model.itemsForKeywords)
+    #expect(model.keywordSuggestions?.options == [])
+    model.takeKeywordText()
+    await model.newestChange?.value
+    #expect(try model.savedKeywords(of: ["beach.jpg"])[0].contains("fam"))
+}
+
 @MainActor
 @Test func longListsSayHowManyAreMissing() async throws {
     let (model, _) = try makeKeywordModel()

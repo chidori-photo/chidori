@@ -103,5 +103,51 @@ extension WindowTests {
         defer { drawn.close() }
         #expect(drawn.textsInPanel().contains { $0.text == "All of them already have “Family”." })
     }
+
+    /// Otherwise the second line of a place looks as if it began with a sign of its own.
+    @Test func thePanelBeginsNoLineOfAPlaceWithItsSign() async throws {
+        let (model, _) = try makeKeywordModel()
+        // The names inside others begin with an upright line. The sign has nothing like it.
+        let place = "Places > Portugal > Lisbon > Evora"
+        try model.select(["beach.jpg"])
+        await model.addKeywords(place)
+        try model.select(["beach.jpg", "sunset.jpg"])
+        await model.readKeywords(of: model.itemsForKeywords)
+        model.keywordEntry.text = "evo"
+        let drawn = try await draw(model, .aqua)
+        defer { drawn.close() }
+        for row in [place, "\(place), on 1 of 2", "Add \(place)"] {
+            let frame = try drawn.frameInPanel(row)
+            try #require(frame.height > 30, "\(row) needs two lines")
+            func firstLetter(_ line: NSRect) -> Double {
+                let start = drawn.text(in: line).start
+                return Double(drawn.text(in: NSRect(x: start, y: line.minY, width: 1.5, height: line.height)).pixels)
+            }
+            let half = NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height / 2)
+            #expect(firstLetter(half.offsetBy(dx: 0, dy: half.height)) > 0.7 * firstLetter(half), "\(row)")
+        }
+    }
+
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func thePanelShowsWhichRowsCantBeUsed(appearance: NSAppearance.Name) async throws {
+        let model = try await makeModel()
+        model.startChoosingKeyword()
+        model.keywordEntry.text = "Family"
+        model.takeKeywordText()
+        await model.newestChange?.value
+        let rows = ["Add Boats", "Add or Remove Family", "Remove Family", "Add Italy > Rome to All 2"]
+        func contrasts() async throws -> [Double] {
+            let drawn = try await draw(model, appearance)
+            defer { drawn.close() }
+            return try rows.map { drawn.contrast(in: try drawn.frameInPanel($0)) }
+        }
+        let usable = try await contrasts()
+        #expect(usable.allSatisfy { $0 >= 4.5 }, "\(usable)")
+        model.isUpdatingLabel = true
+        try #require(!model.canChangePhotos)
+        for (row, (before, now)) in zip(rows, zip(usable, try await contrasts())) {
+            #expect(now < 0.6 * before, "\(row): \(now)")
+        }
+    }
 }
 #endif

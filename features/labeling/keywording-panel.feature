@@ -48,6 +48,7 @@ Feature: The Keywording panel
       Then what I am offered lies on an area of its own below the field, in another tone
       And only the keywords that the photos have are bold
       And headings, texts and names begin at the same left edge
+      And no line of a long place begins with the ">" between two names
       And nothing is blue, except the row that Return acts on
 
     @ui
@@ -119,6 +120,17 @@ Feature: The Keywording panel
       When I type "rom"
       Then Rome is offered, because one of them lacks it
       But when I choose the keyword for Shift-K, Family is offered too
+
+    @ui
+    Scenario: The suggestion I went to isn't offered for other photos
+      Given I typed "fam" and went to Family with the arrow keys
+      When I select photos that all have Family, and press Return in the field
+      Then they get "fam", as the panel says, because Family isn't offered anymore
+
+    @ui
+    Scenario: Rows that can't be used are pale
+      Given chidori is still changing photos, and the next change has to wait
+      Then the recent keywords, the keyword for Shift-K and the plus and minus buttons are pale
 
     @ui
     Scenario: Several keywords at once

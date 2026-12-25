@@ -162,7 +162,7 @@ final class DrawnView {
 
     /// Between the most frequent color, which is the background, and the one that differs
     /// most from it. The edges of letters are paler.
-    private func contrast(in frame: NSRect) -> Double {
+    func contrast(in frame: NSRect) -> Double {
         var counts: [CellPicture.Pixel: Int] = [:]
         forEachPixel(in: frame) { color, _, _ in counts[color, default: 0] += 1 }
         guard let background = counts.max(by: { $0.value < $1.value })?.key else { return 1 }
