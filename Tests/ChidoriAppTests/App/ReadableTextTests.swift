@@ -250,7 +250,7 @@ extension WindowTests {
             let drawn = try await DrawnView(RightPanel(model: model), width: RightPanel.width, height: 900, appearance)
             defer { drawn.close() }
             let texts = drawn.textsInPanel()
-            for text in ["Keywording", "Keyword List", KeywordText.chooseFieldName] + expected {
+            for text in ["Keywording", "Recent Keywords", "Keyword List"] + expected {
                 #expect(texts.contains { $0.text.hasPrefix(text) }, "\(text)", sourceLocation: sourceLocation)
             }
             let pale = texts.filter { $0.contrast < 4.5 }.map { "\($0.text): \($0.contrast.formatted())" }
@@ -265,7 +265,9 @@ extension WindowTests {
             return model
         }
         try await check(try await makeModel(selecting: []), expecting: [KeywordText.nothingSelected])
-        try await check(try await makeModel(selecting: ["harbor.jpg"]), expecting: [KeywordText.noKeywords])
+        try await check(try await makeModel(selecting: ["harbor.jpg"]), expecting: [
+            KeywordText.noKeywords, KeywordText.noRecentKeywords,
+        ])
 
         let tooMany = try await makeModel()
         tooMany.selection = MediaSelection(Set(1...Int64(AppModel.labelLimit + 1)), activeID: 1)
@@ -278,8 +280,9 @@ extension WindowTests {
         await typing.readKeywords(of: typing.itemsForKeywords)
         typing.typeKeywords("Sea, Boats")
         typing.keywordList.text = "xyz"
+        typing.chooseKeyword(.existing(try typing.keywordID("Family")))
         try await check(typing, expecting: [
-            "Recent Keywords", "New keyword Sea", String(KeywordText.hidden(2).prefix(7)), KeywordText.noneFound,
+            KeywordText.chooseFieldName, "New keyword Sea", String(KeywordText.hidden(2).prefix(7)), KeywordText.noneFound,
         ])
 
         let choosing = try await makeModel()
