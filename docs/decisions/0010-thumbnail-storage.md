@@ -29,6 +29,6 @@ Until the cleanup after a lost index is done, the cache can hold more than its l
 
 Some files can stay uncounted for good, so the cache can hold more than its limit by their size: those newer than the index that never got an entry, for example because chidori crashed between the two, and all old ones on a disk that doesn't store when a file was made. Emptying the cache leaves them there too, because it goes by the index.
 
-An index is replaced only once between two starts. If the new one fails too, thumbnails are shown but no longer kept until chidori is reopened. The settings say so when they are opened and can't read the space used, but nothing else does.
+An index is replaced only once between two starts. If the new one fails too, thumbnails are shown but no longer kept until chidori is reopened. The settings say so when they are opened and find the index damaged, but nothing else does. After another error, such as a locked index, they show the last number they read.
 
 Two copies of chidori that start at the same moment without an index can still delete each other's new, empty one. The copy that lost its index makes or opens another one, which uses up its one replacement.

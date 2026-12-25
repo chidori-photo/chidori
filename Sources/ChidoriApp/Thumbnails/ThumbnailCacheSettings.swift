@@ -1,5 +1,10 @@
 import Foundation
+import os
 import ChidoriDomain
+import ChidoriServices
+
+/// Never log paths here.
+private let logger = Logger(subsystem: "photo.chidori", category: "thumbnails")
 
 /// Typed failures of what the settings do with the thumbnail cache.
 enum ThumbnailCacheSettingsError: Error, Equatable, Sendable {
@@ -185,7 +190,7 @@ enum ThumbnailSpace: Equatable, Sendable {
     case used(Int64)
     /// Thumbnails are being removed, so any number would be out of date at once.
     case removing
-    /// The index of the cache doesn't work, so neither does the cache.
+    /// The index of the cache is damaged, so the cache doesn't work.
     case unreadable
 }
 
@@ -202,10 +207,15 @@ extension AppModel {
             await service.waitUntilThumbnailsAreRemoved()
         }
         do {
-            thumbnailSpace = .used(try await service.usedBytes())
+            lastReadThumbnailSpace = .used(try await service.usedBytes())
+        } catch ThumbnailCacheError.damaged {
+            lastReadThumbnailSpace = .unreadable
         } catch {
-            thumbnailSpace = .unreadable
+            // Another copy of chidori may be using the index. That passes, so the last number
+            // stays until the next reading.
+            logger.error("Failed reading the space of thumbnails: \(error)")
         }
+        thumbnailSpace = lastReadThumbnailSpace
     }
 
     /// Removes all cached thumbnails in the background, even if the settings are closed
