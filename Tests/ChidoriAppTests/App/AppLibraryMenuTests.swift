@@ -530,7 +530,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
 }
 
 @MainActor
-@Test func shortcutsAreUnique() {
+@Test func shortcutsAreUnique() async {
     let model = PreviewFixtures.makeModel()
     var shortcuts = Array(MediaItemCommands.shortcuts.values)
     #expect(shortcuts.count == MediaItemBrowserAction.allCases.count)
@@ -546,6 +546,14 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     let selection = shortcutsInMenu(SelectionMenuItems(model: model))
     #expect(selection.count == 7)
     shortcuts += selection
+    let photo = shortcutsInMenu(PhotoMenuItems(model: model))
+    #expect(Set(photo) == Set(MediaItemCommands.shortcuts.values))
+    // Delete has a key only then.
+    await model.readKeywordTree()
+    _ = model.moveInKeywordList(forward: true)
+    let keywords = shortcutsInMenu(KeywordMenuItems(model: model))
+    #expect(keywords.contains(KeyboardShortcut("\u{8}")))
+    shortcuts += keywords
     // Cut, Copy, Paste, Undo, Redo and Select All.
     shortcuts += ["x", "c", "v", "z", "a"].map { KeyboardShortcut($0) }
     shortcuts.append(KeyboardShortcut("z", modifiers: [.command, .shift]))

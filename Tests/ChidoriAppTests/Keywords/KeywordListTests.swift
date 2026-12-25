@@ -501,7 +501,9 @@ extension WindowTests {
         #expect(model.keywordList.highlighted == nil, "no key is about it anymore")
     }
 
-    @Test func theItemMenuGoesToTheKeywordList() async throws {
+    @Test func theKeywordsMenuGoesToTheKeywordList() async throws {
+        // A menu sends its actions through the app, which this creates.
+        _ = NSApplication.shared
         let (model, _) = try await makeModel()
         let menu = NSHostingMenu(rootView: KeywordMenuItems(model: model))
         menu.update()
@@ -509,6 +511,33 @@ extension WindowTests {
         try #require(index >= 0)
         menu.performActionForItem(at: index)
         #expect(model.showsRightPanel && model.keywordList.fieldRequest == 1)
+    }
+
+    /// Far down, where the field above the list isn't in view.
+    @Test func goingToTheKeywordListAgainKeepsMyPlace() async throws {
+        let names = (1...300).map { "K\(String(format: "%03d", $0))" }
+        let (model, _) = try await makeModel(adding: names.joined(separator: ","))
+        let app = await HostedApp(model, size: NSSize(width: 1_200, height: 800))
+        defer { app.close() }
+        try app.pressAnywhere("k", [.shift, .command])
+        await waitUntil { app.isInKeywordList }
+        try app.pressAnywhere("K")
+        let id = try model.keywordID("K250")
+        while model.keywordList.highlighted != id { try #require(model.moveInKeywordList(forward: true)) }
+        await app.settle()
+        let list = try app.panelList()
+        let place = list.visibleRect
+        try #require(place.minY > 1_000)
+
+        try app.pressAnywhere("k", [.shift, .command])
+        await app.settle()
+        #expect(model.keywordList.renamedID == nil && app.keywordNameField == nil)
+        #expect(model.keywordList.highlighted == id && app.isInKeywordList)
+        #expect(model.keywordList.text == "K")
+        #expect(list.visibleRect == place)
+        // The next letter goes on with the text.
+        try app.pressAnywhere("2")
+        #expect(model.keywordList.text == "K2")
     }
 
     @Test func voiceOverFindsWhatTheKeywordListOffers() async throws {

@@ -474,7 +474,7 @@ Feature: The Keywording panel
     Scenario: Adding one of them with a key
       Given I added Rome and then Family to a photo
       When I select another photo
-      Then the panel and the Item menu list Family as 1 and Rome as 2, up to nine
+      Then the panel and the Keywords menu list Family as 1 and Rome as 2, up to nine
       When I press Option-2
       Then the selected photo has Rome
       And the numbers stay in place until I select other photos
@@ -565,7 +565,7 @@ Feature: The Keywording panel
 
     @ui
     Scenario: No keyword is chosen
-      Then the panel has nothing about Shift-K, but the Item menu has "Choose Keyword for Shift-K…"
+      Then the panel has nothing about Shift-K, but the Keywords menu has "Choose Keyword for Shift-K…"
       When I press Shift-K
       Then I read how to choose one
       When I choose that item, whichever sections are closed, and also if the panel is hidden

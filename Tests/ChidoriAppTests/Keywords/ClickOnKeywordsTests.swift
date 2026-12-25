@@ -154,7 +154,7 @@ extension WindowTests {
         await model.newestChange?.value
         #expect(try model.savedKeywords(of: twoPhotos).allSatisfy { $0.contains("Italy") })
 
-        try app.pressAnywhere("k", [.shift, .command])
+        try app.chooseInKeywordMenu("Rename “Italy”…")
         await waitUntil { app.isInKeywordName }
         #expect(app.keywordNameField?.stringValue == "Italy")
         try await app.press(.escape)
