@@ -71,7 +71,8 @@ public struct KeywordName: Hashable, Sendable {
 
     /// Control characters, and those that Unicode calls default-ignorable: a program
     /// that doesn't know them shows nothing. Tabs and line breaks count as spaces.
-    private static func isRemoved(_ scalar: Unicode.Scalar) -> Bool {
+    /// `PathText` refuses the same ones.
+    static func isRemoved(_ scalar: Unicode.Scalar) -> Bool {
         if scalar.properties.generalCategory == .control {
             return !scalar.properties.isWhitespace
         }

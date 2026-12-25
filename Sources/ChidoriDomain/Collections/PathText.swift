@@ -18,17 +18,20 @@ public struct PathText: Hashable, Sendable {
     /// "Café".
     public let canonicalText: String
 
-    /// Nil if the text is too long, has nothing visible besides slashes, or has a control
-    /// character. An empty text and a slash are in every path. Control characters, such as
-    /// a line break at the end, come along when text is pasted, and nobody would see why the
-    /// rule finds nothing.
+    /// Nil if the text is too long, has nothing visible besides slashes, or has a character
+    /// that only comes along when text is pasted. An empty text and a slash are in every path.
+    ///
+    /// Such characters are line breaks, tabs, and what the name of a keyword leaves out, such
+    /// as zero-width spaces. Nobody would see why the rule finds nothing. They are refused
+    /// here, not removed, so that a stored text always means what it says. Joiners and
+    /// variation selectors stay, because filenames with emoji have them.
     public init?(_ typed: String) {
         guard typed.utf8.count <= Self.maxLength else { return nil }
         // Scalars instead of characters, because a slash followed by a combining accent is
         // another `Character`, but still separates two names.
         var scalars = String.UnicodeScalarView()
         for scalar in typed.unicodeScalars where scalar != "/" || scalars.last != "/" {
-            guard scalar.properties.generalCategory != .control else { return nil }
+            guard !Self.isLineBreakOrControl(scalar) else { return nil }
             scalars.append(scalar)
         }
         guard !KeywordName.cleaned(String(scalars.filter { $0 != "/" })).isEmpty else { return nil }
@@ -37,5 +40,10 @@ public struct PathText: Hashable, Sendable {
         canonicalText = scalars.split(separator: "/", omittingEmptySubsequences: false)
             .map { CanonicalText.folded(String($0)) }
             .joined(separator: "/")
+    }
+
+    /// A tab is a control character too. U+2028 and U+2029 separate lines and paragraphs.
+    private static func isLineBreakOrControl(_ scalar: Unicode.Scalar) -> Bool {
+        [.control, .lineSeparator, .paragraphSeparator].contains(scalar.properties.generalCategory)
     }
 }

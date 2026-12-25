@@ -41,7 +41,8 @@ The rule for a folder names one by its ID. "Path contains" finds everything in f
 - **Accents count:** "Cafe" doesn't find "Café". They are different names for keywords and folders too. The catalog has no form of a filename without accents, so ignoring them would need another column for every photo.
 - **All characters are ordinary text,** also `%`, `_` and `*`, and also spaces at either end.
 - **A text needs something visible besides slashes.** An empty one or a slash would find everything. Several slashes in a row become one, because no path has them.
-- **At most 400 bytes and no control characters,** such as a line break that came along when pasting. So the rules of a collection always stay shorter than what chidori reads.
+- **At most 400 bytes,** so the rules of a collection always stay shorter than what chidori reads.
+- **No invisible characters that only come along when pasting:** line breaks, tabs and other control characters, the separators of lines and paragraphs (U+2028, U+2029), and what the names of keywords leave out, such as zero-width spaces, byte order marks and marks for the writing direction. The rule would find nothing, and nobody would see why. It is the same check as for keywords (`KeywordName.isRemoved`), but the text is refused, not changed. Joiners, variation selectors and the letters in flags stay allowed, because filenames with emoji have them. A few filenames do have one of the refused characters. The text before or after it finds them.
 - **`PathText` can't hold any other text,** so neither a window nor a damaged catalog can bring one in.
 
 ### 2. Storage
