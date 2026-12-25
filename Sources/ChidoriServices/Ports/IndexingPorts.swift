@@ -48,7 +48,8 @@ public enum IndexingError: Error, Equatable, Sendable {
     /// Several folders in a row couldn't be read although the volume seemed to
     /// be connected. The job was interrupted; resuming it skips them.
     case tooManyFolderFailures
-    /// A photo/video decoder needed by the job is unavailable.
+    /// ffprobe is missing, so videos can't be read. It stops an index job. A check for
+    /// changes throws it only at its end, once everything else is done.
     case imageDecoderUnavailable
     /// The job's interruption could not be persisted; it may still be running.
     case interruptionFailed

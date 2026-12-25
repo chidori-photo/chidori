@@ -1,6 +1,6 @@
 # 0017: Folder states, missing files and the catalog schema
 
-- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), the order of a job (section 1), and how matching reads new photos and follows them into taken places (section 4). Amended 2026-12-25: [twins](#twins), photos that look alike to a listing (section 8).
+- **Status:** Accepted — 2026-12-22. Amended the same day: replaced photos (section 4), new folders inside chosen ones (section 6) and a new first migration (section 7). Amended 2026-12-23: [an item stands for one photo](#8-an-item-stands-for-one-photo), also when its file is replaced (section 8), and when checks start by themselves (section 4). Amended 2026-12-24: what `indexing` means while a folder waits (section 1), the order of a job (section 1), and how matching reads new photos and follows them into taken places (section 4). Amended 2026-12-25: [twins](#twins), photos that look alike to a listing (section 8), and checks [without ffprobe](#without-ffprobe) (section 4).
 - **Date:** 2026-12-22
 - **Decides:** what happens when a folder can't be read, disappears, comes back or shares its name with another; when a photo counts as the same photo after a move; and the one schema change these need (domain invariants D4, D5, D17 and D19; step 2 of [issue #102](https://github.com/chidori-photo/chidori/issues/102)).
 
@@ -123,9 +123,22 @@ While the window is open, chidori looks 30 seconds after launch and then every 5
 - The question starts from the folders checked since the saved time, not from the photos. With 1,000,000 synthetic photos in 5,000 folders, all without a fingerprint, it took 0.1 ms if no folder was checked since and 7 ms if all were. If all 1,000,000 had been indexed again and have fingerprints, it takes 0.2 s, off the main thread, until the next daily rescan.
 
 - **Stop Checking** means "not now": nothing starts by itself for a day, not even for new photos. That also holds if a check for new photos was stopped. The user can still choose Check for Changes, and then the rules above apply again.
-- **A rescan that fails for another reason,** such as a missing ffprobe, also waits a day. Trying again soon would only repeat the message.
+- **A rescan that fails for another reason,** such as a full disk, also waits a day. Trying again soon would only repeat the message. A missing ffprobe is no such reason ([below](#without-ffprobe)).
 - **A message about an outage** stays until the user dismisses it, or until a check or index job gets through. While the NAS keeps disconnecting, checks that start by themselves neither bring it back nor announce it again. One that the user starts always answers.
 - **How the last rescan ended is kept in memory only.** Reopening chidori therefore tries a stopped or failed rescan again if the saved time makes it due. After quitting before a group that needs several passes is done, or before its photos were matched, the rest waits until the day is over. Saving it would need a change of the catalog for a wait of at most a day.
+
+#### Without ffprobe
+
+ffprobe can be gone for a while, for example while Homebrew updates it. Then a check still looks at all folders ([#641](https://github.com/chidori-photo/chidori/issues/641)). Before, the first video that it had to read ended it, and the next check began with the same folder and ended there again.
+
+- **A new or changed video is stored like one that can't be read:** as an unsupported file, with its size, time and fingerprint. Its label and keywords follow the usual rules. The old details aren't kept with a new size or time, because the video would then count as read.
+- **A known video whose file is still the same keeps its details,** also if it was missing and is back.
+- **The first failed start is enough.** For the rest of the check, also after it gave way, no other video starts ffprobe or a connection check because of it. A missing program says nothing about the NAS.
+- **The check says so once, at its end.** It counts as complete: it saves its time, and after the hashing limit the next one follows minutes later as usual, and says it again if ffprobe is still missing.
+- **The next daily check with ffprobe reads these videos,** as it tries all files again that couldn't be read.
+- **Opening a folder** does the same for that folder. It stays `indexed`, and its message comes once, because opening a folder never tries unreadable files again.
+- **An index job still stops** with its message, and can be resumed.
+- Only a program that can't be started counts as missing. If ffprobe starts and fails, that is about the one video.
 
 ### 5. Names that differ only by case or Unicode form
 

@@ -132,6 +132,8 @@ public actor CatalogIndexer {
         var fingerprint: ContentFingerprint?
         /// Whether something failed that also fails when the NAS is gone.
         var needsConnectionCheck = false
+        /// Whether `media` is only `.unsupported` because ffprobe is missing.
+        var lacksFFprobe = false
     }
 
     struct ResolvedMedia: Sendable {
