@@ -46,6 +46,9 @@ extension AppModel {
         changeSelectedKeyword(marks.mark(of: keywordID) == .onAll ? .remove(keywordID) : .add([.existing(keywordID)]))
     }
 
+    /// Whether a click on a mark can change anything now.
+    var canToggleKeywords: Bool { keywordList.marks != nil && canChangePhotos }
+
     /// Shows only the photos with this keyword, or no longer. As in Lightroom Classic, it
     /// takes the place of the keywords that were chosen before. Chosen labels stay.
     func filterByKeyword(_ keywordID: Int64) {
@@ -96,7 +99,24 @@ extension AppModel {
 
     private func goToRow(_ row: KeywordListRow) {
         keywordList.highlighted = row.keywordID
+        keywordList.highlightRequest += 1
         announceRow(row.keywordID)
+    }
+
+    /// Highlights a keyword as the arrow keys do, and gives the keyboard to the field above
+    /// the list. The list doesn't scroll, or the second click of a double-click could be on
+    /// the mark of another keyword.
+    func clickOnKeyword(_ keywordID: Int64) {
+        // A moment later, because the list takes the keyboard itself at the end of a click.
+        Task {
+            if keywordList.renamedID == keywordID {
+                // Beside the field with its name. Otherwise Return would no longer be about that.
+                keywordList.nameField.takeKeyboard()
+            } else if keywordList.field.takeKeyboard(rowsBelow: keywordList.rows.count) {
+                keywordList.highlighted = keywordID
+                announceRow(keywordID)
+            }
+        }
     }
 
     /// The keyboard stays in the field, so VoiceOver doesn't notice.
@@ -124,6 +144,7 @@ extension AppModel {
             return nil
         }
         keywordList.highlighted = keywordID
+        keywordList.highlightRequest += 1
         return spoken
     }
 

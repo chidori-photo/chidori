@@ -181,6 +181,9 @@ final class KeywordListState {
     var couldNotRead = false
     /// Goes up when the user asks for the field, so that the panel scrolls to it.
     var fieldRequest = 0
+    /// Goes up when the keyboard goes to a row, so that the panel scrolls to it. Not with a
+    /// click, which is on a row in view.
+    var highlightRequest = 0
     @ObservationIgnored let field = KeywordFieldFocus()
 
     /// The keyword that the user is asked about before it is deleted.
