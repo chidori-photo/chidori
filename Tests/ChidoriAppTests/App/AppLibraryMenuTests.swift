@@ -600,7 +600,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     #expect(view.count >= 2)
     shortcuts += view
     let selection = shortcutsInMenu(SelectionMenuItems(model: model))
-    #expect(selection.count == 7)
+    #expect(selection.count == 3)
     shortcuts += selection
     let photo = shortcutsInMenu(PhotoMenuItems(model: model))
     #expect(Set(photo) == Set(MediaItemCommands.shortcuts.values))
@@ -616,6 +616,20 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     for (index, shortcut) in shortcuts.enumerated() {
         #expect(!shortcuts[..<index].contains(shortcut), "\(shortcut)")
     }
+}
+
+/// features/browsing/library-window.feature: The View menu starts with what I use most.
+@MainActor
+@Test func theViewMenuStartsWithGridAndLoupeAndHasGroups() {
+    let titles = menuTitles(GridMenuItems(model: PreviewFixtures.makeModel()))
+    #expect(titles.split(separator: "-").map(Array.init) == [
+        ["Grid", "Loupe", "Zoom to 100%", "Enlarge Small Photos"],
+        ["Previous Photo", "Next Photo", "First Photo", "Last Photo"],
+        ["Show Photos in Subfolders", "Sort By", "Larger Thumbnails", "Smaller Thumbnails"],
+        ["Show Filter Bar", "Filter by Keyword…", "Filter by Color Label", "Clear Filter"],
+        ["Hide Sidebar", "Hide Filmstrip", "Taller Filmstrip", "Shorter Filmstrip", "Show Right Panel"],
+    ])
+    #expect(titles.first == "Grid", "nothing comes before it, not even a line")
 }
 
 /// The shortcut in a tooltip is a text, so nothing else keeps it true.

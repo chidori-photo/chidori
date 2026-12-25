@@ -6,13 +6,6 @@ import Testing
 import ChidoriDomain
 @testable import ChidoriApp
 
-/// The items as macOS shows them. A separator is a dash.
-@MainActor
-private func titles(_ menu: NSMenu) -> [String] {
-    menu.update()
-    return menu.items.map { $0.isSeparatorItem ? "-" : $0.title }
-}
-
 @MainActor
 private func makeModel() async throws -> AppModel {
     let (model, _) = try makeKeywordModel()
@@ -40,7 +33,7 @@ private func openFilter(_ model: AppModel) async -> NSWindow {
 extension WindowTests {
     @Test func thePhotoMenuIsAboutTheSelectedPhoto() throws {
         let menu = NSHostingMenu(rootView: PhotoMenuItems(model: PreviewFixtures.makeModel()))
-        #expect(titles(menu) == ["Color Label", "-", "Reveal in Finder", "Open in External Player"])
+        #expect(menuTitles(menu) == ["Color Label", "-", "Reveal in Finder", "Open in External Player"])
         #expect(menu.items.first?.submenu != nil)
     }
 
@@ -49,14 +42,14 @@ extension WindowTests {
         let menu = NSHostingMenu(rootView: KeywordMenuItems(model: model))
         let first = ["Add Keywords…", "Add or Remove the Chosen Keyword", "Choose Keyword for Shift-K…"]
         let second = ["-", "Go to Keyword List", "Rename Keyword…", "Delete Keyword…"]
-        #expect(titles(menu) == first + second)
+        #expect(menuTitles(menu) == first + second)
 
         let rome = try model.keywordID("Italy > Rome")
         model.chooseKeyword(.existing(rome))
         model.recentKeywordIDs = [rome]
         // SwiftUI looks for changes only after this function has paused.
-        await waitUntil { titles(menu).contains("Italy > Rome") }
-        #expect(titles(menu) == [first[0], "Add or Remove “Rome”", first[2]] + second
+        await waitUntil { menuTitles(menu).contains("Italy > Rome") }
+        #expect(menuTitles(menu) == [first[0], "Add or Remove “Rome”", first[2]] + second
             // SwiftUI ends a section with a separator, also the last one.
             + ["-", "Recent Keywords", "Italy > Rome", "-"])
     }
@@ -80,7 +73,7 @@ extension WindowTests {
         for name in ["Family", "Italy"] {
             _ = model.moveInKeywordList(forward: true)
             // SwiftUI looks for changes only after this function has paused.
-            await waitUntil { titles(menu).contains { $0.contains("“\(name)”") } }
+            await waitUntil { menuTitles(menu).contains { $0.contains("“\(name)”") } }
             let items = try shown()
             #expect(items.map(\.title) == ["Go to Keyword List", "Rename “\(name)”…", "Delete “\(name)”…"])
             #expect(items.map(\.isEnabled) == [true, true, true])
@@ -89,7 +82,7 @@ extension WindowTests {
             #expect(items[2].keyEquivalentModifierMask == .command)
         }
         model.keywordList.highlighted = nil
-        await waitUntil { !titles(menu).contains { $0.contains("“Italy”") } }
+        await waitUntil { !menuTitles(menu).contains { $0.contains("“Italy”") } }
         try expectGray()
     }
 

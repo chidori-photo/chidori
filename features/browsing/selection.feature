@@ -76,22 +76,30 @@ Feature: Select several photos
     @ui
     Scenario Outline: The keys of Lightroom Classic
       Given several photos are selected
-      When I press <key> or choose <item> in the Edit menu
+      When I press <key> or choose <item> in the <menu> menu
       Then <result>
 
       Examples:
-        | key                 | item                         | result                                                       |
-        | Command-D           | Select None                  | nothing is selected                                          |
-        | Shift-Command-D     | Select Only the Active Photo | only the active photo is selected                            |
-        | the slash           | Deselect the Active Photo    | the nearest selected photo becomes active                    |
-        | Home                | First Photo                  | only the first photo of the view is selected, and I see it   |
-        | End                 | Last Photo                   | only the last photo of the view is selected, and I see it    |
+        | key                 | item                     | menu | result                                                       |
+        | Command-D           | Select None              | Edit | nothing is selected                                          |
+        | Shift-Command-D     | Select Only Active Photo | Edit | only the active photo is selected                            |
+        | the slash           | Deselect Active Photo    | Edit | the nearest selected photo becomes active                    |
+        | the left arrow key  | Previous Photo           | View | only the photo before the active one is selected             |
+        | the right arrow key | Next Photo               | View | only the photo after the active one is selected              |
+        | Home                | First Photo              | View | only the first photo of the view is selected, and I see it   |
+        | End                 | Last Photo               | View | only the last photo of the view is selected, and I see it    |
 
     @ui
     Scenario: Those keys while I type
       Given I'm typing a name
       When I press the slash, Home or End
       Then it goes into the text, and the selection stays
+
+    @ui
+    Scenario: The arrow keys, Home and End outside the photos
+      Given something other than the photos has the keyboard, such as the folder tree
+      When I press an arrow key, Home or End
+      Then that gets the key, and the selected photos stay the same
 
     @domain @ui
     Scenario: The whole view
