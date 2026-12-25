@@ -229,9 +229,9 @@ Feature: Labels and keywords follow photos that I move soon
     Then the photo that was in that place before has the label
 
     Examples:
-      | what happens                                       |
-      | I quit chidori before it was read                  |
-      | it can't be read until the next check              |
+      | what happens                                         |
+      | I quit chidori before it was read                    |
+      | it can't be read until the next check                |
       | it is moved or deleted on the NAS before it was read |
 
   @services
@@ -249,8 +249,8 @@ Feature: Labels and keywords follow photos that I move soon
     Then it has its label
 
     Examples:
-      | what happens                 |
-      | it is moved                  |
+      | what happens                     |
+      | it is moved                      |
       | only its date on the NAS changes |
 
   @services

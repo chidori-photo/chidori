@@ -636,13 +636,19 @@ private final class RandomLibrary: @unchecked Sendable {
             guard let old = before[id] else { continue }
             guard let now = known[id] else {
                 // Matched with a missing item (`followMatches`), or it had nothing and is gone.
-                let other = known.values.first { !$0.isMissing && place($0) == place(old) }
-                pending[id]?.known = version(of: old)?.content ?? other.flatMap(version)?.content ?? item.known
+                pending[id]?.known = version(of: old)?.content
+                    ?? successor(of: old, from: before).flatMap(version)?.content ?? item.known
                 settle(id, reads[place(old)]?.last == pending[id]?.known ? .samePhoto : .notRead)
                 pending[id] = nil
                 continue
             }
-            guard let photo = version(of: now)?.content, photo != item.known else { continue }
+            let photo = version(of: now)?.content
+            guard photo != item.known else { continue }
+            guard let photo else {
+                // It had nothing, and another item took its photo. So it has to be read again.
+                pending[id]?.known = nil
+                continue
+            }
             if now.isAnnotated, now.modifiedAt / 1_000 == old.modifiedAt / 1_000 {
                 if reads[place(now)]?.contains(photo) != true {
                     problem = "item \(id) took photo \(photo), which wasn't read there"
@@ -1437,6 +1443,7 @@ private final class RandomLibrary: @unchecked Sendable {
                 try readKeywords()
                 followPending(from: before)
                 followMatches(from: before)
+                guard problem == nil else { return }
                 var found: [Wish: Int] = [:]
                 for item in known.values {
                     if item.contentFingerprint == nil, !item.isAnnotated, isTwin(item) {
@@ -1497,6 +1504,18 @@ private final class RandomLibrary: @unchecked Sendable {
         }
     }
 
+    /// The item that took the place of one that is gone, because both are the same photo. Missing
+    /// ones can have been there before. The right one is there now, or it is missing again already.
+    private func successor(of old: MediaItem, from before: [Int64: MediaItem]) -> MediaItem? {
+        func rank(_ item: MediaItem) -> Int {
+            !item.isMissing ? 0 : before[item.id].map(place) != place(old) ? 1 : 2
+        }
+        return known.values.filter {
+            place($0) == place(old) && $0.modifiedAt / 1_000 == old.modifiedAt / 1_000
+                && (version(of: old) == nil || isSame(version(of: $0), version(of: old)))
+        }.min { rank($0) < rank($1) }
+    }
+
     /// Gives the marks of items that are gone to the items that took their places. Only a
     /// match may remove an item with marks, and only for the same photo.
     private func followMatches(from before: [Int64: MediaItem]) {
@@ -1504,11 +1523,7 @@ private final class RandomLibrary: @unchecked Sendable {
             let marks = marks(ofItem: id)
             events[id] = nil
             guard marks != Marks() else { continue }
-            // The one that is there now, and not another missing one that was there before.
-            guard let item = known.values.first(where: {
-                !$0.isMissing && place($0) == place(old) && $0.modifiedAt / 1_000 == old.modifiedAt / 1_000
-                    && (version(of: old) == nil || isSame(version(of: $0), version(of: old)))
-            }) else {
+            guard let item = successor(of: old, from: before) else {
                 problem = "item \(id) is gone with \(marks)"
                 return
             }
