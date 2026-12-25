@@ -95,12 +95,12 @@ public final class SelfRepairingThumbnailCacheIndex: ThumbnailCacheIndex, Sendab
     /// Runs `body`. If it finds damage, or the file of the index is gone, replaces the index
     /// and runs it once more.
     private func repairing<T>(_ body: (ThumbnailCacheDatabase) throws -> T) throws -> T {
-        let open = state.withLock { $0.open }
+        let database = state.withLock { $0.open.database }
         do {
-            return try body(open.database)
+            return try body(database)
         } catch let error as ThumbnailCacheError
-            where error == .damaged || (error == .storageFailure && isGone(open)) {
-            let (replacement, isNew) = try replacement(for: open.database)
+            where error == .damaged || (error == .storageFailure && isFileGone) {
+            let (replacement, isNew) = try replacement(for: database)
             // Afterwards, so that what `body` saves is in the new index before anyone looks
             // for files that aren't.
             defer {
@@ -112,15 +112,11 @@ public final class SelfRepairingThumbnailCacheIndex: ThumbnailCacheIndex, Sendab
         }
     }
 
-    /// Whether the file that is open was deleted or replaced. If the whole folder is deleted,
-    /// SQLite's error looks like that of a failing disk, so only the path tells. If it can't
-    /// be looked up, nobody knows, and nothing may be replaced.
-    private func isGone(_ open: OpenIndex) -> Bool {
-        switch try? Self.lookUp(path) {
-        case .nothing: true
-        case .file(let number, _, _): number != open.fileNumber
-        case .somethingElse, nil: false
-        }
+    /// If the whole folder is deleted, SQLite's error looks like that of a failing disk, so
+    /// only the path tells. It reports another file in this place as damage by itself. If the
+    /// path can't be looked up, nobody knows, and nothing may be replaced.
+    private var isFileGone: Bool {
+        if case .nothing = try? Self.lookUp(path) { true } else { false }
     }
 
     private func replacement(
