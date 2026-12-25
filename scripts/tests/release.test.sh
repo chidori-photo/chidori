@@ -76,6 +76,12 @@ if [[ -n "\${EMPTY_BACKUP:-}" && "\${@: -1}" == ".backup "* ]]; then
 fi
 exec "$(command -v sqlite3)" "\$@"
 SH
+# The user database's answer can't be replaced, only the name it is asked for.
+# `~` with this name is the folder "account" beside $HOME, never the real home.
+fake id <<'SH'
+#!/usr/bin/env bash
+echo /../account
+SH
 # Hosted Linux runners have no plutil; this reads the simple plist we write.
 if ! command -v plutil >/dev/null; then
   fake plutil <<'SH'
@@ -86,7 +92,7 @@ value=$(sed -n "/<key>$2<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}" "${@: 
 SH
 fi
 
-for name in just swift codesign security lsappinfo gh plutil git sqlite3 mv; do
+for name in just swift codesign security lsappinfo gh plutil git sqlite3 mv id; do
   if [[ -e "$work/fakes/$name" ]]; then real="$work/fakes/$name"; else real=$(command -v "$name"); fi
   cat > "$work/bin/$name" <<SH
 #!/usr/bin/env bash
@@ -345,6 +351,24 @@ mv "$app" "$work/moved.app"
 refuses "a catalog without an installed app" "isn't installed" 0.0.10
 mv "$work/moved.app" "$app"
 
+# Installed, but its catalog isn't where the release looks.
+start 0.0.1
+land
+rm -rf "$CHIDORI_RELEASE_SUPPORT/Chidori"
+refuses "an installed app without a catalog" "there is no catalog at $catalog" 0.0.2
+check "an installed app without a catalog: nothing is checked or built" eval '! called "just "'
+
+# The app ignores $HOME, so a catalog there isn't the one to back up. If the
+# release takes it anyway, it ends at the check.
+start 0.0.1
+land
+mkdir -p "$work/account" "$HOME/Library/Application Support/Chidori"
+touch "$HOME/Library/Application Support/Chidori/catalog.sqlite"
+account=$(cd "$work/account" && pwd -P)
+CHIDORI_RELEASE_SUPPORT="" FAIL="just check*" refuses "a catalog only in another \$HOME" \
+  "there is no catalog at $account/Library/Application Support/Chidori/catalog.sqlite" 0.0.2
+rm -rf "$HOME/Library"
+
 # --- Failing ----------------------------------------------------------------
 
 # Three kept versions, so that a failure could lose one.
@@ -406,6 +430,17 @@ other_release_wins() {
 check "another release finishes during this one" other_release_wins
 rm "$work/during-check"
 
+start 0.0.1
+land
+echo 'rm -rf "$CHIDORI_RELEASE_SUPPORT/Chidori"' > "$work/during-check"
+run 0.0.2
+catalog_disappeared() {
+  [[ $status != 0 && "$output" == *"there is no catalog at $catalog"* && ! -e "$catalog" && ! -e "$releases" ]] &&
+    called "just check" && is_installed 0.0.1 && ! git show-ref --quiet refs/tags/v0.0.2 && nothing_left
+}
+check "the catalog disappears during the check" catalog_disappeared
+rm "$work/during-check"
+
 # --- Finishing a release ----------------------------------------------------
 
 only_published() {
@@ -438,6 +473,17 @@ before=$(snapshot)
 run 0.0.2
 check "finishing a release after main moved on" only_published
 git reset --quiet --hard "$(git ls-remote origin refs/heads/main | cut -f 1)"
+
+# chidori wasn't opened yet, so it has no catalog. Publishing doesn't need one.
+start
+land
+FAIL="git push*" run 0.0.1
+before=$(snapshot)
+run 0.0.1
+published_without_catalog() {
+  [[ $status == 0 && "$(snapshot)" == "$before" && ! -e "$catalog" ]] && is_released 0.0.1 && ! called "just "
+}
+check "finishing the first release before chidori was opened" published_without_catalog
 
 start 0.0.1
 land
