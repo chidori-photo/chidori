@@ -37,9 +37,12 @@ struct KeywordSuggestions: Equatable, Sendable {
 
     var isEmpty: Bool { options.isEmpty && hiddenCount == 0 && new.isEmpty && present.isEmpty }
 
-    /// - Parameter marks: What the photos have that get the keywords, if it is known. Adding what
-    ///   all of them have would do nothing.
-    init(for text: String, in tree: KeywordTree, marks: KeywordMarks?) {
+    /// - Parameters:
+    ///   - marks: What the photos have that get the keywords, if it is known. Adding what all of
+    ///     them have would do nothing.
+    ///   - isOutdated: Whether the marks are from before a change. Then nothing is claimed about
+    ///     the photos, but the rows don't come and go with each change.
+    init(for text: String, in tree: KeywordTree, marks: KeywordMarks?, isOutdated: Bool) {
         let found = tree.suggestions(for: text)
         let last = try? KeywordPath.list(in: KeywordPath.splittingLastPart(of: text).last).first
         var offered: [Keyword] = []
@@ -47,7 +50,7 @@ struct KeywordSuggestions: Equatable, Sendable {
         for keyword in found {
             if marks?.mark(of: keyword.id) != .onAll {
                 offered.append(keyword)
-            } else if keyword.name.canonicalText == last?.names.last?.canonicalText {
+            } else if !isOutdated, keyword.name.canonicalText == last?.names.last?.canonicalText {
                 present.append(KeywordOption(.existing(keyword.id), in: tree))
             }
         }
@@ -98,7 +101,14 @@ struct KeywordEntry: Sendable {
             questions = nil
         }
     }
-    var showsSuggestions = false
+    var showsSuggestions = false {
+        didSet {
+            // Nobody can see anymore which one Return would take.
+            if !showsSuggestions {
+                highlighted = nil
+            }
+        }
+    }
     /// The option that Return takes. Nil means the text as typed.
     var highlighted: KeywordOption?
     /// The option that the user took for the last part of the text. The text alone can mean

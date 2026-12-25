@@ -45,7 +45,7 @@ struct KeywordRead: Sendable {
     /// All keywords, if they had to be read as well.
     let tree: KeywordTree?
     /// The `keywordRevision` that they are from.
-    var treeRevision = 0
+    var revision = 0
 }
 
 /// What the panel says.
@@ -156,6 +156,9 @@ enum KeywordText {
     static func alreadyThere(_ names: [String], on photoCount: Int) -> String {
         "\(photoCount == 1 ? "Already has" : "All of them already have") \(list(names))"
     }
+
+    /// Why Return doesn't take the suggestion that the arrow keys chose.
+    static let suggestionsChanged = "The suggestions have changed. Choose again."
 
     /// Stands above the keywords of several photos.
     static func keywords(of photoCount: Int) -> String { "Keywords of \(photos(photoCount))" }
@@ -299,15 +302,15 @@ extension AppModel {
                 let counts = counted.isEmpty ? [:] : try keywords.counts(ofSelection: counted)
                 if let known, counts.keys.allSatisfy({ known.keyword(id: $0) != nil }) {
                     return KeywordRead(
-                        shown: SelectionKeywords(itemIDs: itemIDs, counts: counts, tree: known), tree: nil)
+                        shown: SelectionKeywords(itemIDs: itemIDs, counts: counts, tree: known), tree: nil, revision: revision)
                 }
                 let tree = try keywords.all()
                 return KeywordRead(
                     shown: SelectionKeywords(itemIDs: itemIDs, counts: counts, tree: tree), tree: tree,
-                    treeRevision: revision
+                    revision: revision
                 )
             } catch {
-                return KeywordRead(shown: SelectionKeywords(notReadFor: itemIDs), tree: nil)
+                return KeywordRead(shown: SelectionKeywords(notReadFor: itemIDs), tree: nil, revision: revision)
             }
         }
         keywordRead = read
@@ -321,9 +324,10 @@ extension AppModel {
         guard keywordRead == read else {
             return
         }
+        selectionKeywordsRevision = result.revision
         selectionKeywords = result.shown
         if let tree = result.tree {
-            keepKeywordTree(tree, from: result.treeRevision)
+            keepKeywordTree(tree, from: result.revision)
         }
     }
 

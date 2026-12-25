@@ -288,6 +288,8 @@ public final class AppModel {
             updateKeywordMarks()
         }
     }
+    /// The `keywordRevision` from which `selectionKeywords` were read.
+    var selectionKeywordsRevision = 0
     /// The `keywordRevision` from which `keywordTree` was read, or nil before that.
     @ObservationIgnored var keywordTreeRevision: Int?
     /// The keywords that were added last, the newest first. More than have a number, because

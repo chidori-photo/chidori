@@ -45,13 +45,17 @@ struct KeywordField: View {
                     model.keywordField.takeKeyboard()
                 }
                 .keywordArea()
-            } else if let suggestions = model.keywordSuggestions, !suggestions.isEmpty {
+            } else if let suggestions = model.keywordSuggestions,
+                      !suggestions.isEmpty || model.goneSuggestionText != nil {
                 VStack(alignment: .leading, spacing: 6) {
                     if !suggestions.new.isEmpty {
                         NewKeywords(options: suggestions.new)
                     }
-                    if !suggestions.present.isEmpty {
-                        // Otherwise the user would wonder why it isn't offered.
+                    // Otherwise the user would wonder why it isn't offered.
+                    if let text = model.goneSuggestionText {
+                        KeywordPlaceText(text)
+                            .font(.callout)
+                    } else if !suggestions.present.isEmpty {
                         KeywordPlaceText(KeywordText.alreadyThere(
                             suggestions.present.map(\.path), on: model.itemsForKeywords.count) + ".")
                             .font(.callout)
