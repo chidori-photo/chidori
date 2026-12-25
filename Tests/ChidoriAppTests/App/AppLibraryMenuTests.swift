@@ -167,11 +167,67 @@ private struct TreeLibrary {
     #expect(single.isEnabled)
     let both = library.model.folderMenu(for: library.model.selectedFolderIDs)
     #expect(both.map(\.title) == ["Index 2 Folders", "Color Label for 2 Folders"])
+    #expect(library.model.selectionLabelMenu.menuBarTitle == "Color Label for 2 Folders")
 
     single.action()
     await waitUntil { library.model.finishedIndexing != nil && !library.model.isIndexing }
     #expect(library.indexed == ["Library/A", "Library/A/Sub"])
     #expect(library.model.selectedFolderIDs == (try ["B", "C"].map { try library.id("Library/" + $0) }))
+}
+
+@MainActor
+@Test func contextMenuHasIndexFolderOnlyWhileSomethingIsLeft() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    let model = library.model
+    let a = try library.id("Library/A")
+    #expect(model.folderMenu(for: [a]).map(\.title) == ["Index Folder", "Color Label", "Reveal in Finder"])
+    try await library.select("Library/A")
+    try await library.perform(library.item("Index Folder")?.control)
+    #expect(model.folderMenu(for: [a]).map(\.title) == ["Color Label", "Reveal in Finder"])
+    // It is still there to be indexed again, but only in the menu bar.
+    #expect(library.enabledTitles.contains("Reindex Folder"))
+    // The folder above it has others that are left.
+    #expect(model.folderMenu(for: [try library.id("Library")]).first?.title == "Index Folder…")
+}
+
+@MainActor
+@Test func contextMenuHasIndexFolderForAFolderThatMayHaveChanged() throws {
+    let model = PreviewFixtures.makeModel()
+    let stale = try #require(model.folderRows.map(\.folder).first { $0.indexState == .stale && !$0.isMissing })
+    #expect(model.folderMenu(for: [stale.id]).first?.title == "Index Folder")
+}
+
+@MainActor
+@Test func contextMenuSaysWhyIndexFolderIsOff() async throws {
+    let library = try await TreeLibrary()
+    defer { library.remove() }
+    let model = library.model
+    let (a, b) = (try library.id("Library/A"), try library.id("Library/B"))
+    func index() throws -> OutlineMenuItem {
+        try #require(model.folderMenu(for: [b]).first { $0.title == "Index Folder" })
+    }
+    #expect(try index().isEnabled)
+    #expect(try index().help == nil)
+
+    let gate = AppTestGate()
+    defer { gate.open() }
+    library.fileSystem.setBeforeListing { _ in gate.blockUntilOpen() }
+    await model.selectFolders([a])
+    model.perform(try #require(library.item("Index Folder")?.control))
+    await waitUntil { model.currentSnapshot?.coverage?.activeJob?.status == .running }
+    #expect(try !index().isEnabled)
+    #expect(try index().help == "chidori is indexing or checking for changes. Try again when it's done.")
+
+    model.perform(.pause)
+    await waitUntil { !model.isIndexing }
+    #expect(try !index().isEnabled)
+    #expect(try index().help == "Indexing is paused. Resume or abandon it in the Library menu first.")
+
+    library.mountResolver.setPath(nil)
+    await model.refreshLibrary()
+    #expect(try !index().isEnabled)
+    #expect(try index().help == "The volume isn't mounted. Mount it in Finder, then try again.")
 }
 
 @MainActor
@@ -226,8 +282,9 @@ private struct TreeLibrary {
     #expect(model.selectionIndexAction == nil)
     let items = model.folderMenu(for: [id])
     // Its color label is kept in case it comes back, and can be changed.
-    #expect(items.map(\.title) == ["Index Folder", "Folder Color Label"])
-    #expect(items.map(\.isEnabled) == [false, true])
+    #expect(items.map(\.title) == ["Color Label"])
+    #expect(items.map(\.isEnabled) == [true])
+    #expect(model.libraryMenu.first?.first?.title == "Index Folder")
 }
 
 // MARK: - Which folder is open
@@ -437,7 +494,7 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
         library.model.folderList.known([a, b, c]).map(\.colorLabel)
     }
     func menu(_ ids: [Int64]) throws -> OutlineMenuItem {
-        try #require(library.model.folderMenu(for: ids).last)
+        try #require(library.model.folderMenu(for: ids).first { $0.title.hasPrefix("Color Label") })
     }
     func item(_ title: String, _ ids: [Int64]) throws -> OutlineMenuItem {
         try #require(try menu(ids).submenu.first { $0.title == title })
@@ -534,10 +591,9 @@ func everyButtonIsInTheMenu(job: IndexJobStatus?) throws {
     let model = PreviewFixtures.makeModel()
     var shortcuts = Array(MediaItemCommands.shortcuts.values)
     #expect(shortcuts.count == MediaItemBrowserAction.allCases.count)
-    let library = model.libraryMenu.joined().compactMap(\.shortcut)
-    #expect(library.count >= 6)
+    let library = shortcutsInMenu(LibraryMenuItems(model: model))
+    #expect(library.count >= 7)
     shortcuts += library
-    shortcuts.append(LibraryCommands.detailsShortcut)
     // macOS has these in the View menu: Hide Sidebar and Enter Full Screen.
     shortcuts += ["s", "f"].map { KeyboardShortcut($0, modifiers: [.command, .control]) }
     let view = shortcutsInMenu(GridMenuItems(model: model))

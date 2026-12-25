@@ -1,8 +1,9 @@
 import ChidoriDomain
 
-/// Use case that resolves a cataloged media item and action to an absolute path.
+/// Use case that resolves a cataloged media item and action, or a folder, to an
+/// absolute path.
 ///
-/// Looking for the volume and for the file can block while the NAS is stalled. So
+/// Looking for the volume and for the file or folder can block while the NAS is stalled. So
 /// neither runs on the caller's thread, and the command fails when a time limit
 /// passes (decision 0016).
 public struct ResolveMediaItemAction: Sendable {
@@ -37,7 +38,7 @@ public struct ResolveMediaItemAction: Sendable {
         self.lookup = lookup
     }
 
-    /// The reader for the file lookups. It is separate, so that these commands and
+    /// The reader for the file and folder lookups. It is separate, so that these commands and
     /// thumbnails, indexing or Loupe view never wait for each other.
     ///
     /// The user runs one command at a time. The spare threads let the next one work
@@ -87,12 +88,54 @@ public struct ResolveMediaItemAction: Sendable {
                 throw MediaItemActionError.unsupportedAction(item.kind)
             }
         }
-        let volume: Volume
+        let volumeID: Int64
         do {
             guard let folder = try store.folder(id: item.folderID),
                   folder.id == item.folderID,
-                  folder.volumeID == item.volumeID,
-                  let found = try store.volume(id: folder.volumeID) else {
+                  folder.volumeID == item.volumeID else {
+                throw MediaItemActionError.actionFailed
+            }
+            volumeID = folder.volumeID
+        } catch {
+            throw MediaItemActionError.actionFailed
+        }
+        let absolutePath = try await find(item.path, onVolume: volumeID, orThrow: .fileNotFound) {
+            [fileProbe] in try fileProbe.isPresent(atPath: $0)
+        }
+        return ResolvedMediaItemAction(
+            item: item,
+            action: action,
+            absolutePath: absolutePath
+        )
+    }
+
+    /// Finds a folder on the NAS and returns its absolute path.
+    /// - Throws: `MediaItemActionError`, as for a media item.
+    public func findFolder(id: Int64) async throws -> String {
+        let folder: Folder?
+        do {
+            folder = try store.folder(id: id)
+        } catch {
+            throw MediaItemActionError.actionFailed
+        }
+        guard let folder, !folder.isMissing else {
+            throw MediaItemActionError.folderNotFound
+        }
+        return try await find(folder.path, onVolume: folder.volumeID, orThrow: .folderNotFound) {
+            [fileProbe] in try fileProbe.isFolderPresent(atPath: $0)
+        }
+    }
+
+    /// Returns the absolute path of something on a volume, once `isPresent` has found it.
+    private func find(
+        _ path: RelativePath,
+        onVolume volumeID: Int64,
+        orThrow notFound: MediaItemActionError,
+        isPresent: @escaping @Sendable (String) throws -> Bool
+    ) async throws -> String {
+        let volume: Volume
+        do {
+            guard let found = try store.volume(id: volumeID) else {
                 throw MediaItemActionError.actionFailed
             }
             volume = found
@@ -108,15 +151,10 @@ public struct ResolveMediaItemAction: Sendable {
         guard let mountPath = foundPath else {
             throw MediaItemActionError.volumeUnavailable
         }
-        let absolutePath = VolumeMountPath.absolutePath(
-            mountPath: mountPath,
-            relative: item.path
-        )
+        let absolutePath = VolumeMountPath.absolutePath(mountPath: mountPath, relative: path)
         let present: Bool
         do {
-            present = try await reader.read { [fileProbe] in
-                try fileProbe.isPresent(atPath: absolutePath)
-            }
+            present = try await reader.read { try isPresent(absolutePath) }
         } catch NASReadError.timedOut, FileSystemError.unavailable {
             // During a stall, macOS often ends the call before the time limit. That
             // is `unavailable`.
@@ -125,12 +163,8 @@ public struct ResolveMediaItemAction: Sendable {
             throw MediaItemActionError.actionFailed
         }
         guard present else {
-            throw MediaItemActionError.fileNotFound
+            throw notFound
         }
-        return ResolvedMediaItemAction(
-            item: item,
-            action: action,
-            absolutePath: absolutePath
-        )
+        return absolutePath
     }
 }

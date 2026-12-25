@@ -3,7 +3,14 @@ import Observation
 import ChidoriDomain
 import ChidoriServices
 
-/// Browser actions for the selected media item.
+/// What a command found on the NAS.
+enum MediaActionTarget: Sendable {
+    case item(ResolvedMediaItemAction)
+    case folder(path: String)
+}
+
+/// Reveal in Finder and Open in External Player, for the selected media item and for
+/// folders of the tree. Only one command runs at a time.
 extension AppModel {
     /// Plain recovery copy for media item action failures.
     static func mediaActionMessage(for error: MediaItemActionError) -> String {
@@ -18,6 +25,8 @@ extension AppModel {
             return "The volume isn't mounted. Mount it in Finder, then try again."
         case .fileNotFound:
             return "This file isn't available at its cataloged location. Refresh the folder or check that the volume is mounted."
+        case .folderNotFound:
+            return "This folder is no longer where it was. Choose Check for Changes, or check that the volume is mounted."
         case .playerUnavailable:
             return "No video player is available. Install a video player or choose a default app for this file, then try again."
         case .timedOut:
@@ -52,22 +61,67 @@ extension AppModel {
         }
     }
 
-    /// Resolves the cataloged path off the main actor and invokes the system
-    /// performer on the main actor. Failures use typed errors and plain copy.
-    ///
-    /// Finding the file can take long while the NAS is slow. If the user goes on to
-    /// another photo meanwhile, `mediaActionRevision` changes and this does nothing more.
+    /// - Parameter forItemID: The media item to use instead of the active one.
     func performMediaItemAction(
         _ action: MediaItemBrowserAction,
         forItemID: Int64? = nil
     ) async {
-        guard !isPerformingMediaItemAction, !isLeavingFolder, let environment else {
-            return
-        }
         guard let itemID = forItemID ?? selectedItemID else {
             return
         }
+        await runMediaAction {
+            .item(try await $0.execute(itemID: itemID, action: action))
+        } name: {
+            folderContents?.loadedItems[itemID]?.displayName
+        }
+    }
+
+    /// The folder that Reveal in Finder shows: the only one of these, unless it is missing.
+    func folderToReveal(among folderIDs: [Int64]) -> Folder? {
+        guard folderIDs.count == 1, let folder = folderList.known(folderIDs).first, !folder.isMissing else {
+            return nil
+        }
+        return folder
+    }
+
+    /// Why no folder can be revealed for the moment, or nil if one can.
+    var whyRevealingIsOff: String? {
+        if isPerformingMediaItemAction {
+            return "chidori is still busy with another file or folder."
+        }
+        return isLeavingFolder ? "A folder is still opening." : nil
+    }
+
+    func canRevealFolder(_ folderIDs: [Int64]) -> Bool {
+        whyRevealingIsOff == nil && folderToReveal(among: folderIDs) != nil
+    }
+
+    /// Shows a folder of the tree in Finder.
+    func revealFolder(_ folderID: Int64) async {
+        await runMediaAction(isAboutFolder: true) {
+            .folder(path: try await $0.findFolder(id: folderID))
+        } name: {
+            folderList.known([folderID]).first?.displayName
+        }
+    }
+
+    /// Resolves the cataloged path off the main actor and invokes the system
+    /// performer on the main actor. Failures use typed errors and plain copy.
+    ///
+    /// Looking for it can take long while the NAS is slow. If the user goes on to
+    /// another photo or folder meanwhile, `mediaActionRevision` changes and this does
+    /// nothing more.
+    /// - Parameter name: What the message calls the photo, video or folder if it fails.
+    private func runMediaAction(
+        isAboutFolder: Bool = false,
+        _ find: @escaping @Sendable (ResolveMediaItemAction) async throws -> MediaActionTarget,
+        name: () -> String?
+    ) async {
+        guard !isPerformingMediaItemAction, !isLeavingFolder, let environment else {
+            return
+        }
         isPerformingMediaItemAction = true
+        isRevealingFolder = isAboutFolder
         let actionRevision = mediaActionRevision
         defer {
             // Otherwise a newer command may be running.
@@ -78,32 +132,42 @@ extension AppModel {
         do {
             let resolver = environment.resolveMediaItemAction
             let lookup = Task.detached(priority: .userInitiated) {
-                try await resolver.execute(itemID: itemID, action: action)
+                try await find(resolver)
             }
             mediaActionLookup = lookup
             let target = try await lookup.value
             guard actionRevision == mediaActionRevision else {
                 return
             }
-            try await environment.mediaItemActionPerformer.perform(target)
+            switch target {
+            case .item(let item):
+                try await environment.mediaItemActionPerformer.perform(item)
+            case .folder(let path):
+                try await environment.mediaItemActionPerformer.revealFolder(atPath: path)
+            }
             guard actionRevision == mediaActionRevision else {
                 return
             }
             mediaActionError = nil
-        } catch let error as MediaItemActionError {
-            guard actionRevision == mediaActionRevision else {
-                return
-            }
-            setMediaActionError(error, itemID: itemID)
         } catch {
             guard actionRevision == mediaActionRevision else {
                 return
             }
-            setMediaActionError(.actionFailed, itemID: itemID)
+            mediaActionErrorItemName = name()
+            mediaActionError = error as? MediaItemActionError ?? .actionFailed
+            mediaActionErrorSequence += 1
         }
     }
 
-    /// The message about a failed action, with the name of the photo or video.
+    /// The app itself made another photo active, for example because a filter hides the
+    /// former one. That ends a command about that photo, but not one about a folder.
+    func endMediaItemAction() {
+        if !isRevealingFolder {
+            mediaActionRevision += 1
+        }
+    }
+
+    /// The message about a failed action, with the name of the photo, video or folder.
     var mediaActionMessage: String? {
         mediaActionError.map { error in
             let message = Self.mediaActionMessage(for: error)
@@ -113,11 +177,5 @@ extension AppModel {
 
     func dismissMediaActionError() {
         mediaActionError = nil
-    }
-
-    private func setMediaActionError(_ error: MediaItemActionError, itemID: Int64) {
-        mediaActionErrorItemName = folderContents?.loadedItems[itemID]?.displayName
-        mediaActionError = error
-        mediaActionErrorSequence += 1
     }
 }

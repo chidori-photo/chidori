@@ -311,7 +311,7 @@ extension AppModel {
             selection = new.place.selection
             if isAnotherPhoto {
                 placeChanges.noteActivePhoto(by: .app)
-                mediaActionRevision += 1
+                endMediaItemAction()
             }
             recordBrowserStateChange()
         }

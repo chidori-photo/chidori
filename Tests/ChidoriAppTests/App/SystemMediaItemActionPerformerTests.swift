@@ -75,6 +75,9 @@ private func expectActionError(
 
     try await performer.perform(try actionTarget(.revealInFinder, path: "/Volumes/Test/Library/notes.xyz"))
     #expect(opened.urls.map(\.path) == [URL(fileURLWithPath: "/Volumes/Test/Library/notes.xyz").path])
+    try await performer.revealFolder(atPath: "/Volumes/Test/Library/Trip")
+    #expect(opened.urls.last?.path == "/Volumes/Test/Library/Trip")
+    #expect(opened.urls.count == 2)
 
     let failure = SystemMediaItemActionPerformer(
         revealInFinder: { _ in throw UnexpectedFailure() },
@@ -84,6 +87,9 @@ private func expectActionError(
     )
     await expectActionError(.actionFailed) {
         try await failure.perform(try actionTarget(.revealInFinder))
+    }
+    await expectActionError(.actionFailed) {
+        try await failure.revealFolder(atPath: "/Volumes/Test/Library/Trip")
     }
 }
 
@@ -155,4 +161,10 @@ private func expectActionError(
         try await performer.perform(try actionTarget(action, path: folder.path, kind: .video))
     }
     #expect(opened.urls.map(\.hasDirectoryPath) == [false, false])
+
+    // Here a file is at the path, and the URL is still one of a folder.
+    let file = folder.appendingPathComponent("file")
+    try Data().write(to: file)
+    try await performer.revealFolder(atPath: file.path)
+    #expect(opened.urls.last?.hasDirectoryPath == true)
 }
