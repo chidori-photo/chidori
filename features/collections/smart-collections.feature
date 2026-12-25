@@ -115,6 +115,12 @@ Feature: Smart collections
       When I look for a path text that is empty or only has slashes
       Then it is refused, because it would find every photo
 
+    @domain
+    Scenario: Invisible characters that come along when pasting
+      When I look for a pasted path text with a line break or a zero-width space
+      Then it is refused, because I couldn't see why it finds nothing
+      But one with an emoji that is made of several is allowed, because filenames have those
+
     @services
     Scenario: A smart collection that leaves out another one
       Given "Italy" has photos with the keyword Italy that aren't in "Already printed"

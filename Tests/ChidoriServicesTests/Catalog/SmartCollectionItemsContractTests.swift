@@ -80,6 +80,10 @@ private struct Library {
     }
 }
 
+private func path(_ typed: String) throws -> CollectionRule {
+    .pathContains(try #require(PathText(typed)))
+}
+
 private func captured(_ from: Int64?, _ before: Int64?) throws -> CollectionRule {
     .captured(try #require(CaptureDateRange(from: from, before: before)))
 }
@@ -103,6 +107,11 @@ func everyRuleFindsItsItemsAndNotFindsAllOthers(kind: CatalogKind) async throws 
         (.all([.label(.red), try library.keyword("Rome")]), "c"),
         (.any([.label(.red), try library.keyword("Rome")]), "acfr"),
         (.all([try library.keyword("Italy"), .not(.collection(printed.id))]), "abf"),
+        // Texts in the path that are looked for together: whole folders, filenames, and from
+        // a folder into the filename. Two texts never find a photo with a half of each.
+        (.any([try path("Trip/a"), try path("Day/f"), try path("/Gone/"), try path("b")]), "abfg"),
+        (.any([try path("Trip/f"), try path("Day/a")]), ""),
+        (.any([try path("Day/f"), try library.keyword("Family"), .kind(.video)]), "cfv"),
     ]
     for (rule, expected) in cases {
         #expect(try await library.items(library.create(rule)) == expected, "\(rule)")
@@ -420,7 +429,7 @@ private struct TwinLibraries {
 
 /// More texts than among the random rules, and with a count of those that matter.
 @Test func randomTextsInThePathFindTheSameItemsAsSearchingEachPath() async throws {
-    var some = 0, intoFilename = 0, none = 0
+    var some = 0, intoFilename = 0, none = 0, someOfGroup = 0
     for seed in 0..<40 as Range<UInt64> {
         var twins = try TwinLibraries(seed: seed)
         var texts: [PathText] = []
@@ -432,7 +441,17 @@ private struct TwinLibraries {
             twins.collectionIDs.append(try #require(created).id)
             texts.append(text)
         }
-        for (text, result) in zip(texts, try await twins.compareItems()) {
+        // The texts of a group are looked for together.
+        for start in stride(from: 0, to: texts.count - 3, by: 3) {
+            let group = CollectionRule.any(texts[start..<start + 3].map { .pathContains($0) })
+            let created = try twins.both {
+                try $0.createSmartCollection(named: CollectionName("Some"), rules: RuleTree(group))
+            }
+            twins.collectionIDs.append(try #require(created).id)
+        }
+        let results = try await twins.compareItems()
+        for result in results.dropFirst(texts.count) where try (1..<25).contains(result.get().count) { someOfGroup += 1 }
+        for (text, result) in zip(texts, results) {
             let count = try result.get().count
             if count == 0 { none += 1 }
             if count > 0, count < 25 {
@@ -441,7 +460,9 @@ private struct TwinLibraries {
             }
         }
     }
-    #expect(some > 500 && intoFilename > 100 && none > 50, "\(some), \(intoFilename), \(none)")
+    #expect(
+        some > 500 && intoFilename > 100 && none > 50 && someOfGroup > 100,
+        "\(some), \(intoFilename), \(none), \(someOfGroup)")
 }
 
 @Test func randomRulesFindTheSameItemsAsAskingEachRuleAboutEachItem() async throws {

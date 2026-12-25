@@ -147,7 +147,11 @@ struct SmartCollectionQuery {
     /// rules, and the saved rules keep that order. Every rule is only true or false and
     /// there are no loops, so the order can't change the result.
     private mutating func group(_ rules: [CollectionRule], _ separator: String) -> Condition {
-        let parts = rules.map { condition($0) }.enumerated()
+        joined(rules.map { condition($0) }, separator)
+    }
+
+    private func joined(_ conditions: [Condition], _ separator: String) -> Condition {
+        let parts = conditions.enumerated()
             // Swift doesn't promise to keep equal elements in their order.
             .sorted { ($0.element.cost, $0.offset) < ($1.element.cost, $1.offset) }
             .map(\.element)
@@ -158,25 +162,22 @@ struct SmartCollectionQuery {
             columns: parts.reduce(into: []) { $0.formUnion($1.columns) })
     }
 
-    /// Looks for all keywords of the group at once. One search for each of them would take
-    /// as long as all of them together, and people often choose many.
+    /// Looks for all keywords of the group at once, and for all texts in the path. One search
+    /// for each keyword would take as long as all of them together, and people often choose many.
     private mutating func any(_ rules: [CollectionRule]) -> Condition {
-        var nested: [Int64] = [], single: [Int64] = [], others: [CollectionRule] = []
+        var nested: [Int64] = [], single: [Int64] = [], texts: [PathText] = [], others: [CollectionRule] = []
         for rule in rules {
             switch rule {
             case .keyword(let id, includesNested: true): nested.append(id)
             case .keyword(let id, includesNested: false): single.append(id)
+            case .pathContains(let text): texts.append(text)
             default: others.append(rule)
             }
         }
-        guard nested.count + single.count > 1 else { return group(rules, " OR ") }
-        let found = keywords(nested: nested, single: single)
-        guard !others.isEmpty else { return found }
-        let rest = group(others, " OR ")
-        let parts = rest.cost <= found.cost ? [rest, found] : [found, rest]
-        return Condition(
-            sql: "(\(parts[0].sql) OR \(parts[1].sql))", cost: parts[1].cost, layer: rest.layer, depth: rest.depth + 1,
-            columns: rest.columns)
+        var parts = others.map { condition($0) }
+        if !texts.isEmpty { parts.append(path(containsAnyOf: texts)) }
+        if !nested.isEmpty || !single.isEmpty { parts.append(keywords(nested: nested, single: single)) }
+        return joined(parts, " OR ")
     }
 
     /// Items with any of these keywords: `nested` with those inside them, `single` without.
@@ -205,9 +206,64 @@ struct SmartCollectionQuery {
             """, cost: 3)
     }
 
-    /// Finds nothing yet.
-    private func path(contains text: String) -> Condition {
-        Condition(sql: "0", cost: 1)
+    /// Items with one of these texts in their path, which is `/`, the folders below the root
+    /// folder, and the filename.
+    ///
+    /// Many items share a folder. So this looks for the texts once in the path of each folder,
+    /// with the slash after it, and tests the filename only in the other folders. `CASE` keeps
+    /// that order. In an `OR` or `AND`, SQLite 3.54 tests what has no subquery first, which
+    /// would be the filename.
+    private mutating func path(containsAnyOf texts: [PathText]) -> Condition {
+        let texts = texts.map { (text: $0.canonicalText, argument: argument($0.canonicalText)) }
+        let whole = isInFolder { path in texts.map { "instr(\(path), \($0.argument)) > 0" } }
+        var tests: [String] = []
+        // Texts that reach into the filename: the end of the folder's path, and the start of the filename.
+        var borders: [(end: (_ path: String) -> String, start: String)] = []
+        for (text, wanted) in texts {
+            // Only a slash as a byte separates names, also if an accent follows it.
+            let scalars = text.unicodeScalars
+            guard let slash = scalars.lastIndex(of: "/") else {
+                // Without a slash, the text is in one name.
+                tests.append("WHEN instr(items.canonical_name, \(wanted)) > 0 THEN 1")
+                continue
+            }
+            // No slash comes after the filename.
+            let start = String(scalars[scalars.index(after: slash)...])
+            guard !start.isEmpty else { continue }
+            // The last slash is the one before the filename.
+            let end = String(scalars[...slash])
+            let wantedEnd = argument(end), wantedStart = argument(start)
+            borders.append((
+                end: { path in "substr(\(path), -\(end.unicodeScalars.count)) = \(wantedEnd)" },
+                start: "substr(items.canonical_name, 1, \(start.unicodeScalars.count)) = \(wantedStart)"))
+        }
+        if !borders.isEmpty {
+            // Most items are in none of these folders, and one look into a list shows that.
+            let isAtAnyEnd = isInFolder { path in borders.map { $0.end(path) } }
+            // Only in the others does it matter which start belongs to which folder.
+            let pairs = borders.count == 1 ? [borders[0].start] : borders.map { border in
+                "(\(isInFolder { [border.end($0)] }) AND \(border.start))"
+            }
+            tests.append("WHEN \(isAtAnyEnd) THEN \(pairs.joined(separator: " OR "))")
+        }
+        guard !tests.isEmpty else { return Condition(sql: "(\(whole))", cost: 1, columns: ["folder_id"]) }
+        return Condition(
+            sql: "(CASE WHEN \(whole) THEN 1 \(tests.joined(separator: " ")) ELSE 0 END)", cost: 2,
+            depth: 3 + borders.count, columns: ["folder_id", "canonical_name"])
+    }
+
+    /// Adds a list of the folders for which one of the `conditions` is true, and returns the
+    /// test whether an item is in one of them. `conditions` gets the SQL of the folder's path,
+    /// such as `/winter/day/`. For the root folder, that is only a slash.
+    private mutating func isInFolder(where conditions: (_ path: String) -> [String]) -> String {
+        let name = "list\(lists.count)"
+        // `substr` counts from 1, so this starts right after the path of the root folder.
+        let path = """
+            (substr(folders.canonical_key,
+                (SELECT length(root.canonical_key) + 1 FROM folders AS root WHERE root.parent_id IS NULL)) || '/')
+            """
+        lists.append("\(name)(id) AS (SELECT folders.id FROM folders WHERE \(conditions(path).joined(separator: " OR ")))")
+        return "items.folder_id IN (SELECT id FROM \(name))"
     }
 
     /// The costs: 0 compares a column of the item, 1 looks into a list that is mostly
@@ -240,7 +296,7 @@ struct SmartCollectionQuery {
                 "SELECT folders.id FROM \(list) CROSS JOIN folders ON folders.parent_id = \(list).id"
             }
             return Condition(sql: "(items.folder_id IN (SELECT id FROM \(folders)))", cost: 1, columns: ["folder_id"])
-        case .pathContains(let text): return path(contains: text.canonicalText)
+        case .pathContains(let text): return path(containsAnyOf: [text])
         case .keyword(let id, let includesNested):
             return includesNested ? keywords(nested: [id], single: []) : keywords(nested: [], single: [id])
         case .noKeyword:
