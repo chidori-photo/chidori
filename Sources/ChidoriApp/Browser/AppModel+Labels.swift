@@ -65,11 +65,19 @@ extension AppModel {
             }
         }
         // Quitting waits for this one (`canQuit`).
-        folderLabeling = Task {
-            _ = await write.value
+        let labeling = Task {
+            // In here, so that quitting knows of a failure, and shows it.
+            if let failure = await write.value.1 {
+                quitting?.hasOtherFailure = true
+                setLabelError(failure)
+            } else {
+                labelError = nil
+            }
             folderLabeling = nil
         }
-        let (saved, failure) = await write.value
+        folderLabeling = labeling
+        await labeling.value
+        let saved = await write.value.0
         if !saved.isEmpty {
             for folder in saved {
                 foldersLabeledDuringLoad[folder.id] = folder
@@ -81,11 +89,6 @@ extension AppModel {
                 folderContents = contents.with(folder)
             }
             labeledFolderLast = true
-        }
-        if let failure {
-            setLabelError(failure)
-        } else {
-            labelError = nil
         }
         return saved.count
     }

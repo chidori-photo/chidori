@@ -15,6 +15,8 @@ struct Chidori: App {
     @State private var model: AppModel
     /// SwiftUI makes it and gives it to the app object, but only once that exists.
     @NSApplicationDelegateAdaptor private var delegate: LibraryAppDelegate
+    /// Opens a window, or brings it to the front. Works here also while there is none.
+    @Environment(\.openWindow) private var openWindow
 
     init() {
         // Whoever asks first decides the class of the app object, so this comes before
@@ -23,12 +25,17 @@ struct Chidori: App {
         // `@State` keeps the model in a wrapper, whose name starts with an underscore.
         let model = AppModel()
         _model = State(initialValue: model)
+        // No test covers this line, because that would mean starting the app. Without it,
+        // quitting loses the changes that wait, and the place in the library.
         delegate.model = model
     }
 
     var body: some Scene {
         Window(AppBuild.current.windowTitle, id: "library") {
             AppShellView(model: model)
+                // The same goes for this one: after closing the window, a message about a
+                // change that failed would stay unseen.
+                .onAppear { delegate.showWindow = { openWindow(id: "library") } }
         }
         .defaultSize(width: 1_440, height: 900)
         .commands {

@@ -228,18 +228,20 @@ private extension ShuffledBrowser {
         try browser.makeLabelsFail(of: photos[0])
         let gate = AppTestGate()
         defer { gate.open() }
-        browser.model.afterEarlierChanges { _ in await gate.wait() }
         browser.choose(.red, for: photos[0])
-        // This one is saved, which takes the message of an earlier label away otherwise.
-        browser.choose(.green, for: photos[1])
+        browser.model.afterEarlierChanges { _ in await gate.wait() }
         let quitting = Quitting(browser.model)
         #expect(quitting.ask() == .terminateLater)
+        await waitUntil { browser.model.labelError == .failed && !browser.model.isUpdatingLabel }
+        // This one is saved, which takes the message of an earlier label away otherwise.
+        browser.choose(.green, for: photos[1])
         gate.open()
         await quitting.waitUntilItStaysOpen()
         #expect(browser.model.labelError == .failed)
         #expect(browser.savedLabels(photos) == [nil, .green, nil, nil])
 
         // Ordinary use goes on as before.
+        await waitUntil { !browser.model.isUpdatingLabel }
         await browser.model.setSelectedItemLabel(.blue)
         #expect(browser.model.labelError == nil)
         #expect(quitting.ask() == .terminateNow)
@@ -265,24 +267,37 @@ private extension ShuffledBrowser {
     }
 
     /// `waits` says what else has to be saved when I quit.
-    @Test(arguments: ["a photo", "a folder"])
+    @Test(arguments: ["a photo", "a folder", "what waited behind the failure"])
     func aFailureThatIKnowOfDoesNotKeepTheAppOpen(waits: String) async throws {
         let (browser, photos) = try await ShuffledBrowser.opened()
         defer { browser.remove() }
         let model = browser.model
         try browser.makeLabelsFail(of: photos[0])
-        model.selectItem(photos[0])
-        await model.setSelectedItemLabel(.red)
+        let gate = AppTestGate()
+        defer { gate.open() }
+        browser.choose(.red, for: photos[0])
+        if waits == "what waited behind the failure" {
+            var hasStarted = false
+            model.afterEarlierChanges { _ in
+                hasStarted = true
+                await gate.wait()
+            }
+            await waitUntil { hasStarted }
+        } else {
+            await model.newestChange?.value
+            await waitUntil { !model.isUpdatingLabel }
+            // Refused before it had to wait, so no change was running.
+            model.noteThatNothingChanged()
+        }
         try #require(model.labelError == .failed)
-        // Refused before it had to wait, so no change was running.
-        model.noteThatNothingChanged()
         let quitting = Quitting(model)
         if waits == "a photo" {
             browser.choose(.green, for: photos[1])
-        } else {
+        } else if waits == "a folder" {
             Task.immediate { await model.setFolderLabel(.green, for: [browser.other.id]) }
         }
         #expect(quitting.ask() == .terminateLater)
+        gate.open()
         await quitting.waitUntilItQuits()
     }
 
@@ -329,7 +344,8 @@ private extension ShuffledBrowser {
     }
 
     /// Choosing the keyword for ⇧K takes the message away otherwise.
-    @Test func aRefusedKeywordIsStillNamedAfterAnotherChange() async throws {
+    @Test(arguments: [false, true])
+    func aRefusedKeywordIsStillNamedAfterAnotherChange(isRefusedAgain: Bool) async throws {
         let (browser, photos) = try await ShuffledBrowser.opened()
         defer { browser.remove() }
         let model = browser.model
@@ -339,14 +355,14 @@ private extension ShuffledBrowser {
         browser.type("Rome", for: photos[0])
         let boats = try #require(try KeywordPath.list(in: "Boats").first)
         model.afterEarlierChanges { $0.chooseKeyword(.new(boats, inside: nil)) }
-        browser.type("Paris", for: photos[1])
+        if isRefusedAgain { browser.type("Paris", for: photos[1]) }
         try browser.move(photos[0], to: browser.day)
         try browser.move(photos[1], to: browser.day)
         let quitting = Quitting(model)
         #expect(quitting.ask() == .terminateLater)
         gate.open()
         await quitting.waitUntilItStaysOpen()
-        #expect(model.keywordError == .notChanged(added: ["Rome", "Paris"], removed: [], .itemMoved))
+        #expect(model.keywordError == .notChanged(added: isRefusedAgain ? ["Rome", "Paris"] : ["Rome"], removed: [], .itemMoved))
         #expect(quitting.ask() == .terminateNow)
     }
 
@@ -500,6 +516,24 @@ private extension ShuffledBrowser {
         #expect(label == .red)
     }
 
+    @Test func aLabelForManyPhotosCountsFromTheMomentIConfirmIt() async throws {
+        let (browser, photos) = try await ShuffledBrowser.opened()
+        defer { browser.remove() }
+        let model = browser.model
+        // Of the second photo the window has no details, so it asks first.
+        let unseen = browser.shown[9]
+        model.selection = MediaSelection([photos[1], unseen], activeID: photos[1])
+        await model.chooseSelectedItemLabel(.red)
+        let window = OffscreenWindow(ConfirmLabelButton(model: model, label: try #require(model.labelToConfirm)))
+        defer { window.close() }
+        try #require(window.pressButton("Set Color Label"))
+        var labels: [ChidoriDomain.Label?] = []
+        let quitting = Quitting(model) { labels = browser.savedLabels([photos[1], unseen]) }
+        #expect(quitting.ask() == .terminateLater)
+        await quitting.waitUntilItQuits()
+        #expect(labels == [.red, .red])
+    }
+
     @Test func textThatIsNotAddedDoesNotHoldUpQuitting() async throws {
         let (browser, photos) = try await ShuffledBrowser.opened()
         defer { browser.remove() }
@@ -539,11 +573,13 @@ private extension ShuffledBrowser {
     }
 
     /// Until the search has started, a click would still get through (`canChangePhotos`).
-    @Test func theSearchAfterAChangeStartsAtOnce() async throws {
+    @Test(arguments: [false, true])
+    func theSearchAfterAChangeStartsAtOnce(isQuitting: Bool) async throws {
         let (browser, _) = try await ShuffledBrowser.opened()
         defer { browser.remove() }
         let model = browser.model
         _ = try await filterByRome([3, 6], in: browser)
+        if isQuitting { model.quitting = .init(failuresBefore: 0) }
         let request = model.filtering.request
         Task.immediate { await model.filterAfterChange(.keywords) }
         #expect(model.filtering.request == request + 1)
